@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from voco_ibus_protocol import (
     MAX_REQUEST_BYTES,
+    MAX_RESPONSE_BYTES,
     PROTOCOL_VERSION,
     JsonLineBuffer,
     PrivateSocketServer,
@@ -73,6 +74,14 @@ class ProtocolTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ProtocolError):
                 decode_request(value)
 
+    def test_decoder_rejects_the_longest_lines_python_cannot_parse(self) -> None:
+        # Nesting past the recursion limit, and a number past the digit limit:
+        # neither is a JSONDecodeError, and neither may escape the engine's
+        # socket callback, which would keep its one client slot taken.
+        for value in (b"[" * (MAX_REQUEST_BYTES - 1), b'{"id":' + b"1" * 60_000 + b"}"):
+            with self.subTest(length=len(value)), self.assertRaises(ProtocolError):
+                decode_request(value)
+
     def test_encoder_does_not_escape_unicode_or_log_payloads(self) -> None:
         encoded = encode_message(
             {"version": PROTOCOL_VERSION, "id": 1, "text": "café 👩\u200d💻"},
@@ -82,6 +91,15 @@ class ProtocolTests(unittest.TestCase):
             json.loads(encoded),
             {"version": PROTOCOL_VERSION, "id": 1, "text": "café 👩\u200d💻"},
         )
+
+    def test_encoder_refuses_a_message_it_cannot_write(self) -> None:
+        # json.loads accepts a lone surrogate escape, and an error reply
+        # echoes the request's id: the reply must fail as a protocol error,
+        # which the engine answers by closing the client.
+        echoed = json.loads('{"id":"\\ud800"}')["id"]
+        for payload in ({"id": echoed}, {"error": f"bad {echoed}"}, {"id": object()}):
+            with self.assertRaises(ProtocolError):
+                encode_message(payload, MAX_RESPONSE_BYTES)
 
     def test_socket_is_private_and_accepts_only_same_user_peer(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

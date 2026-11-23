@@ -138,6 +138,12 @@ for field, value in expected.items():
 launcher = Path("packaging/ibus/voco-ibus-engine")
 if not os.access(launcher, os.X_OK):
     raise SystemExit("IBus launcher must be executable")
+# The engine sees every key of IBus's clients: it starts as the speech worker
+# does, without PYTHON* variables or the user's site-packages, and never with
+# -I, which drops the script's folder and with it the engine's own modules.
+command = [line for line in launcher.read_text().splitlines() if line.startswith("exec ")]
+if command != ['exec /usr/bin/python3 -E -s -B -u /usr/lib/voco/ibus/voco_ibus_engine.py --ibus "$@"']:
+    raise SystemExit(f"IBus launcher must start the engine with -E -s -B: {command!r}")
 
 config = json.loads(Path("apps/desktop/src-tauri/tauri.conf.json").read_text())
 if config["bundle"].get("targets") != ["deb"]:
