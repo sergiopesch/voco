@@ -75,10 +75,18 @@ def peer_uid(connection: socket.socket) -> int:
 
 
 def encode_message(payload: Mapping[str, Any], maximum_bytes: int) -> bytes:
-    encoded = (
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        + b"\n"
-    )
+    # A reply can echo what a request carried, and JSON lets a request carry a
+    # lone surrogate, which UTF-8 can't write. Refused like any other message
+    # that can't be sent, so the caller closes the client and frees its slot.
+    try:
+        encoded = (
+            json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode(
+                "utf-8"
+            )
+            + b"\n"
+        )
+    except (TypeError, ValueError) as error:
+        raise ProtocolError("protocol message cannot be encoded") from error
     if len(encoded) > maximum_bytes:
         raise ProtocolError("protocol message exceeds the safety limit")
     return encoded
@@ -89,7 +97,9 @@ def decode_request(line: bytes) -> dict[str, Any]:
     try:
         decoded = line.decode("utf-8")
         payload = json.loads(decoded)
-    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+    # A line of nothing but opening brackets is valid up to Python's recursion
+    # limit, and raises RecursionError beyond it.
+    except (ValueError, RecursionError) as error:
         raise ProtocolError("invalid JSON protocol request") from error
     if not isinstance(payload, dict):
         raise ProtocolError("protocol request must be a JSON object")
