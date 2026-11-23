@@ -1,4 +1,5 @@
 """Real model, local subprocess, bounded protocol/lifecycle checks."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -48,13 +49,21 @@ def run(output, fixtures=ROOT.parents[1]/'tests/fixtures/speech'):
                 # listed phrases.
                 load=lambda name:np.frombuffer((fixtures/name).read_bytes()[44:],dtype='<i2').astype(np.float32)/32768
                 audio=load('1462-170138-0000.wav')
-                def dictate(session,clip=audio,**start):
+                pushes={}
+                def dictate(session,clip=audio,packed=False,**start):
                     exchange('start',session,0,**start)
+                    pushes[session]=[]
                     for seq,offset in enumerate(range(0,len(clip),1600),start=1):
-                        response=exchange('push',session,seq,audio=clip[offset:offset+1600].tolist(),rate=16000)
+                        packet=clip[offset:offset+1600]
+                        # The desktop packs a packet's samples; fixtures and the
+                        # evaluation tools send them as a list.
+                        samples={'audio_f32':base64.b64encode(packet.astype('<f4').tobytes()).decode()} if packed else {'audio':packet.tolist()}
+                        response=exchange('push',session,seq,rate=16000,**samples)
                         assert 'error' not in response,response
+                        pushes[session].append(response['text'])
                     return exchange('finish',session,seq+1)['text']
                 plain=dictate('six')
+                check('packed samples are recognized as the list is',dictate('six-packed',packed=True)==plain and pushes['six-packed']==pushes['six'] and any(pushes['six']))
                 listed=dictate('seven',words=['Dowson','A History of Costume'])
                 check('listed words written as listed','A History of Costume' in listed and 'a History of Costume' not in listed and 'Dowson' in listed)
                 check('an empty list changes nothing',dictate('eight',words=[])==plain)
