@@ -53,7 +53,7 @@ import {
   deriveStatusLabel,
 } from "@/lib/dictationPresentation";
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
-import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
 import { placeTrayPopover } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
@@ -431,7 +431,7 @@ export function App() {
     }
     const stopped = toggle(triggerId, action);
     if (triggerId === "session:locked" && stopped) {
-      await showNotification("Dictation stopped", "VOCO stopped listening when the screen locked.").catch(() => {});
+      await showNotification("Dictation stopped", STOPPED_AT_LOCK).catch(() => {});
     }
     return true;
   }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle]);

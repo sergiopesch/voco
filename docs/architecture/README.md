@@ -247,7 +247,8 @@ keeps trying, up to every 30 s. While the screen is locked, a paste
 fails with no change, checked before the copy and again just before keys on
 every route, and no shortcut starts dictation. When the screen locks during a dictation, VOCO
 stops it and notifies "Dictation stopped"; words it couldn't type go to the
-clipboard as after any Stop.
+clipboard as after any Stop. A dictation that was still starting is cancelled
+where it stands, before its typing session and its microphone open.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
 keyboard", with only Shift and Insert. VOCO creates it at startup in a

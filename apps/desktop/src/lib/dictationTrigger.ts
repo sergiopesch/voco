@@ -43,3 +43,6 @@ export function admitsDictationTrigger(
   if (action === "start") return phase === "idle" || phase === "error";
   return triggerId === activeTriggerId && (phase === "starting" || phase === "recording");
 }
+
+/** What VOCO says when the screen lock ended a dictation, or a start. */
+export const STOPPED_AT_LOCK = "VOCO stopped listening when the screen locked.";

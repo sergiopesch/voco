@@ -64,10 +64,11 @@ Toggle ==
   \/ Start
   \/ phase \in {"starting", "recording"} /\ AskStop
 
-(* The screen lock, the tray's Stop or a tab's: App.tsx counts a session that
-   has begun as active even before "starting" is shown, so this Stop is
-   queued, never dropped.  With no session, or one already stopping, there is
-   nothing to stop. *)
+(* The tray's Stop or a tab's: App.tsx counts a session that has begun as
+   active even before "starting" is shown, so this Stop is queued, never
+   dropped.  With no session, or one already stopping, there is nothing to
+   stop.  The screen lock stops a recording this way too; a session still
+   starting it cancels (Cancel), so that start never reaches its microphone. *)
 StopOnly == phase \in {"starting", "recording"} /\ AskStop
 
 (* Start's checks passed: "starting" is shown. *)
@@ -94,7 +95,8 @@ StartFails ==
   /\ queued' = FALSE
   /\ UNCHANGED <<cancelled, asked, sessions>>
 
-(* cancelRecording: a lost microphone or an interrupted capture. *)
+(* cancelRecording: a lost microphone, an interrupted capture, or the screen
+   lock while the session starts. *)
 Cancel ==
   /\ Active /\ ~cancelled
   /\ cancelled' = TRUE

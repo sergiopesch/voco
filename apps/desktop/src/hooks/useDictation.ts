@@ -18,7 +18,7 @@ import {
   createDictationSessionState,
   requestToggle as requestSessionToggle,
 } from "@/lib/dictationSession";
-import { admitsDictationTrigger,type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { admitsDictationTrigger,STOPPED_AT_LOCK,type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
 import { encodeNativeRetainedSource,type NativeCaptureTerminalOutcome } from "@/lib/nativeCaptureAudit";
 import type { HotkeyTraceFields } from "@/lib/tauri";
@@ -537,6 +537,15 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       void traceDictationEvent(action === "start" ? "dictation_trigger_start_rejected" : "dictation_trigger_stop_rejected").catch(() => {});
       if (action === "start" && triggerId !== activeTriggerIdRef.current) releaseRecordingOrigin(triggerId);
       return false;
+    }
+    // The screen locked while a start was in flight. Nothing may record behind
+    // the lock, so that start is cancelled where it stands, before its typing
+    // session and its microphone if they aren't open yet. A Stop from the
+    // person is queued instead, and runs once the recording is live.
+    if (triggerId === "session:locked" && sessionRef.current.phase === "starting") {
+      void traceDictationEvent("dictation_trigger_stop_admitted").catch(() => {});
+      void cancelRecording(STOPPED_AT_LOCK);
+      return true;
     }
     // Admission is authorization/phase validation, not proof capture or teardown completed.
     void traceDictationEvent(action === "start" ? "dictation_trigger_start_admitted" : action === "stop" ? "dictation_trigger_stop_admitted" : "dictation_trigger_toggle_admitted").catch(() => {});
