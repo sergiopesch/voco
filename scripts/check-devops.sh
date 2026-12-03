@@ -296,6 +296,9 @@ for forbidden in ("snap_package", "verify-snap-package", "packaging/snap", "--sn
         raise SystemExit(f"Hosted CI must not build VOCO's snap: {forbidden}")
 if commands.count("run: npm run test:chromium-exact-field") != 1:
     raise SystemExit(f"{workflow_path} must run the Chromium recipient and background lifecycle gates")
+# The state machines' models are a gate: TLC, pinned by its hash, checks them.
+if 'scripts/check-specs.sh' not in workflow or not re.search(r'[0-9a-f]{64}  \$RUNNER_TEMP/tla2tools\.jar" \| sha256sum --check --strict', workflow):
+    raise SystemExit(f"{workflow_path} must check the TLA+ models with a TLC pinned by its hash")
 # Downloads ride out a short outage: every curl in CI and its provisioning
 # retries for at least a minute, which curl's default backoff after three
 # tries (about 7 s) doesn't.
