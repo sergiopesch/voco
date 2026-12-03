@@ -6,6 +6,115 @@ use Semantic Versioning: a version has the form `YYYY.0.N`, the year and then a
 number that grows with each release, and its signed Git tag is `voco.<version>`.
 The [release process](docs/release-process.md) describes how a release is made.
 
+## [2026.0.76] - 2026-12-03
+
+Words VOCO could lose without saying so are typed, a screen lock just as a
+dictation starts stops it, a held shortcut toggles once, and the snap carries
+Ubuntu's fixed Python. The [release notes](docs/releases/2026.0.76.md) explain
+the upgrade.
+
+### Fixed
+
+- When recognition fell more than three seconds behind or the worker stopped
+  answering, VOCO only notified: it kept recording and showing Listening until
+  Stop, and then dropped the words it had recognised but not typed, at least
+  the last letter of every live paste. A recognition failure now ends the
+  dictation at once, types what the pushes had returned, or copies it or keeps
+  it in Review as after a failed paste, and reports the interruption once
+  (#353).
+- With the GNOME panel, a modifier pressed in the 12 ms before Insert made the
+  paste another chord: nothing was typed, the panel reported it done and VOCO
+  counted the words as typed. The panel now reads the modifiers again just
+  before Insert and, with one down, sends no Insert, brings its Shift back up
+  and refuses; VOCO keeps the text pending (`no-mutation`). The panel's
+  version is 25 (#354).
+- Outside the snap, a key bound to `voco --toggle` toggled on every repeat
+  while held, about 13 times in two seconds. A run within 150 ms of the last
+  is now a repeat, a run after 2 s of quiet toggles at once, and one in
+  between toggles 150 ms later unless a repeat follows (#356).
+- A Stop that came after a start had begun and before "starting" was shown
+  was dropped. The screen lock's Stop is sent once, so a lock in that moment
+  left the recording to start and run behind the locked screen. A session
+  that has begun now counts as active: the person's own Stop is queued and
+  runs the moment the microphone is live, and the lock's cancels the start
+  where it stands, before its typing session and its microphone open (#367,
+  #378).
+- An interrupted voice test or Say it check left its native capture. After a
+  Stop whose drain failed, Rust refuses the next capture until that one is
+  cancelled, so every later start failed and dropped the chosen microphone.
+  Every interruption now cancels it (#368).
+- On X11, a microphone stream opened ahead of a start, for a shortcut pressed
+  while VOCO launched, stayed open while VOCO was idle when that start was
+  refused or never came. A refused start closes it, and so does a timer five
+  seconds after it opened (#369).
+- A check for updates whose channel was no longer the selected one when
+  GitHub answered left "Checking…" on screen with its button disabled (#370).
+- A Cancel of Install update chosen while the release's signature and
+  checksum were checked was answered yes, and the password prompt still came.
+  After an install whose restart failed, a second install was admitted and
+  its refusal let recognition start again in a VOCO already replaced on disk.
+  The install's stage is now one state: Cancel counts until the prompt, and
+  installed is final. After a failed helper VOCO compares the program that
+  runs with the file at its path, and stays closed where a package manager
+  had replaced it before failing (#372, #380).
+- In the snap, when GNOME delivered a held shortcut's press twice, the chord's
+  first repeat fell outside its window and toggled again: the dictation
+  started and stopped half a second later (#373).
+- The snap read GNOME's keyboard repeat once. After the delay was changed, a
+  held press's first repeat was taken for a second press, so the dictation
+  started and stopped: ten of ten held presses on 2026.0.75 with the delay
+  moved from 500 to 250 ms. VOCO now follows the setting's changes (#383).
+- With the Chromium extension, a receipt that arrived after VOCO had stopped
+  waiting for it ended the browser connection, which stopped the recording
+  and disarmed every tab. That one late receipt is now taken and changes
+  nothing, for each of up to eight such requests at once (#375, #379).
+
+### Security
+
+- The snap is rebuilt with Ubuntu's fixed Python 3.12 (USN-9293-1). The
+  speech worker has no network access and loads none of the affected modules
+  (`ssl`, `tarfile`, `pyexpat`, `xml`).
+- VOCO opened any address that began with its release-tag prefix, taken from
+  GitHub's answer or the update cache, so a tag with `../` segments, a query
+  or a fragment opened another github.com page under VOCO's name. The tag
+  must now be `voco.` and a version, and the renderer builds the address
+  itself (#371).
+- The IBus engine's launcher ran Python with `PYTHON*` variables and the
+  user's site-packages in effect, though the engine sees every key of IBus's
+  clients. It now starts with `-E -s -B`, as the speech worker does. A
+  request the decoder couldn't parse, or a reply it couldn't encode, no
+  longer keeps the engine's one client slot taken (#374).
+- `url` 2.5.9 (RUSTSEC-2026-0592) and `cookie` 0.18.3 (RUSTSEC-2026-0594),
+  through Tauri; `minimatch` 11.0.10 and `cross-spawn` 7.1.2 in the
+  development tools (#366).
+
+### Changed
+
+- A packet's samples go to the worker as little-endian float32 in base64
+  (`audio_f32`), where they crossed the renderer, Rust and the worker as a
+  JSON list of numbers ten times a second. The worker still takes the list,
+  and recognition is the same push by push (#376).
+- Dependency updates: Vite 8.4.0, ESLint 10.15.0, typescript-eslint 8.74.0,
+  Vitest 5.1.2, Playwright 1.65.1, `@tauri-apps/api` 2.12.5, `env_logger`
+  0.11.12 and `cc` 1.12.0.
+
+### Added
+
+- TLA+ models of six state machines in `specs/tla`: the dictation session,
+  the native capture session, the update check, Install update, command
+  shortcut calls and the snap's shortcut presses. `scripts/check-specs.sh`
+  checks them with TLC, and CI's Rust job runs it with TLC pinned by its hash
+  (#381).
+- Full-application cases: `recognition-failure`, which pauses the worker once
+  the first words are typed, and `held-command`, which runs `voco --toggle` as
+  a desktop does for a held key.
+- A race in the companion suite: a modifier pressed 2 to 10 ms after VOCO's
+  answer, 40 times; every paste reported done must have typed.
+- The worker protocol test pushes a clip to the real recognizer as packed
+  samples and as a list, and compares every push.
+- Renderer cases: a lock's Stop and the tray's during a start, and the
+  five-second timer of a microphone stream opened ahead of a start.
+
 ## [2026.0.75] - 2026-11-15
 
 On GNOME 50 and 51, a dictation started after the panel's menu was used types
@@ -1000,6 +1109,7 @@ Review keeps a dictation VOCO couldn't finish. The
 The [GitHub releases](https://github.com/sergiopesch/voco/releases) page lists the
 releases before 2026.0.61, each with its signed tag and assets.
 
+[2026.0.76]: https://github.com/sergiopesch/voco/compare/voco.2026.0.75...voco.2026.0.76
 [2026.0.75]: https://github.com/sergiopesch/voco/compare/voco.2026.0.74...voco.2026.0.75
 [2026.0.74]: https://github.com/sergiopesch/voco/compare/voco.2026.0.73...voco.2026.0.74
 [2026.0.73]: https://github.com/sergiopesch/voco/compare/voco.2026.0.72...voco.2026.0.73
