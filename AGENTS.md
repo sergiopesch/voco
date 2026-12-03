@@ -527,7 +527,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   release that would end a held one. In the snap a `voco --toggle` within the
   keyboard's repeat delay plus 400 ms of the last one is a repeat and toggles
   nothing: each is a snap launch, so repeats arrive late and unevenly. VOCO
-  reads GNOME's repeat setting once.
+  reads GNOME's repeat setting at startup and follows its changes: a repeat
+  that came when an earlier delay said none could would be taken for a
+  second press.
 - VOCO before 2026.0.73 added the snap's shortcut only from a button its
   setup didn't wait for, and from 2026.0.70 held it on GNOME 48 and later
   through GNOME's GlobalShortcuts portal, which shows GNOME's dialog for every

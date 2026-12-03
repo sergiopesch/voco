@@ -148,33 +148,71 @@ struct Repeat {
     interval: Duration,
 }
 
+/// GNOME's defaults, for a desktop whose keyboard settings can't be read.
+const DEFAULT_REPEAT: Repeat = Repeat {
+    delay: Duration::from_millis(500),
+    interval: Duration::from_millis(30),
+};
+
+/// GNOME's keyboard repeat as VOCO last read it, None inside when the
+/// keyboard doesn't repeat, and None outside until it was read.
+static REPEAT: Mutex<Option<Option<Repeat>>> = Mutex::new(None);
+
+/// GNOME's keyboard settings, where this desktop has them.
+fn keyboard() -> Option<gio::Settings> {
+    let schema = gio::SettingsSchemaSource::default()
+        .and_then(|source| source.lookup("org.gnome.desktop.peripherals.keyboard", true))
+        .filter(|schema| {
+            ["repeat", "delay", "repeat-interval"]
+                .iter()
+                .all(|key| schema.has_key(key))
+        })?;
+    Some(gio::Settings::new_full(
+        &schema,
+        None::<&gio::SettingsBackend>,
+        None,
+    ))
+}
+
+fn read_repeat(keyboard: &gio::Settings) -> Option<Repeat> {
+    keyboard.boolean("repeat").then(|| Repeat {
+        delay: Duration::from_millis(keyboard.uint("delay").into()),
+        interval: Duration::from_millis(keyboard.uint("repeat-interval").into()),
+    })
+}
+
+fn set_repeat(repeat: Option<Repeat>) {
+    *REPEAT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(repeat);
+}
+
 /// GNOME repeats a held shortcut's press about every 30 ms once the
 /// keyboard's repeat delay has passed, so only a press toggles (AGENTS.md,
-/// Shortcut). None when the keyboard doesn't repeat. Read once: GNOME's
-/// defaults are 500 ms and 30 ms.
+/// Shortcut). None when the keyboard doesn't repeat. `follow_repeat` keeps
+/// it current; where nothing follows it, it is read at the first call.
 fn repeat() -> Option<Repeat> {
-    static REPEAT: OnceLock<Option<Repeat>> = OnceLock::new();
-    *REPEAT.get_or_init(|| {
-        const DEFAULT: Repeat = Repeat {
-            delay: Duration::from_millis(500),
-            interval: Duration::from_millis(30),
-        };
-        let Some(schema) = gio::SettingsSchemaSource::default()
-            .and_then(|source| source.lookup("org.gnome.desktop.peripherals.keyboard", true))
-            .filter(|schema| {
-                ["repeat", "delay", "repeat-interval"]
-                    .iter()
-                    .all(|key| schema.has_key(key))
-            })
-        else {
-            return Some(DEFAULT);
-        };
-        let keyboard = gio::Settings::new_full(&schema, None::<&gio::SettingsBackend>, None);
-        keyboard.boolean("repeat").then(|| Repeat {
-            delay: Duration::from_millis(keyboard.uint("delay").into()),
-            interval: Duration::from_millis(keyboard.uint("repeat-interval").into()),
-        })
+    let known = *REPEAT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    known.unwrap_or_else(|| {
+        let read = keyboard().map_or(Some(DEFAULT_REPEAT), |keyboard| read_repeat(&keyboard));
+        set_repeat(read);
+        read
     })
+}
+
+/// Reads the keyboard's repeat from `keyboard` now and at each change, as
+/// when the person moves the sliders in GNOME Settings. A repeat that comes
+/// when the old delay said none could is taken for a second press: with the
+/// delay shortened, an ordinary press started a dictation and stopped it
+/// again. The signal arrives on the calling thread's main context for as
+/// long as the returned settings live.
+fn follow_repeat(keyboard: gio::Settings) -> gio::Settings {
+    keyboard.connect_changed(None, |keyboard, _| set_repeat(read_repeat(keyboard)));
+    // GSettings reports changes of a key only once it has been read.
+    set_repeat(read_repeat(&keyboard));
+    keyboard
 }
 
 fn repeat_delay() -> Option<Duration> {
@@ -425,6 +463,8 @@ pub fn keep_in_step(hotkey: &str) -> Result<(), String> {
 thread_local! {
     /// Kept for the process's life, so its change signal stays connected.
     static WATCHED: std::cell::RefCell<Option<gio::Settings>> = const { std::cell::RefCell::new(None) };
+    /// GNOME's keyboard settings, kept for the same reason.
+    static KEYBOARD: std::cell::RefCell<Option<gio::Settings>> = const { std::cell::RefCell::new(None) };
 }
 
 /// GNOME Settings, under Keyboard, changes the keys of VOCO's shortcut:
@@ -447,6 +487,9 @@ pub fn setup(app: &tauri::AppHandle, hotkey: &str) {
     let _ = APP.set(app.clone());
     if !available() {
         return;
+    }
+    if let Some(keyboard) = keyboard() {
+        KEYBOARD.with(|kept| *kept.borrow_mut() = Some(follow_repeat(keyboard)));
     }
     custom::update_command();
     add_once(hotkey);
@@ -753,6 +796,51 @@ mod tests {
                 assert_eq!(toggled, [0, mistaken], "{name}, modifiers {lifted:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_keyboard_repeat_changed_in_gnome_settings_is_followed() {
+        // GNOME's own keyboard schema, which GTK's packages bring, on a
+        // backend of this test's: nothing of the machine's settings is read
+        // or written.
+        let schema = gio::SettingsSchemaSource::default()
+            .and_then(|source| source.lookup("org.gnome.desktop.peripherals.keyboard", true))
+            .expect("GNOME's keyboard settings schema");
+        let keyboard = follow_repeat(gio::Settings::new_full(
+            &schema,
+            Some(&gio::memory_settings_backend_new()),
+            None,
+        ));
+        let changed = || {
+            let context = gio::glib::MainContext::default();
+            while context.iteration(false) {}
+            repeat()
+        };
+        assert_eq!(repeat(), Some(DEFAULT_REPEAT));
+        // The sliders in GNOME Settings, under Accessibility, Typing.
+        keyboard.set_uint("delay", 250).unwrap();
+        assert_eq!(
+            changed(),
+            Some(Repeat {
+                delay: Duration::from_millis(250),
+                interval: Duration::from_millis(30),
+            })
+        );
+        // With that delay a press held 250 ms repeats, and is one press.
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut state = Presses::default();
+        assert!(bus_press(&mut state, at(0), repeat(), None));
+        assert!(!bus_press(&mut state, at(250), repeat(), None));
+        assert!(!bus_press(&mut state, at(280), repeat(), None));
+        keyboard.set_uint("repeat-interval", 60).unwrap();
+        assert_eq!(
+            changed().map(|repeat| repeat.interval),
+            Some(Duration::from_millis(60))
+        );
+        // Repeat keys turned off: every call is then a press.
+        keyboard.set_boolean("repeat", false).unwrap();
+        assert_eq!(changed(), None);
     }
 
     #[test]
