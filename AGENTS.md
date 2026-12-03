@@ -416,9 +416,11 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A locked origin rejects too. Read logind's `LockedHint` with `Active` and
   follow its changes: while it is set, both checks reject (`no-mutation`) and no
   shortcut route starts dictation, a toggle that waited for the renderer is
-  dropped, and the change to locked stops a running one, or one still
-  starting: a Stop asked of a start in flight is queued and runs the moment
-  the microphone is live, even before the renderer shows "starting".
+  dropped, and the change to locked stops a running one and cancels one still
+  starting where it stands, even before the renderer shows "starting", so no
+  typing session or microphone opens behind the lock. A Stop of the person's
+  own asked of a start in flight is queued and runs the moment the microphone
+  is live.
   Subscribe, then read
   the first value on the same main context, so the read can't undo a newer
   change. While logind doesn't answer, or the origin isn't bound yet, keep

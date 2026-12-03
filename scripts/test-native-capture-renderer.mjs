@@ -646,21 +646,29 @@ try {
       await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
       await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='native_capture_drain'&&x.args.request.ackThroughSequence===4));
     };
-    // A Stop that comes after Start began and before it shows "starting", as
-    // the screen lock's can, is queued: the recording ends as soon as it is live.
-    await load('enabled');await chooseNative('token-1');
-    await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
-    await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
-    await page.evaluate(()=>{window.allowBegin=true;
-      const answer=window.nativeHandlers.getDesktopPasteStatus,held=new Promise(resolve=>{window.releasePasteStatus=resolve;});
-      window.nativeHandlers.getDesktopPasteStatus=async()=>{window.pasteStatusAsked=true;await held;return answer();};
-      window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
-    await page.waitForFunction(()=>window.pasteStatusAsked===true);
-    assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
-    await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop'}}));
-    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,0);
-    await page.evaluate(()=>window.releasePasteStatus());
+    // A Stop that comes after Start began and before it shows "starting" is
+    // never dropped. The person's own, here the tray's, is queued: the
+    // recording ends as soon as it is live. The screen lock's cancels the
+    // start where it stands, so no capture begins behind the lock.
+    const holdStart=async()=>{
+      await load('enabled');await chooseNative('token-1');
+      await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
+      await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+      await page.evaluate(()=>{window.allowBegin=true;window.pasteStatusAsked=false;
+        const answer=window.nativeHandlers.getDesktopPasteStatus,held=new Promise(resolve=>{window.releasePasteStatus=resolve;});
+        window.nativeHandlers.getDesktopPasteStatus=async()=>{window.pasteStatusAsked=true;await held;return answer();};
+        window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
+      await page.waitForFunction(()=>window.pasteStatusAsked===true);
+      assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+    };
+    const stopHeldStart=async triggerId=>{
+      await page.evaluate(triggerId=>window.listeners['voco:toggle-dictation']({payload:{triggerId,action:'stop'}}),triggerId);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,0);
+      await page.evaluate(()=>window.releasePasteStatus());
+    };
+    await holdStart();
+    await stopHeldStart('tray:stop');
     await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='native_capture_stop'));
     // Stopped at once, before any audio went to recognition: the fixture's
     // capture also ends by itself, much later.
@@ -670,6 +678,18 @@ try {
     }),[]);
     await page.waitForFunction(()=>window.store.getState().status==='idle');
     expected.push('stop-before-starting-is-shown-is-queued');record(expected.at(-1));
+    await holdStart();
+    await stopHeldStart('session:locked');
+    await page.waitForFunction(()=>window.store.getState().captureNotice==='VOCO stopped listening when the screen locked.');
+    // Longer than a start takes to reach its capture: none ever begins, no
+    // typing session opens and nothing goes to recognition.
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(()=>window.nativeCommands.map(x=>x.name==='speech_stream'?x.args.request.op:x.name)
+      .filter(step=>['native_capture_begin','start','push'].includes(step))),[]);
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='beginDesktopTyping').length),0);
+    assert.ok(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='Dictation stopped'&&c[2]==='VOCO stopped listening when the screen locked.')));
+    assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+    expected.push('lock-before-starting-is-shown-cancels-the-start');record(expected.at(-1));
     await activate();
     const panelSession = await page.evaluate(()=>window.captureIdentity.sessionId);
     for (const stopSession of [`2:${panelSession}`, `1:${panelSession+1}`, '', 'malformed']) {
