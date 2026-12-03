@@ -459,6 +459,32 @@ assert.equal(await page.evaluate(()=>window.speechRequests.filter(r=>r.op==='sta
 await page.evaluate(()=>window.hook.toggle());await page.waitForFunction(()=>window.store.getState().status==='idle',null,{timeout:6000});
 results.push('Delivery interrupted at two minutes still recognizes five minutes plus partial Stop tail, never retries insertion, copies only the untyped words and admits next recording.');
 
+// A microphone stream opened ahead of a start, as for a shortcut pressed while
+// VOCO launches, through the hook's own timer. No start comes: it closes after
+// five seconds, and nothing stays open while VOCO is idle.
+await page.evaluate(()=>window.hook.toggle());await page.waitForFunction(()=>window.store.getState().status==='idle',null,{timeout:6000});
+await load();
+await page.evaluate(()=>window.hook.primeRecordingStream());
+assert.deepEqual(await page.evaluate(()=>window.tracks.map(track=>track.readyState)),['live']);
+await page.waitForTimeout(4000);
+assert.deepEqual(await page.evaluate(()=>window.tracks.map(track=>track.readyState)),['live'],'a start within five seconds still finds the stream');
+await page.waitForFunction(()=>window.tracks[0].readyState==='ended',null,{timeout:3000});
+assert.equal(await page.evaluate(()=>window.tracks[0].stopCount),1);
+assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+// A start that comes in time takes that stream, and the timer leaves it alone
+// for as long as the recording runs.
+await load();
+await page.evaluate(()=>{window.desktopPaste=true;window.desktopStream=true;return window.hook.primeRecordingStream();});
+await start();
+await page.waitForFunction(()=>window.store.getState().status==='recording');
+assert.equal(await page.evaluate(()=>window.tracks.length),1,'the start opened no second stream');
+// Audio keeps arriving, so only the timer could end this recording.
+for (let second = 0; second < 6; second++) { await page.waitForTimeout(950); await page.evaluate(()=>window.samples(1)); }
+assert.deepEqual(await page.evaluate(()=>[window.tracks[0].readyState,window.store.getState().status]),['live','recording']);
+await stop();await page.waitForFunction(()=>window.store.getState().status==='idle',null,{timeout:6000});
+assert.equal(await page.evaluate(()=>window.tracks[0].readyState),'ended');
+results.push('A microphone stream opened ahead of a start closes after five seconds when no start takes it, and stays with a start that does.');
+
 
 if (evidence) await writeFile(path.join(evidence,'results.json'),JSON.stringify({passed:errors.length===0,results,errors,consoleMessages,browser:'Headless Chromium; real React hook/store/components with explicit capture and native IPC doubles'},null,2));
 assert.deepEqual(errors,[]);
