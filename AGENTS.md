@@ -788,7 +788,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictating, a recording is finishing or a Stop's text is still being pasted or
   copied; Review's journal survives the restart. Restart
   only after the install succeeds, through the same detached launch as the
-  installer, and keep the manual upgrade guidance when anything fails. The
+  installer, and keep the manual upgrade guidance when anything fails. A
+  package manager can fail after it replaced VOCO's files, as when a package's
+  script fails: after a failed helper VOCO compares the program that runs with
+  the file at its path, and where they differ it starts no recognition and no
+  other install, as after an install that succeeded, and says to quit and open
+  VOCO again. The
   source build and the snap have no Install update.
 - Source excludes model weights and compiled runtime payloads. Follow
   [runtime provisioning](docs/linux-packaging.md#runtime-provisioning) and never

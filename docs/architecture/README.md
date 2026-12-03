@@ -505,10 +505,12 @@ the signed manifest, the SHA-256 and the package's identity.
 `cancel`. After verifying, VOCO closes the gate unless the tray reports
 dictation or a session started in the last 5 seconds (the renderer's report can
 lag its start), so from the password prompt until VOCO exits no recognition
-starts; a failure opens it again. The install's stages are one `Install` enum
+starts; a failure opens it again, unless the package manager had already
+replaced VOCO's program, which VOCO tells by comparing the program that runs
+with the file at its path. The install's stages are one `Install` enum
 behind that gate: idle, fetching, installing and installed. Once installed,
 this VOCO starts no recognition and no other install, also when its restart
-fails. Rust also keeps the last stage it reported,
+fails, and the same holds after a failure that left the new program on disk. Rust also keeps the last stage it reported,
 which `update_install_status` returns, so the Updates page shows a running or
 ended install when it opens again, until **Close** calls
 `dismiss_update_install`. Then VOCO runs

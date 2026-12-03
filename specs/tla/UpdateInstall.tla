@@ -62,13 +62,14 @@ Close ==
   /\ install' = IF cancelled \/ dictating \/ session = "fresh" THEN "Fetching" ELSE "Installing"
   /\ UNCHANGED <<cancelled, accepted, session, dictating, installs>>
 
-(* Gate::reopen: the helper installed nothing. *)
+(* Gate::reopen: the helper failed and VOCO's program on disk is unchanged. *)
 HelperFails ==
   /\ install = "Installing"
   /\ install' = "Idle"
   /\ UNCHANGED <<cancelled, accepted, session, dictating, installs>>
 
-(* Gate::installed *)
+(* Gate::installed: the release's files are on disk, the helper having
+   installed it or failed after the package manager replaced them. *)
 HelperSucceeds ==
   /\ install = "Installing"
   /\ install' = "Installed"
