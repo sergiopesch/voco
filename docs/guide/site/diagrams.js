@@ -149,7 +149,7 @@ export function lab(type) {
             if (stopped) return;
             if (waiting >= 6) {
               output.textContent =
-                "This toy queue is full. The real queue has a limit too: when more than three seconds of audio is waiting, VOCO stops transcribing instead of falling further behind.";
+                "This toy queue is full. The real queue has a limit too: when more than three seconds of audio is waiting, VOCO stops transcribing and ends the dictation instead of falling further behind.";
               return;
             }
             waiting++;
@@ -245,7 +245,7 @@ export function lab(type) {
             onclick: () => {
               const number = seq++;
               const request = { op, session: "example-session", seq: number };
-              if (op === "push") Object.assign(request, { rate: 44100, audio: "4410 samples, omitted here" });
+              if (op === "push") Object.assign(request, { rate: 44100, audio_f32: "4410 samples, omitted here" });
               const response = { session: "example-session", seq: number, text: answers[op], mode: "append-only" };
               output.textContent = `Request\n${JSON.stringify(request, null, 2)}\n\nResponse\n${JSON.stringify(response, null, 2)}`;
             },
