@@ -688,6 +688,10 @@ lesson(
             "On GNOME 50 the keyboard connection tells VOCO whether Shift, Control, Alt, Super or AltGr is down, and nothing else about the keyboard, so a paste waits only while one really is: keys sent under Super or Alt would make another chord, which pastes nothing. VOCO reads them once more just before Insert, and when one went down under its own Shift it sends no Insert and keeps the words for the next paste. Where GNOME reports no modifiers, as GNOME 46 never does, VOCO's GNOME shortcut tells it only when the chord is pressed and repeated, never when it is let go. With no repeat the letter came up within the repeat delay, and people often let go of Super or Alt a moment after the letter, so a paste waits the repeat delay plus 400 ms after the shortcut's last call, 900 ms by default, or 400 ms when the keyboard doesn't repeat, and as long after a voco --toggle.",
         ),
         (
+            "Keys up, on VOCO's own keyboard",
+            "Outside the snap and without the companion, VOCO's own keyboard makes the same check where VOCO can read your keyboards, which takes the input group: it reads their modifiers once more just before Insert, and with one down it sends no Insert, lets Shift up and keeps the words for the next paste. Where it can't read them it has nothing to check, and on X11 xdotool sends Shift and Insert in one go, so a modifier pressed at that instant, such as the shortcut's when you stop just as words go out, makes the paste another chord and those words are lost.",
+        ),
+        (
             "Three failure outcomes",
             "No change: no Insert was sent, so the words wait for the next try. Rejected: VOCO refused before touching the clipboard, and typing stops. Uncertain: a helper failed after it started, or the paste keys failed after the copy, so typing stops and VOCO never sends those words again.",
         ),
@@ -1273,7 +1277,7 @@ lesson(
             "Unit checks",
             "scripts/test-unit.sh checks the patched libraries, the speech reports and runtime, capture helpers, the IBus engine and the window's Vitest suite.",
         ),
-        ("Rust checks", "cargo fmt, clippy with warnings treated as errors, and cargo test with the update helper included."),
+        ("Rust checks", "cargo fmt, clippy with warnings treated as errors, and cargo test with the update helper included. The same job first model-checks six of VOCO's state machines, written out in specs/tla, so a rule such as \"a held shortcut toggles once\" is checked in every case the model can reach, not only the ones a test names."),
         (
             "Speech checks",
             "CI reuses the native speech runtime from a released package, checked against a fixed checksum, then runs the speech baseline and the worker protocol tests, on Ubuntu 24.04 and in the Debian 13 and Fedora 44 containers. Rust Check & Test runs the protocol tests once more from only the worker files a package ships, staged by stage-speech-worker.py.",
