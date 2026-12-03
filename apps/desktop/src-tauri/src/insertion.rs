@@ -814,9 +814,19 @@ fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
             .map(Some)
             .map_err(companion_failure),
         #[cfg(target_os = "linux")]
-        PasteKeys::Uinput => crate::virtual_keyboard::paste()
+        // The physical keyboards' modifiers, read once more just before
+        // Insert; VOCO's own keyboard never counts among them.
+        PasteKeys::Uinput => crate::virtual_keyboard::paste(crate::evdev_modifiers_held)
             .map(Some)
-            .map_err(InsertionError::uncertain),
+            .map_err(|failure| match failure {
+                crate::virtual_keyboard::PasteError::HeldBack(message) => InsertionError {
+                    held_back: true,
+                    ..InsertionError::no_mutation(message)
+                },
+                crate::virtual_keyboard::PasteError::Uncertain(message) => {
+                    InsertionError::uncertain(message)
+                }
+            }),
         #[cfg(target_os = "linux")]
         PasteKeys::Portal => {
             crate::portal_keys::paste()

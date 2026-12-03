@@ -359,10 +359,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   process, created at startup and reused for the process lifetime, never one per
   paste: the compositor adds a new device late and could lose its first keys, so
   a device younger than 500 ms waits before its first key. It declares only Shift
-  and Insert and sends each event in its own report, 12 ms apart. Ensure it
+  and Insert and sends each event in its own report, 12 ms apart. It reads the
+  physical keyboards' modifiers once more just before Insert, as the portal's
+  keyboard and the companion do: one that went down under its Shift would make
+  the paste another chord, so Shift comes back up alone and the paste is
+  `no-mutation`, its text pending. Where no keyboard is readable there is
+  nothing to read, and a modifier that lands there loses that paste. Ensure it
   exists before the clipboard copy, so a missing device is a `no-mutation`
   failure; after an emit error, release Shift and drop it so the next paste
-  recreates it.
+  recreates it. On X11 `xdotool` sends Shift and Insert in one run, so nothing
+  can be read between them: a modifier that lands there loses that paste.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with
