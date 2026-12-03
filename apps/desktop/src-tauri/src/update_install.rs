@@ -35,6 +35,8 @@ const HELPER_NOT_INSTALLED: i32 = 12;
 /// The most of the helper's error output kept for the message.
 const HELPER_ERROR_BYTES: usize = 4096;
 const MANUAL: &str = "You can still update with the installer command on the release page.";
+/// After a failure that left the new release's program on disk.
+const REPLACED: &str = "VOCO's program was replaced all the same, so quit VOCO and open it again. If it doesn't open, run the installer command on the release page.";
 
 /// What the renderer shows. `received` and `total` come with downloading.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -201,14 +203,16 @@ impl Gate {
         Ok(())
     }
 
-    /// The helper installed nothing: recognition may start again.
+    /// The helper failed and the program on disk is still the one running:
+    /// recognition may start again.
     fn reopen(&mut self) {
         if matches!(self.install, Install::Installing) {
             self.install = Install::Idle;
         }
     }
 
-    /// The helper installed the release.
+    /// The release's files are on disk: the helper installed it, or failed
+    /// after the package manager had replaced VOCO's program.
     fn installed(&mut self) {
         if matches!(self.install, Install::Installing) {
             self.install = Install::Installed;
@@ -464,17 +468,44 @@ fn run(app: &tauri::AppHandle, kind: PackageKind, version: Version, cancel: &Can
             true
         }
         Err(message) => {
-            with_gate(Gate::reopen);
+            // A package manager can fail after it replaced VOCO's files, in
+            // a package's own script for one. This process then runs beside
+            // the new release's files, as after an install that succeeded,
+            // and nothing more starts in it.
+            let replaced = std::env::current_exe()
+                .is_ok_and(|program| program_replaced(Path::new("/proc/self/exe"), &program));
+            with_gate(if replaced {
+                Gate::installed
+            } else {
+                Gate::reopen
+            });
+            let advice = if replaced { REPLACED } else { MANUAL };
             emit(
                 app,
                 InstallEvent::Failed {
                     version: name,
-                    message: format!("{message} {MANUAL}"),
+                    message: format!("{message} {advice}"),
                 },
             );
             false
         }
     }
+}
+
+/// Whether the program at `installed` is no longer the one that runs.
+/// `running` is the kernel's link to this process's own program, which
+/// outlives its name. A package manager writes the new program beside the old
+/// and renames it over it, so the path then leads to another file, or to none
+/// while it is being replaced. A path that can't be read counts as replaced:
+/// nothing shows the running program is still installed.
+fn program_replaced(running: &Path, installed: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(running) = std::fs::metadata(running) else {
+        return false;
+    };
+    std::fs::metadata(installed).map_or(true, |installed| {
+        (installed.dev(), installed.ino()) != (running.dev(), running.ino())
+    })
 }
 
 enum Stop {
@@ -821,6 +852,36 @@ mod tests {
             result.unwrap_err(),
             "The package manager couldn't install the update: apt-get exited with 100."
         );
+    }
+
+    #[test]
+    fn a_program_renamed_over_is_no_longer_the_one_that_runs() {
+        let folder = std::env::temp_dir().join(format!("voco-replaced-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (installed, running, new) = (
+            folder.join("voco"),
+            folder.join("running"),
+            folder.join("voco.dpkg-new"),
+        );
+        std::fs::write(&installed, "old").unwrap();
+        // The kernel's link to a running program is another name for its file.
+        std::fs::hard_link(&installed, &running).unwrap();
+        assert!(!program_replaced(&running, &installed));
+        // As dpkg and rpm install a file: written beside it, renamed over it.
+        std::fs::write(&new, "new").unwrap();
+        std::fs::rename(&new, &installed).unwrap();
+        assert!(program_replaced(&running, &installed));
+        // Removed, as midway through an upgrade: not installed any more.
+        std::fs::remove_file(&installed).unwrap();
+        assert!(program_replaced(&running, &installed));
+        // Nothing to compare with: as before, a failed helper installed nothing.
+        assert!(!program_replaced(&folder.join("none"), &installed));
+        // This test's own program is the one that runs.
+        assert!(!program_replaced(
+            Path::new("/proc/self/exe"),
+            &std::env::current_exe().unwrap()
+        ));
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     /// A gate whose install has downloaded and checked its release.
