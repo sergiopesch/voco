@@ -234,7 +234,7 @@ lesson(
         ),
         (
             "voco --toggle",
-            "A desktop binding can run voco --toggle. It connects once to VOCO's owner-only socket, and the connection itself is the request. It never launches VOCO, changes focus or confirms whether recording started.",
+            "A desktop binding can run voco --toggle. It connects once to VOCO's owner-only socket, and the connection itself is the request. It never launches VOCO, changes focus or confirms whether recording started. A desktop runs the command for the press and again for each repeat while the key is held. So outside the snap VOCO takes a run within 150 ms of the last for a repeat, which toggles nothing. A run after 2 seconds of quiet toggles at once, and one in between toggles 150 ms later unless a repeat follows it, so a held key toggles once.",
         ),
         (
             "Other shortcuts on Wayland",
@@ -254,7 +254,7 @@ lesson(
         ),
         (
             "A held chord repeats",
-            "The entry's command calls the running VOCO's Toggle over D-Bus with dbus-send, which takes a few milliseconds, and only where that fails launches /snap/bin/voco --toggle, which takes about 150 ms. GNOME runs the command for the press and again for each repeat while the chord is held, about every 30 ms once the keyboard's repeat delay has passed, and reports no release of either key. VOCO reads that delay and the repeat interval once from GNOME's keyboard settings, and takes 500 ms and 30 ms when it can't. A call is a repeat, and toggles nothing, only at a repeat's time: the first within 100 ms of one repeat delay after a press, the rest sooner than that after the last. Any other is a new press, and VOCO answers every call, so a repeat never falls back to a launch.",
+            "The entry's command calls the running VOCO's Toggle over D-Bus with dbus-send, which takes a few milliseconds, and only where that fails launches /snap/bin/voco --toggle, which takes about 150 ms. GNOME runs the command for the press and again for each repeat while the chord is held, about every 30 ms once the keyboard's repeat delay has passed, and reports no release of either key. VOCO reads that delay and the repeat interval from GNOME's keyboard settings at startup and follows their changes, and takes 500 ms and 30 ms when it can't read them. A call is a repeat, and toggles nothing, at a repeat's time: the first within 100 ms of one repeat delay after a press, the rest sooner than that after the last. GNOME can also deliver one press twice, so a call at once after a press, within the repeat interval plus 100 ms, is the same press and toggles nothing, and so is each call that follows the last as closely. Any other is a new press, and VOCO answers every call, so a repeat never falls back to a launch.",
         ),
         (
             "GNOME 46",
@@ -267,7 +267,7 @@ lesson(
     ],
     [
         (B + "lib.rs", "Registers the shortcut, reads keyboards on Wayland and emits the toggle."),
-        (B + "shortcut_arbitration.rs", "The 120 ms gate every toggle passes, and the IBus lease."),
+        (B + "shortcut_arbitration.rs", "The 120 ms gate every toggle passes, the IBus lease, and the repeats of a held voco --toggle key."),
         (
             B + "hotkey_state.rs",
             "Tracks which keys each keyboard holds and counts the keyboards that can send each preset, so unplugging one can't leave a modifier stuck.",
@@ -276,7 +276,7 @@ lesson(
         (B + "panel_setup.rs", "Names the fix in the shortcut notices."),
         (B + "panel.rs", "The GNOME companion's D-Bus service and its shortcut lease."),
         (B + "gnome_shortcut.rs", "The snap's shortcut as VOCO's entry in GNOME's keyboard shortcuts: keeping it in step, the repeat filter and the keys VOCO follows."),
-        (B + "gnome_custom_shortcut.rs", "The snap's GNOME custom shortcut on GNOME 46, added only when nothing else uses the chord."),
+        (B + "gnome_custom_shortcut.rs", "The snap's GNOME custom shortcut, added only when nothing else uses the chord."),
         (B + "shortcut_chord.rs", "A shortcut in the spellings GNOME takes, and back from GNOME's description of its keys."),
         ("packaging/snap/schemas/voco-gnome-custom-shortcut.gschema.xml", "GNOME's custom-shortcut keys, which the snap carries."),
         (B + "config.rs", "DEFAULT_HOTKEY, the shortcut of a new setup and of a reset."),
@@ -307,7 +307,7 @@ lesson(
     [
         "On Wayland, Rust records through libpulse from PipeWire's Pulse service, which gives each source the identity VOCO needs to select it. It takes 44,100 samples per second on two channels and averages them into one.",
         "On X11, the window records through WebKit with an AudioWorklet. With no microphone chosen it asks Rust for the label of the sound server's default source and opens the WebKit device with that label, because WebKit by itself opens the first device it lists. If WebKit offers only the older ScriptProcessor fallback, VOCO can't confirm that it receives every sample. It shows \"Dictation won't be typed\" and never pastes that recording.",
-        "Silence is valid audio, so a long pause never ends a recording. VOCO stops on its own only when capture fails or after ten minutes.",
+        "Silence is valid audio, so a long pause never ends a recording. A dictation ends on its own only when capture or recognition fails, or after ten minutes.",
     ],
     [
         (
@@ -384,7 +384,7 @@ lesson(
         "Deletes the words so far",
     ],
     0,
-    "The health checks look for capture that stopped delivering samples, not for quiet. Only a capture failure or the ten-minute limit ends a recording on its own.",
+    "The health checks look for capture that stopped delivering samples, not for quiet. Only a failure of capture or recognition, or the ten-minute limit, ends a dictation on its own.",
     "wave",
 )
 
@@ -395,7 +395,7 @@ lesson(
     [
         "VOCO cuts the audio into packets of one tenth of a second and sends one request to the worker at a time. Each request carries the recording's session name and a number that grows by one.",
         "Each answer holds the whole transcript so far. VOCO compares it with the previous one and passes on only the new ending. Words never change once they move on.",
-        "If recognition falls more than three seconds behind, or rewrites words it already gave, VOCO stops transcribing this recording. Words already pasted stay where they are.",
+        "If recognition falls more than three seconds behind, or rewrites words it already gave, VOCO stops transcribing this recording and ends the dictation. Words already pasted stay where they are.",
     ],
     [
         (
@@ -420,7 +420,7 @@ lesson(
         ),
         (
             "No rewrites",
-            "If an answer changes earlier words, VOCO stops with \"Recognition revised earlier words, so VOCO stopped transcribing.\" Either way you see \"Dictation interrupted\", and the words already pasted stay.",
+            "If an answer changes earlier words, VOCO stops with \"Recognition revised earlier words, so VOCO stopped transcribing.\" Either way the dictation ends at once and you see \"Dictation interrupted\". The words already pasted stay. After a backlog, VOCO first types the words it had recognized and not yet typed. After a revision it types nothing more, because the revision puts those words in doubt.",
         ),
         (
             "Three paste outcomes",
@@ -470,7 +470,7 @@ lesson(
         ("Start", "A start names the session, 1 to 80 characters long, and a number that is 0 or more."),
         (
             "Push",
-            "Each push carries at most one second of mono audio at 8,000 to 96,000 Hz. The rate stays the same for the whole session, and every value must be a finite number.",
+            "Each push carries at most one second of mono audio at 8,000 to 96,000 Hz. The rate stays the same for the whole session, and every value must be a finite number. VOCO sends the samples as 32-bit numbers packed into one string, audio_f32; the worker also takes a plain list of numbers, audio, and a push must name exactly one of the two.",
         ),
         (
             "Answer",
@@ -505,7 +505,7 @@ lesson(
         ),
         (
             "No replay",
-            "If the worker dies during a recording, the next push or finish gets \"worker lost\". Transcription ends for that recording, and the next recording starts a new worker.",
+            "If the worker dies during a recording, the next push or finish gets \"worker lost\". Transcription ends for that recording, a dictation ends with it, and the next recording starts a new worker.",
         ),
         (
             "A processor it can't run on",
@@ -673,11 +673,11 @@ lesson(
         ),
         (
             "Keys from inside GNOME Shell",
-            "On GNOME Wayland, while the companion is attached and the copy GNOME has loaded asks VOCO for work, the companion presses Shift and Insert from inside the Shell with a keyboard of its own, 12 ms apart. It keeps one NextRequest call waiting on VOCO; VOCO answers it with the paste and waits up to 1 second for PasteDone, which carries the moment the Insert press went out. A refusal, because a modifier is held or another paste is in flight, sends no keys, so the words wait, and so does a paste no call took in that second, which VOCO then withdraws. A paste taken but not reported in time is uncertain. Everywhere else, VOCO's own virtual keyboard presses the keys, except in the snap, which can't open /dev/uinput.",
+            "On GNOME Wayland, while the companion is attached and the copy GNOME has loaded asks VOCO for work, the companion presses Shift and Insert from inside the Shell with a keyboard of its own, 12 ms apart. It keeps one NextRequest call waiting on VOCO; VOCO answers it with the paste and waits up to 1 second for PasteDone, which carries the moment the Insert press went out. The companion reads the modifiers once more just before Insert, and when one went down under its own Shift it lets Shift up alone and refuses. A refusal, because a modifier is held or another paste is in flight, sends no Insert, so the words wait, and so does a paste no call took in that second, which VOCO then withdraws. A paste taken but not reported in time is uncertain. Everywhere else, VOCO's own virtual keyboard presses the keys, except in the snap, which can't open /dev/uinput.",
         ),
         (
             "Keys through GNOME's portal",
-            "In the snap on GNOME Wayland, when the companion doesn't ask for work, the keys go through GNOME's RemoteDesktop portal, in a session that has only a keyboard. Allow typing, in setup or Settings, shows GNOME's dialog once: turn on Allow Remote Interaction, then choose Share. GNOME returns a restore token, which VOCO keeps beside its settings as remote-desktop-token, so each later session starts without a dialog. Where GNOME's portal also holds the shortcut, the session asks for GNOME's own keyboard connection, which speaks libei's protocol, and from GNOME 50 GNOME reports over it which modifier keys are down. VOCO then sends its keys through that connection; elsewhere it sends them with the portal's NotifyKeyboardKeycode. Either way each paste sends Shift, Insert and their releases, 12 ms apart, and never another key. A failure after Shift went out is uncertain, and VOCO then releases Shift.",
+            "In the snap on GNOME Wayland, when the companion doesn't ask for work, the keys go through GNOME's RemoteDesktop portal, in a session that has only a keyboard. Allow typing, in setup or Settings, shows GNOME's dialog once: turn on Allow Remote Interaction, then choose Share. GNOME returns a restore token, which VOCO keeps beside its settings as remote-desktop-token, so each later session starts without a dialog. From GNOME 48, the session asks for GNOME's own keyboard connection, which speaks libei's protocol, and from GNOME 50 GNOME reports over it which modifier keys are down. VOCO then sends its keys through that connection; elsewhere it sends them with the portal's NotifyKeyboardKeycode. Either way each paste sends Shift, Insert and their releases, 12 ms apart, and never another key. A failure after Shift went out is uncertain, and VOCO then releases Shift.",
         ),
         (
             "A session only while you dictate",
@@ -688,8 +688,12 @@ lesson(
             "On GNOME 50 the keyboard connection tells VOCO whether Shift, Control, Alt, Super or AltGr is down, and nothing else about the keyboard, so a paste waits only while one really is: keys sent under Super or Alt would make another chord, which pastes nothing. VOCO reads them once more just before Insert, and when one went down under its own Shift it sends no Insert and keeps the words for the next paste. Where GNOME reports no modifiers, as GNOME 46 never does, VOCO's GNOME shortcut tells it only when the chord is pressed and repeated, never when it is let go. With no repeat the letter came up within the repeat delay, and people often let go of Super or Alt a moment after the letter, so a paste waits the repeat delay plus 400 ms after the shortcut's last call, 900 ms by default, or 400 ms when the keyboard doesn't repeat, and as long after a voco --toggle.",
         ),
         (
+            "Keys up, on VOCO's own keyboard",
+            "Outside the snap and without the companion, VOCO's own keyboard makes the same check where VOCO can read your keyboards, which takes the input group: it reads their modifiers once more just before Insert, and with one down it sends no Insert, lets Shift up and keeps the words for the next paste. Where it can't read them it has nothing to check, and on X11 xdotool sends Shift and Insert in one go, so a modifier pressed at that instant, such as the shortcut's when you stop just as words go out, makes the paste another chord and those words are lost.",
+        ),
+        (
             "Three failure outcomes",
-            "No change: no keys were sent, so the words wait for the next try. Rejected: VOCO refused before touching the clipboard, and typing stops. Uncertain: a helper failed after it started, or the paste keys failed after the copy, so typing stops and VOCO never sends those words again.",
+            "No change: no Insert was sent, so the words wait for the next try. Rejected: VOCO refused before touching the clipboard, and typing stops. Uncertain: a helper failed after it started, or the paste keys failed after the copy, so typing stops and VOCO never sends those words again.",
         ),
         (
             "Checked before recording",
@@ -701,7 +705,7 @@ lesson(
         ),
         (
             "Nothing while the screen is locked",
-            "VOCO follows logind's LockedHint for the session it started in. While the screen is locked, a paste fails with \"The screen is locked, so VOCO sent no paste keys.\" and no shortcut starts dictation. Locking the screen during a dictation stops it, and VOCO shows \"Dictation stopped\" with \"VOCO stopped listening when the screen locked.\" GNOME doesn't end a remote desktop session at the lock, so VOCO closes the snap's typing session itself.",
+            "VOCO follows logind's LockedHint for the session it started in. While the screen is locked, a paste fails with \"The screen is locked, so VOCO sent no paste keys.\" and no shortcut starts dictation. Locking the screen during a dictation stops it, and VOCO shows \"Dictation stopped\" with \"VOCO stopped listening when the screen locked.\" A dictation still starting when the screen locks is cancelled where it stands, so no typing session or microphone opens behind the lock. GNOME doesn't end a remote desktop session at the lock, so VOCO closes the snap's typing session itself.",
         ),
         (
             "VOCO steps aside",
@@ -760,7 +764,7 @@ lesson(
     [
         "When you stop, VOCO flushes the microphone and sends the audio the worker hasn't heard yet, including the last partial packet. Then it asks for the final transcript and pastes the last words, and after a finished sentence, one space.",
         "If some words couldn't be pasted, VOCO copies them to the clipboard and tells you. If even the copy fails, the words wait in Review.",
-        "A recognition failure is different. VOCO copies nothing, because the transcript may be missing words, and asks you to check your text field.",
+        "A recognition failure ends the dictation at once, without waiting for you. VOCO first types the words it had recognized but not yet typed, or copies them, then asks you to check your text field, because words may be missing.",
     ],
     [
         (
@@ -800,7 +804,7 @@ lesson(
         ),
         (
             "When recognition fails",
-            "VOCO shows \"Dictation interrupted\" with \"Some words may be missing. Check your text field before starting again.\" If no words were recognized yet, the message starts \"Nothing was typed.\" and gives the reason instead. Nothing is copied.",
+            "The dictation ends at once, without waiting for Stop or for the worker, which may never answer. Words recognized before the failure and not yet typed go out first, without a trailing space, and what can't be pasted is copied, or kept in Review, as at Stop. After a revision, the words not yet typed are neither typed nor copied, because the revision puts them in doubt. Unless the words went to Review, VOCO then shows \"Dictation interrupted\" with \"Some words may be missing. Check your text field before starting again.\" If no words were recognized yet, the message starts \"Nothing was typed.\" and gives the reason instead.",
         ),
         (
             "Unconfirmed audio is never typed",
@@ -942,7 +946,7 @@ lesson(
         ),
         (
             "The root helper",
-            "Only pkexec runs /usr/libexec/voco-update-helper, through a polkit action that always asks for an administrator's password. It sets its own umask, 022, because pkexec keeps the caller's, so nothing it creates is writable by your group. It takes just the folder and the version, copies the three files into /var/cache/voco-update, checks them again, refuses a release that isn't newer than the installed one, and runs apt-get install or dnf install on that copy. VOCO then restarts. You can cancel only the download, and from the password prompt until VOCO exits no recording can start.",
+            "Only pkexec runs /usr/libexec/voco-update-helper, through a polkit action that always asks for an administrator's password. It sets its own umask, 022, because pkexec keeps the caller's, so nothing it creates is writable by your group. It takes just the folder and the version, copies the three files into /var/cache/voco-update, checks them again, refuses a release that isn't newer than the installed one, and runs apt-get install or dnf install on that copy. VOCO then restarts. You can cancel only the download, and a Cancel that arrives while the release is checked still stops the install before the password prompt. From the prompt until VOCO exits no recording can start, even if the restart fails. If the package manager fails after it replaced VOCO's program, VOCO starts no recording and no other install either, and says to quit VOCO and open it again.",
         ),
         (
             "Two channels",
@@ -1273,7 +1277,7 @@ lesson(
             "Unit checks",
             "scripts/test-unit.sh checks the patched libraries, the speech reports and runtime, capture helpers, the IBus engine and the window's Vitest suite.",
         ),
-        ("Rust checks", "cargo fmt, clippy with warnings treated as errors, and cargo test with the update helper included."),
+        ("Rust checks", "cargo fmt, clippy with warnings treated as errors, and cargo test with the update helper included. The same job first model-checks six of VOCO's state machines, written out in specs/tla, so a rule such as \"a held shortcut toggles once\" is checked in every case the model can reach, not only the ones a test names."),
         (
             "Speech checks",
             "CI reuses the native speech runtime from a released package, checked against a fixed checksum, then runs the speech baseline and the worker protocol tests, on Ubuntu 24.04 and in the Debian 13 and Fedora 44 containers. Rust Check & Test runs the protocol tests once more from only the worker files a package ships, staged by stage-speech-worker.py.",
@@ -1310,7 +1314,7 @@ lesson(
         ),
         (
             "Paste against Mutter",
-            "On each Shell it runs, the companion suite pastes into a GTK field 200 times through the companion and 200 times through Mutter's RemoteDesktop API, taking turns. Every paste must arrive exactly, and from the request to the Insert press the companion's median may be at most 1 ms above Mutter's, and its 99th percentile at most 2 ms. 20 more pastes go to a field under XWayland. Pastes asked for by another connection, with a modifier held, while one is in flight, at the lock screen or after disabling must send no key. After the menu was opened with the pointer, an item chosen and VOCO's state changed, the Shell's keyboard focus must be on the stage and a paste must arrive.",
+            "On each Shell it runs, the companion suite pastes into a GTK field 200 times through the companion and 200 times through Mutter's RemoteDesktop API, taking turns. Every paste must arrive exactly, and from the request to the Insert press the companion's median may be at most 1 ms above Mutter's, and its 99th percentile at most 2 ms. 20 more pastes go to a field under XWayland. Pastes asked for by another connection, with a modifier held, while one is in flight, at the lock screen or after disabling must send no key. A modifier that goes down under the companion's own Shift must get no Insert and a refusal, never a paste reported done that typed nothing. After the menu was opened with the pointer, an item chosen and VOCO's state changed, the Shell's keyboard focus must be on the stage and a paste must arrive.",
         ),
         (
             "GNOME 50 and 51, headless",
@@ -1340,7 +1344,7 @@ lesson(
     [
         ("scripts/test-unit.sh", "The fast checks behind npm test."),
         (".github/workflows/ci.yml", "The ten CI jobs."),
-        ("scripts/test-gnome-portals.py", "Types and takes the shortcut through GNOME's real portals, as the snap does."),
+        ("scripts/test-gnome-portals.py", "Types through GNOME's real portal and takes the shortcut through GNOME's keyboard shortcuts, as the snap does."),
         ("scripts/test-gnome-portals.sh", "Starts the portal suite's private session."),
         (B + "portal_fixture.rs", "Runs VOCO's portal code as the snap for the portal suite."),
         ("scripts/test-snap-dbus-probe.py", "Drives the probe snap on the session bus, as GNOME Shell would."),
@@ -1669,7 +1673,7 @@ lesson(
         ),
         (
             "Paste keys from the Shell",
-            "For a paste, the companion presses Shift and Insert with one virtual keyboard per enable, 12 ms apart, then reports PasteDone with the time the Insert press went out. VOCO takes a report only from the attached Shell and only for its open request. The companion refuses with ModifiersHeld while a modifier is held and with Busy while another paste is in flight. Disabled during a paste, it releases the keys it holds and reports Disabled, which VOCO treats as uncertain, and GNOME disables it at the lock screen.",
+            "For a paste, the companion presses Shift and Insert with one virtual keyboard per enable, 12 ms apart, then reports PasteDone with the time the Insert press went out. VOCO takes a report only from the attached Shell and only for its open request. The companion refuses with ModifiersHeld while a modifier is held and with Busy while another paste is in flight. It reads the modifiers once more just before Insert: when one went down under its own Shift, it sends no Insert, lets Shift up alone and refuses with ModifiersHeld. After a ModifiersHeld or Busy refusal VOCO keeps the words for the next paste. Disabled during a paste, it releases the keys it holds and reports Disabled, which VOCO treats as uncertain, and GNOME disables it at the lock screen.",
         ),
         (
             "Setup messages",
@@ -1715,7 +1719,7 @@ lesson(
         ("integrations/gnome/voco-panel@sergiopesch.com/shortcut.js", "The Wayland grab and its lease renewals."),
         ("integrations/gnome/voco-panel@sergiopesch.com/version.js", "The Shell's major version, where the code differs between them."),
         ("integrations/gnome/voco-panel@sergiopesch.com/model.js", "The bar weights, the height formula, when Stop can be offered and which presets the Shell may grab."),
-        ("integrations/gnome/voco-panel@sergiopesch.com/metadata.json", "Declares GNOME 46, 48, 50 and 51 and companion version 24 as its version-name, which extensions.gnome.org keeps."),
+        ("integrations/gnome/voco-panel@sergiopesch.com/metadata.json", "Declares GNOME 46, 48, 50 and 51 and companion version 25 as its version-name, which extensions.gnome.org keeps."),
         (B + "panel.rs", "VOCO's D-Bus service for the companion: Attach, state, the shortcut lease and the work it hands out through NextRequest."),
         (B + "panel_setup.rs", "Checks and enables the companion, and caches the result."),
         (B + "tray.rs", "The tray icon, hidden while the companion is attached."),
@@ -1810,7 +1814,7 @@ lesson(
         (B + "confinement.rs", "Knows when VOCO runs as its snap."),
         (B + "portal_keys.rs", "The snap's paste keys through GNOME's RemoteDesktop portal."),
         (B + "gnome_shortcut.rs", "The snap's shortcut as VOCO's entry in GNOME's keyboard shortcuts."),
-        (B + "gnome_custom_shortcut.rs", "The snap's GNOME custom shortcut on GNOME 46."),
+        (B + "gnome_custom_shortcut.rs", "The snap's GNOME custom shortcut."),
         ("integrations/gnome/voco-panel@sergiopesch.com/shortcut.js", "The GNOME grab on Wayland."),
         ("integrations/gnome/voco-panel@sergiopesch.com/paster.js", "The GNOME paste keys on Wayland."),
         ("packaging/udev/70-voco-uinput.rules", "Gives the active session's user access to /dev/uinput."),
