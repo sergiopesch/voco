@@ -363,7 +363,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   physical keyboards' modifiers once more just before Insert, as the portal's
   keyboard and the companion do: one that went down under its Shift would make
   the paste another chord, so Shift comes back up alone and the paste is
-  `no-mutation`, its text pending. Ensure it
+  `no-mutation`, its text pending. Where no keyboard is readable there is
+  nothing to read, and a modifier that lands there loses that paste. Ensure it
   exists before the clipboard copy, so a missing device is a `no-mutation`
   failure; after an emit error, release Shift and drop it so the next paste
   recreates it. On X11 `xdotool` sends Shift and Insert in one run, so nothing

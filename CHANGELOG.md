@@ -38,7 +38,10 @@ the upgrade.
   typed and the words were counted as typed. The keyboard now reads the
   physical modifiers again just before Insert and, with one down, sends no
   Insert, lets Shift up and returns `no-mutation`, as the portal's keyboard
-  (#308) and the panel (#354) do (#388). X11 still has this (#387).
+  (#308) and the panel (#354) do (#388). In a desktop with a modifier tapped
+  around every paste, 2026.0.75 typed 5 of 12 dictations exactly and this
+  keyboard 12 of 12. It needs readable keyboards: without them (#390) and on
+  X11 (#387) the loss remains.
 - A Stop that came after a start had begun and before "starting" was shown
   was dropped. The screen lock's Stop is sent once, so a lock in that moment
   left the recording to start and run behind the locked screen. A session
