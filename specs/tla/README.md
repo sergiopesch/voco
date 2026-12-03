@@ -26,7 +26,8 @@ VOCO_TLA_TOOLS=~/tla2tools.jar scripts/check-specs.sh
 11 or later. The script checks every `.cfg` here against the module it is named
 after, `Module.cfg` or `Module.name.cfg`, and fails on the first property a
 model violates, with TLC's trace of how it got there. Module names as arguments
-check only those. CI doesn't run it.
+check only those. CI's Rust job runs it on every pull request, with TLC 1.7.4
+pinned by its hash.
 
 ## What a model covers
 

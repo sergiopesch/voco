@@ -331,6 +331,16 @@ jobs:
           workspaces: apps/desktop/src-tauri
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
+      # The state machines' TLA+ models, each checked with TLC against every
+      # property it names. The checker is the TLA+ project's release, pinned
+      # by its hash; the runner image carries the Java it needs.
+      - name: TLA+ models of the state machines
+        timeout-minutes: 5
+        run: |
+          curl -fsSL --retry 6 --retry-delay 10 -o "$RUNNER_TEMP/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check --strict
+          VOCO_TLA_TOOLS="$RUNNER_TEMP/tla2tools.jar" scripts/check-specs.sh
+
       - name: Cargo fmt
         working-directory: apps/desktop/src-tauri
         run: cargo fmt --check

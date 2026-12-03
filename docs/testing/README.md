@@ -331,15 +331,15 @@ records why VOCO keeps its engine, with the harness and every run's per-utteranc
 results. Neither
 `npm test` nor CI runs it.
 
+`scripts/check-specs.sh` model-checks the TLA+ specifications in
+[specs/tla](../../specs/tla/README.md) with TLC. It needs Java and
+`VOCO_TLA_TOOLS`, the path of a `tla2tools.jar` from the TLA+ project's
+releases, and takes module names to check only those. CI's Rust job runs it.
+
 ## Suites CI doesn't run
 
 These need programs or permissions that CI doesn't have. A run is evidence only
 for the host it ran on. Where you don't run them, record them as unavailable.
-
-`scripts/check-specs.sh` model-checks the TLA+ specifications in
-[specs/tla](../../specs/tla/README.md) with TLC. It needs Java and
-`VOCO_TLA_TOOLS`, the path of a `tla2tools.jar` from the TLA+ project's
-releases, and takes module names to check only those.
 
 | Script | What runs | Needs |
 | --- | --- | --- |

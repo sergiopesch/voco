@@ -957,7 +957,8 @@ the repository.
 `scripts/check-specs.sh` model-checks the TLA+ specifications in `specs/tla`
 with TLC, given `VOCO_TLA_TOOLS`, the path of a `tla2tools.jar`, and Java. Run
 it after a change to a state machine that has a model, and to the model itself.
-CI doesn't run it.
+CI's Rust job runs it with TLC 1.7.4, pinned by its hash, so a model that no
+longer holds fails the pull request.
 
 `scripts/check-speech.sh` measures recognition through the real worker after
 `scripts/provision-ci-speech.sh`: the accuracy gate, word error rate and latency on
