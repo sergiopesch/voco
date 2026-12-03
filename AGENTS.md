@@ -468,8 +468,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   session's explicit Stop; stale tokens can't stop a newer session. VOCO stops
   waiting for an append's receipt when its field is revoked or after 2 s, and
   reports that delivery uncertain. The browser may still answer it: that one
-  late receipt is expected and changes nothing, where any other receipt
-  without a request ends the connection.
+  late receipt is expected and changes nothing, for each of up to eight such
+  requests at once, where any other receipt without a request ends the
+  connection.
 
 ### Shortcut
 

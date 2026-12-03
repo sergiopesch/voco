@@ -3,7 +3,7 @@ use crate::browser_protocol::{self as protocol, BrowserMessage};
 use crate::browser_socket;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::net::Shutdown;
 use std::os::unix::fs::PermissionsExt;
@@ -14,6 +14,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const CLAIM_TTL: Duration = Duration::from_secs(2);
 const SESSION_TTL: Duration = Duration::from_secs(600);
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(2);
+/// How many requests VOCO stopped waiting for are remembered at once. A tab's
+/// receipt comes before its next trigger, so it takes that many tabs, each
+/// with a fault of its own, to have as many outstanding.
+const ABANDONED_KEPT: usize = 8;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,11 +84,12 @@ struct State {
     trigger: Option<Trigger>,
     session: Option<Session>,
     pending: Option<Pending>,
-    /// The request VOCO stopped waiting for, sent and still unanswered: its
-    /// field was revoked, or its receipt was two seconds late. The browser
-    /// may still answer it, and that one late receipt is expected, where any
-    /// other receipt without a request ends the connection.
-    abandoned: Option<Pending>,
+    /// The requests VOCO stopped waiting for, sent and still unanswered: the
+    /// field was revoked, or the receipt was two seconds late. The browser
+    /// may still answer each, and that one late receipt is expected, where
+    /// any other receipt without a request ends the connection. The oldest
+    /// is forgotten past `ABANDONED_KEPT`.
+    abandoned: VecDeque<Pending>,
     used_tokens: HashSet<String>,
     last_trigger: Option<(String, String, bool)>,
 }
@@ -390,7 +395,12 @@ impl BrowserBroker {
             {
                 invalidate(&mut state, true);
                 // VOCO has decided without the receipt, which may still come.
-                state.abandoned = state.pending.take();
+                if let Some(pending) = state.pending.take() {
+                    if state.abandoned.len() == ABANDONED_KEPT {
+                        state.abandoned.pop_front();
+                    }
+                    state.abandoned.push_back(pending);
+                }
                 return Err("Browser delivery is uncertain; automatic retry is disabled.".into());
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -552,6 +562,8 @@ fn disconnect(
             Vec::new()
         } else {
             state.connection = None;
+            // No receipt of a closed connection can come any more.
+            state.abandoned.retain(|p| p.connection != id);
             let mut tokens = Vec::with_capacity(2);
             if let Some(session) = state.session.as_mut().filter(|s| s.connection == id) {
                 if !session.stop_seen {
@@ -699,19 +711,18 @@ fn receive(
             committed_characters,
             reason,
         } => {
-            // The answer to the request VOCO stopped waiting for arrives
+            // The answer to a request VOCO stopped waiting for arrives
             // once, late. Its outcome changes nothing: that delivery was
             // already reported uncertain and its session revoked.
             // Request IDs are never reused, so it can't be taken for the
             // answer to a request that is pending now.
             let late = state
                 .abandoned
-                .as_ref()
-                .is_some_and(|p| p.connection == connection && p.request_id == request_id);
-            let p = if late {
-                state.abandoned.as_mut()
-            } else {
-                state.pending.as_mut()
+                .iter()
+                .position(|p| p.connection == connection && p.request_id == request_id);
+            let p = match late {
+                Some(index) => state.abandoned.get_mut(index),
+                None => state.pending.as_mut(),
             }
             .ok_or(())?;
             if p.receipt.is_some()
@@ -733,10 +744,11 @@ fn receive(
             if !valid_count {
                 return Err(());
             }
-            if late {
-                state.abandoned = None;
-            } else {
-                p.receipt = Some(outcome);
+            match late {
+                Some(index) => {
+                    state.abandoned.remove(index);
+                }
+                None => p.receipt = Some(outcome),
             }
             Ok(None)
         }
@@ -1144,6 +1156,59 @@ mod tests {
         assert_eq!(result.finalization_outcome, None);
         assert!(!result.ownership_intact);
     }
+    #[test]
+    fn late_receipts_of_two_tabs_keep_the_connection_whatever_their_order() {
+        // Two tabs, each with a field that changed under an append: VOCO
+        // gives up on both requests before either receipt has arrived.
+        for first_answers_first in [true, false] {
+            let (broker, mut browser, rx) = fixture();
+            let mut abandoned = Vec::new();
+            // The renderer's session, and the browser session the broker
+            // allocates for it, which appends name.
+            for (session, allocated, token, document) in [(7, 1, "a", "b"), (8, 2, "c", "d")] {
+                send(&mut browser, &json!({"protocol":protocol::PROTOCOL,"type":"trigger","token":token.repeat(48),"documentId":document.repeat(48),"mode":"dictation"})).unwrap();
+                let id = rx.recv_timeout(Duration::from_secs(1)).unwrap().trigger_id;
+                let (worker, trigger_id) = (broker.clone(), id.clone());
+                let start = std::thread::spawn(move || worker.start(session, &trigger_id));
+                let claim = read(&mut browser);
+                assert_eq!(claim["type"], "claim");
+                send(&mut browser, &receipt(&claim, "applied", 0)).unwrap();
+                assert!(start.join().unwrap().unwrap().ready);
+                let worker = broker.clone();
+                let append = std::thread::spawn(move || worker.append(allocated, "", "done"));
+                let request = read(&mut browser);
+                send(&mut browser, &json!({"protocol":protocol::PROTOCOL,"type":"invalidate","token":token.repeat(48),"documentId":document.repeat(48),"reason":"field-changed"})).unwrap();
+                assert!(append.join().unwrap().is_err());
+                send(&mut browser, &json!({"protocol":protocol::PROTOCOL,"type":"stop","token":token.repeat(48),"documentId":document.repeat(48)})).unwrap();
+                assert_eq!(
+                    rx.recv_timeout(Duration::from_secs(1)).unwrap().action,
+                    "stop"
+                );
+                // The release tells the tab its token is done.
+                broker.release(&id).unwrap();
+                assert_eq!(read(&mut browser)["type"], "cancel");
+                abandoned.push(request);
+            }
+            if !first_answers_first {
+                abandoned.reverse();
+            }
+            for request in &abandoned {
+                send(&mut browser, &receipt(request, "rejected", 0)).unwrap();
+            }
+            // The connection still serves the browser: a third tab starts.
+            send(&mut browser, &json!({"protocol":protocol::PROTOCOL,"type":"trigger","token":"e".repeat(48),"documentId":"f".repeat(48),"mode":"dictation"})).unwrap();
+            assert_eq!(
+                rx.recv_timeout(Duration::from_secs(1)).unwrap().action,
+                "start",
+                "first answers first: {first_answers_first}"
+            );
+            assert!(broker.get_status().available);
+            // Each late receipt counted once: a second copy ends the connection.
+            send(&mut browser, &receipt(&abandoned[0], "rejected", 0)).unwrap();
+            assert!(protocol::read_frame(&mut browser).is_err());
+        }
+    }
+
     #[test]
     fn a_receipt_that_arrives_after_voco_stopped_waiting_keeps_the_connection() {
         // content.js revokes a field that changed and then answers the append
