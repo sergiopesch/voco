@@ -96,19 +96,71 @@ const PASTE_STEPS: [(KeyCode, i32); 4] = [
     (KeyCode::KEY_LEFTSHIFT, 0),
 ];
 
+/// Why a paste gesture typed nothing, or may have typed something.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PasteError {
+    /// No Insert was sent: a modifier went down under VOCO's Shift, which
+    /// came back up alone. The text goes again once the modifier is up.
+    HeldBack(String),
+    /// A key may have gone out, or the keyboard can't be used.
+    Uncertain(String),
+}
+
+const WENT_DOWN: &str = "A modifier key went down as VOCO typed, so it sent no paste keys.";
+
+/// The gesture's keys through `emit`, with `gap` between them. `modifier_held`
+/// is read once more where it decides, just before Insert: a modifier that
+/// went down since the caller's wait, as the shortcut's does when it is
+/// pressed to stop just as words go out, would make Shift+Insert another
+/// chord, which types nothing while VOCO counts the words as typed. Unknown
+/// state doesn't hold a paste back.
+fn gesture(
+    mut emit: impl FnMut(KeyCode, i32) -> Result<(), String>,
+    modifier_held: impl Fn() -> Option<bool>,
+    gap: impl Fn(),
+) -> Result<Instant, PasteError> {
+    let mut inserted = None;
+    for (index, (key, value)) in PASTE_STEPS.into_iter().enumerate() {
+        if index > 0 {
+            gap();
+        }
+        let insert = (key, value) == (KeyCode::KEY_INSERT, 1);
+        if insert && modifier_held() == Some(true) {
+            return Err(match emit(KeyCode::KEY_LEFTSHIFT, 0) {
+                Ok(()) => PasteError::HeldBack(WENT_DOWN.into()),
+                Err(error) => PasteError::Uncertain(format!(
+                    "VOCO's Shift may still be down: {error}. Automatic typing stopped."
+                )),
+            });
+        }
+        if let Err(error) = emit(key, value) {
+            // Never leave Shift held for the focused app.
+            let _ = emit(KeyCode::KEY_LEFTSHIFT, 0);
+            return Err(PasteError::Uncertain(format!(
+                "The virtual keyboard stopped accepting keys: {error}."
+            )));
+        }
+        if insert {
+            inserted = Some(Instant::now());
+        }
+    }
+    inserted.ok_or_else(|| PasteError::Uncertain("The paste keys never pressed Insert.".into()))
+}
+
 /// Send one paste gesture. The caller has already copied the text and waited
-/// for the shortcut's modifiers to be released. Returns when the Insert press
-/// went out: the app reads the selection only after it, not during the wait
-/// for a young device or the gap after Shift.
-pub fn paste() -> Result<Instant, String> {
+/// for the shortcut's modifiers to be released; `modifier_held` says whether
+/// a physical one is down now. Returns when the Insert press went out: the
+/// app reads the selection only after it, not during the wait for a young
+/// device or the gap after Shift.
+pub fn paste(modifier_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError> {
     let mut keyboard = slot();
     if keyboard.is_none() {
         drop(keyboard);
-        ensure()?;
+        ensure().map_err(PasteError::Uncertain)?;
         keyboard = slot();
     }
     let Some(Keyboard { device, created }) = keyboard.as_mut() else {
-        return Err(ACCESS_HELP.into());
+        return Err(PasteError::Uncertain(ACCESS_HELP.into()));
     };
     let young = ADD_SETTLE.saturating_sub(created.elapsed());
     if !young.is_zero() {
@@ -116,30 +168,21 @@ pub fn paste() -> Result<Instant, String> {
     }
     // Checked again after the copy and the modifier wait: the session may
     // have switched since the caller's check.
-    require_active_session()?;
-    let mut inserted = None;
-    for (index, (key, value)) in PASTE_STEPS.into_iter().enumerate() {
-        if index > 0 {
-            std::thread::sleep(KEY_GAP);
-        }
-        if let Err(error) = device.emit(&[InputEvent::new(EventType::KEY.0, key.0, value)]) {
-            // Never leave Shift held for the focused app; the next paste
-            // recreates the device.
-            let _ = device.emit(&[InputEvent::new(
-                EventType::KEY.0,
-                KeyCode::KEY_LEFTSHIFT.0,
-                0,
-            )]);
-            *keyboard = None;
-            return Err(format!(
-                "The virtual keyboard stopped accepting keys: {error}."
-            ));
-        }
-        if (key, value) == (KeyCode::KEY_INSERT, 1) {
-            inserted = Some(Instant::now());
-        }
+    require_active_session().map_err(PasteError::Uncertain)?;
+    let result = gesture(
+        |key, value| {
+            device
+                .emit(&[InputEvent::new(EventType::KEY.0, key.0, value)])
+                .map_err(|error| error.to_string())
+        },
+        modifier_held,
+        || std::thread::sleep(KEY_GAP),
+    );
+    if matches!(result, Err(PasteError::Uncertain(_))) {
+        // The next paste recreates the device.
+        *keyboard = None;
     }
-    inserted.ok_or_else(|| "The paste keys never pressed Insert.".to_string())
+    result
 }
 
 #[cfg(test)]
@@ -166,6 +209,86 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// What one gesture did: the keys that went out, how often the modifiers
+    /// were read, the gaps taken, and how it ended.
+    struct Run {
+        sent: Vec<(KeyCode, i32)>,
+        reads: usize,
+        gaps: usize,
+        result: Result<(), PasteError>,
+    }
+
+    /// The gesture with `held` as the modifiers' answer and `failing` as the
+    /// index of an emit that fails.
+    fn run(held: Option<bool>, failing: Option<usize>) -> Run {
+        let sent = std::cell::RefCell::new(Vec::new());
+        let (reads, gaps) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let result = gesture(
+            |key, value| {
+                if failing == Some(sent.borrow().len()) {
+                    sent.borrow_mut().push((KeyCode::KEY_RESERVED, -1));
+                    return Err("gone".into());
+                }
+                sent.borrow_mut().push((key, value));
+                Ok(())
+            },
+            || {
+                // Read after Shift went out and its gap passed, never before.
+                assert_eq!(*sent.borrow(), [(KeyCode::KEY_LEFTSHIFT, 1)]);
+                assert_eq!(gaps.get(), 1);
+                reads.set(reads.get() + 1);
+                held
+            },
+            || gaps.set(gaps.get() + 1),
+        )
+        .map(|_| ());
+        Run {
+            sent: sent.into_inner(),
+            reads: reads.get(),
+            gaps: gaps.get(),
+            result,
+        }
+    }
+
+    #[test]
+    fn a_modifier_down_under_shift_gets_no_insert_and_shift_comes_back_up() {
+        // The shortcut pressed to stop just as words go out: Super lands
+        // between VOCO's Shift and its Insert.
+        let held = run(Some(true), None);
+        assert_eq!(
+            held.sent,
+            [(KeyCode::KEY_LEFTSHIFT, 1), (KeyCode::KEY_LEFTSHIFT, 0)]
+        );
+        assert_eq!(held.reads, 1);
+        assert_eq!(held.result, Err(PasteError::HeldBack(WENT_DOWN.into())));
+        // No modifier down, or no keyboard to ask: the whole gesture, with a
+        // gap before each key but the first.
+        for answer in [Some(false), None] {
+            let clear = run(answer, None);
+            assert_eq!(clear.sent, PASTE_STEPS);
+            assert_eq!((clear.reads, clear.gaps), (1, 3));
+            assert_eq!(clear.result, Ok(()));
+        }
+    }
+
+    #[test]
+    fn a_key_that_fails_leaves_no_shift_down_and_is_uncertain() {
+        // Shift's release failing after a held-back Insert: uncertain.
+        let stuck = run(Some(true), Some(1));
+        assert_eq!(stuck.sent.len(), 2);
+        assert!(matches!(
+            stuck.result,
+            Err(PasteError::Uncertain(message)) if message.contains("Shift may still be down")
+        ));
+        // Insert's own press failing: Shift is let up, and it is uncertain.
+        let failed = run(Some(false), Some(1));
+        assert_eq!(failed.sent.last(), Some(&(KeyCode::KEY_LEFTSHIFT, 0)));
+        assert!(matches!(
+            failed.result,
+            Err(PasteError::Uncertain(message)) if message.contains("stopped accepting keys")
+        ));
     }
 
     /// The real device, read back from the kernel. The test grabs the device
@@ -204,7 +327,7 @@ mod tests {
         std::thread::sleep(ADD_SETTLE);
         for _ in 0..2 {
             let sent = Instant::now();
-            let inserted = paste().unwrap();
+            let inserted = paste(|| None).unwrap();
             let elapsed = sent.elapsed();
             // Insert is pressed one gap after Shift, and the paste goes on after it.
             assert!(inserted >= sent + KEY_GAP && inserted - sent < elapsed);
