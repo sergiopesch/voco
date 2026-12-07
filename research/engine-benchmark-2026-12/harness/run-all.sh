@@ -5,7 +5,7 @@
 #
 #   BENCH=~/voco-team/engine-bench-2026-12 run-all.sh [STAGE...]   default: every stage
 #
-# Stages: baseline screens candidates limits stress compare drift
+# Stages: baseline screens candidates limits drift stress compare
 # Results: $BENCH/results/<name>.jsonl, logs in $BENCH/logs, and one
 # $BENCH/results/.<stage>.done marker per finished stage.
 set -uo pipefail
@@ -83,8 +83,33 @@ stage_stress() {
   { for condition in "${STRESS[@]}"; do echo "voco-r6-${condition/=/} voco-r6 --condition $condition"; done
     echo "voco-r6-nonspeech voco-r6 --nonspeech"; } | batch
 }
-stage_compare() {  # pass the chosen candidate settings as COMPARE="unified-en-c7-r7 labs-unified-c7-r7"
-  for config in ${COMPARE:-}; do
+pick() {  # each model's most accurate full-corpus setting that never revised and kept up (lines 1 and 2)
+  local runs=() config
+  for config in unified-en-{c2-r2,c2-r4,c2-r5,c7-r7,c13-r13,l30-c2-r5,l30-c7-r7} \
+                labs-unified-{c2-r2,c2-r4,c2-r5,c7-r7,c13-r13,l30-c2-r5,l30-c7-r7} moonshine-medium moonshine-medium-stable; do
+    complete "$config" && runs+=("/opt/bench/results/$config.jsonl")
+  done
+  (( ${#runs[@]} )) || return 0
+  "$B/bench.sh" py /research/engine-benchmark-2026-12/harness/score.py --corpus /opt/bench/corpus \
+    --align /research/engine-benchmark-2026-10/results/runs/parakeet-offline.jsonl.xz \
+    --out /opt/bench/results/summary-candidates.json "${runs[@]}" > "$B/logs/pick.log" 2>&1 || return 0
+  /usr/bin/python3 - "$R/summary-candidates.json" <<'PICK'
+import json, sys
+best = {}
+for run in json.load(open(sys.argv[1])):
+    if run["gaveUp"] or not run["complete"] or run["every"] != 1:
+        continue
+    if run["revisedUtterances"] or run["backlogS"]["over3s"] or run["computePerAudio"] > 0.5:
+        continue
+    if run["model"] not in best or run["wer"] < best[run["model"]]["wer"]:
+        best[run["model"]] = run
+print(" ".join(run["name"] for run in best.values()))
+PICK
+}
+stage_compare() {  # COMPARE="unified-en-c7-r7 ..." names the settings; without it, pick chooses them
+  local chosen=${COMPARE:-$(pick)} config condition
+  log "compare: ${chosen:-no candidate setting passes lines 1 and 2}"
+  for config in $chosen; do
     for condition in pink=10 babble=10 babble=5 reverb=0.6 gain=-40 tempo=1.25; do
       echo "$config-${condition/=/} $config --condition $condition"
     done
@@ -92,7 +117,8 @@ stage_compare() {  # pass the chosen candidate settings as COMPARE="unified-en-c
 }
 stage_drift() { timed voco-r6-again voco-r6; }
 
-(( $# )) || set -- baseline screens candidates limits stress drift
+# The drift check follows the last timed run; stress and compare read text only.
+(( $# )) || set -- baseline screens candidates limits drift stress compare
 for stage in "$@"; do
   log "stage $stage begins"
   "stage_$stage"
