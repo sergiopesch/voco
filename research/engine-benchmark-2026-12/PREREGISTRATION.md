@@ -165,3 +165,67 @@ microphone, room or background recording. 311 utterances give intervals of
 about ±0.3 to 0.6 points. Candidates run on a different runtime from the
 current engine; the runtime control bounds that difference but doesn't remove
 it. Nothing here compares VOCO with other dictation apps.
+
+## Note, 7 December 2026, after the baseline stage
+
+Written after the first six runs (the current engine, the runtime control and
+the four offline ceilings) were scored, while the screens were running, and
+before anything below was run.
+
+**The rig check passed.** The current engine's final text equals October's
+`nemo-en-r6` for all 311 utterances.
+
+**The runtime control is not a control.** `tc-nemotron-r6` gave different text
+from the current engine in 119 utterances and a WER of 5.41 against 6.03
+(paired bootstrap −0.63, 95% −1.08 to −0.19): lower on LibriSpeech and
+VoxPopuli, higher on FLEURS. The two model files hold different weights. VOCO's
+file has the weights of NVIDIA's repository at `ebe59e5`, its checkpoint of
+March 2026. The transcribe.cpp file published as
+`handy-computer/nemotron-speech-streaming-en-0.6b-gguf` (`7df420c`) has the
+weights of the `nemotron-speech-streaming-jan2026` branch (`c0acae9`), the
+checkpoint NVIDIA released in January 2026 and replaced in March, though its
+README names a later commit. Three bias tensors were compared value for value
+with each `.nemo`. So that run differs from the current engine in runtime and
+in checkpoint at once, and nothing is read from it about either alone.
+
+**What replaces it.** The January checkpoint is converted to a Q8 GGUF with
+NVIDIA's own `convert_model.py` at VOCO's pinned NeMo-Speech.cpp commit, and
+run through VOCO's worker, which is unchanged except for the model digest it
+accepts. The March `.nemo` is converted the same way first: its tensors must
+equal those of NVIDIA's published GGUF, or the recipe is not the one NVIDIA
+used and the difference is reported. Then:
+
+- the same checkpoint on two runtimes (January on VOCO's worker, January on
+  transcribe.cpp) is the runtime control;
+- two checkpoints on the same runtime (January and March on VOCO's worker) is
+  a new question.
+
+**Question 3, added after seeing results.** Does the January 2026 checkpoint do
+VOCO's job better than the March 2026 checkpoint VOCO ships? The 311
+utterances raised the question, so they can't answer it. A second corpus is
+built from the same pinned downloads with the same sizes of step, shifted so
+that no utterance is shared (`harness/corpus_b.py`): every 24th LibriSpeech-PC
+test-clean utterance from the 13th, every 36th test-other utterance from the
+19th, every 5th FLEURS sentence from the 3rd, and the first 3 to 20 s utterance
+of VoxPopuli's 61st to 120th speakers. LibriSpeech's speakers are the same
+people as in the first corpus; VoxPopuli's are not. No engine has run on it.
+
+The January checkpoint **beats** the March one only if, through VOCO's worker
+at 560 ms on four threads:
+
+1. on the second corpus its WER is lower and the 95% interval of the paired
+   bootstrap difference excludes zero;
+2. on the first corpus it revises no utterance, no utterance's backlog passes
+   3 seconds and its median word delay is at most 0.05 s above the March
+   checkpoint's.
+
+Reported besides, without a bar: each set's WER on both corpora, PER and
+capitalisation, the filler words each checkpoint types ("uh", "um"), the six
+comparison conditions and the no-speech clips for the January checkpoint, and
+the transcribe.cpp run of the January checkpoint on the second corpus.
+
+What this can't show: NVIDIA reports the March checkpoint as the more accurate
+on its own test sets, which include meetings and earnings calls; neither
+corpus here has conversational speech. My words was not run on the January
+checkpoint, and VOCO's release gates pin the March checkpoint's output.
+Passing the bar above is a reason to look further, not to ship.
