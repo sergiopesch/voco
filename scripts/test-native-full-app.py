@@ -822,7 +822,7 @@ finally:
     else:
         boundary = [{'webkit-audio-worklet': 'real WebKit capture', 'native': 'real native capture'}.get(capture, 'capture not established'),
                     'private PulseAudio fixture', 'Tauri binary IPC', 'pinned Nemotron in a seccomp-filtered worker', 'xclip CLIPBOARD+PRIMARY',
-                    'xdotool Shift+Insert into the focused GTK entry', 'one atomic private-X11 %s Stop gesture' % SHORTCUT['name'],
+                    "VOCO's XTEST Shift+Insert into the focused GTK entry", 'one atomic private-X11 %s Stop gesture' % SHORTCUT['name'],
                     'no IBus text mutation', 'private X11 without a window manager']
         if case == 'web-process':
             boundary.insert(1, 'a WebKit web process killed mid-dictation and again while idle, loaded again each time, with the shortcut pressed during the second load')
