@@ -44,6 +44,8 @@ mod update_verify;
 mod virtual_keyboard;
 #[cfg(target_os = "linux")]
 mod worker_sandbox;
+#[cfg(target_os = "linux")]
+mod x11_keyboard;
 
 /// Check input prerequisites without launching a window or sending keys.
 pub fn check_desktop_input() -> Result<String, String> {

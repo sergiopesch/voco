@@ -423,7 +423,7 @@ selections, tray_state, popup, popover, diagnostic_errors, confinement = {}, Non
 recognition_failure = None
 stop_gesture = None
 try:
-    assert shutil.which('xclip') and shutil.which('xdotool'), 'X11 paste needs xclip and xdotool on PATH'
+    assert shutil.which('xclip') and shutil.which('xdotool'), 'X11 paste needs xclip, and this harness presses keys with xdotool'
     wait_for(lambda: (root / 'runtime/voco.sock').exists(), 'application control socket')
     # The launch cases record VOCO's windows from the start: a launcher start presents early.
     wait_for(lambda: (note_windows() if case in LAUNCH else False) or app_ready(), 'frontend and model readiness', timeout=30)

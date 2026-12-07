@@ -524,6 +524,13 @@ jobs:
           [[ -x "${binary}" ]]
           echo "VOCO_FIXTURE_PASTE_BINARY=${binary}" >> "${GITHUB_ENV}"
 
+      - name: Application delivery through VOCO's own X connection on X11
+        timeout-minutes: 5
+        env:
+          VOCO_DELIVERY_PLATFORM: x11
+          VOCO_DELIVERY_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-delivery-x11
+        run: bash scripts/test-private-ibus-engine-hosted.sh --application-delivery
+
       # Only the next two steps give their namespace /dev/uinput, and the bridge
       # outside reads and grabs each VOCO keyboard. Both grants are for the runner
       # alone; nothing becomes world-writable.
@@ -588,6 +595,7 @@ jobs:
           path: |
             ${{ runner.temp }}/voco-application-panel/
             ${{ runner.temp }}/voco-application-native/
+            ${{ runner.temp }}/voco-application-delivery-x11/
             ${{ runner.temp }}/voco-application-delivery-gnome-wayland/
             ${{ runner.temp }}/voco-browser-delivery-gnome-wayland/
             ${{ runner.temp }}/voco-application-delivery-gnome-companion/

@@ -3,7 +3,8 @@
 # applications (default) or browser. VOCO_DELIVERY_PLATFORM picks x11 (default),
 # the bare private Xvfb, or gnome-wayland, a nested GNOME Shell with XWayland on
 # that Xvfb. VOCO_FIXTURE_PASTE_BINARY, when set, is the voco library test
-# executable that pastes through production desktop_paste. On gnome-wayland
+# executable that pastes through production desktop_paste: on x11 through
+# VOCO's own connection to that Xvfb. On gnome-wayland
 # VOCO_DELIVERY_KEYS picks its keyboard: uinput (default), VOCO's real virtual
 # keyboard, which needs VOCO_UINPUT_BRIDGE=1 on a disposable machine
 # (scripts/fixtures/uinput-bridge.py), or companion, the session's GNOME

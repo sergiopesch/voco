@@ -189,7 +189,7 @@ if [[ "$SESSION" == "wayland" ]]; then
   [[ -w /dev/uinput ]] && ok "/dev/uinput" || dim "Wayland paste keys need /dev/uinput; the VOCO package's udev rule grants it at sign-in"
   command -v wl-copy &>/dev/null && ok "wl-clipboard" || dim "wl-clipboard missing: required on supported wlroots desktops; GNOME uses xclip"
 else
-  command -v xdotool &>/dev/null && ok "xdotool" || dim "X11 paste helper missing: install xdotool"
+  command -v xdotool &>/dev/null && ok "xdotool" || dim "xdotool missing: VOCO's desktop test suites press keys with it"
   command -v xclip &>/dev/null && ok "xclip" || dim "X11 clipboard helper missing: install xclip"
 fi
 
