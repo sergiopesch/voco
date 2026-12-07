@@ -83,9 +83,18 @@ runs it:
 
 | Candidate | Licence | Live settings |
 | --- | --- | --- |
-| NVIDIA Parakeet Unified EN 0.6B | NVIDIA Open Model | buffered, look-ahead 320 ms, 480 ms, 560 ms, 1.12 s, 2.08 s |
-| NVIDIA Nemotron Labs Unified ASR 0.6B, language `en` | OpenMDW-1.1 | the same five |
+| NVIDIA Parakeet Unified EN 0.6B | NVIDIA Open Model | buffered, look-ahead 320 ms, 480 ms, 560 ms, 1.12 s, 2.08 s with 5.6 s of left context; 560 ms and 1.12 s again with 2.4 s |
+| NVIDIA Nemotron Labs Unified ASR 0.6B, language `en` | OpenMDW-1.1 | the same seven |
 | Moonshine Streaming Medium | MIT | its running text, and its stable-prefix commits, decoding at the runtime's default interval (240 ms) |
+
+The unified models stream by encoding a window again at every step: the left
+context, a chunk and the look-ahead to its right, written here in 80 ms frames
+as (left, chunk, right). The settings are (70, 2, 2), (70, 2, 4), (70, 2, 5),
+(70, 7, 7) and (70, 13, 13); NVIDIA's cards report the last three, and at
+320 ms report (70, 1, 3), which steps twice as often as (70, 2, 2). The cards
+say this costs more processing than the current engine's cached streaming and
+that a left context of 2 to 3 s saves some of it at a cost in accuracy, so
+(30, 2, 5) and (30, 7, 7) are run too.
 
 Models that only transcribe finished audio can't type live. Four are run once
 per utterance at Stop as accuracy ceilings, not as candidates: both unified

@@ -45,9 +45,9 @@ MODELS = {
 FRAME_MS = 80  # one encoder frame of the FastConformer models
 
 
-def buffered(chunk, right):
-    """NVIDIA's (70, C, R) buffered-streaming tuples, in encoder frames."""
-    return lambda tc: tc.ParakeetBufferedStreamOptions(left_ms=70 * FRAME_MS, chunk_ms=chunk * FRAME_MS,
+def buffered(chunk, right, left=70):
+    """NVIDIA's (L, C, R) buffered-streaming tuples, in encoder frames."""
+    return lambda tc: tc.ParakeetBufferedStreamOptions(left_ms=left * FRAME_MS, chunk_ms=chunk * FRAME_MS,
                                                        right_ms=right * FRAME_MS)
 
 
@@ -62,10 +62,12 @@ CONFIGS = {
     "unified-en-offline": ("offline", "unified-en", {}),
     "labs-unified-offline": ("offline", "labs-unified", dict(language="en")),
 }
-for chunk, right in ((2, 2), (2, 4), (2, 5), (7, 7), (13, 13)):
-    CONFIGS[f"unified-en-c{chunk}-r{right}"] = ("stream", "unified-en", dict(family=buffered(chunk, right)))
-    CONFIGS[f"labs-unified-c{chunk}-r{right}"] = ("stream", "labs-unified",
-                                                  dict(family=buffered(chunk, right), language="en"))
+for left, chunk, right in ((70, 2, 2), (70, 2, 4), (70, 2, 5), (70, 7, 7), (70, 13, 13), (30, 2, 5), (30, 7, 7)):
+    setting = f"c{chunk}-r{right}" if left == 70 else f"l{left}-c{chunk}-r{right}"
+    window = dict(left=left, chunk=chunk, right=right)
+    CONFIGS[f"unified-en-{setting}"] = ("stream", "unified-en", dict(family=buffered(chunk, right, left), **window))
+    CONFIGS[f"labs-unified-{setting}"] = ("stream", "labs-unified",
+                                          dict(family=buffered(chunk, right, left), language="en", **window))
 
 
 def peak_rss_mb(engine):
@@ -84,7 +86,8 @@ def build(name, threads, rate):
         return engines.VocoWorker(VOCO_RUNTIME, options["context"], threads, rate)
     tc = engines.transcribe_cpp(TC_SOURCE)
     if kind == "stream":
-        return engines.TcStream(tc, str(MODELS[model]), threads, **options)
+        return engines.TcStream(tc, str(MODELS[model]), threads,
+                                **{k: v for k, v in options.items() if k not in ("left", "chunk", "right")})
     return engines.TcOffline(tc, str(MODELS[model]), threads, **options)
 
 

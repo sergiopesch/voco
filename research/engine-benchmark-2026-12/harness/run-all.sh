@@ -43,7 +43,7 @@ print(round(sum(sum(s[1] for s in r["steps"]) + r["endMs"] for r in records) / 1
 EOF
 }
 keeps_up() { complete "$1" && /usr/bin/python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) <= 1.2 else 1)" "$(ratio "$1")"; }
-SETTINGS=(c2-r2 c2-r4 c2-r5 c7-r7 c13-r13)
+SETTINGS=(c2-r2 c2-r4 c2-r5 c7-r7 c13-r13 l30-c2-r5 l30-c7-r7)
 
 stage_baseline() {
   timed voco-r6 voco-r6
