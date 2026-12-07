@@ -229,3 +229,25 @@ on its own test sets, which include meetings and earnings calls; neither
 corpus here has conversational speech. My words was not run on the January
 checkpoint, and VOCO's release gates pin the March checkpoint's output.
 Passing the bar above is a reason to look further, not to ship.
+
+## Note, 7 December 2026, after converting the checkpoints
+
+Written at 23:25 UTC. The January checkpoint's accuracy-only runs had been
+started at 23:21, and none of their output had been read.
+
+The March `.nemo`, converted as above (`harness/convert-checkpoint.sh`, image
+`harness/Containerfile.convert`), was compared with the model VOCO ships, which
+is NVIDIA's published GGUF with one metadata key added and every tensor copied
+unchanged (`harness/gguf_compare.py`). Of 653 tensors, 652 are equal in type,
+shape and bytes: every trained weight, the mel filterbank included. One
+differs, `encoder.pos_enc.pe`, the table of sines and cosines the converter
+computes for positions: 399,200 of its 10,238,976 values, by at most 0.00049
+where the values reach 1. The cause wasn't looked for; NVIDIA's converter
+doesn't pin the library versions it runs with.
+
+So the recipe isn't proven tensor for tensor, and a check of what the model
+types replaces that proof: the converted March model, through VOCO's worker,
+must give all 311 utterances the final text the shipped model gives
+(`voco-marchconv-r6` against `voco-r6`). The result is reported either way,
+and if any text differs, every result of the converted January model carries
+that caveat. The January `.nemo` was converted by the same script and image.
