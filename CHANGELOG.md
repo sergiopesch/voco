@@ -6,6 +6,50 @@ use Semantic Versioning: a version has the form `YYYY.0.N`, the year and then a
 number that grows with each release, and its signed Git tag is `voco.<version>`.
 The [release process](docs/release-process.md) describes how a release is made.
 
+## [2026.0.77] - 2026-12-08
+
+On X11, pressing the shortcut just as words are typed no longer loses them,
+and `serde_json` moves past two advisories. The
+[release notes](docs/releases/2026.0.77.md) explain the upgrade.
+
+### Fixed
+
+- On X11 the paste keys came from one `xdotool` run, which can read nothing
+  between its Shift and its Insert. A modifier that went down between the two,
+  as the shortcut's Super does when it is pressed to stop just as words go
+  out, made the paste another chord, which types nothing, while VOCO counted
+  the words as typed. VOCO now sends the keys itself, through the XTEST
+  extension on its own connection to the X server, each answered by the
+  server, and reads the modifiers once more just before Insert, with the
+  shortcut's grab. With Control, Alt, Super or AltGr down, Shift comes back up
+  alone and the paste is `no-mutation`, its text pending, as on VOCO's other
+  keyboards. A modifier that lands in the one round trip after that read can
+  still lose a paste (#387).
+
+### Security
+
+- `serde_json` 1.0.157, past RUSTSEC-2026-0649 and RUSTSEC-2026-0650, and
+  `pin-project-lite` 0.2.19 in place of a yanked version (#396).
+
+### Changed
+
+- The X11 paste check asks the X server whether it takes VOCO's keys, without
+  sending one: a server without XTEST or an Insert key refuses Start. It no
+  longer asks for an `xdotool` command. The packages still carry `xdotool`,
+  which VOCO no longer runs.
+- The quality record's `paste_keys` says `xtest` where it said `xdotool`.
+- A paste the GNOME panel refuses for a held modifier says that the panel
+  sent no Insert; it said no paste keys were sent, though Shift may have gone
+  out and come back up (#397).
+- Dependency updates: Vite 8.4.1, `@vitejs/plugin-react` 6.3.1, Playwright
+  1.65.2, `sha2` 0.11.3 and, in CI, `actions/setup-node` 7.2.0.
+
+### Added
+
+- CI's Application job runs the application delivery suite on X11 with VOCO's
+  own paste keys, with a case that presses a modifier under VOCO's Shift: the
+  field receives no Insert, and the next paste lands once.
+
 ## [2026.0.76] - 2026-12-03
 
 Words VOCO could lose without saying so are typed, a screen lock just as a
@@ -1119,6 +1163,7 @@ Review keeps a dictation VOCO couldn't finish. The
 The [GitHub releases](https://github.com/sergiopesch/voco/releases) page lists the
 releases before 2026.0.61, each with its signed tag and assets.
 
+[2026.0.77]: https://github.com/sergiopesch/voco/compare/voco.2026.0.76...voco.2026.0.77
 [2026.0.76]: https://github.com/sergiopesch/voco/compare/voco.2026.0.75...voco.2026.0.76
 [2026.0.75]: https://github.com/sergiopesch/voco/compare/voco.2026.0.74...voco.2026.0.75
 [2026.0.74]: https://github.com/sergiopesch/voco/compare/voco.2026.0.73...voco.2026.0.74
