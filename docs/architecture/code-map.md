@@ -20,6 +20,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift and Insert, 12 ms between key events.
 - `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the held modifiers, once more just before Insert.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
+- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
 - `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store.
 - `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete.

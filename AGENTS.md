@@ -61,7 +61,12 @@ setup and pull requests.
   the tray. On X11 the popover closes when it loses focus, as when the person
   clicks elsewhere, but not within 600 ms of being shown: X11 can report focus
   gained and lost again while a just-shown window settles, which closed a
-  launcher start's popover about 70 ms after it opened. The desktop entry keeps `StartupNotify=false`: a tray start shows no
+  launcher start's popover about 70 ms after it opened. On X11 VOCO presents
+  a window with the X server's current time (`window_focus.rs`): the click
+  that asked for it, on the launcher or a menu, never reaches VOCO as an X
+  event, and GTK left to itself sends the time of the last click in a VOCO
+  window. xfwm4 gives no keyboard focus for a time that old, so the popover
+  never closed when the person turned away. The desktop entry keeps `StartupNotify=false`: a tray start shows no
   window, so it can't complete a launcher's startup sequence, and GNOME would
   show its busy cursor until a 15 s timeout.
 - Settings are the microphone, the shortcut, English spelling, My words with

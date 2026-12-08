@@ -258,6 +258,13 @@ export async function setWindowClickThrough(clickThrough: boolean): Promise<void
   return invoke("set_window_click_through", { clickThrough });
 }
 
+/** Raises VOCO's window and asks for the keyboard. Rust does it, never the
+ * window's own setFocus: on X11 that sends the time of the last click in a
+ * VOCO window, and a window manager gives no focus for a time that old. */
+export async function presentWindow(): Promise<void> {
+  return invoke("present_window");
+}
+
 export async function showNotification(summary: string, body: string): Promise<void> {
   return invoke("show_notification", { summary, body });
 }

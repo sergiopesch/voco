@@ -17,6 +17,7 @@ import {
   hideStatusOverlay,
   openExternalUrl,
   openConfigDirectory,
+  presentWindow,
   reloadConfigFromDisk,
   resetConfigToDefaults,
   saveConfigPatch,
@@ -1036,7 +1037,7 @@ export function App() {
           resize: () => currentWindow.setSize(new PhysicalSize(placement.width, placement.height)),
           position: () => currentWindow.setPosition(new PhysicalPosition(placement.x, placement.y)).catch(() => {}),
           show: () => currentWindow.show(),
-          focus: () => currentWindow.setFocus(),
+          focus: () => presentWindow(),
           isFocused: () => currentWindow.isFocused(),
         });
         traceShown();
@@ -1060,7 +1061,7 @@ export function App() {
         resize: () => currentWindow.setSize(panelSizeRef.current),
         position: () => currentWindow.center().catch(() => {}),
         show: () => currentWindow.show(),
-        focus: () => currentWindow.setFocus(),
+        focus: () => presentWindow(),
         isFocused: () => currentWindow.isFocused(),
       });
       traceShown();

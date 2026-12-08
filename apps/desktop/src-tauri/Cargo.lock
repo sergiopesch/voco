@@ -4146,6 +4146,7 @@ dependencies = [
  "dirs",
  "env_logger",
  "evdev",
+ "gdkx11",
  "glib",
  "global-hotkey",
  "gtk",
