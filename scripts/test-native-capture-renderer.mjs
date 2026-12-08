@@ -60,12 +60,12 @@ try {
             return {enabled:window.captureScenario!=='off'};
           }
           if(name==='native_capture_list_sources') {if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
-          if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};return window.source;}
+          if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};return window.catalog.sources.find(source=>source.selectionToken===args.selectionToken)??window.source;}
           if(name==='native_capture_begin') {
             if(window.deferBegin) await new Promise((resolve,reject)=>{window.rejectBegin=reject;});
             if(!window.allowBegin)throw Error('Native source unavailable');
             window.captureIdentity={captureId:'capture-'+args.request.sessionId,sessionId:args.request.sessionId,generation:args.request.generation};window.stopped=false;window.ack=0;
-            return {...window.captureIdentity,source:window.source,format:'s16le',sampleRate:44100,channels:2,channelMap:['front-left','front-right'],frameBytes:4,maxFrames:26460000};
+            return {...window.captureIdentity,source:window.catalog.sources.find(source=>source.selectionToken===args.request.selectionToken)??window.source,format:'s16le',sampleRate:44100,channels:2,channelMap:['front-left','front-right'],frameBytes:4,maxFrames:26460000};
           }
           const receipt=()=>({state:window.stopped?'stopped':'stopping',producedFrames:35280,lastSequence:4,corkAcknowledged:window.stopped,barrierAcknowledged:window.stopped,limitReached:false,acknowledgedSequence:window.ack||0,health:{healthy:!window.unhealthy,reason:window.unhealthy?'Fixture transport interrupted':null}});
           if(name==='native_capture_stop'){window.stopped=true;return receipt();}
@@ -322,7 +322,7 @@ try {
       assert.equal(await page.getByRole('button',{name:/^(Continue|Done)$/}).count(),0);
       assert.equal(await page.getByRole('button',{name:'Test speaker',exact:true}).count(),0);
       assert.equal(await page.evaluate(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin')),false);
-      await page.evaluate(()=>{window.source={...window.source,selectionToken:'previous-device'};window.store.getState().setNativeCaptureSource(window.source);});
+      await page.evaluate(()=>{window.source={...window.source,selectionToken:'previous-device'};window.store.getState().setNativeCaptureSource(window.source,true);});
       await captureStyledPanel('onboarding-idle',page.getByRole('button',{name:'Start test',exact:true}),{width:1100,height:800});
       await page.getByRole('button',{name:'Start test',exact:true}).click();
       await page.getByRole('region',{name:'Test transcript'}).getByText('This is my voice test',{exact:true}).waitFor();
@@ -477,7 +477,7 @@ try {
       assert.deepEqual(errors,[]);assert.deepEqual(consoleWarnings,[]);
       await save('RESULTS.json',{passed:true,results,errors,consoleWarnings,mockedCapture:true,mockedRecognition:true,physicalMicrophone:false});
     } else {
-    const expected=['default-off-webkit','pending-no-fallback','capability-error-no-fallback','retry-setup-native-no-capture','native-setup-no-webkit','explicit-source-required','selection-is-session-consent','selection-no-capture','selection-failure-clears-grant','default-resolves-explicit-token','refresh-no-capture','catalog-change-invalidates-grant','catalog-failure-no-fallback'];
+    const expected=['default-off-webkit','pending-no-fallback','capability-error-no-fallback','retry-setup-native-no-capture','native-setup-no-webkit','explicit-source-required','selection-is-session-consent','selection-no-capture','selection-failure-clears-grant','default-resolves-explicit-token','refresh-no-capture','lost-default-asks-for-no-choice','catalog-change-invalidates-grant','catalog-failure-no-fallback'];
     const record=(name)=>results.push({case:name,passed:true});
     const state=()=>page.evaluate(()=>({mode:window.store.getState().captureBackendMode,ready:window.store.getState().microphoneReady,source:window.store.getState().nativeCaptureSource,streams:window.streamRequests||0,enums:window.enumCount||0,commands:window.nativeCommands}));
     const noCapture=async()=>{const s=await state();assert.equal(s.streams,0);assert.equal(s.enums,0);assert.equal(s.commands.filter(x=>/native_capture_(begin|drain|stop|cancel)$/.test(x.name)).length,0);};
@@ -502,10 +502,13 @@ try {
     assert.deepEqual((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args,{selectionToken:'token-1',acknowledged:true});assert.equal((await state()).ready,true);record(expected[7]);
     await noCapture();
     await page.evaluate(()=>window.selectError='Selection expired');await chooseNative('token-1');await page.getByText('Selection expired',{exact:true}).waitFor();assert.equal((await state()).source,null);await noCapture();assert.equal((await state()).ready,false);record(expected[8]);
-    await page.evaluate(()=>window.selectError=null);await chooseNative('system-default');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-1');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args.selectionToken,'token-1');await noCapture();record(expected[9]);
+    await page.evaluate(()=>window.selectError=null);await chooseNative('system-default');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-1');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args.selectionToken,'token-1');assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),false);await noCapture();record(expected[9]);
     await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>=2);await noCapture();record(expected[10]);
-    await page.evaluate(()=>window.catalog={revision:'r2',sources:[],defaultSelectionToken:null});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).waitFor();await noCapture();assert.equal((await state()).ready,false);record(expected[11]);
-    await page.evaluate(()=>window.catalogError='Source server unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.getByText('Source server unavailable',{exact:true}).waitFor();assert.equal((await state()).mode,'native');await noCapture();record(expected[12]);
+    // The system default VOCO held was nobody's choice: when it goes, there is nothing to choose again, and the next start takes the default as it is then.
+    await page.evaluate(()=>{window.catalogBefore=window.catalog;window.catalog={revision:'r2',sources:[],defaultSelectionToken:null};});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);assert.equal(await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),false);await noCapture();record(expected[11]);
+    await page.evaluate(()=>window.catalog=window.catalogBefore);await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>=4);await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
+    await page.evaluate(()=>window.catalog={revision:'r3',sources:[],defaultSelectionToken:null});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).waitFor();await noCapture();assert.equal((await state()).ready,false);record(expected[12]);
+    await page.evaluate(()=>window.catalogError='Source server unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.getByText('Source server unavailable',{exact:true}).waitFor();assert.equal((await state()).mode,'native');await noCapture();record(expected[13]);
     expected.push('native-settings-without-preview');record('native-settings-without-preview');
     const originalExpected=[...expected];
     const readinessCases = [];
@@ -781,6 +784,32 @@ try {
     await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
     assert.equal((await state()).commands.filter(x=>x.name==='native_capture_select_source').length,2);
     await beginAgain();expected.push('same-app-second-recording-after-controlled-failure');record(expected.at(-1));
+    // With no microphone chosen, each start takes the system default as it is
+    // then: a headset that became the default after the first dictation is the
+    // one the second records from. A microphone the person chose stays.
+    const headset={selectionToken:'token-2',name:'fixture-headset',label:'Public fixture headset',index:63,objectSerial:'63',isMonitor:false};
+    const dictateFrom=async(count)=>{
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===n&&window.ack===4,count);
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
+      return (await state()).commands.filter(x=>x.name==='native_capture_begin').at(-1).args.request.selectionToken;
+    };
+    await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
+    await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');});
+    await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+    assert.equal(await dictateFrom(1),'token-1');
+    await page.evaluate(added=>{window.catalog={revision:'r2',sources:[window.source,added],defaultSelectionToken:'token-2'};},headset);
+    assert.equal(await dictateFrom(2),'token-2','A start with no microphone chosen must record from the system default as it is now');
+    assert.equal((await state()).source.selectionToken,'token-2');
+    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),false);
+    expected.push('start-follows-a-changed-system-default');record(expected.at(-1));
+    await load('enabled');await chooseNative('token-1');
+    await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
+    await page.evaluate(added=>{window.allowBegin=true;window.catalog={revision:'r2',sources:[window.source,added],defaultSelectionToken:'token-2'};window.store.getState().setSurface('hidden');},headset);
+    await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+    assert.equal(await dictateFrom(1),'token-1','A chosen microphone must outlast a change of the system default');
+    expected.push('chosen-microphone-outlasts-a-changed-system-default');record(expected.at(-1));
     for(const recoveredMode of ['off','enabled']) {
       await load('error');await page.waitForFunction(()=>window.store.getState().error?.startsWith('Failed to initialize:'));
       assert.equal(await page.evaluate(()=>window.workletLoads||0),0);

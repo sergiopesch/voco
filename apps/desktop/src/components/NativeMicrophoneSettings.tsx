@@ -18,9 +18,11 @@ export function NativeMicrophoneSettings({ controls, disabled, onSelected }: {
   const defaultUsable = Boolean(defaultToken &&
     controls.sources?.sources.some(source => source.selectionToken === defaultToken && source.objectSerial));
   // With nothing chosen, a recording or test uses the system default, so show
-  // that rather than ask for a choice nobody has to make. It grants nothing:
-  // only an explicit choice or Start selects a microphone.
-  const shown = controls.selected?.selectionToken ?? (defaultUsable ? "system-default" : "");
+  // that rather than ask for a choice nobody has to make, also after a start
+  // took it: the next start reads the default again. It grants nothing: only
+  // an explicit choice or Start selects a microphone.
+  const chosen = controls.chosen ? controls.selected : null;
+  const shown = chosen?.selectionToken ?? (defaultUsable ? "system-default" : "");
 
   async function select(value: string) {
     const token = value === "system-default" ? defaultToken : value;
@@ -28,7 +30,8 @@ export function NativeMicrophoneSettings({ controls, disabled, onSelected }: {
         !controls.sources?.sources.some(source => source.selectionToken === token && source.objectSerial)) return;
     pending.current = true;
     try {
-      if (await controls.select(token) && mounted.current) onSelected?.();
+      const done = value === "system-default" ? await controls.followDefault() : await controls.select(token);
+      if (done && mounted.current) onSelected?.();
     } finally { pending.current = false; }
   }
 
@@ -56,7 +59,7 @@ export function NativeMicrophoneSettings({ controls, disabled, onSelected }: {
       <button type="button" className="voco-button voco-button--secondary" disabled={disabled || controls.busy}
         onClick={() => void controls.refresh()}>Refresh devices</button>
     </div>
-    {controls.selected ? <p className="voco-motion-feedback" role="status"><StatusMark state="success" />Selected: {controls.selected.label || controls.selected.name}.</p> : null}
+    {chosen ? <p className="voco-motion-feedback" role="status"><StatusMark state="success" />Selected: {chosen.label || chosen.name}.</p> : null}
     <details className="voco-preferences__disclosure"><summary>Microphone access details</summary><p>Selecting a microphone allows access for this app session. VOCO records through your system’s sound server, outside the browser permission prompt. Access lasts until VOCO closes or the device identity changes.</p><p>No audio is captured by this setup panel. If the microphone changes or disconnects during dictation, VOCO stops and notifies you.</p>
     </details>
     {controls.error ? <div role="alert" className="voco-inline-note voco-inline-note--error">{controls.error}</div> : null}
