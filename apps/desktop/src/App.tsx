@@ -20,6 +20,7 @@ import {
   reloadConfigFromDisk,
   resetConfigToDefaults,
   saveConfigPatch,
+  setWindowClickThrough,
   showNotification,
   syncRuntimeStatus,
   syncPanelLevel,
@@ -989,9 +990,7 @@ export function App() {
         await currentWindow.setSkipTaskbar(true).catch(() => {});
         await currentWindow.setResizable(false).catch(() => {});
         await currentWindow.setMinSize(null).catch(() => {});
-        await currentWindow
-          .setIgnoreCursorEvents(true)
-          .catch(() => {});
+        await setWindowClickThrough(true).catch(() => {});
         if (!isCurrentRequest()) {
           return;
         }
@@ -1004,7 +1003,7 @@ export function App() {
       }
 
       if (surface === "popover") {
-        await currentWindow.setIgnoreCursorEvents(false).catch(() => {});
+        await setWindowClickThrough(false).catch(() => {});
         await currentWindow.setAlwaysOnTop(true).catch(() => {});
         await currentWindow.setSkipTaskbar(false).catch(() => {});
         await currentWindow.setResizable(false).catch(() => {});
@@ -1044,7 +1043,7 @@ export function App() {
         return;
       }
 
-      await currentWindow.setIgnoreCursorEvents(false).catch(() => {});
+      await setWindowClickThrough(false).catch(() => {});
       await currentWindow.setAlwaysOnTop(false).catch(() => {});
       await currentWindow.setSkipTaskbar(false).catch(() => {});
       await currentWindow.setMinSize(PANEL_MIN_SIZE).catch(() => {});

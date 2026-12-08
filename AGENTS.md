@@ -96,7 +96,13 @@ have a TLA+ model: change the code, its model and its tests together.
 Capture is native Pulse/PipeWire on Wayland and a WebKit AudioWorklet on X11
 (`VOCO_DEV_NATIVE_CAPTURE=1` selects native capture for development). A hidden
 window really hides with native capture; WebKit capture needs a mapped webview, so
-its hidden surface is a 1 px window off-screen.
+its hidden surface is a 1 px window off-screen. Hidden, the window lets clicks
+through; shown, all of it takes the pointer. Rust sets that (`pointer_region.rs`),
+never the window's own `setIgnoreCursorEvents`: on X11 a shown window gets an
+input region larger than any window, not a removed shape. xfwm4 copies the
+window's input shape to its frame only when the shape changes, at the size the
+window has then, and VOCO resizes afterwards: with the shape removed, every
+VOCO window on Xfce took clicks only in its top-left 200 px square.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain

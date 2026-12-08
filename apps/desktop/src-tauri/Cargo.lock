@@ -4148,6 +4148,7 @@ dependencies = [
  "evdev",
  "glib",
  "global-hotkey",
+ "gtk",
  "icu_normalizer",
  "icu_properties",
  "image",
