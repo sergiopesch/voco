@@ -20,7 +20,7 @@ Click in your app and press the shortcut again.
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen
 is locked, the shortcut doesn't start VOCO. That holds on GNOME, KDE Plasma,
-Xfce, Cinnamon and MATE. The Xfce and Cinnamon lock screens empty the clipboard
+Xfce, Cinnamon and MATE. Their lock screens empty the clipboard
 when they ask for your password, so there the words VOCO hadn't typed are gone,
 and a word or two said in the moment the lock screen appears can still land in
 it. VOCO can't

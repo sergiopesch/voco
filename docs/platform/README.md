@@ -284,8 +284,8 @@ polling, and keeps watching when none is readable at startup.
   MATE screensavers don't, so the `.deb` and RPM follow those three themselves;
   there an active screensaver counts as a lock even when it asks for no
   password. The snap can't reach them and knows only what logind reports.
-  The Xfce and Cinnamon screensavers empty the clipboard when they ask for the
-  password, so the words VOCO copied there at the lock, those it hadn't typed,
+  The Xfce, Cinnamon and MATE screensavers empty the clipboard when they ask
+  for the password, so the words VOCO copied there at the lock, those it hadn't typed,
   are gone after unlocking. A screensaver takes the keyboard before it says it
   is active: what VOCO pastes in between, well under a second of speech, still
   goes to the lock screen, and on Cinnamon into its password field.

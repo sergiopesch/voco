@@ -497,8 +497,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   i3lock, slock, swaylock, hyprlock or light-locker, is invisible to VOCO: a
   dictation running when it locks keeps listening and its keys go to the lock
   screen or to the session behind it, and the docs say to stop dictation
-  before locking there. The Xfce and Cinnamon screensavers empty the clipboard
-  when they show their password field, so the remainder a lock's Stop copied
+  before locking there. The Xfce, Cinnamon and MATE screensavers empty the
+  clipboard when they show their password field, so the remainder a lock's Stop copied
   is gone after unlocking there. A screensaver takes the keyboard before it
   emits `ActiveChanged`, about 0.7 s before when Cinnamon's has to start first,
   and a paste sent in between reaches the lock screen: VOCO has no earlier
