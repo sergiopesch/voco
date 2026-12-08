@@ -34,10 +34,11 @@ start the real server on a free loopback port and check that:
 - there are 20 chapters with unique ids, five steps each, a valid quiz answer and
   only cited files that are in the catalog;
 - only the desktops chapter has a comparison table, and the table names wl-copy,
-  xclip, xdotool and VOCO virtual keyboard. At the recorded commit,
-  `insertion.rs` uses the three helpers and sends Wayland keys through
-  `virtual_keyboard.rs`, which names its device VOCO virtual keyboard. No
-  chapter uses the release-history words the test lists.
+  xclip, VOCO virtual keyboard and XTEST. At the recorded commit,
+  `insertion.rs` uses the two helpers, sends Wayland keys through
+  `virtual_keyboard.rs`, which names its device VOCO virtual keyboard, and
+  sends X11 keys through `x11_keyboard.rs`, which uses XTEST. No chapter uses
+  the release-history words the test lists.
 
 ## Content review
 
