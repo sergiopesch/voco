@@ -147,6 +147,10 @@ these ways:
 - Let go of the shortcut and other modifier keys, such as Alt, Ctrl and Super,
   while VOCO types. VOCO waits up to 1.5 seconds for them before it pastes,
   then stops typing.
+- If the last words go missing when you stop with a key you bound to
+  `voco --toggle` together with Super or Alt, you held the modifier longer
+  than the 0.4 seconds VOCO waits on desktops where it can't see the keyboard.
+  Let go sooner, or bind a key without a modifier, such as F8.
 - With the `.deb` or RPM on Wayland, if VOCO reports that it can't open
   `/dev/uinput`, sign out and back in once, then check again. The snap types on
   Wayland only through the VOCO panel; see [The VOCO snap](#the-voco-snap).

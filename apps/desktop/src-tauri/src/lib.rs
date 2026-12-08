@@ -2124,6 +2124,20 @@ fn install_socket_cleanup_signal_handler() {
     }
 }
 
+/// The latest `voco --toggle` outside the snap, a held key's repeats included.
+static LAST_COMMAND_CALL: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Whether the modifier of the desktop shortcut that ran `voco --toggle` may
+/// still be down (`COMMAND_MODIFIER_GRACE`). A paste asks this only where
+/// neither the keyboards nor a companion say which keys are down. Unknown in
+/// the snap, whose calls gnome_shortcut.rs times.
+pub(crate) fn command_modifier_held() -> Option<bool> {
+    let last = *LAST_COMMAND_CALL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    shortcut_arbitration::command_modifier_held(last, Instant::now())
+}
+
 /// A `voco --toggle` outside the snap, from a desktop shortcut that runs it
 /// for the press and for each repeat while its key is held. Only a press
 /// toggles. One that could still be a held key's first repeat waits
@@ -2136,7 +2150,11 @@ fn command_toggle(app_handle: &tauri::AppHandle) {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
-    let (earlier, call) = calls().note(Instant::now());
+    let now = Instant::now();
+    *LAST_COMMAND_CALL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
+    let (earlier, call) = calls().note(now);
     if earlier {
         eval_toggle_with_backend(app_handle, "socket");
     }
@@ -2775,6 +2793,7 @@ pub fn run() -> Result<(), String> {
         .invoke_handler(tauri::generate_handler![
             confinement::store_updates,
             login_start::login_start_available,
+            login_start::login_start_by_hand,
             update_install::update_install_availability,
             update_install::install_update,
             update_install::cancel_update_install,

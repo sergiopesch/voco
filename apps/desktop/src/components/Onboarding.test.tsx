@@ -194,6 +194,13 @@ it("says VOCO is running and starts at sign-in only where it will", () => {
   const starts = renderToStaticMarkup(<Onboarding {...props} startsAtLogin />);
   // Running now comes first: read alone, "starts when you sign in" sent people to sign out.
   expect(starts).toContain("VOCO is running now, and starts by itself each time you sign in. You can turn that off in Settings.");
+  // Sway and Hyprland run no startup apps: setup gives the line to add and never says "by itself".
+  const sway = renderToStaticMarkup(<Onboarding {...props} startsAtLogin startByHand="sway" />);
+  expect(sway).toContain("VOCO is running now. Sway runs no startup apps, so VOCO won&#x27;t start when you sign in. To have it ready then, add <code>exec voco</code> to Sway&#x27;s configuration.");
+  expect(sway).not.toContain("starts by itself");
+  const hyprland = renderToStaticMarkup(<Onboarding {...props} startsAtLogin startByHand="hyprland" />);
+  expect(hyprland).toContain("add <code>exec-once = voco</code> to hyprland.conf, or <code>hl.on(&quot;hyprland.start&quot;, function () hl.exec_cmd(&quot;voco&quot;) end)</code> to hyprland.lua.");
+  expect(hyprland).not.toContain("starts by itself");
   expect(starts).not.toContain("from your app launcher");
   // The setting is off, or a source build, which can't start at login.
   const reopens = renderToStaticMarkup(<Onboarding {...props} />);

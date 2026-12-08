@@ -64,6 +64,71 @@ pub fn login_start_available() -> bool {
     supported()
 }
 
+/// A compositor that runs no startup entries, so the person adds VOCO to its
+/// configuration themselves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ByHand {
+    Sway,
+    Hyprland,
+}
+
+/// Where VOCO's entry starts nothing at sign-in, whose configuration starts
+/// VOCO instead: Settings and setup then give that line and never say VOCO
+/// starts by itself. Nothing for a VOCO that can't start at login at all.
+#[tauri::command]
+pub fn login_start_by_hand() -> Option<ByHand> {
+    by_hand_for(supported(), compositor(), session_runs_entries)
+}
+
+fn by_hand_for(
+    supported: bool,
+    compositor: Option<ByHand>,
+    runs_entries: impl FnOnce() -> bool,
+) -> Option<ByHand> {
+    compositor.filter(|_| supported && !runs_entries())
+}
+
+/// Sway or Hyprland, by the variable each sets for every program it starts.
+/// `XDG_CURRENT_DESKTOP` names neither when one is started from a text
+/// console.
+fn compositor() -> Option<ByHand> {
+    compositor_for(
+        std::env::var_os("SWAYSOCK").is_some(),
+        std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some(),
+    )
+}
+
+fn compositor_for(sway: bool, hyprland: bool) -> Option<ByHand> {
+    if sway {
+        Some(ByHand::Sway)
+    } else if hyprland {
+        Some(ByHand::Hyprland)
+    } else {
+        None
+    }
+}
+
+/// Whether the session runs startup entries though its compositor doesn't: a
+/// session manager such as uwsm starts systemd's `xdg-desktop-autostart.target`,
+/// which runs them. The user's systemd is asked within two seconds, and no
+/// answer reads as no.
+fn session_runs_entries() -> bool {
+    let Ok(child) = crate::process_runner::command("systemctl")
+        .args([
+            "--user",
+            "is-active",
+            "--quiet",
+            "xdg-desktop-autostart.target",
+        ])
+        .spawn()
+    else {
+        return false;
+    };
+    crate::process_runner::wait_with_output(child, std::time::Duration::from_secs(2), 4096)
+        .is_ok_and(|output| output.status.success())
+}
+
 /// Brings the entry in step with `config`. It does nothing for a source build,
 /// and rewrites nothing that is already right.
 pub fn sync(config: &AppConfig) -> Result<Change, String> {
@@ -188,6 +253,32 @@ mod tests {
         ] {
             assert!(!keys.contains_key(key), "{key}");
         }
+    }
+
+    #[test]
+    fn sway_and_hyprland_start_voco_by_hand_unless_the_session_runs_entries() {
+        let never = || -> bool { panic!("asked systemd without a compositor to ask about") };
+        assert_eq!(compositor_for(false, false), None);
+        assert_eq!(compositor_for(true, false), Some(ByHand::Sway));
+        assert_eq!(compositor_for(false, true), Some(ByHand::Hyprland));
+        // Any other desktop runs the entry: systemd isn't even asked.
+        assert_eq!(by_hand_for(true, None, never), None);
+        // A source build has no entry and nothing to add by hand.
+        assert_eq!(by_hand_for(false, Some(ByHand::Sway), || false), None);
+        for compositor in [ByHand::Sway, ByHand::Hyprland] {
+            assert_eq!(
+                by_hand_for(true, Some(compositor), || false),
+                Some(compositor)
+            );
+            // A session manager that runs startup entries runs VOCO's too.
+            assert_eq!(by_hand_for(true, Some(compositor), || true), None);
+        }
+        assert_eq!(serde_json::to_string(&ByHand::Sway).unwrap(), "\"sway\"");
+        assert_eq!(
+            serde_json::to_string(&Some(ByHand::Hyprland)).unwrap(),
+            "\"hyprland\""
+        );
+        assert_eq!(serde_json::to_string(&None::<ByHand>).unwrap(), "null");
     }
 
     #[test]

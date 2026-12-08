@@ -484,4 +484,17 @@ describe("Start at login", () => {
     const unfinished = renderPanel({ surface: "settings", loginStartAvailable: true, config: { ...config, onboardingCompleted: false } });
     expect(unfinished).toContain("Once you finish setup, VOCO starts when you sign in, without opening a window.");
   });
+
+  it("gives the line to add, and no switch, where the session runs no startup apps", () => {
+    const sway = renderPanel({ surface: "settings", loginStartAvailable: true, loginStartByHand: "sway" });
+    expect(sway).toContain(">Startup</h3>");
+    expect(sway).toContain("Sway runs no startup apps, so VOCO won&#x27;t start when you sign in. To have it ready then, add <code>exec voco</code> to Sway&#x27;s configuration.");
+    expect(loginSwitch(sway)).toBeNull();
+    expect(sway).not.toContain("Start VOCO when you sign in");
+    const hyprland = renderPanel({ surface: "settings", loginStartAvailable: true, loginStartByHand: "hyprland" });
+    expect(hyprland).toContain("<code>exec-once = voco</code> to hyprland.conf");
+    expect(loginSwitch(hyprland)).toBeNull();
+    // A source build starts at no login, whatever it runs in.
+    expect(renderPanel({ surface: "settings", loginStartByHand: "sway" })).not.toContain(">Startup</h3>");
+  });
 });

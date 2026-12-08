@@ -30,6 +30,8 @@ import {
   takeLauncherActivation,
   storeUpdates,
   loginStartAvailable,
+  loginStartByHand,
+  type LoginStartByHand,
 } from "@/lib/tauri";
 import {
   checkForUpdates,
@@ -227,6 +229,11 @@ export function App() {
   const [canStartAtLogin, setCanStartAtLogin] = useState(false);
   useEffect(() => {
     void loginStartAvailable().then(setCanStartAtLogin, () => setCanStartAtLogin(false));
+  }, []);
+  // Sway or Hyprland, where VOCO's login entry starts nothing.
+  const [startByHand, setStartByHand] = useState<LoginStartByHand | null>(null);
+  useEffect(() => {
+    void loginStartByHand().then(setStartByHand, () => setStartByHand(null));
   }, []);
   const [runtimeDiagnostics, setRuntimeDiagnostics] = useState<RuntimeDiagnostics | null>(null);
   const [runtimeDiagnosticsFailed, setRuntimeDiagnosticsFailed] = useState(false);
@@ -1281,6 +1288,7 @@ export function App() {
         onRequestMicrophoneAccess={requestMicrophoneAccess}
         updatesByStore={updatesByStore === true}
         loginStartAvailable={canStartAtLogin}
+        loginStartByHand={startByHand}
         onCheckForUpdates={() => runUpdateCheck(config.updateChannel, undefined, true)}
         onOpenReleasePage={(url) => openExternalUrl(url)}
         onRefreshRuntimeDiagnostics={refreshRuntimeDiagnostics}

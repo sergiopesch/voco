@@ -150,8 +150,13 @@ where snapd finds it. A VOCO built from source has no switch and never starts
 at login.
 
 GNOME, KDE Plasma and other desktops that run startup apps start VOCO from the
-entry. Sway and Hyprland don't run them, so start VOCO from their
-configuration instead: `exec voco` in Sway, `exec-once = voco` in Hyprland.
+entry. Sway and Hyprland run no startup apps, so there VOCO shows no switch:
+setup's last screen and the **Settings** page give the line to add to their
+configuration instead. It is `exec voco` in Sway; in Hyprland
+`exec-once = voco` in `hyprland.conf`, or
+`hl.on("hyprland.start", function () hl.exec_cmd("voco") end)` in
+`hyprland.lua`. Where a session manager such as uwsm runs startup apps for
+them, VOCO keeps its switch.
 
 ## My words
 

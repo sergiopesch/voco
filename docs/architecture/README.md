@@ -213,7 +213,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    VOCO takes none of them for an app's read.
 5. It waits up to 1.5 seconds for the shortcut's modifier keys to be released.
    On Wayland it reads evdev, or asks the GNOME companion with a `modifiers`
-   request; unknown state doesn't block. On X11 VOCO's grab receives
+   request; unknown state doesn't block. Where neither answers, a desktop
+   shortcut that runs `voco --toggle` tells VOCO of a press and of no release,
+   so the paste waits until 400 ms after the last call, time to let go of a
+   modifier the key was bound with (`command_modifier_held`). On X11 VOCO's grab receives
    every key while the chord is held, so the paste waits for the release. It
    also waits while the X server reports Shift, Control, Alt, Super or AltGr
    held: the Shift of Shift+Insert would turn a shortcut someone is pressing,
@@ -486,6 +489,14 @@ removed. Only the packages' `/usr/bin/voco` and the snap keep one;
 `login_start_available` tells the renderer, which otherwise hides the switch
 and doesn't say at setup's end that VOCO starts at login. A source build's
 entry would start the packaged VOCO, or nothing.
+
+Sway and Hyprland run no startup entries. `login_start_by_hand` names the one
+VOCO runs in, by the variable it sets for the programs it starts (`SWAYSOCK`,
+`HYPRLAND_INSTANCE_SIGNATURE`), unless the user's systemd says
+`xdg-desktop-autostart.target` is active, as under a session manager that runs
+the entries. The renderer then shows the line to add to the compositor's
+configuration (`StartByHand.tsx`) in place of the switch and of setup's
+"starts by itself". The entry is kept either way.
 
 Rust brings the entry in step at startup, on a thread that takes the
 configuration lock, and after every committed write. It rewrites nothing that

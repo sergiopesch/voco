@@ -525,6 +525,8 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
 
 /// Unknown state never blocks delivery: evdev may lack permission, and other
 /// desktops, or a companion that hasn't asked for work yet, give no answer.
+/// Where none does, a desktop shortcut's `voco --toggle` counts its modifier
+/// as held for a moment after the call, which is all VOCO learns of the keys.
 fn shortcut_modifiers_held() -> Option<bool> {
     crate::evdev_modifiers_held()
         .or_else(|| {
@@ -534,6 +536,7 @@ fn shortcut_modifiers_held() -> Option<bool> {
                 .map(|clear| !clear)
         })
         .or_else(portal_keys_held)
+        .or_else(crate::command_modifier_held)
 }
 
 /// In the snap's portal session: the modifiers GNOME reports down, where it
