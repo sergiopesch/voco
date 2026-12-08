@@ -2,6 +2,26 @@
 # Native Wayland toolkit/lifecycle smoke; no microphone or active desktop access.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# Weston 13 with the kiosk shell sometimes dies of a segmentation fault as the
+# application's window maps on its second start. An attempt whose compositor
+# died by a signal says nothing about VOCO: it ends with this status and the
+# run starts again, five attempts at most. Each crashed attempt keeps its
+# evidence in compositor-crash-N/. Any other failure fails the run at once.
+COMPOSITOR_CRASHED=75
+ATTEMPTS=5
+if [[ ${1:-} != --inside && ${1:-} != --attempt ]]; then
+  : "${VOCO_WAYLAND_EVIDENCE_DIR:?Set evidence directory}"
+  for attempt in $(seq "$ATTEMPTS"); do
+    status=0
+    bash "${BASH_SOURCE[0]}" --attempt || status=$?
+    [[ $status == "$COMPOSITOR_CRASHED" ]] || exit "$status"
+    echo "The private Weston compositor crashed in attempt $attempt of $ATTEMPTS." >&2
+    (( attempt < ATTEMPTS )) || exit "$status"
+    kept=$VOCO_WAYLAND_EVIDENCE_DIR/compositor-crash-$attempt
+    mkdir -p "$kept"
+    find "$VOCO_WAYLAND_EVIDENCE_DIR" -mindepth 1 -maxdepth 1 ! -name 'compositor-crash-*' -exec mv -t "$kept" {} +
+  done
+fi
 if [[ ${1:-} != --inside ]]; then
   : "${VOCO_WAYLAND_DEPS:?Set extracted Weston root/usr}"
   : "${VOCO_WAYLAND_EVIDENCE_DIR:?Set evidence directory}"
@@ -51,4 +71,12 @@ for _ in $(seq 1 600); do
 done
 [[ -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ]] || { cat "$run/evidence/weston.log"; exit 1; }
 wayland-info >"$run/evidence/wayland-info.txt"
-exec dbus-run-session -- /usr/bin/python3 "$ROOT/scripts/test-native-wayland.py" "$run"
+status=0
+dbus-run-session -- /usr/bin/python3 "$ROOT/scripts/test-native-wayland.py" "$run" || status=$?
+if (( status )) && ! kill -0 "$weston_pid" 2>/dev/null; then
+  weston_status=0
+  wait "$weston_pid" || weston_status=$?
+  echo "Weston ended with status $weston_status before the test did" >>"$run/evidence/weston.log"
+  (( weston_status < 128 )) || exit "$COMPOSITOR_CRASHED"
+fi
+exit "$status"
