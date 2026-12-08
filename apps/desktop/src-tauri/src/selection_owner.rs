@@ -4,6 +4,17 @@
 //! tells VOCO when the focused app has read a paste. On X11, where another
 //! program's read can't be told from the app's, the next copy waits for one.
 //!
+//! That is xclip 0.13 as released, which Ubuntu and Debian ship. Fedora builds
+//! xclip from later source, which reports differently in two ways. It never
+//! says it waits for request number 1, the line 0.13 prints before any request
+//! arrives; and it counts TARGETS queries as answered requests, so its counts
+//! can't tell a read from an app asking which formats there are. Both say
+//! "Waiting for selection requests" once they have asked the X server for the
+//! selection, and that line is what VOCO takes as owning it. A helper that
+//! didn't then name request 1 proves with its answers only that the X server
+//! has the new owner: VOCO never takes one for a read (Progress::reads_only),
+//! and the paste keeps its fixed settle.
+//!
 //! Each helper keeps its selection until another owner takes it, as a forked
 //! xclip does, and outlives VOCO: the pipe it reports on always has a reader
 //! (report_pipe), so a request after VOCO has gone still gets the text. A
@@ -62,10 +73,36 @@ pub(crate) struct SelectionRead {
 #[derive(Default)]
 struct Progress {
     owned: bool,
+    /// The helper said it waits for request number 1, as xclip 0.13 does
+    /// before any request arrives: each request it counts after that is a read
+    /// of the contents. Without that line its counts include TARGETS queries.
+    reads_only: bool,
     /// The helper closed its reports, so it has exited or is about to.
     finished: bool,
     /// When VOCO saw each of the first answered requests.
     served: Vec<Instant>,
+}
+
+/// What one line of a helper's report says.
+#[derive(Debug, PartialEq, Eq)]
+enum Report {
+    /// It has asked the X server for the selection.
+    Owns,
+    /// It waits for request number N, so it has answered N - 1.
+    WaitsFor(u64),
+}
+
+impl Report {
+    fn parse(line: &[u8]) -> Option<Self> {
+        let line = std::str::from_utf8(line).ok()?.trim();
+        if line == "Waiting for selection requests, Control-C to quit" {
+            return Some(Self::Owns);
+        }
+        line.strip_prefix("Waiting for selection request number ")?
+            .parse()
+            .ok()
+            .map(Self::WaitsFor)
+    }
 }
 
 struct Helper {
@@ -192,19 +229,24 @@ impl SelectionOwners {
         }
     }
 
-    /// Requests the CLIPBOARD helper had answered by `at`.
+    /// Reads of its contents the CLIPBOARD helper had answered by `at`: none
+    /// for a helper whose counts include TARGETS queries.
     pub(crate) fn clipboard_served_by(&self, at: Instant) -> usize {
         let progress = self.progress();
         self.helpers
             .iter()
             .zip(progress.iter())
-            .filter(|(helper, _)| helper.selection == Selection::Clipboard)
+            .filter(|(helper, progress)| {
+                helper.selection == Selection::Clipboard && progress.reads_only
+            })
             .map(|(_, progress)| progress.served.iter().filter(|&&t| t <= at).count())
             .sum()
     }
 
     /// Waits up to `timeout` until the CLIPBOARD helper has answered a request,
-    /// and returns how long that took, or None if it didn't in time.
+    /// and returns how long that took, or None if it didn't in time. Any
+    /// request will do, a TARGETS query too: it came through the X server, so
+    /// the server has the new owner.
     pub(crate) fn wait_clipboard_served(&self, timeout: Duration) -> Option<Duration> {
         let started = Instant::now();
         let deadline = started + timeout;
@@ -240,8 +282,9 @@ impl SelectionOwners {
         }
     }
 
-    /// The first request either helper answered after `inserted`, the Insert
-    /// press, waiting up to `timeout` from then.
+    /// The first read either helper answered after `inserted`, the Insert
+    /// press, waiting up to `timeout` from then. A helper whose counts include
+    /// TARGETS queries tells of no read, and nothing waits for one.
     pub(crate) fn read_after(&self, inserted: Instant, timeout: Duration) -> Option<SelectionRead> {
         let deadline = inserted + timeout;
         let mut progress = self.progress();
@@ -250,6 +293,7 @@ impl SelectionOwners {
                 .helpers
                 .iter()
                 .zip(progress.iter())
+                .filter(|(_, progress)| progress.reads_only)
                 .filter_map(|(helper, progress)| {
                     let served = progress.served.iter().find(|&&t| t > inserted)?;
                     Some((*served, helper.selection))
@@ -262,7 +306,10 @@ impl SelectionOwners {
                 });
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() || progress.iter().all(|progress| progress.finished) {
+            let none_can_tell = progress
+                .iter()
+                .all(|progress| progress.finished || !progress.reads_only);
+            if left.is_zero() || none_can_tell {
                 return None;
             }
             progress = self
@@ -318,15 +365,7 @@ fn serve(
     if let Some(reports) = reports {
         for line in BufReader::new(reports).split(b'\n') {
             let Ok(line) = line else { break };
-            // "  Waiting for selection request number N" follows answer N-1.
-            let Some(number) = std::str::from_utf8(&line)
-                .ok()
-                .and_then(|line| {
-                    line.trim()
-                        .strip_prefix("Waiting for selection request number ")
-                })
-                .and_then(|number| number.parse::<u64>().ok())
-            else {
+            let Some(report) = Report::parse(&line) else {
                 continue;
             };
             let now = Instant::now();
@@ -335,10 +374,17 @@ fn serve(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let helper = &mut progress[index];
-            if number == 1 {
-                helper.owned = true;
-            } else if helper.served.len() < TRACKED_REQUESTS {
-                helper.served.push(now);
+            match report {
+                Report::Owns => helper.owned = true,
+                // xclip 0.13 names request 1 before any request arrives.
+                Report::WaitsFor(1) => {
+                    helper.owned = true;
+                    helper.reads_only = true;
+                }
+                Report::WaitsFor(_) if helper.served.len() < TRACKED_REQUESTS => {
+                    helper.served.push(now);
+                }
+                Report::WaitsFor(_) => {}
             }
             drop(progress);
             shared.changed.notify_all();
@@ -367,8 +413,12 @@ pub(crate) mod tests {
 
     /// A stand-in for `xclip -verbose -selection S -in`: it adds S to `order`,
     /// keeps its input in `S.text`, reports that it owns S, then answers one
-    /// request each time `S.serve` appears, and exits when `S.clear` appears, as
-    /// on SelectionClear.
+    /// request for the contents each time `S.serve` appears and one TARGETS
+    /// query each time `S.query` appears, and exits when `S.clear` appears, as
+    /// on SelectionClear. It reports as xclip 0.13 does: it names request 1
+    /// before any arrives, and a TARGETS query isn't counted. With a file
+    /// `later` in its folder it reports as xclip built from later source does
+    /// (later_xclip).
     /// It also exits once its folder is gone or after about 10 s, so a stand-in
     /// never outlives its test: one left polling would load the whole machine.
     pub(crate) fn fake_xclip(name: &str) -> PathBuf {
@@ -394,10 +444,18 @@ cat > "$dir/$selection.text" || exit 1
 
 echo "Waiting for selection requests, Control-C to quit" >&2
 number=1 polls=0
-echo "  Waiting for selection request number $number" >&2
+[ -e "$dir/later" ] || echo "  Waiting for selection request number $number" >&2
 while [ -d "$dir" ] && [ ! -e "$dir/$selection.clear" ] && [ "$polls" -lt 5000 ]; do
+  answered=
   if [ -e "$dir/$selection.serve" ]; then
     rm -f "$dir/$selection.serve"
+    answered=1
+  fi
+  if [ -e "$dir/$selection.query" ]; then
+    rm -f "$dir/$selection.query"
+    [ -e "$dir/later" ] && answered=1
+  fi
+  if [ -n "$answered" ]; then
     number=$((number + 1))
     echo "  Waiting for selection request number $number" >&2
   fi
@@ -406,6 +464,15 @@ while [ -d "$dir" ] && [ ! -e "$dir/$selection.clear" ] && [ "$polls" -lt 5000 ]
 done
 "#,
         );
+        program
+    }
+
+    /// The same stand-in reporting as the xclip Fedora ships, built from source
+    /// later than 0.13: it never names request 1, and it counts a TARGETS query
+    /// as an answered request.
+    pub(crate) fn later_xclip(name: &str) -> PathBuf {
+        let program = fake_xclip(name);
+        std::fs::write(program.with_file_name("later"), b"").unwrap();
         program
     }
 
@@ -497,6 +564,103 @@ done
         assert_eq!(read.selection, Selection::Clipboard);
         assert!(read.after >= Duration::from_millis(20));
         finish(&owners, &program);
+    }
+
+    #[test]
+    fn a_format_query_is_no_read() {
+        let program = fake_xclip("selection-query");
+        let _folder = Folder(program.parent().unwrap().to_path_buf());
+        let owners = own_both(&program, b"text");
+        let inserted = Instant::now();
+        signal(&program, Selection::Clipboard, "query");
+        wait_until(|| !program.with_file_name("clipboard.query").exists());
+        assert_eq!(owners.read_after(inserted, Duration::from_millis(30)), None);
+        assert_eq!(owners.clipboard_served_by(Instant::now()), 0);
+        finish(&owners, &program);
+    }
+
+    #[test]
+    fn an_xclip_from_later_source_owns_without_naming_request_one() {
+        let program = later_xclip("selection-later");
+        let _folder = Folder(program.parent().unwrap().to_path_buf());
+        let mut owners = SelectionOwners::new();
+        let started = Instant::now();
+        for selection in [Selection::Primary, Selection::Clipboard] {
+            owners
+                .own(
+                    program.to_str().unwrap(),
+                    selection,
+                    b"Synthetic phrase.",
+                    Duration::from_secs(2),
+                )
+                .unwrap();
+        }
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+        assert_eq!(
+            std::fs::read(program.with_file_name("clipboard.text")).unwrap(),
+            b"Synthetic phrase."
+        );
+        finish(&owners, &program);
+    }
+
+    #[test]
+    fn an_xclip_that_counts_format_queries_proves_the_owner_but_tells_of_no_read() {
+        let program = later_xclip("selection-later-counts");
+        let _folder = Folder(program.parent().unwrap().to_path_buf());
+        let owners = own_both(&program, b"text");
+        // Mutter asks the new CLIPBOARD which formats it has: the X server has
+        // the new owner, and that is all this answer says.
+        let answer = program.clone();
+        let mutter = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            signal(&answer, Selection::Clipboard, "query");
+        });
+        let waited = owners
+            .wait_clipboard_served(Duration::from_secs(5))
+            .unwrap();
+        assert!(waited >= Duration::from_millis(20), "{waited:?}");
+        mutter.join().unwrap();
+        assert_eq!(owners.clipboard_served_by(Instant::now()), 0);
+        // The app's own query and read after the Insert press are counted
+        // alike, so neither is taken for the read, and nothing waits for one.
+        let inserted = Instant::now();
+        signal(&program, Selection::Clipboard, "query");
+        wait_until(|| !program.with_file_name("clipboard.query").exists());
+        signal(&program, Selection::Clipboard, "serve");
+        wait_until(|| !program.with_file_name("clipboard.serve").exists());
+        std::thread::sleep(Duration::from_millis(20));
+        let started = Instant::now();
+        assert_eq!(owners.read_after(inserted, Duration::from_secs(5)), None);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        finish(&owners, &program);
+    }
+
+    #[test]
+    fn the_lines_of_a_report_are_told_apart() {
+        assert_eq!(
+            Report::parse(b"Waiting for selection requests, Control-C to quit"),
+            Some(Report::Owns)
+        );
+        assert_eq!(
+            Report::parse(b"  Waiting for selection request number 1"),
+            Some(Report::WaitsFor(1))
+        );
+        assert_eq!(
+            Report::parse(b"  Waiting for selection request number 12\r"),
+            Some(Report::WaitsFor(12))
+        );
+        let others: [&[u8]; 6] = [
+            b"Using selection: XA_PRIMARY",
+            b"    + Creating new requestor for window id 0x40001a",
+            b"Waiting for one selection request.",
+            b"  Waiting for selection request number x",
+            b"Lost selection ownership. (window id 0xe00001 did a copy).",
+            b"\xff\xfe",
+        ];
+        for other in others {
+            assert_eq!(Report::parse(other), None);
+        }
     }
 
     #[test]
