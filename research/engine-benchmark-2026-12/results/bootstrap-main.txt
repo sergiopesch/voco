@@ -1,0 +1,14 @@
+baseline voco-r6: 311 utterances, 6381 reference words
+tc-nemotron-r6          -0.63 points  95% [-1.08, -0.19]  over 311 utterances
+unified-en-c7-r7        -1.79 points  95% [-2.35, -1.21]  over 311 utterances
+unified-en-c13-r13      -2.10 points  95% [-2.71, -1.59]  over 311 utterances
+unified-en-l30-c2-r5    -1.13 points  95% [-1.64, -0.61]  over 311 utterances
+unified-en-l30-c7-r7    -1.41 points  95% [-1.95, -0.87]  over 311 utterances
+labs-unified-c7-r7      -1.41 points  95% [-1.92, -0.91]  over 311 utterances
+labs-unified-c13-r13    -1.91 points  95% [-2.45, -1.39]  over 311 utterances
+labs-unified-l30-c2-r5  -0.83 points  95% [-1.37, -0.32]  over 311 utterances
+labs-unified-l30-c7-r7  -1.22 points  95% [-1.71, -0.71]  over 311 utterances
+unified-en-offline      -2.48 points  95% [-3.05, -1.91]  over 311 utterances
+labs-unified-offline    -2.08 points  95% [-2.69, -1.56]  over 311 utterances
+cohere-nano-offline     -1.77 points  95% [-2.31, -1.24]  over 311 utterances
+cohere-2b-offline       -2.55 points  95% [-3.14, -2.01]  over 311 utterances

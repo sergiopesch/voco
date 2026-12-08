@@ -1,0 +1,213 @@
+[
+ {
+  "config": "voco-r6",
+  "kind": "voco",
+  "model": "voco",
+  "options": {
+   "context": 6
+  },
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 310,
+  "expected": 310,
+  "audioMinutes": 43.8,
+  "wer": 5.39,
+  "werBySet": {
+   "fleurs": 8.27,
+   "ls-clean": 1.77,
+   "ls-other": 5.37,
+   "voxpopuli": 8.05
+  },
+  "per": 42.3,
+  "punctuation": {
+   "correct": 485,
+   "substituted": 33,
+   "deleted": 229,
+   "inserted": 93
+  },
+  "capitalisationErrorRate": 2.6,
+  "sentenceStartCapErrorRate": 9.4,
+  "wordDelayS": {
+   "p50": null,
+   "p90": null,
+   "words": 0
+  },
+  "firstWordDelayS": {
+   "p50": null,
+   "p90": null
+  },
+  "stopToFinalS": {
+   "p50": 0.411,
+   "p90": 0.549,
+   "max": 0.795
+  },
+  "backlogS": {
+   "p50": 0.308,
+   "max": 0.596,
+   "over3s": 0
+  },
+  "computePerAudio": 0.388,
+  "callMs": {
+   "p50": 0.774,
+   "p95": 222.055,
+   "max": 595.775
+  },
+  "revisedUtterances": 0,
+  "loadMs": 2030.8,
+  "peakRssMb": 977.3,
+  "name": "voco-r6-b",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "926495522ccd2626d8665283b4c9225f704ed2b45e82158984d1823f7e528b52",
+  "loadAverage": [
+   19.31298828125,
+   19.423828125
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T23:44:44Z",
+  "wordsTyped": 6649
+ },
+ {
+  "config": "voco-r6",
+  "kind": "voco",
+  "model": "voco",
+  "options": {
+   "context": 6
+  },
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 310,
+  "expected": 310,
+  "audioMinutes": 43.8,
+  "wer": 5.63,
+  "werBySet": {
+   "fleurs": 8.13,
+   "ls-clean": 2.63,
+   "ls-other": 5.64,
+   "voxpopuli": 7.69
+  },
+  "per": 50.0,
+  "punctuation": {
+   "correct": 531,
+   "substituted": 28,
+   "deleted": 188,
+   "inserted": 315
+  },
+  "capitalisationErrorRate": 2.6,
+  "sentenceStartCapErrorRate": 14.7,
+  "wordDelayS": {
+   "p50": null,
+   "p90": null,
+   "words": 0
+  },
+  "firstWordDelayS": {
+   "p50": null,
+   "p90": null
+  },
+  "stopToFinalS": {
+   "p50": 0.542,
+   "p90": 0.969,
+   "max": 6.904
+  },
+  "backlogS": {
+   "p50": 0.424,
+   "max": 4.756,
+   "over3s": 1
+  },
+  "computePerAudio": 0.537,
+  "callMs": {
+   "p50": 0.725,
+   "p95": 306.534,
+   "max": 1963.822
+  },
+  "revisedUtterances": 0,
+  "loadMs": 3300.3,
+  "peakRssMb": 977.2,
+  "name": "voco-jan-r6-b",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "b7ca20b0e6051d6d95d7dd86a8ca39c0e5a6b9bfe0616625b68a1c7e91a97dbf",
+  "loadAverage": [
+   15.087890625,
+   19.81005859375
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T23:21:57Z",
+  "wordsTyped": 6629
+ },
+ {
+  "config": "tc-nemotron-r6",
+  "kind": "stream",
+  "model": "nemotron-en",
+  "options": {},
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 310,
+  "expected": 310,
+  "audioMinutes": 43.8,
+  "wer": 5.45,
+  "werBySet": {
+   "fleurs": 8.6,
+   "ls-clean": 2.4,
+   "ls-other": 4.78,
+   "voxpopuli": 7.62
+  },
+  "per": 47.4,
+  "punctuation": {
+   "correct": 442,
+   "substituted": 27,
+   "deleted": 278,
+   "inserted": 94
+  },
+  "capitalisationErrorRate": 2.5,
+  "sentenceStartCapErrorRate": 11.7,
+  "wordDelayS": {
+   "p50": null,
+   "p90": null,
+   "words": 0
+  },
+  "firstWordDelayS": {
+   "p50": null,
+   "p90": null
+  },
+  "stopToFinalS": {
+   "p50": 0.257,
+   "p90": 0.403,
+   "max": 0.635
+  },
+  "backlogS": {
+   "p50": 0.303,
+   "max": 0.477,
+   "over3s": 0
+  },
+  "computePerAudio": 0.374,
+  "callMs": {
+   "p50": 0.572,
+   "p95": 223.995,
+   "max": 477.372
+  },
+  "revisedUtterances": 0,
+  "loadMs": 500.4,
+  "peakRssMb": 1139.6,
+  "name": "tc-nemotron-r6-b",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "90d8c89714cd31efc88be62a40c6b2bea57e0cc2063af1ffe2c28f1a228ca110",
+  "loadAverage": [
+   19.81005859375,
+   18.994140625
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T23:45:42Z",
+  "wordsTyped": 6598
+ }
+]
