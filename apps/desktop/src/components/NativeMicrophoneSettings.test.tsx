@@ -16,8 +16,8 @@ function controls(overrides: Partial<NativeMicrophoneControls>): NativeMicrophon
   return {
     mode: "native",
     sources: { revision: "1", defaultSelectionToken: "token-mic", sources: [headset, microphone] },
-    selected: null, busy: false, error: null,
-    initialize: noop, refresh: noop, ensureDefault: noop, select: async () => true,
+    selected: null, chosen: false, busy: false, error: null,
+    initialize: noop, refresh: noop, ensureDefault: noop, select: async () => true, followDefault: async () => true,
     ...overrides,
   };
 }
@@ -41,8 +41,14 @@ describe("NativeMicrophoneSettings", () => {
     expect(shown(markup)).toBe("Choose a microphone");
   });
 
+  it("still shows the system default after a start took it, since the next start reads it again", () => {
+    const markup = renderToStaticMarkup(<NativeMicrophoneSettings controls={controls({ selected: microphone })} disabled={false} />);
+    expect(shown(markup)).toBe("System default (current device)");
+    expect(markup).not.toContain("Selected:");
+  });
+
   it("shows the microphone that was chosen", () => {
-    const markup = renderToStaticMarkup(<NativeMicrophoneSettings controls={controls({ selected: headset })} disabled={false} />);
+    const markup = renderToStaticMarkup(<NativeMicrophoneSettings controls={controls({ selected: headset, chosen: true })} disabled={false} />);
     expect(shown(markup)).toBe("Headset Microphone");
     expect(markup).toContain("Selected: Headset Microphone.");
   });

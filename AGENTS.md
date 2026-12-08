@@ -207,7 +207,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   list without them gives the output it gave before.
 - Select the default microphone automatically only on an explicit Start test,
   Say it or recording when no microphone is chosen. No idle recording, and no silent device
-  switching during capture. On X11, a shortcut pressed while VOCO launches
+  switching during capture. With native capture each of those starts reads the
+  system's default again (`defaultSourceStep`): the one VOCO took for an
+  earlier start is nobody's choice, and kept past a change of the default it
+  left a headset that became the default later unheard until VOCO quit. A
+  microphone the person chose stays until VOCO quits or it disappears. On X11, a shortcut pressed while VOCO launches
   opens the microphone stream ahead of its start: a start that fails before
   its capture closes that stream, and one that no start took within 5 s is
   closed (`primedStream.ts`). Where the window captures, on X11, the default is

@@ -3,7 +3,7 @@ import { useStore } from "@/store/useStore";
 import { isDictationActive } from "@/lib/activityMode";
 import { errorMessage } from "@/lib/dictationRecovery";
 import {
-  defaultNativeSource,
+  defaultSourceStep,
   listNativeCaptureSources,
   nativeCaptureEnabled,
   selectNativeCaptureSource,
@@ -16,17 +16,22 @@ export interface NativeMicrophoneControls {
   mode: CaptureBackendMode;
   sources: NativeCaptureSourceList | null;
   selected: NativeCaptureSource | null;
+  /** The person picked `selected`; otherwise it is the system default a start took. */
+  chosen: boolean;
   busy: boolean;
   error: string | null;
   initialize: () => Promise<void>;
   refresh: () => Promise<void>;
   select: (token: string) => Promise<boolean>;
-  ensureDefault: (replaceSelection?: boolean) => Promise<void>;
+  /** Go back from a chosen microphone to the system default. */
+  followDefault: () => Promise<boolean>;
+  ensureDefault: (replaceChoice?: boolean) => Promise<void>;
 }
 
 export function useNativeCaptureSettings(): NativeMicrophoneControls {
   const mode = useStore((state) => state.captureBackendMode);
   const selected = useStore((state) => state.nativeCaptureSource);
+  const chosen = useStore((state) => state.nativeCaptureSourceChosen);
   const [sources, setSources] = useState<NativeCaptureSourceList | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,11 +51,17 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       const next = await listNativeCaptureSources();
       if (!mounted.current || request.current !== id) return;
       setSources(next);
-      const previous = useStore.getState().nativeCaptureSource;
-      if (previous && !next.sources.some((source) => source.selectionToken === previous.selectionToken)) {
+      const { nativeCaptureSource: previous, nativeCaptureSourceChosen: wasChosen } = useStore.getState();
+      const gone = previous && !next.sources.some((source) => source.selectionToken === previous.selectionToken);
+      if (gone && wasChosen) {
         useStore.getState().loseNativeCaptureSource();
         setError("The microphone list changed. Choose a microphone again.");
-      } else setError(null);
+      } else {
+        // A default VOCO took itself asks nothing of the person when it goes:
+        // the next start takes the system default as it is then.
+        if (gone) useStore.getState().setNativeCaptureSource(null);
+        setError(null);
+      }
     } catch (cause) {
       if (!mounted.current || request.current !== id) return;
       setSources(null);
@@ -90,7 +101,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     try {
       const source = await selectNativeCaptureSource(token);
       if (!mounted.current || request.current !== id) return false;
-      useStore.getState().setNativeCaptureSource(source);
+      useStore.getState().setNativeCaptureSource(source, true);
       setError(null);
       return true;
     } catch (cause) {
@@ -101,10 +112,14 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     }
   }, []);
 
-  const ensureDefault = useCallback(async (replaceSelection = false) => {
+  // A recording, voice test or Say it with no microphone chosen uses the system
+  // default as it is at that start. The one VOCO took for an earlier start is
+  // not a choice: kept past a change of the default, a headset that became the
+  // default after VOCO's first dictation was never heard until VOCO restarted.
+  const ensureDefault = useCallback(async (replaceChoice = false) => {
     const state = useStore.getState();
     if (state.captureBackendMode === "pending") throw new Error("Microphone setup is still loading. Please try again.");
-    if (state.captureBackendMode !== "native" || (state.nativeCaptureSource && !replaceSelection)) return;
+    if (state.captureBackendMode !== "native" || (state.nativeCaptureSourceChosen && !replaceChoice)) return;
     const id = ++request.current;
     const assertCurrent = () => {
       if (!mounted.current || request.current !== id) throw new Error("Microphone selection changed. Please start again.");
@@ -114,16 +129,36 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       const next = await listNativeCaptureSources();
       assertCurrent();
       setSources(next);
-      const source = defaultNativeSource(next);
-      if (!source) throw new Error("No default microphone is available. Connect a microphone or choose one in Microphone settings.");
-      const selection = await selectNativeCaptureSource(source.selectionToken);
-      assertCurrent();
-      useStore.getState().setNativeCaptureSource(selection);
+      const held = useStore.getState().nativeCaptureSource;
+      const step = defaultSourceStep(next, held);
+      if (step.kind === "unavailable") throw new Error("No default microphone is available. Connect a microphone or choose one in Microphone settings.");
+      if (step.kind === "keep") {
+        // Only "System default" chosen over a picked microphone changes anything here.
+        if (useStore.getState().nativeCaptureSourceChosen) useStore.getState().setNativeCaptureSource(held);
+      } else {
+        // A change must never leave the previous grant looking like the new one.
+        if (held) useStore.getState().setNativeCaptureSource(null);
+        const selection = await selectNativeCaptureSource(step.source.selectionToken);
+        assertCurrent();
+        useStore.getState().setNativeCaptureSource(selection);
+      }
       setError(null);
     } finally {
       if (mounted.current && request.current === id) setBusy(false);
     }
   }, []);
 
-  return { mode, sources, selected, busy, error, initialize, refresh, select, ensureDefault };
+  const followDefault = useCallback(async () => {
+    const state = useStore.getState();
+    if (state.captureBackendMode !== "native" || isDictationActive(state.status)) return false;
+    try {
+      await ensureDefault(true);
+      return true;
+    } catch (cause) {
+      if (mounted.current) setError(errorMessage(cause));
+      return false;
+    }
+  }, [ensureDefault]);
+
+  return { mode, sources, selected, chosen, busy, error, initialize, refresh, select, followDefault, ensureDefault };
 }

@@ -23,6 +23,23 @@ export function defaultNativeSource(list: NativeCaptureSourceList | null): Nativ
     source.selectionToken === list.defaultSelectionToken && source.objectSerial && !source.isMonitor) ?? null;
 }
 
+/** What a start with no microphone chosen does about the one VOCO holds: keep
+ * it while it is still the system default, take the default that replaced it,
+ * or stop because the system has no default VOCO can record from. */
+export type DefaultSourceStep =
+  | { kind: "keep" }
+  | { kind: "take"; source: NativeCaptureSource }
+  | { kind: "unavailable" };
+
+export function defaultSourceStep(
+  list: NativeCaptureSourceList,
+  held: NativeCaptureSource | null,
+): DefaultSourceStep {
+  const source = defaultNativeSource(list);
+  if (!source) return { kind: "unavailable" };
+  return held?.selectionToken === source.selectionToken ? { kind: "keep" } : { kind: "take", source };
+}
+
 function checkedSource(value: unknown): NativeCaptureSource {
   if (!value || typeof value !== "object") throw new Error("Invalid native microphone response.");
   const source = value as NativeCaptureSource;
