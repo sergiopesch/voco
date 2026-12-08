@@ -28,6 +28,11 @@
   <url type="vcs-browser">https://github.com/sergiopesch/voco</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2026.0.79" date="2026-12-08">
+      <description>
+        <p>VOCO now works with the mouse and takes the keyboard in Xfce, Cinnamon and KDE Plasma X11 sessions, stops dictating when the Xfce, Cinnamon or MATE screen locks, and follows a change of your system's default microphone.</p>
+      </description>
+    </release>
     <release version="2026.0.78" date="2026-12-08">
       <description>
         <p>VOCO types again on Fedora 44 and hears you in Debian 13's X11 sessions. After a fresh install, setup now says plainly when the shortcut starts working only after you sign out and back in.</p>

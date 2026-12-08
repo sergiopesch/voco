@@ -6,6 +6,69 @@ use Semantic Versioning: a version has the form `YYYY.0.N`, the year and then a
 number that grows with each release, and its signed Git tag is `voco.<version>`.
 The [release process](docs/release-process.md) describes how a release is made.
 
+## [2026.0.79] - 2026-12-08
+
+VOCO ran as a new user in Xfce, Cinnamon, MATE and KDE Plasma X11 sessions, on
+Sway and Hyprland, and with a real microphone for the first time, and this
+release fixes what broke there. The
+[release notes](docs/releases/2026.0.79.md) explain the upgrade.
+
+### Fixed
+
+- Under a window manager that puts every window in a frame, as Xfce's does,
+  VOCO's windows took mouse clicks only in their top-left 200 px, so setup
+  couldn't be finished with the mouse. The renderer removed the X11 input
+  shape while the window still had its hidden size, and xfwm4 copies a
+  window's shape to its frame only when the shape changes, at the frame's size
+  of that moment. Rust now sets the pointer region: one pixel while hidden
+  and, on X11, a region larger than any window while shown (#416).
+- In X11 sessions a window VOCO showed got no keyboard after any earlier click
+  in a VOCO window: the popover didn't close when the person turned away, and
+  Settings opened behind the active window, on Xfce, Cinnamon and KDE Plasma.
+  GTK presented the window with the program's last user time, and the X server
+  ignores a focus request older than the last focus change. Rust presents the
+  window with the X server's current time (#416).
+- In X11 sessions, Settings' microphone list showed its first row only: the
+  card it sits in clipped the open list (#416).
+- On Xfce, Cinnamon and MATE, locking the screen didn't stop a dictation.
+  Their screensavers never set logind's `LockedHint`, so VOCO kept listening
+  and its pastes went to the lock screen's password field. The `.deb` and the
+  RPM now follow `org.xfce.ScreenSaver`, `org.cinnamon.ScreenSaver` and
+  `org.mate.ScreenSaver` on the session bus, and an active one counts as a
+  lock. The snap can't reach them and still follows `LockedHint` alone (#418).
+- On Wayland, VOCO recorded from the system's default microphone as it was at
+  the first start until VOCO quit, so a headset that became the default later
+  went unheard. Each Start test, Say it and recording with no microphone
+  chosen reads the system's default again; a chosen microphone stays (#414).
+- With a key bound to `voco --toggle` together with a modifier, where VOCO can
+  read no keyboard, a modifier still down about 300 ms after the press that
+  stopped a dictation lost its last words, which VOCO counted as typed. A
+  paste now waits until 400 ms after the last `voco --toggle`; a modifier held
+  longer still loses them (#417, for #390).
+- On Sway and Hyprland, setup's last screen said VOCO "starts by itself each
+  time you sign in", and neither runs startup entries. Setup and Settings now
+  give the line to add to the compositor's configuration, and Settings shows
+  no switch there (#417).
+- Where only a desktop's own binding of `voco --toggle` reaches VOCO, the
+  popover and Settings named Super+X as the shortcut and said to check the
+  shortcut setup in Help, though the person's key worked. They name no keys
+  there (#415).
+- After a package install on GNOME, before the first sign-out, two notices
+  asked for the same sign-in at the same moment. One now says both (#415).
+- Notices and Settings showed the backticks around `voco --toggle` and
+  `ibus restart`, Help asked for "a non-repeating shortcut", and the recovery
+  panel spoke of a "hotkey" and a "config entry" (#415).
+
+### Changed
+
+- With a key bound to `voco --toggle`, a dictation's last words go out 400 ms
+  after the press that stops it, 0.1 to 0.2 s later than before, with or
+  without a modifier on the key: VOCO can't tell which key the desktop bound
+  (#417).
+- The install guide gives Sway's two binding lines and both of Hyprland's
+  configuration forms, and the platform notes name the screen lockers VOCO
+  can't see, with a lock script for Sway and Hyprland (#417, #418).
+
 ## [2026.0.78] - 2026-12-08
 
 VOCO types on Fedora 44 and hears in Debian 13's X11 sessions, and tells a new
@@ -1213,6 +1276,7 @@ Review keeps a dictation VOCO couldn't finish. The
 The [GitHub releases](https://github.com/sergiopesch/voco/releases) page lists the
 releases before 2026.0.61, each with its signed tag and assets.
 
+[2026.0.79]: https://github.com/sergiopesch/voco/compare/voco.2026.0.78...voco.2026.0.79
 [2026.0.78]: https://github.com/sergiopesch/voco/compare/voco.2026.0.77...voco.2026.0.78
 [2026.0.77]: https://github.com/sergiopesch/voco/compare/voco.2026.0.76...voco.2026.0.77
 [2026.0.76]: https://github.com/sergiopesch/voco/compare/voco.2026.0.75...voco.2026.0.76
