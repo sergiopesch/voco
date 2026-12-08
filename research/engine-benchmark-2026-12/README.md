@@ -40,7 +40,8 @@
 
 The plan, its bars and two dated notes are in
 [PREREGISTRATION.md](PREREGISTRATION.md), committed before any engine ran on the
-corpus. The harness is in [harness/](harness/) and every run's per-utterance
+corpus; [pull request 401](https://github.com/sergiopesch/voco/pull/401) lists
+those commits and their times. The harness is in [harness/](harness/) and every run's per-utterance
 results are in [results/](results/). Neither `npm test` nor CI runs it. This
 record describes the measurements of 7 and 8 December 2026; VOCO's
 documentation describes how it works now.
@@ -328,8 +329,10 @@ Reported besides, without a bar:
   weight included; the table of position encodings differs by at most 0.00049.
   The converted March model then typed the same final text as the shipped one
   for all 311 utterances, so the converted January model is taken as a fair
-  copy of NVIDIA's January weights. Its accuracy-only runs had started four
-  minutes before that note was written; none of their output had been read.
+  copy of NVIDIA's January weights. Its accuracy-only runs had started at
+  23:21:52 UTC, two minutes before that note's commit, and none of their
+  output had been read. The note gives its own time as 23:25; its commit is
+  stamped 23:23:49.
 - **Other work on the machine.** From 22:41 to 22:46 UTC a dependency update
   and an audit ran on the laptop, over the last minutes of the busy-machine run
   and the first of the 48 kHz run. The 48 kHz run's processing, 0.132, is
