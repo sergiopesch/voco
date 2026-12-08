@@ -129,7 +129,7 @@ fn snap_status(desktop: &str, wayland: bool, asking: Option<bool>) -> PanelSetup
     }
     match asking {
         // The snap types without it, through GNOME's portal on Wayland and
-        // xdotool on X11; the panel only adds its meter and Stop.
+        // its own X connection on X11; the panel only adds its meter and Stop.
         Some(false) => PanelSetupStatus {
             status: "optional".into(),
             detail: if wayland {

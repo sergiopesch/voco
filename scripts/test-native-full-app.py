@@ -423,7 +423,7 @@ selections, tray_state, popup, popover, diagnostic_errors, confinement = {}, Non
 recognition_failure = None
 stop_gesture = None
 try:
-    assert shutil.which('xclip') and shutil.which('xdotool'), 'X11 paste needs xclip and xdotool on PATH'
+    assert shutil.which('xclip') and shutil.which('xdotool'), 'X11 paste needs xclip, and this harness presses keys with xdotool'
     wait_for(lambda: (root / 'runtime/voco.sock').exists(), 'application control socket')
     # The launch cases record VOCO's windows from the start: a launcher start presents early.
     wait_for(lambda: (note_windows() if case in LAUNCH else False) or app_ready(), 'frontend and model readiness', timeout=30)
@@ -822,7 +822,7 @@ finally:
     else:
         boundary = [{'webkit-audio-worklet': 'real WebKit capture', 'native': 'real native capture'}.get(capture, 'capture not established'),
                     'private PulseAudio fixture', 'Tauri binary IPC', 'pinned Nemotron in a seccomp-filtered worker', 'xclip CLIPBOARD+PRIMARY',
-                    'xdotool Shift+Insert into the focused GTK entry', 'one atomic private-X11 %s Stop gesture' % SHORTCUT['name'],
+                    "VOCO's XTEST Shift+Insert into the focused GTK entry", 'one atomic private-X11 %s Stop gesture' % SHORTCUT['name'],
                     'no IBus text mutation', 'private X11 without a window manager']
         if case == 'web-process':
             boundary.insert(1, 'a WebKit web process killed mid-dictation and again while idle, loaded again each time, with the shortcut pressed during the second load')

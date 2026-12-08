@@ -28,11 +28,6 @@ const TEXT_MIME: &str = "text/plain;charset=utf-8";
 // pressed; a lost release expires after MODIFIER_RELEASE_TIMEOUT.
 static X11_SHORTCUT_PRESSED: Mutex<Option<Instant>> = Mutex::new(None);
 
-// The X server connection that says which modifiers are held, with its root
-// window: opened by the first X11 paste, dropped after an error.
-#[cfg(target_os = "linux")]
-static X11_SERVER: Mutex<Option<(x11rb::rust_connection::RustConnection, u32)>> = Mutex::new(None);
-
 #[derive(Debug, serde::Serialize)]
 pub struct InsertionResult {
     #[serde(rename = "pasteMetrics")]
@@ -58,7 +53,7 @@ pub struct PasteMetrics {
     /// where the helpers can't tell. A read isn't proof the text was inserted.
     pub selection_read: &'static str,
     pub selection_read_ms: Option<f64>,
-    /// Which keyboard sent the keys: "companion", "uinput" or "xdotool".
+    /// Which keyboard sent the keys: "companion", "uinput", "portal" or "xtest".
     pub paste_keys: &'static str,
 }
 
@@ -387,7 +382,7 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     let mut modifier_wait_ms = 0;
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
-    // until the shortcut is released, and xdotool's Shift would turn a shortcut
+    // until the shortcut is released, and VOCO's Shift would turn a shortcut
     // someone is pressing into another chord (x11_keys_held).
     let held: fn() -> Option<bool> = if wayland {
         shortcut_modifiers_held
@@ -563,14 +558,14 @@ fn x11_shortcut_held() -> Option<bool> {
 }
 
 /// An X11 paste also waits while a modifier is held: someone pressing Super+X
-/// as xdotool holds Shift for Shift+Insert presses Super+Shift+X, which neither
+/// as VOCO holds Shift for Shift+Insert presses Super+Shift+X, which neither
 /// IBus nor VOCO's grab takes for the shortcut, so the press is lost (#193).
 fn x11_keys_held() -> Option<bool> {
     any_held(x11_shortcut_held(), x11_modifiers_held())
 }
 
 /// Held when either says so; unknown only when both are.
-fn any_held(first: Option<bool>, second: Option<bool>) -> Option<bool> {
+pub(crate) fn any_held(first: Option<bool>, second: Option<bool>) -> Option<bool> {
     match (first, second) {
         (Some(true), _) | (_, Some(true)) => Some(true),
         (None, None) => None,
@@ -578,38 +573,11 @@ fn any_held(first: Option<bool>, second: Option<bool>) -> Option<bool> {
     }
 }
 
-/// Shift, Control, Alt (Mod1), Super (Mod4) and AltGr (Mod5): the modifiers
-/// evdev's wait covers. Caps Lock and Num Lock are states, not held keys.
-#[cfg(target_os = "linux")]
-fn x11_mask_holds_modifier(mask: x11rb::protocol::xproto::KeyButMask) -> bool {
-    use x11rb::protocol::xproto::KeyButMask as Mask;
-    let chord = Mask::SHIFT | Mask::CONTROL | Mask::MOD1 | Mask::MOD4 | Mask::MOD5;
-    u16::from(mask & chord) != 0
-}
-
-/// The modifiers the X server holds, from its pointer state. Unknown without
-/// a server to ask, which never blocks delivery.
+/// The modifiers the X server holds, from the connection that also sends the
+/// paste keys (x11_keyboard.rs).
 #[cfg(target_os = "linux")]
 fn x11_modifiers_held() -> Option<bool> {
-    use x11rb::connection::Connection;
-    use x11rb::protocol::xproto::ConnectionExt;
-    let mut server = X11_SERVER
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if server.is_none() {
-        let (connection, screen) = x11rb::connect(None).ok()?;
-        let root = connection.setup().roots.get(screen)?.root;
-        *server = Some((connection, root));
-    }
-    let (connection, root) = server.as_ref()?;
-    let reply = connection
-        .query_pointer(*root)
-        .ok()
-        .and_then(|cookie| cookie.reply().ok());
-    if reply.is_none() {
-        *server = None;
-    }
-    reply.map(|reply| x11_mask_holds_modifier(reply.mask))
+    crate::x11_keyboard::modifiers_held()
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -737,7 +705,8 @@ enum PasteKeys {
     Uinput,
     /// GNOME's RemoteDesktop portal, for the snap (portal_keys.rs).
     Portal,
-    Xdotool,
+    /// VOCO's own connection to the X server, through XTEST (x11_keyboard.rs).
+    Xtest,
 }
 
 impl PasteKeys {
@@ -746,21 +715,22 @@ impl PasteKeys {
             Self::Companion => "companion",
             Self::Uinput => "uinput",
             Self::Portal => "portal",
-            Self::Xdotool => "xdotool",
+            Self::Xtest => "xtest",
         }
     }
 }
 
 /// On GNOME Wayland, the attached companion types once its loaded copy asks
 /// VOCO for work; otherwise VOCO's uinput device does, or in the snap, which
-/// can't open uinput, GNOME's RemoteDesktop portal. X11 keeps xdotool.
+/// can't open uinput, GNOME's RemoteDesktop portal. On X11 VOCO's own
+/// connection to the X server does.
 fn paste_keys(
     wayland: bool,
     confined: bool,
     companion_asks_for_work: impl FnOnce() -> bool,
 ) -> PasteKeys {
     if !wayland {
-        PasteKeys::Xdotool
+        PasteKeys::Xtest
     } else if companion_asks_for_work() {
         PasteKeys::Companion
     } else if confined {
@@ -804,9 +774,9 @@ fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionErr
     }
 }
 
-/// Shift+Insert through the companion or VOCO's virtual keyboard on Wayland, or
-/// xdotool on X11. Returns when the Insert press went out, where the keyboard
-/// reports it.
+/// Shift+Insert through the companion, VOCO's virtual keyboard or the portal
+/// on Wayland, or VOCO's X connection on X11. Returns when the Insert press
+/// went out.
 fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
     match keys {
         #[cfg(target_os = "linux")]
@@ -844,14 +814,26 @@ fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
                     }
                 })
         }
+        #[cfg(target_os = "linux")]
+        // The shortcut's grab and the X server's modifiers, read once more
+        // just before Insert.
+        PasteKeys::Xtest => crate::x11_keyboard::paste(x11_shortcut_held)
+            .map(Some)
+            .map_err(|failure| match failure {
+                crate::x11_keyboard::PasteError::NoMutation(message) => {
+                    InsertionError::no_mutation(message)
+                }
+                crate::x11_keyboard::PasteError::HeldBack(message) => InsertionError {
+                    held_back: true,
+                    ..InsertionError::no_mutation(message)
+                },
+                crate::x11_keyboard::PasteError::Uncertain(message) => {
+                    InsertionError::uncertain(message)
+                }
+            }),
         #[cfg(not(target_os = "linux"))]
-        PasteKeys::Companion | PasteKeys::Uinput | PasteKeys::Portal => Err(
-            InsertionError::no_mutation("Wayland paste keys need Linux."),
-        ),
-        PasteKeys::Xdotool => {
-            let mut paste = process_runner::command("xdotool");
-            paste.args(X11_PASTE_ARGUMENTS);
-            run_helper(&mut paste, None, Duration::from_secs(5)).map(|()| None)
+        PasteKeys::Companion | PasteKeys::Uinput | PasteKeys::Portal | PasteKeys::Xtest => {
+            Err(InsertionError::no_mutation("Paste keys need Linux."))
         }
     }
 }
@@ -899,7 +881,8 @@ where
     F: Fn(&str) -> bool + Copy,
 {
     // One paste path: the clipboard helper copies, then the keys go out as
-    // Shift+Insert, through VOCO's own virtual keyboard on Wayland.
+    // Shift+Insert, through VOCO's own virtual keyboard on Wayland and its own
+    // connection to the X server on X11. Neither needs a helper program.
     let (session_name, keys): (&str, &[&str]) = match session {
         SessionKind::NoDesktop => {
             return {
@@ -917,7 +900,7 @@ where
             }
         }
         SessionKind::Wayland => ("Wayland", &[]),
-        SessionKind::X11OrOther => ("X11-like sessions", &["xdotool"]),
+        SessionKind::X11OrOther => ("X11-like sessions", &[]),
     };
     let requires = |missing: &[String]| {
         format!(
@@ -937,7 +920,7 @@ where
         requires,
         command_is_available,
     );
-    if let (SessionKind::Wayland, Err(detail)) = (session, keyboard) {
+    if let Err(detail) = keyboard {
         for support in [&mut type_simulation, &mut clipboard] {
             support.available = false;
             if support.missing_commands.is_empty() {
@@ -1002,12 +985,12 @@ fn input_preflight_with(
     session: SessionKind,
     clipboard_helper: &str,
     available: impl Fn(&str) -> bool + Copy,
-    probe_keyboard: impl FnOnce() -> Result<(), String>,
+    probe_keyboard: impl FnOnce(SessionKind) -> Result<(), String>,
 ) -> InputPreflight {
     // Sample keyboard access once for this operation and again on the next one.
     let keyboard = match session {
-        SessionKind::Wayland => probe_keyboard(),
-        SessionKind::X11OrOther | SessionKind::NoDesktop => Ok(()),
+        SessionKind::Wayland | SessionKind::X11OrOther => probe_keyboard(session),
+        SessionKind::NoDesktop => Ok(()),
     };
     let diagnostics = runtime_diagnostics_with(session, clipboard_helper, available, &keyboard);
     InputPreflight {
@@ -1019,7 +1002,7 @@ fn input_preflight_with(
 fn input_preflight() -> InputPreflight {
     // The snap can't open /dev/uinput; on Wayland only the companion types for it.
     let confined = crate::confinement::is_snap();
-    let keyboard: fn() -> Result<(), String> = if confined {
+    let wayland_keyboard: fn() -> Result<(), String> = if confined {
         companion_keys_ready
     } else {
         virtual_keyboard_access
@@ -1028,7 +1011,10 @@ fn input_preflight() -> InputPreflight {
         session_kind(),
         desktop_clipboard_helper(),
         command_available,
-        keyboard,
+        |session| match session {
+            SessionKind::Wayland => wayland_keyboard(),
+            _ => x11_keyboard_ready(),
+        },
     );
     // Until login-session-observe is connected the snap can't check the session
     // it types into, so it types nothing.
@@ -1043,6 +1029,17 @@ fn input_preflight() -> InputPreflight {
         }
     }
     preflight
+}
+
+/// Whether the X server can take VOCO's paste keys; no key is sent.
+#[cfg(target_os = "linux")]
+fn x11_keyboard_ready() -> Result<(), String> {
+    crate::x11_keyboard::check()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_keyboard_ready() -> Result<(), String> {
+    Ok(())
 }
 
 /// What the snap needs on GNOME Wayland before it can type.
@@ -1107,9 +1104,6 @@ fn run_helper(
     }
     Ok(())
 }
-
-/// One Shift+Insert.
-const X11_PASTE_ARGUMENTS: [&str; 3] = ["key", "--clearmodifiers", "shift+Insert"];
 
 /// GUI toolkits paste CLIPBOARD on Shift+Insert and terminals paste PRIMARY.
 /// PRIMARY is best effort because some compositors do not provide it.
@@ -1247,8 +1241,8 @@ fn observed_transaction(
 /// The X11 paste: xclip helpers that keep both selections and report what they
 /// answer, CLIPBOARD first and PRIMARY best effort as with forked helpers, then
 /// the keys. It returns the helpers with the time the keys were started; the
-/// next copy waits for a read after it (settle). xdotool reports no Insert
-/// press, and a read before the keys were started can't be the app's paste.
+/// next copy waits for a read after it (settle): a read before the keys were
+/// started can't be the app's paste.
 fn seen_transaction(
     program: &str,
     text: &str,
@@ -1344,19 +1338,19 @@ mod tests {
         for confined in [false, true] {
             assert_eq!(
                 paste_keys(false, confined, || panic!("X11 asked the companion")),
-                PasteKeys::Xdotool
+                PasteKeys::Xtest
             );
         }
         let labels = [
             PasteKeys::Companion,
             PasteKeys::Uinput,
             PasteKeys::Portal,
-            PasteKeys::Xdotool,
+            PasteKeys::Xtest,
         ]
         .map(PasteKeys::label);
         assert_eq!(
             labels,
-            ["companion", "uinput", "portal", "xdotool"],
+            ["companion", "uinput", "portal", "xtest"],
             "performance.rs keeps exactly these"
         );
     }
@@ -1402,27 +1396,6 @@ mod tests {
         assert_eq!(x11_shortcut_held(), Some(false));
     }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn x11_paste_waits_for_held_modifiers_but_not_lock_states() {
-        use x11rb::protocol::xproto::KeyButMask as Mask;
-        for held in [
-            Mask::SHIFT,
-            Mask::CONTROL,
-            Mask::MOD1,
-            Mask::MOD4,
-            Mask::MOD5,
-        ] {
-            assert!(x11_mask_holds_modifier(held), "{held:?}");
-        }
-        for free in [Mask::LOCK, Mask::MOD2, Mask::MOD3, Mask::BUTTON1] {
-            assert!(!x11_mask_holds_modifier(free), "{free:?}");
-        }
-        assert!(x11_mask_holds_modifier(
-            Mask::LOCK | Mask::MOD2 | Mask::MOD1
-        ));
-    }
-
     #[test]
     fn a_held_chord_or_modifier_holds_an_x11_paste_and_unknown_never_does() {
         assert_eq!(any_held(Some(false), Some(true)), Some(true));
@@ -1463,10 +1436,6 @@ mod tests {
         // The payload is the routed text itself, its spaces included.
         assert_eq!(paste_text(" next words"), " next words");
         assert_eq!(paste_text("  indented"), "  indented");
-        assert_eq!(
-            X11_PASTE_ARGUMENTS,
-            ["key", "--clearmodifiers", "shift+Insert"]
-        );
     }
 
     #[test]
@@ -1479,7 +1448,7 @@ mod tests {
     #[test]
     fn input_preflight_reuses_one_scan_and_refreshes_next_operation() {
         let scans = Cell::new(0);
-        let probe = || {
+        let probe = |_| {
             scans.set(scans.get() + 1);
             if scans.get() == 1 {
                 Ok(())
@@ -1505,25 +1474,45 @@ mod tests {
     }
 
     #[test]
-    fn input_preflight_preserves_missing_helpers_and_skips_x11_daemon_scan() {
+    fn input_preflight_preserves_missing_helpers_and_asks_each_session_its_keyboard() {
         let x11 = input_preflight_with(
             SessionKind::X11OrOther,
             "xclip",
             |_| true,
-            || panic!("X11 must not open the Wayland virtual keyboard"),
+            |session| {
+                assert!(
+                    matches!(session, SessionKind::X11OrOther),
+                    "X11 must not open the Wayland virtual keyboard"
+                );
+                Ok(())
+            },
         );
         assert!(x11.diagnostics.clipboard.available);
-        assert_eq!(
-            x11.diagnostics.clipboard.required_commands,
-            ["xclip", "xdotool"]
+        // The X11 keys go through VOCO's own connection: no helper but the
+        // clipboard's.
+        assert_eq!(x11.diagnostics.clipboard.required_commands, ["xclip"]);
+        assert!(x11.diagnostics.type_simulation.required_commands.is_empty());
+        // An X server that can't take the keys leaves paste unavailable.
+        let refused = input_preflight_with(
+            SessionKind::X11OrOther,
+            "xclip",
+            |_| true,
+            |_| Err("No XTEST extension.".to_string()),
         );
+        for support in [
+            &refused.diagnostics.type_simulation,
+            &refused.diagnostics.clipboard,
+        ] {
+            assert!(!support.available);
+            assert_eq!(support.detail, "No XTEST extension.");
+        }
         for missing in ["xclip", "none"] {
             for keyboard in [Ok(()), Err("No access to /dev/uinput.".to_string())] {
                 let actual = input_preflight_with(
                     SessionKind::Wayland,
                     "xclip",
                     |name| name != missing,
-                    || keyboard.clone(),
+                    |_| keyboard.clone(),
                 );
                 let expected = runtime_diagnostics_with(
                     SessionKind::Wayland,
@@ -1844,12 +1833,8 @@ mod tests {
             .clipboard
             .detail
             .contains("cannot verify ownership"));
-        let diagnostics = runtime_diagnostics_with(
-            SessionKind::X11OrOther,
-            "xclip",
-            |command| command == "xdotool",
-            &Ok(()),
-        );
+        let diagnostics =
+            runtime_diagnostics_with(SessionKind::X11OrOther, "xclip", |_| false, &Ok(()));
         assert!(!diagnostics.clipboard.available);
         assert_eq!(
             diagnostics.clipboard.missing_commands,

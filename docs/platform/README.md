@@ -23,8 +23,9 @@ while VOCO runs. Without the panel or a tray icon, open VOCO from your app menu.
 
 On Ubuntu, VOCO also comes as a strictly confined [snap](../install.md#snap-store).
 It types on GNOME on Wayland through GNOME's Remote Desktop permission, which
-setup asks for once, or through the optional panel, and in X11 sessions with
-`xdotool`; on other Wayland desktops it can't type. It has no `/dev/uinput`
+setup asks for once, or through the optional panel, and in X11 sessions
+through its own connection to the X server; on other Wayland desktops it can't
+type. It has no `/dev/uinput`
 access, passive evdev or IBus input source, so on Wayland its shortcut is the
 entry VOCO keeps in GNOME's keyboard shortcuts, the panel's, or a
 `voco --toggle` binding.
@@ -82,7 +83,7 @@ it never touches a service that someone else set up.
 | --- | --- | --- |
 | Microphone | Rust records through libpulse | WebKit records through an AudioWorklet |
 | Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME | `xclip` |
-| Paste keys | The GNOME companion while it's attached (version 17 and later), otherwise VOCO's virtual keyboard through `/dev/uinput` | `xdotool` |
+| Paste keys | The GNOME companion while it's attached (version 17 and later), otherwise VOCO's virtual keyboard through `/dev/uinput` | VOCO's own connection to the X server, through XTEST |
 | Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
 
 ## Paste helpers
@@ -93,8 +94,9 @@ helper gets 5 seconds. VOCO never restores the earlier clipboard, and a
 clipboard manager may keep dictated text in its history.
 
 On Wayland, VOCO sends the keys itself, through its
-[virtual keyboard](#wayland-paste-keys). On X11, VOCO runs
-`xdotool key --clearmodifiers shift+Insert`. On GNOME under Wayland with
+[virtual keyboard](#wayland-paste-keys). On X11 it sends them through the
+X server's XTEST extension, on its own connection, and reads the held
+modifiers once more just before Insert. On GNOME under Wayland with
 `DISPLAY` set, the clipboard goes through `xclip` and XWayland, because GNOME
 lacks the data-control protocol and `wl-copy` would need a temporary window that
 takes focus.
@@ -130,8 +132,8 @@ kernel's interface for virtual input devices. The keyboard has two keys: Shift
 and Insert. VOCO creates it when it starts in a Wayland session, so
 the compositor has added it long before the first paste, and keeps it until VOCO
 quits; the kernel then removes it and releases any key it still held. If VOCO
-can't create it at startup, it tries again before each paste. X11 sessions use
-`xdotool` instead.
+can't create it at startup, it tries again before each paste. X11 sessions
+need no device: VOCO sends the keys through the X server.
 
 On GNOME with the [companion](../../integrations/gnome/README.md) attached, the
 companion presses the paste keys instead, from a keyboard of its own inside GNOME

@@ -65,8 +65,9 @@ glib = "0.18"
 evdev = "0.13"
 inotify = "0.11"
 libc = "0.2"
-# The X server's held modifiers before an X11 paste; global-hotkey already builds it.
-x11rb = "0.13"
+# The X server's held modifiers and, through XTEST, the X11 paste keys;
+# global-hotkey already builds it.
+x11rb = { version = "0.13", features = ["xtest"] }
 # libei's protocol, for the keyboard connection GNOME gives the snap's typing session.
 reis = "=0.7.1"
 
