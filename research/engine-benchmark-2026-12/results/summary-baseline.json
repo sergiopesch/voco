@@ -1,0 +1,424 @@
+[
+ {
+  "config": "voco-r6",
+  "kind": "voco",
+  "model": "voco",
+  "options": {
+   "context": 6
+  },
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 311,
+  "expected": 311,
+  "audioMinutes": 42.2,
+  "wer": 6.03,
+  "werBySet": {
+   "fleurs": 7.84,
+   "ls-clean": 2.4,
+   "ls-other": 5.15,
+   "voxpopuli": 9.71
+  },
+  "per": 41.2,
+  "punctuation": {
+   "correct": 509,
+   "substituted": 34,
+   "deleted": 227,
+   "inserted": 95
+  },
+  "capitalisationErrorRate": 2.6,
+  "sentenceStartCapErrorRate": 11.8,
+  "wordDelayS": {
+   "p50": 0.484,
+   "p90": 0.882,
+   "words": 6051
+  },
+  "firstWordDelayS": {
+   "p50": 0.703,
+   "p90": 1.122
+  },
+  "stopToFinalS": {
+   "p50": 0.124,
+   "p90": 0.185,
+   "max": 0.191
+  },
+  "backlogS": {
+   "p50": 0.065,
+   "max": 0.068,
+   "over3s": 0
+  },
+  "computePerAudio": 0.129,
+  "callMs": {
+   "p50": 0.512,
+   "p95": 63.307,
+   "max": 68.441
+  },
+  "revisedUtterances": 0,
+  "loadMs": 1208.8,
+  "peakRssMb": 976.7,
+  "name": "voco-r6",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "926495522ccd2626d8665283b4c9225f704ed2b45e82158984d1823f7e528b52",
+  "loadAverage": [
+   0.283203125,
+   3.8486328125
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T17:53:41Z",
+  "wordsTyped": 6394
+ },
+ {
+  "config": "tc-nemotron-r6",
+  "kind": "stream",
+  "model": "nemotron-en",
+  "options": {},
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 311,
+  "expected": 311,
+  "audioMinutes": 42.2,
+  "wer": 5.41,
+  "werBySet": {
+   "fleurs": 9.07,
+   "ls-clean": 1.74,
+   "ls-other": 3.99,
+   "voxpopuli": 7.72
+  },
+  "per": 44.1,
+  "punctuation": {
+   "correct": 477,
+   "substituted": 30,
+   "deleted": 263,
+   "inserted": 84
+  },
+  "capitalisationErrorRate": 2.0,
+  "sentenceStartCapErrorRate": 10.4,
+  "wordDelayS": {
+   "p50": 0.444,
+   "p90": 0.805,
+   "words": 6087
+  },
+  "firstWordDelayS": {
+   "p50": 0.666,
+   "p90": 1.104
+  },
+  "stopToFinalS": {
+   "p50": 0.057,
+   "p90": 0.069,
+   "max": 0.097
+  },
+  "backlogS": {
+   "p50": 0.069,
+   "max": 0.075,
+   "over3s": 0
+  },
+  "computePerAudio": 0.09,
+  "callMs": {
+   "p50": 0.294,
+   "p95": 46.079,
+   "max": 75.129
+  },
+  "revisedUtterances": 0,
+  "loadMs": 278.5,
+  "peakRssMb": 1133.3,
+  "name": "tc-nemotron-r6",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "90d8c89714cd31efc88be62a40c6b2bea57e0cc2063af1ffe2c28f1a228ca110",
+  "loadAverage": [
+   3.8486328125,
+   3.87353515625
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T17:59:11Z",
+  "wordsTyped": 6384
+ },
+ {
+  "config": "unified-en-offline",
+  "kind": "offline",
+  "model": "unified-en",
+  "options": {},
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 311,
+  "expected": 311,
+  "audioMinutes": 42.2,
+  "wer": 3.56,
+  "werBySet": {
+   "fleurs": 5.7,
+   "ls-clean": 1.38,
+   "ls-other": 2.39,
+   "voxpopuli": 5.26
+  },
+  "per": 39.7,
+  "punctuation": {
+   "correct": 499,
+   "substituted": 17,
+   "deleted": 254,
+   "inserted": 57
+  },
+  "capitalisationErrorRate": 1.4,
+  "sentenceStartCapErrorRate": 9.2,
+  "wordDelayS": {
+   "p50": 4.555,
+   "p90": 11.756,
+   "words": 6179
+  },
+  "firstWordDelayS": {
+   "p50": 6.79,
+   "p90": 13.586
+  },
+  "stopToFinalS": {
+   "p50": 0.39,
+   "p90": 0.756,
+   "max": 1.682
+  },
+  "backlogS": {
+   "p50": 0.0,
+   "max": 0.0,
+   "over3s": 0
+  },
+  "computePerAudio": 0.055,
+  "callMs": {
+   "p50": 0.0,
+   "p95": 0.001,
+   "max": 0.011
+  },
+  "revisedUtterances": 0,
+  "loadMs": 270.4,
+  "peakRssMb": 1256.9,
+  "name": "unified-en-offline",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795",
+  "loadAverage": [
+   3.87353515625,
+   4.07080078125
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T18:03:02Z",
+  "wordsTyped": 6380
+ },
+ {
+  "config": "labs-unified-offline",
+  "kind": "offline",
+  "model": "labs-unified",
+  "options": {
+   "language": "en"
+  },
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 311,
+  "expected": 311,
+  "audioMinutes": 42.2,
+  "wer": 3.95,
+  "werBySet": {
+   "fleurs": 6.48,
+   "ls-clean": 1.33,
+   "ls-other": 2.83,
+   "voxpopuli": 5.79
+  },
+  "per": 38.3,
+  "punctuation": {
+   "correct": 516,
+   "substituted": 25,
+   "deleted": 229,
+   "inserted": 66
+  },
+  "capitalisationErrorRate": 1.5,
+  "sentenceStartCapErrorRate": 8.4,
+  "wordDelayS": {
+   "p50": 4.561,
+   "p90": 11.762,
+   "words": 6183
+  },
+  "firstWordDelayS": {
+   "p50": 6.803,
+   "p90": 13.607
+  },
+  "stopToFinalS": {
+   "p50": 0.403,
+   "p90": 0.773,
+   "max": 1.734
+  },
+  "backlogS": {
+   "p50": 0.0,
+   "max": 0.0,
+   "over3s": 0
+  },
+  "computePerAudio": 0.057,
+  "callMs": {
+   "p50": 0.0,
+   "p95": 0.001,
+   "max": 0.036
+  },
+  "revisedUtterances": 0,
+  "loadMs": 274.1,
+  "peakRssMb": 1280.8,
+  "name": "labs-unified-offline",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "53af479a0b724cf53a4c60931bac1808f5cee6d3c0fe52bbd29a310ad8fd662c",
+  "loadAverage": [
+   3.82470703125,
+   3.97314453125
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T18:05:23Z",
+  "wordsTyped": 6372
+ },
+ {
+  "config": "cohere-nano-offline",
+  "kind": "offline",
+  "model": "cohere-nano",
+  "options": {
+   "language": "en"
+  },
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 311,
+  "expected": 311,
+  "audioMinutes": 42.2,
+  "wer": 4.26,
+  "werBySet": {
+   "fleurs": 5.83,
+   "ls-clean": 1.69,
+   "ls-other": 2.47,
+   "voxpopuli": 7.65
+  },
+  "per": 28.7,
+  "punctuation": {
+   "correct": 665,
+   "substituted": 25,
+   "deleted": 80,
+   "inserted": 163
+  },
+  "capitalisationErrorRate": 1.9,
+  "sentenceStartCapErrorRate": 6.0,
+  "wordDelayS": {
+   "p50": 4.431,
+   "p90": 11.515,
+   "words": 6140
+  },
+  "firstWordDelayS": {
+   "p50": 6.716,
+   "p90": 13.335
+  },
+  "stopToFinalS": {
+   "p50": 0.303,
+   "p90": 0.551,
+   "max": 1.26
+  },
+  "backlogS": {
+   "p50": 0.0,
+   "max": 0.0,
+   "over3s": 0
+  },
+  "computePerAudio": 0.041,
+  "callMs": {
+   "p50": 0.0,
+   "p95": 0.001,
+   "max": 0.012
+  },
+  "revisedUtterances": 0,
+  "loadMs": 65.0,
+  "peakRssMb": 790.6,
+  "name": "cohere-nano-offline",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+  "loadAverage": [
+   3.97314453125,
+   3.90576171875
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T18:07:48Z",
+  "wordsTyped": 6407
+ },
+ {
+  "config": "cohere-2b-offline",
+  "kind": "offline",
+  "model": "cohere-2b",
+  "options": {
+   "language": "en"
+  },
+  "threads": 4,
+  "paced": false,
+  "cpu": "AMD Ryzen 7 PRO 8840HS w/ Radeon 780M Graphics",
+  "utterances": 311,
+  "expected": 311,
+  "audioMinutes": 42.2,
+  "wer": 3.48,
+  "werBySet": {
+   "fleurs": 3.95,
+   "ls-clean": 1.28,
+   "ls-other": 1.89,
+   "voxpopuli": 7.32
+  },
+  "per": 28.2,
+  "punctuation": {
+   "correct": 670,
+   "substituted": 26,
+   "deleted": 74,
+   "inserted": 163
+  },
+  "capitalisationErrorRate": 1.9,
+  "sentenceStartCapErrorRate": 5.4,
+  "wordDelayS": {
+   "p50": 5.605,
+   "p90": 13.412,
+   "words": 6141
+  },
+  "firstWordDelayS": {
+   "p50": 7.614,
+   "p90": 15.011
+  },
+  "stopToFinalS": {
+   "p50": 1.206,
+   "p90": 2.219,
+   "max": 5.012
+  },
+  "backlogS": {
+   "p50": 0.0,
+   "max": 0.0,
+   "over3s": 0
+  },
+  "computePerAudio": 0.165,
+  "callMs": {
+   "p50": 0.0,
+   "p95": 0.001,
+   "max": 0.012
+  },
+  "revisedUtterances": 0,
+  "loadMs": 70.2,
+  "peakRssMb": 2515.9,
+  "name": "cohere-2b-offline",
+  "condition": "",
+  "busy": 0,
+  "every": 1,
+  "modelSha256": "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca",
+  "loadAverage": [
+   3.6728515625,
+   3.8291015625
+  ],
+  "gaveUp": false,
+  "complete": true,
+  "started": "2026-12-07T18:09:35Z",
+  "wordsTyped": 6394
+ }
+]

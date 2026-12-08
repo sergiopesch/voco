@@ -1,0 +1,8 @@
+# TEST ONLY: the benchmark box, Ubuntu 24.04, the floor VOCO builds on.
+#   podman build -t localhost/voco-engine-bench:1 -f Containerfile .
+FROM docker.io/library/ubuntu:24.04
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    build-essential cmake git curl ca-certificates xz-utils sox libsndfile1 libsentencepiece0 \
+    python3 python3-venv python3-numpy >/dev/null && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install -q numpy soundfile pyarrow "whisper-normalizer==0.1.12" \
+    && /opt/venv/bin/pip freeze > /opt/venv/pip-freeze.txt
