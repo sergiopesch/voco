@@ -217,6 +217,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   system's default is. Where WebKit lists no device of that label, as for a
   virtual source, WebKit chooses. The trace says only whether the default was
   found, never its label.
+- Where the window captures, every microphone request asks WebKit for
+  44.1 kHz (`CAPTURE_SAMPLE_RATE` in `audioInput.ts`), the rate its audio
+  graph runs at and the one its Pulse source gives unasked. Asked for no rate,
+  WebKit names none to its capture source, and the PipeWire source of
+  PipeWire 1.4, which Debian 13 ships, then settles on 1 Hz: the stream opens
+  and carries silence, and VOCO recognizes nothing. The rate is only ever
+  `ideal`, and each fallback keeps it: only the last resort, after a
+  microphone refused it too, asks for a microphone and nothing else.
 
 ### Delivery
 

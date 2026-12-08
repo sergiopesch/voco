@@ -122,9 +122,17 @@ async function resolveDefaultAudioInputDeviceId(): Promise<string | null> {
   return chooseDefaultAudioInputDeviceId(defaultLabel, devices);
 }
 
+/** The rate every microphone stream asks for. Asked for none, WebKit names none
+ * to its capture source, and the PipeWire source of PipeWire 1.4, which
+ * Debian 13 ships, then settles on 1 Hz: a stream that opens and carries
+ * silence. 44.1 kHz is the rate WebKit's audio graph runs at, and the one its
+ * Pulse source gives unasked. Only ever `ideal`, which can't fail a request. */
+const CAPTURE_SAMPLE_RATE: ConstrainULong = { ideal: 44100 };
+
 export function buildAudioConstraints(deviceId: string | null): MediaTrackConstraints {
   return {
     deviceId: deviceId ? { exact: deviceId } : undefined,
+    sampleRate: CAPTURE_SAMPLE_RATE,
     channelCount: { ideal: 1 },
     echoCancellation: { ideal: false },
     noiseSuppression: { ideal: false },
@@ -135,6 +143,7 @@ export function buildAudioConstraints(deviceId: string | null): MediaTrackConstr
 function buildMinimalAudioConstraints(deviceId: string | null): MediaTrackConstraints {
   return {
     deviceId: deviceId ? { exact: deviceId } : undefined,
+    sampleRate: CAPTURE_SAMPLE_RATE,
   };
 }
 
@@ -190,6 +199,27 @@ export async function openMicrophoneStreamWithDiagnostics(
   } catch (error) {
     if (!isConstraintFailure(error)) {
       throw error;
+    }
+  }
+
+  // Whichever microphone WebKit chooses, still with the rate where the asks
+  // above named a microphone. The plainest ask of all is the last resort: it
+  // is the one Debian 13 answers with silence.
+  if (resolvedDeviceId) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: buildMinimalAudioConstraints(null),
+      });
+      return {
+        fallbackStage: "default-device",
+        selectedDeviceConfigured,
+        systemDefaultResolved: false,
+        stream,
+      };
+    } catch (error) {
+      if (!isConstraintFailure(error)) {
+        throw error;
+      }
     }
   }
 
