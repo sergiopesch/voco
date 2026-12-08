@@ -1029,6 +1029,20 @@ voco_ui_close() {
   if [[ -n "$VOCO_UI_TIMER_FD" ]]; then exec {VOCO_UI_TIMER_FD}>&-; VOCO_UI_TIMER_FD=""; fi
 }
 
+# The name the system gives itself, for the line that says who asks for the
+# password: Debian and Ubuntu's relatives install with APT too. The name is
+# read from os-release, never run, and only its plain characters are kept.
+voco_system_name() {
+  local name=""
+  if [[ -r "${1:-/etc/os-release}" ]]; then
+    name=$(sed -n 's/^NAME=//p' "${1:-/etc/os-release}" 2>/dev/null | head -n 1 |
+      LC_ALL=C tr -cd 'A-Za-z0-9 ._/+-' | cut -c1-40)
+    name=${name#"${name%%[! ]*}"}
+    name=${name%"${name##*[! ]}"}
+  fi
+  printf '%s' "${name:-Your system}"
+}
+
 voco_run_apt() {
   local result=0 sudo_rs=false
   local wrapper='exec 3>&1 1>&2; exec apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 install -y -- "$@"'
@@ -1054,7 +1068,7 @@ voco_run_apt() {
   fi
   if ! sudo -n -v >/dev/null 2>&1; then
     voco_ui_release
-    dim 'VOCO · Ubuntu needs your permission to install.'
+    dim "VOCO · $(voco_system_name) needs your permission to install."
     sudo -v || return $?
   fi
   # Respect sudo policies that permit apt-get but not an exec wrapper. Do not ask
@@ -1104,7 +1118,7 @@ voco_run_dnf() {
   # clear terminal and says who is asking for the password.
   voco_ui_release
   if ! sudo -n -v >/dev/null 2>&1; then
-    dim 'VOCO · Fedora needs your permission to install.'
+    dim "VOCO · $(voco_system_name) needs your permission to install."
   fi
   sudo dnf install -y -- "$@"
 }
