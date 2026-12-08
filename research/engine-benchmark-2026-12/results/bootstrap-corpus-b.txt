@@ -1,0 +1,5 @@
+baseline voco-r6-b: 310 utterances, 6607 reference words
+voco-jan-r6-b           +0.24 points  95% [-0.23, +0.70]  over 310 utterances
+tc-nemotron-r6-b        +0.06 points  95% [-0.57, +0.76]  over 310 utterances
+baseline tc-nemotron-r6-b: 310 utterances, 6607 reference words
+voco-jan-r6-b           +0.18 points  95% [-0.50, +0.70]  over 310 utterances
