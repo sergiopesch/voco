@@ -27,6 +27,7 @@ only network request is the [release check](#release-check); only
 | Copy of the settings | `$XDG_CONFIG_HOME/voco/config.json.last` | The next save replaces it, or a reset deletes it |
 | Settings before a reset | `$XDG_CONFIG_HOME/voco/config.recovery-backup-*.json` | The next reset deletes it, or you do |
 | Release check | `$XDG_CONFIG_HOME/voco/update-cache.json` | The next check replaces it |
+| Note that `voco --toggle` has reached VOCO, an empty file | `$XDG_CONFIG_HOME/voco/toggle-command` | You reset the settings |
 | [Login start](../architecture/README.md#start-at-login) entry | `$XDG_CONFIG_HOME/autostart/voco-login.desktop` | You turn off **Start VOCO when you sign in**, run setup again or reset the settings |
 | [Install update](#install-update)'s download | `$XDG_STATE_HOME/voco/update/` | The install finishes, fails or is cancelled |
 | Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes |

@@ -359,6 +359,17 @@ X11 grab is registered again before the close returns, and evdev takes the
 chord again. On Wayland, a shortcut
 other than the three presets needs a desktop binding that runs `voco --toggle`.
 
+Where VOCO reads no keyboard and neither the companion nor the IBus engine
+takes the chord, pressing it does nothing. `shortcut_unreachable` in `lib.rs`
+tells that state, and setup's last screen and Settings then say the shortcut
+doesn't reach VOCO yet, with `shortcutWaitsFor` naming what it waits for:
+`login` when an enabled companion only has to load at the next sign-in, as
+after a fresh package install, else `setup`. Where no companion can load, only
+a desktop binding of `voco --toggle` reaches VOCO, and VOCO can't see one. So
+`command_binding.rs` notes, beside the config, the first toggle that arrives by
+the command, and from then on VOCO no longer reports the shortcut as
+unreachable there. Reset deletes the note.
+
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion and GNOME's keyboard shortcuts
 consume only the letter of a chord, so the focused app still sees its modifier

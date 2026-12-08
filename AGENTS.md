@@ -589,7 +589,17 @@ and the update check. [The snap](#the-snap) lists its rules.
   the chord leaks sends one notification per launch with the panel remedy,
   which Settings also shows. When no keyboard is readable and neither the panel
   nor IBus takes the chord, it does nothing at all: 20 s after the listener
-  starts, VOCO notifies once with the same remedy.
+  starts, VOCO notifies once with the same remedy, and setup's last screen and
+  Settings say the shortcut doesn't reach VOCO yet, never that it also reaches
+  the app. After a fresh package install on GNOME that lasts until the next
+  sign-in loads the panel, so setup's last screen puts Done before the sign-in
+  and names the shortcut for afterwards. Where no panel can load, on another
+  desktop or an unsupported GNOME, only the desktop's own binding of
+  `voco --toggle` reaches VOCO: the remedy names no other shortcut, the last
+  screen no keys, and the first toggle that arrives by the command is noted
+  beside the config (`command_binding.rs`). With that note VOCO no longer says
+  the shortcut can't reach it, which it otherwise said at every start to
+  someone whose binding works. Reset forgets the note.
 - The companion grabs the configured preset, Super+X, Alt+D or Alt+Shift+D, at
   every status, idle included; each press sends `Action('shortcut', '')`.
   `ReserveShortcut` holds a 2.5 s lease for the exact `shortcutAccelerator`
@@ -707,7 +717,9 @@ and the update check. [The snap](#the-snap) lists its rules.
 - On GNOME the fallback tray needs an AppIndicator extension. Ubuntu turns one
   on; Debian 13 and Fedora 44 don't, so there the companion is VOCO's only
   top-bar presence. When 20 s after startup neither the companion is attached nor
-  a StatusNotifier host owns its name, VOCO notifies once with the remedy.
+  a StatusNotifier host owns its name, VOCO notifies once with what the panel
+  still needs (`missing_top_bar_detail`): after a fresh install, where the
+  installer has enabled it, only the sign-in that loads it.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
   AppIndicator reports no clicks); Settings and Review are explicit menu

@@ -211,6 +211,10 @@ pub struct DesktopInputStatus {
     pub detail: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub setup_area: Option<&'static str>,
+    /// Set while the shortcut reaches nothing: `login` when only the next
+    /// sign-in is missing, `setup` when the person still has something to do.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shortcut_waits_for: Option<&'static str>,
 }
 
 /// Check input prerequisites without touching the clipboard or sending keys.
@@ -227,6 +231,7 @@ fn paste_disabled_status() -> DesktopInputStatus {
         available: false,
         detail: "Desktop paste is not enabled.".into(),
         setup_area: None,
+        shortcut_waits_for: None,
     }
 }
 
@@ -245,6 +250,7 @@ fn input_status_with(preflight: &InputPreflight) -> DesktopInputStatus {
         // The snap's Wayland keys wait for GNOME's typing permission, which
         // the portal setup asks for.
         setup_area: (!support.available && support.detail == SNAP_NEEDS_TYPING).then_some("portal"),
+        shortcut_waits_for: None,
     }
 }
 

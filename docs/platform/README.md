@@ -230,7 +230,8 @@ the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
 shortcut also reached the app" once per launch, with the fix for your desktop.
 When VOCO can read no keyboard and no companion or input source takes the
 chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
-shortcut can't reach VOCO yet" once, with the same fix.
+shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that
+stops once a key you bound to `voco --toggle` has toggled VOCO.
 
 `voco --toggle` connects once to VOCO's owner-only socket,
 `$XDG_RUNTIME_DIR/voco.sock`; the connection is the request. It never launches

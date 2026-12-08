@@ -98,6 +98,10 @@ export interface DesktopInputStatus {
   /** Recommendation only: the GNOME Wayland companion is missing or outdated, so
    * the shortcut may also reach the focused app. It never blocks recording. */
   setupArea?: "panel" | "portal";
+  /** Set while the shortcut reaches nothing at all: "login" when an enabled
+   * panel only has to load at the next sign-in, "setup" when the person still
+   * has something to do. Absent once pressing it toggles. */
+  shortcutWaitsFor?: "login" | "setup";
 }
 
 /** Recording prerequisites only; each paste targets whatever has focus then. */
