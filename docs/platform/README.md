@@ -15,7 +15,9 @@ need. [Install VOCO](../install.md) covers installation, and
 | Debian 13 † | GNOME 48 | Wayland, X11 | `voco_<version>_amd64.deb`, with APT | No top-bar icon unless you add an AppIndicator extension |
 | Fedora 44 Workstation † | GNOME 50 | Wayland | `voco-<version>-1.x86_64.rpm`, with DNF | No top-bar icon unless you add an AppIndicator extension |
 
-† Not tested on a real desktop
+† Tested as a new user in a virtual machine, with a virtual microphone: the
+guided installer, setup, dictation into real apps, a lock and a restart. Not
+tested on a physical computer.
 
 The [GNOME panel](../install.md#gnome-panel) works on all four, and the guided
 installer turns it on; after you sign out and back in, it replaces the tray icon

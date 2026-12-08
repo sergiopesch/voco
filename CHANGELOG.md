@@ -6,6 +6,51 @@ use Semantic Versioning: a version has the form `YYYY.0.N`, the year and then a
 number that grows with each release, and its signed Git tag is `voco.<version>`.
 The [release process](docs/release-process.md) describes how a release is made.
 
+## [2026.0.78] - 2026-12-08
+
+VOCO types on Fedora 44 and hears in Debian 13's X11 sessions, and tells a new
+user the truth before the first sign-in. The
+[release notes](docs/releases/2026.0.78.md) explain the upgrade.
+
+### Fixed
+
+- On Fedora 44 a dictation typed nothing from 2026.0.70 on, and Stop copied the
+  words instead. Fedora's `xclip` is built from source later than the 0.13
+  release Ubuntu and Debian ship: it never prints `Waiting for selection
+  request number 1`, the line VOCO took as the helper owning its selection, so
+  every copy timed out after 5 s, and it counts TARGETS queries as answered
+  requests, so its count tells of no read. A helper now owns its selection
+  from `Waiting for selection requests`, which both builds print, and only a
+  helper that names request 1 is trusted to tell reads; with the other build a
+  paste keeps the 150 ms wait (#404).
+- In Debian 13's X11 sessions VOCO heard silence. Where the window captures,
+  VOCO's microphone request named no sample rate, WebKit then names none to
+  its capture source, and PipeWire 1.4's GStreamer source settles on 1 Hz.
+  Every microphone request now asks for 44.1 kHz as an ideal constraint, also
+  in the fallback requests; the plain request stays the last resort (#405).
+- Where VOCO reads no keyboard and neither the panel nor IBus takes the chord,
+  setup's last screen and Settings said the shortcut "also reaches the app you
+  are dictating into" and the last screen said to press it, which did nothing:
+  the state of every package install on GNOME Wayland until the first sign-in.
+  They now say it doesn't reach VOCO yet, and the last screen puts Done before
+  the sign-in (#408).
+- The "VOCO has no icon in the top bar" notice named Enable live panel whatever
+  the panel's state. It now says what the panel still needs: after the
+  installer enabled it, only the sign-in that loads it (#408).
+- On desktops where no panel can load, VOCO said "Your shortcut can't reach
+  VOCO yet" at every start, whatever the desktop had bound to `voco --toggle`.
+  It now notes, beside the config, the first toggle that arrives by the
+  command, and from then on no longer reports the shortcut as unreachable
+  there. Reset deletes the note. The remedy on those desktops no longer asks
+  for another shortcut in VOCO (#408).
+- The guided installer said "Ubuntu needs your permission to install" on every
+  APT system. It reads the system's name from `os-release` (#406).
+
+### Changed
+
+- The packages no longer depend on `xdotool`, and the snap no longer stages
+  it: VOCO has not run it since 2026.0.77 (#407).
+
 ## [2026.0.77] - 2026-12-08
 
 On X11, pressing the shortcut just as words are typed no longer loses them,
@@ -1163,6 +1208,7 @@ Review keeps a dictation VOCO couldn't finish. The
 The [GitHub releases](https://github.com/sergiopesch/voco/releases) page lists the
 releases before 2026.0.61, each with its signed tag and assets.
 
+[2026.0.78]: https://github.com/sergiopesch/voco/compare/voco.2026.0.77...voco.2026.0.78
 [2026.0.77]: https://github.com/sergiopesch/voco/compare/voco.2026.0.76...voco.2026.0.77
 [2026.0.76]: https://github.com/sergiopesch/voco/compare/voco.2026.0.75...voco.2026.0.76
 [2026.0.75]: https://github.com/sergiopesch/voco/compare/voco.2026.0.74...voco.2026.0.75

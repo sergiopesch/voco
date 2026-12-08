@@ -110,10 +110,12 @@ and F16C:
 | Debian 13 † | GNOME 48 | Wayland, X11 | Debian package, with APT |
 | Fedora 44 Workstation † | GNOME 50 | Wayland | RPM, with DNF |
 
-† Not tested on a real desktop
+† Tested as a new user in a virtual machine, with a virtual microphone. Not
+tested on a physical computer.
 
 On Ubuntu, the [snap](docs/install.md#snap-store) is another way to install
-VOCO: it types on GNOME on Wayland through the VOCO panel, and in X11 sessions.
+VOCO: it types on GNOME on Wayland, after you allow it once in GNOME's own
+dialog, and in X11 sessions.
 
 You also need a microphone. On Wayland, the packages need access to
 `/dev/uinput`, which they give the user of the active local session. On GNOME

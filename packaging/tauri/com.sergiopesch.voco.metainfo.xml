@@ -28,6 +28,11 @@
   <url type="vcs-browser">https://github.com/sergiopesch/voco</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2026.0.78" date="2026-12-08">
+      <description>
+        <p>VOCO types again on Fedora 44 and hears you in Debian 13's X11 sessions. After a fresh install, setup now says plainly when the shortcut starts working only after you sign out and back in.</p>
+      </description>
+    </release>
     <release version="2026.0.77" date="2026-12-08">
       <description>
         <p>On X11, pressing the shortcut just as words are typed no longer loses them: VOCO now presses the paste keys itself and checks the keyboard once more just before it pastes. This release also brings security updates.</p>
