@@ -28,6 +28,8 @@ mod native_capture;
 mod native_capture_commands;
 pub mod panel_setup;
 mod performance;
+#[cfg(target_os = "linux")]
+mod pointer_region;
 mod problem_report;
 mod process_runner;
 mod processor;
@@ -43,6 +45,8 @@ mod update_install;
 mod update_verify;
 #[cfg(target_os = "linux")]
 mod virtual_keyboard;
+#[cfg(target_os = "linux")]
+mod window_focus;
 #[cfg(target_os = "linux")]
 mod worker_sandbox;
 #[cfg(target_os = "linux")]
@@ -1313,6 +1317,44 @@ fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), 
 fn hide_status_overlay(app: tauri::AppHandle) -> Result<(), String> {
     let window = main_window(&app)?;
     hide_overlay_window(&window)
+}
+
+/// Whether clicks pass through VOCO's window: true while it is hidden. The
+/// renderer asks here, never the window's own `setIgnoreCursorEvents`, which
+/// removes the X11 input shape (`pointer_region.rs`).
+#[tauri::command]
+fn set_window_click_through(app: tauri::AppHandle, click_through: bool) -> Result<(), String> {
+    let window = main_window(&app)?;
+    set_click_through(&window, click_through)
+}
+
+/// Raises VOCO's window and asks for the keyboard. The renderer asks here,
+/// never the window's own `setFocus`, which on X11 sends the time of the last
+/// click in VOCO's own window (`window_focus.rs`).
+#[tauri::command]
+fn present_window(app: tauri::AppHandle) -> Result<(), String> {
+    let window = main_window(&app)?;
+    #[cfg(target_os = "linux")]
+    return window_focus::present(&window);
+    #[cfg(not(target_os = "linux"))]
+    window
+        .set_focus()
+        .map_err(|e| format!("Failed to focus VOCO's window: {e}"))
+}
+
+fn set_click_through(
+    window: &tauri::WebviewWindow<tauri::Wry>,
+    click_through: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return pointer_region::apply(
+        window,
+        pointer_region::PointerRegion::from_click_through(click_through),
+    );
+    #[cfg(not(target_os = "linux"))]
+    window
+        .set_ignore_cursor_events(click_through)
+        .map_err(|e| format!("Failed to set VOCO's pointer region: {e}"))
 }
 
 #[cfg(target_os = "linux")]
@@ -2791,6 +2833,8 @@ pub fn run() -> Result<(), String> {
             diagnostic_logging,
             has_pending_hotkey_toggle,
             hide_status_overlay,
+            set_window_click_through,
+            present_window,
             show_notification,
             open_external_url,
             open_config_directory,
@@ -2875,7 +2919,7 @@ pub fn run() -> Result<(), String> {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let _ = window.set_always_on_top(true);
-                let _ = window.set_ignore_cursor_events(true);
+                let _ = set_click_through(&window, true);
                 let _ = hide_overlay_window(&window);
             }
 

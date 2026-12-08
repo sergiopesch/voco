@@ -17,9 +17,11 @@ import {
   hideStatusOverlay,
   openExternalUrl,
   openConfigDirectory,
+  presentWindow,
   reloadConfigFromDisk,
   resetConfigToDefaults,
   saveConfigPatch,
+  setWindowClickThrough,
   showNotification,
   syncRuntimeStatus,
   syncPanelLevel,
@@ -989,9 +991,7 @@ export function App() {
         await currentWindow.setSkipTaskbar(true).catch(() => {});
         await currentWindow.setResizable(false).catch(() => {});
         await currentWindow.setMinSize(null).catch(() => {});
-        await currentWindow
-          .setIgnoreCursorEvents(true)
-          .catch(() => {});
+        await setWindowClickThrough(true).catch(() => {});
         if (!isCurrentRequest()) {
           return;
         }
@@ -1004,7 +1004,7 @@ export function App() {
       }
 
       if (surface === "popover") {
-        await currentWindow.setIgnoreCursorEvents(false).catch(() => {});
+        await setWindowClickThrough(false).catch(() => {});
         await currentWindow.setAlwaysOnTop(true).catch(() => {});
         await currentWindow.setSkipTaskbar(false).catch(() => {});
         await currentWindow.setResizable(false).catch(() => {});
@@ -1037,14 +1037,14 @@ export function App() {
           resize: () => currentWindow.setSize(new PhysicalSize(placement.width, placement.height)),
           position: () => currentWindow.setPosition(new PhysicalPosition(placement.x, placement.y)).catch(() => {}),
           show: () => currentWindow.show(),
-          focus: () => currentWindow.setFocus(),
+          focus: () => presentWindow(),
           isFocused: () => currentWindow.isFocused(),
         });
         traceShown();
         return;
       }
 
-      await currentWindow.setIgnoreCursorEvents(false).catch(() => {});
+      await setWindowClickThrough(false).catch(() => {});
       await currentWindow.setAlwaysOnTop(false).catch(() => {});
       await currentWindow.setSkipTaskbar(false).catch(() => {});
       await currentWindow.setMinSize(PANEL_MIN_SIZE).catch(() => {});
@@ -1061,7 +1061,7 @@ export function App() {
         resize: () => currentWindow.setSize(panelSizeRef.current),
         position: () => currentWindow.center().catch(() => {}),
         show: () => currentWindow.show(),
-        focus: () => currentWindow.setFocus(),
+        focus: () => presentWindow(),
         isFocused: () => currentWindow.isFocused(),
       });
       traceShown();

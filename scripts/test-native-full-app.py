@@ -436,6 +436,22 @@ try:
             check_ready_popover('a launcher start')
             # The renderer traces the popover it showed, and what closes one that closes as it opens (#204).
             assert counts()['interactive_surface_shown'], 'The launcher start showed the popover without tracing it'
+            # The person clicks in the popover, turns to another window and clicks the launcher again.
+            # That click is the only time GTK has for VOCO, and a present that sends it gets no
+            # keyboard: the X server ignores a focus request older than the last focus change,
+            # whether xfwm4 passes the time on or, as here, no window manager stands between.
+            subprocess.run(['xdotool', 'mousemove', str(popup['x'] + 40), str(popup['y'] + 40), 'click', '1'], check=True)
+            pump(.5)
+            harness_window = subprocess.check_output(['xdotool', 'search', '--name', '^VOCO private full application acceptance$'], text=True).split()[0]
+            subprocess.run(['xdotool', 'windowfocus', '--sync', harness_window], check=True)
+            wait_for(lambda: not popover_shown(), 'the popover to close when another window took the keyboard', timeout=10)
+            second_click = subprocess.run([str(root / 'voco')], stdout=log, stderr=subprocess.STDOUT, env=app_env, timeout=20)
+            assert second_click.returncode == 0, 'A second launcher click failed'
+            wait_for(popover_shown, 'a second launcher click to show the popover', timeout=10)
+            def popover_has_keyboard():
+                focused = subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip()
+                return focused in {w['window'] for w in app_windows()}
+            wait_for(popover_has_keyboard, 'the popover a second launcher click opened to get the keyboard', timeout=5)
         else:
             # Well past the frontend's readiness, when a launcher start has already opened.
             for _ in range(30):

@@ -250,6 +250,21 @@ export async function hideStatusOverlay(): Promise<void> {
   return invoke("hide_status_overlay");
 }
 
+/** Whether clicks pass through VOCO's window: true while it is hidden. Rust
+ * sets it, never the window's own setIgnoreCursorEvents: on X11 that removes
+ * the input shape, which a window manager's frame copies at the size the
+ * window has then, and VOCO resizes afterwards. */
+export async function setWindowClickThrough(clickThrough: boolean): Promise<void> {
+  return invoke("set_window_click_through", { clickThrough });
+}
+
+/** Raises VOCO's window and asks for the keyboard. Rust does it, never the
+ * window's own setFocus: on X11 that sends the time of the last click in a
+ * VOCO window, and a window manager gives no focus for a time that old. */
+export async function presentWindow(): Promise<void> {
+  return invoke("present_window");
+}
+
 export async function showNotification(summary: string, body: string): Promise<void> {
   return invoke("show_notification", { summary, body });
 }
