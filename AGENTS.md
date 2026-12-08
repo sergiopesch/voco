@@ -477,6 +477,31 @@ and the update check. [The snap](#the-snap) lists its rules.
   change. While logind doesn't answer, or the origin isn't bound yet, keep
   trying, up to every 30 s. A logind that answers without the property reads as
   unlocked.
+- GNOME and KDE Plasma set `LockedHint`. The Xfce, Cinnamon and MATE
+  screensavers never do, so outside the snap VOCO also follows those three on
+  the session bus (`org.xfce.ScreenSaver`, `org.cinnamon.ScreenSaver` and
+  `org.mate.ScreenSaver`, each at the path and interface of its name): their
+  `ActiveChanged`, subscribed by bus name before anything is read, and one
+  `GetActive` each time the name gets an owner, so a screensaver that starts
+  after VOCO, or again, is followed too. VOCO never starts one. A screensaver
+  that leaves the bus covers the screen no longer and reads as not active. The
+  screen is locked while `LockedHint` or any of them says so (`Lockers` in
+  `desktop_session.rs`, one set, never a flag for each), and only the change
+  from none to one stops dictation. An active screensaver counts whether or
+  not it asks for a password, which VOCO can't tell. Never follow
+  `org.gnome.ScreenSaver` or `org.freedesktop.ScreenSaver`: GNOME and KDE
+  report their lock through `LockedHint`, so those names would only add stops
+  at a screensaver that locks nothing. A strict snap may neither call a screensaver
+  nor receive its signals, so the snap follows `LockedHint` alone. A locker
+  that tells neither logind nor one of those names, such as xscreensaver,
+  i3lock, slock, swaylock, hyprlock or light-locker, is invisible to VOCO: a
+  dictation running when it locks keeps listening and its keys go to the lock
+  screen or to the session behind it, and the docs say to stop dictation
+  before locking there. Xfce's screensaver empties the clipboard when it shows
+  its password dialog, so the remainder a lock's Stop copied is gone after
+  unlocking there. The
+  full-app `screensaver` case covers the Xfce name, with a stand-in that
+  starts after VOCO, already active, and is killed while active.
 - The paste check opens `/dev/uinput`; it never creates the device, sends keys or
   starts a process. The evdev listener ignores the virtual keyboard by name (and
   another tool's `ydotoold virtual device`), so its keys never count as the

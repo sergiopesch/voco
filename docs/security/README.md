@@ -106,6 +106,23 @@ can still redirect the keys. VOCO also follows the screen lock that logind
 reports for that session: while the screen is locked it sends no keys and its
 shortcut starts nothing, and locking the screen stops a dictation.
 
+GNOME and KDE Plasma report their lock to logind. The Xfce, Cinnamon and MATE
+screensavers don't, so the `.deb` and RPM also listen on the session bus for
+those three (`org.xfce.ScreenSaver`, `org.cinnamon.ScreenSaver` and
+`org.mate.ScreenSaver`) and treat an active one as a lock, whether or not it
+asks for a password. VOCO only listens and asks whether one is active; it never
+starts or controls a screensaver. Any program of yours can own those names on
+your session bus, and one that did could only stop VOCO from typing. The snap's
+confinement lets it neither call those screensavers nor hear them, so the snap
+knows only logind's lock.
+
+A locker that reports neither way is invisible to VOCO: xscreensaver, i3lock,
+slock, swaylock, hyprlock and light-locker, and for the snap the Xfce,
+Cinnamon and MATE screensavers too. A dictation running when such a locker
+locks keeps listening behind it, and the keys VOCO sends go to the lock screen,
+where the password field can receive what you say, or to the session hidden
+behind it. Stop dictation before you lock the screen there.
+
 A typing daemon that runs as you needs this same access, and adds a socket that
 every program running as you can write to. The `input` group grants far more:
 every program you run, in any of your sessions, can read every keystroke on

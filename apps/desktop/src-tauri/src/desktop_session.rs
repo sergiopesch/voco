@@ -1,7 +1,8 @@
 //! Bind Wayland paste to its originating login, not logind's elected user display,
-//! and follow that login's screen lock.
+//! and follow that login's screen lock and the screensavers that lock without
+//! telling logind.
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant};
@@ -20,8 +21,8 @@ pub const LOCKED_DETAIL: &str = "The screen is locked, so VOCO sent no paste key
 pub const LOGIND_DENIED_DETAIL: &str = "The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
 /// A snap receives no session signals, so it reads LockedHint this often.
 const LOCK_POLL: Duration = Duration::from_secs(1);
-/// The originating login's LockedHint, as logind last reported it.
-static SESSION_LOCKED: AtomicBool = AtomicBool::new(false);
+/// Everything that says the screen is locked now.
+static LOCKED: Lockers = Lockers::new();
 /// Whether logind's last answer refused this process, as it refuses a snap
 /// without login-session-observe.
 static LOGIND_DENIED: AtomicBool = AtomicBool::new(false);
@@ -258,18 +259,78 @@ fn denied_after(
     denied.load(Ordering::SeqCst)
 }
 
-/// Whether the originating login's screen is locked. Without logind or a
-/// bound login this reads as unlocked, the same fail-open policy as paste.
+/// Whether the screen is locked: the originating login's LockedHint is set, or
+/// a screensaver VOCO follows is active. Without logind or a bound login, and
+/// without such a screensaver, this reads as unlocked, the same fail-open
+/// policy as paste.
 pub fn is_locked() -> bool {
-    SESSION_LOCKED.load(Ordering::SeqCst)
+    LOCKED.any()
 }
 
-/// Follow the originating login's LockedHint for the life of the process.
-/// `on_lock` runs on the GTK main thread each time the screen locks. While
-/// logind doesn't answer or the login isn't bound yet, the watch tries again,
-/// waiting up to 30 s between tries; a refused binding has no lock to follow.
-pub fn watch_lock(on_lock: impl Fn() + Send + Sync + 'static) {
+/// What can say the screen is locked. GNOME and KDE set logind's LockedHint.
+/// The Xfce, Cinnamon and MATE screensavers never do, so VOCO follows each of
+/// them on the session bus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Locker {
+    Logind,
+    Xfce,
+    Cinnamon,
+    Mate,
+}
+
+impl Locker {
+    /// The name a trace gives the locker that stopped a dictation.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Logind => "logind",
+            Self::Xfce => "xfce-screensaver",
+            Self::Cinnamon => "cinnamon-screensaver",
+            Self::Mate => "mate-screensaver",
+        }
+    }
+
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// The lockers that say the screen is locked, one bit each. The screen is
+/// locked while any does, so one that unlocks never unlocks for another.
+struct Lockers(AtomicU8);
+
+impl Lockers {
+    const fn new() -> Self {
+        Self(AtomicU8::new(0))
+    }
+
+    fn any(&self) -> bool {
+        self.0.load(Ordering::SeqCst) != 0
+    }
+
+    /// Record what one locker says, from a signal or a read. Only the change
+    /// from unlocked to locked stops dictation: seeing one lock twice, or a
+    /// second locker joining the first, stops nothing more.
+    fn note(&self, locker: Locker, locked: bool, on_lock: &dyn Fn(Locker)) {
+        if !locked {
+            self.0.fetch_and(!locker.bit(), Ordering::SeqCst);
+        } else if self.0.fetch_or(locker.bit(), Ordering::SeqCst) == 0 {
+            on_lock(locker);
+        }
+    }
+}
+
+type OnLock = Arc<dyn Fn(Locker) + Send + Sync>;
+
+/// Follow the screen lock for the life of the process: the originating login's
+/// LockedHint, and the screensavers that lock without setting it. `on_lock`
+/// runs on the GTK main thread each time the screen locks, with the locker
+/// that said so. While logind doesn't answer or the login isn't bound yet, the
+/// watch tries again, waiting up to 30 s between tries; a refused binding has
+/// no LockedHint to follow.
+pub fn watch_lock(on_lock: impl Fn(Locker) + Send + Sync + 'static) {
+    let on_lock: OnLock = Arc::new(on_lock);
     std::thread::spawn(move || {
+        follow_screensavers(on_lock.clone());
         let tries = std::cell::Cell::new(0);
         let watched = until_bound(
             || {
@@ -287,7 +348,7 @@ pub fn watch_lock(on_lock: impl Fn() + Send + Sync + 'static) {
             if tries.get() > 1 {
                 log::info!("VOCO follows the screen lock after {} tries.", tries.get());
             }
-            follow_lock(bus, path, Arc::new(on_lock));
+            follow_lock(bus, path, on_lock);
         }
     });
 }
@@ -335,7 +396,7 @@ fn bound_session() -> Watch<(gio::DBusConnection, String)> {
 /// Subscribe to the login's LockedHint changes, then read its current value,
 /// both on GTK's main context. The bus delivers the reply and the signals there
 /// in the order logind sent them, so the first read can't undo a newer change.
-fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: Arc<dyn Fn() + Send + Sync>) {
+fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: OnLock) {
     glib::MainContext::default().invoke(move || {
         // A snap receives no session signals, since login-session-observe passes
         // only the manager's: it reads LockedHint once a second instead. The
@@ -358,7 +419,7 @@ fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: Arc<dyn Fn() + S
             gio::DBusSignalFlags::NONE,
             move |_, _, _, _, _, parameters| {
                 if let Some(locked) = locked_hint_change(parameters) {
-                    note_lock(&SESSION_LOCKED, locked, &*signal_lock);
+                    LOCKED.note(Locker::Logind, locked, &*signal_lock);
                 }
             },
         );
@@ -374,12 +435,7 @@ fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: Arc<dyn Fn() + S
 /// without the property reads as unlocked. One that doesn't answer is asked
 /// again after `delay`, then twice as long each time up to 30 s, so a screen
 /// locked before VOCO started is still seen.
-fn read_locked_hint(
-    bus: gio::DBusConnection,
-    path: String,
-    on_lock: Arc<dyn Fn() + Send + Sync>,
-    delay: Duration,
-) {
+fn read_locked_hint(bus: gio::DBusConnection, path: String, on_lock: OnLock, delay: Duration) {
     let again = path.clone();
     bus.clone().call(
         Some("org.freedesktop.login1"),
@@ -397,7 +453,7 @@ fn read_locked_hint(
                     .get::<(glib::Variant,)>()
                     .and_then(|(value,)| value.get::<bool>());
                 if let Some(locked) = locked {
-                    note_lock(&SESSION_LOCKED, locked, &*on_lock);
+                    LOCKED.note(Locker::Logind, locked, &*on_lock);
                 }
             }
             Err(error) if remote_error(&error).is_none() => {
@@ -412,7 +468,7 @@ fn read_locked_hint(
 
 /// One read of LockedHint for the snap's poll. A refusal is remembered for
 /// setup; anything else waits for the next read.
-fn poll_locked_hint(bus: &gio::DBusConnection, path: &str, on_lock: &Arc<dyn Fn() + Send + Sync>) {
+fn poll_locked_hint(bus: &gio::DBusConnection, path: &str, on_lock: &OnLock) {
     let on_lock = on_lock.clone();
     bus.call(
         Some("org.freedesktop.login1"),
@@ -431,7 +487,7 @@ fn poll_locked_hint(bus: &gio::DBusConnection, path: &str, on_lock: &Arc<dyn Fn(
                     .get::<(glib::Variant,)>()
                     .and_then(|(value,)| value.get::<bool>());
                 if let Some(locked) = locked {
-                    note_lock(&SESSION_LOCKED, locked, &*on_lock);
+                    LOCKED.note(Locker::Logind, locked, &*on_lock);
                 }
             }
             Err(error) => {
@@ -448,14 +504,132 @@ fn longer(delay: Duration) -> Duration {
     (delay * 2).min(Duration::from_secs(30))
 }
 
-/// Record a lock state from the signal or the first read. Only the change to
-/// locked stops dictation, so seeing one lock twice stops it once.
-fn note_lock(state: &AtomicBool, locked: bool, on_lock: &dyn Fn()) {
-    if !locked {
-        state.store(false, Ordering::SeqCst);
-    } else if !state.swap(true, Ordering::SeqCst) {
-        on_lock();
+/// A desktop screensaver VOCO follows. Each one's interface has the name of
+/// its bus name.
+struct Screensaver {
+    locker: Locker,
+    name: &'static str,
+    path: &'static str,
+}
+
+/// The screensavers that lock Xfce, Cinnamon and MATE. Never GNOME's or
+/// `org.freedesktop.ScreenSaver`: GNOME and KDE set LockedHint, so those names
+/// would only add stops at a screensaver that locks nothing.
+static SCREENSAVERS: [Screensaver; 3] = [
+    Screensaver {
+        locker: Locker::Xfce,
+        name: "org.xfce.ScreenSaver",
+        path: "/org/xfce/ScreenSaver",
+    },
+    Screensaver {
+        locker: Locker::Cinnamon,
+        name: "org.cinnamon.ScreenSaver",
+        path: "/org/cinnamon/ScreenSaver",
+    },
+    Screensaver {
+        locker: Locker::Mate,
+        name: "org.mate.ScreenSaver",
+        path: "/org/mate/ScreenSaver",
+    },
+];
+
+/// Follow each screensaver's ActiveChanged on the session bus, on GTK's main
+/// context, and ask it whether it is active whenever it takes its name: at
+/// once for one that already runs, later for one that starts after VOCO or
+/// starts again. The subscription comes first and names the bus name, not its
+/// owner, so a change made while VOCO asks still arrives, after the answer. A
+/// screensaver that leaves the bus covers the screen no longer and reads as
+/// not active. Nothing here starts a screensaver.
+fn follow_screensavers(on_lock: OnLock) {
+    // A strict snap may neither call an unconfined program on the session bus
+    // nor receive its signals, so the snap follows LockedHint alone.
+    if crate::confinement::is_snap() {
+        return;
     }
+    let bus = match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+        Ok(bus) => bus,
+        Err(_) => {
+            log::warn!("VOCO can't follow a desktop screensaver without the session bus.");
+            return;
+        }
+    };
+    glib::MainContext::default().invoke(move || {
+        for screensaver in &SCREENSAVERS {
+            let signal_lock = on_lock.clone();
+            let _subscription = bus.signal_subscribe(
+                Some(screensaver.name),
+                Some(screensaver.name),
+                Some("ActiveChanged"),
+                Some(screensaver.path),
+                None,
+                gio::DBusSignalFlags::NONE,
+                move |_, _, _, _, _, parameters| {
+                    if let Some(active) = screensaver_active(parameters) {
+                        LOCKED.note(screensaver.locker, active, &*signal_lock);
+                    }
+                },
+            );
+            let read_lock = on_lock.clone();
+            let _watch = gio::bus_watch_name_on_connection(
+                &bus,
+                screensaver.name,
+                gio::BusNameWatcherFlags::NONE,
+                move |bus, _, _| {
+                    read_screensaver(bus, screensaver, read_lock.clone(), Duration::from_secs(1));
+                },
+                move |_, _| LOCKED.note(screensaver.locker, false, &|_| {}),
+            );
+        }
+        // As for logind's bus: the subscriptions last as long as the connection.
+        std::mem::forget(bus);
+    });
+}
+
+/// Ask a screensaver whether it is active, on GTK's main context. One that
+/// doesn't answer is asked again after `delay`, then twice as long each time
+/// up to 30 s, so a screen locked before VOCO started is still seen. One that
+/// answers with an error, as the bus does for a name nobody owns, isn't asked
+/// again: its next start is.
+fn read_screensaver(
+    bus: gio::DBusConnection,
+    screensaver: &'static Screensaver,
+    on_lock: OnLock,
+    delay: Duration,
+) {
+    bus.clone().call(
+        Some(screensaver.name),
+        screensaver.path,
+        screensaver.name,
+        "GetActive",
+        None,
+        None,
+        gio::DBusCallFlags::NO_AUTO_START,
+        5_000,
+        gio::Cancellable::NONE,
+        move |reply| match reply {
+            Ok(reply) => {
+                if let Some(active) = screensaver_active(&reply) {
+                    LOCKED.note(screensaver.locker, active, &*on_lock);
+                }
+            }
+            Err(error) if remote_error(&error).is_none() => {
+                glib::timeout_add_local_once(delay, move || {
+                    read_screensaver(bus, screensaver, on_lock, longer(delay));
+                });
+            }
+            Err(_) => {}
+        },
+    );
+}
+
+/// Whether a screensaver is active, from its ActiveChanged signal or its
+/// answer to GetActive: both carry one boolean and nothing else. The type is
+/// compared whole, since glib would read the first field of a longer tuple.
+fn screensaver_active(parameters: &glib::Variant) -> Option<bool> {
+    if parameters.type_().as_str() != "(b)" {
+        return None;
+    }
+    parameters.get::<(bool,)>().map(|(active,)| active)
 }
 
 /// LockedHint's new value in a logind session PropertiesChanged signal.
@@ -719,17 +893,87 @@ mod tests {
 
     #[test]
     fn only_the_change_to_locked_stops_dictation() {
-        let state = AtomicBool::new(false);
+        let state = Lockers::new();
         let stops = std::cell::Cell::new(0);
-        let stop = || stops.set(stops.get() + 1);
+        let stop = |_| stops.set(stops.get() + 1);
         // The first read and the signal can both report the same lock.
-        note_lock(&state, true, &stop);
-        note_lock(&state, true, &stop);
+        state.note(Locker::Logind, true, &stop);
+        state.note(Locker::Logind, true, &stop);
         assert_eq!(stops.get(), 1);
-        note_lock(&state, false, &stop);
-        assert!(!state.load(Ordering::SeqCst));
-        note_lock(&state, true, &stop);
+        state.note(Locker::Logind, false, &stop);
+        assert!(!state.any());
+        state.note(Locker::Logind, true, &stop);
         assert_eq!(stops.get(), 2);
+    }
+
+    #[test]
+    fn the_screen_is_locked_while_logind_or_a_screensaver_says_so() {
+        let state = Lockers::new();
+        let stopped = std::cell::RefCell::new(Vec::new());
+        let stop = |locker| stopped.borrow_mut().push(locker);
+        assert!(!state.any());
+        state.note(Locker::Xfce, true, &stop);
+        assert!(state.any());
+        // A second locker joins a locked screen: nothing is left to stop.
+        state.note(Locker::Logind, true, &stop);
+        assert_eq!(*stopped.borrow(), [Locker::Xfce]);
+        // One of two unlocking leaves the screen locked.
+        state.note(Locker::Xfce, false, &stop);
+        assert!(state.any());
+        state.note(Locker::Xfce, true, &stop);
+        assert_eq!(*stopped.borrow(), [Locker::Xfce]);
+        state.note(Locker::Xfce, false, &stop);
+        state.note(Locker::Logind, false, &stop);
+        assert!(!state.any());
+        // An unlock by a locker that never locked changes nothing.
+        state.note(Locker::Mate, false, &stop);
+        assert!(!state.any());
+        state.note(Locker::Cinnamon, true, &stop);
+        assert_eq!(*stopped.borrow(), [Locker::Xfce, Locker::Cinnamon]);
+    }
+
+    #[test]
+    fn a_screensaver_reports_active_as_one_boolean() {
+        assert_eq!(screensaver_active(&(true,).to_variant()), Some(true));
+        assert_eq!(screensaver_active(&(false,).to_variant()), Some(false));
+        assert_eq!(screensaver_active(&true.to_variant()), None);
+        assert_eq!(screensaver_active(&(true, 1u32).to_variant()), None);
+        assert_eq!(screensaver_active(&("unexpected",).to_variant()), None);
+    }
+
+    #[test]
+    fn only_the_screensavers_that_set_no_locked_hint_are_followed() {
+        let followed: Vec<_> = SCREENSAVERS
+            .iter()
+            .map(|screensaver| (screensaver.locker, screensaver.name, screensaver.path))
+            .collect();
+        assert_eq!(
+            followed,
+            [
+                (
+                    Locker::Xfce,
+                    "org.xfce.ScreenSaver",
+                    "/org/xfce/ScreenSaver"
+                ),
+                (
+                    Locker::Cinnamon,
+                    "org.cinnamon.ScreenSaver",
+                    "/org/cinnamon/ScreenSaver"
+                ),
+                (
+                    Locker::Mate,
+                    "org.mate.ScreenSaver",
+                    "/org/mate/ScreenSaver"
+                ),
+            ]
+        );
+        // Each locker keeps its own bit, and its own name in a trace.
+        let lockers = [Locker::Logind, Locker::Xfce, Locker::Cinnamon, Locker::Mate];
+        let bits: std::collections::HashSet<_> =
+            lockers.iter().map(|locker| locker.bit()).collect();
+        let labels: std::collections::HashSet<_> =
+            lockers.iter().map(|locker| locker.label()).collect();
+        assert_eq!((bits.len(), labels.len()), (4, 4));
     }
 
     #[test]

@@ -280,7 +280,19 @@ polling, and keeps watching when none is readable at startup.
   remotely has no access to `/dev/uinput`.
 - While the screen is locked, VOCO sends no keys and its shortcut doesn't start
   dictation, and locking the screen stops a dictation. VOCO knows about the lock
-  only when the desktop reports it to logind, as GNOME does.
+  in two ways. GNOME and KDE Plasma report it to logind. The Xfce, Cinnamon and
+  MATE screensavers don't, so the `.deb` and RPM follow those three themselves;
+  there an active screensaver counts as a lock even when it asks for no
+  password. The snap can't reach them and knows only what logind reports.
+  Xfce's screensaver empties the clipboard when it asks for the password, so
+  the words VOCO copied there at the lock, those it hadn't typed, are gone
+  after unlocking.
+- VOCO can't see a screen locker that reports neither way: xscreensaver, i3lock,
+  slock, swaylock, hyprlock and light-locker don't, and nor do the Xfce,
+  Cinnamon and MATE screensavers for the snap. A dictation running when one of
+  them locks keeps listening, and what it hears is typed into the lock screen,
+  its password field included, or lost behind it. Stop dictation before you
+  lock there.
 - On GNOME, apps that inhibit system shortcuts, such as virtual machines and
   remote desktops, receive the companion's chord. In Shell menus and dialogs it
   does nothing.

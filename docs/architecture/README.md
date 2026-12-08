@@ -255,7 +255,14 @@ only part of its hypothesis. VOCO never restores the previous clipboard.
 `desktop_session.rs` follows the screen lock of the session VOCO started in,
 through logind's `LockedHint`: it subscribes to the session's changes, then
 reads the first value on the same main context. While logind doesn't answer, it
-keeps trying, up to every 30 s. While the screen is locked, a paste
+keeps trying, up to every 30 s. GNOME and KDE Plasma set `LockedHint`; the
+Xfce, Cinnamon and MATE screensavers don't, so the `.deb` and RPM follow those
+three on the session bus as well: each one's `ActiveChanged`, subscribed by its
+bus name, and one `GetActive` whenever that name gets an owner, which covers a
+screensaver that starts after VOCO. One that leaves the bus reads as not
+active. The screen counts as locked while logind or any of them says so, and
+only the change from none of them to one stops a dictation. A locker that tells
+neither, such as i3lock or swaylock, is one VOCO can't see. While the screen is locked, a paste
 fails with no change, checked before the copy and again just before keys on
 every route, and no shortcut starts dictation. When the screen locks during a dictation, VOCO
 stops it and notifies "Dictation stopped"; words it couldn't type go to the
@@ -655,6 +662,8 @@ logind's session signals don't reach a snap, because `login-session-observe`
 passes only the manager's, and `GetSessionByPID` is out of its reach. So the
 snap binds the session it started in by `XDG_SESSION_ID`, or as the user's one
 graphical login, and reads `LockedHint` once a second instead of following it.
+It follows no desktop screensaver: confinement lets it neither call one on the
+session bus nor receive its signals.
 It checks the session before the copy and before the keys on X11 too. Before
 `login-session-observe` is connected, logind answers it with `AccessDenied`:
 unlike a logind that doesn't answer, which leaves pasting allowed, a refusal

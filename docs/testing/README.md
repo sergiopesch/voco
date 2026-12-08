@@ -110,6 +110,12 @@ eleven cases:
   serves the session, locked when VOCO starts. The shortcut starts nothing until
   it unlocks. A lock then stops a running dictation, the clip reaches no field,
   and after unlocking a dictation delivers as in `delivery`.
+- **`screensaver`:** a stand-in for xfce4-screensaver
+  (`fixtures/fake-screensaver.py`), which locks Xfce without telling logind,
+  takes its name on the session bus after VOCO started, already active. The
+  shortcut starts nothing until it is dismissed. Its `ActiveChanged` then stops
+  a running dictation and the clip reaches no field. Killed while active, it
+  locks nothing any more, and a dictation delivers as in `delivery`.
 - **`web-process`:** WebKit's web process dies while a dictation runs. VOCO must
   load its window again and say once that the dictation was interrupted. The
   web process then dies again, and the shortcut is pressed while the window

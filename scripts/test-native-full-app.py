@@ -16,6 +16,12 @@ lock: a fake logind on a private system bus serves this session, locked when VOC
 so its first read must see the lock and the shortcut starts nothing. After unlocking, a
 lock stops a running dictation, the fixture then reaches no field, and the shortcut again
 starts nothing; a dictation after unlocking delivers as in delivery.
+screensaver: a stand-in for xfce4-screensaver, which locks Xfce without telling logind,
+takes its name on the session bus after VOCO started, already active: VOCO must ask it
+then, and the shortcut starts nothing. Once it is dismissed, its ActiveChanged stops a
+running dictation, the fixture then reaches no field, and the shortcut again starts
+nothing. It is then killed while active, as a locker that crashed covers the screen no
+longer, and a dictation delivers as in delivery.
 web-process: WebKit's web process, which runs the renderer that drives dictation, dies
 while a dictation runs, as one did on CI. VOCO must load its window again: a new web
 process starts, a second renderer reports ready, the tray returns to Ready and one
@@ -83,7 +89,7 @@ assert os.environ['XDG_RUNTIME_DIR'] == str(root / 'runtime')
 assert os.environ['PULSE_SERVER'] == 'unix:' + str(root / 'runtime/pulse.sock')
 assert os.environ['DISPLAY'] == ':0'
 case = os.environ.get('VOCO_NATIVE_APP_CASE', 'delivery')
-assert case in ['delivery', 'focus-switch', 'spelling', 'lock', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone', 'recognition-failure', 'held-command', 'launcher', 'autostart'], 'Unsupported native application case'
+assert case in ['delivery', 'focus-switch', 'spelling', 'lock', 'screensaver', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone', 'recognition-failure', 'held-command', 'launcher', 'autostart'], 'Unsupported native application case'
 # What the harness presses, for xdotool and for the stop gesture's fixture.
 SHORTCUT = dict(keys='super+x', name='Super+X') if case == 'super-key' else dict(keys='alt+d', name='Alt+D')
 trace_path = root / 'state/voco/hotkey-trace.jsonl'
@@ -375,7 +381,7 @@ app_env = {**os.environ, 'RUST_LOG': 'info', 'VOCO_HOTKEY_TRACE': '1'}
 if case == 'default-microphone':
     # Only the sound server says which microphone is the default.
     del app_env['PULSE_SOURCE']
-system_bus = logind = modifier_grab = None
+system_bus = logind = modifier_grab = screensaver = None
 if case == 'super-key':
     modifier_grab = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-modifier-grab.py'), str(root / 'modifier-grab.ready')],
                                      stdout=log, stderr=subprocess.STDOUT)
@@ -650,13 +656,13 @@ try:
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True
         raise SystemExit(0)
+    def refused_while_locked(attempt):
+        started = counts()['recording_state_active']
+        subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
+        wait_for(lambda: counts()['eval_toggle_suppressed_locked'] >= attempt, 'the shortcut to be refused while locked')
+        pump(1)
+        assert counts()['recording_state_active'] == started, 'The shortcut started a dictation while the screen was locked'
     if case == 'lock':
-        def refused_while_locked(attempt):
-            started = counts()['recording_state_active']
-            subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
-            wait_for(lambda: counts()['eval_toggle_suppressed_locked'] >= attempt, 'the shortcut to be refused while locked')
-            pump(1)
-            assert counts()['recording_state_active'] == started, 'The shortcut started a dictation while the screen was locked'
         # VOCO started locked: its first read of LockedHint must have seen it.
         pump(2)
         refused_while_locked(1)
@@ -672,6 +678,34 @@ try:
         assert field.get_text() == other.get_text() == '', 'Text reached a field while the screen was locked'
         refused_while_locked(2)
         logind.send_signal(signal.SIGUSR2)
+        pump(.5)
+        mutations.clear()
+        # The rest is a delivery case.
+    if case == 'screensaver':
+        # VOCO was running first. The screensaver starts active and sends no change:
+        # only asking it when its name appears can see that.
+        screensaver = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/fake-screensaver.py'),
+                                        str(root / 'screensaver.ready'), '--active'], stdout=log, stderr=subprocess.STDOUT)
+        wait_for(lambda: (root / 'screensaver.ready').exists(), 'the stand-in screensaver to take its name', timeout=5)
+        pump(1)
+        refused_while_locked(1)
+        screensaver.send_signal(signal.SIGUSR2)
+        pump(.5)
+        subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
+        wait_for(lambda: counts()['recording_state_active'] > 0, 'capture once the screensaver was dismissed')
+        screensaver.send_signal(signal.SIGUSR1)
+        wait_for(lambda: counts()['session_locked_stop'] > 0, 'the screensaver to stop the dictation')
+        stops = [x.get('backend_used') for x in traces() if x.get('event') == 'session_locked_stop']
+        assert stops == ['xfce-screensaver'], 'The stop was not traced as the Xfce screensaver\'s, once: %r' % stops
+        wait_for(lambda: counts()['dictation_stop_to_idle'] > 0, 'the stopped dictation to return to idle', timeout=15)
+        play('fixture playback under the screensaver')
+        pump(1)
+        assert field.get_text() == other.get_text() == '', 'Text reached a field under the screensaver'
+        refused_while_locked(2)
+        # A locker that dies covers the screen no longer: its name leaving the bus unlocks.
+        screensaver.kill()
+        screensaver.wait(timeout=5)
+        screensaver = None
         pump(.5)
         mutations.clear()
         # The rest is a delivery case.
@@ -777,7 +811,7 @@ try:
     assert len(changes) <= c['dictation_desktop_paste_dispatched'] + c['dictation_desktop_stop_space_dispatched'], 'Fields changed more often than VOCO dispatched pastes'
     if case == 'super-key':
         assert c['hotkey_event_received_global_shortcut'] >= 2, 'Super+X did not start and stop the dictation through VOCO\'s X11 grab'
-    if case in ('delivery', 'lock', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone'):
+    if case in ('delivery', 'lock', 'screensaver', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone'):
         assert other_text == '' and not any(m['field'] == 'B' for m in changes), 'Unfocused field B received text'
         assert words(text) == expected, 'Focused field A did not receive the dictation exactly once: %r' % text
     elif case == 'spelling':
@@ -869,7 +903,7 @@ finally:
     except subprocess.TimeoutExpired:
         app.kill()
         app.wait()
-    for helper in (logind, system_bus, modifier_grab):
+    for helper in (logind, system_bus, modifier_grab, screensaver):
         if helper is not None:
             helper.terminate()
             helper.wait(timeout=5)
