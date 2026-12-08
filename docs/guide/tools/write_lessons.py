@@ -246,7 +246,7 @@ lesson(
         ),
         (
             "When nothing hears the shortcut",
-            "If no keyboard is readable and neither the GNOME companion nor the IBus source takes the preset, the shortcut does nothing at all. 20 seconds after the keyboard reader starts, VOCO says \"Your shortcut can't reach VOCO yet\" once and names the fix, such as enabling the VOCO panel or assigning voco --toggle to a shortcut.",
+            "If no keyboard is readable and neither the GNOME companion nor the IBus source takes the preset, the shortcut does nothing at all. 20 seconds after the keyboard reader starts, VOCO says \"Your shortcut can't reach VOCO yet\" once and names what is missing: after a fresh install on GNOME, only the sign-in that loads the enabled panel. Setup's last screen and Settings say the same, and the last screen puts Done before the sign-in. Where no panel can load, on another desktop or an unsupported GNOME, only a desktop binding of voco --toggle reaches VOCO, and VOCO can't see one. So it notes the first toggle that arrives by that command in an empty file named toggle-command beside its config, and from then on no longer reports the shortcut as unreachable there. Reset deletes the note.",
         ),
         (
             "The snap's shortcut on GNOME",
@@ -273,7 +273,8 @@ lesson(
             "Tracks which keys each keyboard holds and counts the keyboards that can send each preset, so unplugging one can't leave a modifier stuck.",
         ),
         (B + "shortcut_readiness.rs", "Explains in plain words whether the shortcut can work right now."),
-        (B + "panel_setup.rs", "Names the fix in the shortcut notices."),
+        (B + "panel_setup.rs", "Names the fix in the shortcut notices, and tells where only a desktop binding helps."),
+        (B + "command_binding.rs", "Notes beside the config that voco --toggle has toggled VOCO."),
         (B + "panel.rs", "The GNOME companion's D-Bus service and its shortcut lease."),
         (B + "gnome_shortcut.rs", "The snap's shortcut as VOCO's entry in GNOME's keyboard shortcuts: keeping it in step, the repeat filter and the keys VOCO follows."),
         (B + "gnome_custom_shortcut.rs", "The snap's GNOME custom shortcut, added only when nothing else uses the chord."),
@@ -306,7 +307,7 @@ lesson(
     "A microphone measures tiny changes in air pressure. VOCO reads those measurements as a long list of numbers called samples.",
     [
         "On Wayland, Rust records through libpulse from PipeWire's Pulse service, which gives each source the identity VOCO needs to select it. It takes 44,100 samples per second on two channels and averages them into one.",
-        "On X11, the window records through WebKit with an AudioWorklet. With no microphone chosen it asks Rust for the label of the sound server's default source and opens the WebKit device with that label, because WebKit by itself opens the first device it lists. If WebKit offers only the older ScriptProcessor fallback, VOCO can't confirm that it receives every sample. It shows \"Dictation won't be typed\" and never pastes that recording.",
+        "On X11, the window records through WebKit with an AudioWorklet. With no microphone chosen it asks Rust for the label of the sound server's default source and opens the WebKit device with that label, because WebKit by itself opens the first device it lists. Every microphone request asks WebKit for 44,100 samples per second as an ideal rate: asked for no rate, WebKit names none to its capture source, and a PipeWire source can then settle on a stream that carries silence. If WebKit offers only the older ScriptProcessor fallback, VOCO can't confirm that it receives every sample. It shows \"Dictation won't be typed\" and never pastes that recording.",
         "Silence is valid audio, so a long pause never ends a recording. A dictation ends on its own only when capture or recognition fails, or after ten minutes.",
     ],
     [
@@ -363,7 +364,7 @@ lesson(
             "Records from libpulse: 16-bit stereo at 44,100 Hz.",
         ),
         (B + "native_capture_commands.rs", "The commands the window uses for native capture and for the default microphone's label."),
-        (F + "lib/audioInput.ts", "Opens the window's microphone on X11: the chosen one, or the system default by its label."),
+        (F + "lib/audioInput.ts", "Opens the window's microphone on X11: the chosen one, or the system default by its label, always asking for 44,100 Hz."),
         ("apps/desktop/public/audio-processor.js", "The X11 AudioWorklet that forwards samples."),
         (F + "hooks/useDictation.ts", "Opens the microphone and wires capture into a recording."),
         (F + "hooks/useNativeCaptureSettings.ts", "Loads the list of native sources for settings."),
@@ -665,11 +666,11 @@ lesson(
         ),
         (
             "Seeing the app read",
-            "On GNOME Wayland with DISPLAY set, where xclip copies, each copy runs it in the foreground with -verbose, which reports every request it answers except TARGETS, and keeps the selection until the next copy. Mutter's clipboard manager reads each new CLIPBOARD once. When that read is in by the Insert press, the first answer after the press is the app's read, and the next copy follows at once. A read before the press, during the wait for a young keyboard or the gap after Shift, never counts. On X11 the copies run the same way, CLIPBOARD first, but there a clipboard manager's read can't be told from the app's, so a read only ever makes the next copy wait longer. A read shows that the app asked for the text, not that the words arrived.",
+            "On GNOME Wayland with DISPLAY set, where xclip copies, each copy runs it in the foreground with -verbose, which reports every request it answers except TARGETS, and keeps the selection until the next copy. Mutter's clipboard manager reads each new CLIPBOARD once. When that read is in by the Insert press, the first answer after the press is the app's read, and the next copy follows at once. A read before the press, during the wait for a young keyboard or the gap after Shift, never counts. On X11 the copies run the same way, CLIPBOARD first, but there a clipboard manager's read can't be told from the app's, so a read only ever makes the next copy wait longer. That is xclip 0.13 as released, which names each request it waits for. A build from later source never names request 1 and counts TARGETS queries as answered requests, so VOCO takes none of its answers for a read: each paste there is followed by the 150 ms wait alone. A read shows that the app asked for the text, not that the words arrived.",
         ),
         (
             "Waiting for GNOME's switch",
-            "A helper reports owning its selection just before its request leaves for the X server, and until the server has it, an app pastes the previous copy. So where xclip copies on GNOME Wayland, VOCO copies PRIMARY first, then CLIPBOARD, and before the keys waits up to 100 ms for Mutter's read of the new CLIPBOARD. Nothing reads PRIMARY that way, so its early copy is a head start, not proof. Without the read in time, the keys go anyway.",
+            "A helper owns its selection once it says it waits for selection requests, which it reports just before its request leaves for the X server, and until the server has it, an app pastes the previous copy. So where xclip copies on GNOME Wayland, VOCO copies PRIMARY first, then CLIPBOARD, and before the keys waits up to 100 ms for Mutter's read of the new CLIPBOARD. Nothing reads PRIMARY that way, so its early copy is a head start, not proof. Without the read in time, the keys go anyway.",
         ),
         (
             "Keys from inside GNOME Shell",
@@ -1053,7 +1054,7 @@ lesson(
         ),
         (
             "Two packages and a snap, one tree",
-            "The Debian package depends on xclip, xdotool and wl-clipboard, among others, and recommends nothing. The Fedora RPM is built from the same staged files and requires the same packages under their Fedora names. The snap carries those files too, except what strict confinement can't use.",
+            "The Debian package depends on xclip and wl-clipboard, among others, and recommends nothing. The Fedora RPM is built from the same staged files and requires the same packages under their Fedora names. The snap carries those files too, except what strict confinement can't use.",
         ),
         (
             "The snap",
@@ -1436,7 +1437,7 @@ lesson(
         ),
         (
             "Programs in their own folders",
-            "The snap takes Python with NumPy and SentencePiece, xclip, xdotool and notify-send from Ubuntu 24.04. Each lives with its libraries in a folder under /usr/lib/voco/snap and runs through a small wrapper, so none of them replaces the GNOME platform's libraries in the app.",
+            "The snap takes Python with NumPy and SentencePiece, xclip and notify-send from Ubuntu 24.04. Each lives with its libraries in a folder under /usr/lib/voco/snap and runs through a small wrapper, so none of them replaces the GNOME platform's libraries in the app.",
         ),
         (
             "A pinned install line",
@@ -1694,7 +1695,7 @@ lesson(
         ),
         (
             "No icon at all",
-            "The tray icon needs a tray host, on GNOME an AppIndicator extension, which Debian and Fedora don't turn on. If 20 seconds after startup the companion isn't attached and no tray host owns org.kde.StatusNotifierWatcher, VOCO says \"VOCO has no icon in the top bar\" once. On GNOME it adds \"Open VOCO from the app menu, choose Enable live panel in Help, then sign out and back in.\" and in the snap \"Open VOCO from the app menu and choose Get the VOCO panel in Help.\"",
+            "The tray icon needs a tray host, on GNOME an AppIndicator extension, which Debian and Fedora don't turn on. If 20 seconds after startup the companion isn't attached and no tray host owns org.kde.StatusNotifierWatcher, VOCO says \"VOCO has no icon in the top bar\" once, with what the panel still needs. After a fresh install, where the installer has enabled the panel, it adds \"The VOCO panel loads the next time you sign in. Save your work, then sign out and back in.\" With the panel turned off it adds \"Open VOCO from the app menu, choose Enable live panel in Help, then sign out and back in.\" and in the snap \"Open VOCO from the app menu and choose Get the VOCO panel in Help.\"",
         ),
         (
             "The tray fallback",
@@ -1827,7 +1828,7 @@ lesson(
     ],
     "The table shows which code path runs on each desktop, not whether every app there accepts the paste.",
     "You use GNOME on Wayland, and DISPLAY is set. Which program sets the clipboard?",
-    ["wl-copy", "xclip, through XWayland", "xdotool"],
+    ["wl-copy", "xclip, through XWayland", "wl-paste"],
     1,
     "GNOME lacks the data-control protocol, so with DISPLAY set VOCO uses xclip through XWayland, which needs no window that takes focus. The paste keys still go through the companion, VOCO's virtual keyboard or, in the snap, GNOME's portal.",
 )
