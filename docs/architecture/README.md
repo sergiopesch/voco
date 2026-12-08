@@ -368,7 +368,10 @@ after a fresh package install, else `setup`. Where no companion can load, only
 a desktop binding of `voco --toggle` reaches VOCO, and VOCO can't see one. So
 `command_binding.rs` notes, beside the config, the first toggle that arrives by
 the command, and from then on VOCO no longer reports the shortcut as
-unreachable there. Reset deletes the note.
+unreachable there. Reset deletes the note. `shortcut_readiness.rs` reports
+that desktop's shortcut with the route `desktop-binding`, available once the
+note exists, and the renderer then names no keys: the saved shortcut isn't
+the key the desktop bound.
 
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion and GNOME's keyboard shortcuts

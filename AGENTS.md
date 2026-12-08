@@ -603,7 +603,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   screen no keys, and the first toggle that arrives by the command is noted
   beside the config (`command_binding.rs`). With that note VOCO no longer says
   the shortcut can't reach it, which it otherwise said at every start to
-  someone whose binding works. Reset forgets the note.
+  someone whose binding works. Reset forgets the note. VOCO never learns
+  which key the desktop bound, so there the shortcut's route is
+  `desktop-binding` and the popover and Settings name no keys: the saved
+  shortcut isn't what the person presses.
 - The companion grabs the configured preset, Super+X, Alt+D or Alt+Shift+D, at
   every status, idle included; each press sends `Action('shortcut', '')`.
   `ReserveShortcut` holds a 2.5 s lease for the exact `shortcutAccelerator`
@@ -723,7 +726,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   top-bar presence. When 20 s after startup neither the companion is attached nor
   a StatusNotifier host owns its name, VOCO notifies once with what the panel
   still needs (`missing_top_bar_detail`): after a fresh install, where the
-  installer has enabled it, only the sign-in that loads it.
+  installer has enabled it, only the sign-in that loads it. Where the same
+  unloaded panel also leaves the shortcut reaching nothing, the shortcut's
+  notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
+  stays silent: two notices at the same moment asked for one sign-in.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
   AppIndicator reports no clicks); Settings and Review are explicit menu

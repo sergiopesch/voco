@@ -74,12 +74,31 @@ pub fn unreachable_shortcut_detail(
 ) -> Option<String> {
     let remedy = match status {
         status if only_a_binding_helps(&status) => {
-            "Assign `voco --toggle` to a shortcut in your desktop's keyboard settings.".into()
+            "Assign the command voco --toggle to a shortcut in your desktop's keyboard settings.".into()
         }
         Ok(panel) => shortcut_remedy(panel, attached)?,
-        Err(_) => "Check the VOCO panel in Help, or assign `voco --toggle` to a shortcut in your desktop's keyboard settings.".into(),
+        Err(_) => "Check the VOCO panel in Help, or assign the command voco --toggle to a shortcut in your desktop's keyboard settings.".into(),
     };
     Some(format!("{hotkey} doesn't reach VOCO yet. {remedy}"))
+}
+
+/// One notice where nothing takes the chord and VOCO shows nowhere in the top
+/// bar for one reason, the panel that isn't loaded. Each of the two notices
+/// then asked for the same sign-in, 20 s after a first start. None where their
+/// remedies differ: each notice then says its own.
+pub fn unreachable_shortcut_and_top_bar_detail(
+    hotkey: &str,
+    status: &Result<PanelSetupStatus, String>,
+) -> Option<String> {
+    let remedy = match status.as_ref().ok()?.status.as_str() {
+        "restart" => "Both come with the VOCO panel, which loads the next time you sign in. Save your work, then sign out and back in.",
+        "disabled" => "Both come with the VOCO panel. Open VOCO from the app menu, choose Enable live panel in Help, then sign out and back in.",
+        "active" => PANEL_NOT_CONNECTED,
+        _ => return None,
+    };
+    Some(format!(
+        "{hotkey} doesn't reach VOCO yet, and VOCO has no icon in the top bar. {remedy}"
+    ))
 }
 
 /// Whether no panel can take a chord here, on another desktop or a GNOME the
@@ -131,7 +150,7 @@ fn shortcut_remedy(panel: PanelSetupStatus, attached: bool) -> Option<String> {
         "active" if attached => return None,
         "active" => PANEL_NOT_CONNECTED.into(),
         "disabled" => "Enable the VOCO panel in Help, then sign out and back in.".into(),
-        "other-desktop" | "unsupported" => "Choose another shortcut in VOCO and assign `voco --toggle` to it in your desktop's keyboard settings.".into(),
+        "other-desktop" | "unsupported" => "Choose another shortcut in VOCO and assign the command voco --toggle to it in your desktop's keyboard settings.".into(),
         _ => panel.detail,
     })
 }
@@ -352,7 +371,7 @@ mod tests {
         for status in ["other-desktop", "unsupported"] {
             assert_eq!(
                 unreachable_shortcut_detail("Alt+Shift+D", panel(status), false).as_deref(),
-                Some("Alt+Shift+D doesn't reach VOCO yet. Assign `voco --toggle` to a shortcut in your desktop's keyboard settings.")
+                Some("Alt+Shift+D doesn't reach VOCO yet. Assign the command voco --toggle to a shortcut in your desktop's keyboard settings.")
             );
         }
         // A fresh package install: the installer enabled the panel, and it
@@ -405,6 +424,37 @@ mod tests {
             assert!(!only_a_binding_helps(&panel(status)), "{status}");
         }
         assert!(!only_a_binding_helps(&Err("bus".into())));
+    }
+
+    #[test]
+    fn one_notice_where_the_shortcut_and_the_icon_wait_for_the_same_panel() {
+        let both = |status| unreachable_shortcut_and_top_bar_detail("Super+X", &panel(status));
+        // A fresh package install: one sign-in brings both.
+        let fresh = both("restart").unwrap();
+        assert!(fresh
+            .starts_with("Super+X doesn't reach VOCO yet, and VOCO has no icon in the top bar."));
+        assert!(fresh.ends_with("Save your work, then sign out and back in."));
+        assert_eq!(fresh.matches("sign out and back in").count(), 1, "{fresh}");
+        assert!(both("disabled")
+            .unwrap()
+            .contains("choose Enable live panel in Help, then sign out and back in"));
+        assert!(both("active").unwrap().contains("not connected yet"));
+        // Elsewhere the two have different remedies, or the panel names its own.
+        for status in [
+            "other-desktop",
+            "unsupported",
+            "optional",
+            "missing",
+            "blocked",
+            "error",
+            "pending",
+        ] {
+            assert_eq!(both(status), None, "{status}");
+        }
+        assert_eq!(
+            unreachable_shortcut_and_top_bar_detail("Super+X", &Err("bus".into())),
+            None
+        );
     }
 
     #[test]

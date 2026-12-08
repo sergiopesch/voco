@@ -1,6 +1,6 @@
 import type { AudioDeviceOption, DesktopInputStatus, ShortcutDiagnostics } from "@/types";
 
-const ANY_APP = "To dictate into other apps, start dictation from the tray or assign voco --toggle to a shortcut in your desktop settings.";
+const ANY_APP = "To dictate into other apps, start dictation from the tray or assign the command voco --toggle to a shortcut in your desktop's keyboard settings.";
 
 /** config.rs's DEFAULT_HOTKEY, for a config that hasn't loaded yet. */
 export const DEFAULT_HOTKEY = "Super+X";
@@ -19,11 +19,18 @@ export function unknownShortcut(hotkey: string): ShortcutDiagnostics {
 export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagnostics | null, desktopInput?: DesktopInputStatus | null) {
   const current = observation && observation.hotkey === hotkey ? observation : unknownShortcut(hotkey);
   const available = current.state === "available" && current.route !== null;
+  // Where only a desktop binding reaches VOCO, the saved shortcut isn't the
+  // keys the person presses, so nothing names it as theirs.
+  const desktopBinding = current.route === "desktop-binding";
   return {
     available,
     unavailable: current.state === "unavailable",
+    /** The keys to show as the shortcut; null where VOCO can't know them. */
+    keys: desktopBinding ? null : hotkey,
     instruction: desktopInput?.available === false
       ? `Desktop setup needed. ${desktopInput.detail}`
+      : desktopBinding
+      ? available ? "Press your desktop's shortcut to dictate at your cursor." : "Start dictation from the tray."
       : available
       ? `Press ${hotkey} to dictate at your cursor.`
       : `Shortcut configured: ${hotkey}. Start dictation from the tray.`,
@@ -31,7 +38,7 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
     // Text is pasted into the focused app whichever route starts dictation.
     setup: current.state === "focus-required"
       ? `The optional VOCO Dictation input source handles this shortcut only in supported text fields. ${ANY_APP}`
-      : !available
+      : !available && !desktopBinding
         ? ANY_APP
         : null,
   };

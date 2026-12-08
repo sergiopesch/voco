@@ -87,7 +87,10 @@ export interface InsertionSupport {
 
 export interface ShortcutDiagnostics {
   hotkey: string;
-  route: "ibus" | "global-shortcut" | "evdev" | "gnome-panel" | "gnome-shortcut" | null;
+  /** `desktop-binding`: no panel can take a chord here, so the shortcut is the
+   * key the person binds to `voco --toggle` in their desktop. VOCO never
+   * learns that key, and `hotkey` isn't it. */
+  route: "ibus" | "global-shortcut" | "evdev" | "gnome-panel" | "gnome-shortcut" | "desktop-binding" | null;
   state: "available" | "focus-required" | "unavailable" | "unknown";
   detail: string;
 }

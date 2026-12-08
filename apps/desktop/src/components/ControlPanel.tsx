@@ -851,7 +851,7 @@ export function ControlPanel({
             <div className="voco-popover__state">
               <div className="voco-popover__state-main">
                 <strong role="status" aria-live="polite"><StatusMark state={desktopSetupError || dictationStatus === "error" ? "attention" : "idle"} />{statusHeading}</strong>
-                <kbd className="voco-glass voco-shortcut">{config.hotkey}</kbd>
+                {shortcut.keys ? <kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd> : null}
               </div>
               <p>{desktopSetupError ? "Open Help to finish desktop setup." : shortcut.available ? "Click where you want the text, then use your shortcut." : shortcut.unavailable ? "Check shortcut setup in Help." : "Click where you want the text, then start dictation."}</p>
             </div>
@@ -1010,7 +1010,10 @@ export function ControlPanel({
                     <div className="voco-preferences__card voco-preferences__form">
                       {updatesByStore && waylandDesktop ? <PortalSetup key={`${config.hotkey}:${shortcutAsked}`} hotkey={config.hotkey} disabled={saving || dictationBusy} changeHint=""
                         onStatus={status => setGnomeHoldsShortcut(Boolean(status?.applies && status.shortcutBound))} /> : null}
-                      {!editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{config.hotkey}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
+                      {/* Where the desktop's own binding is the shortcut, VOCO knows no keys to show, and its saved
+                          shortcut is nothing the person presses: there is nothing here to change. */}
+                      {!shortcut.keys ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>The key you chose in your desktop's keyboard settings</span></div>
+                        : !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
                         <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError)} aria-describedby="voco-hotkey-feedback"
                           onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => setHotkeyDraft(event.target.value)}
                           onKeyDown={(event) => { if (recordingShortcut) { captureShortcut(event); return; } if (event.key === "Enter") { event.preventDefault(); void saveHotkey(); } }}
@@ -1027,11 +1030,11 @@ export function ControlPanel({
                       {shortcut.setup ? <p className="voco-preferences__helper">{shortcut.setup}</p> : null}
                       {waylandDesktop ? <div className="voco-inline-note">
                         <strong>Desktop shortcut</strong>
-                        <p>You can assign <code>voco --toggle</code> to a non-repeating shortcut in your desktop settings.
-                          Keep VOCO running and use that shortcut to start and stop dictation.
+                        <p>You can assign <code>voco --toggle</code> to a key in your desktop's keyboard settings.
+                          Keep VOCO running and press that key to start and stop dictation.
                           Use an unused key such as F8, and let the binding ignore modifiers: VOCO briefly holds Shift while pasting.</p>
-                        <p>The shortcut above and its status describe VOCO’s built-in keyboard handling.
-                          Your desktop controls external bindings; VOCO cannot verify which keys you assigned.</p>
+                        {shortcut.keys ? <p>The shortcut above and its status describe VOCO’s built-in keyboard handling.
+                          Your desktop controls external bindings; VOCO cannot verify which keys you assigned.</p> : null}
                       </div> : null}</details>
                     </div>
                   </div>
