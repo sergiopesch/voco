@@ -373,6 +373,26 @@ try {
     assert.equal(await page.evaluate(() => Boolean(window.listeners['voco:toggle-realtime'])),false);
     results.push({case:'dictation-only-settings-and-single-drag-request',passed:true,
         scope:'Rendered App, mocked native startDragging; actual compositor movement requires native test'});
+    // The microphone list opens over its card's lower edge and the card below. Every row must be
+    // on top there: a card that clips its contents left only "System default" to click.
+    for (const size of [{width:1040,height:760},{width:760,height:560}]) {
+        await page.setViewportSize(size);
+        await load();
+        await page.evaluate(() => window.store.getState().setAvailableDevices([1,2,3,4].map(n => ({deviceId:'mic-'+n,label:'Microphone '+n}))));
+        await page.getByRole('combobox', { name: /Input device/ }).click();
+        await page.getByRole('option', { name: 'Microphone 4', exact: true }).waitFor();
+        await page.waitForTimeout(400); // the menu's opening motion
+        const rows = await page.evaluate(() => [...document.querySelectorAll('[role="option"]')].map(option => {
+            const box = option.getBoundingClientRect();
+            const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return { row: option.textContent.replace('✓', ''), onTop: option.contains(top) };
+        }));
+        assert.deepEqual(rows.map(row => row.row), ['System default', 'Microphone 1', 'Microphone 2', 'Microphone 3', 'Microphone 4']);
+        assert.deepEqual(rows.filter(row => !row.onTop), [], `Microphone rows clipped or covered at ${size.width}x${size.height}`);
+        await page.screenshot({path:path.join(out,`microphone-list-${size.width}x${size.height}.png`)});
+        await page.keyboard.press('Escape');
+    }
+    results.push({case:'microphone-list-rows-all-clickable',passed:true});
     assert.deepEqual(errors, []);
     await save('RESULTS.json', {
         passed: true,

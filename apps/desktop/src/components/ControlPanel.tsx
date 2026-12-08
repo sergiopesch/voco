@@ -945,7 +945,7 @@ export function ControlPanel({
                   <h3 className="voco-preferences__group-title">Microphone</h3>
                   {nativePreviewDisabled && nativeMicrophone ? <NativeMicrophoneSettings controls={nativeMicrophone} disabled={dictationBusy} /> : <>
                   <div className="voco-preferences__group">
-                    <div className="voco-preferences__card voco-preferences__form">
+                    <div className="voco-preferences__card voco-preferences__card--menu voco-preferences__form">
                       <div className="voco-field voco-preferences__field-row"><span>Input device</span>
                         <DeviceSelect label="Input device" value={selectedDeviceId ?? ""} disabled={saving || dictationBusy}
                           onChange={value => void selectMicrophone(value || null)}

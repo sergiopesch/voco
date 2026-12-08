@@ -196,8 +196,13 @@ try {
         await page.waitForFunction(()=>window.calls.some(c=>c[0]==='traceHotkeyEvent'&&c[1]==='onboarding_handoff_hidden'));
         assert.deepEqual(await page.evaluate(()=>{
           const calls=window.calls.slice(window.calls.findLastIndex(c=>c[0]==='traceHotkeyEvent'&&c[1]==='onboarding_handoff_requested'));
-          return calls.filter(c=>c[0]==='window:show'||c[0]==='window:setFocus');
+          return calls.filter(c=>c[0]==='window:show'||c[0]==='window:setFocus'||c[0]==='presentWindow');
         }),[],'Done must not present or focus an extra window');
+        // Rust sets which part of the window takes the pointer (pointer_region.rs). The window's own
+        // setIgnoreCursorEvents removes the X11 input shape, which xfwm4's frame copies at the hidden size.
+        const pointer=await page.evaluate(()=>window.calls.filter(c=>c[0]==='setWindowClickThrough'||c[0]==='window:setIgnoreCursorEvents'));
+        assert.deepEqual(pointer.at(-1),['setWindowClickThrough',true],'The hidden window must let clicks through');
+        assert.ok(pointer.every(c=>c[0]==='setWindowClickThrough'),'Only Rust sets the window\'s pointer region');
       };
       // A passed test continues to setup's words step; skipping it reaches Done.
       const finishSetup = async () => {
@@ -347,6 +352,10 @@ try {
       results.push({case:'default-microphone-live-meter-transcript-stop-finish-no-external-output',passed:true});
       await page.evaluate(()=>{window.activationPending=true;window.listeners['voco:activate']({payload:null});});
       await page.waitForFunction(()=>window.store.getState().surface==='popover');
+      await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===false,null,{timeout:5000});
+      // Rust presents the window, with the X server's time on X11 (window_focus.rs); never the window's own setFocus.
+      await page.waitForFunction(()=>window.calls.some(c=>c[0]==='presentWindow'),null,{timeout:5000});
+      assert.ok(!(await page.evaluate(()=>window.calls.some(c=>c[0]==='window:setFocus'))),'Only Rust asks for the keyboard');
       await page.getByText('Ready',{exact:true}).waitFor();
       await captureStyledPanel('launcher-requested-ready-panel',page.getByRole('button',{name:'Hide to tray',exact:true}),{width:760,height:560});
       for (const busy of ['starting','recording','processing']) {

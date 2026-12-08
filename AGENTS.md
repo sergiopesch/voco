@@ -61,7 +61,12 @@ setup and pull requests.
   the tray. On X11 the popover closes when it loses focus, as when the person
   clicks elsewhere, but not within 600 ms of being shown: X11 can report focus
   gained and lost again while a just-shown window settles, which closed a
-  launcher start's popover about 70 ms after it opened. The desktop entry keeps `StartupNotify=false`: a tray start shows no
+  launcher start's popover about 70 ms after it opened. On X11 VOCO presents
+  a window with the X server's current time (`window_focus.rs`): the click
+  that asked for it, on the launcher or a menu, never reaches VOCO as an X
+  event, and GTK left to itself sends the time of the last click in a VOCO
+  window. xfwm4 gives no keyboard focus for a time that old, so the popover
+  never closed when the person turned away. The desktop entry keeps `StartupNotify=false`: a tray start shows no
   window, so it can't complete a launcher's startup sequence, and GNOME would
   show its busy cursor until a 15 s timeout.
 - Settings are the microphone, the shortcut, English spelling, My words with
@@ -96,7 +101,13 @@ have a TLA+ model: change the code, its model and its tests together.
 Capture is native Pulse/PipeWire on Wayland and a WebKit AudioWorklet on X11
 (`VOCO_DEV_NATIVE_CAPTURE=1` selects native capture for development). A hidden
 window really hides with native capture; WebKit capture needs a mapped webview, so
-its hidden surface is a 1 px window off-screen.
+its hidden surface is a 1 px window off-screen. Hidden, the window lets clicks
+through; shown, all of it takes the pointer. Rust sets that (`pointer_region.rs`),
+never the window's own `setIgnoreCursorEvents`: on X11 a shown window gets an
+input region larger than any window, not a removed shape. xfwm4 copies the
+window's input shape to its frame only when the shape changes, at the size the
+window has then, and VOCO resizes afterwards: with the shape removed, every
+VOCO window on Xfce took clicks only in its top-left 200 px square.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain

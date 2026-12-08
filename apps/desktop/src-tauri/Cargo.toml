@@ -62,6 +62,10 @@ webkit2gtk = { version = "2.0", features = ["v2_40"] }
 # Install update's download: the HTTP client WebKit already brings, with its TLS.
 soup3 = "=0.5.0"
 glib = "0.18"
+# The window's X11 input shape (`pointer_region.rs`) and the X server's time for a
+# present (`window_focus.rs`); Tauri already builds both.
+gtk = "0.18"
+gdkx11 = "0.18"
 evdev = "0.13"
 inotify = "0.11"
 libc = "0.2"
