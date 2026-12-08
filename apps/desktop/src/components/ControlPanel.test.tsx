@@ -138,6 +138,28 @@ describe("ControlPanel", () => {
     expect(waiting).not.toContain(">Alt+D</kbd>");
   });
 
+  it("offers no keys to change in Settings where only the desktop's own binding reaches VOCO", () => {
+    const support = { available: false, requiredCommands: [], missingCommands: [], detail: "Fixture" };
+    const settings = (route: "desktop-binding" | "evdev") => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
+      shortcut: { hotkey: "Alt+D", route, state: "available", detail: "Fixture shortcut" },
+      sessionType: "wayland", typeSimulation: support, clipboard: support,
+      ibusShortcut: { available: false, setupState: "not-installed", detail: "Fixture", error: null },
+    } });
+    const own = settings("evdev");
+    expect(own).toContain(">Alt+D</kbd>");
+    expect(own).toContain("Change shortcut");
+    expect(own).toContain("The shortcut above and its status describe");
+    // The saved shortcut is nothing the person presses there, so changing it would change nothing.
+    const bound = settings("desktop-binding");
+    expect(bound).not.toContain(">Alt+D</kbd>");
+    expect(bound).not.toContain("Change shortcut");
+    expect(bound).toContain("The key you chose in your desktop&#x27;s keyboard settings");
+    expect(bound).toContain("Press your desktop&#x27;s shortcut to dictate at your cursor.");
+    expect(bound).not.toContain("The shortcut above");
+    // How to assign the command stays, for someone who wants another key.
+    expect(bound).toContain("Desktop shortcut");
+  });
+
   it("explains a leaking Wayland shortcut without blocking dictation", () => {
     const support = { available: true, requiredCommands: [], missingCommands: [], detail: "Fixture" };
     const runtimeDiagnostics = {
