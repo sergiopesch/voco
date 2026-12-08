@@ -81,7 +81,7 @@ parts:
 
   helpers:
     plugin: nil
-    stage-packages: [xclip, xdotool, libnotify-bin]
+    stage-packages: [xclip, libnotify-bin]
     override-build: |
       craftctl default
       cd "$CRAFT_PART_INSTALL"
@@ -91,7 +91,7 @@ parts:
       mkdir -p usr/lib/voco/snap usr/bin
       mv "$helpers" usr/lib/voco/snap/helpers
       install -m 0755 "$CRAFT_PROJECT_DIR/wrappers/run-helper" usr/lib/voco/snap/run-helper
-      for helper in xclip xdotool notify-send; do
+      for helper in xclip notify-send; do
         ln -s ../lib/voco/snap/run-helper "usr/bin/$helper"
       done
 

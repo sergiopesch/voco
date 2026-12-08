@@ -275,7 +275,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `debian/postinst.py.in` — The Debian package's only maintainer action: repairs group-writable VOCO directories to 0755 and applies the `/dev/uinput` rule.
 - `rpm/voco.spec.in` — The Fedora RPM's spec template: the Fedora requirements, no build stages, and the payload and dependency-generator settings.
 - `rpm/post.sh` — The RPM's only scriptlet: applies the `/dev/uinput` rule, as the Debian `postinst` does.
-- `snap/snapcraft.yaml.in` — The strict snap's recipe template: `core24`, the GNOME extension, VOCO's plugs and the panel slot, and the parts that put Ubuntu's Python, NumPy, SentencePiece, xclip, xdotool and notify-send in private folders.
+- `snap/snapcraft.yaml.in` — The strict snap's recipe template: `core24`, the GNOME extension, VOCO's plugs and the panel slot, and the parts that put Ubuntu's Python, NumPy, SentencePiece, xclip and notify-send in private folders.
 - `snap/wrappers/python3`, `snap/wrappers/run-helper` — Run the worker's Python and the helpers from those folders, with their libraries.
 - `published-release.json` — The version the README installs.
 

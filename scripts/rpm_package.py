@@ -59,7 +59,7 @@ DEBIAN_TO_FEDORA = {
     "libnotify-bin": "libnotify", "ibus": "ibus", "gir1.2-ibus-1.0": "ibus-libs", "python3": "python3",
     "python3-gi": "python3-gobject", "python3-numpy": "python3-numpy",
     "libsentencepiece0": "sentencepiece-libs",
-    "xclip": "xclip", "xdotool": "xdotool", "wl-clipboard": "wl-clipboard",
+    "xclip": "xclip", "wl-clipboard": "wl-clipboard",
     # Install update: pkexec runs its helper, and gpgv checks the release.
     "pkexec": "polkit", "gpgv": "gnupg2-verify"}
 TAURI_IMPLIED_DEPENDS = ("libwebkit2gtk-4.1-0", "libgtk-3-0", "libayatana-appindicator3-1")
