@@ -319,7 +319,14 @@ second binding for Shift+F8.
 | --- | --- |
 | GNOME | Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts. Add `voco --toggle` for F8, and a second entry for Shift+F8. |
 | KDE Plasma | System Settings → Keyboard → Shortcuts. Add the command `voco --toggle`, then assign F8 and Shift+F8. |
-| Hyprland (Lua configuration) | `hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })` |
+| Sway (`~/.config/sway/config`) | `bindsym F8 exec voco --toggle` and `bindsym Shift+F8 exec voco --toggle`. Sway can't ignore modifiers, so it needs both lines. |
+| Hyprland (`hyprland.lua`) | `hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })` |
+| Hyprland (`hyprland.conf`, which a first start writes) | `bind = , F8, exec, voco --toggle` and `bind = SHIFT, F8, exec, voco --toggle` |
+
+Sway and Hyprland don't run startup apps, so VOCO doesn't start at sign-in
+there by itself: [add a line to their configuration](everyday-use.md#start-when-you-sign-in).
+For a tray icon with VOCO's menu, use a bar that shows tray menus, such as
+waybar; Sway's own bar shows none.
 
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those.

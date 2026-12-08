@@ -141,8 +141,11 @@ where snapd finds it. A VOCO built from source has no switch and never starts
 at login.
 
 GNOME, KDE Plasma and other desktops that run startup apps start VOCO from the
-entry. Sway and Hyprland don't run them, so start VOCO from their
-configuration instead: `exec voco` in Sway, `exec-once = voco` in Hyprland.
+entry. Sway and Hyprland don't run them, whatever setup's last screen says
+there, so start VOCO from their configuration instead: `exec voco` in Sway;
+in Hyprland `exec-once = voco` in `hyprland.conf`, or
+`hl.on("hyprland.start", function () hl.exec_cmd("voco") end)` in
+`hyprland.lua`.
 
 ## My words
 
