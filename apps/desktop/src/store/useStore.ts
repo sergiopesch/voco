@@ -35,11 +35,15 @@ export function deriveSurfaceForConfig(
 interface AppState {
   captureBackendMode: CaptureBackendMode;
   nativeCaptureSource: NativeCaptureSource | null;
+  /** The person picked `nativeCaptureSource` themselves. False while it is the
+   * system default VOCO took for a start, which the next start reads again,
+   * and whenever there is no source. */
+  nativeCaptureSourceChosen: boolean;
   /** VOCO dropped the chosen microphone because it failed or disappeared;
    * cleared when a microphone is chosen again. */
   nativeCaptureSourceLost: boolean;
   setCaptureBackendMode: (mode: CaptureBackendMode) => void;
-  setNativeCaptureSource: (source: NativeCaptureSource | null) => void;
+  setNativeCaptureSource: (source: NativeCaptureSource | null, chosen?: boolean) => void;
   loseNativeCaptureSource: () => void;
   /** Who a recording's words are for: the focused app, setup's voice test, or
    * a Say it check of My words. Only the first pastes. */
@@ -96,13 +100,16 @@ export const useStore = create<AppState>((set) => ({
       : captureBackendMode === "pending" ? false : state.microphoneReady,
   })),
   nativeCaptureSourceLost: false,
-  setNativeCaptureSource: (nativeCaptureSource) => set((state) => ({
+  nativeCaptureSourceChosen: false,
+  setNativeCaptureSource: (nativeCaptureSource, chosen = false) => set((state) => ({
     nativeCaptureSource,
+    nativeCaptureSourceChosen: Boolean(nativeCaptureSource) && chosen,
     nativeCaptureSourceLost: nativeCaptureSource ? false : state.nativeCaptureSourceLost,
     microphoneReady: state.captureBackendMode === "native" ? Boolean(nativeCaptureSource) : state.microphoneReady,
   })),
   loseNativeCaptureSource: () => set((state) => ({
     nativeCaptureSource: null,
+    nativeCaptureSourceChosen: false,
     nativeCaptureSourceLost: true,
     microphoneReady: state.captureBackendMode === "native" ? false : state.microphoneReady,
   })),
