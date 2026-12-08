@@ -670,8 +670,10 @@ try:
         pump(.5)
         subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
         wait_for(lambda: counts()['recording_state_active'] > 0, 'capture after unlocking')
+        # The lock VOCO started under was traced too: wait for this one's record.
+        stopped = counts()['session_locked_stop']
         logind.send_signal(signal.SIGUSR1)
-        wait_for(lambda: counts()['session_locked_stop'] > 0, 'the lock to stop the dictation')
+        wait_for(lambda: counts()['session_locked_stop'] > stopped, 'the lock to stop the dictation')
         wait_for(lambda: counts()['dictation_stop_to_idle'] > 0, 'the stopped dictation to return to idle', timeout=15)
         play('fixture playback while locked')
         pump(1)
@@ -693,11 +695,15 @@ try:
         pump(.5)
         subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
         wait_for(lambda: counts()['recording_state_active'] > 0, 'capture once the screensaver was dismissed')
+        # The screensaver found active when its name appeared was traced once
+        # already: wait for this change's record, then count both.
+        stopped = counts()['session_locked_stop']
+        assert stopped == 1, 'The screensaver that started active was not traced once: %d' % stopped
         screensaver.send_signal(signal.SIGUSR1)
-        wait_for(lambda: counts()['session_locked_stop'] > 0, 'the screensaver to stop the dictation')
-        stops = [x.get('backend_used') for x in traces() if x.get('event') == 'session_locked_stop']
-        assert stops == ['xfce-screensaver'], 'The stop was not traced as the Xfce screensaver\'s, once: %r' % stops
+        wait_for(lambda: counts()['session_locked_stop'] > stopped, 'the screensaver to stop the dictation')
         wait_for(lambda: counts()['dictation_stop_to_idle'] > 0, 'the stopped dictation to return to idle', timeout=15)
+        stops = [x.get('backend_used') for x in traces() if x.get('event') == 'session_locked_stop']
+        assert stops == ['xfce-screensaver'] * 2, 'The stops were not traced as the Xfce screensaver\'s, one for each lock: %r' % stops
         play('fixture playback under the screensaver')
         pump(1)
         assert field.get_text() == other.get_text() == '', 'Text reached a field under the screensaver'
