@@ -209,6 +209,7 @@ export async function beginNativeCapture(options: {
         const deadline = performance.now() + timeoutMs;
         if (active) await active.catch(interrupt);
         while (!cancelled() && performance.now() < deadline) {
+          const before = sequence;
           const terminal = parseNativeReceipt(await bounded(api.stop(identity), Math.max(1, deadline - performance.now())));
           if (!terminal.health.healthy) interrupt(terminal.health.reason ?? "Native microphone capture interrupted");
           const received = await nextDrain(Math.max(1, deadline - performance.now()));
@@ -220,7 +221,11 @@ export async function beginNativeCapture(options: {
             phase = "stopped";
             return received;
           }
-          await new Promise(resolve => setTimeout(resolve, pollMs));
+          // A drain acknowledges only the blocks delivered before it, so the
+          // round that delivers the tail can't confirm it: the next round's
+          // drain does, and nothing is gained by waiting for it. Only a
+          // round that delivered nothing waits for the capture thread.
+          if (sequence === before) await new Promise(resolve => setTimeout(resolve, pollMs));
         }
         throw new Error(cancelled() ? "Native capture cancelled" : "Native capture stop/drain deadline exceeded");
       })().catch(error => { interrupt(error); throw error; });
