@@ -16,7 +16,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `worker_sandbox.rs` — Confines the speech worker before its Python starts: only the variables it reads, close-on-exec descriptors, no-new-privileges and a seccomp filter that refuses network sockets and io_uring.
 - `insertion.rs` — Desktop paste and copy: helper and `/dev/uinput` checks, the clipboard transaction, Shift+Insert and the three failure outcomes.
 - `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced.
-- `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock through logind's `LockedHint`; bounded logind discovery supports user-manager app launches.
+- `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock through logind's `LockedHint` and, outside the snap, the Xfce, Cinnamon and MATE screensavers on the session bus; bounded logind discovery supports user-manager app launches.
 - `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift and Insert, 12 ms between key events.
 - `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the held modifiers, once more just before Insert.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
@@ -369,7 +369,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py` — Installer.
 - `test-install-update-app.sh`, `test-install-update-app.py` — Install update in the real app, from a build one version below a published release to that release, on a disposable machine.
 - `test-glib-variant.py`, `test-debian-maintainer.py`, `test-check-shell-syntax.py`, `test-report-dictation-quality-events.py`, `test-report-performance.py`, `test-report-speech-timing.py`, `test-typesafe-evaluation.py` — Other checks.
-- `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, and a fake logind whose session the full-application suite locks. None is installed.
+- `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, a fake logind whose session the full-application suite locks, and a stand-in for the Xfce screensaver that it activates. None is installed.
 
 ### Brand
 

@@ -283,7 +283,36 @@ polling, and keeps watching when none is readable at startup.
   remotely has no access to `/dev/uinput`.
 - While the screen is locked, VOCO sends no keys and its shortcut doesn't start
   dictation, and locking the screen stops a dictation. VOCO knows about the lock
-  only when the desktop reports it to logind, as GNOME does.
+  in two ways. GNOME and KDE Plasma report it to logind. The Xfce, Cinnamon and
+  MATE screensavers don't, so the `.deb` and RPM follow those three themselves;
+  there an active screensaver counts as a lock even when it asks for no
+  password. The snap can't reach them and knows only what logind reports.
+  The Xfce, Cinnamon and MATE screensavers empty the clipboard when they ask
+  for the password, so the words VOCO copied there at the lock, those it hadn't typed,
+  are gone after unlocking. A screensaver takes the keyboard before it says it
+  is active: what VOCO pastes in between, well under a second of speech, still
+  goes to the lock screen, and on Cinnamon into its password field.
+- VOCO can't see a screen locker that reports neither way: xscreensaver, i3lock,
+  slock, swaylock, hyprlock and light-locker don't, and nor do the Xfce,
+  Cinnamon and MATE screensavers for the snap. A dictation running when one of
+  them locks keeps listening, and what it hears is typed into the lock screen,
+  its password field included, or lost behind it. Stop dictation before you
+  lock there, or make the locker report its lock. On Sway and Hyprland, lock
+  with a script that tells logind, and use it for your lock key and your idle
+  tool:
+
+  ```sh
+  #!/bin/sh
+  hint() {
+    busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto \
+      org.freedesktop.login1.Session SetLockedHint b "$1"
+  }
+  hint true
+  swaylock   # or hyprlock; in the foreground, so without swaylock's -f
+  hint false
+  ```
+
+  Locking then stops a dictation there as it does on GNOME.
 - On GNOME, apps that inhibit system shortcuts, such as virtual machines and
   remote desktops, receive the companion's chord. In Shell menus and dialogs it
   does nothing.

@@ -2891,8 +2891,8 @@ pub fn run() -> Result<(), String> {
                 let lock_app = app.handle().clone();
                 // A stop-only request: the renderer admits it for a running
                 // dictation and ignores it otherwise, so a lock never starts one.
-                desktop_session::watch_lock(move || {
-                    trace_hotkey_event("session_locked_stop", Some("logind"));
+                desktop_session::watch_lock(move |locker| {
+                    trace_hotkey_event("session_locked_stop", Some(locker.label()));
                     // GNOME doesn't end a remote desktop session at the lock.
                     portal_keys::end();
                     // A toggle still waiting for the renderer came before the lock.
