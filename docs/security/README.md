@@ -110,7 +110,10 @@ GNOME and KDE Plasma report their lock to logind. The Xfce, Cinnamon and MATE
 screensavers don't, so the `.deb` and RPM also listen on the session bus for
 those three (`org.xfce.ScreenSaver`, `org.cinnamon.ScreenSaver` and
 `org.mate.ScreenSaver`) and treat an active one as a lock, whether or not it
-asks for a password. VOCO only listens and asks whether one is active; it never
+asks for a password. A screensaver takes the keyboard before it announces that
+it is active, so a paste VOCO sends in between, well under a second of speech,
+still reaches the lock screen; on Cinnamon it lands in the password field. VOCO
+only listens and asks whether one is active; it never
 starts or controls a screensaver. Any program of yours can own those names on
 your session bus, and one that did could only stop VOCO from typing. The snap's
 confinement lets it neither call those screensavers nor hear them, so the snap
