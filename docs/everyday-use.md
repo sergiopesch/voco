@@ -27,7 +27,8 @@ it. VOCO can't
 see some other screen lockers, such as i3lock and swaylock, or the Xfce,
 Cinnamon and MATE ones from the snap: stop dictation before you lock there, or
 VOCO keeps listening, and what you say is typed into the lock screen or lost
-behind it. The [platform notes](platform/README.md#known-limits) list them.
+behind it. The [platform notes](platform/README.md#known-limits) list them,
+with a lock script for Sway and Hyprland that VOCO can see.
 
 ## Where your words go
 

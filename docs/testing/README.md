@@ -101,7 +101,7 @@ engine, native desktop and delivery suites. `VOCO_NATIVE_DEPS` and
 The full-application, Wayland and browser suites run the release build with the
 [provisioned runtime](../linux-packaging.md#runtime-provisioning), checked
 against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application` has
-eleven cases:
+fourteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.

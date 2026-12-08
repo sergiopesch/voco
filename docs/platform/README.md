@@ -294,7 +294,22 @@ polling, and keeps watching when none is readable at startup.
   Cinnamon and MATE screensavers for the snap. A dictation running when one of
   them locks keeps listening, and what it hears is typed into the lock screen,
   its password field included, or lost behind it. Stop dictation before you
-  lock there.
+  lock there, or make the locker report its lock. On Sway and Hyprland, lock
+  with a script that tells logind, and use it for your lock key and your idle
+  tool:
+
+  ```sh
+  #!/bin/sh
+  hint() {
+    busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto \
+      org.freedesktop.login1.Session SetLockedHint b "$1"
+  }
+  hint true
+  swaylock   # or hyprlock; in the foreground, so without swaylock's -f
+  hint false
+  ```
+
+  Locking then stops a dictation there as it does on GNOME.
 - On GNOME, apps that inhibit system shortcuts, such as virtual machines and
   remote desktops, receive the companion's chord. In Shell menus and dialogs it
   does nothing.
