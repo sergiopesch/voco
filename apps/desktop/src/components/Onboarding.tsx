@@ -3,7 +3,8 @@ import { RecordingVoiceSignal } from "./VoiceSignal";
 import { SettingsIcon } from "./SettingsIcon";
 import { PanelSetup } from "./PanelSetup";
 import { PortalSetup, shortcutReady } from "./PortalSetup";
-import type { PortalSetupStatus } from "@/lib/tauri";
+import type { LoginStartByHand, PortalSetupStatus } from "@/lib/tauri";
+import { StartByHand } from "./StartByHand";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { DictationStatus, EnglishSpelling } from "@/types";
@@ -58,6 +59,8 @@ interface OnboardingProps {
   /** VOCO will start at login once setup is done: the setting is on and this
    * installation can. */
   startsAtLogin?: boolean;
+  /** Sway or Hyprland, where VOCO's login entry starts nothing. */
+  startByHand?: LoginStartByHand | null;
 }
 
 export function Onboarding({ microphone, status, passed,
@@ -65,7 +68,7 @@ export function Onboarding({ microphone, status, passed,
   onStart, onStop, onFinish, attempted, setupError, onRetrySetup, desktopSetupError, desktopSetupArea = null,
   shortcutArea = null, storeSetup = false,
   checkingDesktopSetup, onCheckDesktopSetup, onOpenDesktopSetupGuide, spelling = "british", focusPrimary = false,
-  wordsDone = true, wordsChecked = true, onContinue, shortcutNote = null, shortcutWaitsFor = null, startsAtLogin = false }: OnboardingProps) {
+  wordsDone = true, wordsChecked = true, onContinue, shortcutNote = null, shortcutWaitsFor = null, startsAtLogin = false, startByHand = null }: OnboardingProps) {
   // Only this view shows recognition text, so only it re-renders per hypothesis.
   const transcript = useStore((state) => state.dictationPurpose === "onboarding" ? state.transcript : "");
   const [changingMicrophone, setChangingMicrophone] = useState(false);
@@ -151,7 +154,9 @@ export function Onboarding({ microphone, status, passed,
           // Which keys will reach VOCO is the desktop's to say, so none is named.
           : <p>Choose Done first. Once a shortcut reaches VOCO, click where you want the text and press it. Press again to finish.</p>
         : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>}
-      <p>{startsAtLogin ? "VOCO is running now, and starts by itself each time you sign in. You can turn that off in Settings."
+      {/* Never "starts by itself" where the session runs no startup apps. */}
+      <p>{startByHand ? <>VOCO is running now. <StartByHand compositor={startByHand} /></>
+        : startsAtLogin ? "VOCO is running now, and starts by itself each time you sign in. You can turn that off in Settings."
         : "VOCO keeps running until you quit it or sign out. After you sign in again, open it from your app launcher."}</p>
       {shortcutNote || storeSetup ? null : <PanelSetup disabled={busy || blocked} />}
       {!wordsChecked ? <p className="voco-setup__later">You can always come back and personalise VOCO in Settings, under My words.</p> : null}

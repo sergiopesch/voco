@@ -23,7 +23,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
 - `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store.
-- `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete.
+- `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete. It also says where the entry starts nothing, in Sway and Hyprland, so Settings and setup give the line to add to their configuration.
 - `update_install.rs` — Install update's commands: where it's offered, the download, verification, `pkexec` helper run and restart, reported as `voco:update-install` events.
 - `update_download.rs` — Install update's download: release asset addresses, the redirect allowlist, size limits and cancelling, with libsoup.
 - `update_verify.rs` — Checks shared with the root helper: the release key's signature, the signed manifest, SHA-256 and package identity.
@@ -100,6 +100,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `ConfigRecoveryPanel.tsx` — Shown when the settings file can't be read: Retry, Open and Reset.
 - `ConfigRecoveryPanel.test.tsx` — Recovery panel actions.
 - `PanelSetup.tsx` — GNOME companion status and setup button.
+- `StartByHand.tsx` — The line that starts VOCO at sign-in from Sway's or Hyprland's configuration, for setup and Settings.
 - `PortalSetup.tsx` — The snap's GNOME permissions in setup, Help and the shortcut page: Allow typing, then Add and the shortcut, such as Add Super+X.
 - `NativeMicrophoneSettings.tsx` — Microphone list for native capture.
 - `DeviceSelect.tsx` — Accessible device picker.

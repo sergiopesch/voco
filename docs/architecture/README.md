@@ -483,6 +483,14 @@ removed. Only the packages' `/usr/bin/voco` and the snap keep one;
 and doesn't say at setup's end that VOCO starts at login. A source build's
 entry would start the packaged VOCO, or nothing.
 
+Sway and Hyprland run no startup entries. `login_start_by_hand` names the one
+VOCO runs in, by the variable it sets for the programs it starts (`SWAYSOCK`,
+`HYPRLAND_INSTANCE_SIGNATURE`), unless the user's systemd says
+`xdg-desktop-autostart.target` is active, as under a session manager that runs
+the entries. The renderer then shows the line to add to the compositor's
+configuration (`StartByHand.tsx`) in place of the switch and of setup's
+"starts by itself". The entry is kept either way.
+
 Rust brings the entry in step at startup, on a thread that takes the
 configuration lock, and after every committed write. It rewrites nothing that
 is already right, removes only its own file name, and touches the entry only

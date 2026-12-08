@@ -39,6 +39,9 @@ try {
         window.nativeHandlers.getAccountName = () => window.accountName;
         // Rust says whether this VOCO can start at login: a package or the snap.
         if (new URLSearchParams(location.search).get('login') === '1') window.nativeHandlers.loginStartAvailable = () => true;
+        // Sway or Hyprland, where the login entry starts nothing.
+        const byHand = new URLSearchParams(location.search).get('byHand');
+        if (byHand) window.nativeHandlers.loginStartByHand = () => byHand;
         // The Snap Store's VOCO, whose last screen always shows GNOME's setup.
         if (new URLSearchParams(location.search).get('store') === '1') window.nativeHandlers.storeUpdates = () => true;
         window.nativeHandlers.getDesktopInputStatus = () => ({ available: true, detail: '' });
@@ -70,10 +73,11 @@ try {
             }
         };
     });
-    const load = async ({ config = {}, name = 'Siobhán Kelly', passedShot = null, desktopInput = null, panel = null, login = false, store = false } = {}) => {
+    const load = async ({ config = {}, name = 'Siobhán Kelly', passedShot = null, desktopInput = null, panel = null, login = false, byHand = null, store = false } = {}) => {
         const query = new URLSearchParams({ config: JSON.stringify({ onboardingCompleted: false, englishSpelling: 'british', myWords: [], ...config }) });
         if (name !== null) query.set('name', name);
         if (login) query.set('login', '1');
+        if (byHand) query.set('byHand', byHand);
         if (store) query.set('store', '1');
         await page.goto(origin + '/app-microphone-check?' + query);
         await page.waitForFunction(() => window.store?.getState().config);
@@ -237,6 +241,17 @@ try {
     assert.match(await handoffCopy(), /from your app launcher/);
     assert.doesNotMatch(await handoffCopy(), /each time you sign in/);
     results.push({ case: 'the-handoff-says-voco-starts-at-login-where-it-will', passed: true });
+
+    // Sway runs no startup apps: the last screen gives the line to add, and
+    // never says VOCO starts by itself.
+    await load({ login: true, byHand: 'sway' });
+    await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    await page.locator('.voco-setup__handoff code').getByText('exec voco', { exact: true }).waitFor();
+    assert.match(await handoffCopy(), /VOCO is running now\. Sway runs no startup apps, so VOCO won't start when you sign in\./);
+    assert.doesNotMatch(await handoffCopy(), /by itself|from your app launcher/);
+    await shot('setup-ready-start-by-hand');
+    results.push({ case: 'the-handoff-gives-sway-its-startup-line', passed: true });
 
     // A failed save while teaching keeps setup able to finish: Continue saves
     // again before it hands over.

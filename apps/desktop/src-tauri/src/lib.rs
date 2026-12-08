@@ -2793,6 +2793,7 @@ pub fn run() -> Result<(), String> {
         .invoke_handler(tauri::generate_handler![
             confinement::store_updates,
             login_start::login_start_available,
+            login_start::login_start_by_hand,
             update_install::update_install_availability,
             update_install::install_update,
             update_install::cancel_update_install,

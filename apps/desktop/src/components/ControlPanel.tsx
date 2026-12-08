@@ -21,7 +21,8 @@ import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
 import { openMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
 import { DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
-import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent } from "@/lib/tauri";
+import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
+import { StartByHand } from "@/components/StartByHand";
 import { Onboarding } from "@/components/Onboarding";
 import { PanelSetup } from "@/components/PanelSetup";
 import { PortalSetup } from "@/components/PortalSetup";
@@ -59,6 +60,8 @@ interface ControlPanelProps {
   /** The packages and the snap can start at login; a source build can't, so
    * Settings has no switch and setup doesn't say it does. */
   loginStartAvailable?: boolean;
+  /** Sway or Hyprland, where VOCO's login entry starts nothing. */
+  loginStartByHand?: LoginStartByHand | null;
   runtimeDiagnostics: RuntimeDiagnostics | null;
   dictationStatus: DictationStatus;
   captureNotice?: string | null;
@@ -179,6 +182,7 @@ export function ControlPanel({
   updateState,
   updatesByStore = false,
   loginStartAvailable = false,
+  loginStartByHand = null,
   runtimeDiagnostics,
   dictationStatus,
   captureNotice,
@@ -903,6 +907,7 @@ export function ControlPanel({
             blocked={!onStartTest || nativeMicrophone?.mode === "pending"}
             desktopReady={inputReadiness?.available === true}
             startsAtLogin={loginStartAvailable && config.startAtLogin}
+            startByHand={loginStartAvailable ? loginStartByHand : null}
             shortcutNote={shortcutNote}
             shortcutWaitsFor={shortcutNote ? shortcutInput?.shortcutWaitsFor ?? null : null}
             microphoneControls={onSelected => nativePreviewDisabled && nativeMicrophone
@@ -976,7 +981,15 @@ export function ControlPanel({
                       {spellingSaveError ? <div className="voco-inline-note voco-inline-note--error" role="alert">{spellingSaveError}</div> : null}
                     </div>
                   </div>
-                  {loginStartAvailable ? <>
+                  {/* No switch where the entry it keeps starts nothing. */}
+                  {loginStartAvailable && loginStartByHand ? <>
+                    <h3 className="voco-preferences__group-title">Startup</h3>
+                    <div className="voco-preferences__group">
+                      <div className="voco-preferences__card voco-preferences__form">
+                        <p className="voco-preferences__helper"><StartByHand compositor={loginStartByHand} /></p>
+                      </div>
+                    </div>
+                  </> : loginStartAvailable ? <>
                     <h3 className="voco-preferences__group-title">Startup</h3>
                     <div className="voco-preferences__group">
                       <div className="voco-preferences__card voco-preferences__form">
