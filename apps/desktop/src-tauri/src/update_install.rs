@@ -3,8 +3,9 @@
 //! the packaged helper, then restart.
 //!
 //! One install runs at a time, on its own thread. The renderer follows it
-//! through `voco:update-install` events and can cancel only the download:
-//! once the password prompt is up, the system owns what happens.
+//! through `voco:update-install` events and can cancel until the password
+//! prompt, the checks after the download included: once the prompt is up,
+//! the system owns what happens.
 
 use crate::update_download::{self, Cancel, DownloadError, Progress};
 use crate::update_verify::{self, PackageKind, VerifyError, Version};
