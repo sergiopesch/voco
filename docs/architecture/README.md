@@ -60,7 +60,10 @@ sample, so it doesn't type that recording. With no microphone chosen, the
 renderer asks Rust for the label of the sound server's default source and
 opens the WebKit device with that label; WebKit by itself opens the first
 device it lists. A default that WebKit doesn't list, such as a virtual source,
-leaves the choice to WebKit.
+leaves the choice to WebKit. Every request asks for 44.1 kHz, the rate
+WebKit's audio graph runs at: asked for no rate, WebKit names none to its
+capture source, and the PipeWire source that Debian 13 ships then settles on
+1 Hz, a stream of silence.
 
 For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
 recording if the track ends, stays muted by the system for 3 seconds, or
