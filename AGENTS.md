@@ -873,7 +873,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   `network` or `home`, and has one slot, a session `dbus` slot for
   `com.sergiopesch.voco.Panel`; `check-devops.sh` checks both lists.
 - The Ubuntu programs the snap runs, Python 3.12 with NumPy and SentencePiece
-  for the worker, and xclip, xdotool and notify-send, live with their libraries
+  for the worker, and xclip and notify-send, live with their libraries
   in private folders under `/usr/lib/voco/snap` and run through the reviewed
   wrappers in `packaging/snap/wrappers`, so none shadows the GNOME platform's
   libraries in the app. `VOCO_STREAM_PYTHON` names the worker's wrapper, which

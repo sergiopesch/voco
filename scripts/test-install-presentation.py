@@ -136,6 +136,31 @@ try:
             else:
                 assert not files, (case, files)
             print(f'PASS {case}', flush=True)
+        # The line that asks for the password names the system it runs on, from
+        # os-release, which it reads and never runs.
+        marker = root / 'ran'
+        for release, expected in [
+                ('PRETTY_NAME="Debian GNU/Linux 13 (trixie)"\nNAME="Debian GNU/Linux"\nID=debian\n', 'Debian GNU/Linux'),
+                ('NAME="Ubuntu"\nVERSION_ID="24.04"\n', 'Ubuntu'),
+                ('NAME="Fedora Linux"\n', 'Fedora Linux'),
+                ("NAME='Linux Mint'\n", 'Linux Mint'),
+                ('NAME=Arch\n', 'Arch'),
+                ('NAME="\x1b[31mPop!_OS; $HOME"\n', '31mPop_OS HOME'),
+                (f'NAME="$(touch {marker})`touch {marker}`"\n', None),
+                ('NAME="' + 'A' * 90 + '"\n', 'A' * 40),
+                ('NAME=""\n', 'Your system'),
+                ('ID=unnamed\n', 'Your system'),
+                (None, 'Your system')]:
+            path = root / 'os-release'
+            path.unlink(missing_ok=True)
+            if release is not None:
+                path.write_text(release)
+            name = subprocess.run(['bash', '-c', prefix + '\nvoco_system_name "$1"\n', 'fixture', str(path)],
+                                  capture_output=True, text=True, timeout=15, check=True).stdout
+            assert not marker.exists(), release
+            assert all(character.isalnum() or character in ' ._/+-' for character in name) and len(name) <= 40, name
+            assert expected is None or name == expected, (release, name)
+        print('PASS system name', flush=True)
 finally:
     server.shutdown()
     server.server_close()

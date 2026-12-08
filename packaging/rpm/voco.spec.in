@@ -30,7 +30,6 @@ Requires:       python3-gobject
 Requires:       python3-numpy
 Requires:       sentencepiece-libs
 Requires:       xclip
-Requires:       xdotool
 Requires:       wl-clipboard
 Requires:       polkit
 Requires:       gnupg2-verify
