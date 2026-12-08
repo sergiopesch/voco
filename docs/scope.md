@@ -107,7 +107,9 @@ VOCO also never quietly replaces a desktop shortcut you already have.
 
 VOCO ships one speech model, NVIDIA Nemotron English, and runs it on your
 processor with no GPU. VOCO doesn't offer a choice of engines. The reasons
-VOCO keeps this engine are recorded in a [public benchmark](../research/engine-benchmark-2026-10/README.md).
+VOCO keeps this engine are recorded in two public benchmarks, of
+[October](../research/engine-benchmark-2026-10/README.md) and
+[December 2026](../research/engine-benchmark-2026-12/README.md).
 
 ## Limits of VOCO today
 

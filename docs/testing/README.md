@@ -328,8 +328,11 @@ The [engine benchmark](../../research/engine-benchmark-2026-10/README.md) compar
 English with Parakeet TDT, Whisper large-v3-turbo and Nemotron 3.5 on 311 public
 utterances, outside VOCO's worker, at each of Nemotron's look-ahead steps. It
 records why VOCO keeps its engine, with the harness and every run's per-utterance
-results. Neither
-`npm test` nor CI runs it.
+results. The [December benchmark](../../research/engine-benchmark-2026-12/README.md)
+measures NVIDIA's unified models and the January checkpoint of VOCO's model the
+same way, and the shipped recognizer through VOCO's worker with fewer threads, a
+busy machine, noise, other voices, quiet and fast speech and an hour-long
+dictation. Neither `npm test` nor CI runs them.
 
 `scripts/check-specs.sh` model-checks the TLA+ specifications in
 [specs/tla](../../specs/tla/README.md) with TLC. It needs Java and

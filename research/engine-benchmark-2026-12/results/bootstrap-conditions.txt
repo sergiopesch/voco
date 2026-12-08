@@ -1,0 +1,24 @@
+baseline voco-r6-pink10: 311 utterances, 6381 reference words
+unified-en-c13-r13-pink10  -2.13 points  95% [-2.77, -1.50]  over 311 utterances
+labs-unified-c13-r13-pink10  -1.91 points  95% [-2.57, -1.32]  over 311 utterances
+voco-jan-r6-pink10      -0.44 points  95% [-1.03, +0.12]  over 311 utterances
+baseline voco-r6-babble10: 311 utterances, 6381 reference words
+unified-en-c13-r13-babble10  -1.61 points  95% [-2.51, -0.71]  over 311 utterances
+labs-unified-c13-r13-babble10  -1.65 points  95% [-2.56, -0.64]  over 311 utterances
+voco-jan-r6-babble10    +3.29 points  95% [+1.72, +5.13]  over 311 utterances
+baseline voco-r6-babble5: 311 utterances, 6381 reference words
+unified-en-c13-r13-babble5  -0.03 points  95% [-2.42, +2.59]  over 311 utterances
+labs-unified-c13-r13-babble5  -1.10 points  95% [-3.25, +1.01]  over 311 utterances
+voco-jan-r6-babble5    +10.61 points  95% [+7.73, +13.71]  over 311 utterances
+baseline voco-r6-reverb0.6: 311 utterances, 6381 reference words
+unified-en-c13-r13-reverb0.6  -2.43 points  95% [-2.97, -1.93]  over 311 utterances
+labs-unified-c13-r13-reverb0.6  -2.19 points  95% [-2.79, -1.63]  over 311 utterances
+voco-jan-r6-reverb0.6   -0.33 points  95% [-0.95, +0.37]  over 311 utterances
+baseline voco-r6-gain-40: 311 utterances, 6381 reference words
+unified-en-c13-r13-gain-40 -17.19 points  95% [-21.57, -13.20]  over 311 utterances
+labs-unified-c13-r13-gain-40 -16.25 points  95% [-20.44, -12.30]  over 311 utterances
+voco-jan-r6-gain-40     +1.61 points  95% [+0.39, +3.11]  over 311 utterances
+baseline voco-r6-tempo1.25: 311 utterances, 6381 reference words
+unified-en-c13-r13-tempo1.25  -1.94 points  95% [-2.51, -1.36]  over 311 utterances
+labs-unified-c13-r13-tempo1.25  -1.91 points  95% [-2.44, -1.42]  over 311 utterances
+voco-jan-r6-tempo1.25   -0.08 points  95% [-0.76, +0.74]  over 311 utterances
