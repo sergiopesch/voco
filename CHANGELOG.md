@@ -48,6 +48,11 @@ user the truth before the first sign-in. The
 
 ### Changed
 
+- On Wayland, where Rust captures, Stop ends the capture in rounds with a
+  20 ms wait between them, and most stops paid that wait for a second round
+  that needed nothing but to be asked. A round that delivered the tail now
+  goes straight to the next, and only a round that delivered nothing waits, so
+  the last words arrive about 20 ms sooner (#411).
 - The packages no longer depend on `xdotool`, and the snap no longer stages
   it: VOCO has not run it since 2026.0.77 (#407).
 
