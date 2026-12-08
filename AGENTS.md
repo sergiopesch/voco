@@ -1101,7 +1101,7 @@ repository.
 
 ## Release
 
-- Source version: **2026.0.78**. Latest published release: **2026.0.78**.
+- Source version: **2026.0.79**. Latest published release: **2026.0.78**.
   GitHub Releases is authoritative for publication and the package manager for the
   installed version; a version in source proves neither.
 - `packaging/published-release.json` records the published version. Keep the README

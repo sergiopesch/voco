@@ -34,8 +34,27 @@ entry VOCO keeps in GNOME's keyboard shortcuts, the panel's, or a
 
 The two packages hold the same files and need glibc 2.39 or later: they are
 built on Ubuntu 24.04, whose glibc 2.39 and GCC 13 runtime set their floors.
-Other systems that meet the package dependencies may run VOCO, but nothing here
-tests them, and other GNOME versions use the tray instead of the panel.
+Other systems that meet the package dependencies may run VOCO, but no release
+is checked on them, and other GNOME versions use the tray instead of the panel.
+
+### Other desktops
+
+VOCO supports GNOME. It has been tried as a new user on the desktops below,
+each in a virtual machine with a virtual microphone and real key presses. They
+aren't part of a release's checks.
+
+| Desktop | Tried on | Shortcut | What to know |
+| --- | --- | --- | --- |
+| Xfce 4.18, X11 | Ubuntu 24.04, `.deb` | Super+X | Locking stops a dictation. The lock screen empties the clipboard. |
+| Cinnamon 6.0, X11 | Ubuntu 24.04, `.deb` | Super+X | The same, and a word or two said as the lock screen appears can land in it. |
+| MATE 1.26, X11 | Ubuntu 24.04, `.deb` | Not tried | Only setup and the lock were tried; locking stops a dictation. |
+| KDE Plasma 5.27, X11 | Ubuntu 24.04, `.deb` | Super+X | Locking stops a dictation. |
+| KDE Plasma 6.8, Wayland | Fedora 44, RPM | A key you [bind](../install.md#wayland-compositor-shortcuts) to `voco --toggle` | |
+| Sway 1.10 and 1.11 | Debian 13, `.deb`; Fedora 44, RPM | A key you bind | Start VOCO from Sway's configuration. VOCO can't see swaylock without the [lock script](#known-limits). Sway's own bar shows no tray menu; waybar does. |
+| Hyprland 0.55 | Debian 13, `.deb` | A key you bind | The same, with hyprlock. |
+
+On Xfce and KDE Plasma, opening VOCO from the app menu while it isn't running
+starts it in the tray without a window; open it again for the popover.
 
 ## How VOCO is tested
 
