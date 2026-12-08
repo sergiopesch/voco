@@ -296,7 +296,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   timed out every copy after 5 s, and nothing was typed on Fedora.
 - Wayland paste keys are raw key events, so wait at most 1.5 s for the shortcut's
   modifiers to be released (evdev, else the companion's modifier check). Unknown
-  state doesn't block; a timeout sends no keys. On X11 the passive grab takes every
+  state doesn't block; a timeout sends no keys. Outside the snap, where neither
+  answers, a desktop shortcut's `voco --toggle` is all VOCO learns of the keys,
+  a press and no release: its modifier counts as held for 400 ms after the last
+  call, a held key's repeats included (`COMMAND_MODIFIER_GRACE`). Stop's last
+  words go out about 300 ms after the press, and under a Super still down they
+  were Super+Shift+Insert, which pastes nothing, while VOCO counted them as
+  typed. A modifier held longer than that still loses that paste, which a key
+  bound without one can't. On X11 the passive grab takes every
   key while the chord is held, so a paste waits for its release, at most 1.5 s
   after the press. In the snap's portal session, GNOME's keyboard connection
   (below) reports from GNOME 50 which modifiers are down, and the same 1.5 s

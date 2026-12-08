@@ -213,7 +213,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    VOCO takes none of them for an app's read.
 5. It waits up to 1.5 seconds for the shortcut's modifier keys to be released.
    On Wayland it reads evdev, or asks the GNOME companion with a `modifiers`
-   request; unknown state doesn't block. On X11 VOCO's grab receives
+   request; unknown state doesn't block. Where neither answers, a desktop
+   shortcut that runs `voco --toggle` tells VOCO of a press and of no release,
+   so the paste waits until 400 ms after the last call, time to let go of a
+   modifier the key was bound with (`command_modifier_held`). On X11 VOCO's grab receives
    every key while the chord is held, so the paste waits for the release. It
    also waits while the X server reports Shift, Control, Alt, Super or AltGr
    held: the Shift of Shift+Insert would turn a shortcut someone is pressing,

@@ -324,10 +324,16 @@ second binding for Shift+F8.
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those.
 
-Don't hold Alt or Super when you press the key to stop. They can change the
-final paste or open app menus. Test start and stop in the app you plan to use.
-VOCO can't see which key your desktop assigned, so its Shortcut page keeps
-showing its built-in shortcut.
+A key bound with Super or Alt works too, but let go of it promptly when you
+press it to stop. VOCO can't see your keyboard on these desktops, so it waits
+0.4 seconds after the press before it types the last words. A modifier still
+down after that turns VOCO's paste into another shortcut, and those words
+aren't typed. A key without a modifier, such as F8, has no such limit. Test
+start and stop in the app you plan to use.
+
+VOCO can't see which key your desktop assigned. Where that key is the only
+shortcut that reaches VOCO, its Shortcut page names no keys; elsewhere the page
+keeps showing VOCO's built-in shortcut.
 
 ## Chromium extension
 
