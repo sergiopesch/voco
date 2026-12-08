@@ -8,6 +8,7 @@ mod browser_broker;
 mod browser_event_delivery;
 mod browser_protocol;
 mod browser_socket;
+mod command_binding;
 mod config;
 mod confinement;
 mod crash_recovery;
@@ -689,6 +690,7 @@ fn reset_config_to_defaults(app: tauri::AppHandle) -> Result<ConfigSnapshot, Str
     {
         portal_keys::forget();
         gnome_shortcut::forget();
+        command_binding::forget();
     }
     Ok(publish_config(&app, config, "recovered"))
 }
@@ -889,12 +891,38 @@ fn with_panel_recommendation(
     mut input: insertion::DesktopInputStatus,
 ) -> insertion::DesktopInputStatus {
     if input.available {
-        if let Some(detail) = stop_shortcut_setup_issue(app) {
+        if let Some((detail, waits_for)) = shortcut_setup_note(app) {
             input.detail = detail;
             input.setup_area = Some(shortcut_setup_area());
+            input.shortcut_waits_for = waits_for;
         }
     }
     input
+}
+
+/// What setup and Settings say about the saved chord: that nothing takes it
+/// yet, with what it waits for, or else that the focused app takes it too.
+/// Told that the chord "also reaches the app", a person presses it, and before
+/// a fresh install's panel has loaded nothing happens.
+fn shortcut_setup_note(app: &tauri::AppHandle) -> Option<(String, Option<&'static str>)> {
+    #[cfg(target_os = "linux")]
+    if !gnome_shortcut::applies() {
+        let hotkey = tray::current_hotkey(app).unwrap_or_else(|_| DEFAULT_HOTKEY.into());
+        if let Some(preset) = wayland_preset(is_wayland_session(), &hotkey) {
+            if shortcut_unreachable(app, preset) {
+                let status = panel_setup::cached_check();
+                let waits_for = panel_setup::shortcut_waits_for(&status);
+                return panel_setup::unreachable_shortcut_detail(preset.label(), status, false)
+                    .map(|detail| (detail, Some(waits_for)));
+            }
+            // VOCO's own chord is observed by nothing here, so no app takes
+            // it either: the desktop's binding is the whole shortcut.
+            if evdev_keyboards_for(preset) == Some(0) && desktop_binding_is_the_shortcut() {
+                return None;
+            }
+        }
+    }
+    stop_shortcut_setup_issue(app).map(|detail| (detail, None))
 }
 
 /// Where setup fixes the shortcut: GNOME's own setup step in the snap on
@@ -2126,6 +2154,8 @@ fn start_socket_listener(app_handle: tauri::AppHandle) {
                             }
                             continue;
                         }
+                        #[cfg(target_os = "linux")]
+                        command_binding::note();
                         command_toggle(&handle);
                     }
                     Err(error) => {
@@ -2476,19 +2506,41 @@ fn ensure_evdev_hotkey_listener(app_handle: &tauri::AppHandle) {
     });
 }
 
+/// Whether nothing takes the Wayland chord: no readable keyboard, no attached
+/// panel, no IBus engine, and no desktop binding known to reach VOCO.
+/// Pressing it then does nothing at all.
+#[cfg(target_os = "linux")]
+fn shortcut_unreachable(app: &tauri::AppHandle, preset: Preset) -> bool {
+    USE_EVDEV_HOTKEY.load(Ordering::SeqCst)
+        && evdev_keyboards_for(preset) == Some(0)
+        && !panel::is_attached()
+        && !desktop_binding_is_the_shortcut()
+        && !app
+            .state::<ibus_shortcut::IbusShortcutService>()
+            .status()
+            .available
+}
+
+/// Where no panel can take a chord, a desktop binding of `voco --toggle` is
+/// the shortcut once one has reached VOCO (command_binding.rs). Where the
+/// panel can still load, its chord is the one setup names, and a command
+/// typed once in a terminal doesn't make that chord work.
+#[cfg(target_os = "linux")]
+fn desktop_binding_is_the_shortcut() -> bool {
+    command_binding::seen() && panel_setup::only_a_binding_helps(&panel_setup::cached_check())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shortcut_unreachable(_app: &tauri::AppHandle, _preset: Preset) -> bool {
+    false
+}
+
 #[cfg(target_os = "linux")]
 fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
     let Some(preset) = evdev_preset() else {
         return;
     };
-    let unreachable = USE_EVDEV_HOTKEY.load(Ordering::SeqCst)
-        && evdev_keyboards_for(preset) == Some(0)
-        && !panel::is_attached()
-        && !app
-            .state::<ibus_shortcut::IbusShortcutService>()
-            .status()
-            .available;
-    if !unreachable {
+    if !shortcut_unreachable(app, preset) {
         return;
     }
     if let Some(detail) =
@@ -2508,14 +2560,8 @@ fn notify_missing_top_bar_presence() {
         if panel::is_attached() || status_notifier_host_present() != Some(false) {
             return;
         }
-        let detail = if is_gnome_desktop(&current_desktop()) && confinement::is_snap() {
-            "Open VOCO from the app menu and choose Get the VOCO panel in Help."
-        } else if is_gnome_desktop(&current_desktop()) {
-            "Open VOCO from the app menu, choose Enable live panel in Help, then sign out and back in."
-        } else {
-            "Your desktop shows no tray icons. Open VOCO from the app menu for Settings and Review."
-        };
-        send_notification("VOCO has no icon in the top bar", detail);
+        let detail = panel_setup::missing_top_bar_detail(panel_setup::cached_check());
+        send_notification("VOCO has no icon in the top bar", &detail);
     });
 }
 

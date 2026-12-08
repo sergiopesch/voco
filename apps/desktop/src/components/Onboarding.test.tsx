@@ -151,6 +151,39 @@ it("leads the handoff with the fix while the shortcut also reaches the focused a
   expect(ready).toContain("Checking your panel");
 });
 
+it("puts Done before the sign-in while the shortcut reaches nothing", () => {
+  const props = {
+    microphone: "System default", status: "idle" as const, passed: true, failed: false, attempted: true,
+    setupError: null, desktopSetupError: null, checkingDesktopSetup: false, preparing: false, saving: false,
+    blocked: false, hotkey: "Super+X", desktopReady: true, onStart: vi.fn(), onStop: vi.fn(), onFinish: vi.fn(async () => {}),
+    wordsDone: true, wordsChecked: true, shortcutArea: "panel" as const,
+  };
+  // A fresh package install on GNOME Wayland: the installer enabled the panel,
+  // which loads at the next sign-in, and no keyboard is readable until then.
+  const note = "Super+X doesn't reach VOCO yet. Panel enabled. Sign out and back in to load it; saving your work first is recommended.";
+  const login = renderToStaticMarkup(<Onboarding {...props} shortcutNote={note} shortcutWaitsFor="login" />);
+  expect(login.indexOf(note)).toBeLessThan(login.indexOf("Choose Done first."));
+  expect(login).toContain("Choose Done first. After you sign back in, click where you want the text and press");
+  // Pressing it now does nothing, so the step never reads as if it worked at once.
+  expect(login).not.toContain("Then choose Done");
+  expect(login).not.toContain("Choose Done, click");
+  expect(login).toContain("Super is the key with the Windows or logo symbol.");
+  expect(login).toContain(">Done</button>");
+  // Another desktop, where only a binding of `voco --toggle` reaches VOCO.
+  const binding = "Super+X doesn't reach VOCO yet. Assign `voco --toggle` to a shortcut in your desktop's keyboard settings.";
+  const setup = renderToStaticMarkup(<Onboarding {...props} shortcutNote={binding} shortcutWaitsFor="setup" />);
+  expect(setup).toContain("Choose Done first. Once a shortcut reaches VOCO, click where you want the text and press it. Press again to finish.");
+  expect(setup).not.toContain("sign back in");
+  // The desktop decides which keys those are, so the step names none.
+  expect(setup).not.toContain("<kbd");
+  // A shortcut that works, though the focused app takes it too, is pressed at once.
+  const leaky = renderToStaticMarkup(<Onboarding {...props} shortcutNote="Super+X also reaches the app you are dictating into." />);
+  expect(leaky).toContain("Then choose Done, click where you want the text");
+  // The snap's GNOME step has its own wording and never waits for a sign-in.
+  const store = renderToStaticMarkup(<Onboarding {...props} shortcutArea="portal" shortcutNote={note} shortcutWaitsFor="login" />);
+  expect(store).not.toContain("Choose Done first.");
+});
+
 it("says VOCO is running and starts at sign-in only where it will", () => {
   const props = {
     microphone: "System default", status: "idle" as const, passed: true, failed: false, attempted: true,

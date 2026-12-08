@@ -65,24 +65,71 @@ pub fn stop_shortcut_setup_detail(
 }
 
 /// The same chords when no keyboard is readable and nothing consumes them: they
-/// do nothing at all. Same remedy as above.
+/// do nothing at all. Same remedy as above, except where only a desktop
+/// binding can help: nothing observes the chord there, so any key will do.
 pub fn unreachable_shortcut_detail(
     hotkey: &str,
     status: Result<PanelSetupStatus, String>,
     attached: bool,
 ) -> Option<String> {
     let remedy = match status {
+        status if only_a_binding_helps(&status) => {
+            "Assign `voco --toggle` to a shortcut in your desktop's keyboard settings.".into()
+        }
         Ok(panel) => shortcut_remedy(panel, attached)?,
         Err(_) => "Check the VOCO panel in Help, or assign `voco --toggle` to a shortcut in your desktop's keyboard settings.".into(),
     };
     Some(format!("{hotkey} doesn't reach VOCO yet. {remedy}"))
 }
 
+/// Whether no panel can take a chord here, on another desktop or a GNOME the
+/// panel doesn't support: only the desktop's own binding of `voco --toggle`
+/// reaches VOCO then.
+pub fn only_a_binding_helps(status: &Result<PanelSetupStatus, String>) -> bool {
+    matches!(status, Ok(panel) if matches!(panel.status.as_str(), "other-desktop" | "unsupported"))
+}
+
+/// What a chord that reaches nothing waits for: `login` when an enabled panel
+/// only has to load at the next sign-in, as after a fresh package install,
+/// else `setup`, something the person still has to do. Setup's last screen
+/// tells them apart: only after a sign-in is there nothing left but to press it.
+pub fn shortcut_waits_for(status: &Result<PanelSetupStatus, String>) -> &'static str {
+    match status {
+        Ok(panel) if panel.status == "restart" => "login",
+        _ => "setup",
+    }
+}
+
+/// What to say where VOCO shows nowhere in the top bar: neither its panel nor
+/// a tray. The panel's own state decides, so an enabled panel that loads at
+/// the next sign-in is never said to need enabling.
+pub fn missing_top_bar_detail(status: Result<PanelSetupStatus, String>) -> String {
+    let Ok(panel) = status else {
+        return TOP_BAR_UNKNOWN.into();
+    };
+    match panel.status.as_str() {
+        "optional" => "Open VOCO from the app menu and choose Get the VOCO panel in Help.".into(),
+        "disabled" => "Open VOCO from the app menu, choose Enable live panel in Help, then sign out and back in.".into(),
+        "restart" => "The VOCO panel loads the next time you sign in. Save your work, then sign out and back in.".into(),
+        "active" => PANEL_NOT_CONNECTED.into(),
+        "other-desktop" => "Your desktop shows no tray icons. Open VOCO from the app menu for Settings and Review.".into(),
+        "unsupported" => "The VOCO panel supports GNOME 46, 48, 50 and 51. Open VOCO from the app menu for Settings and Review.".into(),
+        // Each names its own remedy: missing files, extensions turned off, a
+        // copy in the way, a load error.
+        "missing" | "blocked" | "error" => panel.detail,
+        _ => TOP_BAR_UNKNOWN.into(),
+    }
+}
+
+const TOP_BAR_UNKNOWN: &str = "Open VOCO from the app menu and check the VOCO panel in Help.";
+const PANEL_NOT_CONNECTED: &str =
+    "VOCO's GNOME panel is enabled but not connected yet. Reopen VOCO, or sign out and back in.";
+
 /// What makes VOCO's Wayland chord reliable here; None once the panel holds it.
 fn shortcut_remedy(panel: PanelSetupStatus, attached: bool) -> Option<String> {
     Some(match panel.status.as_str() {
         "active" if attached => return None,
-        "active" => "VOCO's GNOME panel is enabled but not connected yet. Reopen VOCO, or sign out and back in.".into(),
+        "active" => PANEL_NOT_CONNECTED.into(),
         "disabled" => "Enable the VOCO panel in Help, then sign out and back in.".into(),
         "other-desktop" | "unsupported" => "Choose another shortcut in VOCO and assign `voco --toggle` to it in your desktop's keyboard settings.".into(),
         _ => panel.detail,
@@ -301,18 +348,96 @@ mod tests {
         let disabled = unreachable_shortcut_detail("Alt+D", panel("disabled"), false).unwrap();
         assert!(disabled.starts_with("Alt+D doesn't reach VOCO yet."));
         assert!(disabled.contains("Enable the VOCO panel in Help"));
+        // Nothing observes the chord there, so no other shortcut is asked for.
         for status in ["other-desktop", "unsupported"] {
-            assert!(
-                unreachable_shortcut_detail("Alt+Shift+D", panel(status), false)
-                    .is_some_and(|detail| detail.contains("voco --toggle"))
+            assert_eq!(
+                unreachable_shortcut_detail("Alt+Shift+D", panel(status), false).as_deref(),
+                Some("Alt+Shift+D doesn't reach VOCO yet. Assign `voco --toggle` to a shortcut in your desktop's keyboard settings.")
             );
         }
+        // A fresh package install: the installer enabled the panel, and it
+        // loads at the next sign-in.
+        assert_eq!(
+            unreachable_shortcut_detail("Super+X", panel("restart"), false).as_deref(),
+            Some("Super+X doesn't reach VOCO yet. Sign out and back in to load the shortcut.")
+        );
         assert!(
             unreachable_shortcut_detail("Alt+D", Err("bus".into()), false)
                 .is_some_and(|detail| detail.contains("voco --toggle"))
         );
         // An attached panel consumes the chord, so there is nothing to report.
         assert!(unreachable_shortcut_detail("Alt+D", panel("active"), true).is_none());
+    }
+
+    #[test]
+    fn only_a_panel_that_loads_at_sign_in_leaves_nothing_but_the_sign_in() {
+        assert_eq!(shortcut_waits_for(&panel("restart")), "login");
+        for status in [
+            "disabled",
+            "active",
+            "other-desktop",
+            "unsupported",
+            "missing",
+            "blocked",
+            "error",
+            "unavailable",
+        ] {
+            assert_eq!(shortcut_waits_for(&panel(status)), "setup", "{status}");
+        }
+        assert_eq!(shortcut_waits_for(&Err("bus".into())), "setup");
+    }
+
+    #[test]
+    fn only_where_no_panel_can_load_is_a_binding_the_whole_shortcut() {
+        for status in ["other-desktop", "unsupported"] {
+            assert!(only_a_binding_helps(&panel(status)), "{status}");
+        }
+        // Where the panel can still load, its chord is the one setup names.
+        for status in [
+            "restart",
+            "disabled",
+            "active",
+            "missing",
+            "blocked",
+            "error",
+            "unavailable",
+        ] {
+            assert!(!only_a_binding_helps(&panel(status)), "{status}");
+        }
+        assert!(!only_a_binding_helps(&Err("bus".into())));
+    }
+
+    #[test]
+    fn a_missing_top_bar_icon_names_what_the_panel_still_needs() {
+        // After a fresh package install the installer has enabled the panel:
+        // told to enable it, a person finds nothing to enable.
+        let enabled = missing_top_bar_detail(panel("restart"));
+        assert!(enabled.contains("sign out and back in"));
+        assert!(!enabled.contains("Enable"), "{enabled}");
+        let disabled = missing_top_bar_detail(panel("disabled"));
+        assert!(disabled.contains("choose Enable live panel in Help, then sign out and back in"));
+        assert!(missing_top_bar_detail(panel("optional")).contains("Get the VOCO panel in Help"));
+        assert!(missing_top_bar_detail(panel("active")).contains("not connected yet"));
+        assert!(missing_top_bar_detail(panel("other-desktop")).contains("shows no tray icons"));
+        // No panel can be enabled on a GNOME the panel doesn't support.
+        let unsupported = missing_top_bar_detail(panel("unsupported"));
+        assert!(unsupported.contains("GNOME 46, 48, 50 and 51"));
+        assert!(!unsupported.contains("Enable"), "{unsupported}");
+        // These states carry their own remedy.
+        for status in ["missing", "blocked", "error"] {
+            assert_eq!(
+                missing_top_bar_detail(panel(status)),
+                "Sign out and back in to load the shortcut."
+            );
+        }
+        // An unknown state promises nothing: Help shows the panel's state.
+        for unknown in [panel("unavailable"), panel("pending"), Err("bus".into())] {
+            let detail = missing_top_bar_detail(unknown);
+            assert_eq!(
+                detail,
+                "Open VOCO from the app menu and check the VOCO panel in Help."
+            );
+        }
     }
 
     #[test]

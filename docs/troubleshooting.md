@@ -131,8 +131,10 @@ these ways:
   **Add Super+X**, on the **Shortcut** page. VOCO adds it to GNOME's keyboard
   shortcuts at once. If it says another shortcut already uses the keys, choose
   **Change shortcut** and press other keys.
-- Elsewhere, choose another shortcut in VOCO and bind it to `voco --toggle` in
-  your desktop's keyboard settings.
+- Elsewhere, bind a shortcut to `voco --toggle` in your desktop's keyboard
+  settings. Once it has toggled VOCO, VOCO stops saying its shortcut can't
+  reach it. Where your app also receives VOCO's own shortcut, choose another
+  in VOCO first and bind that one.
 - With the `.deb` or RPM, add the
   [VOCO Dictation input source](install.md#ibus-input-source). It keeps the
   shortcut from supported text fields.
@@ -256,8 +258,10 @@ when the panel needs a step.
 
 On Debian 13 and Fedora 44, VOCO's tray icon needs an AppIndicator extension,
 which they don't turn on, so until the panel loads VOCO has no icon in the top
-bar, and shortly after it starts VOCO says **VOCO has no icon in the top bar**.
-Open VOCO from your app menu in the meantime, and turn on the panel as above.
+bar, and shortly after it starts VOCO says **VOCO has no icon in the top bar**,
+with what the panel still needs. After a fresh install that's signing out and
+back in, since the installer has turned the panel on. Open VOCO from your app
+menu in the meantime.
 
 While you dictate, GNOME's microphone privacy indicator appears and moves the
 VOCO panel to the left. This is expected.

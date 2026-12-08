@@ -52,6 +52,9 @@ interface OnboardingProps {
   onContinue?: () => void;
   /** While the focused app also gets the shortcut: what that does, and the fix. */
   shortcutNote?: string | null;
+  /** While the shortcut reaches nothing, what it waits for; pressing it now
+   * would do nothing, so the last step doesn't say to. */
+  shortcutWaitsFor?: "login" | "setup" | null;
   /** VOCO will start at login once setup is done: the setting is on and this
    * installation can. */
   startsAtLogin?: boolean;
@@ -62,7 +65,7 @@ export function Onboarding({ microphone, status, passed,
   onStart, onStop, onFinish, attempted, setupError, onRetrySetup, desktopSetupError, desktopSetupArea = null,
   shortcutArea = null, storeSetup = false,
   checkingDesktopSetup, onCheckDesktopSetup, onOpenDesktopSetupGuide, spelling = "british", focusPrimary = false,
-  wordsDone = true, wordsChecked = true, onContinue, shortcutNote = null, startsAtLogin = false }: OnboardingProps) {
+  wordsDone = true, wordsChecked = true, onContinue, shortcutNote = null, shortcutWaitsFor = null, startsAtLogin = false }: OnboardingProps) {
   // Only this view shows recognition text, so only it re-renders per hypothesis.
   const transcript = useStore((state) => state.dictationPurpose === "onboarding" ? state.transcript : "");
   const [changingMicrophone, setChangingMicrophone] = useState(false);
@@ -140,7 +143,14 @@ export function Onboarding({ microphone, status, passed,
           onStatus={setGnome} onShortcutRefused={setShortcutRefused} />
         : shortcutNote ? <PanelSetup disabled={busy || blocked} note={shortcutNote} /> : null}
       {/* Not while GNOME holds no shortcut for VOCO: the keys would do nothing. */}
-      {awaitingShortcut ? null : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>}
+      {/* While the shortcut reaches nothing, Done comes before what it waits
+          for: signing out first would leave setup unfinished. */}
+      {awaitingShortcut ? null : shortcutNote && shortcutWaitsFor && shortcutArea !== "portal"
+        ? shortcutWaitsFor === "login"
+          ? <p>Choose Done first. After you sign back in, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>
+          // Which keys will reach VOCO is the desktop's to say, so none is named.
+          : <p>Choose Done first. Once a shortcut reaches VOCO, click where you want the text and press it. Press again to finish.</p>
+        : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>}
       <p>{startsAtLogin ? "VOCO is running now, and starts by itself each time you sign in. You can turn that off in Settings."
         : "VOCO keeps running until you quit it or sign out. After you sign in again, open it from your app launcher."}</p>
       {shortcutNote || storeSetup ? null : <PanelSetup disabled={busy || blocked} />}
