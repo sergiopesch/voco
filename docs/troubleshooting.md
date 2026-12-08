@@ -260,8 +260,9 @@ On Debian 13 and Fedora 44, VOCO's tray icon needs an AppIndicator extension,
 which they don't turn on, so until the panel loads VOCO has no icon in the top
 bar, and shortly after it starts VOCO says **VOCO has no icon in the top bar**,
 with what the panel still needs. After a fresh install that's signing out and
-back in, since the installer has turned the panel on. Open VOCO from your app
-menu in the meantime.
+back in, since the installer has turned the panel on. Where the shortcut waits
+for the same panel, one notice, **Your shortcut can't reach VOCO yet**, says
+both. Open VOCO from your app menu in the meantime.
 
 While you dictate, GNOME's microphone privacy indicator appears and moves the
 VOCO panel to the left. This is expected.

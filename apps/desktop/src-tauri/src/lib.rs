@@ -1189,6 +1189,8 @@ fn shortcut_runtime_status(
         state: "unknown",
         detail: "Shortcut configuration is unavailable. Start dictation from the tray.",
     };
+    // Before the config lock: a companion check that isn't cached asks GNOME.
+    let desktop_binding = desktop_binding();
     // Match the writer's lock order and keep config/runtime observations within
     // one committed generation. This read never registers or arms a shortcut.
     let Ok(_guard) = CONFIG_WRITE_LOCK.lock() else {
@@ -1223,6 +1225,7 @@ fn shortcut_runtime_status(
         bridge_available,
         panel_reserved,
         gnome_bound: gnome_shortcut_holds(&config.hotkey),
+        desktop_binding,
     })
 }
 
@@ -2527,7 +2530,19 @@ fn shortcut_unreachable(app: &tauri::AppHandle, preset: Preset) -> bool {
 /// typed once in a terminal doesn't make that chord work.
 #[cfg(target_os = "linux")]
 fn desktop_binding_is_the_shortcut() -> bool {
-    command_binding::seen() && panel_setup::only_a_binding_helps(&panel_setup::cached_check())
+    desktop_binding() == Some(true)
+}
+
+/// None where a panel can take VOCO's chord; elsewhere whether a desktop
+/// binding of `voco --toggle` has reached VOCO yet.
+#[cfg(target_os = "linux")]
+fn desktop_binding() -> Option<bool> {
+    panel_setup::only_a_binding_helps(&panel_setup::cached_check()).then(command_binding::seen)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn desktop_binding() -> Option<bool> {
+    None
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -2543,24 +2558,46 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
     if !shortcut_unreachable(app, preset) {
         return;
     }
-    if let Some(detail) =
-        panel_setup::unreachable_shortcut_detail(preset.label(), panel_setup::cached_check(), false)
-    {
+    let status = panel_setup::cached_check();
+    // Where the same missing panel leaves the top bar empty, one notice says
+    // both, and the top bar's own stays silent.
+    let detail = top_bar_is_empty()
+        .then(|| panel_setup::unreachable_shortcut_and_top_bar_detail(preset.label(), &status))
+        .flatten()
+        .or_else(|| panel_setup::unreachable_shortcut_detail(preset.label(), status, false));
+    if let Some(detail) = detail {
         send_notification("Your shortcut can't reach VOCO yet", &detail);
     }
+}
+
+/// Neither the companion nor a tray shows VOCO in the top bar.
+#[cfg(target_os = "linux")]
+fn top_bar_is_empty() -> bool {
+    !panel::is_attached() && status_notifier_host_present() == Some(false)
 }
 
 /// Without the companion or a StatusNotifier host, which stock Debian and
 /// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
 /// usual attach time, say so once and how to add one.
 #[cfg(target_os = "linux")]
-fn notify_missing_top_bar_presence() {
-    std::thread::spawn(|| {
+fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        if panel::is_attached() || status_notifier_host_present() != Some(false) {
+        if !top_bar_is_empty() {
             return;
         }
-        let detail = panel_setup::missing_top_bar_detail(panel_setup::cached_check());
+        let status = panel_setup::cached_check();
+        // The shortcut's notice, due at the same moment, says this too where
+        // both wait for the same panel: two notices asked for one sign-in.
+        let said_with_the_shortcut = evdev_preset().is_some_and(|preset| {
+            shortcut_unreachable(&app, preset)
+                && panel_setup::unreachable_shortcut_and_top_bar_detail(preset.label(), &status)
+                    .is_some()
+        });
+        if said_with_the_shortcut {
+            return;
+        }
+        let detail = panel_setup::missing_top_bar_detail(status);
         send_notification("VOCO has no icon in the top bar", &detail);
     });
 }
@@ -2663,9 +2700,6 @@ pub fn run() -> Result<(), String> {
             }
         }
     }
-    #[cfg(target_os = "linux")]
-    notify_missing_top_bar_presence();
-
     #[cfg(target_os = "linux")]
     install_socket_cleanup_signal_handler();
     performance::initialize();
@@ -2877,6 +2911,8 @@ pub fn run() -> Result<(), String> {
             if use_evdev_hotkey {
                 ensure_evdev_hotkey_listener(&app_handle);
             }
+            #[cfg(target_os = "linux")]
+            notify_missing_top_bar_presence(app_handle.clone());
 
             // The renderer, the model thread and the companion all assume the
             // tray state exists, so a VOCO without it stops here.

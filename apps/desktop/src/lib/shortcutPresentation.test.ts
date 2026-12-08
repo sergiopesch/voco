@@ -84,6 +84,23 @@ describe("shortcut presentation", () => {
   it("advertises the GNOME panel route", () => {
     expect(shortcutPresentation("Alt+D", { ...available, route: "gnome-panel" }).instruction).toBe("Press Alt+D to dictate at your cursor.");
   });
+  // On a desktop where no panel can take a chord, the shortcut is whatever key
+  // the person bound to voco --toggle: the saved one isn't theirs to press.
+  it("names no keys where the desktop's own binding is the shortcut", () => {
+    const bound = shortcutPresentation("Super+X", { ...available, hotkey: "Super+X", route: "desktop-binding" });
+    expect(bound.available).toBe(true);
+    expect(bound.keys).toBeNull();
+    expect(bound.instruction).toBe("Press your desktop's shortcut to dictate at your cursor.");
+    expect(bound.setup).toBeNull();
+    const waiting = shortcutPresentation("Super+X", { ...available, hotkey: "Super+X", route: "desktop-binding", state: "unavailable" });
+    expect(waiting.unavailable).toBe(true);
+    expect(waiting.keys).toBeNull();
+    expect(waiting.instruction).not.toContain("Super+X");
+    // The route's own detail already says to assign the command.
+    expect(waiting.setup).toBeNull();
+    expect(shortcutPresentation("Alt+D", available).keys).toBe("Alt+D");
+    expect(shortcutPresentation("Alt+D", null).keys).toBe("Alt+D");
+  });
   it("advertises only the matching verified configured key", () => {
     expect(shortcutPresentation("Alt+D", available).instruction).toBe("Press Alt+D to dictate at your cursor.");
   });

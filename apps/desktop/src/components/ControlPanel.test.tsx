@@ -121,6 +121,23 @@ describe("ControlPanel", () => {
     expect(render("unavailable")).toContain("Check shortcut setup in Help.");
   });
 
+  it("names no keys in the popover where only the desktop's own binding reaches VOCO", () => {
+    const support = { available: false, requiredCommands: [], missingCommands: [], detail: "Fixture" };
+    const render = (route: "desktop-binding" | "global-shortcut", state: "available" | "unavailable") => renderPanel({ runtimeDiagnostics: {
+      shortcut: { hotkey: "Alt+D", route, state, detail: "Fixture shortcut" },
+      sessionType: "wayland", typeSimulation: support, clipboard: support,
+      ibusShortcut: { available: false, setupState: "not-installed", detail: "Fixture", error: null },
+    } });
+    expect(render("global-shortcut", "available")).toContain(">Alt+D</kbd>");
+    // A binding that has reached VOCO works, whatever its keys are.
+    const bound = render("desktop-binding", "available");
+    expect(bound).toContain("Click where you want the text, then use your shortcut.");
+    expect(bound).not.toContain(">Alt+D</kbd>");
+    const waiting = render("desktop-binding", "unavailable");
+    expect(waiting).toContain("Check shortcut setup in Help.");
+    expect(waiting).not.toContain(">Alt+D</kbd>");
+  });
+
   it("explains a leaking Wayland shortcut without blocking dictation", () => {
     const support = { available: true, requiredCommands: [], missingCommands: [], detail: "Fixture" };
     const runtimeDiagnostics = {

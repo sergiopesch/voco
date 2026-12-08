@@ -43,6 +43,9 @@ pub(crate) struct Snapshot<'a> {
     pub panel_reserved: bool,
     /// GNOME's keyboard shortcuts hold the snap's chord (gnome_shortcut.rs).
     pub gnome_bound: bool,
+    /// None where a panel can take the chord. Elsewhere only the desktop's
+    /// own binding of `voco --toggle` reaches VOCO: whether one has yet.
+    pub desktop_binding: Option<bool>,
 }
 
 impl Observations {
@@ -177,7 +180,22 @@ impl Observations {
                 "Select VOCO Dictation and focus an eligible text field, or start from the tray.",
             );
         }
-        status(None, "unavailable", "No working route is currently confirmed for this shortcut. Start dictation from the tray.")
+        // No route of VOCO's own takes the chord. Where no panel can either,
+        // the shortcut is the key the person binds in their desktop, which
+        // VOCO never learns: the hotkey above is not what they press.
+        match snapshot.desktop_binding {
+            Some(true) => status(
+                Some("desktop-binding"),
+                "available",
+                "Your desktop's own shortcut for voco --toggle starts and stops dictation. VOCO can't see which keys you gave it.",
+            ),
+            Some(false) => status(
+                Some("desktop-binding"),
+                "unavailable",
+                "No shortcut reaches VOCO yet. Assign the command voco --toggle to a key in your desktop's keyboard settings, or start dictation from the tray.",
+            ),
+            None => status(None, "unavailable", "No working route is currently confirmed for this shortcut. Start dictation from the tray."),
+        }
     }
 }
 
@@ -199,7 +217,40 @@ mod tests {
             bridge_available: false,
             panel_reserved: false,
             gnome_bound: false,
+            desktop_binding: None,
         }
+    }
+    #[test]
+    fn where_only_a_desktop_binding_helps_it_is_the_shortcut() {
+        let o = Observations::default();
+        // On another desktop the configured chord reaches nothing, whether or
+        // not a binding has: the route says VOCO's hotkey isn't the keys.
+        let waiting = o.status(Snapshot {
+            desktop_binding: Some(false),
+            ..snapshot()
+        });
+        assert_eq!(
+            (waiting.route, waiting.state),
+            (Some("desktop-binding"), "unavailable")
+        );
+        assert!(waiting.detail.contains("voco --toggle"));
+        let bound = o.status(Snapshot {
+            desktop_binding: Some(true),
+            ..snapshot()
+        });
+        assert_eq!(
+            (bound.route, bound.state),
+            (Some("desktop-binding"), "available")
+        );
+        // A route of VOCO's own that works is still the one reported.
+        let readable = o.status(Snapshot {
+            evdev_keyboards: Some(1),
+            desktop_binding: Some(true),
+            ..snapshot()
+        });
+        assert_eq!(readable.route, Some("evdev"));
+        // Where a panel can take the chord, a binding changes nothing.
+        assert_eq!(o.status(snapshot()).route, None);
     }
     #[test]
     fn only_a_live_keyboard_for_the_chord_makes_evdev_available() {

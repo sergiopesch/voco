@@ -404,7 +404,7 @@ fn classify_unavailable_status(
     if error.contains("protocol version") {
         (
             "incompatible",
-            "The app and VOCO input source have different protocol versions. Reinstall the current package, quit VOCO, then run `ibus restart` or sign out and back in before reopening VOCO. Switching input sources is not sufficient.",
+            "The app and VOCO input source have different protocol versions. Reinstall the current package, quit VOCO, then run ibus restart or sign out and back in before reopening VOCO. Switching input sources is not sufficient.",
         )
     } else if error.contains("XDG_RUNTIME_DIR is unavailable")
         || error.contains("XDG_RUNTIME_DIR must be an absolute path")

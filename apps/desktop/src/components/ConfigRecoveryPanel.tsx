@@ -81,8 +81,8 @@ export function ConfigRecoveryPanel({
             <div className="voco-config-recovery__confirmation" role="alert">
               <strong>Reset local settings?</strong>
               <span>
-                Your hotkey and preferences return to defaults. The current config entry is
-                preserved for manual recovery.
+                Your shortcut and settings return to their defaults. VOCO keeps the current
+                file beside them as a backup.
               </span>
             </div>
           ) : null}

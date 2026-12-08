@@ -170,7 +170,7 @@ it("puts Done before the sign-in while the shortcut reaches nothing", () => {
   expect(login).toContain("Super is the key with the Windows or logo symbol.");
   expect(login).toContain(">Done</button>");
   // Another desktop, where only a binding of `voco --toggle` reaches VOCO.
-  const binding = "Super+X doesn't reach VOCO yet. Assign `voco --toggle` to a shortcut in your desktop's keyboard settings.";
+  const binding = "Super+X doesn't reach VOCO yet. Assign the command voco --toggle to a shortcut in your desktop's keyboard settings.";
   const setup = renderToStaticMarkup(<Onboarding {...props} shortcutNote={binding} shortcutWaitsFor="setup" />);
   expect(setup).toContain("Choose Done first. Once a shortcut reaches VOCO, click where you want the text and press it. Press again to finish.");
   expect(setup).not.toContain("sign back in");
