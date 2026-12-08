@@ -166,7 +166,7 @@ if deb.get("files", {}).get(
 ) != "../../../packaging/tauri/com.sergiopesch.voco.metainfo.xml":
     raise SystemExit("Debian AppStream metadata is not mapped from packaging/tauri")
 required_dependencies = {"ibus", "python3", "python3-gi", "gir1.2-ibus-1.0",
-                         "xdotool", "xclip", "wl-clipboard", "libnotify-bin",
+                         "xclip", "wl-clipboard", "libnotify-bin",
                          "libc6 (>= 2.39)", "libstdc++6 (>= 13.2.0)"}
 if not required_dependencies.issubset(deb.get("depends", [])):
     raise SystemExit("Debian IBus runtime dependencies are incomplete")
@@ -316,7 +316,7 @@ for step in re.split(r"\n(?=      - |  \S)", steps):
         name = step.splitlines()[0].strip()
         raise SystemExit(f"{workflow_path} needs timeout-minutes on the step that installs packages: {name}")
 if not all(re.search(rf"\s{helper}\s", workflow) for helper in ("xdotool", "xclip")):
-    raise SystemExit(f"{workflow_path} must install the X11 paste helpers its desktop gates use")
+    raise SystemExit(f"{workflow_path} must install xclip, which VOCO copies with, and xdotool, which its desktop gates press keys with")
 if "run: npm run test:private-ibus" in workflow:
     raise SystemExit(f"{workflow_path} bypasses the hosted IBus namespace wrapper")
 if "rustsec/audit-check@" in workflow:

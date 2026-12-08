@@ -59,7 +59,7 @@ EXCLUDED = (
 PRIVATE = "usr/lib/voco/snap"
 PYTHON = f"{PRIVATE}/python"
 HELPERS = f"{PRIVATE}/helpers"
-HELPER_NAMES = ("xclip", "xdotool", "notify-send")
+HELPER_NAMES = ("xclip", "notify-send")
 WRAPPER_FILES = {f"{PRIVATE}/python3": "python3", f"{PRIVATE}/run-helper": "run-helper"}
 # Paths only the snap has: snapcraft's metadata, the GNOME extension's launcher,
 # its content mount points, the private programs and the helpers' names.
