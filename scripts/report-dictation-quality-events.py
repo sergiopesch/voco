@@ -26,7 +26,7 @@ OUTCOMES = {'finished', 'incomplete', 'cancelled', 'failed', 'dispatched', 'reje
 # Whether the focused app asked for a paste's selection; a read isn't proof of insertion.
 SELECTION_READS = {'clipboard', 'primary', 'none', 'unobserved'}
 # Which keyboard sent a paste's keys.
-PASTE_KEYS = {'companion', 'uinput', 'xdotool'}
+PASTE_KEYS = {'companion', 'uinput', 'portal', 'xtest', 'xdotool'}  # 'xdotool' until 2026.0.76
 
 
 def uint(value):
