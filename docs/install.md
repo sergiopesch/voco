@@ -108,7 +108,7 @@ Install update. It is strictly confined, which decides where it can type:
   as setup ends and the app you're typing in never receives it. Change it in
   VOCO's **Settings**, on the **Shortcut** page. If something else in GNOME
   already uses Super+X, setup says what and offers VOCO's other shortcuts.
-- **X11 sessions:** with `xdotool`.
+- **X11 sessions:** through its own connection to the X server.
 
 On GNOME, the [VOCO panel](https://extensions.gnome.org/extension/11710/voco/)
 is optional: it adds live microphone bars and Stop to the top bar, and VOCO then
@@ -256,13 +256,13 @@ opening a window. To turn that off, see
 
 VOCO types by pasting. It puts each phrase on the clipboard and presses
 Shift+Insert in the app that has keyboard focus. Helper programs set the
-clipboard. On X11 `xdotool` presses the keys; on Wayland VOCO presses them
-itself, through its own virtual keyboard, or on GNOME through the
-[GNOME panel](#gnome-panel) while it's on:
+clipboard. VOCO presses the keys itself: on X11 through the X server's XTEST
+extension, on Wayland through its own virtual keyboard, or on GNOME through
+the [GNOME panel](#gnome-panel) while it's on:
 
 | Session | Keys | Clipboard | Setup |
 | --- | --- | --- | --- |
-| X11 | `xdotool` | `xclip` | None; the package depends on both |
+| X11 | VOCO, through the X server's XTEST extension | `xclip` | None; the package depends on `xclip` |
 | Wayland | VOCO's virtual keyboard, or the GNOME panel | `wl-copy`, or `xclip` on GNOME | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
 
 To check, run `voco --check-desktop-input`. It doesn't record, copy or type
