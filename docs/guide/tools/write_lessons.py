@@ -689,7 +689,7 @@ lesson(
         ),
         (
             "Keys up, on VOCO's own keyboard",
-            "Outside the snap and without the companion, VOCO's own keyboard makes the same check where VOCO can read your keyboards, which takes the input group: it reads their modifiers once more just before Insert, and with one down it sends no Insert, lets Shift up and keeps the words for the next paste. Where it can't read them it has nothing to check, and on X11 xdotool sends Shift and Insert in one go, so a modifier pressed at that instant, such as the shortcut's when you stop just as words go out, makes the paste another chord and those words are lost.",
+            "Outside the snap and without the companion, VOCO's own keyboard makes the same check where VOCO can read your keyboards, which takes the input group: it reads their modifiers once more just before Insert, and with one down it sends no Insert, lets Shift up and keeps the words for the next paste. Where it can't read them it has nothing to check, so a modifier pressed at that instant, such as the shortcut's when you stop just as words go out, makes the paste another chord and those words are lost. On X11 VOCO sends the keys itself, through the XTEST extension on its own connection to the X server, and reads the server's modifiers once more just before Insert in the same way; only a modifier that lands in the one round trip after that read can still lose a paste.",
         ),
         (
             "Three failure outcomes",
@@ -723,6 +723,7 @@ lesson(
     [
         (B + "insertion.rs", "Checks helpers, copies both selections and presses Shift+Insert."),
         (B + "virtual_keyboard.rs", "VOCO's own keyboard for the Wayland paste keys, which reports when Insert went out."),
+        (B + "x11_keyboard.rs", "The X11 paste keys through XTEST, with the modifiers read once more just before Insert."),
         (B + "panel.rs", "Hands the GNOME companion each paste through its waiting NextRequest call, once the Shell's loaded copy asks for work."),
         (B + "selection_owner.rs", "The copies on GNOME Wayland and X11: xclip helpers that keep both selections and report each read."),
         (B + "portal_keys.rs", "The snap's paste keys through GNOME's RemoteDesktop portal: Allow typing, the restore token and a session only while you dictate."),
@@ -1040,7 +1041,7 @@ lesson(
         ),
         (
             "Checking input",
-            "voco --check-desktop-input checks the paste prerequisites without launching VOCO or sending keys: the clipboard helper, xdotool on X11, and on Wayland that /dev/uinput opens for reading and writing. In the snap on GNOME Wayland it instead passes when the running VOCO answers through CompanionAsking that the companion asks it for work, since only that VOCO knows, or when GNOME's typing permission is saved. It exits with code 1 when something is missing.",
+            "voco --check-desktop-input checks the paste prerequisites without launching VOCO or sending keys: the clipboard helper, on X11 that the X server has the XTEST extension and an Insert key, and on Wayland that /dev/uinput opens for reading and writing. In the snap on GNOME Wayland it instead passes when the running VOCO answers through CompanionAsking that the companion asks it for work, since only that VOCO knows, or when GNOME's typing permission is saved. It exits with code 1 when something is missing.",
         ),
         (
             "Access from a udev rule",
@@ -1056,7 +1057,7 @@ lesson(
         ),
         (
             "The snap",
-            "When snapd names it voco, VOCO knows it runs as its snap and leaves out the virtual keyboard, the keyboard reader, the IBus listener and the update check. On GNOME Wayland the companion types for it once it asks for work, and otherwise GNOME's RemoteDesktop portal does, after you allow it once: \"VOCO types into your apps through GNOME, which asks you once. Choose Allow typing, then turn on Allow Remote Interaction in GNOME's dialog and choose Share.\" On other Wayland desktops Start is refused: \"The VOCO snap types only on GNOME and in X11 sessions. On this desktop, install VOCO's .deb or RPM from its GitHub releases instead.\" X11 keeps xdotool.",
+            "When snapd names it voco, VOCO knows it runs as its snap and leaves out the virtual keyboard, the keyboard reader, the IBus listener and the update check. On GNOME Wayland the companion types for it once it asks for work, and otherwise GNOME's RemoteDesktop portal does, after you allow it once: \"VOCO types into your apps through GNOME, which asks you once. Choose Allow typing, then turn on Allow Remote Interaction in GNOME's dialog and choose Share.\" On other Wayland desktops Start is refused: \"The VOCO snap types only on GNOME and in X11 sessions. On this desktop, install VOCO's .deb or RPM from its GitHub releases instead.\" On X11 the snap types as the packages do, through its own connection to the X server.",
         ),
         (
             "Connections the snap needs",
@@ -1227,7 +1228,7 @@ lesson(
         ),
         (
             "Which keyboard typed",
-            "Each paste's record also names the keyboard that sent its keys: companion, uinput, portal or xdotool. report-dictation-quality-events.py counts them for each session, so timings can be compared by keyboard.",
+            "Each paste's record also names the keyboard that sent its keys: companion, uinput, portal or xtest. report-dictation-quality-events.py counts them for each session, so timings can be compared by keyboard.",
         ),
         (
             "Descriptive statistics",
@@ -1681,7 +1682,7 @@ lesson(
         ),
         (
             "The panel and the snap",
-            "The snap's VOCO can't enable extensions, and it types without the companion, so the panel is optional there. On GNOME Wayland Help says \"Optional: the VOCO panel adds live microphone bars and Stop to your top bar, and VOCO then types without GNOME's orange icon. Get it from extensions.gnome.org.\" On X11, where the snap types with xdotool, the note has no clause about the orange icon. Once the companion attaches and asks for work, it types for the snap instead of GNOME's portal, and setup skips its typing step. GNOME's shortcut steps aside only while the companion's lease holds the saved chord, because a companion before version 23 grabs only Alt chords, so with Super+X GNOME's shortcut is still needed. Setup's own check answers once, so when the once-a-second diagnostics turn ready, as when the companion attaches, setup checks again by itself.",
+            "The snap's VOCO can't enable extensions, and it types without the companion, so the panel is optional there. On GNOME Wayland Help says \"Optional: the VOCO panel adds live microphone bars and Stop to your top bar, and VOCO then types without GNOME's orange icon. Get it from extensions.gnome.org.\" On X11, where the snap types through its own connection to the X server, the note has no clause about the orange icon. Once the companion attaches and asks for work, it types for the snap instead of GNOME's portal, and setup skips its typing step. GNOME's shortcut steps aside only while the companion's lease holds the saved chord, because a companion before version 23 grabs only Alt chords, so with Super+X GNOME's shortcut is still needed. Setup's own check answers once, so when the once-a-second diagnostics turn ready, as when the companion attaches, setup checks again by itself.",
         ),
         (
             "Other desktops",
@@ -1756,7 +1757,7 @@ lesson(
     [
         "VOCO reads XDG_SESSION_TYPE, WAYLAND_DISPLAY and DISPLAY. If XDG_SESSION_TYPE says wayland, VOCO takes the Wayland path. If it says x11, VOCO takes X11 even when WAYLAND_DISPLAY is set. When XDG_SESSION_TYPE is tty, unset or empty, WAYLAND_DISPLAY chooses Wayland and DISPLAY alone chooses X11; neither variable means no desktop session.",
         "On Wayland, keys go through VOCO's own virtual keyboard, a uinput device named VOCO virtual keyboard, or on GNOME through the companion's keyboard inside the Shell once it asks VOCO for work. The snap, which can't open /dev/uinput, types on GNOME Wayland through GNOME's RemoteDesktop portal when the companion doesn't. On GNOME with an X display, xclip sets the clipboard through XWayland: GNOME lacks the wlroots data-control protocol, wl-copy's temporary focus surface can stall, and XWayland bridges the clipboard without taking focus. Other Wayland desktops use wl-copy.",
-        "On X11, xdotool sends the keys and xclip sets the clipboard. The table below shows each combination.",
+        "On X11, VOCO sends the keys itself through the X server's XTEST extension, and xclip sets the clipboard. The table below shows each combination.",
     ],
     [
         ("Detect", "XDG_SESSION_TYPE=wayland selects Wayland. XDG_SESSION_TYPE=x11 selects X11 even when WAYLAND_DISPLAY is set. When XDG_SESSION_TYPE is tty, unset or empty, WAYLAND_DISPLAY chooses Wayland and DISPLAY alone chooses X11."),
@@ -1766,7 +1767,7 @@ lesson(
         ),
         (
             "Keys",
-            "On Wayland the GNOME companion presses Shift+Insert once it asks for work, and VOCO's virtual keyboard otherwise, or in the snap GNOME's RemoteDesktop portal. X11 uses xdotool.",
+            "On Wayland the GNOME companion presses Shift+Insert once it asks for work, and VOCO's virtual keyboard otherwise, or in the snap GNOME's RemoteDesktop portal. On X11 VOCO sends them through the X server's XTEST extension.",
         ),
         ("Clipboard", "xclip on X11 and on GNOME with DISPLAY set, wl-copy on other Wayland sessions."),
         ("Paste", "Every path ends with Shift+Insert into the focused app."),
@@ -1808,6 +1809,7 @@ lesson(
     [
         (B + "insertion.rs", "Chooses the clipboard helper and the paste keys for each session."),
         (B + "virtual_keyboard.rs", "VOCO's keyboard: two keys, 12 ms apart."),
+        (B + "x11_keyboard.rs", "The X11 keys: XTEST on VOCO's own connection to the X server."),
         (B + "selection_owner.rs", "Runs xclip with -verbose where it copies, on GNOME Wayland and X11, and reports each read."),
         (B + "desktop_session.rs", "Binds the originating desktop session and checks whether it is active and locked."),
         (B + "lib.rs", "Shortcut routes for each session, and the keyboard created at startup."),
@@ -1848,13 +1850,13 @@ chapters[-1]["comparison"] = {
         [
             "X11",
             "VOCO's global key grab, toggling on release",
-            "xdotool key --clearmodifiers shift+Insert, once the shortcut is released and the X server reports no Shift, Control, Alt, Super or AltGr held, waiting at most 1.5 seconds",
+            "Shift+Insert through the X server's XTEST extension on VOCO's own connection, once the shortcut is released and the X server reports no Shift, Control, Alt, Super or AltGr held, waiting at most 1.5 seconds, with the modifiers read once more just before Insert",
             "xclip, run with -verbose so it reports each read",
         ],
         [
             "The VOCO snap",
             "On GNOME Wayland the companion's Shell grab, otherwise VOCO's entry in GNOME's keyboard shortcuts, which calls VOCO over D-Bus; VOCO's global key grab on X11; or a desktop binding that runs voco --toggle; it never reads the keyboards or uses IBus",
-            "On GNOME Wayland the companion's keyboard when it asks for work, otherwise GNOME's RemoteDesktop portal once you allow typing, with the modifier wait; Start is refused on other Wayland desktops; xdotool from the snap's own folder on X11",
+            "On GNOME Wayland the companion's keyboard when it asks for work, otherwise GNOME's RemoteDesktop portal once you allow typing, with the modifier wait; Start is refused on other Wayland desktops; VOCO's own connection to the X server on X11",
             "xclip from the snap's own folder",
         ],
         [
@@ -1867,7 +1869,7 @@ chapters[-1]["comparison"] = {
     "scope": "Code paths at the commit this guide records. Session detection reads XDG_SESSION_TYPE, WAYLAND_DISPLAY and DISPLAY as the table describes.",
     "limits": "Pasting replaces CLIPBOARD and PRIMARY and leaves the words there. Keys go to whichever app has focus. Each desktop and app still needs its own testing.",
 }
-chapters[-1]["sourceNote"] = "The table follows insertion.rs (helpers and keys), selection_owner.rs (the GNOME copies), virtual_keyboard.rs (the Wayland keys), desktop_session.rs (the session check), lib.rs (shortcut routes), confinement.rs (the snap), portal_keys.rs (the snap's GNOME portal), gnome_shortcut.rs and gnome_custom_shortcut.rs (its GNOME shortcut), and the companion's shortcut.js (the GNOME grab) and paster.js (its keys). It describes code paths, not a compatibility promise."
+chapters[-1]["sourceNote"] = "The table follows insertion.rs (helpers and keys), selection_owner.rs (the GNOME copies), virtual_keyboard.rs (the Wayland keys), x11_keyboard.rs (the X11 keys), desktop_session.rs (the session check), lib.rs (shortcut routes), confinement.rs (the snap), portal_keys.rs (the snap's GNOME portal), gnome_shortcut.rs and gnome_custom_shortcut.rs (its GNOME shortcut), and the companion's shortcut.js (the GNOME grab) and paster.js (its keys). It describes code paths, not a compatibility promise."
 
 # Fail closed if a lesson cites a path absent from the pinned source.
 root = Path(__file__).resolve().parents[1]

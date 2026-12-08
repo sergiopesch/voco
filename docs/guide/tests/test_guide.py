@@ -155,9 +155,10 @@ class GuideTests(unittest.TestCase):
         self.assertTrue(all(len(row) == len(comparison["headers"]) for row in comparison["rows"]))
         for key in ("title", "scope", "limits"):
             self.assertTrue(comparison[key])
-        # The table names the helpers and the keyboard the delivery code uses at
+        # The table names the helpers and the keyboards the delivery code uses at
         # the recorded commit: insertion.rs runs the helpers and hands Wayland
-        # keys to virtual_keyboard.rs, whose device has the name the table gives.
+        # keys to virtual_keyboard.rs, whose device has the name the table gives,
+        # and X11 keys to x11_keyboard.rs, which sends them through XTEST.
         def pinned(path):
             self.assertIn(path, {entry["path"] for entry in chapter["files"]})
             self.assertIn(Path(path).name, chapter["sourceNote"])
@@ -168,13 +169,17 @@ class GuideTests(unittest.TestCase):
         insertion = pinned("apps/desktop/src-tauri/src/insertion.rs")
         keyboard = pinned("apps/desktop/src-tauri/src/virtual_keyboard.rs")
         cells = " ".join(cell for row in comparison["rows"] for cell in row)
-        for helper in ("wl-copy", "xclip", "xdotool"):
+        for helper in ("wl-copy", "xclip"):
             with self.subTest(helper=helper):
                 self.assertIn(helper, insertion)
                 self.assertIn(helper, cells)
         self.assertIn("virtual_keyboard::paste", insertion)
         self.assertIn('DEVICE_NAME: &str = "VOCO virtual keyboard"', keyboard)
         self.assertIn("VOCO virtual keyboard", cells)
+        x11_keyboard = pinned("apps/desktop/src-tauri/src/x11_keyboard.rs")
+        self.assertIn("x11_keyboard::paste", insertion)
+        self.assertIn("xtest_fake_input", x11_keyboard)
+        self.assertIn("XTEST", cells)
         # Lessons teach current behaviour; release history stays out of the prose.
         for lesson in chapters:
             prose = json.dumps({k: v for k, v in lesson.items() if k != "files"})
