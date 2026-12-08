@@ -396,7 +396,7 @@ fn refusal(reason: &str) -> CompanionPasteError {
             "The GNOME panel stopped before the paste finished.".into(),
         ),
         "ModifiersHeld" => CompanionPasteError::NoMutation(
-            "Keyboard modifiers are held; no paste keys were sent.".into(),
+            "A keyboard modifier is held; the GNOME panel sent no Insert.".into(),
         ),
         "Busy" => CompanionPasteError::NoMutation(
             "Another paste is in flight; no paste keys were sent.".into(),
