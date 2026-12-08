@@ -104,6 +104,24 @@ describe("native capture protocol and ownership",()=>{
     session.startDelivery();await session.stopAndDrain();await new Promise(r=>setTimeout(r,5));
     expect(api.drain).toHaveBeenCalledTimes(drains);expect(api.stop).toHaveBeenCalledTimes(stops);
   });
+  it("waits between Stop rounds only after a round that delivered nothing",async()=>{
+    // 37 ms is the wait between rounds here and no other timer's length.
+    const waits=()=>vi.mocked(setTimeout).mock.calls.filter(call=>call[1]===37).length;
+    vi.spyOn(globalThis,"setTimeout");
+    try{
+      // The first round's drain delivers the tail, the second acknowledges it: no wait.
+      const api=mockApi(),session=await beginNativeCapture({...callbacks(api),pollMs:37});
+      expect((await session.stopAndDrain()).acknowledgedSequence).toBe(1);
+      expect(api.stop).toHaveBeenCalledTimes(2);expect(api.drain).toHaveBeenCalledTimes(2);expect(waits()).toBe(0);
+      // The capture thread hasn't stopped at the first round, which delivers nothing: one wait.
+      const slow=mockApi();let round=0;
+      slow.stop=vi.fn(async()=>receipt(0,++round>1));
+      slow.drain=vi.fn(async request=>round===1?packet(0,false,{receipt:receipt(0,false)}):packet(request.ackThroughSequence,request.ackThroughSequence===0));
+      const late=await beginNativeCapture({...callbacks(slow),pollMs:37});
+      expect((await late.stopAndDrain()).acknowledgedSequence).toBe(1);
+      expect(slow.stop).toHaveBeenCalledTimes(3);expect(waits()).toBe(1);
+    }finally{vi.mocked(setTimeout).mockRestore();}
+  });
   it("serializes Stop behind an in-flight batch before final ACK",async()=>{
     let resolve!: (value:unknown)=>void; const api=mockApi(); let first=true;
     api.drain=vi.fn(request=>{if(first){first=false;return new Promise(r=>{resolve=r;});}return Promise.resolve(packet(request.ackThroughSequence,false));});
