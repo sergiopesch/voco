@@ -3,14 +3,18 @@
 # record already ends with a footer is skipped. Timed runs go one at a time and
 # accuracy-only runs go three at a time; both wait for mains power.
 #
-#   BENCH=~/voco-team/engine-bench-2026-12 run-all.sh [STAGE...]   default: every stage
+#   BENCH=... VOCO_REPO=... TC_ROOT=... run-all.sh [STAGE...]   (bench.sh says what each names)
 #
-# Stages: baseline screens candidates limits drift stress compare
+# Stages: baseline screens candidates limits drift stress compare, which run by
+# default, and checkpoint, Question 3's runs, which runs only when named: it
+# needs $BENCH/corpus-b from corpus_b.py and the payloads $BENCH/voco-speech-march
+# and $BENCH/voco-speech-jan from convert-checkpoint.sh and checkpoint-worker.sh.
 # Results: $BENCH/results/<name>.jsonl, logs in $BENCH/logs, and one
 # $BENCH/results/.<stage>.done marker per finished stage.
 set -uo pipefail
 B=${BENCH:?set BENCH to the benchmark folder}
 R=$B/results
+H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$R/run-all.log"; }
 complete() { grep -q '"footer"' "$R/$1.jsonl" 2>/dev/null; }
 mains() { [[ $(cat /sys/class/power_supply/AC/online 2>/dev/null || echo 1) == 1 ]]; }
@@ -19,7 +23,7 @@ timed() {  # name config [run.py options]: alone, on mains
   complete "$name" && return 0
   until mains; do log "on battery: waiting before $name"; sleep 60; done
   log "start $name (load $(cut -d' ' -f1 /proc/loadavg))"
-  "$B/bench.sh" run "$config" "$name" "$@"
+  bash "$H/bench.sh" run "$config" "$name" "$@"
   log "done $name exit=$? (load $(cut -d' ' -f1 /proc/loadavg))"
 }
 batch() {  # lines of "name config options...", three at a time: their text doesn't depend on timing
@@ -30,7 +34,7 @@ batch() {  # lines of "name config options...", three at a time: their text does
     complete "$name" && continue
     while (( $(jobs -rp | wc -l) >= 3 )); do wait -n; done
     until mains; do log "on battery: waiting before $name"; sleep 60; done
-    ( log "start $name"; "$B/bench.sh" run "$config" "$name" "$@"; log "done $name exit=$?" ) &
+    ( log "start $name"; bash "$H/bench.sh" run "$config" "$name" "$@"; log "done $name exit=$?" ) &
   done
   wait
 }
@@ -90,7 +94,7 @@ pick() {  # each model's most accurate full-corpus setting that never revised an
     complete "$config" && runs+=("/opt/bench/results/$config.jsonl")
   done
   (( ${#runs[@]} )) || return 0
-  "$B/bench.sh" py /research/engine-benchmark-2026-12/harness/score.py --corpus /opt/bench/corpus \
+  bash "$H/bench.sh" py /research/engine-benchmark-2026-12/harness/score.py --corpus /opt/bench/corpus \
     --align /research/engine-benchmark-2026-10/results/runs/parakeet-offline.jsonl.xz \
     --out /opt/bench/results/summary-candidates.json "${runs[@]}" > "$B/logs/pick.log" 2>&1 || return 0
   /usr/bin/python3 - "$R/summary-candidates.json" <<'PICK'
@@ -116,6 +120,19 @@ stage_compare() {  # COMPARE="unified-en-c7-r7 ..." names the settings; without 
   done | batch
 }
 stage_drift() { timed voco-r6-again voco-r6; }
+stage_checkpoint() {  # the converted March model as a check of the recipe, then the January one
+  local condition
+  ( export VOCO_SPEECH=$B/voco-speech-jan; timed voco-jan-r6 voco-r6 )
+  ( export VOCO_SPEECH=$B/voco-speech-march; echo "voco-marchconv-r6 voco-r6" | batch )
+  { echo "voco-r6-b voco-r6 --corpus /opt/bench/corpus-b"
+    echo "tc-nemotron-r6-b tc-nemotron-r6 --corpus /opt/bench/corpus-b"; } | batch
+  ( export VOCO_SPEECH=$B/voco-speech-jan
+    { echo "voco-jan-r6-b voco-r6 --corpus /opt/bench/corpus-b"
+      for condition in pink=10 babble=10 babble=5 reverb=0.6 gain=-40 tempo=1.25; do
+        echo "voco-jan-r6-${condition/=/} voco-r6 --condition $condition"
+      done
+      echo "voco-jan-r6-nonspeech voco-r6 --nonspeech"; } | batch )
+}
 
 # The drift check follows the last timed run; stress and compare read text only.
 (( $# )) || set -- baseline screens candidates limits drift stress compare
