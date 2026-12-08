@@ -50,7 +50,7 @@ export const glossary = [
   ["IPC", "Inter-process communication: messages between separate running programs."],
   ["JSON", "A text format for structured values such as objects, arrays, strings and numbers."],
   ["Lease", "Temporary permission that expires unless it is renewed, or ends when it is released."],
-  ["Locked screen", "A session whose screen is locked. logind reports it as LockedHint; while it is set, VOCO sends no paste keys and no shortcut starts dictation."],
+  ["Locked screen", "A session whose screen is locked. logind reports it as LockedHint, and outside the snap the Xfce, Cinnamon and MATE screensavers report it over D-Bus; while either says so, VOCO sends no paste keys and no shortcut starts dictation."],
   ["logind", "systemd’s login manager. It tracks seats and sessions, says which session is active and moves device access with it."],
   ["libpulse", "The PulseAudio client library. On Wayland, VOCO records through it from PipeWire’s Pulse service, which gives each source the identity VOCO needs."],
   ["Median", "The middle value after observations are sorted."],

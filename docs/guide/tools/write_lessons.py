@@ -234,11 +234,11 @@ lesson(
         ),
         (
             "voco --toggle",
-            "A desktop binding can run voco --toggle. It connects once to VOCO's owner-only socket, and the connection itself is the request. It never launches VOCO, changes focus or confirms whether recording started. A desktop runs the command for the press and again for each repeat while the key is held. So outside the snap VOCO takes a run within 150 ms of the last for a repeat, which toggles nothing. A run after 2 seconds of quiet toggles at once, and one in between toggles 150 ms later unless a repeat follows it, so a held key toggles once.",
+            "A desktop binding can run voco --toggle. It connects once to VOCO's owner-only socket, and the connection itself is the request. It never launches VOCO, changes focus or confirms whether recording started. A desktop runs the command for the press and again for each repeat while the key is held. So outside the snap VOCO takes a run within 150 ms of the last for a repeat, which toggles nothing. A run after 2 seconds of quiet toggles at once, and one in between toggles 150 ms later unless a repeat follows it, so a held key toggles once. The command reports a press and no release, so where VOCO can read neither the keyboards nor a companion, a paste takes the key's modifier for held until 400 ms after the last run.",
         ),
         (
             "Other shortcuts on Wayland",
-            "Keyboard reading covers only Super+X, Alt+D and Alt+Shift+D, so any other shortcut on Wayland needs a desktop binding that runs voco --toggle. VOCO registers a shortcut through Tauri's global-shortcut plugin only outside Wayland, and only while no IBus source takes the chord. Whenever settings can't confirm that the shortcut works, they advise: \"To dictate into other apps, start dictation from the tray or assign voco --toggle to a shortcut in your desktop settings.\"",
+            "Keyboard reading covers only Super+X, Alt+D and Alt+Shift+D, so any other shortcut on Wayland needs a desktop binding that runs voco --toggle. VOCO registers a shortcut through Tauri's global-shortcut plugin only outside Wayland, and only while no IBus source takes the chord. Whenever settings can't confirm that the shortcut works, they advise: \"To dictate into other apps, start dictation from the tray or assign the command voco --toggle to a shortcut in your desktop's keyboard settings.\"",
         ),
         (
             "Reading keyboards",
@@ -246,7 +246,7 @@ lesson(
         ),
         (
             "When nothing hears the shortcut",
-            "If no keyboard is readable and neither the GNOME companion nor the IBus source takes the preset, the shortcut does nothing at all. 20 seconds after the keyboard reader starts, VOCO says \"Your shortcut can't reach VOCO yet\" once and names what is missing: after a fresh install on GNOME, only the sign-in that loads the enabled panel. Setup's last screen and Settings say the same, and the last screen puts Done before the sign-in. Where no panel can load, on another desktop or an unsupported GNOME, only a desktop binding of voco --toggle reaches VOCO, and VOCO can't see one. So it notes the first toggle that arrives by that command in an empty file named toggle-command beside its config, and from then on no longer reports the shortcut as unreachable there. Reset deletes the note.",
+            "If no keyboard is readable and neither the GNOME companion nor the IBus source takes the preset, the shortcut does nothing at all. 20 seconds after the keyboard reader starts, VOCO says \"Your shortcut can't reach VOCO yet\" once and names what is missing: after a fresh install on GNOME, only the sign-in that loads the enabled panel. Setup's last screen and Settings say the same, and the last screen puts Done before the sign-in. Where no panel can load, on another desktop or an unsupported GNOME, only a desktop binding of voco --toggle reaches VOCO, and VOCO can't see one. So it notes the first toggle that arrives by that command in an empty file named toggle-command beside its config, and from then on no longer reports the shortcut as unreachable there. VOCO never learns which key the desktop bound, so there the popover and Settings name no keys. Reset deletes the note.",
         ),
         (
             "The snap's shortcut on GNOME",
@@ -332,7 +332,7 @@ lesson(
     [
         (
             "No microphone chosen yet",
-            "VOCO still counts as ready when the system default is a microphone it can record from: the tray reads \"VOCO — Ready · microphone checks on first use\", and Start dictation chooses that default. Without such a default it reads \"VOCO — Microphone setup required\". Until you choose one, the window names the microphone System default. VOCO opens no microphone until a recording, a voice test or a Say it check starts.",
+            "VOCO still counts as ready when the system default is a microphone it can record from: the tray reads \"VOCO — Ready · microphone checks on first use\", and Start dictation chooses that default. Without such a default it reads \"VOCO — Microphone setup required\". Until you choose one, the window names the microphone System default. With native capture each recording, voice test and Say it check reads the system's default again, so a headset that becomes the default later is heard at the next start. VOCO opens no microphone until one of them starts.",
         ),
         (
             "No default microphone",
@@ -706,7 +706,7 @@ lesson(
         ),
         (
             "Nothing while the screen is locked",
-            "VOCO follows logind's LockedHint for the session it started in. While the screen is locked, a paste fails with \"The screen is locked, so VOCO sent no paste keys.\" and no shortcut starts dictation. Locking the screen during a dictation stops it, and VOCO shows \"Dictation stopped\" with \"VOCO stopped listening when the screen locked.\" A dictation still starting when the screen locks is cancelled where it stands, so no typing session or microphone opens behind the lock. GNOME doesn't end a remote desktop session at the lock, so VOCO closes the snap's typing session itself.",
+            "VOCO follows logind's LockedHint for the session it started in. Outside the snap it also follows the Xfce, Cinnamon and MATE screensavers on the session bus, which never set that hint, and an active one counts as a lock. While the screen is locked, a paste fails with \"The screen is locked, so VOCO sent no paste keys.\" and no shortcut starts dictation. Locking the screen during a dictation stops it, and VOCO shows \"Dictation stopped\" with \"VOCO stopped listening when the screen locked.\" A dictation still starting when the screen locks is cancelled where it stands, so no typing session or microphone opens behind the lock. GNOME doesn't end a remote desktop session at the lock, so VOCO closes the snap's typing session itself.",
         ),
         (
             "VOCO steps aside",
@@ -1034,7 +1034,7 @@ lesson(
         ),
         (
             "Starting at login",
-            "Once setup is complete, and while Start VOCO when you sign in is on, VOCO keeps one entry, voco-login.desktop, in $XDG_CONFIG_HOME/autostart, and removes it otherwise. It brings the entry in step at startup and after every settings save, and never writes through a link or into another user's file. TryExec=voco makes the session skip the entry once the package is gone. In the snap, $XDG_CONFIG_HOME is the snap's own folder, and the recipe's autostart key tells snapd to start VOCO from that entry. A login start stays in the tray, and a source build keeps no entry.",
+            "Once setup is complete, and while Start VOCO when you sign in is on, VOCO keeps one entry, voco-login.desktop, in $XDG_CONFIG_HOME/autostart, and removes it otherwise. It brings the entry in step at startup and after every settings save, and never writes through a link or into another user's file. TryExec=voco makes the session skip the entry once the package is gone. In the snap, $XDG_CONFIG_HOME is the snap's own folder, and the recipe's autostart key tells snapd to start VOCO from that entry. A login start stays in the tray, and a source build keeps no entry. Sway and Hyprland run no such entries unless the user's systemd runs them, so there setup and Settings give the line to add to the compositor's configuration and show no switch.",
         ),
         (
             "A hidden window",
