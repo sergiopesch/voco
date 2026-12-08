@@ -21,6 +21,7 @@ box() {
 }
 case ${1:-} in
   run) config=$2 out=$3; shift 3
+       mkdir -p "$B/${RESULTS:-results}" "$B/logs"
        box /opt/venv/bin/python $H/run.py "$config" --out "/opt/bench/${RESULTS:-results}/$out.jsonl" "$@" > "$B/logs/$out.log" 2>&1 ;;
   py)  shift; box /opt/venv/bin/python "$@" ;;
   sh)  shift; box "$@" ;;

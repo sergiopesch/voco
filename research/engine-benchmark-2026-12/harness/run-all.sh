@@ -15,6 +15,7 @@ set -uo pipefail
 B=${BENCH:?set BENCH to the benchmark folder}
 R=$B/results
 H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+mkdir -p "$R" "$B/logs"
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$R/run-all.log"; }
 complete() { grep -q '"footer"' "$R/$1.jsonl" 2>/dev/null; }
 mains() { [[ $(cat /sys/class/power_supply/AC/online 2>/dev/null || echo 1) == 1 ]]; }
