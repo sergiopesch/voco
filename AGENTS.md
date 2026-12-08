@@ -78,7 +78,13 @@ setup and pull requests.
   complete. It keeps one XDG autostart entry in `$XDG_CONFIG_HOME/autostart` in
   step with that setting, with `TryExec` so a removed package leaves no failing
   entry. In the snap `XDG_CONFIG_HOME` is the snap's own folder, where snapd's
-  `autostart:` app key finds the entry. A login start stays in the tray.
+  `autostart:` app key finds the entry. A login start stays in the tray. Sway
+  and Hyprland, which VOCO tells by the variable each sets for the programs it
+  starts, run no startup entries unless a session manager has started systemd's
+  `xdg-desktop-autostart.target`: there (`login_start_by_hand`) Settings shows
+  no switch, and it and setup's last screen give the line to add to the
+  compositor's configuration and never say VOCO starts by itself. The entry is
+  kept all the same.
 - A normal session keeps nothing. Review only holds text that survived a crash, or
   that a Stop could neither paste nor copy.
 
@@ -307,7 +313,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   timed out every copy after 5 s, and nothing was typed on Fedora.
 - Wayland paste keys are raw key events, so wait at most 1.5 s for the shortcut's
   modifiers to be released (evdev, else the companion's modifier check). Unknown
-  state doesn't block; a timeout sends no keys. On X11 the passive grab takes every
+  state doesn't block; a timeout sends no keys. Outside the snap, where neither
+  answers, a desktop shortcut's `voco --toggle` is all VOCO learns of the keys,
+  a press and no release: its modifier counts as held for 400 ms after the last
+  call, a held key's repeats included (`COMMAND_MODIFIER_GRACE`). Stop's last
+  words go out about 300 ms after the press, and under a Super still down they
+  were Super+Shift+Insert, which pastes nothing, while VOCO counted them as
+  typed. A modifier held longer than that still loses that paste, which a key
+  bound without one can't. On X11 the passive grab takes every
   key while the chord is held, so a paste waits for its release, at most 1.5 s
   after the press. In the snap's portal session, GNOME's keyboard connection
   (below) reports from GNOME 50 which modifiers are down, and the same 1.5 s

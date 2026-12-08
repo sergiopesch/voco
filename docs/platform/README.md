@@ -244,7 +244,10 @@ reach VOCO's private control socket" when VOCO isn't running. A desktop runs
 the command again for each repeat while the key is held; VOCO takes those
 for what they are, so one press toggles once however long you hold it. A press
 within 2 seconds of the last takes effect 150 ms later, the time VOCO needs to
-tell it from a repeat. VOCO briefly holds
+tell it from a repeat. Where VOCO can read neither the keyboards nor the GNOME
+panel, a paste waits until 400 ms after the last run of the command, so a
+modifier the key was bound with is up before VOCO types; one held longer makes
+the paste another shortcut, which types nothing. VOCO briefly holds
 Shift while it pastes, so bind the key with modifiers ignored, or add a second
 binding with Shift, such as F8 and Shift+F8. [Install VOCO](../install.md) lists
 the settings for common desktops.

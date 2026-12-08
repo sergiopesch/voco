@@ -38,6 +38,13 @@ export async function loginStartAvailable(): Promise<boolean> {
   return invoke<boolean>("login_start_available");
 }
 
+/** A compositor that runs no startup apps: the person adds VOCO to its configuration. */
+export type LoginStartByHand = "sway" | "hyprland";
+
+export async function loginStartByHand(): Promise<LoginStartByHand | null> {
+  return invoke<LoginStartByHand | null>("login_start_by_hand");
+}
+
 export interface MicrophoneAccess {
   allowed: boolean;
   /** What to do about it, when not allowed. */

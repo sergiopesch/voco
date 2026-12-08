@@ -171,6 +171,21 @@ pub fn admit_toggle(last: &AtomicI64, now: i64, debounce_ms: i64) -> bool {
 /// which only has to be pressed again; a late repeat taken for a press would
 /// start or stop a dictation by itself.
 pub const COMMAND_TRAIN: Duration = Duration::from_millis(150);
+
+/// How long after a `voco --toggle` a paste takes the shortcut's modifier for
+/// held, where nothing tells VOCO which keys are down. The command reports
+/// the press and no release, and people often let go of the modifier a
+/// moment after the letter. Stop's last words go out about 300 ms after the
+/// press: under a Super still down they were Super+Shift+Insert, which
+/// pastes nothing, while VOCO counted them as typed (#390).
+pub const COMMAND_MODIFIER_GRACE: Duration = Duration::from_millis(400);
+
+/// Whether the modifier of a desktop shortcut may still be down, `last`
+/// being its latest `voco --toggle`, a held key's repeats included. Unknown
+/// without a call and once the grace has passed, which holds back no paste.
+pub fn command_modifier_held(last: Option<Instant>, now: Instant) -> Option<bool> {
+    (now.saturating_duration_since(last?) < COMMAND_MODIFIER_GRACE).then_some(true)
+}
 /// After this long without a `voco --toggle`, the next is a press: a key
 /// still held would have repeated, since keyboards wait far less than this
 /// before the first repeat, 500 to 660 ms by default.
@@ -306,6 +321,29 @@ mod tests {
 
     /// The toggles a train of `voco --toggle` calls makes, at these times in
     /// milliseconds, each unsettled call settled when its time comes.
+    #[test]
+    fn a_command_counts_its_modifier_as_held_for_its_grace_only() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        // No call: nothing is known, and no paste waits.
+        assert_eq!(command_modifier_held(None, at(0)), None);
+        // Stop's last words are ready about 300 ms after the press.
+        for ms in [0, 150, 300, 399] {
+            assert_eq!(command_modifier_held(Some(at(0)), at(ms)), Some(true));
+        }
+        for ms in [400, 401, 5_000] {
+            assert_eq!(command_modifier_held(Some(at(0)), at(ms)), None);
+        }
+        // A held key's repeats are calls too: the grace runs from the last.
+        assert_eq!(
+            command_modifier_held(Some(at(1_500)), at(1_800)),
+            Some(true)
+        );
+        assert_eq!(command_modifier_held(Some(at(1_500)), at(1_900)), None);
+        // A clock read before the call was noted never reads as past its grace.
+        assert_eq!(command_modifier_held(Some(at(50)), at(0)), Some(true));
+    }
+
     fn command_toggles(times_ms: &[u64]) -> Vec<u64> {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);

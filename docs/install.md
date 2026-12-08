@@ -319,15 +319,29 @@ second binding for Shift+F8.
 | --- | --- |
 | GNOME | Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts. Add `voco --toggle` for F8, and a second entry for Shift+F8. |
 | KDE Plasma | System Settings → Keyboard → Shortcuts. Add the command `voco --toggle`, then assign F8 and Shift+F8. |
-| Hyprland (Lua configuration) | `hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })` |
+| Sway (`~/.config/sway/config`) | `bindsym F8 exec voco --toggle` and `bindsym Shift+F8 exec voco --toggle`. Sway can't ignore modifiers, so it needs both lines. |
+| Hyprland (`hyprland.lua`) | `hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })` |
+| Hyprland (`hyprland.conf`, which a first start writes) | `bind = , F8, exec, voco --toggle` and `bind = SHIFT, F8, exec, voco --toggle` |
+
+Sway and Hyprland run no startup apps, so VOCO doesn't start at sign-in
+there by itself: setup's last screen gives the
+[line to add to their configuration](everyday-use.md#start-when-you-sign-in).
+For a tray icon with VOCO's menu, use a bar that shows tray menus, such as
+waybar; Sway's own bar shows none.
 
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those.
 
-Don't hold Alt or Super when you press the key to stop. They can change the
-final paste or open app menus. Test start and stop in the app you plan to use.
-VOCO can't see which key your desktop assigned, so its Shortcut page keeps
-showing its built-in shortcut.
+A key bound with Super or Alt works too, but let go of it promptly when you
+press it to stop. VOCO can't see your keyboard on these desktops, so it waits
+0.4 seconds after the press before it types the last words. A modifier still
+down after that turns VOCO's paste into another shortcut, and those words
+aren't typed. A key without a modifier, such as F8, has no such limit. Test
+start and stop in the app you plan to use.
+
+VOCO can't see which key your desktop assigned. Where that key is the only
+shortcut that reaches VOCO, its Shortcut page names no keys; elsewhere the page
+keeps showing VOCO's built-in shortcut.
 
 ## Chromium extension
 
