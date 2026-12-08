@@ -217,6 +217,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   system's default is. Where WebKit lists no device of that label, as for a
   virtual source, WebKit chooses. The trace says only whether the default was
   found, never its label.
+- Where the window captures, every microphone request asks WebKit for
+  44.1 kHz (`CAPTURE_SAMPLE_RATE` in `audioInput.ts`), the rate its audio
+  graph runs at and the one its Pulse source gives unasked. Asked for no rate,
+  WebKit names none to its capture source, and the PipeWire source of
+  PipeWire 1.4, which Debian 13 ships, then settles on 1 Hz: the stream opens
+  and carries silence, and VOCO recognizes nothing. The rate is only ever
+  `ideal`, and each fallback keeps it: only the last resort, after a
+  microphone refused it too, asks for a microphone and nothing else.
 
 ### Delivery
 
@@ -272,7 +280,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   since the keys were started, at most 300 ms after that. An app that reads
   later than 150 ms would otherwise paste the next copy's text. Helpers that
   lost their selection hold back nothing. A read is not proof of insertion,
-  and never changes a paste's outcome.
+  and never changes a paste's outcome. All of that is xclip 0.13 as released,
+  which Ubuntu and Debian ship. Fedora builds xclip from later source, which
+  never says it waits for request number 1, the line 0.13 prints before any
+  request arrives, and counts TARGETS queries as answered requests. So a
+  helper owns its selection once it says it waits for selection requests, as
+  both do, and only one that then names request 1 tells of reads. Another's
+  answers still prove the X server has the new owner, but none is taken for
+  a read: each of its pastes is followed by the 150 ms wait alone, on GNOME
+  Wayland and on X11. Waiting for request 1 from an xclip that never names it
+  timed out every copy after 5 s, and nothing was typed on Fedora.
 - Wayland paste keys are raw key events, so wait at most 1.5 s for the shortcut's
   modifiers to be released (evdev, else the companion's modifier check). Unknown
   state doesn't block; a timeout sends no keys. On X11 the passive grab takes every

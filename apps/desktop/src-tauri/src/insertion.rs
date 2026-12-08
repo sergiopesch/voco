@@ -1858,7 +1858,7 @@ mod tests {
         assert_eq!(diagnostics.session_type, "no-desktop");
     }
 
-    use crate::selection_owner::tests::{fake_xclip, signal};
+    use crate::selection_owner::tests::{fake_xclip, later_xclip, signal};
 
     fn served_once(program: &Path) {
         // Stands in for Mutter's clipboard manager, which reads each new CLIPBOARD once.
@@ -1957,6 +1957,43 @@ mod tests {
         assert!(started.elapsed() >= PASTE_SETTLE);
         release(&program);
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_gnome_paste_through_an_xclip_that_counts_format_queries_keeps_the_settle() {
+        // Fedora's xclip: it never names request 1 and counts TARGETS queries.
+        let program = later_xclip("later-xclip-paste");
+        let _folder = Folder::of(&program);
+        let started = Instant::now();
+        let (_, _, read) = observed_transaction(
+            program.to_str().unwrap(),
+            "Synthetic phrase.",
+            || {
+                // Mutter asks the new CLIPBOARD which formats it has.
+                signal(&program, Selection::Clipboard, "query");
+                Ok(())
+            },
+            || {
+                // The app asks for the formats, then reads, after the Insert press.
+                let inserted = Instant::now();
+                signal(&program, Selection::Clipboard, "query");
+                signal(&program, Selection::Clipboard, "serve");
+                Ok(Some(inserted))
+            },
+        )
+        .unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(read, PasteRead::Unobserved);
+        // Both helpers owned at once, and nothing waited for a read.
+        assert!(elapsed < READ_TIMEOUT, "{elapsed:?}");
+        assert_eq!(
+            std::fs::read(program.with_file_name("clipboard.text")).unwrap(),
+            b"Synthetic phrase."
+        );
+        let started = Instant::now();
+        settle(settle_from(Some(read), None).as_ref());
+        assert!(started.elapsed() >= PASTE_SETTLE - Duration::from_millis(5));
+        release(&program);
     }
 
     #[test]
@@ -2206,6 +2243,24 @@ mod tests {
         let _folder = Folder::of(&program);
         // A terminal reads PRIMARY as soon as the keys arrive.
         let unread = x11_paste(&program, || signal(&program, Selection::Primary, "serve"));
+        let started = Instant::now();
+        settle(unread.as_ref());
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed >= PASTE_SETTLE - Duration::from_millis(5),
+            "{elapsed:?}"
+        );
+        assert!(elapsed < Duration::from_millis(250), "{elapsed:?}");
+        release(&program);
+    }
+
+    #[test]
+    fn an_x11_copy_after_an_xclip_that_counts_format_queries_waits_only_the_settle() {
+        let program = later_xclip("x11-later-xclip");
+        let _folder = Folder::of(&program);
+        // Its answers can't tell a read, so nothing is left to wait for after
+        // the settle, whatever it answered.
+        let unread = x11_paste(&program, || signal(&program, Selection::Clipboard, "query"));
         let started = Instant::now();
         settle(unread.as_ref());
         let elapsed = started.elapsed();

@@ -60,7 +60,10 @@ sample, so it doesn't type that recording. With no microphone chosen, the
 renderer asks Rust for the label of the sound server's default source and
 opens the WebKit device with that label; WebKit by itself opens the first
 device it lists. A default that WebKit doesn't list, such as a virtual source,
-leaves the choice to WebKit.
+leaves the choice to WebKit. Every request asks for 44.1 kHz, the rate
+WebKit's audio graph runs at: asked for no rate, WebKit names none to its
+capture source, and the PipeWire source that Debian 13 ships then settles on
+1 Hz, a stream of silence.
 
 For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
 recording if the track ends, stays muted by the system for 3 seconds, or
@@ -190,7 +193,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    since those keys were started, at most 300 ms after that: an app that reads
    later than 150 ms would otherwise paste this copy's text. No compositor
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
-   told from the app's, and a read only lengthens the wait.
+   told from the app's, and a read only lengthens the wait. Where xclip can't
+   tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
 4. It copies the text to CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
    failure there only logs a warning. On GNOME Wayland and on X11 the helpers
    are xclip in the foreground (`selection_owner.rs`), which report each request
@@ -201,7 +205,12 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    server gets its request, and an app pasting before the server has it gets the
    previous copy. The manager reads through the server, so its read, answered by
    the new helper, shows CLIPBOARD has switched; PRIMARY, which nothing reads
-   that way, has only its head start.
+   that way, has only its head start. Ubuntu and Debian ship xclip 0.13, which
+   names the request it waits for from the start and doesn't count a query for
+   the formats on offer, so each request it counts is a read. Fedora's xclip,
+   built from later source, names no request until it has answered one and
+   counts those queries too: its answers show that CLIPBOARD has switched, and
+   VOCO takes none of them for an app's read.
 5. It waits up to 1.5 seconds for the shortcut's modifier keys to be released.
    On Wayland it reads evdev, or asks the GNOME companion with a `modifiers`
    request; unknown state doesn't block. On X11 VOCO's grab receives

@@ -33,6 +33,8 @@ function microphones(devices: Array<{ deviceId: string; label: string; kind: Med
 
 const requestedDevice = (getUserMedia: ReturnType<typeof microphones>["getUserMedia"], call = 0) =>
   (getUserMedia.mock.calls[call]?.[0].audio as MediaTrackConstraints).deviceId;
+const requestedRate = (getUserMedia: ReturnType<typeof microphones>["getUserMedia"], call = 0) =>
+  (getUserMedia.mock.calls[call]?.[0].audio as MediaTrackConstraints).sampleRate;
 
 describe("openMicrophoneStream", () => {
   it("opens no microphone the snap can't use, and names what to do", async () => {
@@ -86,6 +88,12 @@ describe("openMicrophoneStream", () => {
     systemDefault.label = "USB Headset Mono";
     await openMicrophoneStream("b");
     expect(requestedDevice(getUserMedia)).toEqual({ exact: "b" });
+  });
+
+  it("asks for a sample rate, without which Debian 13's PipeWire source gives WebKit silence", async () => {
+    const { getUserMedia } = microphones([listed]);
+    await openMicrophoneStream("b");
+    expect(requestedRate(getUserMedia)).toEqual({ ideal: 44100 });
   });
 });
 

@@ -74,6 +74,7 @@ describe("audio input device selection", () => {
   it("keeps raw capture processing disabled", () => {
     expect(buildAudioConstraints("mic-1")).toMatchObject({
       deviceId: { exact: "mic-1" },
+      sampleRate: { ideal: 44100 },
       channelCount: { ideal: 1 },
       echoCancellation: { ideal: false },
       noiseSuppression: { ideal: false },
@@ -117,6 +118,7 @@ describe("audio input device selection", () => {
     expect(getUserMediaCalls[1]).toEqual({
       audio: {
         deviceId: { exact: "mic-1" },
+        sampleRate: { ideal: 44100 },
       },
     });
   });
@@ -124,7 +126,7 @@ describe("audio input device selection", () => {
   it("falls back to the default device when a configured device is stale", async () => {
     const { getUserMediaCalls } = installMockMediaDevices({
       getUserMedia: async (constraints) => {
-        if (constraints.audio !== true) {
+        if (typeof constraints.audio === "object" && constraints.audio.deviceId) {
           throw constraintError("NotFoundError");
         }
         return mockStream();
@@ -136,7 +138,26 @@ describe("audio input device selection", () => {
     expect(result.fallbackStage).toBe("default-device");
     expect(result.selectedDeviceConfigured).toBe(true);
     expect(getUserMediaCalls).toHaveLength(3);
-    expect(getUserMediaCalls[2]).toEqual({ audio: true });
+    // Still with the rate: asked for none, Debian 13's PipeWire source gives silence.
+    expect(getUserMediaCalls[2]).toEqual({ audio: { sampleRate: { ideal: 44100 } } });
+  });
+
+  it("asks for a microphone without any constraint only as the last resort", async () => {
+    const { getUserMediaCalls } = installMockMediaDevices({
+      getUserMedia: async (constraints) => {
+        if (constraints.audio !== true) {
+          throw constraintError("OverconstrainedError");
+        }
+        return mockStream();
+      },
+    });
+
+    const result = await openMicrophoneStreamWithDiagnostics("mic-1");
+
+    expect(result.fallbackStage).toBe("default-device");
+    expect(getUserMediaCalls).toHaveLength(4);
+    expect(getUserMediaCalls.slice(0, 3).every((call) => (call.audio as MediaTrackConstraints).sampleRate)).toBe(true);
+    expect(getUserMediaCalls[3]).toEqual({ audio: true });
   });
 
   it("falls back to the default device when default constraints are unsupported", async () => {
