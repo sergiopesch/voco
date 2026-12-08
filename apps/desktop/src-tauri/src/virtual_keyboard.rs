@@ -19,7 +19,7 @@ use evdev::{AttributeSet, BusType, EventType, InputEvent, InputId, KeyCode};
 pub const DEVICE_NAME: &str = "VOCO virtual keyboard";
 /// Each event gets its own report this far apart, so every toolkit sees the
 /// chord in order while a paste still takes under 100 ms.
-const KEY_GAP: Duration = Duration::from_millis(12);
+pub(crate) const KEY_GAP: Duration = Duration::from_millis(12);
 /// After creation, give the compositor time to add the device before its first
 /// keys. A keyboard warmed at startup is long past this when dictation begins.
 const ADD_SETTLE: Duration = Duration::from_millis(500);
@@ -113,8 +113,9 @@ const WENT_DOWN: &str = "A modifier key went down as VOCO typed, so it sent no p
 /// went down since the caller's wait, as the shortcut's does when it is
 /// pressed to stop just as words go out, would make Shift+Insert another
 /// chord, which types nothing while VOCO counts the words as typed. Unknown
-/// state doesn't hold a paste back.
-fn gesture(
+/// state doesn't hold a paste back. The X11 keyboard sends the same gesture
+/// through its own `emit` (x11_keyboard.rs).
+pub(crate) fn gesture(
     mut emit: impl FnMut(KeyCode, i32) -> Result<(), String>,
     modifier_held: impl Fn() -> Option<bool>,
     gap: impl Fn(),

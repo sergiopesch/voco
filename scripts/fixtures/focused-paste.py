@@ -3,7 +3,8 @@
 With VOCO_FIXTURE_PASTE_BINARY this runs production desktop_paste through its
 ignored insertion.rs test; on gnome-wayland its keys go through VOCO's virtual
 keyboard to the uinput bridge, which replays them on the private Xvfb, or, with
-VOCO_FIXTURE_PANEL, through the session's GNOME companion.
+VOCO_FIXTURE_PANEL, through the session's GNOME companion. On x11 they go
+through XTEST on VOCO's own connection to the private Xvfb.
 Otherwise it replays the X11 helper commands: xclip on DISPLAY, which is
 XWayland on gnome-wayland, and xdotool keys on the private Xvfb.
 Usage: python3 focused-paste.py TEXT

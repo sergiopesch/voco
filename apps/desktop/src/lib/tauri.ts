@@ -160,8 +160,9 @@ export interface DesktopPasteMetrics {
   selectionRead: "clipboard" | "primary" | "none" | "unobserved";
   selectionReadMs: number | null;
   /** Which keyboard sent the keys: the GNOME companion, VOCO's uinput device,
-   * GNOME's RemoteDesktop portal (the snap) or xdotool. */
-  pasteKeys: "companion" | "uinput" | "portal" | "xdotool";
+   * GNOME's RemoteDesktop portal (the snap) or, on X11, VOCO's own connection
+   * to the X server. */
+  pasteKeys: "companion" | "uinput" | "portal" | "xtest";
 }
 
 /** Pastes into whatever has focus now; rejects with an InsertionError. */

@@ -125,5 +125,6 @@ export const glossary = [
   ["Working tree", "The files checked out on disk right now. They may differ from the commit this guide records."],
   ["X11", "An older Linux window system. VOCO grabs the shortcut, records and pastes differently there than on Wayland."],
   ["XWayland", "An X11 server that runs inside a Wayland session for X11 apps. On GNOME, VOCO sets the clipboard through it with xclip."],
+  ["XTEST", "An extension of the X server that lets a program send key presses as if a keyboard had. On X11, VOCO presses Shift and Insert through it on its own connection to the server, with no device of its own, where on Wayland it uses its virtual keyboard."],
   ["ydotoold", "Another tool’s service that types through its own uinput keyboard. VOCO doesn’t use it; VOCO’s keyboard reader ignores that keyboard, as it ignores VOCO’s own."],
 ].sort(([a], [b]) => a.localeCompare(b));

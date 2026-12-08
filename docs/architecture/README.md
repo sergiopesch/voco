@@ -177,7 +177,8 @@ says which words are everyday; it loads in its own chunk on the first check.
 Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 
 1. VOCO checks that the screen isn't locked, then the clipboard helper, plus
-   `xdotool` on X11 or access to `/dev/uinput` on Wayland. On Wayland it then
+   an X server that takes XTEST keys on X11 or access to `/dev/uinput` on
+   Wayland. On Wayland it then
    picks the keyboard: the GNOME companion's while it's attached and its loaded
    copy asks VOCO for work, otherwise its own virtual keyboard, which it makes sure
    exists, so a missing device fails before the clipboard changes.
@@ -209,8 +210,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    held: the Shift of Shift+Insert would turn a shortcut someone is pressing,
    such as Super+X, into Super+Shift+X, which nothing takes for the shortcut.
 6. It sends Shift+Insert: through the companion or the virtual keyboard on
-   Wayland, and with `xdotool key --clearmodifiers` on X11. Toolkits paste CLIPBOARD and terminals
-   paste PRIMARY.
+   Wayland, and through the XTEST extension on its own connection to the X
+   server on X11 (`x11_keyboard.rs`). Each of these keyboards reads the
+   modifiers once more just before Insert and sends none with one down, so the
+   text stays pending. Toolkits paste CLIPBOARD and terminals paste PRIMARY.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
    keyboard that sent it reports, for the app to read the paste. Mutter's clipboard
    manager reads each new CLIPBOARD once, right after the copy. When that read
@@ -622,7 +625,8 @@ snap launch that can arrive late; a paste waits as long after the last.
 companion works for, so they ask it with `CompanionAsking`, which answers any
 caller; the portal path is ready when the token is saved. Until it is, setup
 shows the portal step (`setupArea` `portal`); on other Wayland desktops, it
-names the `.deb` or RPM instead. X11 sessions keep `xdotool` and `xclip`.
+names the `.deb` or RPM instead. In X11 sessions the snap types as the
+packages do, through its own X connection and `xclip`.
 
 logind's session signals don't reach a snap, because `login-session-observe`
 passes only the manager's, and `GetSessionByPID` is out of its reach. So the

@@ -294,7 +294,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   a snap launch of about 150 ms, a paste waits 400 ms, or the repeat delay
   plus 400 ms when it is longer, after the last one, its repeats included. An
   X11 paste also waits, at most 1.5 s, while the X server's
-  pointer state holds Shift, Control, Alt, Super or AltGr: xdotool's Shift under a
+  pointer state holds Shift, Control, Alt, Super or AltGr: VOCO's Shift under a
   shortcut being pressed makes it another chord, which neither IBus nor the grab
   takes, and the press is lost.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a
@@ -355,7 +355,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   token replaces the saved one. A session that waits for GNOME's dialog, because
   the user revoked the permission, types nothing until the user answers.
 - Otherwise, outside the snap, Wayland keys go through VOCO's own uinput device, "VOCO virtual
-  keyboard" (`virtual_keyboard.rs`); X11 keeps `xdotool`. Keep one device per
+  keyboard" (`virtual_keyboard.rs`). Keep one device per
   process, created at startup and reused for the process lifetime, never one per
   paste: the compositor adds a new device late and could lose its first keys, so
   a device younger than 500 ms waits before its first key. It declares only Shift
@@ -367,8 +367,21 @@ and the update check. [The snap](#the-snap) lists its rules.
   nothing to read, and a modifier that lands there loses that paste. Ensure it
   exists before the clipboard copy, so a missing device is a `no-mutation`
   failure; after an emit error, release Shift and drop it so the next paste
-  recreates it. On X11 `xdotool` sends Shift and Insert in one run, so nothing
-  can be read between them: a modifier that lands there loses that paste.
+  recreates it.
+- On X11 the keys go through the XTEST extension on VOCO's own connection to
+  the X server (`x11_keyboard.rs`): one connection per process, opened by its
+  first use and dropped after an error. Never a helper program, which costs a
+  program start for each paste and can read nothing between its keys. Each
+  paste sends Shift, Insert and their releases, each answered by the server,
+  12 ms apart, never another key. It reads the server's modifiers once more
+  just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
+  down under its Shift would make the paste another chord, so Shift comes back
+  up alone and the paste is `no-mutation`, its text pending. A modifier that
+  lands after that read, in the one round trip before Insert, still loses that
+  paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
+  nothing: `no-mutation`, and the paste check, which sends no key, refuses
+  Start there. A key that fails after Shift went out is uncertain, and VOCO
+  then releases Shift and drops the connection.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with
@@ -838,7 +851,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   adds only `LD_LIBRARY_PATH` for those folders, found from its own path, and
   runs that Python with VOCO's flags.
 - It types through the companion when it asks for work, otherwise through the
-  RemoteDesktop portal on GNOME Wayland, and through `xdotool` on X11. Elsewhere
+  RemoteDesktop portal on GNOME Wayland, and through its own X connection on
+  X11. Elsewhere
   Start is refused, and setup names the build that supports that desktop. Only
   the running VOCO knows whether the companion asks it for work, so
   `voco --check-desktop-input` and `--check-panel` ask it with
@@ -996,7 +1010,7 @@ repository.
 
 ## Release
 
-- Source version: **2026.0.76**. Latest published release: **2026.0.76**.
+- Source version: **2026.0.77**. Latest published release: **2026.0.76**.
   GitHub Releases is authoritative for publication and the package manager for the
   installed version; a version in source proves neither.
 - `packaging/published-release.json` records the published version. Keep the README

@@ -302,7 +302,7 @@ GNOME's restore token in its own settings folder, owner-only, and never logs it.
 GNOME's keyboard shortcuts hold the snap's shortcut, as an entry named VOCO
 that setup adds and Reset removes, so the focused app never receives it. VOCO
 adds or moves that entry only when no other GNOME shortcut uses the keys, and
-never changes another. Its command only calls the running VOCO's `Toggle`. On X11 `xdotool` types, as for the
+never changes another. Its command only calls the running VOCO's `Toggle`. On X11 VOCO types through its own connection to the X server, as for the
 packages. Until `login-session-observe` is connected, logind refuses
 the snap, and it sends no paste keys; until `audio-record` is connected, the
 snap opens no microphone and names the `snap connect` command.
