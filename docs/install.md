@@ -323,6 +323,10 @@ second binding for Shift+F8.
 | Hyprland (`hyprland.lua`) | `hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })` |
 | Hyprland (`hyprland.conf`, which a first start writes) | `bind = , F8, exec, voco --toggle` and `bind = SHIFT, F8, exec, voco --toggle` |
 
+Sway and Hyprland have no keyboard settings, so there setup's last screen,
+VOCO's notice and Settings give these lines, never a shortcut of VOCO's, and
+the installer ends by saying to bind a key.
+
 Sway and Hyprland run no startup apps, so VOCO doesn't start at sign-in
 there by itself: setup's last screen gives the
 [line to add to their configuration](everyday-use.md#start-when-you-sign-in).
