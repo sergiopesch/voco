@@ -4,6 +4,7 @@ import {
   type AudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
+import { stopMicrophoneStream } from "@/lib/audioInput";
 import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
 import { DictationStream, RecognitionFailure, endsSentence } from "@/lib/dictationStream";
 import {
@@ -213,7 +214,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
    * recording ends, one that no start took is closed, so no microphone
    * stream stays open while VOCO is idle. */
   function releasePrimedStream() {
-    primedStreamRef.current?.getTracks().forEach((track) => track.stop());
+    stopMicrophoneStream(primedStreamRef.current);
     primedStreamRef.current = null;
   }
 
@@ -470,7 +471,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         const deviceId = useStore.getState().selectedDeviceId;
         let stream = primedStreamRef.current;
         if (stream && (primedDeviceIdRef.current !== deviceId || stream.getAudioTracks().some((track) => track.readyState === "ended"))) {
-          stream.getTracks().forEach((track) => track.stop());
+          stopMicrophoneStream(stream);
           stream = null;
           primedStreamRef.current = null;
         }
@@ -485,7 +486,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         }
 
         if (disposedRef.current || cancelledRef.current || sessionRef.current.sessionId !== startingSessionId) {
-          stream.getTracks().forEach((track) => track.stop());
+          stopMicrophoneStream(stream);
           assertOutputAllowed(startingSessionId);
         }
         streamRef.current = stream;
@@ -829,7 +830,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const native = nativeCaptureRef.current;
     nativeCaptureRef.current = null;
     void native?.cancel().catch(() => {});
-    primedStreamRef.current?.getTracks().forEach((track) => track.stop());
+    stopMicrophoneStream(primedStreamRef.current);
     primedStreamRef.current = null;
     primedStreamPromiseRef.current = null;
     void audioContextRef.current?.close().catch(() => {});

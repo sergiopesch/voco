@@ -65,6 +65,14 @@ WebKit's audio graph runs at: asked for no rate, WebKit names none to its
 capture source, and the PipeWire source that Debian 13 ships then settles on
 1 Hz, a stream of silence.
 
+WebKit names its microphones only once one has been opened in the page, so
+with none chosen the first start opens the one WebKit chooses, reads the
+names and then opens the default. No microphone stream is stopped within
+250 ms of its start: a stop at the moment of a start can leave GStreamer's
+source waiting for ever for a buffer, and WebKit's main thread waiting for it,
+so the window answers nothing more. The stream opened for the names stays
+open, unread, until it is that old.
+
 For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
 recording if the track ends, stays muted by the system for 3 seconds, or
 delivers no samples for 5 seconds. Both capture paths stop normally after 600
