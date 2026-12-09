@@ -265,6 +265,20 @@ export async function setWindowClickThrough(clickThrough: boolean): Promise<void
   return invoke("set_window_click_through", { clickThrough });
 }
 
+/** Keeps VOCO's window at the popover's size, in device pixels, while the
+ * popover shows. Ask before resizing the window: on X11 a resize alone can be
+ * lost to the move that follows it, and the popover then appears squeezed
+ * into the hidden window's size. */
+export async function fixWindowSize(width: number, height: number): Promise<void> {
+  return invoke("fix_window_size", { width, height });
+}
+
+/** Lets VOCO's window take another size again, before Settings shows. Hiding
+ * the window does it by itself. */
+export async function releaseWindowSize(): Promise<void> {
+  return invoke("release_window_size");
+}
+
 /** Raises VOCO's window and asks for the keyboard. Rust does it, never the
  * window's own setFocus: on X11 that sends the time of the last click in a
  * VOCO window, and a window manager gives no focus for a time that old. */

@@ -63,10 +63,13 @@ refusal or failure, a copied remainder, recovery or fallback capture, then check
 tray menu and the Ready popover through AT-SPI.
 launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and this
 process, and must open the Ready popover by itself once it is ready, with no second launch.
+A window manager's answer that carries the hidden window's size, as its answer to VOCO's
+move does, must leave the popover telling the X server its own size and no other.
 autostart: the same start with DESKTOP_AUTOSTART_ID, as a login autostart has, must stay in
 the tray. Neither dictates.
 """
 import collections
+import ctypes
 import hashlib
 import json
 import os
@@ -218,6 +221,54 @@ def app_windows(*flags):
         if {'X', 'Y', 'WIDTH', 'HEIGHT'} <= values.keys():
             found.append(dict(window=xid, x=int(values['X']), y=int(values['Y']), width=int(values['WIDTH']), height=int(values['HEIGHT'])))
     return found
+
+class XSizeHints(ctypes.Structure):
+    _fields_ = [('flags', ctypes.c_long)] + [(name, ctypes.c_int) for name in (
+        'x', 'y', 'width', 'height', 'min_width', 'min_height', 'max_width', 'max_height', 'width_inc', 'height_inc',
+        'min_aspect_x', 'min_aspect_y', 'max_aspect_x', 'max_aspect_y', 'base_width', 'base_height', 'win_gravity')]
+
+class XConfigureEvent(ctypes.Structure):
+    _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int), ('display', ctypes.c_void_p),
+                ('event', ctypes.c_ulong), ('window', ctypes.c_ulong), ('x', ctypes.c_int), ('y', ctypes.c_int),
+                ('width', ctypes.c_int), ('height', ctypes.c_int), ('border_width', ctypes.c_int), ('above', ctypes.c_ulong),
+                ('override_redirect', ctypes.c_int)]
+
+class XEvent(ctypes.Union):
+    _fields_ = [('configure', XConfigureEvent), ('pad', ctypes.c_long * 24)]
+
+def with_x_display(call):
+    """Run one Xlib call on a connection of the harness's own, never GTK's."""
+    xlib = ctypes.CDLL('libX11.so.6')
+    xlib.XOpenDisplay.restype = ctypes.c_void_p
+    xlib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    xlib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    xlib.XGetWMNormalHints.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(XSizeHints), ctypes.POINTER(ctypes.c_long)]
+    xlib.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.POINTER(XEvent)]
+    display = xlib.XOpenDisplay(None)
+    assert display, 'The harness could not open the X display'
+    try:
+        return call(xlib, display)
+    finally:
+        xlib.XCloseDisplay(display)
+
+def only_size(xid):
+    """The one size a window tells the X server it accepts: its minimum and maximum, when they are the same."""
+    hints, supplied = XSizeHints(), ctypes.c_long()
+    assert with_x_display(lambda xlib, display: xlib.XGetWMNormalHints(display, int(xid), ctypes.byref(hints), ctypes.byref(supplied))), \
+        'VOCO\'s window has no size hints'
+    minimum, maximum = (hints.min_width, hints.min_height), (hints.max_width, hints.max_height)
+    # PMinSize and PMaxSize.
+    return minimum if hints.flags & 16 and hints.flags & 32 and minimum == maximum else None
+
+def report_size(target, width, height):
+    """Tell a window it has this size where it is, as a window manager's ConfigureNotify does."""
+    event = XEvent()
+    configure = event.configure
+    configure.type, configure.send_event = 22, 1
+    configure.event = configure.window = int(target['window'])
+    configure.x, configure.y, configure.width, configure.height = target['x'], target['y'], width, height
+    # StructureNotifyMask: the window itself is told.
+    with_x_display(lambda xlib, display: xlib.XSendEvent(display, int(target['window']), 0, 1 << 17, ctypes.byref(event)))
 
 def popover_shown():
     # WebKit capture keeps the hidden window mapped off-screen, where X11 shows it at
@@ -458,6 +509,27 @@ try:
                 focused = subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip()
                 return focused in {w['window'] for w in app_windows()}
             wait_for(popover_has_keyboard, 'the popover a second launcher click opened to get the keyboard', timeout=5)
+            # VOCO moves the popover right after it resizes it, and a window manager answers the move
+            # with the size the window still has. GTK takes that for the answer to its resize, and a
+            # window that isn't resizable then told the window manager to keep that size: the popover
+            # appeared squeezed into the hidden window's 200 px square (window_size.rs). No window
+            # manager runs here, so the harness sends that answer itself.
+            popover_size = (popup['width'], popup['height'])
+            def second_popover():
+                # The move can show before the resize: wait for the size the first popover had.
+                visible = app_windows('--onlyvisible')
+                largest = max(visible, key=lambda w: w['width'] * w['height']) if visible else None
+                settled = largest and (largest['width'], largest['height']) == popover_size and only_size(largest['window']) == popover_size
+                return largest if settled else None
+            wait_for(second_popover, 'the second popover to have the first one\'s size and to tell the X server so', timeout=5)
+            shown = second_popover()
+            report_size(shown, 200, 200)
+            pump(.5)
+            kept = only_size(shown['window'])
+            # The window has the popover's size, so VOCO is told so again before the case ends.
+            report_size(shown, *popover_size)
+            pump(.3)
+            assert kept == popover_size, 'An answer that carried the hidden window\'s size became the size the popover asks for: %r' % (kept,)
         else:
             # Well past the frontend's readiness, when a launcher start has already opened.
             for _ in range(30):
