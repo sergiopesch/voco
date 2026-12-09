@@ -248,7 +248,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   switching during capture. With native capture each of those starts reads the
   system's default again (`defaultSourceStep`): the one VOCO took for an
   earlier start is nobody's choice, and kept past a change of the default it
-  left a headset that became the default later unheard until VOCO quit. A
+  left a headset that became the default later unheard until VOCO quit. Each
+  read asks a connection to the sound server made for it (`default_lookup`),
+  never the capture worker's own, which lasts: PipeWire's Pulse server answers
+  each connection from that connection's copy of the default, and PipeWire
+  sends a change of it to no connection that exists while another client is
+  connecting. The worker's connection then named the earlier default until
+  the default changed again, and every dictation recorded that microphone.
+  Its answer stands only where no other connection opens. A
   microphone the person chose stays until VOCO quits or it disappears. On X11, a shortcut pressed while VOCO launches
   opens the microphone stream ahead of its start: a start that fails before
   its capture closes that stream, and one that no start took within 5 s is

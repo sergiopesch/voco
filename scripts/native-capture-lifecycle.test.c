@@ -70,8 +70,61 @@ pa_context_state_t pa_context_get_state(const pa_context *c) { assert(c==&contex
 pa_operation *pa_context_get_source_info_by_index(pa_context *c,uint32_t index,pa_source_info_cb_t cb,void *data) {
     (void)c;(void)index;(void)cb;(void)data; assert(!"unexpected source recheck"); return NULL;
 }
+/* A default-source look-up's whole connection: the server answers one step
+ * for each dispatch, as the script says. */
+struct pa_mainloop { unsigned freed; };
+enum lookup_script { LOOKUP_ANSWERS, LOOKUP_NO_DEFAULT, LOOKUP_REFUSED, LOOKUP_NO_CONNECTION, LOOKUP_SILENT, LOOKUP_NO_REQUEST };
+static struct pa_mainloop lookup_loop;
+static enum lookup_script lookup_script;
+static bool lookup_running;
+static pa_context_notify_cb_t lookup_state_cb;
+static void *lookup_state_data;
+static pa_server_info_cb_t lookup_info_cb;
+static void *lookup_info_data;
+static const char *lookup_name;
+static unsigned lookup_dispatches, lookup_disconnects, lookup_unrefs, lookup_waited_ms;
+static int lookup_longest_wait;
+pa_mainloop *pa_mainloop_new(void) { lookup_loop.freed=0; return &lookup_loop; }
+pa_mainloop_api *pa_mainloop_get_api(pa_mainloop *m) { assert(m==&lookup_loop); return NULL; }
+void pa_mainloop_free(pa_mainloop *m) { assert(m==&lookup_loop && !m->freed); m->freed++; }
+pa_context *pa_context_new(pa_mainloop_api *api,const char *name) {
+    assert(!api && !strcmp(name,"VOCO")); context.state=PA_CONTEXT_UNCONNECTED; lookup_running=true; return &context;
+}
+void pa_context_set_state_callback(pa_context *c,pa_context_notify_cb_t cb,void *data) { assert(c==&context); lookup_state_cb=cb; lookup_state_data=data; }
+int pa_context_connect(pa_context *c,const char *server,pa_context_flags_t flags,const pa_spawn_api *api) {
+    assert(c==&context && !strcmp(server,"unix:/fixture") && flags==PA_CONTEXT_NOAUTOSPAWN && !api);
+    if(lookup_script==LOOKUP_NO_CONNECTION)return -1;
+    c->state=PA_CONTEXT_CONNECTING; return 0;
+}
+void pa_context_disconnect(pa_context *c) { assert(c==&context && !lookup_state_cb); lookup_disconnects++; }
+void pa_context_unref(pa_context *c) { assert(c==&context && lookup_disconnects==1); lookup_unrefs++; lookup_running=false; }
+int pa_mainloop_prepare(pa_mainloop *m,int timeout) {
+    assert(m==&lookup_loop && timeout>0 && timeout<=VC_LOOKUP_MS);
+    if(timeout>lookup_longest_wait)lookup_longest_wait=timeout;
+    /* A server that says nothing keeps the poll waiting its whole timeout. */
+    if(lookup_script==LOOKUP_SILENT) { fake_ms+=(uint64_t)timeout; lookup_waited_ms+=(unsigned)timeout; }
+    return 0;
+}
+int pa_mainloop_poll(pa_mainloop *m) { assert(m==&lookup_loop); return 0; }
+int pa_mainloop_dispatch(pa_mainloop *m) {
+    assert(m==&lookup_loop && lookup_state_cb);
+    if(lookup_script==LOOKUP_SILENT)return 0;
+    if(!lookup_dispatches++) {
+        context.state=lookup_script==LOOKUP_REFUSED?PA_CONTEXT_FAILED:PA_CONTEXT_READY;
+        lookup_state_cb(&context,lookup_state_data);
+        return 1;
+    }
+    assert(lookup_info_cb && lookup_dispatches==2);
+    pa_server_info info; memset(&info,0,sizeof info);
+    info.default_source_name=lookup_script==LOOKUP_NO_DEFAULT?NULL:lookup_name;
+    lookup_info_cb(&context,&info,lookup_info_data);
+    return 1;
+}
 pa_operation *pa_context_get_server_info(pa_context *c,pa_server_info_cb_t cb,void *data) {
-    (void)c;(void)cb;(void)data; assert(!"unexpected server recheck"); return NULL;
+    (void)c;
+    if(!lookup_running) { assert(!"unexpected server recheck"); return NULL; }
+    if(lookup_script==LOOKUP_NO_REQUEST)return NULL;
+    lookup_info_cb=cb; lookup_info_data=data; return make_op(NULL,data);
 }
 const char *pa_proplist_gets(const pa_proplist *p,const char *key) { (void)p;(void)key; assert(!"unexpected property query"); return NULL; }
 void pa_context_set_subscribe_callback(pa_context *c,pa_context_subscribe_cb_t cb,void *data) { (void)c;(void)cb;(void)data; assert(!"unexpected subscription setup"); }
@@ -355,6 +408,33 @@ static void bounded_pump(void) {
     p=fresh();iterate_error=true;vc_tick(p);assert(iterate_calls==1&&!strcmp(p->status.error,"mainloop-failed")&&p->stopping);free(p);
     puts("{\"case\":\"bounded-pump\",\"cases\":5,\"maximumDispatches\":64,\"maximumPumpMs\":2}");
 }
+static int look_up(enum lookup_script script,const char *name,char *out,size_t size) {
+    memset(ops,0,sizeof ops); nops=0; reject_operation=false; fake_ms=10000;
+    lookup_script=script; lookup_name=name; lookup_state_cb=NULL; lookup_info_cb=NULL;
+    lookup_dispatches=lookup_disconnects=lookup_unrefs=lookup_waited_ms=0; lookup_longest_wait=0;
+    int found=vc_default_name("unix:/fixture",out,size);
+    /* However it ends, the connection is closed once and nothing is left behind. */
+    assert(lookup_disconnects==1 && lookup_unrefs==1 && lookup_loop.freed==1 && !lookup_running && !lookup_state_cb);
+    for(unsigned i=0;i<nops;i++)assert(ops[i].released==1);
+    return found;
+}
+static void default_lookup_cases(void) {
+    char name[512];
+    memset(name,'x',sizeof name);
+    assert(look_up(LOOKUP_ANSWERS,"headset",name,sizeof name)==0 && !strcmp(name,"headset") && lookup_dispatches==2 && nops==1);
+    /* No default is an answer: the empty name. */
+    memset(name,'x',sizeof name);
+    assert(look_up(LOOKUP_NO_DEFAULT,NULL,name,sizeof name)==0 && !name[0]);
+    assert(look_up(LOOKUP_REFUSED,"headset",name,sizeof name)==-1 && lookup_dispatches==1 && !nops);
+    assert(look_up(LOOKUP_NO_CONNECTION,"headset",name,sizeof name)==-1 && !lookup_dispatches);
+    assert(look_up(LOOKUP_NO_REQUEST,"headset",name,sizeof name)==-1 && lookup_dispatches==1);
+    /* A server that never answers holds a start up for the bound and no longer. */
+    assert(look_up(LOOKUP_SILENT,"headset",name,sizeof name)==-1 && lookup_waited_ms==VC_LOOKUP_MS && lookup_longest_wait==VC_LOOKUP_MS && fake_ms==10000+VC_LOOKUP_MS);
+    /* A name the caller can't hold is no answer. */
+    char small[4];
+    assert(look_up(LOOKUP_ANSWERS,"headset",small,sizeof small)==-1);
+    puts("{\"case\":\"default-lookup\",\"cases\":7,\"waitsOnTheSocket\":true,\"longestWaitMs\":1000}");
+}
 int main(void) {
     overflow();for(unsigned i=0;i<3;i++)stop_case(i);for(unsigned i=0;i<4;i++)fault(i);cancel_case();
     const unsigned durations[]={200,500,1000,2000};
@@ -362,5 +442,6 @@ int main(void) {
     split_edge();capacity_edge();highwater_edge();wrap_edge();reuse_edge();ceiling_edge();terminal_tail_edge();occupancy_profile(56);occupancy_profile(63);
     duration_integrity();
     bounded_pump();
-    puts("{\"passed\":true,\"cases\":81,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
+    default_lookup_cases();
+    puts("{\"passed\":true,\"cases\":88,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
 }

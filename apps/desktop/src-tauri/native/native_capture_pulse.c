@@ -370,6 +370,62 @@ vc_pulse*vc_new(const char*socket_path) {
     if(pa_context_connect(p->context,socket_path,PA_CONTEXT_NOAUTOSPAWN,NULL)<0)fail(p,"server-connect-failed");
     return p;
 }
+/* The default source's name as a connection made for this call reports it;
+ * native_capture/mod.rs says why the lasting connection isn't asked. A start
+ * waits for this answer, so it waits on the socket, never in naps. */
+typedef struct {
+    bool done,failed;
+    char name[512];
+} default_lookup;
+static void lookup_info(pa_context*c,const pa_server_info*i,void*data) {
+    (void)c;
+    default_lookup*l=data;
+    if(!i) {
+        l->failed=true;
+        return;
+    }
+    /* No default, or a name VOCO couldn't list either, is no default. */
+    if(!copy_text(l->name,sizeof l->name,i->default_source_name))l->name[0]=0;
+    l->done=true;
+}
+static void lookup_state(pa_context*c,void*data) {
+    default_lookup*l=data;
+    switch(pa_context_get_state(c)) {
+        case PA_CONTEXT_READY: {
+            pa_operation*o=pa_context_get_server_info(c,lookup_info,l);
+            if(o)pa_operation_unref(o);
+            else l->failed=true;
+        }
+        break;
+        case PA_CONTEXT_FAILED:case PA_CONTEXT_TERMINATED:l->failed=true;
+        break;
+        default:break;
+    }
+}
+int vc_default_name(const char*socket_path,char*out,size_t size) {
+    default_lookup l= {
+        0
+    };
+    int found=-1;
+    pa_mainloop*loop=pa_mainloop_new();
+    if(!loop)return -1;
+    pa_context*context=pa_context_new(pa_mainloop_get_api(loop),"VOCO");
+    if(context) {
+        pa_context_set_state_callback(context,lookup_state,&l);
+        if(pa_context_connect(context,socket_path,PA_CONTEXT_NOAUTOSPAWN,NULL)>=0) {
+            uint64_t until=now_ms()+VC_LOOKUP_MS;
+            for(uint64_t now=now_ms(); !l.done&&!l.failed&&now<until; now=now_ms()) {
+                if(pa_mainloop_prepare(loop,(int)(until-now))<0||pa_mainloop_poll(loop)<0||pa_mainloop_dispatch(loop)<0)break;
+            }
+        }
+        if(l.done&&copy_text(out,size,l.name))found=0;
+        pa_context_set_state_callback(context,NULL,NULL);
+        pa_context_disconnect(context);
+        pa_context_unref(context);
+    }
+    pa_mainloop_free(loop);
+    return found;
+}
 void vc_cancel(vc_pulse*p) {
     detach_stream(p);
     reset_duration_integrity(p);

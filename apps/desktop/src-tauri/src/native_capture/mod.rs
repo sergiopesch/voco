@@ -197,10 +197,22 @@ impl Session {
         }
     }
 }
+/// The token of the source named `name` that VOCO can record, which needs its
+/// PipeWire serial.
+fn default_token(sources: &[Source], name: &str) -> Option<String> {
+    sources
+        .iter()
+        .find(|s| !name.is_empty() && s.name == name && s.object_serial.is_some())
+        .map(|s| s.selection_token.clone())
+}
+type DefaultLookup = Box<dyn FnOnce() -> Result<String, String> + Send>;
 trait CaptureBackend {
     fn connect() -> Result<Self, String>
     where
         Self: Sized;
+    /// Asks a connection of its own, made when the answer is called for, for
+    /// the name of the system's default source, empty when there is none.
+    fn default_lookup(&self) -> DefaultLookup;
     fn enumerate(&mut self, epoch: u64) -> Result<(u64, Vec<Source>, Option<String>), String>;
     fn begin(&mut self, source: &Source) -> Result<(), String>;
     fn tick(&mut self);
@@ -381,14 +393,38 @@ impl<B: CaptureBackend> Worker<B> {
                     self.epoch += 1;
                 }
                 let epoch = self.epoch;
-                let (revision, sources, default_selection_token) =
-                    match self.pulse()?.enumerate(epoch) {
-                        Ok(catalog) => catalog,
-                        Err(error) => {
-                            self.disconnect();
-                            return Err(error);
-                        }
-                    };
+                let pulse = self.pulse()?;
+                // The default is the one a connection made for this list
+                // names. PipeWire's Pulse server answers each connection from
+                // that connection's own copy of the default, and PipeWire
+                // sends a change of it to no connection that exists while
+                // another client is connecting. This connection, which lasts,
+                // then named the earlier default until the default changed
+                // again, and every dictation recorded that microphone. Its
+                // answer stands only where no other connection opens. A
+                // dictation's start waits for this list, so the other
+                // connection is asked while this one lists its sources.
+                let lookup = pulse.default_lookup();
+                let (catalog, default_now) = thread::scope(|scope| {
+                    let asked = thread::Builder::new()
+                        .name("voco-default-source".into())
+                        .spawn_scoped(scope, lookup);
+                    (
+                        pulse.enumerate(epoch),
+                        asked.ok().and_then(|asked| asked.join().ok()),
+                    )
+                });
+                let (revision, sources, connection_default) = match catalog {
+                    Ok(catalog) => catalog,
+                    Err(error) => {
+                        self.disconnect();
+                        return Err(error);
+                    }
+                };
+                let default_selection_token = match default_now {
+                    Some(Ok(name)) => default_token(&sources, &name),
+                    _ => connection_default,
+                };
                 self.sources = sources.clone();
                 // Catalog refresh does not grant a newly returned selection token.
                 if self

@@ -47,6 +47,7 @@ unsafe extern "C" {
     fn vc_new(socket: *const c_char) -> *mut std::ffi::c_void;
     fn vc_free(p: *mut std::ffi::c_void);
     fn vc_enumerate(p: *mut std::ffi::c_void, out: *mut Catalog) -> c_int;
+    fn vc_default_name(socket: *const c_char, out: *mut c_char, size: usize) -> c_int;
     fn vc_begin(p: *mut std::ffi::c_void, source: *const RawSource) -> c_int;
     fn vc_tick(p: *mut std::ffi::c_void);
     fn vc_stop(p: *mut std::ffi::c_void);
@@ -113,6 +114,13 @@ impl Pulse {
                 .unwrap_or(crate::confinement::MICROPHONE_DETAIL)
                 .into());
         }
+        let socket = Self::socket()?;
+        let ptr = NonNull::new(unsafe { vc_new(socket.as_ptr()) })
+            .ok_or("Native Pulse allocation failed")?;
+        Ok(Self { ptr, catalog: None })
+    }
+    /// The sound server's address for libpulse.
+    fn socket() -> Result<CString, String> {
         // Never consult PULSE_SERVER or autospawn: use this process user's existing socket.
         let uid = unsafe { libc::getuid() };
         let path = format!("/run/user/{uid}/pulse/native");
@@ -122,15 +130,25 @@ impl Pulse {
         if !meta.file_type().is_socket() || meta.uid() != uid {
             return Err("Pulse socket identity is invalid".into());
         }
-        let socket = CString::new(format!("unix:{path}")).map_err(|e| e.to_string())?;
-        let ptr = NonNull::new(unsafe { vc_new(socket.as_ptr()) })
-            .ok_or("Native Pulse allocation failed")?;
-        Ok(Self { ptr, catalog: None })
+        CString::new(format!("unix:{path}")).map_err(|e| e.to_string())
     }
 }
 impl CaptureBackend for Pulse {
     fn connect() -> Result<Self, String> {
         Self::connect_after(crate::confinement::microphone_access)
+    }
+    /// Asks nothing about what the snap may record: this connection exists,
+    /// and the look-up's own records nothing.
+    fn default_lookup(&self) -> super::DefaultLookup {
+        let socket = Self::socket();
+        Box::new(move || {
+            let socket = socket?;
+            let mut name = [0 as c_char; 512];
+            if unsafe { vc_default_name(socket.as_ptr(), name.as_mut_ptr(), name.len()) } != 0 {
+                return Err("Default source look-up unavailable".into());
+            }
+            text(&name)
+        })
     }
     fn enumerate(&mut self, epoch: u64) -> Result<(u64, Vec<Source>, Option<String>), String> {
         let mut catalog = empty_catalog();

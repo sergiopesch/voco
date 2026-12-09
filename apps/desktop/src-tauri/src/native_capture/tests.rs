@@ -48,11 +48,27 @@ struct Fake {
     catalog_revision: u64,
     catalog_sources: Option<Vec<Source>>,
     default_index: Option<u32>,
+    /// What a connection made now would say; unset, it agrees with this one.
+    new_connection_default: Option<Result<String, String>>,
     fail_blocks: bool,
 }
 impl CaptureBackend for Fake {
     fn connect() -> Result<Self, String> {
         Ok(Self::default())
+    }
+    fn default_lookup(&self) -> DefaultLookup {
+        let answer = self.new_connection_default.clone().unwrap_or_else(|| {
+            let sources = self
+                .catalog_sources
+                .clone()
+                .unwrap_or_else(|| vec![source()]);
+            Ok(sources
+                .iter()
+                .find(|s| s.index == self.default_index.unwrap_or(4))
+                .map(|s| s.name.clone())
+                .unwrap_or_default())
+        });
+        Box::new(move || answer)
     }
     fn enumerate(&mut self, epoch: u64) -> Result<(u64, Vec<Source>, Option<String>), String> {
         let mut sources = self
@@ -512,6 +528,63 @@ fn cancelling_session_lease_failure_revokes_even_if_c_status_is_healthy() {
     worker.handle(Request::Cancel(identity())).unwrap();
     assert!(worker.pulse.is_none());
     assert!(worker.approved.is_none());
+}
+
+/// An idle worker whose connection lists `explicit-source`, a headset and a
+/// source without a PipeWire serial, and still names `explicit-source` as the
+/// default.
+fn idle_with_a_headset(new_connection_default: Result<&str, &str>) -> Worker<Fake> {
+    let mut worker = active();
+    worker.handle(Request::Cancel(identity())).unwrap();
+    let mut headset = source();
+    headset.index = 9;
+    headset.name = "headset".into();
+    headset.object_serial = Some("99".into());
+    let mut unrecordable = source();
+    unrecordable.index = 11;
+    unrecordable.name = "no-serial".into();
+    unrecordable.object_serial = None;
+    let backend = worker.pulse.as_mut().unwrap();
+    backend.catalog_sources = Some(vec![source(), headset, unrecordable]);
+    backend.default_index = Some(4);
+    backend.new_connection_default =
+        Some(new_connection_default.map(Into::into).map_err(Into::into));
+    worker
+}
+fn listed_default(worker: &mut Worker<Fake>) -> Option<String> {
+    let Response::Sources(list) = worker.handle(Request::List).unwrap() else {
+        panic!("catalog expected")
+    };
+    list.default_selection_token.map(|token| {
+        let source = list.sources.iter().find(|s| s.selection_token == token);
+        source.expect("the default is a listed source").name.clone()
+    })
+}
+
+/// PipeWire can leave a connection that lasts with the default of before a
+/// change: the headset that became the default was never recorded.
+#[test]
+fn a_list_names_the_default_a_new_connection_reports_not_its_own() {
+    let mut worker = idle_with_a_headset(Ok("headset"));
+    assert_eq!(listed_default(&mut worker).as_deref(), Some("headset"));
+}
+
+#[test]
+fn a_list_keeps_its_connections_default_where_no_other_connection_opens() {
+    let mut worker = idle_with_a_headset(Err("server-connect-failed"));
+    assert_eq!(
+        listed_default(&mut worker).as_deref(),
+        Some("explicit-source")
+    );
+    assert!(worker.pulse.is_some());
+}
+
+#[test]
+fn a_default_that_cannot_be_recorded_is_no_default() {
+    for name in ["", "unlisted", "no-serial"] {
+        let mut worker = idle_with_a_headset(Ok(name));
+        assert_eq!(listed_default(&mut worker), None, "{name:?}");
+    }
 }
 
 #[test]

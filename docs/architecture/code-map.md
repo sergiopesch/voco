@@ -56,7 +56,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `digest_hex.rs` — Lowercase hex for SHA-256 digests.
 - `native_capture_commands.rs` — Tauri commands for native capture and for the label of the system's default microphone, callable only from VOCO's main page.
 - `native_capture/mod.rs` — Native capture manager: the capture worker, the 5 ms pump, the 5-second drain lease and retained audio.
-- `native_capture/pulse.rs` — Rust side of the libpulse shim; libpulse types stay in C.
+- `native_capture/pulse.rs` — Rust side of the libpulse shim; libpulse types stay in C. Reads the system's default source on a connection of its own.
 - `native_capture/protocol.rs` — Packets and acknowledgements between native capture and the renderer.
 - `native_capture/audit.rs` — Opt-in, one-shot capture audit for debugging.
 - `native_capture/retained.rs` — Opt-in record of the audio the renderer retained, for the same audit.
