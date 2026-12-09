@@ -835,6 +835,13 @@ try:
         subprocess.run(['xdotool', 'key', '--clearmodifiers', SHORTCUT['keys']], check=True)
         wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'actual capture')
     note_focus('recording')
+    if case == 'default-microphone':
+        # WebKit names its microphones only once one has been opened, so this first start also opened the one
+        # WebKit chooses. VOCO stops no stream at the moment it starts, which can hang WebKit for good, so that
+        # one stays open until it is 250 ms old (audioInput.ts) and then goes: one stream is left.
+        wait_for(lambda: sum('WebKitWebProcess' in block for block in subprocess.check_output(
+            [os.environ['VOCO_NATIVE_PACTL'], 'list', 'source-outputs'], text=True).split('Source Output #')) == 1,
+            'the stream VOCO opened for the microphones\' names to close', timeout=5)
     pulse_outputs = subprocess.check_output([os.environ['VOCO_NATIVE_PACTL'], 'list', 'source-outputs'], text=True)
     observable_fields = ('Source Output #', 'Driver:', 'Source:', 'Sample Specification:', 'Corked:', 'Mute:', 'application.name =', 'application.process.binary =')
     if case == 'default-microphone':

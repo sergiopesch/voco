@@ -255,6 +255,21 @@ and the update check. [The snap](#the-snap) lists its rules.
   and carries silence, and VOCO recognizes nothing. The rate is only ever
   `ideal`, and each fallback keeps it: only the last resort, after a
   microphone refused it too, asks for a microphone and nothing else.
+- Where the window captures, no microphone stream is stopped within 250 ms
+  of its start. `stopMicrophoneStream` in `audioInput.ts` is the only code
+  that stops one, and lint refuses any other. GStreamer's base source leaves
+  the end of a flush to its streaming thread, which carries it out when it
+  next reads (`pending_unlock_stop`), with no lock against a flush that comes
+  in between. A stop at the moment of the start lands there: it sets the
+  PipeWire source flushing, the streaming thread clears that and waits for a
+  buffer its stopped stream never gives, and WebKit's main thread waits for
+  that thread. The window then answers nothing until VOCO is quit, and one
+  microphone stream stays open. WebKit names its microphones only once one
+  has been opened, so with none chosen the first start of a page opens the
+  one WebKit chooses, and stopped it at once: about one start in a hundred
+  hung there. That stream now asks for the rate like every other. A stream
+  to stop sooner, that one or a cancelled start's, stays open, unread, until
+  it is 250 ms old, while the default microphone opens beside it.
 
 ### Delivery
 

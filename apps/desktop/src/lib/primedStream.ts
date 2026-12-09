@@ -1,3 +1,4 @@
+import { stopMicrophoneStream } from "./audioInput";
 import type { DictationSessionPhase } from "./dictationSession";
 
 /** How long a microphone stream opened ahead of a start waits for it. The
@@ -16,7 +17,7 @@ export function expirePrimedStream(
 ): void {
   setTimeout(() => {
     if (primed.current !== stream || phase() === "starting") return;
-    stream.getTracks().forEach((track) => track.stop());
+    stopMicrophoneStream(stream);
     primed.current = null;
   }, PRIMED_STREAM_MS);
 }

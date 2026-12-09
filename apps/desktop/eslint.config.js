@@ -15,6 +15,26 @@ export default tseslint.config(
     },
   },
   {
+    // A microphone stream stopped at the moment it starts can hang WebKit for
+    // good, so only stopMicrophoneStream, which waits until the stream is old
+    // enough, stops one (audioInput.ts).
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/audioInput.ts", "src/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.property.name='stop'][callee.object.name=/[Tt]rack$/]",
+          message: "Stop a microphone stream with stopMicrophoneStream (audioInput.ts).",
+        },
+        {
+          selector: "CallExpression[callee.property.name='getUserMedia']",
+          message: "Open a microphone with openMicrophoneStream (audioInput.ts), which notes when the stream started.",
+        },
+      ],
+    },
+  },
+  {
     ignores: ["dist/", "src-tauri/", "public/"],
   },
 );

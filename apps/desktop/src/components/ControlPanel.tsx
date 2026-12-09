@@ -18,7 +18,7 @@ import type {
 } from "@/types";
 import { isDictationActive } from "@/lib/activityMode";
 import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
-import { openMicrophoneStream } from "@/lib/audioInput";
+import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
 import { DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
@@ -489,7 +489,7 @@ export function ControlPanel({
       ownedSource?.disconnect();
       ownedAnalyser?.disconnect();
       void ownedContext?.close().catch(() => {});
-      ownedStream?.getTracks().forEach((track) => track.stop());
+      stopMicrophoneStream(ownedStream);
     };
 
     const tick = () => {
@@ -506,7 +506,7 @@ export function ControlPanel({
     void openMicrophoneStream(selectedDeviceId)
       .then(async (nextStream) => {
         if (cancelled) {
-          nextStream.getTracks().forEach((track) => track.stop());
+          stopMicrophoneStream(nextStream);
           return;
         }
         stream = nextStream;

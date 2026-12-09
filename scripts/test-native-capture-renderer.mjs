@@ -483,7 +483,8 @@ try {
         await finishSetup();
       await assertOnboardingHidden();
       assert.equal(await page.evaluate(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin')),false);
-      assert.equal(await page.evaluate(()=>window.tracks.every(t=>t.readyState==='ended')),true);
+      // A stream that has only just opened is stopped when it is old enough (audioInput.ts).
+      await page.waitForFunction(()=>window.tracks.every(t=>t.readyState==='ended'),null,{timeout:2000});
       await noOutput();
       assert.equal(await page.evaluate(()=>window.config.selectedMic),'previous-mic');
       assert.equal(await page.evaluate(()=>window.store.getState().selectedDeviceId),'previous-mic');

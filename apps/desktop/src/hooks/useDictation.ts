@@ -4,7 +4,7 @@ import {
   createAudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError,CAPTURE_INPUT_INTERRUPTED,createAudioCaptureFlush } from "@/lib/audioCaptureFlush";
-import { openMicrophoneStreamWithDiagnostics } from "@/lib/audioInput";
+import { openMicrophoneStreamWithDiagnostics, stopMicrophoneStream } from "@/lib/audioInput";
 import {
   calculateVisualAudioLevelFromSamples,
 } from "@/lib/audioLevel";
@@ -180,7 +180,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     const promise = openTracedMicrophoneStream(deviceId)
       .then((stream) => {
         if (disposedRef.current || lifecycleEpochRef.current !== lifecycleEpoch || useStore.getState().selectedDeviceId !== deviceId) {
-          stream.getTracks().forEach((track) => track.stop());
+          stopMicrophoneStream(stream);
           throw new Error("Primed microphone selection is no longer current.");
         }
         primedStreamRef.current = stream;
@@ -422,7 +422,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     for (const node of [worklet, processor, sink, source]) {
       try { node?.disconnect(); } catch { /* Continue releasing the rest of the capture graph. */ }
     }
-    stream?.getTracks().forEach((track) => track.stop());
+    stopMicrophoneStream(stream);
   }
 
   if (recordingRef.current === null) {

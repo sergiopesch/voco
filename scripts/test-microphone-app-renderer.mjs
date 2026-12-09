@@ -220,8 +220,9 @@ try {
             assert.equal(await page.evaluate(() => window.store.getState().microphoneReady), false);
             if (transition === 'recording')
                 assert.equal(await page.evaluate(() => window.store.getState().status), 'recording');
+            // The probe's stream has only just opened: it is stopped when it is old enough (audioInput.ts).
             if (outcome === 'success')
-                assert.equal(await page.evaluate(() => window.tracks.at(-1).stops), 1);
+                await page.waitForFunction(() => window.tracks.at(-1).stops === 1, null, {timeout: 2000});
             assert.notEqual(await page.evaluate(() => window.store.getState().microphonePermission), 'denied');
             results.push({
                 case: 'late-retry-' + transition + '-' + outcome,
@@ -299,7 +300,8 @@ try {
         await page.getByText(message, {exact:true}).waitFor();
         assert.equal(await page.evaluate(() => window.contexts.at(-1).state), 'closed');
         assert.equal(await page.evaluate(() => window.contexts.at(-1).sourceConnections), 0);
-        assert.equal(await page.evaluate(() => window.tracks.at(-1).readyState), 'ended');
+        // A stream that has only just opened is stopped when it is old enough (audioInput.ts).
+        await page.waitForFunction(() => window.tracks.at(-1).readyState === 'ended', null, {timeout: 2000});
         results.push({case:'preview-resume-'+mode,passed:true});
     }
     for (const transition of ['selection', 'unmount']) {
@@ -313,7 +315,7 @@ try {
         await page.evaluate(() => window.pendingResumes[0].resolve());
         await page.waitForTimeout(30);
         assert.equal(await page.evaluate(() => window.pendingResumes[0].context.sourceConnections), 0);
-        assert.equal(await page.evaluate(() => window.tracks[0].readyState), 'ended');
+        await page.waitForFunction(() => window.tracks[0].readyState === 'ended', null, {timeout: 2000});
         if (transition === 'selection') {
             await page.waitForFunction(() => window.pendingResumes.length === 2);
             await page.evaluate(() => window.pendingResumes[1].resolve());
@@ -327,6 +329,7 @@ try {
     await page.evaluate(() => window.reactRoot.unmount());
     await page.waitForFunction(() => window.pendingResumes[0].context.state === 'closed');
     await page.evaluate(() => window.pendingResumes[0].reject(new Error('Late resume rejection')));
+    await page.waitForFunction(() => window.tracks[0].stops === 1, null, {timeout: 2000});
     await page.waitForTimeout(40);
     assert.equal(await page.evaluate(() => window.pendingResumes[0].context.closeCalls), 1);
     assert.equal(await page.evaluate(() => window.tracks[0].stops), 1);
