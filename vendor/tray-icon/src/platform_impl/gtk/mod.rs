@@ -20,12 +20,26 @@ pub struct TrayIcon {
     menu: Option<Box<dyn muda::ContextMenu>>,
 }
 
+/// Selects the image at `path` by the name of its file without the extension,
+/// in its folder as the icon theme path. A host such as swaybar looks only for
+/// `<IconThemePath>/<IconName>.<extension>` and draws its missing-icon image
+/// for a full path. A path without a folder and a name keeps the full path.
+fn select_icon(indicator: &mut AppIndicator, path: &Path, description: &str) {
+    match (path.parent(), path.file_stem()) {
+        (Some(folder), Some(name)) => {
+            indicator.set_icon_theme_path(&folder.to_string_lossy());
+            indicator.set_icon_full(&name.to_string_lossy(), description);
+        }
+        _ => indicator.set_icon_full(&path.to_string_lossy(), description),
+    }
+}
+
 impl TrayIcon {
     pub fn set_icon_path(&mut self, path: &Path) -> crate::Result<()> {
         if !path.is_absolute() || !path.is_file() {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "Expected an absolute icon file").into());
         }
-        self.indicator.set_icon_full(&path.to_string_lossy(), "tray icon");
+        select_icon(&mut self.indicator, path, "tray icon");
         Ok(())
     }
 
@@ -33,14 +47,13 @@ impl TrayIcon {
         let mut indicator = AppIndicator::new(&format!("tray-icon tray app {}", id.as_ref()), "");
         indicator.set_status(AppIndicatorStatus::Active);
 
-        let (parent_path, icon_path) = temp_icon_path(attrs.temp_dir_path.as_ref(), &id, 0)?;
+        let (_, icon_path) = temp_icon_path(attrs.temp_dir_path.as_ref(), &id, 0)?;
 
         if let Some(icon) = attrs.icon {
             icon.inner.write_to_png(&icon_path)?;
         }
 
-        indicator.set_icon_theme_path(&parent_path.to_string_lossy());
-        indicator.set_icon_full(&icon_path.to_string_lossy(), "icon");
+        select_icon(&mut indicator, &icon_path, "icon");
 
         if let Some(menu) = &attrs.menu {
             indicator.set_menu(&mut menu.gtk_context_menu());
@@ -64,17 +77,13 @@ impl TrayIcon {
 
         self.counter += 1;
 
-        let (parent_path, icon_path) =
-            temp_icon_path(self.temp_dir_path.as_ref(), &self.id, self.counter)?;
+        let (_, icon_path) = temp_icon_path(self.temp_dir_path.as_ref(), &self.id, self.counter)?;
 
         if let Some(icon) = icon {
             icon.inner.write_to_png(&icon_path)?;
         }
 
-        self.indicator
-            .set_icon_theme_path(&parent_path.to_string_lossy());
-        self.indicator
-            .set_icon_full(&icon_path.to_string_lossy(), "tray icon");
+        select_icon(&mut self.indicator, &icon_path, "tray icon");
         self.path = icon_path;
 
         Ok(())

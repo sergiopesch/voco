@@ -845,7 +845,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   shifts the indicators on its left, VOCO included. Never hide it or hold a stream
   open to avoid that.
 - Keep tray PNG paths immutable for the process lifetime, and keep explicit Stop
-  actions.
+  actions. The fallback tray names each icon by its file's name without the
+  extension, with its folder as the icon theme path, never by a full path:
+  swaybar looks only for `<IconThemePath>/<IconName>.<extension>` and drew its
+  missing-icon face for a path.
 
 ### Onboarding
 

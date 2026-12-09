@@ -299,8 +299,11 @@ try:
         report['fallbackLabel'] = tray_property('XAyatanaLabel')
         # Only startup and setup problems carry a label; Ready and dictating share the bare icon.
         assert report['fallbackLabel'] in ['', 'Starting VOCO', 'Check setup']
-        old_icon = Path(tray_property('IconName'))
-        assert old_icon.exists()
+        # The icon is exported by name in its own folder, which swaybar needs.
+        icon_name = tray_property('IconName')
+        assert icon_name and '/' not in icon_name and not icon_name.endswith('.png'), icon_name
+        old_icon = Path(tray_property('IconThemePath')) / (icon_name + '.png')
+        assert old_icon.exists(), old_icon
         pump(2)
         assert old_icon.exists(), 'Advertised icon deleted while delayed reader still needs it'
         icon_files = list(old_icon.parent.glob('*.png'))
