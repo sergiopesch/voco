@@ -15,6 +15,42 @@ export interface OpenMicrophoneStreamResult {
   stream: MediaStream;
 }
 
+/** How old a microphone stream is before VOCO stops it. A stop at the moment
+ * of the start can hang WebKit for good. GStreamer's base source leaves the
+ * end of a flush to its streaming thread, which carries it out when it next
+ * reads (`pending_unlock_stop` in gstbasesrc.c), with no lock against a new
+ * flush in between. A stop that lands there sets the PipeWire source flushing,
+ * the streaming thread then clears it, and waits for a buffer its stopped
+ * stream never gives, while WebKit's main thread waits for that thread. The
+ * window answers nothing from then on, and one microphone stream stays open.
+ * The streaming thread clears that flush within a moment of the start, so a
+ * stream this old is past it. */
+export const MICROPHONE_STOP_MIN_AGE_MS = 250;
+
+const streamStartedAt = new WeakMap<MediaStream, number>();
+
+/** Every microphone request, so each stream's start is known. */
+async function requestMicrophone(audio: MediaTrackConstraints | true): Promise<MediaStream> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio });
+  streamStartedAt.set(stream, performance.now());
+  return stream;
+}
+
+/** The only way VOCO stops a microphone stream: at once when the stream is
+ * `MICROPHONE_STOP_MIN_AGE_MS` old, and otherwise when it is. The caller is
+ * done with the stream either way. */
+export function stopMicrophoneStream(stream: MediaStream | null | undefined): void {
+  if (!stream) return;
+  const stop = () => stream.getTracks().forEach((track) => track.stop());
+  const startedAt = streamStartedAt.get(stream);
+  const wait = startedAt === undefined ? 0 : MICROPHONE_STOP_MIN_AGE_MS - (performance.now() - startedAt);
+  if (wait > 0) {
+    setTimeout(stop, wait);
+  } else {
+    stop();
+  }
+}
+
 interface AudioInputDeviceCandidate {
   deviceId: string;
   kind: MediaDeviceKind;
@@ -77,10 +113,7 @@ async function resolvePreferredAudioInputDeviceId(
     return resolvedDeviceId;
   }
 
-  const permissionStream = await navigator.mediaDevices
-    .getUserMedia({ audio: true })
-    .catch(() => null);
-  permissionStream?.getTracks().forEach((track) => track.stop());
+  stopMicrophoneStream(await requestMicrophone(buildMinimalAudioConstraints(null)).catch(() => null));
 
   const refreshedDevices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
   resolvedDeviceId = chooseAudioInputDeviceId(preferredDeviceId, refreshedDevices);
@@ -112,11 +145,10 @@ async function resolveDefaultAudioInputDeviceId(): Promise<string | null> {
   }
   let devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
   if (!devices.some((device) => device.kind === "audioinput" && device.label)) {
-    // WebKit names its devices only once a microphone has been opened.
-    const permissionStream = await navigator.mediaDevices
-      .getUserMedia({ audio: true })
-      .catch(() => null);
-    permissionStream?.getTracks().forEach((track) => track.stop());
+    // WebKit names its devices only once a microphone has been opened: the one
+    // it chooses, asked for the rate like every other, and closed when it is
+    // old enough to stop.
+    stopMicrophoneStream(await requestMicrophone(buildMinimalAudioConstraints(null)).catch(() => null));
     devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
   }
   return chooseDefaultAudioInputDeviceId(defaultLabel, devices);
@@ -176,9 +208,7 @@ export async function openMicrophoneStreamWithDiagnostics(
   const selectedDeviceConfigured = Boolean(deviceId);
   const systemDefaultResolved = !deviceId && resolvedDeviceId !== null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: buildAudioConstraints(resolvedDeviceId),
-    });
+    const stream = await requestMicrophone(buildAudioConstraints(resolvedDeviceId));
     return { fallbackStage: "none", selectedDeviceConfigured, systemDefaultResolved, stream };
   } catch (error) {
     if (!isConstraintFailure(error)) {
@@ -187,9 +217,7 @@ export async function openMicrophoneStreamWithDiagnostics(
   }
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: buildMinimalAudioConstraints(resolvedDeviceId),
-    });
+    const stream = await requestMicrophone(buildMinimalAudioConstraints(resolvedDeviceId));
     return {
       fallbackStage: "minimal-constraints",
       selectedDeviceConfigured,
@@ -207,9 +235,7 @@ export async function openMicrophoneStreamWithDiagnostics(
   // is the one Debian 13 answers with silence.
   if (resolvedDeviceId) {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: buildMinimalAudioConstraints(null),
-      });
+      const stream = await requestMicrophone(buildMinimalAudioConstraints(null));
       return {
         fallbackStage: "default-device",
         selectedDeviceConfigured,
@@ -223,7 +249,7 @@ export async function openMicrophoneStreamWithDiagnostics(
     }
   }
 
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const stream = await requestMicrophone(true);
   return {
     fallbackStage: "default-device",
     selectedDeviceConfigured,
@@ -233,6 +259,5 @@ export async function openMicrophoneStreamWithDiagnostics(
 }
 
 export async function probeMicrophoneAccess(deviceId: string | null): Promise<void> {
-  const stream = await openMicrophoneStream(deviceId);
-  stream.getTracks().forEach((track) => track.stop());
+  stopMicrophoneStream(await openMicrophoneStream(deviceId));
 }

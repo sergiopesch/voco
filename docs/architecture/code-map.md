@@ -142,7 +142,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `captureHealth.test.ts` — Capture liveness.
 - `captureDescriptor.ts` — Capture backend selection and the retained audio format.
 - `captureDescriptor.test.ts` — Retained audio format.
-- `audioInput.ts` — Opens the WebKit microphone stream at 44.1 kHz and picks the device: the chosen one, or the system's default by its label.
+- `audioInput.ts` — Opens the WebKit microphone stream at 44.1 kHz and picks the device: the chosen one, or the system's default by its label. The only code that stops a microphone stream, and never within 250 ms of its start.
 - `audioLevel.ts` — Level meter values for every capture path, shown in the window, the tray and the companion.
 - `nativeCapture.ts` — Renderer side of native capture: sources, packets and acknowledgements.
 - `nativeCapture.test.ts` — Native capture protocol and ownership.

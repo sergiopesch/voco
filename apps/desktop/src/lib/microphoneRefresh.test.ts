@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MicrophoneRefresh, microphoneAccessFailure, queryMicrophonePermission } from "./microphoneRefresh";
-import { probeMicrophoneAccess } from "./audioInput";
+import { MICROPHONE_STOP_MIN_AGE_MS, probeMicrophoneAccess } from "./audioInput";
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe("microphone refresh ownership", () => {
   it("ignores a slow empty enumeration after a newer hotplug result", async () => {
     const owner = new MicrophoneRefresh(); const a = deferred<string[]>(); const b = deferred<string[]>();
@@ -34,10 +34,14 @@ describe("microphone refresh ownership", () => {
     for (const name of ["NotFoundError", "OverconstrainedError", "NotReadableError", "Error"]) expect(microphoneAccessFailure(new DOMException("detail", name)).denied).toBe(false);
   });
   it("closes only the acquired probe stream even when its retry became stale", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const stop = vi.fn(); const otherStop = vi.fn(); const pending = deferred<MediaStream>(); const owner = new MicrophoneRefresh();
     vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => pending.promise } });
     const current = owner.beginRetry(); const operation = probeMicrophoneAccess(null); owner.invalidateRetry();
     pending.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream); await operation;
-    expect(current()).toBe(false); expect(stop).toHaveBeenCalledTimes(1); expect(otherStop).not.toHaveBeenCalled();
+    // The probe's stream has only just opened: it is stopped when it is old enough (audioInput.ts).
+    expect(current()).toBe(false); expect(stop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(MICROPHONE_STOP_MIN_AGE_MS);
+    expect(stop).toHaveBeenCalledTimes(1); expect(otherStop).not.toHaveBeenCalled();
   });
 });

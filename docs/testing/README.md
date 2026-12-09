@@ -135,7 +135,9 @@ fourteen cases:
 - **`default-microphone`:** the sound server lists a silent microphone before
   the clip's, the clip's is the system default, and no microphone is chosen in
   VOCO. The window's capture must record from the system default, found by its
-  label; otherwise it delivers as in `delivery`.
+  label, and the stream VOCO opened first, so that WebKit names its
+  microphones, must be gone: one stream is left. Otherwise it delivers as in
+  `delivery`.
 - **`recognition-failure`:** the speech worker stops answering once the first
   words are in the field, and recognition falls three seconds behind. VOCO
   must type the rest of what it had recognized, end the dictation by itself
