@@ -6,6 +6,8 @@
 #define VC_BLOCK_BYTES 35280
 #define VC_SLOTS 64
 #define VC_MAX_FRAMES UINT64_C(26460000)
+/* The longest a default-source look-up may hold up a dictation's start. */
+#define VC_LOOKUP_MS 1000
 /* This is VOCO's owned ABI. No libpulse structures cross it. */
 typedef struct vc_pulse vc_pulse;
 typedef struct {
@@ -27,6 +29,9 @@ typedef struct {
 vc_pulse *vc_new(const char *socket_path);
 void vc_free(vc_pulse *p);
 int vc_enumerate(vc_pulse *p, vc_catalog *out);
+/* The default source's name, empty for none, from a connection made and
+ * closed by this call. */
+int vc_default_name(const char *socket_path, char *out, size_t size);
 int vc_begin(vc_pulse *p, const vc_source *source);
 void vc_tick(vc_pulse *p);
 void vc_stop(vc_pulse *p);

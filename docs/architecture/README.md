@@ -51,7 +51,13 @@ dictationStream.ts        append-only: only the new suffix moves on
 On Wayland, Rust records through libpulse from PipeWire's PulseAudio service
 as 16-bit stereo at 44,100 Hz. A microphone choice names one source by its
 PipeWire `object.serial`, which PulseAudio itself doesn't set, so under plain
-PulseAudio VOCO lists every source as unavailable. Rust pumps the stream every
+PulseAudio VOCO lists every source as unavailable. With no microphone chosen,
+each start asks which source is the system's default on a connection to the
+sound server made for that question. The capture worker's own connection
+lasts, and PipeWire can leave such a connection with the default of before a
+change: its Pulse server answers each connection from that connection's own
+copy, and a change reaches no connection that exists while another client is
+connecting. Rust pumps the stream every
 5 ms while recording. Capture ends with "Renderer drain lease expired" if the
 renderer stops draining for 5 seconds, and only VOCO's main page may call it.
 On X11 the renderer captures through WebKit with an AudioWorklet. If WebKit
