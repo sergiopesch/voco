@@ -17,7 +17,8 @@ export type BindByHand = keyof typeof BIND_BY_HAND;
 
 function anyApp(byHand: BindByHand | null): string {
   const how = byHand
-    ? `add a line such as ${BIND_BY_HAND[byHand].files.map(({ file, lines }) => `${lines[0]} to ${file}`).join(", or ")}`
+    ? `add ${BIND_BY_HAND[byHand].files.map(({ file, lines }) =>
+      `${lines.length === 1 ? "a line" : "lines"} such as ${lines.join(" and ")} to ${file}`).join(", or ")}`
     : "assign the command voco --toggle to a shortcut in your desktop's keyboard settings";
   return `To dictate into other apps, start dictation from the tray or ${how}.`;
 }

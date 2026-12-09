@@ -202,8 +202,8 @@ impl Observations {
                 // The lines are command_binding.rs's, which a test compares.
                 match snapshot.compositor {
                     None => "No shortcut reaches VOCO yet. Assign the command voco --toggle to a key in your desktop's keyboard settings, or start dictation from the tray.",
-                    Some(ByHand::Sway) => "No shortcut reaches VOCO yet. Add a line such as bindsym F8 exec voco --toggle to Sway's configuration, or start dictation from the tray.",
-                    Some(ByHand::Hyprland) => r#"No shortcut reaches VOCO yet. Add a line such as bind = , F8, exec, voco --toggle to hyprland.conf, or hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua, or start dictation from the tray."#,
+                    Some(ByHand::Sway) => "No shortcut reaches VOCO yet. Add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration, or start dictation from the tray.",
+                    Some(ByHand::Hyprland) => r#"No shortcut reaches VOCO yet. Add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua, or start dictation from the tray."#,
                 },
             ),
             None => status(None, "unavailable", "No working route is currently confirmed for this shortcut. Start dictation from the tray."),

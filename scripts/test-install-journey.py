@@ -361,7 +361,7 @@ voco_ui_close
                                'hyprland': ('Hyprland', 'hyprland.conf or hyprland.lua')}[compositor]
                 # Plain output has room for the sentence; the canvas for a few words.
                 # A terminal cuts a long line anywhere, so compare without its spaces.
-                said = (f"For a shortcut, bind a key to voco --toggle in {files}. VOCO's setup shows the line."
+                said = (f"For a shortcut, bind a key to voco --toggle in {files}. VOCO's setup shows what to add."
                         if mode == 'plain' else f"Shortcut: a key you bind in {name}'s configuration.")
                 self.assertIn(said.replace(' ', ''), ''.join(screen.split()))
                 self.assertNotIn('Super+X', screen)

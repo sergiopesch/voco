@@ -397,7 +397,7 @@ mod tests {
         // their configuration.
         assert_eq!(
             unreachable_shortcut_detail("Super+X", panel("other-desktop"), false, Some(ByHand::Sway)).as_deref(),
-            Some("Super+X doesn't reach VOCO yet. Add a line such as bindsym F8 exec voco --toggle to Sway's configuration.")
+            Some("Super+X doesn't reach VOCO yet. Add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration.")
         );
         assert_eq!(
             unreachable_shortcut_detail(
@@ -408,7 +408,7 @@ mod tests {
             )
             .as_deref(),
             Some(
-                r#"Super+X doesn't reach VOCO yet. Add a line such as bind = , F8, exec, voco --toggle to hyprland.conf, or hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua."#
+                r#"Super+X doesn't reach VOCO yet. Add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua."#
             )
         );
         let leaks =

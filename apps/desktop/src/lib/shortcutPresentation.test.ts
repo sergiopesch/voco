@@ -85,9 +85,9 @@ describe("shortcut presentation", () => {
   it("names the compositor's configuration where the desktop has no keyboard settings", () => {
     const unknown = { hotkey: "Alt+D", route: null, state: "unknown", detail: "" } as const;
     expect(shortcutPresentation("Alt+D", { ...unknown, byHand: "sway" }).setup)
-      .toBe("To dictate into other apps, start dictation from the tray or add a line such as bindsym F8 exec voco --toggle to Sway's configuration.");
+      .toBe("To dictate into other apps, start dictation from the tray or add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration.");
     expect(shortcutPresentation("Alt+D", { ...unknown, byHand: "hyprland" }).setup)
-      .toBe('To dictate into other apps, start dictation from the tray or add a line such as bind = , F8, exec, voco --toggle to hyprland.conf, or hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua.');
+      .toBe('To dictate into other apps, start dictation from the tray or add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua.');
     expect(shortcutPresentation("Alt+D", { ...unknown, byHand: "sway" }).byHand).toBe("sway");
     expect(shortcutPresentation("Alt+D", unknown).byHand).toBeNull();
   });

@@ -47,16 +47,30 @@ pub fn forget() {
     forget_at(&STATE, path().as_deref());
 }
 
-/// The lines that give `voco --toggle` a key, each with the file it goes in:
-/// Hyprland reads either of two. `docs/install.md` and
-/// `shortcutPresentation.ts` give the same lines.
-pub(crate) fn lines(compositor: ByHand) -> &'static [(&'static str, &'static str)] {
+/// The lines that give `voco --toggle` a key, by the file they go in:
+/// Hyprland reads either of two. VOCO holds Shift while it pastes, so a
+/// file's lines together take the key with Shift held too, and every text
+/// gives them all: a second line, or Hyprland's `ignore_mods`.
+/// `docs/install.md` and `shortcutPresentation.ts` give the same lines.
+pub(crate) fn lines(compositor: ByHand) -> &'static [(&'static [&'static str], &'static str)] {
     match compositor {
-        ByHand::Sway => &[("bindsym F8 exec voco --toggle", "Sway's configuration")],
+        ByHand::Sway => &[(
+            &[
+                "bindsym F8 exec voco --toggle",
+                "bindsym Shift+F8 exec voco --toggle",
+            ],
+            "Sway's configuration",
+        )],
         ByHand::Hyprland => &[
-            ("bind = , F8, exec, voco --toggle", "hyprland.conf"),
             (
-                r#"hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })"#,
+                &[
+                    "bind = , F8, exec, voco --toggle",
+                    "bind = SHIFT, F8, exec, voco --toggle",
+                ],
+                "hyprland.conf",
+            ),
+            (
+                &[r#"hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })"#],
                 "hyprland.lua",
             ),
         ],
@@ -79,11 +93,14 @@ pub(crate) fn bind_step(compositor: Option<ByHand>, to: &str) -> String {
             format!("assign the command voco --toggle to {to} in your desktop's keyboard settings")
         }
         Some(compositor) => {
-            let lines: Vec<String> = lines(compositor)
+            let files: Vec<String> = lines(compositor)
                 .iter()
-                .map(|(line, file)| format!("{line} to {file}"))
+                .map(|(lines, file)| match lines {
+                    [line] => format!("a line such as {line} to {file}"),
+                    lines => format!("lines such as {} to {file}", lines.join(" and ")),
+                })
                 .collect();
-            format!("add a line such as {}", lines.join(", or "))
+            format!("add {}", files.join(", or "))
         }
     }
 }
@@ -183,11 +200,11 @@ mod tests {
         );
         assert_eq!(
             bind_sentence(Some(ByHand::Sway), "a shortcut"),
-            "Add a line such as bindsym F8 exec voco --toggle to Sway's configuration."
+            "Add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration."
         );
         assert_eq!(
             bind_step(Some(ByHand::Hyprland), "a key"),
-            r#"add a line such as bind = , F8, exec, voco --toggle to hyprland.conf, or hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua"#
+            r#"add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua"#
         );
     }
 

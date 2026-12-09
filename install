@@ -1724,10 +1724,10 @@ VOCO_SHORTCUT_LINE="Your shortcut is ${HOTKEY}. Change it in Shortcut."
 if [[ "$HOTKEY" != "unchanged" ]]; then
   if [[ -n "${SWAYSOCK:-}" ]]; then
     VOCO_SHORTCUT_NOTE="Shortcut: a key you bind in Sway's configuration."
-    VOCO_SHORTCUT_LINE="For a shortcut, bind a key to voco --toggle in Sway's configuration. VOCO's setup shows the line."
+    VOCO_SHORTCUT_LINE="For a shortcut, bind a key to voco --toggle in Sway's configuration. VOCO's setup shows what to add."
   elif [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
     VOCO_SHORTCUT_NOTE="Shortcut: a key you bind in Hyprland's configuration."
-    VOCO_SHORTCUT_LINE="For a shortcut, bind a key to voco --toggle in hyprland.conf or hyprland.lua. VOCO's setup shows the line."
+    VOCO_SHORTCUT_LINE="For a shortcut, bind a key to voco --toggle in hyprland.conf or hyprland.lua. VOCO's setup shows what to add."
   fi
 fi
 
