@@ -19,7 +19,6 @@ import {
   openExternalUrl,
   openConfigDirectory,
   presentWindow,
-  releaseWindowSize,
   reloadConfigFromDisk,
   resetConfigToDefaults,
   saveConfigPatch,
@@ -61,7 +60,7 @@ import {
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
 import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
-import { placeTrayPopover } from "@/lib/popoverPlacement";
+import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
   canToggleDictationWithPermission,
@@ -84,6 +83,10 @@ function getCaptureSelection() {
     : { backend: "webkit" as const };
 }
 const PANEL_MIN_SIZE = new LogicalSize(760, 560);
+// How long a size VOCO asked for takes to settle, and Rust holds the window at it on X11
+// (SETTLING in window_size.rs). The sizes the window passes through meanwhile are VOCO's
+// doing, never the person's choice.
+const PANEL_SETTLING_MS = 1000;
 // Dictation never maps a transcript window over the destination.
 const POPOVER_SIZE = new LogicalSize(420, 380);
 
@@ -96,6 +99,23 @@ type ResizeDirection =
   | "SouthEast"
   | "SouthWest"
   | "West";
+
+/** The work area VOCO's window is shown in, in device pixels: its monitor's,
+ * or the first monitor's when the window is on none. */
+async function shownWorkArea(): Promise<PhysicalMonitorBounds> {
+  const monitor = await currentMonitor().catch(() => null) ??
+    (await availableMonitors().catch(() => []))[0];
+  const scaleFactor = monitor?.scaleFactor ??
+    await getCurrentWindow().scaleFactor().catch(() => window.devicePixelRatio || 1);
+  const workArea = monitor?.workArea;
+  return {
+    x: workArea?.position.x ?? monitor?.position.x ?? 0,
+    y: workArea?.position.y ?? monitor?.position.y ?? 0,
+    width: workArea?.size.width ?? monitor?.size.width ?? window.screen.availWidth * scaleFactor,
+    height: workArea?.size.height ?? monitor?.size.height ?? window.screen.availHeight * scaleFactor,
+    scaleFactor,
+  };
+}
 
 function cleanupDeferredListener(
   registration: Promise<() => void>,
@@ -262,6 +282,8 @@ export function App() {
   const initStartedRef = useRef(false);
   const appMountedLoggedRef = useRef(false);
   const panelSizeRef = useRef<LogicalSize>(PANEL_SIZE);
+  // Until when the window's resizes are VOCO's own (performance.now()).
+  const panelSettlesAtRef = useRef(0);
   const configSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const configSavePendingCountRef = useRef(0);
   const configSaveRequestVersionRef = useRef(0);
@@ -1021,19 +1043,8 @@ export function App() {
         if (!isCurrentRequest()) {
           return;
         }
-        const targetMonitor = await currentMonitor().catch(() => null) ??
-          (await availableMonitors().catch(() => []))[0];
-        const scaleFactor = targetMonitor?.scaleFactor ??
-          await currentWindow.scaleFactor().catch(() => window.devicePixelRatio || 1);
-        const workArea = targetMonitor?.workArea;
         const placement = placeTrayPopover(
-          {
-            x: workArea?.position.x ?? targetMonitor?.position.x ?? 0,
-            y: workArea?.position.y ?? targetMonitor?.position.y ?? 0,
-            width: workArea?.size.width ?? targetMonitor?.size.width ?? window.screen.availWidth * scaleFactor,
-            height: workArea?.size.height ?? targetMonitor?.size.height ?? window.screen.availHeight * scaleFactor,
-            scaleFactor,
-          },
+          await shownWorkArea(),
           { width: POPOVER_SIZE.width, height: POPOVER_SIZE.height },
         );
         if (!isCurrentRequest()) return;
@@ -1046,7 +1057,7 @@ export function App() {
           // Rust keeps the window at this size while the popover shows (window_size.rs):
           // on X11 the resize alone can be lost to the move that follows it.
           resize: async () => {
-            await fixWindowSize(placement.width, placement.height).catch(() => {});
+            await fixWindowSize(placement.width, placement.height, "while-shown").catch(() => {});
             await currentWindow.setSize(new PhysicalSize(placement.width, placement.height));
           },
           position: () => currentWindow.setPosition(new PhysicalPosition(placement.x, placement.y)).catch(() => {}),
@@ -1058,8 +1069,12 @@ export function App() {
         return;
       }
 
+      // The size the person left Settings at, read before VOCO changes the window: made
+      // resizable, the popover's window first grows to Settings' minimum, and that size was
+      // remembered as if the person had chosen it, now and then.
+      const wanted = panelSizeRef.current;
+      panelSettlesAtRef.current = performance.now() + PANEL_SETTLING_MS;
       await setWindowClickThrough(false).catch(() => {});
-      await releaseWindowSize().catch(() => {});
       await currentWindow.setAlwaysOnTop(false).catch(() => {});
       await currentWindow.setSkipTaskbar(false).catch(() => {});
       await currentWindow.setMinSize(PANEL_MIN_SIZE).catch(() => {});
@@ -1067,14 +1082,24 @@ export function App() {
       if (!isCurrentRequest()) {
         return;
       }
+      // The place comes from the size asked for, never from the window's own centre():
+      // on X11 that reads the size the window still has, the popover's or the hidden one's.
+      const panel = placePanel(await shownWorkArea(), wanted, PANEL_MIN_SIZE);
+      if (!isCurrentRequest()) return;
       await showInteractiveWindow({
         request: syncVersion,
         wayland: isWaylandSession(runtimeSessionTypeRef.current),
         guard: remapFocusGuardRef.current,
         isCurrent: isCurrentRequest,
         hide: () => currentWindow.hide(),
-        resize: () => currentWindow.setSize(panelSizeRef.current),
-        position: () => currentWindow.center().catch(() => {}),
+        // Rust keeps the window at this size while the resize settles (window_size.rs):
+        // on X11 the move that follows can make GTK ask for Settings' minimum instead.
+        resize: async () => {
+          panelSettlesAtRef.current = performance.now() + PANEL_SETTLING_MS;
+          await fixWindowSize(panel.width, panel.height, "while-settling").catch(() => {});
+          await currentWindow.setSize(new PhysicalSize(panel.width, panel.height));
+        },
+        position: () => currentWindow.setPosition(new PhysicalPosition(panel.x, panel.y)).catch(() => {}),
         show: () => currentWindow.show(),
         focus: () => presentWindow(),
         isFocused: () => currentWindow.isFocused(),
@@ -1094,6 +1119,8 @@ export function App() {
     const currentWindow = getCurrentWindow();
     return cleanupDeferredListener(
       currentWindow.onResized(({ payload }) => {
+        // A size the window passes through while VOCO's own resize settles is nobody's choice.
+        if (performance.now() < panelSettlesAtRef.current) return;
         const version = surfaceSyncVersionRef.current;
         void currentWindow.scaleFactor().then((scaleFactor) => {
           if (version !== surfaceSyncVersionRef.current || useStore.getState().surface !== surface) return;

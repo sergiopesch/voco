@@ -356,11 +356,41 @@ try {
       // Rust presents the window, with the X server's time on X11 (window_focus.rs); never the window's own setFocus.
       await page.waitForFunction(()=>window.calls.some(c=>c[0]==='presentWindow'),null,{timeout:5000});
       assert.ok(!(await page.evaluate(()=>window.calls.some(c=>c[0]==='window:setFocus'))),'Only Rust asks for the keyboard');
-      // Rust keeps the window at the popover's size while it shows (window_size.rs), asked before the resize:
-      // on X11 a resize alone can be lost to the move that follows it. Setup's window is free to take its size.
-      const sizing=await page.evaluate(()=>window.calls.filter(c=>['fixWindowSize','releaseWindowSize','window:setSize'].includes(c[0])));
-      assert.deepEqual(sizing.slice(-2),[['fixWindowSize',420,380],['window:setSize']],'The popover fixes its size before it resizes the window');
-      assert.deepEqual(sizing.slice(0,2),[['releaseWindowSize'],['window:setSize']],'Setup releases the popover\'s size before it resizes the window');
+      // Rust keeps the window at the size it is asked for (window_size.rs), asked before the resize: on X11 a
+      // resize alone can be lost to the move that follows it. The popover keeps its size while it shows, setup
+      // and Settings while the resize settles, and each is placed from the size asked for, never by center().
+      const sizing=await page.evaluate(()=>window.calls.filter(c=>['fixWindowSize','window:setSize','window:setPosition','window:center'].includes(c[0])));
+      assert.deepEqual(sizing.slice(-3),[['fixWindowSize',420,380,'while-shown'],['window:setSize'],['window:setPosition']],'The popover fixes its size before it resizes the window');
+      const [[setupCall,setupWidth,setupHeight,setupHold],...setupRest]=sizing;
+      assert.deepEqual([setupCall,setupHold,...setupRest.slice(0,2)],['fixWindowSize','while-settling',['window:setSize'],['window:setPosition']],'Setup holds its size while the resize settles, before it resizes the window');
+      assert.ok(setupWidth>=760&&setupWidth<=1040&&setupHeight>=560&&setupHeight<=760,`Setup asks for a size between its minimum and its own: ${setupWidth} x ${setupHeight}`);
+      assert.ok(!sizing.some(c=>c[0]==='window:center'),'No window is placed from the size it still has');
+      // Made resizable, the popover's window first grows to Settings' minimum on X11. That size is VOCO's doing:
+      // remembered as the person's choice, it was the size of every later Settings window of that run.
+      const settingsSize=async()=>{
+        const before=await page.evaluate(()=>window.calls.length);
+        await page.evaluate(()=>window.store.getState().setSurface('settings'));
+        await page.waitForFunction(before=>window.calls.slice(before).some(c=>c[0]==='window:setPosition'),before,{timeout:5000});
+        return page.evaluate(before=>window.calls.slice(before).find(c=>c[0]==='fixWindowSize'),before);
+      };
+      await page.evaluate(()=>{window.monitor={scaleFactor:1,position:{x:0,y:0},size:{width:1920,height:1080},workArea:{position:{x:0,y:32},size:{width:1920,height:1048}}};});
+      const firstSettings=await settingsSize();
+      assert.deepEqual(firstSettings,['fixWindowSize',1040,760,'while-settling'],'Settings asks for its own size where the work area has room for it');
+      await page.waitForFunction(()=>window.resizeListeners?.size>0,null,{timeout:5000});
+      await page.evaluate(()=>window.resizeListeners.forEach(listener=>listener({payload:{toLogical:()=>({width:760,height:560})}})));
+      await page.waitForTimeout(100);
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+      assert.deepEqual(await settingsSize(),firstSettings,'A size the window passed through while its resize settled became the size of the next Settings window');
+      // Past the settling, a resize is the person's, and the next Settings window has it.
+      await page.waitForTimeout(1100);
+      await page.evaluate(()=>window.resizeListeners.forEach(listener=>listener({payload:{toLogical:()=>({width:800,height:600})}})));
+      await page.waitForTimeout(100);
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+      assert.deepEqual(await settingsSize(),['fixWindowSize',800,600,'while-settling'],'Settings forgot the size the person gave it');
+      await page.evaluate(()=>{window.monitor=undefined;window.activationPending=true;window.store.getState().setSurface('hidden');window.listeners['voco:activate']({payload:null});});
+      await page.waitForFunction(()=>window.store.getState().surface==='popover');
       await page.getByText('Ready',{exact:true}).waitFor();
       await captureStyledPanel('launcher-requested-ready-panel',page.getByRole('button',{name:'Hide to tray',exact:true}),{width:760,height:560});
       for (const busy of ['starting','recording','processing']) {

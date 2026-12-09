@@ -65,6 +65,8 @@ launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and
 process, and must open the Ready popover by itself once it is ready, with no second launch.
 A window manager's answer that carries the hidden window's size, as its answer to VOCO's
 move does, must leave the popover telling the X server its own size and no other.
+Settings, opened from that popover while such answers carry the popover's size, must keep
+its own size, stand in the middle of its workarea, and accept its minimum again a second later.
 autostart: the same start with DESKTOP_AUTOSTART_ID, as a login autostart has, must stay in
 the tray. Neither dictates.
 """
@@ -269,6 +271,52 @@ def report_size(target, width, height):
     configure.x, configure.y, configure.width, configure.height = target['x'], target['y'], width, height
     # StructureNotifyMask: the window itself is told.
     with_x_display(lambda xlib, display: xlib.XSendEvent(display, int(target['window']), 0, 1 << 17, ctypes.byref(event)))
+
+def least_size(xid):
+    """The smallest size a window tells the X server it accepts, and whether that is its only size."""
+    hints, supplied = XSizeHints(), ctypes.c_long()
+    assert with_x_display(lambda xlib, display: xlib.XGetWMNormalHints(display, int(xid), ctypes.byref(hints), ctypes.byref(supplied))), \
+        'VOCO\'s window has no size hints'
+    # PMinSize.
+    assert hints.flags & 16, 'VOCO\'s window names no smallest size'
+    return (hints.min_width, hints.min_height), only_size(xid) is not None
+
+def answer_with_old_size(xid, old, wanted, timeout=8):
+    """Wait until a window has the wanted size, then tell it once that it has the old size, as a window
+    manager's answer to a move does when the move reached it before the resize. The server is grabbed from the
+    check to the answer, so the window has the wanted size when the answer is sent. Returns whether the window
+    then told the X server that it accepts nothing smaller, which VOCO does for a second while Settings' resize
+    settles (window_size.rs), or None when the window never had that size."""
+    def run(xlib, display):
+        xlib.XGrabServer.argtypes = xlib.XUngrabServer.argtypes = xlib.XFlush.argtypes = [ctypes.c_void_p]
+        xlib.XGetGeometry.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)] + \
+            [ctypes.POINTER(ctypes.c_int)] * 2 + [ctypes.POINTER(ctypes.c_uint)] * 4
+        parent, x, y = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_int()
+        width, height, border, depth = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
+        hints, supplied = XSizeHints(), ctypes.c_long()
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            xlib.XGrabServer(display)
+            try:
+                assert xlib.XGetGeometry(display, int(xid), ctypes.byref(parent), ctypes.byref(x), ctypes.byref(y), ctypes.byref(width),
+                                         ctypes.byref(height), ctypes.byref(border), ctypes.byref(depth)), 'VOCO\'s window is gone'
+                has_hints = xlib.XGetWMNormalHints(display, int(xid), ctypes.byref(hints), ctypes.byref(supplied))
+                if (width.value, height.value) == wanted:
+                    event = XEvent()
+                    configure = event.configure
+                    configure.type, configure.send_event = 22, 1
+                    configure.event = configure.window = int(xid)
+                    configure.x, configure.y, configure.width, configure.height = x.value, y.value, *old
+                    # StructureNotifyMask: the window itself is told.
+                    xlib.XSendEvent(display, int(xid), 0, 1 << 17, ctypes.byref(event))
+                    # PMinSize.
+                    return bool(has_hints and hints.flags & 16 and (hints.min_width, hints.min_height) == wanted)
+            finally:
+                xlib.XUngrabServer(display)
+                xlib.XFlush(display)
+            time.sleep(.002)
+        return None
+    return with_x_display(run)
 
 def popover_shown():
     # WebKit capture keeps the hidden window mapped off-screen, where X11 shows it at
@@ -478,6 +526,7 @@ app = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=app_en
 passed, failure, window_id, before_switch = False, None, None, None
 selections, tray_state, popup, popover, diagnostic_errors, confinement = {}, None, None, None, [], None
 recognition_failure = None
+settings_window = None
 stop_gesture = None
 try:
     assert shutil.which('xclip') and shutil.which('xdotool'), 'X11 paste needs xclip, and this harness presses keys with xdotool'
@@ -530,6 +579,35 @@ try:
             report_size(shown, *popover_size)
             pump(.3)
             assert kept == popover_size, 'An answer that carried the hidden window\'s size became the size the popover asks for: %r' % (kept,)
+            # Settings, opened while the popover shows. VOCO resizes the window and then moves it, and a window
+            # manager's answer to that move can carry the popover's size. GTK took it for the window's size and,
+            # Settings' minimum being larger, asked for that minimum after its request for Settings' own size:
+            # Settings opened large and shrank (window_size.rs). It was also placed from the size the window
+            # still had, right of the middle. The harness sends that answer here too, once Settings has its
+            # size.
+            settings_item = tray_menus()['Settings']
+            call(settings_item['name'], settings_item['menu'], 'com.canonical.dbusmenu', 'Event',
+                 GLib.Variant('(isvu)', (settings_item['id'], 'clicked', GLib.Variant('s', ''), 0)))
+            area = next((m for m in monitors if m['primary']), monitors[0])['workarea']
+            settings_size = (max(760, min(1040, area[2])), max(560, min(760, area[3])))
+            held = answer_with_old_size(shown['window'], popover_size, settings_size)
+            pump(.5)
+            panel = next(w for w in app_windows('--onlyvisible') if w['window'] == shown['window'])
+            # A window manager's answer to the resize itself follows: the window is told the size it has.
+            report_size(panel, panel['width'], panel['height'])
+            # Past the second for which VOCO holds Settings at its size.
+            pump(1.5)
+            smallest, fixed = least_size(panel['window'])
+            settled = next(w for w in app_windows('--onlyvisible') if w['window'] == shown['window'])
+            settings_window = dict(settled, heldItsSize=held, afterTheOldAnswer=[panel['width'], panel['height']], smallestSize=smallest, workarea=area)
+            assert held is not None, 'Settings never had its size: %r' % (settings_window,)
+            assert (panel['width'], panel['height']) == settings_size and (settled['width'], settled['height']) == settings_size, \
+                'An answer that carried the popover\'s size made Settings ask for another size: %r' % (settings_window,)
+            assert held, 'Settings didn\'t hold its size while its resize settled: %r' % (settings_window,)
+            assert (settled['x'], settled['y']) == (area[0] + (area[2] - settings_size[0]) // 2, area[1] + (area[3] - settings_size[1]) // 2), \
+                'Settings isn\'t in the middle of its workarea: %r' % (settings_window,)
+            assert smallest == (760, 560) and not fixed, \
+                'Settings can\'t be made smaller again a second after it opened: %r' % (settings_window,)
         else:
             # Well past the frontend's readiness, when a launcher start has already opened.
             for _ in range(30):
@@ -967,7 +1045,7 @@ finally:
                   text=field.get_text(), otherText=other.get_text(), textBeforeSwitch=before_switch,
                   mutations=[dict(m, t=round(m['t'] - t0, 3)) for m in mutations], preedits=[dict(p, t=round(p['t'] - t0, 3)) for p in preedits],
                   selections=selections, traceCounts=dict(sorted(c.items())), captureRoute=capture, focus=focus_log, harnessWindow=window_id,
-                  tray=tray_state, popoverWindow=popup, popover=popover, helpers={name: bool(shutil.which(name)) for name in ['xclip', 'xdotool']},
+                  tray=tray_state, popoverWindow=popup, popover=popover, settingsWindow=settings_window, helpers={name: bool(shutil.which(name)) for name in ['xclip', 'xdotool']},
                   diagnosticErrors=diagnostic_errors, workerConfinement=confinement, windowHistory=window_history,
                   stopGesture=stop_gesture, recognitionFailure=recognition_failure,
                   engineSourceHashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.glob('voco_ibus_*.py')},

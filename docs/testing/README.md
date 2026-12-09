@@ -154,7 +154,10 @@ fourteen cases:
   itself once it's ready, with no second launch. The harness then tells the
   popover it has the hidden window's size, as a window manager's answer to
   VOCO's move does, and the popover must go on telling the X server its own
-  size and no other.
+  size and no other. Settings, opened from that popover while the harness
+  sends such answers with the popover's size, must keep its own size, stand in
+  the middle of its work area, and accept its minimum size again a second
+  later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray.
 

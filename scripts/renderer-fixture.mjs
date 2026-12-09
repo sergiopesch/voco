@@ -138,6 +138,11 @@ const windowModule = `
                 window.focusListeners.add(callback);
                 return () => window.focusListeners.delete(callback);
               };
+              // A suite reports a size to the window's resize listeners with window.resizeListeners.
+              if (name === 'onResized') return async callback => {
+                (window.resizeListeners ||= new Set()).add(callback);
+                return () => window.resizeListeners.delete(callback);
+              };
               if (name.startsWith('on')) return async () => () => {};
               if (name === 'scaleFactor') return async () => 1;
               if (name === 'isFocused') return async () => {
@@ -152,7 +157,8 @@ const windowModule = `
             }
           });
           export const getCurrentWindow = () => windowHandle;
-          export const currentMonitor = async () => null;
+          // A suite names the monitor VOCO's window is on with window.monitor.
+          export const currentMonitor = async () => window.monitor ?? null;
           export const availableMonitors = async () => [];
         `;
 

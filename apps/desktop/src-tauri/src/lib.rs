@@ -1293,7 +1293,7 @@ fn main_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow<tauri::Wry
 }
 
 fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), String> {
-    // The popover's size request would keep the window from shrinking.
+    // The popover's or Settings' size request would keep the window from shrinking.
     #[cfg(target_os = "linux")]
     window_size::release(window)?;
     if native_capture_commands::uses_native_backend() {
@@ -1347,33 +1347,31 @@ fn present_window(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| format!("Failed to focus VOCO's window: {e}"))
 }
 
-/// Keeps VOCO's window at the popover's size, in device pixels, while the
-/// popover shows. The renderer asks here before it resizes the window: on X11
-/// a resize alone can be lost to the move that follows it (`window_size.rs`).
+/// Keeps VOCO's window at this size, in device pixels: the popover's while
+/// it shows, Settings' while its resize settles. The renderer asks here
+/// before it resizes the window: on X11 a resize alone can be lost to the
+/// move that follows it (`window_size.rs`).
+#[cfg(target_os = "linux")]
 #[tauri::command]
-fn fix_window_size(app: tauri::AppHandle, width: u32, height: u32) -> Result<(), String> {
-    let window = main_window(&app)?;
-    #[cfg(target_os = "linux")]
-    return window_size::fix(&window, width, height);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (window, width, height);
-        Ok(())
-    }
+fn fix_window_size(
+    app: tauri::AppHandle,
+    width: u32,
+    height: u32,
+    hold: window_size::Hold,
+) -> Result<(), String> {
+    window_size::fix(&main_window(&app)?, width, height, hold)
 }
 
-/// Lets VOCO's window take another size again. The renderer asks here before
-/// it shows Settings; hiding the window does it by itself.
+#[cfg(not(target_os = "linux"))]
 #[tauri::command]
-fn release_window_size(app: tauri::AppHandle) -> Result<(), String> {
-    let window = main_window(&app)?;
-    #[cfg(target_os = "linux")]
-    return window_size::release(&window);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = window;
-        Ok(())
-    }
+fn fix_window_size(
+    app: tauri::AppHandle,
+    width: u32,
+    height: u32,
+    hold: String,
+) -> Result<(), String> {
+    let _ = (main_window(&app)?, width, height, hold);
+    Ok(())
 }
 
 fn set_click_through(
@@ -2888,7 +2886,6 @@ pub fn run() -> Result<(), String> {
             hide_status_overlay,
             set_window_click_through,
             fix_window_size,
-            release_window_size,
             present_window,
             show_notification,
             open_external_url,
