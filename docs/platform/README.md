@@ -53,8 +53,8 @@ aren't part of a release's checks.
 | Sway 1.10 and 1.11 | Debian 13, `.deb`; Fedora 44, RPM | A key you bind | Start VOCO from Sway's configuration. VOCO can't see swaylock without the [lock script](#known-limits). Sway's own bar shows VOCO's icon but no tray menu; waybar shows both. |
 | Hyprland 0.55 | Debian 13, `.deb` | A key you bind | The same, with hyprlock. |
 
-On Xfce and KDE Plasma, opening VOCO from the app menu while it isn't running
-starts it in the tray without a window; open it again for the popover.
+On Xfce, opening VOCO from the app menu while it isn't running starts it in
+the tray without a window; open it again for the popover.
 
 ## How VOCO is tested
 

@@ -1,11 +1,29 @@
 //! Launcher activation has its own owner-only socket; it can never toggle capture.
 use std::ffi::OsStr;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
-static PENDING: AtomicBool = AtomicBool::new(false);
+/// What the renderer's next question about a launcher click is answered from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pending {
+    Nothing,
+    /// This start came with a startup ID and no autostart ID: a click on
+    /// Plasma's launcher if the process is in the launcher's scope when the
+    /// renderer asks (`in_launcher_scope`).
+    StartupId,
+    /// A launcher click, at this start or from a second launch.
+    Click,
+}
+
+static PENDING: Mutex<Pending> = Mutex::new(Pending::Nothing);
+
+fn set_pending(pending: Pending) {
+    *PENDING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = pending;
+}
 
 fn path() -> std::io::Result<std::path::PathBuf> {
     Ok(crate::trigger_socket::paths()?[0].with_file_name("voco-activate.sock"))
@@ -36,7 +54,7 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
             if crate::trigger_socket::validate_peer(&stream).is_err() {
                 continue;
             }
-            PENDING.store(true, Ordering::SeqCst);
+            set_pending(Pending::Click);
             crate::trace_hotkey_event("launcher_activation_requested", None);
             let _ = app.emit_to("main", "voco:activate", ());
         }
@@ -49,21 +67,38 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
 /// ID. A program started from a terminal inherits the terminal's entry and ID, and
 /// a login autostart, from VOCO's own `voco-login.desktop` (`login_start.rs`) or
 /// another, carries DESKTOP_AUTOSTART_ID, an autostart entry or neither, so those
-/// leave VOCO in the tray. Call it before GTK starts, which removes
-/// DESKTOP_AUTOSTART_ID.
+/// leave VOCO in the tray. KDE Plasma's launchers name no entry: such a start is
+/// told by its startup ID, noted here, and by the scope it runs in, read only
+/// when the renderer asks (`take_launcher_activation`). Call it before GTK
+/// starts, which removes DESKTOP_AUTOSTART_ID and DESKTOP_STARTUP_ID.
 pub fn note_launch() {
     let entry = std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE");
     let pid = std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE_PID");
     let autostart = std::env::var_os("DESKTOP_AUTOSTART_ID").is_some();
-    if opened_by_launcher(
-        entry.as_deref(),
-        pid.as_deref(),
+    let pending = at_start(
+        opened_by_launcher(
+            entry.as_deref(),
+            pid.as_deref(),
+            autostart,
+            std::process::id(),
+            crate::confinement::is_snap(),
+        ),
+        std::env::var_os("DESKTOP_STARTUP_ID").is_some(),
         autostart,
-        std::process::id(),
-        crate::confinement::is_snap(),
-    ) {
-        PENDING.store(true, Ordering::SeqCst);
+    );
+    set_pending(pending);
+    if pending == Pending::Click {
         crate::trace_hotkey_event("launcher_activation_requested", Some("launch"));
+    }
+}
+
+fn at_start(gio_launcher: bool, startup_id: bool, autostart: bool) -> Pending {
+    if gio_launcher {
+        Pending::Click
+    } else if startup_id && !autostart {
+        Pending::StartupId
+    } else {
+        Pending::Nothing
     }
 }
 
@@ -88,6 +123,33 @@ fn opened_by_launcher(
             .any(|part| part.as_os_str() == "autostart")
 }
 
+/// KDE Plasma's launchers start a program through KIO, not GIO, so nothing in
+/// its environment names a desktop entry. KIO gives it a startup ID and, once
+/// it runs, asks systemd to move it, alone, into a scope named after the
+/// entry, `app-VOCO-<32 hex digits>.scope`. GTK removes the startup ID as it
+/// starts, so a VOCO that this one starts, as after an update, has none. A
+/// start from a terminal runs in the terminal's scope, and a login start in a
+/// unit named after its autostart entry: both stay in the tray.
+///
+/// The move comes after the start: a program Plasma's menu started was still
+/// in `plasma-plasmashell.service` for its first 18 to 36 ms. VOCO reads its
+/// start within about 50 ms, and with the scope read there too, a launcher
+/// click now and then started VOCO in the tray. So the scope is read when the
+/// renderer asks, most of a second later.
+fn in_launcher_scope(cgroup: &str) -> bool {
+    cgroup.lines().any(launcher_scope)
+}
+
+/// Whether a line of `/proc/self/cgroup` ends in the scope KIO names after
+/// VOCO's desktop entry.
+fn launcher_scope(line: &str) -> bool {
+    line.rsplit('/')
+        .next()
+        .and_then(|unit| unit.strip_prefix("app-VOCO-"))
+        .and_then(|unit| unit.strip_suffix(".scope"))
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 /// The package's desktop entry, or snapd's copy of the snap's, which it names
 /// after the snap and its app.
 fn launcher_entry(name: &OsStr, confined: bool) -> bool {
@@ -96,7 +158,28 @@ fn launcher_entry(name: &OsStr, confined: bool) -> bool {
 
 #[tauri::command]
 pub fn take_launcher_activation() -> bool {
-    PENDING.swap(false, Ordering::SeqCst)
+    let pending = std::mem::replace(
+        &mut *PENDING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        Pending::Nothing,
+    );
+    let click = answer(pending, || {
+        std::fs::read_to_string("/proc/self/cgroup").ok()
+    });
+    if click && pending == Pending::StartupId {
+        crate::trace_hotkey_event("launcher_activation_requested", Some("launch"));
+    }
+    click
+}
+
+/// `cgroup` is read only for a start that came with a startup ID, and only now.
+fn answer(pending: Pending, cgroup: impl FnOnce() -> Option<String>) -> bool {
+    match pending {
+        Pending::Nothing => false,
+        Pending::Click => true,
+        Pending::StartupId => cgroup().is_some_and(|cgroup| in_launcher_scope(&cgroup)),
+    }
 }
 
 #[cfg(test)]
@@ -147,6 +230,45 @@ mod tests {
                 ));
             }
             assert!(!launcher_entry(OsStr::new(entry), confined));
+        }
+    }
+
+    #[test]
+    fn kde_s_launcher_opens_it_at_start() {
+        let slice = "0::/user.slice/user-1000.slice/user@1000.service";
+        let scope = format!("{slice}/app.slice/app-VOCO-0123456789abcdef0123456789abcdef.scope\n");
+        // A startup ID alone decides nothing: the scope does, when the
+        // renderer asks.
+        assert_eq!(at_start(false, true, false), Pending::StartupId);
+        assert!(answer(Pending::StartupId, || Some(scope.clone())));
+        // Plasma moves VOCO into the scope only after it started it: read at
+        // the start, VOCO is still in the launcher's own unit.
+        let launcher = format!("{slice}/session.slice/plasma-plasmashell.service\n");
+        assert!(!answer(Pending::StartupId, || Some(launcher.clone())));
+        assert!(!answer(Pending::StartupId, || None));
+        // A VOCO that VOCO started inherits the scope, without the startup
+        // ID, and a login start has an autostart ID: neither reads the scope.
+        assert_eq!(at_start(false, false, false), Pending::Nothing);
+        assert_eq!(at_start(false, true, true), Pending::Nothing);
+        assert!(!answer(Pending::Nothing, || panic!("read the scope")));
+        // GIO's launcher needs no scope.
+        assert_eq!(at_start(true, true, false), Pending::Click);
+        assert_eq!(at_start(true, false, false), Pending::Click);
+        assert!(answer(Pending::Click, || panic!("read the scope")));
+        for other in [
+            // A terminal's scope, VOCO's login start, another entry's scope
+            // and names that only resemble KIO's.
+            "app-org.kde.konsole-0123456789abcdef0123456789abcdef.scope",
+            "app-voco\\x2dlogin@autostart.service",
+            "app-voco\\x2dlogin-0123456789abcdef0123456789abcdef.scope",
+            "app-VOCO-0123456789abcdef0123456789abcde.scope",
+            "app-VOCO-0123456789abcdef0123456789abcdeg.scope",
+            "app-VOCO-0123456789abcdef0123456789abcdef.service",
+            "app-gnome-VOCO-4242.scope",
+            "session-2.scope",
+        ] {
+            let cgroup = format!("{slice}/app.slice/{other}\n");
+            assert!(!in_launcher_scope(&cgroup), "{other}");
         }
     }
 
