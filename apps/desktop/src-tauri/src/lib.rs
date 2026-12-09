@@ -1323,6 +1323,9 @@ fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), 
         )))
         .map_err(|e| format!("Failed to move overlay window off-screen: {e}"))?;
 
+    // Mapped, the hidden window could keep the keyboard it had while shown.
+    #[cfg(target_os = "linux")]
+    window_focus::hidden(window);
     Ok(())
 }
 
@@ -2987,6 +2990,12 @@ pub fn run() -> Result<(), String> {
                 let _ = window.show();
                 let _ = window.set_always_on_top(true);
                 let _ = set_click_through(&window, true);
+                // Where the hidden window stays mapped, a window manager can
+                // give it the keyboard: it gives it back (`window_focus.rs`).
+                #[cfg(target_os = "linux")]
+                if !native_capture_commands::uses_native_backend() {
+                    window_focus::watch(&window);
+                }
                 let _ = hide_overlay_window(&window);
             }
 

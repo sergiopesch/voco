@@ -114,6 +114,27 @@ input region larger than any window, not a removed shape. xfwm4 copies the
 window's input shape to its frame only when the shape changes, at the size the
 window has then, and VOCO resizes afterwards: with the shape removed, every
 VOCO window on Xfce took clicks only in its top-left 200 px square.
+Hidden and still mapped, the window gives the keyboard back
+(`window_focus.rs`). A window manager gives a window it maps the keyboard,
+and a window that had the keyboard when VOCO hid it kept it: after a start,
+Hide to tray, Escape or setup's Done, on KWin, xfwm4, Muffin, Marco and
+Mutter alike, what the person typed went nowhere and a dictation pasted into
+VOCO's own hidden window, until they clicked in another window. Only the
+window manager knows which window had the keyboard before, so the hidden
+window is unmapped, which passes the keyboard on by the window manager's own
+rules, and mapped again with a user time of zero, which EWMH defines as a
+window that asks for no keyboard: when it has the keyboard as it hides, and
+when the keyboard arrives while it is hidden. GTK writes that zero only when
+focus-on-map changes and a present leaves its own time there, so VOCO writes
+it before each map, and asks for the hidden place again, since a window
+mapped again is placed anew. Never during a dictation, which needs the
+window mapped, and once for each time it hides (`Surface`): a window manager
+that gives it the keyboard all the same is left alone. Never refuse the
+keyboard instead (`accept_focus`): KWin counts a window it asked to take the
+keyboard as the last one activated and ignores that window's own request
+after it, so a popover opened next got no keyboard and never closed when the
+person turned away. The full-app `launcher` case covers the hand-back at
+Escape, where no window manager runs and the X server passes the keyboard on.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
