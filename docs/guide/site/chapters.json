@@ -377,7 +377,7 @@
     "intro": "A microphone measures tiny changes in air pressure. VOCO reads those measurements as a long list of numbers called samples.",
     "story": [
       "On Wayland, Rust records through libpulse from PipeWire's Pulse service, which gives each source the identity VOCO needs to select it. It takes 44,100 samples per second on two channels and averages them into one.",
-      "On X11, the window records through WebKit with an AudioWorklet. With no microphone chosen it asks Rust for the label of the sound server's default source and opens the WebKit device with that label, because WebKit by itself opens the first device it lists. Every microphone request asks WebKit for 44,100 samples per second as an ideal rate: asked for no rate, WebKit names none to its capture source, and a PipeWire source can then settle on a stream that carries silence. If WebKit offers only the older ScriptProcessor fallback, VOCO can't confirm that it receives every sample. It shows \"Dictation won't be typed\" and never pastes that recording.",
+      "On X11, the window records through WebKit with an AudioWorklet. With no microphone chosen it asks Rust for the label of the sound server's default source and opens the WebKit device with that label, because WebKit by itself opens the first device it lists. Every microphone request asks WebKit for 44,100 samples per second as an ideal rate: asked for no rate, WebKit names none to its capture source, and a PipeWire source can then settle on a stream that carries silence. VOCO stops no microphone stream before it is 250 ms old, and stops a younger one once it is: stopped at the moment it starts, a stream can leave WebKit waiting for ever, and VOCO's window with it. If WebKit offers only the older ScriptProcessor fallback, VOCO can't confirm that it receives every sample. It shows \"Dictation won't be typed\" and never pastes that recording.",
       "Silence is valid audio, so a long pause never ends a recording. A dictation ends on its own only when capture or recognition fails, or after ten minutes."
     ],
     "steps": [
@@ -451,7 +451,7 @@
       },
       {
         "path": "apps/desktop/src/lib/audioInput.ts",
-        "why": "Opens the window's microphone on X11: the chosen one, or the system default by its label, always asking for 44,100 Hz."
+        "why": "Opens the window's microphone on X11: the chosen one, or the system default by its label, always asking for 44,100 Hz. Stops every microphone stream, none before it is 250 ms old."
       },
       {
         "path": "apps/desktop/public/audio-processor.js",
