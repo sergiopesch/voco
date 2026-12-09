@@ -21,7 +21,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the held modifiers, once more just before Insert.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
 - `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window.
-- `window_size.rs` — Makes the popover's size the window's GTK size request on X11 while the popover shows, so GTK never asks the window manager for the hidden window's size again when a move is answered before the resize.
+- `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
 - `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store.
 - `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete. It also says where the entry starts nothing, in Sway and Hyprland, so Settings and setup give the line to add to their configuration.

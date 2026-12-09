@@ -114,15 +114,27 @@ input region larger than any window, not a removed shape. xfwm4 copies the
 window's input shape to its frame only when the shape changes, at the size the
 window has then, and VOCO resizes afterwards: with the shape removed, every
 VOCO window on Xfce took clicks only in its top-left 200 px square.
-On X11 the popover's size is also the window's GTK size request for as long as
-the popover shows (`window_size.rs`); hiding the window and showing Settings
-remove it. A resize alone can be lost: VOCO moves the window right after it
-resizes it, GTK takes the window manager's answer to that move, which carries
-the old size, for the answer to the resize, and a window that isn't resizable
-and has no size request then tells the window manager to keep the size it
-has. About one popover in twenty under KWin appeared squeezed into the
-hidden window's 200 px square. The full-app `launcher` case covers it, with
-the harness sending the window manager's answer.
+On X11 the size VOCO asks for is also the window's GTK size request
+(`window_size.rs`): the popover's for as long as it shows, Settings' for a
+second while its resize settles, after which the person may make Settings
+smaller. Hiding the window removes it. A resize alone can be lost: VOCO moves
+the window right after it resizes it, and GTK takes the window manager's
+answer to that move, which carries the old size, for the answer to the
+resize. A window that isn't resizable and has no size request then tells the
+window manager to keep the size it has: about one popover in twenty under
+KWin, and one in three under Mutter, appeared squeezed into the hidden
+window's 200 px square. A resizable one asks for its minimum where the old
+size is smaller: about one Settings window in forty under KWin opened large
+and shrank to its minimum, and stayed so until VOCO was restarted. The
+renderer places Settings from the size it asks for (`placePanel`), never with
+the window's own `center()`, which reads the size the window still has: from
+the popover, Settings stood 310 px right of the centre. It reads the size to
+ask for before it changes the window, and for that second takes no size the
+window reports for the person's choice: made resizable, the popover's window
+first grows to Settings' minimum, and that size, remembered as chosen, was
+now and then the one Settings asked for. The full-app `launcher` case covers
+the window, with the harness sending the window manager's answers, and the
+native-capture renderer suite what the renderer remembers.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain

@@ -265,18 +265,20 @@ export async function setWindowClickThrough(clickThrough: boolean): Promise<void
   return invoke("set_window_click_through", { clickThrough });
 }
 
-/** Keeps VOCO's window at the popover's size, in device pixels, while the
- * popover shows. Ask before resizing the window: on X11 a resize alone can be
- * lost to the move that follows it, and the popover then appears squeezed
- * into the hidden window's size. */
-export async function fixWindowSize(width: number, height: number): Promise<void> {
-  return invoke("fix_window_size", { width, height });
-}
+/** How long VOCO's window keeps a size: the popover's for as long as it
+ * shows, Settings' while its resize settles. */
+export type WindowSizeHold = "while-shown" | "while-settling";
 
-/** Lets VOCO's window take another size again, before Settings shows. Hiding
- * the window does it by itself. */
-export async function releaseWindowSize(): Promise<void> {
-  return invoke("release_window_size");
+/** Keeps VOCO's window at this size, in device pixels. Ask before resizing
+ * the window: on X11 a resize alone can be lost to the move that follows it.
+ * The popover then appeared squeezed into the hidden window's size, and
+ * Settings shrank to its minimum. Hiding the window ends it. */
+export async function fixWindowSize(
+  width: number,
+  height: number,
+  hold: WindowSizeHold,
+): Promise<void> {
+  return invoke("fix_window_size", { width, height, hold });
 }
 
 /** Raises VOCO's window and asks for the keyboard. Rust does it, never the

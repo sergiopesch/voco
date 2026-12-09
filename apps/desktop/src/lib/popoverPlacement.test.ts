@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeTrayPopover } from "@/lib/popoverPlacement";
+import { placePanel, placeTrayPopover } from "@/lib/popoverPlacement";
 
 describe("tray popover placement", () => {
   it("scales the logical popover on HiDPI monitors and centres it in the work area", () => {
@@ -73,5 +73,44 @@ describe("bounded recovery placement", () => {
     expect(placed.y + placed.height).toBeLessThanOrEqual(13);
     expect(placed.width).toBeGreaterThan(0);
     expect(placed.height).toBeGreaterThan(0);
+  });
+});
+
+describe("Settings placement", () => {
+  const panel = { width: 1040, height: 760 };
+  const minimum = { width: 760, height: 560 };
+
+  it("centres the size Settings asks for in the work area", () => {
+    expect(placePanel({ x: 0, y: 0, width: 1920, height: 1036, scaleFactor: 1 }, panel, minimum))
+      .toEqual({ x: 440, y: 138, width: 1040, height: 760 });
+  });
+
+  it("scales on HiDPI monitors and keeps to the monitor's own origin", () => {
+    expect(placePanel({ x: 1920, y: 64, width: 3840, height: 2096, scaleFactor: 2 }, panel, minimum))
+      .toEqual({ x: 2800, y: 352, width: 2080, height: 1520 });
+  });
+
+  it("is never larger than the work area", () => {
+    expect(placePanel({ x: 0, y: 32, width: 1366, height: 736, scaleFactor: 1 }, panel, minimum))
+      .toEqual({ x: 163, y: 32, width: 1040, height: 736 });
+  });
+
+  it("keeps its minimum on a smaller screen and starts at the top left", () => {
+    expect(placePanel({ x: 0, y: 27, width: 640, height: 453, scaleFactor: 1 }, panel, minimum))
+      .toEqual({ x: 0, y: 27, width: 760, height: 560 });
+  });
+
+  it("places a size the person chose", () => {
+    expect(placePanel({ x: 0, y: 0, width: 1920, height: 1036, scaleFactor: 1 }, { width: 900, height: 600 }, minimum))
+      .toEqual({ x: 510, y: 218, width: 900, height: 600 });
+  });
+
+  it("produces whole, finite geometry when monitor metadata is unavailable", () => {
+    const placed = placePanel(
+      { x: NaN, y: Infinity, width: NaN, height: 0, scaleFactor: -1 },
+      { width: NaN, height: Infinity },
+      minimum,
+    );
+    expect(placed).toEqual({ x: 20, y: 20, width: 760, height: 560 });
   });
 });
