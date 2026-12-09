@@ -28,6 +28,11 @@
   <url type="vcs-browser">https://github.com/sergiopesch/voco</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2026.0.80" date="2026-12-09">
+      <description>
+        <p>In X11 sessions, the first dictation after VOCO starts no longer hangs now and then, the popover opens at its full size, and Settings opens in the middle of the screen at its own size.</p>
+      </description>
+    </release>
     <release version="2026.0.79" date="2026-12-08">
       <description>
         <p>VOCO now works with the mouse and takes the keyboard in Xfce, Cinnamon and KDE Plasma X11 sessions, stops dictating when the Xfce, Cinnamon or MATE screen locks, and follows a change of your system's default microphone.</p>
