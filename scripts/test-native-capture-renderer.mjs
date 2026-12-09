@@ -356,6 +356,11 @@ try {
       // Rust presents the window, with the X server's time on X11 (window_focus.rs); never the window's own setFocus.
       await page.waitForFunction(()=>window.calls.some(c=>c[0]==='presentWindow'),null,{timeout:5000});
       assert.ok(!(await page.evaluate(()=>window.calls.some(c=>c[0]==='window:setFocus'))),'Only Rust asks for the keyboard');
+      // Rust keeps the window at the popover's size while it shows (window_size.rs), asked before the resize:
+      // on X11 a resize alone can be lost to the move that follows it. Setup's window is free to take its size.
+      const sizing=await page.evaluate(()=>window.calls.filter(c=>['fixWindowSize','releaseWindowSize','window:setSize'].includes(c[0])));
+      assert.deepEqual(sizing.slice(-2),[['fixWindowSize',420,380],['window:setSize']],'The popover fixes its size before it resizes the window');
+      assert.deepEqual(sizing.slice(0,2),[['releaseWindowSize'],['window:setSize']],'Setup releases the popover\'s size before it resizes the window');
       await page.getByText('Ready',{exact:true}).waitFor();
       await captureStyledPanel('launcher-requested-ready-panel',page.getByRole('button',{name:'Hide to tray',exact:true}),{width:760,height:560});
       for (const busy of ['starting','recording','processing']) {

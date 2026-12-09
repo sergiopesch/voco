@@ -48,6 +48,8 @@ mod virtual_keyboard;
 #[cfg(target_os = "linux")]
 mod window_focus;
 #[cfg(target_os = "linux")]
+mod window_size;
+#[cfg(target_os = "linux")]
 mod worker_sandbox;
 #[cfg(target_os = "linux")]
 mod x11_keyboard;
@@ -1291,6 +1293,9 @@ fn main_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow<tauri::Wry
 }
 
 fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), String> {
+    // The popover's size request would keep the window from shrinking.
+    #[cfg(target_os = "linux")]
+    window_size::release(window)?;
     if native_capture_commands::uses_native_backend() {
         return window
             .hide()
@@ -1340,6 +1345,35 @@ fn present_window(app: tauri::AppHandle) -> Result<(), String> {
     window
         .set_focus()
         .map_err(|e| format!("Failed to focus VOCO's window: {e}"))
+}
+
+/// Keeps VOCO's window at the popover's size, in device pixels, while the
+/// popover shows. The renderer asks here before it resizes the window: on X11
+/// a resize alone can be lost to the move that follows it (`window_size.rs`).
+#[tauri::command]
+fn fix_window_size(app: tauri::AppHandle, width: u32, height: u32) -> Result<(), String> {
+    let window = main_window(&app)?;
+    #[cfg(target_os = "linux")]
+    return window_size::fix(&window, width, height);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (window, width, height);
+        Ok(())
+    }
+}
+
+/// Lets VOCO's window take another size again. The renderer asks here before
+/// it shows Settings; hiding the window does it by itself.
+#[tauri::command]
+fn release_window_size(app: tauri::AppHandle) -> Result<(), String> {
+    let window = main_window(&app)?;
+    #[cfg(target_os = "linux")]
+    return window_size::release(&window);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window;
+        Ok(())
+    }
 }
 
 fn set_click_through(
@@ -2853,6 +2887,8 @@ pub fn run() -> Result<(), String> {
             has_pending_hotkey_toggle,
             hide_status_overlay,
             set_window_click_through,
+            fix_window_size,
+            release_window_size,
             present_window,
             show_notification,
             open_external_url,

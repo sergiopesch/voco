@@ -149,7 +149,10 @@ fourteen cases:
   apart must start and stop a dictation.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
-  itself once it's ready, with no second launch.
+  itself once it's ready, with no second launch. The harness then tells the
+  popover it has the hidden window's size, as a window manager's answer to
+  VOCO's move does, and the popover must go on telling the X server its own
+  size and no other.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray.
 

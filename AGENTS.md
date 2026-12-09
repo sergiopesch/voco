@@ -114,6 +114,15 @@ input region larger than any window, not a removed shape. xfwm4 copies the
 window's input shape to its frame only when the shape changes, at the size the
 window has then, and VOCO resizes afterwards: with the shape removed, every
 VOCO window on Xfce took clicks only in its top-left 200 px square.
+On X11 the popover's size is also the window's GTK size request for as long as
+the popover shows (`window_size.rs`); hiding the window and showing Settings
+remove it. A resize alone can be lost: VOCO moves the window right after it
+resizes it, GTK takes the window manager's answer to that move, which carries
+the old size, for the answer to the resize, and a window that isn't resizable
+and has no size request then tells the window manager to keep the size it
+has. About one popover in twenty under KWin appeared squeezed into the
+hidden window's 200 px square. The full-app `launcher` case covers it, with
+the harness sending the window manager's answer.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain

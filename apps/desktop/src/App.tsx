@@ -14,10 +14,12 @@ import {
   beginRuntimeStatusSession,
   getRuntimeDiagnostics,
   hasPendingHotkeyToggle,
+  fixWindowSize,
   hideStatusOverlay,
   openExternalUrl,
   openConfigDirectory,
   presentWindow,
+  releaseWindowSize,
   reloadConfigFromDisk,
   resetConfigToDefaults,
   saveConfigPatch,
@@ -1041,7 +1043,12 @@ export function App() {
           guard: remapFocusGuardRef.current,
           isCurrent: isCurrentRequest,
           hide: () => currentWindow.hide(),
-          resize: () => currentWindow.setSize(new PhysicalSize(placement.width, placement.height)),
+          // Rust keeps the window at this size while the popover shows (window_size.rs):
+          // on X11 the resize alone can be lost to the move that follows it.
+          resize: async () => {
+            await fixWindowSize(placement.width, placement.height).catch(() => {});
+            await currentWindow.setSize(new PhysicalSize(placement.width, placement.height));
+          },
           position: () => currentWindow.setPosition(new PhysicalPosition(placement.x, placement.y)).catch(() => {}),
           show: () => currentWindow.show(),
           focus: () => presentWindow(),
@@ -1052,6 +1059,7 @@ export function App() {
       }
 
       await setWindowClickThrough(false).catch(() => {});
+      await releaseWindowSize().catch(() => {});
       await currentWindow.setAlwaysOnTop(false).catch(() => {});
       await currentWindow.setSkipTaskbar(false).catch(() => {});
       await currentWindow.setMinSize(PANEL_MIN_SIZE).catch(() => {});
