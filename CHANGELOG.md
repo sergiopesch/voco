@@ -6,6 +6,50 @@ use Semantic Versioning: a version has the form `YYYY.0.N`, the year and then a
 number that grows with each release, and its signed Git tag is `voco.<version>`.
 The [release process](docs/release-process.md) describes how a release is made.
 
+## [2026.0.80] - 2026-12-09
+
+Three faults in X11 sessions, found while 2026.0.79 was checked on KDE Plasma
+and in GNOME's X11 session, and their fixes. The
+[release notes](docs/releases/2026.0.80.md) explain the upgrade.
+
+### Fixed
+
+- In X11 sessions, a first dictation now and then never began: VOCO's window
+  answered nothing more, to the shortcut, the launcher or the tray, until VOCO
+  was quit, and one microphone stream stayed open. With no microphone chosen,
+  the first start opened a microphone only so that WebKit would name its
+  devices, and stopped it at once. GStreamer's base source leaves the end of a
+  flush to its streaming thread, with no lock against a flush that begins in
+  between, so a stop at the moment of the start could leave that thread
+  waiting for ever for a buffer, and WebKit's main thread waiting for it. VOCO
+  now stops no microphone stream before it is 250 ms old. A page making the
+  same requests in WebKitGTK alone, on Ubuntu 24.04, hung 5 of 603 times with
+  the stop at once and 0 of 2,000 with it at 250 ms (#427).
+- In X11 sessions, a popover opened from the launcher sometimes appeared
+  squeezed into the hidden window's 200 px square: 8 of 184 under KWin and 12
+  of 40 under Mutter with 2026.0.79. GTK took the window manager's answer to
+  VOCO's move, which carries the size the window still has, for the answer to
+  its resize, and a window that isn't resizable then told the window manager
+  to keep the size it had. The popover's size is now the window's GTK size
+  request for as long as the popover shows (#423).
+- In X11 sessions, Settings opened from the popover stood right of the middle
+  of its work area, and about one in forty opened large and shrank to its
+  minimum size, which every later Settings window of that run kept. The window
+  was centred from the size it still had, the same lost resize made GTK ask
+  for the minimum, and the renderer remembered the minimum as the size the
+  person chose. Settings is now placed from the size it asks for, Rust holds
+  that size for a second while the resize settles, and the renderer takes no
+  size the window reports in that second for the person's choice (#426).
+
+### Changed
+
+- In X11 sessions with no microphone chosen, the first dictation after VOCO
+  starts has two microphone streams open for a quarter of a second: the one
+  opened for the microphones' names, which nothing reads, beside the default
+  microphone's. Before, the first was closed before the second opened (#427).
+- Settings is asked to be no larger than its work area, and never smaller
+  than its minimum size (#426).
+
 ## [2026.0.79] - 2026-12-08
 
 VOCO ran as a new user in Xfce, Cinnamon, MATE and KDE Plasma X11 sessions, on
@@ -1276,6 +1320,7 @@ Review keeps a dictation VOCO couldn't finish. The
 The [GitHub releases](https://github.com/sergiopesch/voco/releases) page lists the
 releases before 2026.0.61, each with its signed tag and assets.
 
+[2026.0.80]: https://github.com/sergiopesch/voco/compare/voco.2026.0.79...voco.2026.0.80
 [2026.0.79]: https://github.com/sergiopesch/voco/compare/voco.2026.0.78...voco.2026.0.79
 [2026.0.78]: https://github.com/sergiopesch/voco/compare/voco.2026.0.77...voco.2026.0.78
 [2026.0.77]: https://github.com/sergiopesch/voco/compare/voco.2026.0.76...voco.2026.0.77
