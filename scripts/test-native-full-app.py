@@ -63,6 +63,8 @@ refusal or failure, a copied remainder, recovery or fallback capture, then check
 tray menu and the Ready popover through AT-SPI.
 launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and this
 process, and must open the Ready popover by itself once it is ready, with no second launch.
+Escape must hide that popover and the hidden window, which stays mapped, must give the
+keyboard back.
 A window manager's answer that carries the hidden window's size, as its answer to VOCO's
 move does, must leave the popover telling the X server its own size and no other.
 Settings, opened from that popover while such answers carry the popover's size, must keep
@@ -548,16 +550,23 @@ try:
             # whether xfwm4 passes the time on or, as here, no window manager stands between.
             subprocess.run(['xdotool', 'mousemove', str(popup['x'] + 40), str(popup['y'] + 40), 'click', '1'], check=True)
             pump(.5)
+            def voco_has_keyboard():
+                focused = subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip()
+                return focused in {w['window'] for w in app_windows()}
+            # Escape hides the popover while it has the keyboard. The window captures the microphone
+            # here, so hidden it stays mapped, and it kept the keyboard: what the person typed next
+            # went nowhere until they clicked in another window (window_focus.rs).
+            wait_for(voco_has_keyboard, 'the popover a launcher start opened to have the keyboard', timeout=5)
+            subprocess.run(['xdotool', 'key', 'Escape'], check=True)
+            wait_for(lambda: not popover_shown(), 'Escape to hide the popover', timeout=10)
+            wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back', timeout=5)
             harness_window = subprocess.check_output(['xdotool', 'search', '--name', '^VOCO private full application acceptance$'], text=True).split()[0]
             subprocess.run(['xdotool', 'windowfocus', '--sync', harness_window], check=True)
             wait_for(lambda: not popover_shown(), 'the popover to close when another window took the keyboard', timeout=10)
             second_click = subprocess.run([str(root / 'voco')], stdout=log, stderr=subprocess.STDOUT, env=app_env, timeout=20)
             assert second_click.returncode == 0, 'A second launcher click failed'
             wait_for(popover_shown, 'a second launcher click to show the popover', timeout=10)
-            def popover_has_keyboard():
-                focused = subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip()
-                return focused in {w['window'] for w in app_windows()}
-            wait_for(popover_has_keyboard, 'the popover a second launcher click opened to get the keyboard', timeout=5)
+            wait_for(voco_has_keyboard, 'the popover a second launcher click opened to get the keyboard', timeout=5)
             # VOCO moves the popover right after it resizes it, and a window manager answers the move
             # with the size the window still has. GTK takes that for the answer to its resize, and a
             # window that isn't resizable then told the window manager to keep that size: the popover
