@@ -17,5 +17,11 @@ upstream Linux implementation is unchanged. Tauri enables the AppIndicator backe
 (`libappindicator`), the only one with this method; the optional KSNI backend is
 not compiled. `scripts/verify-tray-backport.py`
 rejects a second tray-icon version or a registry copy that would bypass the patch.
+Every icon, the library's own first image included, is exported as the name of
+its file without the extension, with its folder as the icon theme path, never
+as a full path: swaybar looks only for `<IconThemePath>/<IconName>.<extension>`
+and drew its missing-icon image for a full path. VOCO's folder is private to
+the process and holds only its own files, so a name finds one file.
+
 An isolated GNOME regression watches the exported icon names and file reads from
 startup onwards. The fallback tray's labels use the existing title API.

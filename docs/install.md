@@ -330,8 +330,8 @@ the installer ends by saying to bind a key.
 Sway and Hyprland run no startup apps, so VOCO doesn't start at sign-in
 there by itself: setup's last screen gives the
 [line to add to their configuration](everyday-use.md#start-when-you-sign-in).
-For a tray icon with VOCO's menu, use a bar that shows tray menus, such as
-waybar; Sway's own bar shows none.
+For VOCO's tray menu, use a bar that shows tray menus, such as waybar; Sway's
+own bar shows VOCO's icon and its meter while you dictate, but no menu.
 
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those.
