@@ -254,7 +254,10 @@ chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
 shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that
 stops once a key you bound to `voco --toggle` has toggled VOCO. VOCO can't
 see which key you bound, so its popover and Settings then show no keys for
-the shortcut.
+the shortcut. Sway and Hyprland have no keyboard settings, so there setup,
+the notice and Settings give the
+[lines to add to the compositor's configuration](../install.md#wayland-compositor-shortcuts)
+instead.
 
 `voco --toggle` connects once to VOCO's owner-only socket,
 `$XDG_RUNTIME_DIR/voco.sock`; the connection is the request. It never launches

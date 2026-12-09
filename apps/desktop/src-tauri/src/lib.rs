@@ -918,8 +918,13 @@ fn shortcut_setup_note(app: &tauri::AppHandle) -> Option<(String, Option<&'stati
             if shortcut_unreachable(app, preset) {
                 let status = panel_setup::cached_check();
                 let waits_for = panel_setup::shortcut_waits_for(&status);
-                return panel_setup::unreachable_shortcut_detail(preset.label(), status, false)
-                    .map(|detail| (detail, Some(waits_for)));
+                return panel_setup::unreachable_shortcut_detail(
+                    preset.label(),
+                    status,
+                    false,
+                    login_start::compositor(),
+                )
+                .map(|detail| (detail, Some(waits_for)));
             }
             // VOCO's own chord is observed by nothing here, so no app takes
             // it either: the desktop's binding is the whole shortcut.
@@ -1095,6 +1100,7 @@ fn stop_shortcut_setup_issue(app: &tauri::AppHandle) -> Option<String> {
         preset.label(),
         panel_setup::cached_check(),
         panel::is_attached(),
+        login_start::compositor(),
     )
 }
 
@@ -1194,6 +1200,7 @@ fn shortcut_runtime_status(
         route: None,
         state: "unknown",
         detail: "Shortcut configuration is unavailable. Start dictation from the tray.",
+        by_hand: login_start::compositor(),
     };
     // Before the config lock: a companion check that isn't cached asks GNOME.
     let desktop_binding = desktop_binding();
@@ -1232,6 +1239,7 @@ fn shortcut_runtime_status(
         panel_reserved,
         gnome_bound: gnome_shortcut_holds(&config.hotkey),
         desktop_binding,
+        compositor: login_start::compositor(),
     })
 }
 
@@ -2656,7 +2664,14 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
     let detail = top_bar_is_empty()
         .then(|| panel_setup::unreachable_shortcut_and_top_bar_detail(preset.label(), &status))
         .flatten()
-        .or_else(|| panel_setup::unreachable_shortcut_detail(preset.label(), status, false));
+        .or_else(|| {
+            panel_setup::unreachable_shortcut_detail(
+                preset.label(),
+                status,
+                false,
+                login_start::compositor(),
+            )
+        });
     if let Some(detail) = detail {
         send_notification("Your shortcut can't reach VOCO yet", &detail);
     }

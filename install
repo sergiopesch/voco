@@ -1715,6 +1715,21 @@ HOTKEY="Super+X"
 for saved_config in "${config_base}/voco/config.json" "${config_base}/voice/config.json"; do
   if [[ -e "$saved_config" || -L "$saved_config" ]]; then HOTKEY="unchanged"; fi
 done
+VOCO_SHORTCUT_NOTE="Shortcut: ${HOTKEY}."
+VOCO_SHORTCUT_LINE="Your shortcut is ${HOTKEY}. Change it in Shortcut."
+# Sway and Hyprland, told as VOCO tells them, give VOCO no shortcut: a key is a
+# line of the compositor's configuration. Setup's last screen gives the line;
+# here a long one would be cut in two at the terminal's edge, and the canvas
+# has room for a few words. An upgrade keeps whatever key the person bound.
+if [[ "$HOTKEY" != "unchanged" ]]; then
+  if [[ -n "${SWAYSOCK:-}" ]]; then
+    VOCO_SHORTCUT_NOTE="Shortcut: a key you bind in Sway's configuration."
+    VOCO_SHORTCUT_LINE="For a shortcut, bind a key to voco --toggle in Sway's configuration. VOCO's setup shows what to add."
+  elif [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    VOCO_SHORTCUT_NOTE="Shortcut: a key you bind in Hyprland's configuration."
+    VOCO_SHORTCUT_LINE="For a shortcut, bind a key to voco --toggle in hyprland.conf or hyprland.lua. VOCO's setup shows what to add."
+  fi
+fi
 
 if ! voco_verify_desktop_input; then
   warn "VOCO is installed. Desktop setup needs one more step."
@@ -1751,9 +1766,9 @@ fi
 VOCO_UI_STAGE=4
 if [[ "$VOCO_TERMINAL_MOTION" == true ]]; then
   voco_ui_settle
-  voco_ui_begin "Installed. Let's try your voice." "${VOCO_NEXT_STEP} Shortcut: ${HOTKEY}." '✓'
+  voco_ui_begin "Installed. Let's try your voice." "${VOCO_NEXT_STEP} ${VOCO_SHORTCUT_NOTE}" '✓'
 else
   ok "Installed. Let's try your voice."
   dim "$VOCO_NEXT_STEP"
-  dim "Your shortcut is ${HOTKEY}. Change it in Shortcut."
+  dim "$VOCO_SHORTCUT_LINE"
 fi

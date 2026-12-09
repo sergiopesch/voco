@@ -10,6 +10,11 @@
 //!
 //! A `voco --toggle` typed in a terminal leaves the same note: VOCO can't tell
 //! the two apart, and stops claiming what it no longer knows. Reset forgets it.
+//!
+//! Sway and Hyprland have no keyboard settings: a key is a line in the
+//! compositor's configuration there, and every text that asks the person to
+//! bind one says that instead (`bind_step`).
+use crate::login_start::ByHand;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -40,6 +45,72 @@ pub fn note() {
 /// Reset: setup starts over, and so does what VOCO knows of the desktop.
 pub fn forget() {
     forget_at(&STATE, path().as_deref());
+}
+
+/// The lines that give `voco --toggle` a key, by the file they go in:
+/// Hyprland reads either of two. VOCO holds Shift while it pastes, so a
+/// file's lines together take the key with Shift held too, and every text
+/// gives them all: a second line, or Hyprland's `ignore_mods`.
+/// `docs/install.md` and `shortcutPresentation.ts` give the same lines.
+pub(crate) fn lines(compositor: ByHand) -> &'static [(&'static [&'static str], &'static str)] {
+    match compositor {
+        ByHand::Sway => &[(
+            &[
+                "bindsym F8 exec voco --toggle",
+                "bindsym Shift+F8 exec voco --toggle",
+            ],
+            "Sway's configuration",
+        )],
+        ByHand::Hyprland => &[
+            (
+                &[
+                    "bind = , F8, exec, voco --toggle",
+                    "bind = SHIFT, F8, exec, voco --toggle",
+                ],
+                "hyprland.conf",
+            ),
+            (
+                &[r#"hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })"#],
+                "hyprland.lua",
+            ),
+        ],
+    }
+}
+
+/// Where those lines go, for a text that gives no line.
+pub(crate) fn files(compositor: ByHand) -> &'static str {
+    match compositor {
+        ByHand::Sway => "Sway's configuration",
+        ByHand::Hyprland => "hyprland.conf or hyprland.lua",
+    }
+}
+
+/// What the person does to give `voco --toggle` a key, to go on in a
+/// sentence: `to` is what the desktop's keyboard settings would call it.
+pub(crate) fn bind_step(compositor: Option<ByHand>, to: &str) -> String {
+    match compositor {
+        None => {
+            format!("assign the command voco --toggle to {to} in your desktop's keyboard settings")
+        }
+        Some(compositor) => {
+            let files: Vec<String> = lines(compositor)
+                .iter()
+                .map(|(lines, file)| match lines {
+                    [line] => format!("a line such as {line} to {file}"),
+                    lines => format!("lines such as {} to {file}", lines.join(" and ")),
+                })
+                .collect();
+            format!("add {}", files.join(", or "))
+        }
+    }
+}
+
+/// `bind_step` as a sentence of its own.
+pub(crate) fn bind_sentence(compositor: Option<ByHand>, to: &str) -> String {
+    let step = bind_step(compositor, to);
+    let mut letters = step.chars();
+    let first = letters.next().map(|letter| letter.to_ascii_uppercase());
+    format!("{}{}.", first.unwrap_or_default(), letters.as_str())
 }
 
 fn seen_at(state: &AtomicU8, path: Option<&Path>) -> bool {
@@ -119,6 +190,22 @@ mod tests {
         assert!(!note.exists(), "a second toggle writes nothing");
         assert!(seen_at(&run, Some(&note)));
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_key_is_a_line_of_configuration_where_no_keyboard_settings_exist() {
+        assert_eq!(
+            bind_sentence(None, "a shortcut"),
+            "Assign the command voco --toggle to a shortcut in your desktop's keyboard settings."
+        );
+        assert_eq!(
+            bind_sentence(Some(ByHand::Sway), "a shortcut"),
+            "Add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration."
+        );
+        assert_eq!(
+            bind_step(Some(ByHand::Hyprland), "a key"),
+            r#"add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua"#
+        );
     }
 
     #[test]

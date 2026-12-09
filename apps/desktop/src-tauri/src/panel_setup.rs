@@ -1,4 +1,6 @@
 //! Bounded, explicit companion setup; no package hook changes a user profile.
+use crate::command_binding::{bind_sentence, bind_step};
+use crate::login_start::ByHand;
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -48,13 +50,14 @@ pub fn stop_shortcut_setup_detail(
     hotkey: &str,
     status: Result<PanelSetupStatus, String>,
     attached: bool,
+    compositor: Option<ByHand>,
 ) -> Option<String> {
     let Ok(panel) = status else {
         return Some(format!(
             "VOCO cannot confirm that GNOME keeps {hotkey} out of the app you are dictating into. Check the VOCO panel in Help."
         ));
     };
-    let remedy = shortcut_remedy(panel, attached)?;
+    let remedy = shortcut_remedy(panel, attached, compositor)?;
     let effect = match crate::Preset::of(hotkey) {
         Some(crate::Preset::SuperX) => "an app that has its own use for it acts on it too",
         _ => "browsers move the cursor to the address bar, so your words land there, and terminals delete a word",
@@ -71,13 +74,17 @@ pub fn unreachable_shortcut_detail(
     hotkey: &str,
     status: Result<PanelSetupStatus, String>,
     attached: bool,
+    compositor: Option<ByHand>,
 ) -> Option<String> {
     let remedy = match status {
-        status if only_a_binding_helps(&status) => {
-            "Assign the command voco --toggle to a shortcut in your desktop's keyboard settings.".into()
-        }
-        Ok(panel) => shortcut_remedy(panel, attached)?,
-        Err(_) => "Check the VOCO panel in Help, or assign the command voco --toggle to a shortcut in your desktop's keyboard settings.".into(),
+        status if only_a_binding_helps(&status) => bind_sentence(compositor, "a shortcut"),
+        Ok(panel) => shortcut_remedy(panel, attached, compositor)?,
+        // No panel can load on Sway or Hyprland, so there is none to check.
+        Err(_) if compositor.is_some() => bind_sentence(compositor, "a shortcut"),
+        Err(_) => format!(
+            "Check the VOCO panel in Help, or {}.",
+            bind_step(None, "a shortcut")
+        ),
     };
     Some(format!("{hotkey} doesn't reach VOCO yet. {remedy}"))
 }
@@ -145,12 +152,20 @@ const PANEL_NOT_CONNECTED: &str =
     "VOCO's GNOME panel is enabled but not connected yet. Reopen VOCO, or sign out and back in.";
 
 /// What makes VOCO's Wayland chord reliable here; None once the panel holds it.
-fn shortcut_remedy(panel: PanelSetupStatus, attached: bool) -> Option<String> {
+fn shortcut_remedy(
+    panel: PanelSetupStatus,
+    attached: bool,
+    compositor: Option<ByHand>,
+) -> Option<String> {
     Some(match panel.status.as_str() {
         "active" if attached => return None,
         "active" => PANEL_NOT_CONNECTED.into(),
         "disabled" => "Enable the VOCO panel in Help, then sign out and back in.".into(),
-        "other-desktop" | "unsupported" => "Choose another shortcut in VOCO and assign the command voco --toggle to it in your desktop's keyboard settings.".into(),
+        "other-desktop" | "unsupported" => match compositor.map(crate::command_binding::files) {
+            None => "Choose another shortcut in VOCO and assign the command voco --toggle to it in your desktop's keyboard settings.".into(),
+            // The example line's key isn't the one they choose, so none is given.
+            Some(files) => format!("Choose another shortcut in VOCO and bind it to the command voco --toggle in {files}."),
+        },
         _ => panel.detail,
     })
 }
@@ -337,55 +352,84 @@ mod tests {
 
     #[test]
     fn a_passive_wayland_shortcut_recommends_live_companion() {
-        let detail = stop_shortcut_setup_detail("Alt+D", panel("restart"), false)
+        let detail = stop_shortcut_setup_detail("Alt+D", panel("restart"), false, None)
             .expect("unloaded companion is recommended");
         assert!(detail.starts_with("Alt+D also reaches the app you are dictating into"));
         assert!(detail.ends_with("Sign out and back in to load the shortcut."));
-        let super_x = stop_shortcut_setup_detail("Super+X", panel("disabled"), false).unwrap();
+        let super_x =
+            stop_shortcut_setup_detail("Super+X", panel("disabled"), false, None).unwrap();
         assert!(super_x.starts_with(
             "Super+X also reaches the app you are dictating into: an app that has its own use for it acts on it too."
         ));
         assert!(super_x.contains("Enable the VOCO panel"));
         assert!(
-            stop_shortcut_setup_detail("Alt+Shift+D", panel("disabled"), false)
+            stop_shortcut_setup_detail("Alt+Shift+D", panel("disabled"), false, None)
                 .is_some_and(|detail| detail.contains("Enable the VOCO panel"))
         );
-        assert!(stop_shortcut_setup_detail("Alt+D", Err("bus".into()), false).is_some());
-        assert!(stop_shortcut_setup_detail("Alt+D", panel("active"), false).is_some());
-        assert!(stop_shortcut_setup_detail("Alt+D", panel("active"), true).is_none());
+        assert!(stop_shortcut_setup_detail("Alt+D", Err("bus".into()), false, None).is_some());
+        assert!(stop_shortcut_setup_detail("Alt+D", panel("active"), false, None).is_some());
+        assert!(stop_shortcut_setup_detail("Alt+D", panel("active"), true, None).is_none());
         // Without a companion that can grab the chord, evdev only observes it.
         for status in ["other-desktop", "unsupported"] {
-            assert!(stop_shortcut_setup_detail("Alt+D", panel(status), false)
-                .is_some_and(|detail| detail.contains("voco --toggle")));
+            assert!(
+                stop_shortcut_setup_detail("Alt+D", panel(status), false, None)
+                    .is_some_and(|detail| detail.contains("voco --toggle"))
+            );
         }
         // A previous companion that is still loaded attaches without grabbing Start.
-        assert!(stop_shortcut_setup_detail("Alt+D", panel("restart"), true).is_some());
+        assert!(stop_shortcut_setup_detail("Alt+D", panel("restart"), true, None).is_some());
     }
 
     #[test]
     fn unreachable_shortcut_names_the_same_remedy() {
-        let disabled = unreachable_shortcut_detail("Alt+D", panel("disabled"), false).unwrap();
+        let disabled =
+            unreachable_shortcut_detail("Alt+D", panel("disabled"), false, None).unwrap();
         assert!(disabled.starts_with("Alt+D doesn't reach VOCO yet."));
         assert!(disabled.contains("Enable the VOCO panel in Help"));
         // Nothing observes the chord there, so no other shortcut is asked for.
         for status in ["other-desktop", "unsupported"] {
             assert_eq!(
-                unreachable_shortcut_detail("Alt+Shift+D", panel(status), false).as_deref(),
+                unreachable_shortcut_detail("Alt+Shift+D", panel(status), false, None).as_deref(),
                 Some("Alt+Shift+D doesn't reach VOCO yet. Assign the command voco --toggle to a shortcut in your desktop's keyboard settings.")
             );
         }
+        // Sway and Hyprland have no keyboard settings: a key is a line of
+        // their configuration.
+        assert_eq!(
+            unreachable_shortcut_detail("Super+X", panel("other-desktop"), false, Some(ByHand::Sway)).as_deref(),
+            Some("Super+X doesn't reach VOCO yet. Add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration.")
+        );
+        assert_eq!(
+            unreachable_shortcut_detail(
+                "Super+X",
+                Err("bus".into()),
+                false,
+                Some(ByHand::Hyprland)
+            )
+            .as_deref(),
+            Some(
+                r#"Super+X doesn't reach VOCO yet. Add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua."#
+            )
+        );
+        let leaks =
+            stop_shortcut_setup_detail("Alt+D", panel("other-desktop"), false, Some(ByHand::Sway))
+                .unwrap();
+        assert!(
+            leaks.ends_with("Choose another shortcut in VOCO and bind it to the command voco --toggle in Sway's configuration."),
+            "{leaks}"
+        );
         // A fresh package install: the installer enabled the panel, and it
         // loads at the next sign-in.
         assert_eq!(
-            unreachable_shortcut_detail("Super+X", panel("restart"), false).as_deref(),
+            unreachable_shortcut_detail("Super+X", panel("restart"), false, None).as_deref(),
             Some("Super+X doesn't reach VOCO yet. Sign out and back in to load the shortcut.")
         );
         assert!(
-            unreachable_shortcut_detail("Alt+D", Err("bus".into()), false)
+            unreachable_shortcut_detail("Alt+D", Err("bus".into()), false, None)
                 .is_some_and(|detail| detail.contains("voco --toggle"))
         );
         // An attached panel consumes the chord, so there is nothing to report.
-        assert!(unreachable_shortcut_detail("Alt+D", panel("active"), true).is_none());
+        assert!(unreachable_shortcut_detail("Alt+D", panel("active"), true, None).is_none());
     }
 
     #[test]

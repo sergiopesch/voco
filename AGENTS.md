@@ -701,7 +701,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   someone whose binding works. Reset forgets the note. VOCO never learns
   which key the desktop bound, so there the shortcut's route is
   `desktop-binding` and the popover and Settings name no keys: the saved
-  shortcut isn't what the person presses.
+  shortcut isn't what the person presses. Sway and Hyprland have no keyboard
+  settings, so wherever VOCO asks for that binding there, it gives the lines
+  for the compositor's configuration, for each of the two files Hyprland reads
+  (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
+  `shortcutPresentation.ts`, the lines of `docs/install.md`). Every such text
+  gives all of a file's lines, the one with Shift included: a person who adds
+  only the first can't stop a dictation with a press that lands while VOCO
+  holds Shift. The installer names no shortcut there and no line, which its
+  terminal would cut in two: it says to bind a key and that setup shows what
+  to add.
 - The companion grabs the configured preset, Super+X, Alt+D or Alt+Shift+D, at
   every status, idle included; each press sends `Action('shortcut', '')`.
   `ReserveShortcut` holds a 2.5 s lease for the exact `shortcutAccelerator`

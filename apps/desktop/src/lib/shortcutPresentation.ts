@@ -1,6 +1,27 @@
 import type { AudioDeviceOption, DesktopInputStatus, ShortcutDiagnostics } from "@/types";
 
-const ANY_APP = "To dictate into other apps, start dictation from the tray or assign the command voco --toggle to a shortcut in your desktop's keyboard settings.";
+/** command_binding.rs's lines: where a desktop has no keyboard settings, the
+ *  lines that give `voco --toggle` a key, in each file the compositor reads.
+ *  VOCO holds Shift while it pastes, so a file's lines together take the key
+ *  with Shift held too: a second line, or Hyprland's `ignore_mods`. */
+export const BIND_BY_HAND = {
+  sway: { where: "Sway's configuration", files: [
+    { file: "Sway's configuration", lines: ["bindsym F8 exec voco --toggle", "bindsym Shift+F8 exec voco --toggle"] },
+  ] },
+  hyprland: { where: "Hyprland's configuration", files: [
+    { file: "hyprland.conf", lines: ["bind = , F8, exec, voco --toggle", "bind = SHIFT, F8, exec, voco --toggle"] },
+    { file: "hyprland.lua", lines: ['hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })'] },
+  ] },
+} as const;
+export type BindByHand = keyof typeof BIND_BY_HAND;
+
+function anyApp(byHand: BindByHand | null): string {
+  const how = byHand
+    ? `add ${BIND_BY_HAND[byHand].files.map(({ file, lines }) =>
+      `${lines.length === 1 ? "a line" : "lines"} such as ${lines.join(" and ")} to ${file}`).join(", or ")}`
+    : "assign the command voco --toggle to a shortcut in your desktop's keyboard settings";
+  return `To dictate into other apps, start dictation from the tray or ${how}.`;
+}
 
 /** config.rs's DEFAULT_HOTKEY, for a config that hasn't loaded yet. */
 export const DEFAULT_HOTKEY = "Super+X";
@@ -22,11 +43,14 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
   // Where only a desktop binding reaches VOCO, the saved shortcut isn't the
   // keys the person presses, so nothing names it as theirs.
   const desktopBinding = current.route === "desktop-binding";
+  const byHand = current.byHand ?? null;
   return {
     available,
     unavailable: current.state === "unavailable",
     /** The keys to show as the shortcut; null where VOCO can't know them. */
     keys: desktopBinding ? null : hotkey,
+    /** Sway or Hyprland: a desktop binding is a line of its configuration. */
+    byHand,
     instruction: desktopInput?.available === false
       ? `Desktop setup needed. ${desktopInput.detail}`
       : desktopBinding
@@ -37,9 +61,9 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
     detail: current.detail,
     // Text is pasted into the focused app whichever route starts dictation.
     setup: current.state === "focus-required"
-      ? `The optional VOCO Dictation input source handles this shortcut only in supported text fields. ${ANY_APP}`
+      ? `The optional VOCO Dictation input source handles this shortcut only in supported text fields. ${anyApp(byHand)}`
       : !available && !desktopBinding
-        ? ANY_APP
+        ? anyApp(byHand)
         : null,
   };
 }

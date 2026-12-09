@@ -140,8 +140,8 @@ describe("ControlPanel", () => {
 
   it("offers no keys to change in Settings where only the desktop's own binding reaches VOCO", () => {
     const support = { available: false, requiredCommands: [], missingCommands: [], detail: "Fixture" };
-    const settings = (route: "desktop-binding" | "evdev") => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
-      shortcut: { hotkey: "Alt+D", route, state: "available", detail: "Fixture shortcut" },
+    const settings = (route: "desktop-binding" | "evdev", byHand: "sway" | "hyprland" | null = null) => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
+      shortcut: { hotkey: "Alt+D", route, state: "available", detail: "Fixture shortcut", byHand },
       sessionType: "wayland", typeSimulation: support, clipboard: support,
       ibusShortcut: { available: false, setupState: "not-installed", detail: "Fixture", error: null },
     } });
@@ -158,6 +158,17 @@ describe("ControlPanel", () => {
     expect(bound).not.toContain("The shortcut above");
     // How to assign the command stays, for someone who wants another key.
     expect(bound).toContain("Desktop shortcut");
+    expect(bound).toContain("in your desktop&#x27;s keyboard settings.");
+    // Sway and Hyprland have no keyboard settings: the key is a line or two of their configuration.
+    const sway = settings("desktop-binding", "sway");
+    expect(sway).toContain("The key you bound in Sway&#x27;s configuration");
+    expect(sway).toContain(" In Sway&#x27;s configuration add <code>bindsym F8 exec voco --toggle</code> and <code>bindsym Shift+F8 exec voco --toggle</code>.");
+    expect(sway).not.toContain("keyboard settings");
+    const hyprland = settings("desktop-binding", "hyprland");
+    expect(hyprland).toContain("The key you bound in Hyprland&#x27;s configuration");
+    expect(hyprland).toContain(" In hyprland.conf add <code>bind = , F8, exec, voco --toggle</code> and <code>bind = SHIFT, F8, exec, voco --toggle</code>"
+      + "; in hyprland.lua add <code>hl.bind(&quot;F8&quot;, hl.dsp.exec_cmd(&quot;voco --toggle&quot;), { ignore_mods = true })</code>.");
+    expect(hyprland).not.toContain("keyboard settings");
   });
 
   it("explains a leaking Wayland shortcut without blocking dictation", () => {

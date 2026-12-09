@@ -92,7 +92,7 @@ fn by_hand_for(
 /// Sway or Hyprland, by the variable each sets for every program it starts.
 /// `XDG_CURRENT_DESKTOP` names neither when one is started from a text
 /// console.
-fn compositor() -> Option<ByHand> {
+pub(crate) fn compositor() -> Option<ByHand> {
     compositor_for(
         std::env::var_os("SWAYSOCK").is_some(),
         std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some(),

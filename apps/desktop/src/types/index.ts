@@ -93,6 +93,9 @@ export interface ShortcutDiagnostics {
   route: "ibus" | "global-shortcut" | "evdev" | "gnome-panel" | "gnome-shortcut" | "desktop-binding" | null;
   state: "available" | "focus-required" | "unavailable" | "unknown";
   detail: string;
+  /** Sway or Hyprland, which have no keyboard settings: a key for
+   * `voco --toggle` is a line in the compositor's configuration there. */
+  byHand?: "sway" | "hyprland" | null;
 }
 
 export interface DesktopInputStatus {

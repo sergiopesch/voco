@@ -2,7 +2,7 @@ import { DeviceSelect } from "./DeviceSelect";
 import { StatusMark } from "./StatusMark";
 import { UpdateInstall } from "./UpdateInstall";
 import { Tooltip } from "./Tooltip";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
@@ -20,7 +20,7 @@ import { isDictationActive } from "@/lib/activityMode";
 import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
 import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
-import { DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
+import { BIND_BY_HAND, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
 import { StartByHand } from "@/components/StartByHand";
 import { Onboarding } from "@/components/Onboarding";
@@ -1025,7 +1025,7 @@ export function ControlPanel({
                         onStatus={status => setGnomeHoldsShortcut(Boolean(status?.applies && status.shortcutBound))} /> : null}
                       {/* Where the desktop's own binding is the shortcut, VOCO knows no keys to show, and its saved
                           shortcut is nothing the person presses: there is nothing here to change. */}
-                      {!shortcut.keys ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>The key you chose in your desktop's keyboard settings</span></div>
+                      {!shortcut.keys ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{shortcut.byHand ? `The key you bound in ${BIND_BY_HAND[shortcut.byHand].where}` : "The key you chose in your desktop's keyboard settings"}</span></div>
                         : !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
                         <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError)} aria-describedby="voco-hotkey-feedback"
                           onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => setHotkeyDraft(event.target.value)}
@@ -1043,9 +1043,14 @@ export function ControlPanel({
                       {shortcut.setup ? <p className="voco-preferences__helper">{shortcut.setup}</p> : null}
                       {waylandDesktop ? <div className="voco-inline-note">
                         <strong>Desktop shortcut</strong>
-                        <p>You can assign <code>voco --toggle</code> to a key in your desktop's keyboard settings.
+                        {shortcut.byHand ? <p>You can give <code>voco --toggle</code> a key yourself.
+                          {BIND_BY_HAND[shortcut.byHand].files.map(({ file, lines }, index) => <Fragment key={file}>
+                            {index ? "; in " : " In "}{file} add {lines.map((line, at) => <Fragment key={line}>{at ? " and " : null}<code>{line}</code></Fragment>)}</Fragment>)}.
+                          {" "}Any unused key can take the place of F8. Keep VOCO running and press that key to start and stop dictation.
+                          VOCO briefly holds Shift while pasting, so the key has to work with Shift held too.</p>
+                        : <p>You can assign <code>voco --toggle</code> to a key in your desktop's keyboard settings.
                           Keep VOCO running and press that key to start and stop dictation.
-                          Use an unused key such as F8, and let the binding ignore modifiers: VOCO briefly holds Shift while pasting.</p>
+                          Use an unused key such as F8, and let the binding ignore modifiers: VOCO briefly holds Shift while pasting.</p>}
                         {shortcut.keys ? <p>The shortcut above and its status describe VOCO’s built-in keyboard handling.
                           Your desktop controls external bindings; VOCO cannot verify which keys you assigned.</p> : null}
                       </div> : null}</details>

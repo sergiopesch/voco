@@ -1,4 +1,5 @@
 //! Observations only: none of these methods registers, arms, or admits a shortcut.
+use crate::login_start::ByHand;
 use crate::shortcut_arbitration::{PollOutcome, ENGINE_ARM_MS};
 use crate::Preset;
 use serde::Serialize;
@@ -11,6 +12,9 @@ pub(crate) struct Status {
     pub route: Option<&'static str>,
     pub state: &'static str,
     pub detail: &'static str,
+    /// Sway or Hyprland, which have no keyboard settings: the renderer's own
+    /// texts then name the compositor's configuration too.
+    pub by_hand: Option<ByHand>,
 }
 
 struct PollObservation {
@@ -46,6 +50,8 @@ pub(crate) struct Snapshot<'a> {
     /// None where a panel can take the chord. Elsewhere only the desktop's
     /// own binding of `voco --toggle` reaches VOCO: whether one has yet.
     pub desktop_binding: Option<bool>,
+    /// Sway or Hyprland, where that binding is a line of configuration.
+    pub compositor: Option<ByHand>,
 }
 
 impl Observations {
@@ -87,6 +93,7 @@ impl Observations {
             route,
             state,
             detail,
+            by_hand: snapshot.compositor,
         };
         if !snapshot.renderer_current {
             return status(
@@ -192,7 +199,12 @@ impl Observations {
             Some(false) => status(
                 Some("desktop-binding"),
                 "unavailable",
-                "No shortcut reaches VOCO yet. Assign the command voco --toggle to a key in your desktop's keyboard settings, or start dictation from the tray.",
+                // The lines are command_binding.rs's, which a test compares.
+                match snapshot.compositor {
+                    None => "No shortcut reaches VOCO yet. Assign the command voco --toggle to a key in your desktop's keyboard settings, or start dictation from the tray.",
+                    Some(ByHand::Sway) => "No shortcut reaches VOCO yet. Add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration, or start dictation from the tray.",
+                    Some(ByHand::Hyprland) => r#"No shortcut reaches VOCO yet. Add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua, or start dictation from the tray."#,
+                },
             ),
             None => status(None, "unavailable", "No working route is currently confirmed for this shortcut. Start dictation from the tray."),
         }
@@ -218,6 +230,7 @@ mod tests {
             panel_reserved: false,
             gnome_bound: false,
             desktop_binding: None,
+            compositor: None,
         }
     }
     #[test]
@@ -234,6 +247,21 @@ mod tests {
             (Some("desktop-binding"), "unavailable")
         );
         assert!(waiting.detail.contains("voco --toggle"));
+        assert!(waiting.detail.contains("your desktop's keyboard settings"));
+        // Sway and Hyprland have none: the key is a line of configuration.
+        for compositor in [ByHand::Sway, ByHand::Hyprland] {
+            let step = crate::command_binding::bind_step(Some(compositor), "a key");
+            let detail = o
+                .status(Snapshot {
+                    desktop_binding: Some(false),
+                    compositor: Some(compositor),
+                    ..snapshot()
+                })
+                .detail;
+            // The step begins the sentence here, with a capital.
+            assert!(detail.contains(&format!("A{},", &step[1..])), "{detail}");
+            assert!(!detail.contains("keyboard settings"), "{detail}");
+        }
         let bound = o.status(Snapshot {
             desktop_binding: Some(true),
             ..snapshot()

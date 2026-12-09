@@ -142,7 +142,8 @@ voco_ui_close
             self.assertNotIn('Interrupted frame', screen)
 
     def run_journey(self, mode, signature_case='valid', install_case='ready', launch_case='started',
-                    manager='apt', settings=None, platform_case='supported', panel_result='enabled'):
+                    manager='apt', settings=None, platform_case='supported', panel_result='enabled',
+                    compositor=None):
         source = (ROOT / 'install').read_text()
         prefix, body = source.split('# ─── Header', 1)
         # The signed .54 manifest includes KEYS. Use that small real release asset
@@ -250,6 +251,11 @@ voco_ui_close
                    'FIXTURE_PANEL_DETAIL': PANEL_RESTARTS[panel_result]['detail'],
                    # Without 24-bit colour the compact canvas stands in for the card.
                    'COLORTERM': '' if mode == 'compact' else 'truecolor'})
+            # Only the journey's own compositor counts, never the one these tests run in.
+            for name in ('SWAYSOCK', 'HYPRLAND_INSTANCE_SIGNATURE'):
+                env.pop(name, None)
+            if compositor:
+                env[{'sway': 'SWAYSOCK', 'hyprland': 'HYPRLAND_INSTANCE_SIGNATURE'}[compositor]] = 'fixture'
             if mode == 'plain':
                 env['VOCO_INSTALL_PLAIN'] = '1'
             if mode == 'kitty':
@@ -349,7 +355,18 @@ voco_ui_close
             # The installer's own note, not the generic warning for other setup results.
             self.assertIn('Panel: sign out', screen)
             self.assertNotIn('check again', screen)
-            if settings:
+            if compositor and not settings:
+                # No shortcut of VOCO's exists there: a key is a line of configuration.
+                name, files = {'sway': ('Sway', "Sway's configuration"),
+                               'hyprland': ('Hyprland', 'hyprland.conf or hyprland.lua')}[compositor]
+                # Plain output has room for the sentence; the canvas for a few words.
+                # A terminal cuts a long line anywhere, so compare without its spaces.
+                said = (f"For a shortcut, bind a key to voco --toggle in {files}. VOCO's setup shows what to add."
+                        if mode == 'plain' else f"Shortcut: a key you bind in {name}'s configuration.")
+                self.assertIn(said.replace(' ', ''), ''.join(screen.split()))
+                self.assertNotIn('Super+X', screen)
+                self.assertNotIn('Your shortcut is', screen)
+            elif settings:
                 self.assertIn('unchanged', screen)
                 self.assertNotIn('Super+X', screen)
             else:
@@ -421,6 +438,15 @@ voco_ui_close
         for signature_case in ('swapped', 'wrong-fingerprint', 'checksum-mismatch'):
             with self.subTest(signature_case=signature_case):
                 self.run_journey('plain', signature_case, manager='dnf')
+
+    def test_sway_and_hyprland_get_a_line_of_configuration_not_a_shortcut(self):
+        for compositor in ('sway', 'hyprland'):
+            for mode in ('no-motion', 'plain'):
+                with self.subTest(compositor=compositor, mode=mode):
+                    self.run_journey(mode, compositor=compositor)
+            # An upgrade keeps the key the person bound, and says nothing of a line.
+            with self.subTest(compositor=compositor, upgrade=True):
+                self.run_journey('plain', compositor=compositor, settings='voco')
 
     def test_complete_journey_has_one_final_canvas(self):
         for mode in ('animated', 'no-motion', 'password', 'prompt', 'compact', 'plain', 'narrow', 'short', 'kitty', 'probe'):
