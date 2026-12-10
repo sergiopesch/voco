@@ -101,7 +101,7 @@ engine, native desktop and delivery suites. `VOCO_NATIVE_DEPS` and
 The full-application, Wayland and browser suites run the release build with the
 [provisioned runtime](../linux-packaging.md#runtime-provisioning), checked
 against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application` has
-fourteen cases:
+fifteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -116,6 +116,15 @@ fourteen cases:
   shortcut starts nothing until it is dismissed. Its `ActiveChanged` then stops
   a running dictation and the clip reaches no field. Killed while active, it
   locks nothing any more, and a dictation delivers as in `delivery`.
+- **`lockers`:** three lockers that give VOCO neither a hint nor a bus name,
+  with the fake logind serving the session, unlocked. A program named
+  swaylock, a copy of `sleep`, starts during a dictation: VOCO must stop the
+  dictation, the clip reaches no field and the shortcut starts nothing until
+  that program ends. logind's `Lock` signal then stops a running dictation and
+  refuses nothing afterwards. The session then leaves the foreground: that
+  stops a running dictation, the clip reaches no field and the shortcut starts
+  nothing until the session is in front again, when a dictation delivers as in
+  `delivery`.
 - **`web-process`:** WebKit's web process dies while a dictation runs. VOCO must
   load its window again and say once that the dictation was interrupted. The
   web process then dies again, and the shortcut is pressed while the window

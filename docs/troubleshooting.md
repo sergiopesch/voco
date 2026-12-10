@@ -114,6 +114,22 @@ If `voco --toggle` prints `Could not reach VOCO's private control socket`, VOCO
 isn't running in this desktop session. Open VOCO, then try again. To record key
 events for a bug report, see [Shortcut traces](#shortcut-traces).
 
+While the screen is locked the shortcut starts nothing, and with the `.deb`
+and RPM that includes a screen locker left running, such as swaylock or
+i3lock: VOCO takes the screen for locked for as long as that program runs.
+
+## Dictation stopped by itself
+
+VOCO shows **Dictation stopped** and **VOCO stopped listening when the screen
+locked.** when the screen locks, when you switch to another user or to a text
+console, and when a tool such as swayidle or `loginctl lock-session` asks your
+session to lock. The words it hadn't typed are on the clipboard. Unlock, or
+come back to your session, and start again.
+
+If VOCO keeps listening behind a lock screen instead, it can't see that
+locker. [Known limits](platform/README.md#known-limits) lists the lockers it
+sees and gives a lock script for any other.
+
 ## The shortcut also reaches your app, or does nothing
 
 On Wayland without the GNOME panel, the `.deb` and RPM watch for `Super+X`,

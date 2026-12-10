@@ -1,9 +1,10 @@
 //! Bind Wayland paste to its originating login, not logind's elected user display,
-//! and follow that login's screen lock and the screensavers that lock without
-//! telling logind.
+//! and follow that login's screen lock, whether it is the one in front, and the
+//! screensavers and lockers that lock without telling logind.
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
@@ -11,18 +12,41 @@ use glib::translate::{from_glib_full, ToGlibPtr};
 use glib::variant::{ObjectPath, ToVariant};
 use webkit2gtk::gio;
 
+use crate::locker_processes::Looks;
+
 const SESSION_INTERFACE: &str = "org.freedesktop.login1.Session";
 const LOOKUP_BUDGET: Duration = Duration::from_millis(750);
 const MAX_SESSIONS: usize = 16;
 // VOCO's device has no custom ID_SEAT rule, so libinput assigns it to seat0.
 const KEYBOARD_SEAT: &str = "seat0";
 const REFUSED: &str = "This desktop session isn't the active local session for VOCO's keyboard, so VOCO sent no paste keys.";
-pub const LOCKED_DETAIL: &str = "The screen is locked, so VOCO sent no paste keys.";
+const LOCKED_DETAIL: &str = "The screen is locked, so VOCO sent no paste keys.";
 pub const LOGIND_DENIED_DETAIL: &str = "The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
-/// A snap receives no session signals, so it reads LockedHint this often.
+/// A snap receives no session signals, so it reads its login this often. A
+/// locker's process tells nobody either, so VOCO looks for one as often while
+/// a dictation runs or starts.
 const LOCK_POLL: Duration = Duration::from_secs(1);
+/// What a trace calls a stop at logind's request to lock.
+const LOCK_ASKED: &str = "logind-lock";
 /// Everything that says the screen is locked now.
 static LOCKED: Lockers = Lockers::new();
+/// The last look for a locker's process. Held for the whole of a look, so
+/// looks from two threads are noted in the order they were made.
+static LOOKS: Mutex<Looks> = Mutex::new(Looks::new());
+/// Whether the thread that looks for a locker's process during a dictation
+/// runs. Only then does a look join the set: at any other time it answers
+/// the one question it was made for.
+static LOOKING: AtomicBool = AtomicBool::new(false);
+/// VOCO's own audit login and user, which tell this login's lockers from
+/// another's.
+static OWN: LazyLock<crate::locker_processes::Own> =
+    LazyLock::new(|| crate::locker_processes::Own {
+        login: crate::locker_processes::own_login(Path::new("/proc")),
+        // SAFETY: getuid has no preconditions.
+        user: unsafe { libc::getuid() },
+    });
+/// The stop for a lock, for a look made on whichever thread asked.
+static ON_LOCK: OnceLock<OnLock> = OnceLock::new();
 /// Whether logind's last answer refused this process, as it refuses a snap
 /// without login-session-observe.
 static LOGIND_DENIED: AtomicBool = AtomicBool::new(false);
@@ -197,8 +221,8 @@ static SESSION_HINT: LazyLock<Option<String>> =
 /// Called at Wayland startup and before both the copy and keyboard dispatch.
 /// Once identified, the originating session remains bound for this process.
 pub fn require_active() -> Result<(), String> {
-    if is_locked() {
-        return Err(LOCKED_DETAIL.into());
+    if let Some(detail) = refusal() {
+        return Err(detail.into());
     }
     let mut binding = BINDING.lock().unwrap_or_else(|error| error.into_inner());
     if *binding == Binding::Refused {
@@ -259,23 +283,39 @@ fn denied_after(
     denied.load(Ordering::SeqCst)
 }
 
-/// Whether the screen is locked: the originating login's LockedHint is set, or
-/// a screensaver VOCO follows is active. Without logind or a bound login, and
-/// without such a screensaver, this reads as unlocked, the same fail-open
-/// policy as paste.
+/// Whether the screen is locked or the person has switched away: the
+/// originating login's LockedHint is set or its Active is not, a screensaver
+/// VOCO follows is active, or a locker VOCO knows by its process runs. Without
+/// logind or a bound login, and without such a screensaver or locker, this
+/// reads as unlocked, the same fail-open policy as paste.
 pub fn is_locked() -> bool {
-    LOCKED.any()
+    refusal().is_some()
+}
+
+/// Why VOCO starts no dictation and sends no paste keys now, if it doesn't.
+/// Called for each shortcut and before a paste's copy and its keys, each with
+/// a look for a locker's process that is at most `LOOK_AGE` old: the look
+/// comes first, so the set never answers for a locker that has just ended.
+pub fn refusal() -> Option<&'static str> {
+    let process = locker_process();
+    LOCKED.detail().or(process.then_some(LOCKED_DETAIL))
 }
 
 /// What can say the screen is locked. GNOME and KDE set logind's LockedHint.
 /// The Xfce, Cinnamon and MATE screensavers never do, so VOCO follows each of
-/// them on the session bus.
+/// them on the session bus. A login the person switched away from, to a
+/// greeter, another login or a console, is covered as a locked one is. The
+/// lockers that tell nobody are known by their process.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Locker {
     Logind,
     Xfce,
     Cinnamon,
     Mate,
+    /// logind's Active is false for the originating login.
+    Away,
+    /// A process named in `locker_processes::LOCKERS` runs.
+    Process,
 }
 
 impl Locker {
@@ -286,6 +326,8 @@ impl Locker {
             Self::Xfce => "xfce-screensaver",
             Self::Cinnamon => "cinnamon-screensaver",
             Self::Mate => "mate-screensaver",
+            Self::Away => "session-inactive",
+            Self::Process => "locker-process",
         }
     }
 
@@ -307,6 +349,16 @@ impl Lockers {
         self.0.load(Ordering::SeqCst) != 0
     }
 
+    /// Why no keys go out while any locker says so: the login is only
+    /// switched away, or the screen is locked.
+    fn detail(&self) -> Option<&'static str> {
+        match self.0.load(Ordering::SeqCst) {
+            0 => None,
+            away if away == Locker::Away.bit() => Some(REFUSED),
+            _ => Some(LOCKED_DETAIL),
+        }
+    }
+
     /// Record what one locker says, from a signal or a read. Only the change
     /// from unlocked to locked stops dictation: seeing one lock twice, or a
     /// second locker joining the first, stops nothing more.
@@ -320,15 +372,21 @@ impl Lockers {
 }
 
 type OnLock = Arc<dyn Fn(Locker) + Send + Sync>;
+type OnAsk = Arc<dyn Fn() + Send + Sync>;
 
 /// Follow the screen lock for the life of the process: the originating login's
-/// LockedHint, and the screensavers that lock without setting it. `on_lock`
-/// runs on the GTK main thread each time the screen locks, with the locker
-/// that said so. While logind doesn't answer or the login isn't bound yet, the
-/// watch tries again, waiting up to 30 s between tries; a refused binding has
-/// no LockedHint to follow.
-pub fn watch_lock(on_lock: impl Fn(Locker) + Send + Sync + 'static) {
-    let on_lock: OnLock = Arc::new(on_lock);
+/// LockedHint and Active, logind's request to lock it, the screensavers that
+/// lock without setting the hint, and, while a dictation runs or starts, the
+/// lockers known by their process. `on_stop` runs on the GTK main thread each
+/// time the screen locks, with the name a trace gives what said so. While
+/// logind doesn't answer or the login isn't bound yet, the watch tries again,
+/// waiting up to 30 s between tries; a refused binding has no login to follow.
+pub fn watch_lock(on_stop: impl Fn(&'static str) + Send + Sync + 'static) {
+    let on_stop = Arc::new(on_stop);
+    let asked = on_stop.clone();
+    let on_ask: OnAsk = Arc::new(move || asked(LOCK_ASKED));
+    let on_lock: OnLock = Arc::new(move |locker: Locker| on_stop(locker.label()));
+    let _ = ON_LOCK.set(on_lock.clone());
     std::thread::spawn(move || {
         follow_screensavers(on_lock.clone());
         let tries = std::cell::Cell::new(0);
@@ -348,9 +406,99 @@ pub fn watch_lock(on_lock: impl Fn(Locker) + Send + Sync + 'static) {
             if tries.get() > 1 {
                 log::info!("VOCO follows the screen lock after {} tries.", tries.get());
             }
-            follow_lock(bus, path, on_lock);
+            follow_lock(bus, path, on_lock, on_ask);
         }
     });
+}
+
+/// Look for a locker's process once a second for as long as `dictating`
+/// says a dictation runs or starts, on a thread of its own: the lockers in
+/// `locker_processes::LOCKERS` tell nobody that they lock. One that appears
+/// joins the set and stops the dictation as any locker does. Called whenever
+/// the renderer reports a dictation; one thread looks at a time, and none
+/// while VOCO is idle. A strict snap can't read another program's process.
+pub fn watch_lockers(dictating: impl Fn() -> bool + Send + 'static) {
+    if crate::confinement::is_snap() {
+        return;
+    }
+    if LOOKING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        while dictating() {
+            locker_process();
+            std::thread::sleep(LOCK_POLL);
+        }
+        {
+            // No dictation is left to stop, and nothing looks from here on:
+            // a locker that ended unseen would otherwise stay in the set and
+            // keep a later lock from stopping the next dictation.
+            let _looks = LOOKS.lock().unwrap_or_else(|error| error.into_inner());
+            LOCKED.note(Locker::Process, false, &|_| {});
+            LOOKING.store(false, Ordering::SeqCst);
+        }
+        // A dictation that began as this one ended is watched by this thread,
+        // unless its own report started another.
+        if !dictating()
+            || LOOKING
+                .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+        {
+            return;
+        }
+    });
+}
+
+/// Whether a locker's process of this login runs, from a look at most
+/// `LOOK_AGE` old. While a dictation is watched, what the look saw joins the
+/// set, so the first paste check to see a locker stops the dictation without
+/// waiting for the next second.
+fn locker_process() -> bool {
+    if crate::confinement::is_snap() {
+        return false;
+    }
+    let stopped = std::cell::Cell::new(None);
+    let running = {
+        let mut looks = LOOKS.lock().unwrap_or_else(|error| error.into_inner());
+        let running = looks.at(Instant::now(), || {
+            crate::locker_processes::running(Path::new("/proc"), *OWN)
+        });
+        let watched = LOOKING.load(Ordering::SeqCst);
+        note_process(&LOCKED, watched, running, &|locker| {
+            stopped.set(Some(locker))
+        });
+        running
+    };
+    // The stop belongs on GTK's main thread, and a look is made on whichever
+    // thread asks. It runs once the look is over: on the main thread itself
+    // it runs at once, and may ask again.
+    if let (Some(locker), Some(on_lock)) = (stopped.get(), ON_LOCK.get().cloned()) {
+        glib::MainContext::default().invoke(move || on_lock(locker));
+    }
+    running
+}
+
+/// Record what a look for a locker's process saw, only while a dictation is
+/// `watched`: outside one nothing looks again, so the set would keep a
+/// locker that has since ended.
+fn note_process(lockers: &Lockers, watched: bool, running: bool, on_lock: &dyn Fn(Locker)) {
+    if watched {
+        lockers.note(Locker::Process, running, on_lock);
+    }
+}
+
+/// logind asked the originating login to lock, as `loginctl lock-session`
+/// and an idle daemon do. It stops a dictation and cancels a start, once, and
+/// joins no set: logind sends it to a locker that may not be there, and its
+/// Unlock, where one follows, says nothing a person did. A screen already
+/// locked has no dictation left to stop.
+fn lock_asked(lockers: &Lockers, stop: &dyn Fn()) {
+    if !lockers.any() {
+        stop();
+    }
 }
 
 enum Watch<T> {
@@ -393,18 +541,20 @@ fn bound_session() -> Watch<(gio::DBusConnection, String)> {
     }
 }
 
-/// Subscribe to the login's LockedHint changes, then read its current value,
-/// both on GTK's main context. The bus delivers the reply and the signals there
-/// in the order logind sent them, so the first read can't undo a newer change.
-fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: OnLock) {
+/// Subscribe to the changes of the login's LockedHint and Active and to
+/// logind's request to lock it, then read the two properties, all on GTK's
+/// main context. The bus delivers the reply and the signals there in the
+/// order logind sent them, so the first read can't undo a newer change.
+fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: OnLock, on_ask: OnAsk) {
     glib::MainContext::default().invoke(move || {
         // A snap receives no session signals, since login-session-observe passes
-        // only the manager's: it reads LockedHint once a second instead. The
-        // timeout keeps the shared system bus for good.
+        // only the manager's: it reads LockedHint and Active once a second
+        // instead, and never hears a request to lock. The timeout keeps the
+        // shared system bus for good.
         if crate::confinement::is_snap() {
-            read_locked_hint(bus.clone(), path.clone(), on_lock.clone(), LOCK_POLL);
+            read_session(bus.clone(), path.clone(), on_lock.clone(), LOCK_POLL);
             glib::timeout_add_local(LOCK_POLL, move || {
-                poll_locked_hint(&bus, &path, &on_lock);
+                poll_session(&bus, &path, &on_lock);
                 glib::ControlFlow::Continue
             });
             return;
@@ -418,47 +568,53 @@ fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: OnLock) {
             Some(SESSION_INTERFACE),
             gio::DBusSignalFlags::NONE,
             move |_, _, _, _, _, parameters| {
-                if let Some(locked) = locked_hint_change(parameters) {
-                    LOCKED.note(Locker::Logind, locked, &*signal_lock);
+                if let Some(changed) = session_changes(parameters) {
+                    note_session(&LOCKED, &changed, &*signal_lock);
                 }
             },
         );
+        let _subscription = bus.signal_subscribe(
+            Some("org.freedesktop.login1"),
+            Some(SESSION_INTERFACE),
+            Some("Lock"),
+            Some(&path),
+            None,
+            gio::DBusSignalFlags::NONE,
+            move |_, _, _, _, _, _| lock_asked(&LOCKED, &*on_ask),
+        );
         // A lock seen here stops a dictation that started meanwhile.
-        read_locked_hint(bus.clone(), path, on_lock, Duration::from_secs(1));
+        read_session(bus.clone(), path, on_lock, Duration::from_secs(1));
         // A subscription lasts as long as its connection, and GIO keeps the
         // shared system bus only while something holds it: hold it for good.
         std::mem::forget(bus);
     });
 }
 
-/// Read the login's LockedHint, on GTK's main context. A logind that answers
-/// without the property reads as unlocked. One that doesn't answer is asked
-/// again after `delay`, then twice as long each time up to 30 s, so a screen
-/// locked before VOCO started is still seen.
-fn read_locked_hint(bus: gio::DBusConnection, path: String, on_lock: OnLock, delay: Duration) {
+/// Read the login's LockedHint and Active, on GTK's main context. A logind
+/// that answers without LockedHint reads as unlocked. One that doesn't answer
+/// is asked again after `delay`, then twice as long each time up to 30 s, so a
+/// screen locked before VOCO started is still seen.
+fn read_session(bus: gio::DBusConnection, path: String, on_lock: OnLock, delay: Duration) {
     let again = path.clone();
     bus.clone().call(
         Some("org.freedesktop.login1"),
         &path,
         "org.freedesktop.DBus.Properties",
-        "Get",
-        Some(&(SESSION_INTERFACE, "LockedHint").to_variant()),
+        "GetAll",
+        Some(&(SESSION_INTERFACE,).to_variant()),
         None,
         gio::DBusCallFlags::NO_AUTO_START,
         5_000,
         gio::Cancellable::NONE,
         move |reply| match reply {
             Ok(reply) => {
-                let locked = reply
-                    .get::<(glib::Variant,)>()
-                    .and_then(|(value,)| value.get::<bool>());
-                if let Some(locked) = locked {
-                    LOCKED.note(Locker::Logind, locked, &*on_lock);
+                if let Some(properties) = session_properties(&reply) {
+                    note_session(&LOCKED, &properties, &*on_lock);
                 }
             }
             Err(error) if remote_error(&error).is_none() => {
                 glib::timeout_add_local_once(delay, move || {
-                    read_locked_hint(bus, again, on_lock, longer(delay));
+                    read_session(bus, again, on_lock, longer(delay));
                 });
             }
             Err(_) => {}
@@ -466,16 +622,16 @@ fn read_locked_hint(bus: gio::DBusConnection, path: String, on_lock: OnLock, del
     );
 }
 
-/// One read of LockedHint for the snap's poll. A refusal is remembered for
-/// setup; anything else waits for the next read.
-fn poll_locked_hint(bus: &gio::DBusConnection, path: &str, on_lock: &OnLock) {
+/// One read of LockedHint and Active for the snap's poll. A refusal is
+/// remembered for setup; anything else waits for the next read.
+fn poll_session(bus: &gio::DBusConnection, path: &str, on_lock: &OnLock) {
     let on_lock = on_lock.clone();
     bus.call(
         Some("org.freedesktop.login1"),
         path,
         "org.freedesktop.DBus.Properties",
-        "Get",
-        Some(&(SESSION_INTERFACE, "LockedHint").to_variant()),
+        "GetAll",
+        Some(&(SESSION_INTERFACE,).to_variant()),
         None,
         gio::DBusCallFlags::NO_AUTO_START,
         LOCK_POLL.as_millis() as i32,
@@ -483,11 +639,8 @@ fn poll_locked_hint(bus: &gio::DBusConnection, path: &str, on_lock: &OnLock) {
         move |reply| match reply {
             Ok(reply) => {
                 LOGIND_DENIED.store(false, Ordering::SeqCst);
-                let locked = reply
-                    .get::<(glib::Variant,)>()
-                    .and_then(|(value,)| value.get::<bool>());
-                if let Some(locked) = locked {
-                    LOCKED.note(Locker::Logind, locked, &*on_lock);
+                if let Some(properties) = session_properties(&reply) {
+                    note_session(&LOCKED, &properties, &*on_lock);
                 }
             }
             Err(error) => {
@@ -497,6 +650,33 @@ fn poll_locked_hint(bus: &gio::DBusConnection, path: &str, on_lock: &OnLock) {
             }
         },
     );
+}
+
+/// Record what a login's properties say, all of them or the ones a signal
+/// names as changed: LockedHint locks, and Active turned false means the
+/// person switched away, to a greeter as light-locker shows, to another
+/// login or to a console, where this login's keys and microphone have no
+/// business. A property that is absent says nothing, so a login that begins
+/// inactive counts as away only until logind says it is in front.
+fn note_session(
+    lockers: &Lockers,
+    properties: &HashMap<String, glib::Variant>,
+    on_lock: &dyn Fn(Locker),
+) {
+    let told = |name: &str| properties.get(name).and_then(|value| value.get::<bool>());
+    if let Some(locked) = told("LockedHint") {
+        lockers.note(Locker::Logind, locked, on_lock);
+    }
+    if let Some(active) = told("Active") {
+        lockers.note(Locker::Away, !active, on_lock);
+    }
+}
+
+/// A login's properties in logind's answer to GetAll.
+fn session_properties(reply: &glib::Variant) -> Option<HashMap<String, glib::Variant>> {
+    reply
+        .get::<(HashMap<String, glib::Variant>,)>()
+        .map(|(properties,)| properties)
 }
 
 /// The next wait between tries: twice as long, up to 30 s.
@@ -632,11 +812,12 @@ fn screensaver_active(parameters: &glib::Variant) -> Option<bool> {
     parameters.get::<(bool,)>().map(|(active,)| active)
 }
 
-/// LockedHint's new value in a logind session PropertiesChanged signal.
-fn locked_hint_change(parameters: &glib::Variant) -> Option<bool> {
-    let (_, changed, _) =
-        parameters.get::<(String, HashMap<String, glib::Variant>, Vec<String>)>()?;
-    changed.get("LockedHint")?.get::<bool>()
+/// The properties a logind session PropertiesChanged signal carries new
+/// values of.
+fn session_changes(parameters: &glib::Variant) -> Option<HashMap<String, glib::Variant>> {
+    parameters
+        .get::<(String, HashMap<String, glib::Variant>, Vec<String>)>()
+        .map(|(_, changed, _)| changed)
 }
 
 struct Logind {
@@ -967,27 +1148,164 @@ mod tests {
                 ),
             ]
         );
-        // Each locker keeps its own bit, and its own name in a trace.
-        let lockers = [Locker::Logind, Locker::Xfce, Locker::Cinnamon, Locker::Mate];
+        // Each locker keeps its own bit, and its own name in a trace, and
+        // none shares its name with logind's request to lock.
+        let lockers = [
+            Locker::Logind,
+            Locker::Xfce,
+            Locker::Cinnamon,
+            Locker::Mate,
+            Locker::Away,
+            Locker::Process,
+        ];
         let bits: std::collections::HashSet<_> =
             lockers.iter().map(|locker| locker.bit()).collect();
         let labels: std::collections::HashSet<_> =
             lockers.iter().map(|locker| locker.label()).collect();
-        assert_eq!((bits.len(), labels.len()), (4, 4));
+        assert_eq!((bits.len(), labels.len()), (6, 6));
+        assert!(!labels.contains(LOCK_ASKED));
+    }
+
+    /// What a PropertiesChanged signal of a logind session carries.
+    fn changed(properties: &[(&str, bool)]) -> glib::Variant {
+        let properties: HashMap<String, glib::Variant> = properties
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_variant()))
+            .collect();
+        (SESSION_INTERFACE, properties, Vec::<String>::new()).to_variant()
+    }
+
+    /// Note a signal's changes, and return the lockers that stopped a dictation.
+    fn signalled(state: &Lockers, properties: &[(&str, bool)]) -> Vec<Locker> {
+        let stopped = RefCell::new(Vec::new());
+        let changes = session_changes(&changed(properties)).unwrap();
+        note_session(state, &changes, &|locker| stopped.borrow_mut().push(locker));
+        stopped.into_inner()
     }
 
     #[test]
-    fn properties_changed_reports_only_a_locked_hint_value() {
-        let changed = |props: HashMap<String, glib::Variant>| {
-            (SESSION_INTERFACE, props, Vec::<String>::new()).to_variant()
+    fn properties_changed_reports_the_lock_and_the_login_in_front() {
+        let state = Lockers::new();
+        assert_eq!(signalled(&state, &[("LockedHint", true)]), [Locker::Logind]);
+        assert_eq!(state.detail(), Some(LOCKED_DETAIL));
+        assert!(signalled(&state, &[("LockedHint", false)]).is_empty());
+        assert!(!state.any());
+        // Other properties say nothing of the lock.
+        assert!(signalled(&state, &[("IdleHint", true)]).is_empty());
+        assert!(!state.any());
+        assert!(session_changes(&"unexpected".to_variant()).is_none());
+        // A value of another type is no answer.
+        let odd = HashMap::from([("Active".to_string(), "no".to_variant())]);
+        note_session(&state, &odd, &|_| {
+            panic!("stopped for a value that is no boolean")
+        });
+        assert!(!state.any());
+    }
+
+    #[test]
+    fn a_login_switched_away_stops_dictation_and_refuses_until_it_is_in_front() {
+        let state = Lockers::new();
+        // light-locker shows the greeter on another console: the login turns
+        // inactive and its LockedHint stays unset.
+        assert_eq!(signalled(&state, &[("Active", false)]), [Locker::Away]);
+        assert!(state.any());
+        assert_eq!(state.detail(), Some(REFUSED));
+        // Told twice, it stops once.
+        assert!(signalled(&state, &[("Active", false)]).is_empty());
+        // A desktop that also locks as the person switches joins a login
+        // that is already away, and its own unlock doesn't bring it in front.
+        assert!(signalled(&state, &[("LockedHint", true)]).is_empty());
+        assert_eq!(state.detail(), Some(LOCKED_DETAIL));
+        assert!(signalled(&state, &[("LockedHint", false)]).is_empty());
+        assert_eq!(state.detail(), Some(REFUSED));
+        assert!(signalled(&state, &[("Active", true)]).is_empty());
+        assert!(!state.any());
+        assert_eq!(state.detail(), None);
+        // One signal can carry both.
+        assert_eq!(
+            signalled(&state, &[("Active", false), ("LockedHint", true)]).len(),
+            1
+        );
+        assert_eq!(state.detail(), Some(LOCKED_DETAIL));
+    }
+
+    #[test]
+    fn a_login_that_begins_inactive_refuses_nothing_once_it_is_in_front() {
+        // The first read, and the snap's each second, take logind's whole
+        // answer: the same properties a paste check decodes.
+        let read = |state: &Lockers, active: bool, locked: Option<bool>| {
+            let mut answer = properties();
+            answer.insert("Active".into(), active.to_variant());
+            if let Some(locked) = locked {
+                answer.insert("LockedHint".into(), locked.to_variant());
+            }
+            let stopped = RefCell::new(Vec::new());
+            let answer = session_properties(&(answer,).to_variant()).unwrap();
+            note_session(state, &answer, &|locker| stopped.borrow_mut().push(locker));
+            stopped.into_inner()
         };
-        let lock = changed(HashMap::from([("LockedHint".into(), true.to_variant())]));
-        assert_eq!(locked_hint_change(&lock), Some(true));
-        let unlock = changed(HashMap::from([("LockedHint".into(), false.to_variant())]));
-        assert_eq!(locked_hint_change(&unlock), Some(false));
-        let other = changed(HashMap::from([("IdleHint".into(), true.to_variant())]));
-        assert_eq!(locked_hint_change(&other), None);
-        assert_eq!(locked_hint_change(&"unexpected".to_variant()), None);
+        let state = Lockers::new();
+        // VOCO started before its login came to the front.
+        assert_eq!(read(&state, false, Some(false)), [Locker::Away]);
+        assert!(state.any());
+        assert!(signalled(&state, &[("Active", true)]).is_empty());
+        assert!(!state.any());
+        // The snap hears no signal: its next read says the same.
+        assert_eq!(read(&state, false, Some(false)), [Locker::Away]);
+        assert!(read(&state, true, Some(false)).is_empty());
+        assert!(!state.any());
+        // An old logind without LockedHint still says which login is in front.
+        assert_eq!(read(&state, false, None), [Locker::Away]);
+        assert!(read(&state, true, None).is_empty());
+        assert!(!state.any());
+        assert_eq!(read(&state, true, Some(true)), [Locker::Logind]);
+        assert!(session_properties(&"unexpected".to_variant()).is_none());
+    }
+
+    #[test]
+    fn a_request_to_lock_stops_dictation_once_and_refuses_nothing_later() {
+        let state = Lockers::new();
+        let stops = std::cell::Cell::new(0);
+        let stop = || stops.set(stops.get() + 1);
+        // `loginctl lock-session` with a locker VOCO can't see.
+        lock_asked(&state, &stop);
+        assert_eq!(stops.get(), 1);
+        // No Unlock is owed: nothing is locked for VOCO, so the next
+        // dictation starts, and the next request stops that one.
+        assert!(!state.any());
+        assert_eq!(state.detail(), None);
+        lock_asked(&state, &stop);
+        assert_eq!(stops.get(), 2);
+        // A screen already locked has nothing left to stop.
+        state.note(Locker::Logind, true, &|_| {});
+        lock_asked(&state, &stop);
+        assert_eq!(stops.get(), 2);
+    }
+
+    #[test]
+    fn a_lockers_process_joins_the_set_only_while_a_dictation_is_watched() {
+        let state = Lockers::new();
+        let stopped = RefCell::new(Vec::new());
+        let stop = |locker| stopped.borrow_mut().push(locker);
+        // Idle, a look answers the shortcut that asked and records nothing:
+        // nothing would look again to see the locker end.
+        note_process(&state, false, true, &stop);
+        assert!(!state.any() && stopped.borrow().is_empty());
+        // During a dictation it stops it, once for as long as it runs.
+        note_process(&state, true, true, &stop);
+        note_process(&state, true, true, &stop);
+        assert_eq!(*stopped.borrow(), [Locker::Process]);
+        assert_eq!(state.detail(), Some(LOCKED_DETAIL));
+        // It is one of the set: another locker joining stops nothing more,
+        // and its end leaves the other's lock.
+        state.note(Locker::Away, true, &stop);
+        note_process(&state, true, false, &stop);
+        assert_eq!(state.detail(), Some(REFUSED));
+        state.note(Locker::Away, false, &stop);
+        assert!(!state.any());
+        assert_eq!(*stopped.borrow(), [Locker::Process]);
+        note_process(&state, true, true, &stop);
+        assert_eq!(*stopped.borrow(), [Locker::Process, Locker::Process]);
     }
 
     #[test]

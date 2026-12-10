@@ -22,6 +22,15 @@ then, and the shortcut starts nothing. Once it is dismissed, its ActiveChanged s
 running dictation, the fixture then reaches no field, and the shortcut again starts
 nothing. It is then killed while active, as a locker that crashed covers the screen no
 longer, and a dictation delivers as in delivery.
+lockers: three lockers that give VOCO neither a hint nor a name on a bus, with the fake
+logind serving the session, unlocked. A program named swaylock, a copy of sleep, starts
+during a dictation: VOCO looks for a locker's process once a second while it dictates and
+must stop the dictation, the fixture then reaches no field, and the shortcut starts
+nothing until that program ends. logind's request to lock, its Lock signal, then stops a
+running dictation and refuses nothing afterwards. The session then leaves the foreground,
+as when light-locker shows its greeter: that stops a running dictation, the fixture
+reaches no field and the shortcut starts nothing until the session is in front again; a
+dictation then delivers as in delivery.
 web-process: WebKit's web process, which runs the renderer that drives dictation, dies
 while a dictation runs, as one did on CI. VOCO must load its window again: a new web
 process starts, a second renderer reports ready, the tray returns to Ready and one
@@ -96,7 +105,7 @@ assert os.environ['XDG_RUNTIME_DIR'] == str(root / 'runtime')
 assert os.environ['PULSE_SERVER'] == 'unix:' + str(root / 'runtime/pulse.sock')
 assert os.environ['DISPLAY'] == ':0'
 case = os.environ.get('VOCO_NATIVE_APP_CASE', 'delivery')
-assert case in ['delivery', 'focus-switch', 'spelling', 'lock', 'screensaver', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone', 'recognition-failure', 'held-command', 'launcher', 'autostart'], 'Unsupported native application case'
+assert case in ['delivery', 'focus-switch', 'spelling', 'lock', 'screensaver', 'lockers', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone', 'recognition-failure', 'held-command', 'launcher', 'autostart'], 'Unsupported native application case'
 # What the harness presses, for xdotool and for the stop gesture's fixture.
 SHORTCUT = dict(keys='super+x', name='Super+X') if case == 'super-key' else dict(keys='alt+d', name='Alt+D')
 trace_path = root / 'state/voco/hotkey-trace.jsonl'
@@ -482,7 +491,7 @@ app_env = {**os.environ, 'RUST_LOG': 'info', 'VOCO_HOTKEY_TRACE': '1'}
 if case == 'default-microphone':
     # Only the sound server says which microphone is the default.
     del app_env['PULSE_SOURCE']
-system_bus = logind = modifier_grab = screensaver = None
+system_bus = logind = modifier_grab = screensaver = locker = None
 if case == 'super-key':
     modifier_grab = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-modifier-grab.py'), str(root / 'modifier-grab.ready')],
                                      stdout=log, stderr=subprocess.STDOUT)
@@ -491,7 +500,7 @@ if case == 'super-key':
             break
         time.sleep(.02)
     assert (root / 'modifier-grab.ready').exists(), 'The stand-in for a window manager that keeps Super did not start'
-if case == 'lock':
+if case in ('lock', 'lockers'):
     # A private system bus whose only service is a fake logind; the sandbox has no real one.
     socket_path = root / 'runtime/system_bus_socket'
     (root / 'system-bus.conf').write_text(
@@ -506,9 +515,9 @@ if case == 'lock':
         time.sleep(.02)
     assert socket_path.exists(), 'The private system bus did not start'
     app_env['DBUS_SYSTEM_BUS_ADDRESS'] = 'unix:path=%s' % socket_path
-    # Locked before VOCO starts, with no change signal: only its first read can see it.
+    # lock: locked before VOCO starts, with no change signal, so only its first read can see it.
     logind = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/fake-logind.py'), app_env['DBUS_SYSTEM_BUS_ADDRESS'],
-                               str(root / 'logind.ready'), '--locked'], stdout=log, stderr=subprocess.STDOUT)
+                               str(root / 'logind.ready')] + (['--locked'] if case == 'lock' else []), stdout=log, stderr=subprocess.STDOUT)
     for _ in range(250):
         if (root / 'logind.ready').exists():
             break
@@ -874,6 +883,50 @@ try:
         pump(.5)
         mutations.clear()
         # The rest is a delivery case.
+    if case == 'lockers':
+        def dictating(description):
+            pump(.5)
+            before = counts()
+            subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
+            wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'capture ' + description)
+            return before
+        def stopped(before, description):
+            wait_for(lambda: counts()['session_locked_stop'] > before['session_locked_stop'], description + ' to stop the dictation', timeout=5)
+            wait_for(lambda: counts()['dictation_stop_to_idle'] > before['dictation_stop_to_idle'], 'the dictation stopped by ' + description + ' to return to idle', timeout=15)
+        def unheard(description):
+            play('fixture playback ' + description)
+            pump(1)
+            assert field.get_text() == other.get_text() == '', 'Text reached a field ' + description
+        # VOCO binds its login and reads it before the first press.
+        pump(1.5)
+        # A locker VOCO knows only by its process: the kernel names a process after its file.
+        before = dictating('before the locker starts')
+        shutil.copyfile('/usr/bin/sleep', root / 'swaylock')
+        (root / 'swaylock').chmod(0o755)
+        locker = subprocess.Popen([str(root / 'swaylock'), '600'], stdout=log, stderr=subprocess.STDOUT)
+        stopped(before, "the locker's process")
+        unheard('while the locker runs')
+        refused_while_locked(1)
+        locker.kill()
+        locker.wait(timeout=5)
+        locker = None
+        # logind asks the session to lock and no locker sets a hint: the dictation stops...
+        before = dictating('once the locker has ended')
+        logind.send_signal(signal.SIGHUP)
+        stopped(before, "logind's request to lock")
+        # ...and nothing is refused afterwards: this press starts the next dictation.
+        before = dictating('after a request to lock')
+        # The session leaves the foreground with no lock hint, as behind light-locker's greeter.
+        logind.send_signal(signal.SIGWINCH)
+        stopped(before, 'the session leaving the foreground')
+        unheard('behind another session')
+        refused_while_locked(2)
+        logind.send_signal(signal.SIGINT)
+        pump(.5)
+        stops = [x.get('backend_used') for x in traces() if x.get('event') == 'session_locked_stop']
+        assert stops == ['locker-process', 'logind-lock', 'session-inactive'], 'The three stops were not traced once each, by what said so: %r' % stops
+        mutations.clear()
+        # The rest is a delivery case.
     if case == 'web-process':
         subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
         wait_for(lambda: counts()['recording_state_active'] > 0, 'capture before the crash')
@@ -983,7 +1036,7 @@ try:
     assert len(changes) <= c['dictation_desktop_paste_dispatched'] + c['dictation_desktop_stop_space_dispatched'], 'Fields changed more often than VOCO dispatched pastes'
     if case == 'super-key':
         assert c['hotkey_event_received_global_shortcut'] >= 2, 'Super+X did not start and stop the dictation through VOCO\'s X11 grab'
-    if case in ('delivery', 'lock', 'screensaver', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone'):
+    if case in ('delivery', 'lock', 'screensaver', 'lockers', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone'):
         assert other_text == '' and not any(m['field'] == 'B' for m in changes), 'Unfocused field B received text'
         assert words(text) == expected, 'Focused field A did not receive the dictation exactly once: %r' % text
     elif case == 'spelling':
@@ -1075,7 +1128,7 @@ finally:
     except subprocess.TimeoutExpired:
         app.kill()
         app.wait()
-    for helper in (logind, system_bus, modifier_grab, screensaver):
+    for helper in (logind, system_bus, modifier_grab, screensaver, locker):
         if helper is not None:
             helper.terminate()
             helper.wait(timeout=5)

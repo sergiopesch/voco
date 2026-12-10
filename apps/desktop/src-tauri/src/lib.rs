@@ -22,6 +22,8 @@ mod hotkey_state;
 mod hotkey_trace;
 mod ibus_shortcut;
 mod insertion;
+#[cfg(target_os = "linux")]
+mod locker_processes;
 mod login_start;
 #[cfg(all(target_os = "linux", feature = "native-capture"))]
 mod native_capture;
@@ -2942,8 +2944,8 @@ pub fn run() -> Result<(), String> {
                 let lock_app = app.handle().clone();
                 // A stop-only request: the renderer admits it for a running
                 // dictation and ignores it otherwise, so a lock never starts one.
-                desktop_session::watch_lock(move |locker| {
-                    trace_hotkey_event("session_locked_stop", Some(locker.label()));
+                desktop_session::watch_lock(move |said| {
+                    trace_hotkey_event("session_locked_stop", Some(said));
                     // GNOME doesn't end a remote desktop session at the lock.
                     portal_keys::end();
                     // A toggle still waiting for the renderer came before the lock.
