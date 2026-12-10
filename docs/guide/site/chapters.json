@@ -299,7 +299,7 @@
       },
       {
         "path": "apps/desktop/src-tauri/src/command_binding.rs",
-        "why": "Notes beside the config that voco --toggle has toggled VOCO."
+        "why": "Notes beside the config that voco --toggle has toggled VOCO, and gives the lines that bind a key on Sway and Hyprland."
       },
       {
         "path": "apps/desktop/src-tauri/src/panel.rs",
@@ -405,7 +405,7 @@
     "facts": [
       {
         "title": "No microphone chosen yet",
-        "text": "VOCO still counts as ready when the system default is a microphone it can record from: the tray reads \"VOCO \u2014 Ready \u00b7 microphone checks on first use\", and Start dictation chooses that default. Without such a default it reads \"VOCO \u2014 Microphone setup required\". Until you choose one, the window names the microphone System default. With native capture each recording, voice test and Say it check reads the system's default again, so a headset that becomes the default later is heard at the next start. VOCO opens no microphone until one of them starts."
+        "text": "VOCO still counts as ready when the system default is a microphone it can record from: the tray reads \"VOCO \u2014 Ready \u00b7 microphone checks on first use\", and Start dictation chooses that default. Without such a default it reads \"VOCO \u2014 Microphone setup required\". Until you choose one, the window names the microphone System default. With native capture each recording, voice test and Say it check reads the system's default again, on a connection to the sound server made for that read, so a headset that becomes the default later is heard at the next start. The connection VOCO records through lasts, and PipeWire can leave a connection that lasts with an earlier default. VOCO opens no microphone until one of them starts."
       },
       {
         "title": "No default microphone",
@@ -1429,7 +1429,7 @@
       },
       {
         "title": "A launcher click opens VOCO",
-        "text": "When VOCO's own launcher starts it, GIO names VOCO.desktop and this process, so VOCO shows its popover as it would for a second launch. A start from a terminal or a login autostart stays in the tray."
+        "text": "When VOCO's own launcher starts it, GIO names VOCO.desktop and this process, so VOCO shows its popover as it would for a second launch. KDE Plasma's launchers name no entry. There VOCO tells a launcher click by two things Plasma does for a program it starts: it gives it a startup ID, and a moment after the start it moves it into a group of its own named after the entry, which VOCO reads when the window first asks. A start from a terminal or a login autostart stays in the tray, and so does a start from Xfce's menu, which gives VOCO nothing to tell a click by."
       },
       {
         "title": "Starting at login",
@@ -1437,7 +1437,7 @@
       },
       {
         "title": "A hidden window",
-        "text": "With native capture VOCO really hides its window. On X11, where WebKit records, VOCO instead shrinks the window to 1 by 1 pixel and moves it off-screen."
+        "text": "With native capture VOCO really hides its window. On X11, where WebKit records, VOCO instead shrinks the window to 1 by 1 pixel and moves it off-screen. A window manager can leave the keyboard with that window, where nobody sees it, so whenever the hidden window has the keyboard it gives it back: VOCO withdraws the window, which makes the window manager pass the keyboard on, and shows it again as a window that asks for none. It never does so during a dictation, which needs the window."
       },
       {
         "title": "Checking input",
@@ -1480,6 +1480,10 @@
       {
         "path": "apps/desktop/src-tauri/src/activation.rs",
         "why": "Brings the running copy forward, or the copy its launcher started."
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/window_focus.rs",
+        "why": "Presents the window with the X server's time on X11, and has the hidden window give the keyboard back."
       },
       {
         "path": "apps/desktop/src-tauri/src/desktop_notifications.rs",
@@ -2195,7 +2199,7 @@
       },
       {
         "label": "tray-icon",
-        "detail": "0.25.1 with a Linux call that sets icons by file path."
+        "detail": "0.25.1 with a Linux call that sets icons by file path and exports each by its name and folder, the form Sway's own bar looks icons up by."
       },
       {
         "label": "Ship",
@@ -2243,7 +2247,7 @@
       },
       {
         "path": "vendor/tray-icon/VOCO-PATCH.md",
-        "why": "Icons set by path that stay valid."
+        "why": "Icons set by path that stay valid, exported by name and folder."
       },
       {
         "path": "scripts/verify-glib-backport.py",
