@@ -747,6 +747,11 @@ enum PasteKeys {
     Xtest,
 }
 
+/// Every `PasteKeys` label, the only values performance.rs keeps in a paste's
+/// `paste_keys`: a label missing here vanishes from the log.
+pub(crate) const PASTE_KEY_LABELS: [&str; 6] =
+    ["companion", "uinput", "hyprland", "sway", "portal", "xtest"];
+
 impl PasteKeys {
     fn label(self) -> &'static str {
         match self {
@@ -1478,8 +1483,7 @@ mod tests {
         ]
         .map(PasteKeys::label);
         assert_eq!(
-            labels,
-            ["companion", "uinput", "hyprland", "sway", "portal", "xtest"],
+            labels, PASTE_KEY_LABELS,
             "performance.rs keeps exactly these"
         );
     }
