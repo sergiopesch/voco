@@ -274,7 +274,7 @@ lesson(
         ),
         (B + "shortcut_readiness.rs", "Explains in plain words whether the shortcut can work right now."),
         (B + "panel_setup.rs", "Names the fix in the shortcut notices, and tells where only a desktop binding helps."),
-        (B + "command_binding.rs", "Notes beside the config that voco --toggle has toggled VOCO."),
+        (B + "command_binding.rs", "Notes beside the config that voco --toggle has toggled VOCO, and gives the lines that bind a key on Sway and Hyprland."),
         (B + "panel.rs", "The GNOME companion's D-Bus service and its shortcut lease."),
         (B + "gnome_shortcut.rs", "The snap's shortcut as VOCO's entry in GNOME's keyboard shortcuts: keeping it in step, the repeat filter and the keys VOCO follows."),
         (B + "gnome_custom_shortcut.rs", "The snap's GNOME custom shortcut, added only when nothing else uses the chord."),
@@ -332,7 +332,7 @@ lesson(
     [
         (
             "No microphone chosen yet",
-            "VOCO still counts as ready when the system default is a microphone it can record from: the tray reads \"VOCO — Ready · microphone checks on first use\", and Start dictation chooses that default. Without such a default it reads \"VOCO — Microphone setup required\". Until you choose one, the window names the microphone System default. With native capture each recording, voice test and Say it check reads the system's default again, so a headset that becomes the default later is heard at the next start. VOCO opens no microphone until one of them starts.",
+            "VOCO still counts as ready when the system default is a microphone it can record from: the tray reads \"VOCO — Ready · microphone checks on first use\", and Start dictation chooses that default. Without such a default it reads \"VOCO — Microphone setup required\". Until you choose one, the window names the microphone System default. With native capture each recording, voice test and Say it check reads the system's default again, on a connection to the sound server made for that read, so a headset that becomes the default later is heard at the next start. The connection VOCO records through lasts, and PipeWire can leave a connection that lasts with an earlier default. VOCO opens no microphone until one of them starts.",
         ),
         (
             "No default microphone",
@@ -1030,7 +1030,7 @@ lesson(
         ),
         (
             "A launcher click opens VOCO",
-            "When VOCO's own launcher starts it, GIO names VOCO.desktop and this process, so VOCO shows its popover as it would for a second launch. A start from a terminal or a login autostart stays in the tray.",
+            "When VOCO's own launcher starts it, GIO names VOCO.desktop and this process, so VOCO shows its popover as it would for a second launch. KDE Plasma's launchers name no entry. There VOCO tells a launcher click by two things Plasma does for a program it starts: it gives it a startup ID, and a moment after the start it moves it into a group of its own named after the entry, which VOCO reads when the window first asks. A start from a terminal or a login autostart stays in the tray, and so does a start from Xfce's menu, which gives VOCO nothing to tell a click by.",
         ),
         (
             "Starting at login",
@@ -1038,7 +1038,7 @@ lesson(
         ),
         (
             "A hidden window",
-            "With native capture VOCO really hides its window. On X11, where WebKit records, VOCO instead shrinks the window to 1 by 1 pixel and moves it off-screen.",
+            "With native capture VOCO really hides its window. On X11, where WebKit records, VOCO instead shrinks the window to 1 by 1 pixel and moves it off-screen. A window manager can leave the keyboard with that window, where nobody sees it, so whenever the hidden window has the keyboard it gives it back: VOCO withdraws the window, which makes the window manager pass the keyboard on, and shows it again as a window that asks for none. It never does so during a dictation, which needs the window.",
         ),
         (
             "Checking input",
@@ -1070,6 +1070,7 @@ lesson(
         (B + "lib.rs", "Startup, the window and the keyboard reader."),
         (B + "single_instance.rs", "The lock that keeps one copy per login."),
         (B + "activation.rs", "Brings the running copy forward, or the copy its launcher started."),
+        (B + "window_focus.rs", "Presents the window with the X server's time on X11, and has the hidden window give the keyboard back."),
         (B + "desktop_notifications.rs", "Notifications over D-Bus."),
         (B + "trigger_socket.rs", "The owner-only sockets behind voco --toggle."),
         (B + "virtual_keyboard.rs", "Creates the virtual keyboard and sends its keys."),
@@ -1493,7 +1494,7 @@ lesson(
     [
         ("glib", "0.18.5 with the two-line upstream fix for RUSTSEC-2024-0429."),
         ("global-hotkey", "0.8.0 with an event-driven X11 actor that also grabs on top-level windows."),
-        ("tray-icon", "0.25.1 with a Linux call that sets icons by file path."),
+        ("tray-icon", "0.25.1 with a Linux call that sets icons by file path and exports each by its name and folder, which every tray finds."),
         (
             "Ship",
             "package-nvidia.py copies each crate's licenses, patch notes and provenance into /usr/share/doc/voco/vendor, and stops if one is missing.",
@@ -1529,7 +1530,7 @@ lesson(
         ("vendor/README.md", "What is vendored and why."),
         ("vendor/glib/VOCO-PATCH.md", "The glib fix and why one copy serves everyone."),
         ("vendor/global-hotkey/VOCO-PATCH.md", "The event-driven X11 actor and its grabs on top-level windows."),
-        ("vendor/tray-icon/VOCO-PATCH.md", "Icons set by path that stay valid."),
+        ("vendor/tray-icon/VOCO-PATCH.md", "Icons set by path that stay valid, exported by name and folder."),
         ("scripts/verify-glib-backport.py", "Checks the glib fix and its single resolution."),
         ("scripts/verify-shortcut-backport.py", "Rejects a second, unpatched shortcut actor."),
         ("scripts/verify-tray-backport.py", "Checks the tray source and requires Tauri to use the patched icon call."),
