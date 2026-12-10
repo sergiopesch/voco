@@ -6,6 +6,62 @@ use Semantic Versioning: a version has the form `YYYY.0.N`, the year and then a
 number that grows with each release, and its signed Git tag is `voco.<version>`.
 The [release process](docs/release-process.md) describes how a release is made.
 
+## [2026.0.81] - 2026-12-10
+
+Five faults found while 2026.0.80 was checked as a new user: a microphone
+that stayed on an earlier default on Wayland, a hidden window that held the
+keyboard in X11 sessions, KDE Plasma's launcher, and what Sway and Hyprland
+were told and shown. The [release notes](docs/releases/2026.0.81.md) explain
+the upgrade.
+
+### Fixed
+
+- On Wayland, with no microphone chosen, VOCO could keep recording an earlier
+  default microphone after the system's default changed, as when a headset
+  connects after sign-in: every dictation typed what the earlier microphone
+  heard, often nothing, until the default changed again or VOCO was restarted.
+  VOCO asked for the default at every start, but on the one connection its
+  capture worker keeps. PipeWire's Pulse server answers each connection from
+  that connection's own copy of the default, and PipeWire sends a change of it
+  to no connection that exists while another client is connecting. VOCO now
+  asks a connection made for each start. With 2026.0.80 on Fedora 44, 3 of 99
+  changes of the default made beside other connecting clients left VOCO on
+  the earlier microphone (#431).
+- In X11 sessions, VOCO's hidden window, which nobody can see, held the
+  keyboard after VOCO started outside its launcher and after **Hide to tray**,
+  Escape or setup's Done. What was typed next went nowhere, and a dictation
+  pasted into VOCO's own window: nothing was typed while VOCO counted the
+  words as typed, until a click in another window. On X11 the window stays
+  mapped for the microphone, a window manager gives a window it maps the
+  keyboard, and a window that had the keyboard when VOCO hid it kept it. The
+  hidden window now gives the keyboard back: it is unmapped, which passes the
+  keyboard on by the window manager's own rules, and mapped again as a window
+  that asks for none. It was so on KDE Plasma, Xfce, Cinnamon, MATE and GNOME
+  on Xorg alike (#437).
+- On KDE Plasma, a click on VOCO in the application launcher while VOCO
+  wasn't running started it in the tray with no window. Plasma starts programs
+  through KIO, which names no desktop entry the way GIO does. VOCO now tells
+  such a start by its startup ID and by the systemd scope Plasma moves it
+  into, read when the window first asks: Plasma moves a program there some
+  tens of milliseconds after it started it (#438).
+- On Sway and Hyprland, the installer ended with "Your shortcut is Super+X",
+  which reaches nothing there, and the notice, setup's last screen, Help and
+  Settings said to bind `voco --toggle` "in your desktop's keyboard settings",
+  which those compositors don't have. Each now gives the lines to add to the
+  compositor's configuration, the one with Shift included, and the installer
+  says to bind a key and that setup shows what to add (#433).
+- Sway's own bar drew its missing-icon face in place of VOCO's microphone and
+  meter. VOCO's tray exported each icon as the path of its file, which most
+  trays load and swaybar never does. It now exports the icon's name with its
+  folder as the theme path, which every tray tried draws: swaybar, waybar,
+  GNOME's AppIndicator extension, KDE Plasma, Xfce, Cinnamon and MATE (#434).
+
+### Changed
+
+- In X11 sessions, VOCO's hidden window is unmapped and mapped again when it
+  has the keyboard as it hides or gets it while hidden, never during a
+  dictation (#437).
+
 ## [2026.0.80] - 2026-12-09
 
 Three faults in X11 sessions, found while 2026.0.79 was checked on KDE Plasma
@@ -1320,6 +1376,7 @@ Review keeps a dictation VOCO couldn't finish. The
 The [GitHub releases](https://github.com/sergiopesch/voco/releases) page lists the
 releases before 2026.0.61, each with its signed tag and assets.
 
+[2026.0.81]: https://github.com/sergiopesch/voco/compare/voco.2026.0.80...voco.2026.0.81
 [2026.0.80]: https://github.com/sergiopesch/voco/compare/voco.2026.0.79...voco.2026.0.80
 [2026.0.79]: https://github.com/sergiopesch/voco/compare/voco.2026.0.78...voco.2026.0.79
 [2026.0.78]: https://github.com/sergiopesch/voco/compare/voco.2026.0.77...voco.2026.0.78
