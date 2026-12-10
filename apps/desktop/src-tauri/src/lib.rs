@@ -1302,11 +1302,22 @@ fn main_window(app: &tauri::AppHandle) -> Result<tauri::WebviewWindow<tauri::Wry
         .ok_or_else(|| "Window 'main' not found".to_string())
 }
 
+/// Whether hiding VOCO's window unmaps it, which only a Wayland session's
+/// does. An X11 session's stays mapped, 1 px and off-screen, whichever
+/// recorder runs: the window records there where VOCO's own recorder can't
+/// (native_capture_commands.rs), that choice is made after the window is,
+/// and how VOCO places, sizes and focuses its windows on X11 was measured
+/// with the window mapped. Unmapped, the first popover of GNOME's X11
+/// session stayed open when the person clicked elsewhere.
+fn hidden_window_unmaps() -> bool {
+    is_wayland_session() && cfg!(all(target_os = "linux", feature = "native-capture"))
+}
+
 fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), String> {
     // The popover's or Settings' size request would keep the window from shrinking.
     #[cfg(target_os = "linux")]
     window_size::release(window)?;
-    if native_capture_commands::uses_native_backend() {
+    if hidden_window_unmaps() {
         return window
             .hide()
             .map_err(|e| format!("Failed to hide VOCO window: {e}"));
@@ -2819,8 +2830,10 @@ pub fn run() -> Result<(), String> {
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
         warn!("Crash recovery is unavailable: {error}");
     }
-    native_capture_commands::initialize();
+    // In this order: the choice of recorder reads what the snap could record
+    // as it started.
     confinement::note_startup();
+    native_capture_commands::initialize();
 
     // Written before Tauri starts, in the directory this process has locked, so
     // a full or unwritable one takes the ordinary startup-failure path.
@@ -2995,7 +3008,7 @@ pub fn run() -> Result<(), String> {
                 // Where the hidden window stays mapped, a window manager can
                 // give it the keyboard: it gives it back (`window_focus.rs`).
                 #[cfg(target_os = "linux")]
-                if !native_capture_commands::uses_native_backend() {
+                if !hidden_window_unmaps() {
                     window_focus::watch(&window);
                 }
                 let _ = hide_overlay_window(&window);

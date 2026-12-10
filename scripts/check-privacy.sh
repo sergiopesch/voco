@@ -55,7 +55,7 @@ for case in offline online; do
   # NET_RAW lets tcpdump capture inside the container; rootless, it stays in the
   # container's own user namespace.
   "$ENGINE" run --rm "${network[@]}" --cap-add NET_RAW --memory 6g --tmpfs /tmp --tmpfs /home/test:mode=700 \
-    --tmpfs /run/xdg:mode=700 -v "$BINARY:/opt/voco:ro" -v "$SPEECH:/opt/speech:ro" \
+    --tmpfs /run/user/0:mode=700 -v "$BINARY:/opt/voco:ro" -v "$SPEECH:/opt/speech:ro" \
     -v "$ROOT/tests/fixtures/speech:/fixtures:ro" -v "$HERE:/privacy:ro" -v "$folder:/ev" \
     "$IMAGE" bash /privacy/inner.sh "$case" > "$folder/run.log" 2>&1 || true
   if python3 "$HERE/analyze.py" "$case" "$folder" > "$folder/verdict.json"; then

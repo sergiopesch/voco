@@ -6,7 +6,10 @@
 set -u
 CASE=$1; EV=/ev; CLIP=/fixtures/84-121123-0000.wav
 UPDATES=false; IDLE=60; [ "$CASE" = online ] && { UPDATES=true; IDLE=40; }
-export HOME=/home/test XDG_CONFIG_HOME=/home/test/.config XDG_RUNTIME_DIR=/run/xdg \
+# The runtime directory is the per-user one, as on a desktop: VOCO asks the
+# sound server at /run/user/UID/pulse/native, and records by itself only when
+# PipeWire answers there.
+export HOME=/home/test XDG_CONFIG_HOME=/home/test/.config XDG_RUNTIME_DIR=/run/user/0 \
   XDG_CACHE_HOME=/home/test/.cache XDG_DATA_HOME=/home/test/.local/share XDG_STATE_HOME=/home/test/.local/state
 mkdir -p "$XDG_CONFIG_HOME/voco" && chmod 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME/voco"
 printf '{"onboardingCompleted":true,"automaticUpdateChecks":%s}\n' "$UPDATES" > "$XDG_CONFIG_HOME/voco/config.json"

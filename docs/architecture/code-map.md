@@ -55,9 +55,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `problem_report.rs` — The address of VOCO's bug form with this installation's version, package and desktop filled in, for Help's Report a problem.
 - `process_runner.rs` — Bounded helper processes: timeouts, output limits and reaping.
 - `digest_hex.rs` — Lowercase hex for SHA-256 digests.
-- `native_capture_commands.rs` — Tauri commands for native capture and for the label of the system's default microphone, callable only from VOCO's main page.
+- `native_capture_commands.rs` — Chooses the recorder: VOCO's own on Wayland, and on X11 where the sound server's sources carry PipeWire's serial, asked once at startup; otherwise the window's. Tauri commands for native capture and for the label of the system's default microphone, callable only from VOCO's main page.
 - `native_capture/mod.rs` — Native capture manager: the capture worker, the 5 ms pump, the 5-second drain lease and retained audio.
-- `native_capture/pulse.rs` — Rust side of the libpulse shim; libpulse types stay in C. Reads the system's default source on a connection of its own.
+- `native_capture/pulse.rs` — Rust side of the libpulse shim; libpulse types stay in C. Reads the system's default source, and whether the server's sources carry PipeWire's serial, each on a connection of its own.
 - `native_capture/protocol.rs` — Packets and acknowledgements between native capture and the renderer.
 - `native_capture/audit.rs` — Opt-in, one-shot capture audit for debugging.
 - `native_capture/retained.rs` — Opt-in record of the audio the renderer retained, for the same audit.
@@ -199,7 +199,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 
 - `package.json` — Workspace scripts: `dev`, `dev:frontend`, `build`, `build:frontend`, `check`, `lint` and `test`.
 - `index.html`, `vite.config.ts`, `tsconfig.json`, `eslint.config.js` — Renderer build and lint configuration.
-- `public/audio-processor.js` — AudioWorklet that captures WebKit audio on X11 and confirms each flush.
+- `public/audio-processor.js` — AudioWorklet that captures WebKit audio where the window records and confirms each flush.
 - `public/tray/*.png` — Tray state icons.
 - `public/flags/` — The British and American flags, drawn from their official proportions.
 - `public/icons/`, `public/textures/`, `public/favicon.png` — Interface icons and textures, with their licences.

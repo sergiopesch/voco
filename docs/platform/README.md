@@ -82,7 +82,7 @@ describes the suites.
 | --- | --- |
 | Processor | x86-64 with AVX2, FMA and F16C. Recognition can't run without them. The guided installer refuses a processor that lacks one, but APT, DNF and the Snap Store don't check. On such a processor VOCO says so when it starts, names what's missing and records nothing. |
 | System | One of the [supported systems](#supported-systems). The Debian package needs `libc6 (>= 2.39)` and `libstdc++6 (>= 13.2.0)`, and the RPM `glibc >= 2.39` and `libstdc++ >= 13.2`. |
-| Audio | On Wayland, PipeWire with its PulseAudio service (`pipewire-pulse`). VOCO names each microphone by PipeWire's object serial, which PulseAudio itself doesn't provide. On X11, either. |
+| Audio | PipeWire with its PulseAudio service (`pipewire-pulse`), which the supported systems run. VOCO's recorder names each microphone by PipeWire's object serial, which PulseAudio itself doesn't provide. On X11 VOCO also works with PulseAudio itself, where its window records instead. |
 | Session | Wayland or X11. GNOME 50 has no X11 session, so on Ubuntu 26.04 and Fedora 44 VOCO runs on Wayland. |
 | Wayland paste | Read and write access to `/dev/uinput`, which the package gives the user of the active local session. |
 
@@ -102,7 +102,7 @@ it never touches a service that someone else set up.
 
 | | Wayland | X11 |
 | --- | --- | --- |
-| Microphone | Rust records through libpulse | WebKit records through an AudioWorklet |
+| Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
 | Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME | `xclip` |
 | Paste keys | The GNOME companion while it's attached (version 17 and later), otherwise VOCO's virtual keyboard through `/dev/uinput` | VOCO's own connection to the X server, through XTEST |
 | Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |

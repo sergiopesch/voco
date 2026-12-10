@@ -230,8 +230,9 @@ and copies them to the clipboard if it can't. In the other cases, words it
 hadn't typed yet aren't kept. Either way VOCO heard nothing after the
 interruption, so check the end of your text and start again.
 
-On X11, **Dictation won't be typed** means VOCO can't confirm it receives all of
-your audio. Stop and try again. If it happens again, quit and reopen VOCO.
+Where VOCO's window records, on X11 with PulseAudio itself, **Dictation won't
+be typed** means VOCO can't confirm it receives all of your audio. Stop and try
+again. If it happens again, quit and reopen VOCO.
 
 If VOCO or its window closed during a dictation, or VOCO couldn't paste or copy
 the rest, the text is in [Review](everyday-use.md#review).
@@ -248,6 +249,7 @@ the rest, the text is in [Review](everyday-use.md#review).
 | **Microphone setup required** after a microphone failed or was unplugged | VOCO stopped using the microphone you chose. Choose one again on the **Settings** page. |
 | **Source selection is stale** | The microphone list changed since Settings showed it. Choose **Refresh devices**, then pick the microphone again. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |
+| In an X11 session, VOCO hears nothing or stops listening by itself, and your sound server is PipeWire | VOCO records by itself there. Start it once with `VOCO_WINDOW_CAPTURE=1 voco`, which lets its window record as it does with PulseAudio itself, and tell us what happened with Help's **Report a problem**. |
 | Missing or wrong words | Set the input level in your sound settings so your voice is clear but not distorted, and reduce background noise. |
 
 ## The GNOME panel doesn't appear
@@ -375,7 +377,7 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | Message | What to do |
 | --- | --- |
 | `The VOCO snap can't use the microphone yet. …, then try again.` | In Settings, open **Apps**, then **VOCO**, and allow the microphone. Or run `snap connect voco:audio-record`, which asks for your password. Then start dictation again. |
-| `The VOCO snap can't use the microphone yet. … Then quit VOCO and open it again.` | In an X11 session VOCO lists microphones once, at startup. Allow the microphone in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:audio-record`. Then quit VOCO and open it again. |
+| `The VOCO snap can't use the microphone yet. … Then quit VOCO and open it again.` | In an X11 session, a VOCO that couldn't use the microphone when it started lists microphones once, at startup. Allow the microphone in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:audio-record`. Then quit VOCO and open it again. |
 | `The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. …` | Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then dictate again. VOCO checks the session before each paste. |
 | `VOCO types into your apps through GNOME, which asks you once. …` | Choose **Allow typing** in setup or on the **Help** page. In GNOME's **Remote Desktop** dialog, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `VOCO isn't allowed to type yet. …` | The same: choose **Allow typing** on the **Help** page and allow it in GNOME's dialog. |

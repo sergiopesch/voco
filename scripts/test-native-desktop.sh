@@ -130,23 +130,30 @@ exec dbus-run-session -- bash -c '
   if [[ "${VOCO_NATIVE_AUDIO:-}" == 1 ]]; then
     export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse.sock"
     export PULSE_SOURCE=voco_fixture PULSE_SINK=fixture
+    # VOCO asks the sound server, at the per-user socket, whether its sources
+    # carry a PipeWire serial, and records them itself where they do. The
+    # fixture source carries one, as every source of the PulseAudio service
+    # of PipeWire does, so the recorder of VOCO itself captures.
+    mkdir -p "/run/user/$(id -u)/pulse"
+    fixture_properties="device.description=Fixture-microphone object.serial=1"
     first_microphone=()
     if [[ "${VOCO_NATIVE_APP_CASE:-}" == default-microphone ]]; then
-      # A silent microphone listed before the fixture, which stays the default,
-      # and the per-user socket VOCO asks for the default source.
-      mkdir -p "/run/user/$(id -u)/pulse"
+      # No source carries a serial, as with PulseAudio itself, so the window
+      # records; and a silent microphone is listed before the fixture, which
+      # stays the default.
+      fixture_properties="device.description=Fixture-microphone"
       first_microphone=(
         -L "module-null-sink sink_name=decoy rate=48000"
         -L "module-remap-source master=decoy.monitor source_name=decoy_microphone source_properties=device.description=Decoy-microphone"
-        -L "module-native-protocol-unix socket=/run/user/$(id -u)/pulse/native auth-anonymous=1"
       )
     fi
     "$VOCO_NATIVE_PULSEAUDIO" --daemonize=no --use-pid-file=no --exit-idle-time=-1 --disable-shm=true -n \
       --log-target="file:$VOCO_NATIVE_TEST_ROOT/evidence/pulse.log" \
       -L "module-native-protocol-unix socket=$XDG_RUNTIME_DIR/pulse.sock auth-anonymous=1" \
+      -L "module-native-protocol-unix socket=/run/user/$(id -u)/pulse/native auth-anonymous=1" \
       "${first_microphone[@]}" \
       -L "module-null-sink sink_name=fixture rate=48000" \
-      -L "module-remap-source master=fixture.monitor source_name=voco_fixture source_properties=device.description=Fixture-microphone" &
+      -L "module-remap-source master=fixture.monitor source_name=voco_fixture source_properties=\"$fixture_properties\"" &
     for _ in $(seq 1 100); do [[ -S "$XDG_RUNTIME_DIR/pulse.sock" ]] && break; sleep .02; done
     [[ -S "$XDG_RUNTIME_DIR/pulse.sock" ]] || { cat "$VOCO_NATIVE_TEST_ROOT/evidence/pulse.log" >&2; exit 1; }
     "$VOCO_NATIVE_PACTL" set-default-source voco_fixture

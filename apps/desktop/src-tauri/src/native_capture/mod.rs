@@ -1,6 +1,6 @@
-//! Native Pulse capture, used by default on Wayland and on X11 only with the development
-//! override. The worker alone owns the Pulse shim; renderer requests never run inside an
-//! audio callback. Raw audit persistence is opt-in.
+//! Native Pulse capture, which records in every session whose sound server it can record
+//! from (native_capture_commands.rs decides). The worker alone owns the Pulse shim; renderer
+//! requests never run inside an audio callback. Raw audit persistence is opt-in.
 pub(crate) mod audit;
 pub(crate) mod private_bundle;
 pub mod protocol;
@@ -18,6 +18,13 @@ use pulse::{Pulse, Status};
 /// The label of the sound server's default source (pulse.rs).
 pub fn default_source_label() -> Result<Option<String>, String> {
     pulse::default_source_label()
+}
+
+/// Whether the sound server gives its sources PipeWire's serial (pulse.rs).
+pub fn sources_carry_serials(
+    access: impl FnOnce() -> crate::confinement::MicrophoneAccess,
+) -> Result<Option<bool>, String> {
+    pulse::sources_carry_serials(access)
 }
 use std::sync::{
     mpsc::{self, Receiver, SyncSender},

@@ -97,18 +97,22 @@ menu; the panel offers it only while you aren't dictating.
 VOCO uses your system's default microphone unless you choose another on the
 **Settings** page.
 
-- **Wayland:** choose from **Microphone**. Until you choose, it shows **System
-  default (current device)**, which follows your system setting: each
-  dictation records from the input that is your system's default when it
-  starts, so a headset you connect later is used once your system switches to
-  it. A microphone you choose stays until you quit VOCO or it is disconnected.
-  **Refresh devices** updates the list, and **Retry capture setup** checks
-  microphone access again.
-- **X11:** choose from **Input device**. Until you choose, VOCO records from
-  your system's default input, as long as the list offers it; virtual inputs
+- **Wayland, and X11 with PipeWire:** choose from **Microphone**. Until you
+  choose, it shows **System default (current device)**, which follows your
+  system setting: each dictation records from the input that is your system's
+  default when it starts, so a headset you connect later is used once your
+  system switches to it. A microphone you choose stays until you quit VOCO or
+  it is disconnected. **Refresh devices** updates the list, and **Retry
+  capture setup** checks microphone access again.
+- **X11 with PulseAudio itself:** VOCO's window records there, and Settings
+  shows **Input device** instead. Until you choose, VOCO records from your
+  system's default input, as long as the list offers it; virtual inputs
   aren't offered. **Test microphone** opens a sound check with a live level.
   If the chosen microphone is missing, VOCO uses the system default and shows
   **Microphone changed**.
+
+The supported systems run PipeWire, whose PulseAudio service VOCO records
+from. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` there.
 
 VOCO has no volume control, so set the input level in your system's sound
 settings. If the microphone disconnects or stops sending audio while you

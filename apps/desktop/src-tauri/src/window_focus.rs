@@ -12,9 +12,8 @@
 //! away. So on X11 VOCO presents with the X server's current time, which is
 //! when the person asked.
 //!
-//! And giving the keyboard back when nobody asked. Where the window captures
-//! the microphone, on X11, the hidden window stays mapped (`hide_overlay_window`),
-//! an ordinary window nobody can see. A window manager gives a window it maps
+//! And giving the keyboard back when nobody asked. On X11 the hidden window
+//! stays mapped (`hide_overlay_window`), an ordinary window nobody can see. A window manager gives a window it maps
 //! the keyboard, as KWin and xfwm4 do when VOCO starts, and a window that had
 //! the keyboard when VOCO hid it, at Hide to tray, Escape or setup's Done,
 //! kept it: what the person typed next went nowhere, and a dictation pasted

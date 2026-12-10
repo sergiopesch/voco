@@ -1,7 +1,10 @@
 #!/usr/bin/python3
 """Full native capture/IPC/inference, pasted into the focused GTK field of a private X11 session.
 
-A private PulseAudio fixture feeds the real app, which copies each recognized chunk to
+A private PulseAudio fixture feeds the real app. Its source carries a PipeWire serial, as
+every source of PipeWire's PulseAudio service does, so VOCO's own recorder captures, as in
+an X11 session with PipeWire; in the default-microphone case it carries none, as with
+PulseAudio itself, and the window records. The app copies each recognized chunk to
 CLIPBOARD and PRIMARY with xclip, then sends xdotool [Space] Shift+Insert to whatever has
 keyboard focus. Each appended suffix is pasted as it arrives; Stop pastes only what
 remains, into the field focused at that moment.
@@ -52,8 +55,9 @@ must also be grabbed on the top-level windows: Super+X must start and stop the d
 and no x may reach the field (#334). Otherwise it delivers as in delivery.
 default-microphone: the sound server lists a silent microphone before the fixture's, the
 fixture's is the system default, no microphone is chosen in VOCO and nothing in VOCO's
-environment names a source. The window's capture must record from the system default, not
-from the first microphone WebKit lists (#335). Otherwise it delivers as in delivery.
+environment names a source. No source carries a PipeWire serial, so VOCO must leave the
+recording to the window, whose capture must record from the system default, not from the
+first microphone WebKit lists (#335). Otherwise it delivers as in delivery.
 recognition-failure: the speech worker stops answering once the first words have reached
 A, as when a processor can't keep up, and recognition falls three seconds behind. VOCO
 must type the rest of what it had recognized, so no word ends cut off, then end the
@@ -330,7 +334,7 @@ def answer_with_old_size(xid, old, wanted, timeout=8):
     return with_x_display(run)
 
 def popover_shown():
-    # WebKit capture keeps the hidden window mapped off-screen, where X11 shows it at
+    # An X11 session keeps the hidden window mapped off-screen, where X11 shows it at
     # least 200 px square; the popover is larger, and inside a workarea.
     return any(w['width'] * w['height'] >= 40000 and inside(w) for w in app_windows('--onlyvisible'))
 
@@ -562,9 +566,9 @@ try:
             def voco_has_keyboard():
                 focused = subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip()
                 return focused in {w['window'] for w in app_windows()}
-            # Escape hides the popover while it has the keyboard. The window captures the microphone
-            # here, so hidden it stays mapped, and it kept the keyboard: what the person typed next
-            # went nowhere until they clicked in another window (window_focus.rs).
+            # Escape hides the popover while it has the keyboard. On X11 the hidden window stays
+            # mapped, and it kept the keyboard: what the person typed next went nowhere until they
+            # clicked in another window (window_focus.rs).
             wait_for(voco_has_keyboard, 'the popover a launcher start opened to have the keyboard', timeout=5)
             subprocess.run(['xdotool', 'key', 'Escape'], check=True)
             wait_for(lambda: not popover_shown(), 'Escape to hide the popover', timeout=10)
@@ -684,9 +688,9 @@ try:
                     pass # gone
             return found
         def recording_streams():
-            # The window's own: the fixture's remapped source holds one of its own throughout.
+            # VOCO's own: the fixture's remapped source holds one of its own throughout.
             outputs = subprocess.check_output([os.environ['VOCO_NATIVE_PACTL'], 'list', 'source-outputs'], text=True)
-            return [block for block in outputs.split('Source Output #') if 'WebKitWebProcess' in block]
+            return [block for block in outputs.split('Source Output #') if 'application.name = "VOCO"' in block or 'WebKitWebProcess' in block]
         def ready():
             return any(label.startswith('VOCO — Ready') for label in tray_menus())
         def selection(name):
@@ -1089,6 +1093,10 @@ finally:
             diagnostic_errors.append('%s: %s' % (name, error))
     c = counts()
     capture = 'webkit-audio-worklet' if c['recording_worklet_connected'] else 'webkit-script-processor' if c['recording_script_processor_connected'] else 'native' if c['recording_state_active'] else None
+    if case not in LAUNCH:
+        # The recorder follows the sound server: VOCO's own where the fixture's source carries a PipeWire serial.
+        recorder = 'webkit-audio-worklet' if case == 'default-microphone' else 'native'
+        assert capture == recorder, 'Expected %s capture, found %r' % (recorder, capture)
     if case in LAUNCH:
         boundary = ["the release binary started with GIO's launch variables for VOCO.desktop"
                     + (' and DESKTOP_AUTOSTART_ID' if case == 'autostart' else ''), 'the real renderer and its launch check',
