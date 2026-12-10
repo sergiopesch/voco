@@ -20,12 +20,14 @@ ANSWER = "    169.254.1.1.53 > 10.0.2.100.37314: 24357 q: A? {name}. 1/0/0 {name
 
 
 class PrivacyVerdictTests(unittest.TestCase):
-    def run_case(self, case, trace=(), dns=(), streams=None, ready=True, recognized=("first_hypothesis",), captured=True):
+    def run_case(self, case, trace=(), dns=(), streams=None, ready=True, recognized=("first_hypothesis",), captured=True,
+                 recorder="VOCO's own recorder"):
         with tempfile.TemporaryDirectory() as folder:
             run = Path(folder)
             (run / "strace.txt").write_text("\n".join([APP, WEB, WORKER, *trace]) + "\n")
             (run / "dns.txt").write_text("\n".join(dns) + "\n")
-            (run / "app.log").write_text("Bundled Nemotron streaming model ready\n" if ready else "")
+            (run / "app.log").write_text(("Recording with %s\n" % recorder if recorder else "")
+                                         + ("Bundled Nemotron streaming model ready\n" if ready else ""))
             (run / "worker-performance.jsonl").write_text(
                 "".join(json.dumps({"event": e}) + "\n" for e in ("worker_ready", *recognized, "worker_closed")))
             if captured:
@@ -91,6 +93,12 @@ class PrivacyVerdictTests(unittest.TestCase):
         self.assertEqual(self.run_case("offline", ready=False)["result"], "FAIL")
         self.assertEqual(self.run_case("offline", recognized=())["result"], "FAIL")
         self.assertEqual(self.run_case("offline", captured=False)["result"], "FAIL")
+
+    def test_a_run_whose_window_recorded_measured_the_wrong_recorder(self):
+        self.assertEqual(self.run_case("offline")["recorder"], "voco")
+        for recorder, named in (("the window", "window"), (None, None)):
+            verdict = self.run_case("offline", recorder=recorder)
+            self.assertEqual((verdict["result"], verdict["recorder"]), ("FAIL", named))
 
     def test_a_capture_that_stopped_early_proves_nothing(self):
         with tempfile.TemporaryDirectory() as folder:

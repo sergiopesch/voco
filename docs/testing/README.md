@@ -100,8 +100,11 @@ engine, native desktop and delivery suites. `VOCO_NATIVE_DEPS` and
 
 The full-application, Wayland and browser suites run the release build with the
 [provisioned runtime](../linux-packaging.md#runtime-provisioning), checked
-against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application` has
-fifteen cases:
+against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application`
+runs in a private X11 session with a PulseAudio fixture. The fixture's source
+carries a PipeWire serial, as every source of PipeWire's PulseAudio service
+does, so VOCO's own recorder captures, and each case fails if another did. It
+has fifteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -141,9 +144,11 @@ fifteen cases:
   window manager does on X11, replaying the keys pressed under it. Super+X
   must still start and stop the dictation through VOCO's own grab, and no `x`
   may reach the field; otherwise it delivers as in `delivery`.
-- **`default-microphone`:** the sound server lists a silent microphone before
-  the clip's, the clip's is the system default, and no microphone is chosen in
-  VOCO. The window's capture must record from the system default, found by its
+- **`default-microphone`:** no source carries a PipeWire serial, as with
+  PulseAudio itself, so VOCO must leave the recording to its window. The sound
+  server lists a silent microphone before the clip's, the clip's is the system
+  default, and no microphone is chosen in VOCO. The window's capture must
+  record from the system default, found by its
   label, and the stream VOCO opened first, so that WebKit names its
   microphones, must be gone: one stream is left. Otherwise it delivers as in
   `delivery`.

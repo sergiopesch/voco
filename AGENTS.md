@@ -111,10 +111,30 @@ Hold a lifecycle's stage in one enum or union, never in a set of flags whose
 combinations can mean nothing. The ones in [specs/tla](specs/tla/README.md)
 have a TLA+ model: change the code, its model and its tests together.
 
-Capture is native Pulse/PipeWire on Wayland and a WebKit AudioWorklet on X11
-(`VOCO_DEV_NATIVE_CAPTURE=1` selects native capture for development). A hidden
-window really hides with native capture; WebKit capture needs a mapped webview, so
-its hidden surface is a 1 px window off-screen. Hidden, the window lets clicks
+Capture is VOCO's own recorder, native Pulse/PipeWire, wherever it can record
+from the sound server: in every Wayland session, and in an X11 session whose
+sound server is PipeWire's PulseAudio service. An X11 session asks once, at
+startup and off the main thread, whether the server's sources carry the
+PipeWire serial native capture records by (`native_capture_commands.rs`),
+again every 200 ms for at most 3 s while no server lists a source.
+PulseAudio itself gives none, so there, and where nothing answers in time,
+the window records through a WebKit AudioWorklet, as every X11 session's did
+before. A snap that couldn't record as it started asks nothing, and its window
+records. `VOCO_WINDOW_CAPTURE=1` names the window's capture for an X11 session
+and `VOCO_DEV_NATIVE_CAPTURE=1` VOCO's own, without asking. Never move a
+session to the window's capture to fix something else: in WebKitGTK 2.52 its
+capture pipeline can crash the web process when a stream stops while the
+pipeline's thread is stalled, which the page can't prevent; where WebKit
+records through its Pulse source it follows the system's default microphone by
+itself, and opened a stopped capture again once the default had changed, a
+recording stream that stayed open until VOCO quit; and the page's audio
+context keeps a playback stream, and with it the sound card, running while
+VOCO is idle. A hidden window really hides on Wayland. On X11 it stays mapped,
+a 1 px window off-screen, whichever recorder runs (`hidden_window_unmaps`):
+WebKit capture needs a mapped webview, the recorder is chosen after the window
+exists, and what follows about VOCO's windows on X11 was measured with the
+window mapped. Unmapped, the first popover of GNOME's X11 session stayed open
+when the person clicked elsewhere. Hidden, the window lets clicks
 through; shown, all of it takes the pointer. Rust sets that (`pointer_region.rs`),
 never the window's own `setIgnoreCursorEvents`: on X11 a shown window gets an
 input region larger than any window, not a removed shape. xfwm4 copies the
@@ -284,10 +304,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   connecting. The worker's connection then named the earlier default until
   the default changed again, and every dictation recorded that microphone.
   Its answer stands only where no other connection opens. A
-  microphone the person chose stays until VOCO quits or it disappears. On X11, a shortcut pressed while VOCO launches
+  microphone the person chose stays until VOCO quits or it disappears. Where the window captures, a shortcut pressed while VOCO launches
   opens the microphone stream ahead of its start: a start that fails before
   its capture closes that stream, and one that no start took within 5 s is
-  closed (`primedStream.ts`). Where the window captures, on X11, the default is
+  closed (`primedStream.ts`). There the default is
   the sound server's default source: VOCO asks for its label
   (`default_microphone_label`) and opens the WebKit device of that label, since
   WebKit left to itself opens the first device it lists, whichever the
@@ -1122,8 +1142,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   request first. The portals need no plug beyond `desktop`. Before promoting,
   install it from the store's channel in fresh Ubuntu 24.04 and latest Ubuntu
   desktop VMs, as a new user, through setup, dictation, a lock and a restart. Where they aren't connected, as after a `--dangerous` install,
-  setup shows their `snap connect` commands. On X11, where WebKit captures, `audio-record` connected after VOCO
-  started needs a restart, and VOCO says so rather than open a microphone.
+  setup shows their `snap connect` commands. In an X11 session a snap that couldn't record as it started
+  leaves the recording to its window, which lists its microphones once, so `audio-record` connected after VOCO
+  started needs a restart there, and VOCO says so rather than open a microphone.
 
 ## Working practices
 

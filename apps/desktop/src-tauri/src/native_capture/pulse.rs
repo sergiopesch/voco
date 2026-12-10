@@ -282,13 +282,8 @@ fn default_label(default_name: &str, sources: Vec<(String, String, bool)>) -> Op
         .map(|(_, label, _)| label)
 }
 
-/// The label of the sound server's default source, through one short-lived
-/// connection of its own. The window's capture opens the device with this
-/// label when no microphone is chosen: left to itself, WebKit opens the first
-/// device it lists, whichever the system's default is. Found by name: a
-/// source needs no PipeWire serial here, as it does to be recorded natively.
-pub(super) fn default_source_label() -> Result<Option<String>, String> {
-    let pulse = Pulse::connect()?;
+/// The sources a connection lists, once.
+fn listed(pulse: &Pulse) -> Result<Box<Catalog>, String> {
     let mut catalog = empty_catalog();
     if unsafe { vc_enumerate(pulse.ptr.as_ptr(), &mut *catalog) } != 0 {
         return Err(pulse
@@ -299,11 +294,45 @@ pub(super) fn default_source_label() -> Result<Option<String>, String> {
     if catalog.count > 128 {
         return Err("Invalid source count".into());
     }
+    Ok(catalog)
+}
+
+/// The label of the sound server's default source, through one short-lived
+/// connection of its own. The window's capture opens the device with this
+/// label when no microphone is chosen: left to itself, WebKit opens the first
+/// device it lists, whichever the system's default is. Found by name: a
+/// source needs no PipeWire serial here, as it does to be recorded natively.
+pub(super) fn default_source_label() -> Result<Option<String>, String> {
+    let catalog = listed(&Pulse::connect()?)?;
     let sources = catalog.sources[..catalog.count as usize]
         .iter()
         .map(|raw| Ok((text(&raw.name)?, text(&raw.label)?, raw.monitor != 0)))
         .collect::<Result<Vec<_>, String>>()?;
     Ok(default_label(&text(&catalog.default_name)?, sources))
+}
+
+/// Whether the sound server gives its sources the PipeWire serial that native
+/// capture records by: PipeWire's PulseAudio service gives every source one,
+/// monitors included, and PulseAudio itself gives none. None while it lists
+/// no source at all. Through one short-lived connection of its own, which
+/// records nothing; `access` is asked first, as before any connection.
+pub(super) fn sources_carry_serials(
+    access: impl FnOnce() -> crate::confinement::MicrophoneAccess,
+) -> Result<Option<bool>, String> {
+    let catalog = listed(&Pulse::connect_after(access)?)?;
+    Ok(serials_among(
+        catalog.sources[..catalog.count as usize]
+            .iter()
+            .map(|raw| raw.serial[0] != 0),
+    ))
+}
+
+/// One source with a serial is a server that gives them; none listed says
+/// nothing of the server.
+fn serials_among(sources: impl IntoIterator<Item = bool>) -> Option<bool> {
+    sources
+        .into_iter()
+        .fold(None, |any, serial| Some(any.unwrap_or(false) || serial))
 }
 
 #[cfg(test)]
@@ -314,6 +343,22 @@ mod identity_tests {
     #[test]
     fn the_snap_opens_no_connection_before_it_may_record() {
         let refused = Pulse::connect_after(|| MicrophoneAccess {
+            allowed: false,
+            detail: Some(MICROPHONE_DETAIL),
+        });
+        assert_eq!(refused.err().as_deref(), Some(MICROPHONE_DETAIL));
+    }
+
+    #[test]
+    fn a_server_gives_serials_when_any_source_has_one_and_none_listed_says_nothing() {
+        assert_eq!(serials_among([]), None);
+        assert_eq!(serials_among([false, false]), Some(false));
+        assert_eq!(serials_among([false, true, false]), Some(true));
+    }
+
+    #[test]
+    fn the_snap_asks_the_server_nothing_before_it_may_record() {
+        let refused = sources_carry_serials(|| MicrophoneAccess {
             allowed: false,
             detail: Some(MICROPHONE_DETAIL),
         });

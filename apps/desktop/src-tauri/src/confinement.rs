@@ -93,9 +93,12 @@ pub fn end_clipboard_helpers() {
 /// names the command that does (AGENTS.md).
 pub const MICROPHONE_DETAIL: &str =
     "The VOCO snap can't use the microphone yet. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:audio-record. Then try again.";
-/// WebKit, which captures on X11, lists its microphones once, through a
-/// PipeWire connection that keeps what the snap could record when it opened.
-/// So there a plug connected after VOCO started needs a restart.
+/// The window records in an X11 session whose sound server VOCO's own
+/// recorder can't record from, or couldn't ask at startup, as a snap can't
+/// before it may record (native_capture_commands.rs). WebKit lists its
+/// microphones once, through a PipeWire connection that keeps what the snap
+/// could record when it opened. So there a plug connected after VOCO started
+/// needs a restart.
 pub const MICROPHONE_RESTART_DETAIL: &str = "The VOCO snap can't use the microphone yet. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:audio-record. Then quit VOCO and open it again.";
 pub const MICROPHONE_RECONNECTED_DETAIL: &str =
     "VOCO can use the microphone you connected once it restarts. Quit VOCO and open it again.";
@@ -108,6 +111,21 @@ static RECORD_AT_START: OnceLock<Option<bool>> = OnceLock::new();
 pub fn note_startup() {
     if is_snap() {
         RECORD_AT_START.get_or_init(|| plug_connected("audio-record"));
+    }
+}
+
+/// Whether this process could record as it started, for what is settled
+/// then: outside the snap always, and in it unless the plug read as not
+/// connected. A snapctl that couldn't answer leaves the sound server to refuse.
+pub(crate) fn microphone_access_at_start() -> MicrophoneAccess {
+    access_at_start(RECORD_AT_START.get().copied().flatten())
+}
+
+fn access_at_start(at_start: Option<bool>) -> MicrophoneAccess {
+    let refused = at_start == Some(false);
+    MicrophoneAccess {
+        allowed: !refused,
+        detail: refused.then_some(MICROPHONE_DETAIL),
     }
 }
 
@@ -218,6 +236,23 @@ mod tests {
         assert!(!is_left_helper("xclip\n", &other_run, SCOPE));
     }
     use std::ffi::OsStr;
+
+    #[test]
+    fn only_a_plug_read_as_unconnected_at_startup_keeps_the_sound_server_unasked() {
+        let refused = access_at_start(Some(false));
+        assert_eq!(
+            (refused.allowed, refused.detail),
+            (false, Some(MICROPHONE_DETAIL))
+        );
+        for at_start in [Some(true), None] {
+            let allowed = access_at_start(at_start);
+            assert_eq!(
+                (allowed.allowed, allowed.detail),
+                (true, None),
+                "{at_start:?}"
+            );
+        }
+    }
 
     #[test]
     fn the_snap_names_its_microphone_connection_before_capture() {

@@ -15,7 +15,7 @@ and [Security](../security/README.md) covers trust boundaries and data handling.
 | Component | Location | Role |
 | --- | --- | --- |
 | Desktop shell | `apps/desktop/src-tauri/src/` | Rust on Tauri 2. Wayland capture, shortcuts, tray, sockets, paste, configuration, crash journal and the speech worker process. |
-| Renderer | `apps/desktop/src/` | React and TypeScript in WebKitGTK. Window, onboarding, settings, recording orchestration and X11 capture. |
+| Renderer | `apps/desktop/src/` | React and TypeScript in WebKitGTK. Window, onboarding, settings, recording orchestration and the window's own capture. |
 | Speech worker | `runtime/speech/` | Python process with a C++ bridge to the native recognizer. One warm worker serves every recording. |
 | Native runtime | `runtime/native/` | Pinned, patched build of NeMo-Speech.cpp and ggml for x86-64 with AVX2, FMA and F16C. |
 | Virtual keyboard | `apps/desktop/src-tauri/src/virtual_keyboard.rs`, `packaging/udev/` | VOCO's own uinput keyboard sends the Wayland paste keys when the GNOME companion doesn't. The package's udev rule gives the user of the active local session access to `/dev/uinput`. |
@@ -28,8 +28,10 @@ and [Security](../security/README.md) covers trust boundaries and data handling.
 
 ```text
 microphone
-   |   Wayland: native capture through libpulse (Rust)
-   |   X11:     WebKit capture through an AudioWorklet
+   |   VOCO's recorder: native capture through libpulse (Rust), on Wayland
+   |                    and on X11 with PipeWire's PulseAudio service
+   |   the window's:    WebKit capture through an AudioWorklet, on X11 with
+   |                    PulseAudio itself
    v
 renderer: useDictation.ts -> dictationRecording.ts
    |   capture health, in-memory audio for the Stop tail, crash journal
@@ -48,10 +50,28 @@ dictationStream.ts        append-only: only the new suffix moves on
 
 ### Capture
 
-On Wayland, Rust records through libpulse from PipeWire's PulseAudio service
-as 16-bit stereo at 44,100 Hz. A microphone choice names one source by its
-PipeWire `object.serial`, which PulseAudio itself doesn't set, so under plain
-PulseAudio VOCO lists every source as unavailable. With no microphone chosen,
+VOCO has two recorders, and each session uses one for as long as VOCO runs.
+Its own records wherever it can record from the sound server: in every
+Wayland session, and in an X11 session whose sound server is PipeWire's
+PulseAudio service. The window records in the X11 sessions that are left.
+
+An X11 session chooses at startup (`native_capture_commands.rs`). Off the
+main thread, it lists the sound server's sources once and looks for the
+PipeWire `object.serial` that VOCO's recorder names a source by. PipeWire's
+PulseAudio service gives every source one; PulseAudio itself gives none.
+While no server answers, or it lists no source yet, as at a login, VOCO asks
+again every 200 ms for at most 3 seconds. Sources with a serial choose VOCO's
+recorder. Sources without one, or no answer in time, leave the recording to
+the window, as does a snap that couldn't record when it started, which asks
+nothing. Whatever needs the choice first waits for it. `VOCO_WINDOW_CAPTURE=1`
+names the window's recorder for an X11 session without asking, and
+`VOCO_DEV_NATIVE_CAPTURE=1` VOCO's own.
+
+VOCO's recorder is Rust, recording through libpulse from PipeWire's
+PulseAudio service as 16-bit stereo at 44,100 Hz. A microphone choice names
+one source by its PipeWire `object.serial`, which PulseAudio itself doesn't
+set, so under plain PulseAudio a Wayland session lists every source as
+unavailable. With no microphone chosen,
 each start asks which source is the system's default on a connection to the
 sound server made for that question. The capture worker's own connection
 lasts, and PipeWire can leave such a connection with the default of before a
@@ -60,7 +80,16 @@ copy, and a change reaches no connection that exists while another client is
 connecting. Rust pumps the stream every
 5 ms while recording. Capture ends with "Renderer drain lease expired" if the
 renderer stops draining for 5 seconds, and only VOCO's main page may call it.
-On X11 the renderer captures through WebKit with an AudioWorklet. If WebKit
+
+Where the window records, the renderer captures through WebKit with an
+AudioWorklet. Until 2026.0.82 every X11 session recorded this way. Three
+faults of WebKitGTK's capture, none of which the page can prevent, moved the
+sessions that can to VOCO's recorder: its capture pipeline can crash the web
+process when a stream stops while the pipeline's thread is stalled; through
+its Pulse source WebKit follows the system's default microphone by itself and
+opens a stopped capture again when the default changes, a recording stream
+that stays open until VOCO quits; and the page's audio context keeps a
+playback stream, and the sound card with it, running while VOCO is idle. If WebKit
 offers only the ScriptProcessor fallback, VOCO can't confirm it receives every
 sample, so it doesn't type that recording. With no microphone chosen, the
 renderer asks Rust for the label of the sound server's default source and
@@ -726,9 +755,10 @@ connects to PipeWire, which settles what a snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
 connected, then connects, and the next recording works without a restart.
-WebKit, which captures on X11, lists its microphones once, through its own
-PipeWire connection, so there a plug connected after VOCO started needs a
-restart. Its remedy says to quit and reopen VOCO after `snap connect`, and a
+In an X11 session, a snap that couldn't record when it started asks the sound
+server nothing and leaves the recording to its window. WebKit lists its
+microphones once, through its own PipeWire connection, so there a plug
+connected after VOCO started needs a restart. Its remedy says to quit and reopen VOCO after `snap connect`, and a
 plug connected since startup is refused with "Quit VOCO and open it again" until
 VOCO restarts. The microphone test and the access retry ask the same before
 they open a microphone.

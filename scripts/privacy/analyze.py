@@ -27,6 +27,9 @@ NETWORK_CALLS = INTERNET_CALLS | {"socket", "socketpair", "accept", "accept4", "
 STOP_GRACE = 5.0
 # The virtual microphone's own loopback (pipewire.conf), open for the whole run.
 HARNESS_STREAM = "fixture_loopback_capture"
+# What VOCO logs once it has chosen its recorder (native_capture_commands.rs).
+OWN_RECORDER = "Recording with VOCO's own recorder"
+WINDOW_RECORDER = "Recording with the window"
 
 
 def lines(path):
@@ -102,6 +105,11 @@ def analyze(case, folder):
     failures = []
     if "Bundled Nemotron streaming model ready" not in log:
         failures.append("the speech model never became ready, so nothing was measured while dictating")
+    # The check's sound server is PipeWire, where VOCO records by itself. A run
+    # whose window recorded measured the recorder few systems use.
+    recorder = "voco" if OWN_RECORDER in log else "window" if WINDOW_RECORDER in log else None
+    if recorder != "voco":
+        failures.append("VOCO's own recorder didn't record, so the recorder PipeWire systems use was not measured")
     if "toggle_on" not in marks or "toggle_off" not in marks:
         failures.append("the run never started and stopped a dictation")
     elif not any(event.get("event") == "first_hypothesis" for event in records(folder / "worker-performance.jsonl")):
@@ -148,6 +156,7 @@ def analyze(case, folder):
         "speech_worker_network_calls": len(worker_calls),
         "speech_worker_calls_its_sandbox_refused": worker_blocked,
         "microphone_streams": len([stream for stream in streams if stream.get("event") == "open"]),
+        "recorder": recorder,
         "clipboard_characters": len("\n".join(lines(folder / "clipboard.txt")).strip()),
         "programs": sorted({program for program, _ in executables.values()}),
     }
