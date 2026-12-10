@@ -28,6 +28,11 @@
   <url type="vcs-browser">https://github.com/sergiopesch/voco</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2026.0.81" date="2026-12-10">
+      <description>
+        <p>VOCO follows a microphone that becomes the system's default after sign-in. In X11 sessions its hidden window no longer takes the keyboard, and KDE Plasma's launcher opens VOCO. Sway and Hyprland get the lines to add for a shortcut, and Sway's own bar shows VOCO's icon.</p>
+      </description>
+    </release>
     <release version="2026.0.80" date="2026-12-09">
       <description>
         <p>In X11 sessions, the first dictation after VOCO starts no longer hangs now and then, the popover opens at its full size, and Settings opens in the middle of the screen at its own size.</p>
