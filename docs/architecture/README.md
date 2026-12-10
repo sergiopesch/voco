@@ -526,7 +526,12 @@ In the snap `XDG_CONFIG_HOME` is `$SNAP_USER_DATA/.config`, and the recipe's
 the app from that entry; snapd ignores the program in `Exec` and keeps its
 arguments, of which there are none. A login start is never a launcher click
 (`activation.rs`): the entry isn't `VOCO.desktop` and lives in an `autostart`
-folder, so VOCO stays in the tray.
+folder, so VOCO stays in the tray. KDE Plasma's launchers start a program
+through KIO, which names no entry: there a launcher click is told by a
+startup ID at the start and by the systemd scope KIO moves VOCO into,
+`app-VOCO-<32 hex digits>.scope`, read when the window first asks, since the
+move comes after the start. A login start runs in a unit named after
+`voco-login.desktop`.
 
 ## Update checks
 

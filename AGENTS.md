@@ -56,9 +56,16 @@ setup and pull requests.
 - Tray first. Respect system accessibility preferences such as reduced motion.
   A click on VOCO's launcher opens the popover whether or not VOCO was running:
   `activation.rs` counts a start as a launcher click only when GIO names
-  `VOCO.desktop` and this process, and reads that before GTK removes
-  `DESKTOP_AUTOSTART_ID`. A start from a terminal or a login autostart stays in
-  the tray. On X11 the popover closes when it loses focus, as when the person
+  `VOCO.desktop` and this process, or when the process came with a startup ID
+  and runs in the systemd scope KDE Plasma's launchers give a program,
+  `app-VOCO-<32 hex digits>.scope`: Plasma starts programs through KIO, which
+  names no entry. It reads the environment before GTK removes
+  `DESKTOP_AUTOSTART_ID` and `DESKTOP_STARTUP_ID`, and the scope only when the
+  renderer asks: Plasma moves a program into its scope some tens of
+  milliseconds after it started it, and read at the start, a launcher click
+  now and then started VOCO in the tray. A start from a terminal or a login autostart stays in
+  the tray, and so does a click in a menu that gives VOCO neither sign, such as
+  Xfce's: a second click opens the popover. On X11 the popover closes when it loses focus, as when the person
   clicks elsewhere, but not within 600 ms of being shown: X11 can report focus
   gained and lost again while a just-shown window settles, which closed a
   launcher start's popover about 70 ms after it opened. On X11 VOCO presents
