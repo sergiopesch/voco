@@ -36,14 +36,26 @@ pub const LOOK_AGE: Duration = Duration::from_millis(100);
 /// The kernel's longest `comm`, 15 bytes, and its newline.
 const COMM_BYTES: usize = 16;
 
+/// Who VOCO runs for, which tells this login's lockers from another's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Own {
+    /// VOCO's audit login, or None where the kernel keeps none.
+    pub login: Option<u32>,
+    /// The user VOCO runs as.
+    pub user: u32,
+}
+
 /// Whether a locker's process of this login runs now, from one pass over
-/// `proc`, the kernel's process folder. `login` is VOCO's own audit login,
-/// which a process keeps through setuid, as slock does when it drops to
-/// nobody: another login's locker covers another screen. Where the kernel
-/// keeps no audit login, a locker of any owner counts. Of each process only
-/// `comm` is read, and `loginuid` of one named as a locker: nothing else, and
-/// nothing is started or signalled.
-pub fn running(proc: &Path, login: Option<u32>) -> bool {
+/// `proc`, the kernel's process folder. A locker is of this login when its
+/// audit login is VOCO's own, which a process keeps through setuid, as slock
+/// does when it drops to nobody, or when it runs as VOCO's user: a system
+/// unit that starts a locker as the user, as a sleep hook does, gives it no
+/// audit login, and VOCO then kept typing behind it. Another login's locker
+/// covers another screen. Where the kernel keeps no audit login, a locker of
+/// any owner counts. Of each process only `comm` is read, and of one named as
+/// a locker `loginuid` and, where that isn't VOCO's, the users in `status`:
+/// nothing else, and nothing is started or signalled.
+pub fn running(proc: &Path, own: Own) -> bool {
     let Ok(processes) = fs::read_dir(proc) else {
         return false;
     };
@@ -58,7 +70,10 @@ pub fn running(proc: &Path, login: Option<u32>) -> bool {
             return false;
         }
         // A process that ended between the two reads locks nothing.
-        login.is_none_or(|login| audit_login(&process.join("loginuid")) == Some(login))
+        own.login.is_none_or(|login| {
+            audit_login(&process.join("loginuid")) == Some(login)
+                || real_user(&process.join("status")) == Some(own.user)
+        })
     })
 }
 
@@ -80,6 +95,19 @@ fn is_locker(comm: &Path) -> bool {
 
 fn audit_login(path: &Path) -> Option<u32> {
     fs::read_to_string(path).ok()?.trim().parse().ok()
+}
+
+/// The user that started a process, the first of the four its `status`
+/// lists: a setuid locker keeps it while it runs as root.
+fn real_user(status: &Path) -> Option<u32> {
+    fs::read_to_string(status)
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("Uid:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
 }
 
 /// The last look and what it saw.
@@ -107,6 +135,9 @@ impl Looks {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// VOCO's own user in these tests.
+    const USER: u32 = 1000;
 
     /// A stand-in for `/proc`: each process is a folder with its `comm` and,
     /// where the kernel keeps audit logins, its `loginuid`.
@@ -136,13 +167,26 @@ mod tests {
             self
         }
 
+        /// The users of a process, as the kernel lists them: real,
+        /// effective, saved and file system.
+        fn users(&self, pid: u32, real: u32, effective: u32) -> &Self {
+            fs::write(
+                self.0.join(pid.to_string()).join("status"),
+                format!(
+                    "Name:\tlocker\nUmask:\t0022\nUid:\t{real}\t{effective}\t{effective}\t{effective}\nGid:\t{real}\t{real}\t{real}\t{real}\n"
+                ),
+            )
+            .unwrap();
+            self
+        }
+
         fn end(&self, pid: u32) -> &Self {
             fs::remove_dir_all(self.0.join(pid.to_string())).unwrap();
             self
         }
 
         fn locked(&self, login: Option<u32>) -> bool {
-            running(&self.0, login)
+            running(&self.0, Own { login, user: USER })
         }
     }
 
@@ -262,6 +306,34 @@ mod tests {
     }
 
     #[test]
+    fn a_locker_without_voco_s_login_counts_when_it_runs_as_voco_s_user() {
+        let proc = Proc::new("users");
+        // A system unit with User= runs the locker as the person, as a sleep
+        // hook does: the kernel records no login for it.
+        proc.add(50, "swaylock", Some(u32::MAX))
+            .users(50, USER, USER);
+        assert!(proc.locked(Some(1000)));
+        proc.end(50);
+        // The other way round: VOCO without a login, the locker with one.
+        proc.add(51, "i3lock", Some(1000)).users(51, USER, USER);
+        assert!(proc.locked(Some(u32::MAX)));
+        proc.end(51);
+        // A setuid locker runs as root and stays the person's.
+        proc.add(52, "physlock", Some(u32::MAX)).users(52, USER, 0);
+        assert!(proc.locked(Some(1000)));
+        proc.end(52);
+        // Another person's, and root's own, cover another screen.
+        proc.add(53, "i3lock", Some(u32::MAX)).users(53, 1001, 1001);
+        proc.add(54, "physlock", Some(u32::MAX)).users(54, 0, 0);
+        proc.add(55, "slock", Some(1001)).users(55, 1001, 1001);
+        assert!(!proc.locked(Some(1000)));
+        // A process whose users can't be read, as one that just ended.
+        proc.add(56, "swaylock", Some(u32::MAX));
+        fs::write(proc.0.join("56/status"), "Name:\tswaylock\n").unwrap();
+        assert!(!proc.locked(Some(1000)));
+    }
+
+    #[test]
     fn voco_reads_its_own_login_where_the_kernel_keeps_one() {
         let proc = Proc::new("own");
         assert_eq!(own_login(&proc.0), None);
@@ -271,7 +343,11 @@ mod tests {
         // the same way carries the same value.
         fs::write(proc.0.join("self/loginuid"), "4294967295\n").unwrap();
         assert_eq!(own_login(&proc.0), Some(u32::MAX));
-        assert!(!running(Path::new("/nonexistent/proc"), None));
+        let nobody = Own {
+            login: None,
+            user: USER,
+        };
+        assert!(!running(Path::new("/nonexistent/proc"), nobody));
     }
 
     #[test]

@@ -37,9 +37,14 @@ static LOOKS: Mutex<Looks> = Mutex::new(Looks::new());
 /// runs. Only then does a look join the set: at any other time it answers
 /// the one question it was made for.
 static LOOKING: AtomicBool = AtomicBool::new(false);
-/// VOCO's own audit login, which tells this login's lockers from another's.
-static OWN_LOGIN: LazyLock<Option<u32>> =
-    LazyLock::new(|| crate::locker_processes::own_login(Path::new("/proc")));
+/// VOCO's own audit login and user, which tell this login's lockers from
+/// another's.
+static OWN: LazyLock<crate::locker_processes::Own> =
+    LazyLock::new(|| crate::locker_processes::Own {
+        login: crate::locker_processes::own_login(Path::new("/proc")),
+        // SAFETY: getuid has no preconditions.
+        user: unsafe { libc::getuid() },
+    });
 /// The stop for a lock, for a look made on whichever thread asked.
 static ON_LOCK: OnceLock<OnLock> = OnceLock::new();
 /// Whether logind's last answer refused this process, as it refuses a snap
@@ -459,7 +464,7 @@ fn locker_process() -> bool {
     let running = {
         let mut looks = LOOKS.lock().unwrap_or_else(|error| error.into_inner());
         let running = looks.at(Instant::now(), || {
-            crate::locker_processes::running(Path::new("/proc"), *OWN_LOGIN)
+            crate::locker_processes::running(Path::new("/proc"), *OWN)
         });
         let watched = LOOKING.load(Ordering::SeqCst);
         note_process(&LOCKED, watched, running, &|locker| {
