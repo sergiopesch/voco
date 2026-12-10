@@ -50,7 +50,7 @@ aren't part of a release's checks.
 | MATE 1.26, X11 | Ubuntu 24.04, `.deb` | Not tried | Only setup and the lock were tried; locking stops a dictation. |
 | KDE Plasma 5.27, X11 | Ubuntu 24.04, `.deb` | Super+X | Locking stops a dictation. |
 | KDE Plasma 6.8, Wayland | Fedora 44, RPM | A key you [bind](../install.md#wayland-compositor-shortcuts) to `voco --toggle` | |
-| Sway 1.10 and 1.11 | Debian 13, `.deb`; Fedora 44, RPM | A key you bind | Start VOCO from Sway's configuration. Locking with swaylock stops a dictation within a second. Sway's own bar shows VOCO's icon but no tray menu; waybar shows both. |
+| Sway 1.10 and 1.11 | Debian 13, `.deb`; Fedora 44, RPM | A key you bind | Start VOCO from Sway's configuration. Locking with swaylock stops a dictation in about a second. Sway's own bar shows VOCO's icon but no tray menu; waybar shows both. |
 | Hyprland 0.55 | Debian 13, `.deb` | A key you bind | The same, with hyprlock. |
 
 On Xfce, opening VOCO from the app menu while it isn't running starts it in
@@ -318,8 +318,8 @@ polling, and keeps watching when none is readable at startup.
     waylock on Wayland, i3lock, slock, xsecurelock, xtrlock and xlock on X11,
     physlock on the console, and xscreensaver 6 while it blanks or locks.
     VOCO looks for them once a second while it dictates, when you press the
-    shortcut and before it types: a dictation stops within a second of the
-    lock, with the microphone open until then, and from a tenth of a second
+    shortcut and before it types: a dictation stops about a second
+    after the lock, with the microphone open until then, and from a tenth of a second
     after the locker started VOCO types nothing.
   - The `.deb` and RPM also stop a dictation when logind asks the session to
     lock, as `loginctl lock-session` and idle tools such as swayidle, hypridle

@@ -140,8 +140,8 @@ hooks do, does. It reads
 nothing else of any process and never starts or signals one. It looks once a
 second while a dictation runs or starts, when the shortcut is pressed and
 before each paste, and not while it is idle. A dictation therefore stops
-within a second of the lock, and the microphone is open until then. A paste
-that falls in that second types nothing: it looks again before its keys,
+about a second after the lock, and the microphone is open until then. A
+paste that falls in that time types nothing: it looks again before its keys,
 unless it looked in the tenth of a second before, so at most one paste can
 still reach a locker that takes the keyboard that fast. Any program of yours can run under
 one of those names, and one that did could only stop VOCO from typing. The

@@ -627,7 +627,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictation), for each shortcut, and before a paste's copy and its keys, where
   a look younger than 100 ms answers again. While a dictation is watched the
   locker's process is one of `Lockers`, so its start stops the dictation as
-  any lock does, at the next look: within a second, during which the
+  any lock does, at the next look: about a second, during which the
   microphone stays open, or at the next paste, which types nothing. Only a
   paste whose look was made in the 100 ms before the locker started still
   sends its keys. Idle, a
