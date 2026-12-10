@@ -310,7 +310,8 @@ jobs:
             pkg-config libglib2.0-dev libsoup-3.0-dev \
             libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev libpulse-dev python3-numpy libsentencepiece0 \
-            pulseaudio pulseaudio-utils bubblewrap binutils
+            pulseaudio pulseaudio-utils bubblewrap binutils \
+            sway wev libxkbcommon-tools
           sudo apt-get autoclean
 
       # Only master saves, as in Frontend Checks.
@@ -364,6 +365,13 @@ jobs:
       - name: Cargo test
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked --all-targets --features update-helper
+
+      # The keyboard VOCO makes inside Sway, against Ubuntu's own Sway running
+      # headless: another keyboard holds Super while VOCO's types, and the
+      # client with the keyboard focus must get Shift+Insert under Shift alone.
+      - name: VOCO's keyboard in a real Sway
+        timeout-minutes: 3
+        run: bash scripts/test-sway-keyboard.sh
 
       - name: Native capture C callback lifecycle (no audio server)
         run: npm run test:native-capture-callbacks

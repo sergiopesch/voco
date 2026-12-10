@@ -165,8 +165,14 @@ these ways:
   then stops typing.
 - If the last words go missing when you stop with a key you bound to
   `voco --toggle` together with Super or Alt, you held the modifier longer
-  than the 0.4 seconds VOCO waits on desktops where it can't see the keyboard.
-  Let go sooner, or bind a key without a modifier, such as F8.
+  than the 0.4 seconds VOCO waits on desktops where it can't see the keyboard:
+  GNOME without the VOCO panel, KDE Plasma before 6.3, and compositors other
+  than Hyprland and Sway. Let go sooner, or bind a key without a modifier, such
+  as F8.
+- On Hyprland, a key you press right after VOCO types, while still holding
+  Ctrl, Alt or Super from before, reaches the app without that modifier:
+  Hyprland sends VOCO's paste keys itself and then tells the app no modifier is
+  down. Press the modifier again.
 - With the `.deb` or RPM on Wayland, if VOCO reports that it can't open
   `/dev/uinput`, sign out and back in once, then check again. The snap types on
   Wayland only through the VOCO panel; see [The VOCO snap](#the-voco-snap).

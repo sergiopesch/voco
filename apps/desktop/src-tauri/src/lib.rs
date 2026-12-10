@@ -20,8 +20,12 @@ mod digest_hex;
 #[cfg(target_os = "linux")]
 mod hotkey_state;
 mod hotkey_trace;
+#[cfg(target_os = "linux")]
+mod hyprland_keys;
 mod ibus_shortcut;
 mod insertion;
+#[cfg(target_os = "linux")]
+mod kwin_keystate;
 #[cfg(target_os = "linux")]
 mod locker_processes;
 mod login_start;
@@ -47,6 +51,10 @@ mod update_install;
 mod update_verify;
 #[cfg(target_os = "linux")]
 mod virtual_keyboard;
+#[cfg(target_os = "linux")]
+mod wayland_keyboard;
+#[cfg(target_os = "linux")]
+mod wayland_wire;
 #[cfg(target_os = "linux")]
 mod window_focus;
 #[cfg(target_os = "linux")]

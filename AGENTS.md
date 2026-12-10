@@ -403,7 +403,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   Wayland and on X11. Waiting for request 1 from an xclip that never names it
   timed out every copy after 5 s, and nothing was typed on Fedora.
 - Wayland paste keys are raw key events, so wait at most 1.5 s for the shortcut's
-  modifiers to be released (evdev, else the companion's modifier check). Unknown
+  modifiers to be released (evdev, else the companion's modifier check, else
+  KWin's, below). Unknown
   state doesn't block; a timeout sends no keys. Outside the snap, where neither
   answers, a desktop shortcut's `voco --toggle` is all VOCO learns of the keys,
   a press and no release: its modifier counts as held for 400 ms after the last
@@ -411,7 +412,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   words go out about 300 ms after the press, and under a Super still down they
   were Super+Shift+Insert, which pastes nothing, while VOCO counted them as
   typed. A modifier held longer than that still loses that paste, which a key
-  bound without one can't. On X11 the passive grab takes every
+  bound without one can't, except where the compositor sends the keys or KWin
+  says what is held (below). On X11 the passive grab takes every
   key while the chord is held, so a paste waits for its release, at most 1.5 s
   after the press. In the snap's portal session, GNOME's keyboard connection
   (below) reports from GNOME 50 which modifiers are down, and the same 1.5 s
@@ -499,11 +501,48 @@ and the update check. [The snap](#the-snap) lists its rules.
   physical keyboards' modifiers once more just before Insert, as the portal's
   keyboard and the companion do: one that went down under its Shift would make
   the paste another chord, so Shift comes back up alone and the paste is
-  `no-mutation`, its text pending. Where no keyboard is readable there is
-  nothing to read, and a modifier that lands there loses that paste. Ensure it
+  `no-mutation`, its text pending. Where no keyboard is readable it asks KWin
+  (below); elsewhere there is nothing to read, and a modifier that lands there
+  loses that paste. Ensure it
   exists before the clipboard copy, so a missing device is a `no-mutation`
   failure; after an emit error, release Shift and drop it so the next paste
   recreates it.
+- On Hyprland and Sway the compositor sends those keys instead, so no modifier
+  held on a keyboard can join them. Hyprland's `sendshortcut` dispatcher,
+  asked over its command socket (`hyprland_keys.rs`), tells the focused window
+  Shift is down, sends Insert and tells it no modifier is down. A Hyprland
+  configured in Lua reads a dispatch as Lua and refuses the words, and the
+  other way round, so VOCO asks in the form that worked last, the words first;
+  one refused in both typed nothing, and that process pastes through uinput
+  from then on. Without an answer the paste is uncertain. In Sway VOCO makes a
+  `zwp_virtual_keyboard_v1` keyboard on the seat (`wayland_keyboard.rs`), which
+  Sway never groups with another keyboard, so the window is told that
+  keyboard's modifiers alone. It takes the seat's keymap only where Shift and
+  Insert sit at a keyboard's own codes with their symbols, by name or by
+  number as Debian 13's Sway writes them, and gives back the `wl_keyboard` it
+  read it from: Sway sends a keymap to each at every change of keyboard, and
+  VOCO reads its connection only when it pastes. Both routes wait only for a
+  modifier read on a keyboard, never one guessed from the shortcut's timing.
+  Hyprland's last word to the window is that no modifier is down, so a key
+  pressed under a modifier held across a paste arrives without it until that
+  modifier is pressed again: accepted, since no paste is lost to it. Sway has
+  no such effect. The Wayland client is VOCO's own (`wayland_wire.rs`), with
+  no crate; CI's Rust job types with it in Ubuntu's Sway
+  (`scripts/test-sway-keyboard.sh`).
+- On KDE Plasma from 6.3, KWin says which modifiers are held, never a key,
+  through `org_kde_kwin_keystate` version 5 (`kwin_keystate.rs`). Before 6.6
+  KWin offers it only to a program whose desktop entry lists it in
+  `X-KDE-Wayland-Interfaces` and names the program's own path in `Exec`, so the
+  packages' VOCO.desktop runs `/usr/bin/voco`; snapcraft writes the snap's
+  entry with `voco`, and the snap asks no compositor. KWin sends every change
+  to each object of the interface unasked and never frees one, so VOCO makes
+  one, on one connection, at the first paste that asks, and a thread keeps the
+  last state; a paste reads that. It answers the shortcut's modifier check
+  where no keyboard is readable, and the read before Insert without Shift,
+  which KWin counts for VOCO's own key. A connection that ends is opened again
+  at most every 5 s. Where no keyboard is readable, GNOME without the
+  companion, Plasma before 6.3 and other compositors still lose the paste a
+  modifier lands in.
 - On X11 the keys go through the XTEST extension on VOCO's own connection to
   the X server (`x11_keyboard.rs`): one connection per process, opened by its
   first use and dropped after an error. Never a helper program, which costs a
