@@ -130,7 +130,9 @@ nobody, and each runs only while it covers the screen. The `.deb` and RPM
 therefore know them by their process: swaylock, hyprlock, gtklock, waylock,
 i3lock, slock, xsecurelock, xtrlock, physlock, xlock, and the two programs
 xscreensaver 6 runs while it blanks or locks. While one of them runs in your
-login, the screen counts as locked. VOCO finds them in `/proc`, where it reads
+login, the screen counts as locked. xscreensaver also runs one of its two as
+it starts, for a moment, or for the five seconds of its splash where it shows
+one, and the screen counts as locked for that long. VOCO finds them in `/proc`, where it reads
 each process's name and, for one with a locker's name, the login it belongs
 to and the user it runs as, so another person's locker on the same computer
 doesn't count, and one that a system service starts as you, as some sleep

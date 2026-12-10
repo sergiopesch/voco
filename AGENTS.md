@@ -606,7 +606,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   `xscreensaver-gfx`, which runs while it blanks or locks, and
   `xscreensaver-auth`, each as the kernel cuts it to 15 bytes. Never add a
   program that also runs while the screen is free, such as `xscreensaver`
-  itself, swayidle or light-locker. A process is of this login when its
+  itself, swayidle or light-locker. xscreensaver's daemon runs
+  `xscreensaver-auth` once as it starts, for a few milliseconds, or for the
+  five seconds of its splash when it is started without `--no-splash`: the
+  screen counts as locked for that long, and a dictation running then stops.
+  Keep the name all the same: it is the program that takes the password. A process is of this login when its
   `/proc/PID/loginuid` is VOCO's own, which a setuid locker keeps, as slock
   does when it drops to nobody, or when it runs as VOCO's user, the first
   `Uid` of its `status`. The kernel's all-ones value is no login, and never
