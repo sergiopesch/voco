@@ -2199,7 +2199,7 @@
       },
       {
         "label": "tray-icon",
-        "detail": "0.25.1 with a Linux call that sets icons by file path and exports each by its name and folder, which every tray finds."
+        "detail": "0.25.1 with a Linux call that sets icons by file path and exports each by its name and folder, the form Sway's own bar looks icons up by."
       },
       {
         "label": "Ship",

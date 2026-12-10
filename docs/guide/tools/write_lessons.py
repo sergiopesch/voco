@@ -1494,7 +1494,7 @@ lesson(
     [
         ("glib", "0.18.5 with the two-line upstream fix for RUSTSEC-2024-0429."),
         ("global-hotkey", "0.8.0 with an event-driven X11 actor that also grabs on top-level windows."),
-        ("tray-icon", "0.25.1 with a Linux call that sets icons by file path and exports each by its name and folder, which every tray finds."),
+        ("tray-icon", "0.25.1 with a Linux call that sets icons by file path and exports each by its name and folder, the form Sway's own bar looks icons up by."),
         (
             "Ship",
             "package-nvidia.py copies each crate's licenses, patch notes and provenance into /usr/share/doc/voco/vendor, and stops if one is missing.",
