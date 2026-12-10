@@ -28,6 +28,11 @@
   <url type="vcs-browser">https://github.com/sergiopesch/voco</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="2026.0.82" date="2026-12-11">
+      <description>
+        <p>In X11 sessions with PipeWire VOCO records with its own recorder, which ends a crash of its window and lets idle sound devices rest. With the .deb and RPM, locking with swaylock, hyprlock, i3lock and other lockers stops a dictation. On Hyprland, Sway and KDE Plasma a modifier key held while VOCO types no longer loses the words.</p>
+      </description>
+    </release>
     <release version="2026.0.81" date="2026-12-10">
       <description>
         <p>VOCO follows a microphone that becomes the system's default after sign-in. In X11 sessions its hidden window no longer takes the keyboard, and KDE Plasma's launcher opens VOCO. Sway and Hyprland get the lines to add for a shortcut, and Sway's own bar shows VOCO's icon.</p>

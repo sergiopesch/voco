@@ -6,6 +6,58 @@ use Semantic Versioning: a version has the form `YYYY.0.N`, the year and then a
 number that grows with each release, and its signed Git tag is `voco.<version>`.
 The [release process](docs/release-process.md) describes how a release is made.
 
+## [2026.0.82] - 2026-12-11
+
+Three faults found after 2026.0.81 shipped: a crash of VOCO's window in X11
+sessions, screen lockers VOCO couldn't see, and modifier keys that still lost
+words on Hyprland, Sway and KDE Plasma. The
+[release notes](docs/releases/2026.0.82.md) explain the upgrade.
+
+### Fixed
+
+- In X11 sessions, the process that draws VOCO's window now and then crashed
+  as a dictation stopped. VOCO loaded its window again, but the words not yet
+  typed were neither typed nor copied, and Ubuntu's crash dialog took the
+  keyboard. The window recorded the microphone through WebKit, whose capture
+  pipeline can crash when a stream stops while its thread is stalled. The same
+  recorder opened a stopped stream again when the default microphone changed,
+  and kept a playback stream running while VOCO was idle. In X11 sessions
+  with PipeWire, which the supported systems run, VOCO now records with its
+  own recorder, as on Wayland. With PulseAudio itself the window records as
+  before. In 20 dictations taking turns with 2026.0.81 in GNOME's X11
+  session, it typed all 20 exactly against 19, reached recording in 41 ms
+  rather than 58 to 71, and idle, WebKit's share of a processor fell from
+  4.18% to 0.18% (#444).
+- With the `.deb` and RPM, a dictation kept listening behind screen lockers
+  that tell neither logind nor a screensaver on the session bus: swaylock,
+  hyprlock, i3lock, light-locker's greeter and others. What it heard was typed
+  into the lock screen or the session behind it. VOCO now stops a dictation
+  when the session is no longer in front, when logind asks it to lock, and
+  while one of these lockers runs in your login: swaylock, hyprlock, gtklock,
+  waylock, i3lock, slock, xsecurelock, xtrlock, physlock, xlock and
+  xscreensaver 6's lock programs. In 80 locked runs with real lockers on Sway,
+  Hyprland, Xfce, GNOME on X11 and Fedora 44, every dictation stopped (#445).
+- With the `.deb` and RPM on Wayland, where VOCO can read no keyboard, a
+  modifier held while VOCO typed, such as the shortcut's Super let go late or
+  Ctrl held for the next command, joined VOCO's Shift+Insert. The app got
+  another chord, which pasted nothing, and VOCO counted the words as typed.
+  On Hyprland VOCO now asks the compositor to send the keys, and in Sway it
+  types with a keyboard of its own that the compositor never joins with
+  yours. On KDE Plasma from 6.3, KWin tells VOCO which modifiers are held,
+  and VOCO waits for them as it does where it reads the keyboard. With
+  2026.0.81, Super let go late lost the last words in 6 of 12 stops on Sway,
+  Hyprland and Plasma 6.8, and Ctrl held lost them every time; now 12 of 12
+  and 5 of 5 (#390).
+
+### Changed
+
+- The `.deb` and RPM's launcher entry runs `/usr/bin/voco` and asks KWin for
+  its keyboard-state interface, which KDE Plasma 6.3 to 6.5 give only to a
+  program whose entry asks for it and names its path. The snap's entry is
+  unchanged.
+- `VOCO_WINDOW_CAPTURE=1` makes VOCO's window record in an X11 session, as
+  before this release.
+
 ## [2026.0.81] - 2026-12-10
 
 Five faults found while 2026.0.80 was checked as a new user: a microphone
@@ -1376,6 +1428,7 @@ Review keeps a dictation VOCO couldn't finish. The
 The [GitHub releases](https://github.com/sergiopesch/voco/releases) page lists the
 releases before 2026.0.61, each with its signed tag and assets.
 
+[2026.0.82]: https://github.com/sergiopesch/voco/compare/voco.2026.0.81...voco.2026.0.82
 [2026.0.81]: https://github.com/sergiopesch/voco/compare/voco.2026.0.80...voco.2026.0.81
 [2026.0.80]: https://github.com/sergiopesch/voco/compare/voco.2026.0.79...voco.2026.0.80
 [2026.0.79]: https://github.com/sergiopesch/voco/compare/voco.2026.0.78...voco.2026.0.79
