@@ -18,7 +18,8 @@ and [Security](../security/README.md) covers trust boundaries and data handling.
 | Renderer | `apps/desktop/src/` | React and TypeScript in WebKitGTK. Window, onboarding, settings, recording orchestration and the window's own capture. |
 | Speech worker | `runtime/speech/` | Python process with a C++ bridge to the native recognizer. One warm worker serves every recording. |
 | Native runtime | `runtime/native/` | Pinned, patched build of NeMo-Speech.cpp and ggml for x86-64 with AVX2, FMA and F16C. |
-| Virtual keyboard | `apps/desktop/src-tauri/src/virtual_keyboard.rs`, `packaging/udev/` | VOCO's own uinput keyboard sends the Wayland paste keys when the GNOME companion doesn't. The package's udev rule gives the user of the active local session access to `/dev/uinput`. |
+| Virtual keyboard | `apps/desktop/src-tauri/src/virtual_keyboard.rs`, `packaging/udev/` | VOCO's own uinput keyboard sends the Wayland paste keys when neither the GNOME companion nor the compositor does. The package's udev rule gives the user of the active local session access to `/dev/uinput`. |
+| Compositor keys | `apps/desktop/src-tauri/src/hyprland_keys.rs`, `wayland_keyboard.rs`, `kwin_keystate.rs`, `wayland_wire.rs` | Hyprland sends the paste keys when asked over its command socket; in Sway VOCO types with a keyboard of the compositor's own protocol; KWin says which modifiers are held. |
 | GNOME companion | `integrations/gnome/` | Optional extension for GNOME 46, 48, 50 and 51: panel pill, live meter, Stop, a shortcut grab and the paste keys on Wayland. |
 | IBus engine | `apps/desktop/src-tauri/resources/`, `packaging/ibus/` | Optional input source that consumes the shortcut in IBus-aware fields. It never edits text. |
 | Chromium extension | `integrations/chromium/` | Optional delivery into one plain text field of an enabled tab, through `voco-browser-host`. |
@@ -256,7 +257,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    VOCO takes none of them for an app's read.
 5. It waits up to 1.5 seconds for the shortcut's modifier keys to be released.
    On Wayland it reads evdev, or asks the GNOME companion with a `modifiers`
-   request; unknown state doesn't block. Where neither answers, a desktop
+   request, or, on KDE Plasma from 6.3, asks KWin (`kwin_keystate.rs`);
+   unknown state doesn't block. Where none answers, a desktop
    shortcut that runs `voco --toggle` tells VOCO of a press and of no release,
    so the paste waits until 400 ms after the last call, time to let go of a
    modifier the key was bound with (`command_modifier_held`). On X11 VOCO's grab receives
@@ -264,8 +266,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    also waits while the X server reports Shift, Control, Alt, Super or AltGr
    held: the Shift of Shift+Insert would turn a shortcut someone is pressing,
    such as Super+X, into Super+Shift+X, which nothing takes for the shortcut.
-6. It sends Shift+Insert: through the companion or the virtual keyboard on
-   Wayland, and through the XTEST extension on its own connection to the X
+   Where Hyprland or Sway sends the keys (step 6), no modifier held on a
+   keyboard can join them, so VOCO waits only for one it reads on a keyboard.
+6. It sends Shift+Insert: through the companion, Hyprland, VOCO's keyboard in
+   Sway or the virtual keyboard on Wayland, and through the XTEST extension on its own connection to the X
    server on X11 (`x11_keyboard.rs`). Each of these keyboards reads the
    modifiers once more just before Insert and sends none with one down, so the
    text stays pending. Toolkits paste CLIPBOARD and terminals paste PRIMARY.
@@ -336,7 +340,30 @@ shortcut is pressed to stop just as words go out, it sends no Insert, lets Shift
 up and keeps the words for the next paste. If the device stops
 accepting keys, VOCO releases Shift and drops it, and the next paste creates a
 new one. The evdev shortcut listener ignores the device by name, so its keys
-never count as the shortcut or a held modifier. When VOCO exits, the kernel
+never count as the shortcut or a held modifier. Where VOCO reads no keyboard
+on KDE Plasma from 6.3, the read just before Insert asks KWin instead, leaving
+out Shift, which KWin counts for VOCO's own key.
+
+On Hyprland and Sway the virtual keyboard sends nothing: the compositor joins
+the modifiers of every keyboard, so a modifier held on yours would make
+VOCO's Shift+Insert another chord, and where VOCO can read no keyboard it
+couldn't see that coming. `hyprland_keys.rs` asks Hyprland over its command
+socket, `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock`, to
+send Shift+Insert itself with `sendshortcut`, in the words a hyprlang
+configuration reads or the Lua a Lua configuration reads, whichever worked
+last. Hyprland tells the window Shift is down, sends Insert, then tells it no
+modifier is down; a key pressed after that under a modifier still held
+arrives without it until the modifier is pressed again. In Sway,
+`wayland_keyboard.rs` makes a keyboard of the `zwp_virtual_keyboard_v1`
+protocol on the seat, with the keymap the seat gives a client, if Shift and
+Insert sit at a keyboard's own codes there. Sway never groups such a keyboard
+with another, so the window hears its modifiers alone. `kwin_keystate.rs`
+keeps one object of KWin's `org_kde_kwin_keystate`, version 5, which KWin
+tells of every change of Shift, Control, Alt, Meta and AltGr, never a key; a
+thread keeps the last state. KWin 6.3 to 6.5 offer it only to a program whose
+desktop entry asks for it and names its path, which the packages'
+`VOCO.desktop` does. All three speak the Wayland wire protocol through
+`wayland_wire.rs`, VOCO's own client, with no library. When VOCO exits, the kernel
 removes the device and releases any key it still held.
 
 On GNOME with the companion attached, the companion types the keys instead.

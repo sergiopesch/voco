@@ -110,7 +110,11 @@ for raw_line in desktop_path.read_text().splitlines():
 expected_desktop_fields = {
     "Type": "Application",
     "Name": "VOCO",
-    "Exec": "voco",
+    # KDE Plasma 6.3 to 6.5 match a program to its entry by this path, and
+    # only then tell it which modifiers are held (kwin_keystate.rs). The
+    # snap's entry, which snapcraft writes, runs `voco`.
+    "Exec": "/usr/bin/voco",
+    "X-KDE-Wayland-Interfaces": "org_kde_kwin_keystate",
     "Icon": "voco",
     "Terminal": "false",
     # Tray first: VOCO can't complete a launcher's startup sequence (AGENTS.md).
@@ -287,6 +291,8 @@ if 'python3 scripts/generate-everyday-words.py --check "$RUNNER_TEMP/2of12full.t
     raise SystemExit(f"{workflow_path} must check the everyday words against the pinned 12dicts files")
 if commands.count('python3 scripts/stage-speech-worker.py "$RUNNER_TEMP/packaged-speech"') != 1:
     raise SystemExit(f"{workflow_path} must run the speech worker from the files a package ships, once")
+if commands.count("run: bash scripts/test-sway-keyboard.sh") != 1:
+    raise SystemExit(f"{workflow_path} must type with VOCO's keyboard in a real Sway, once")
 if commands.count("python3 scripts/test-snap-dbus-probe.py") != 1:
     raise SystemExit(f"{workflow_path} must prove the snap confinement the companion protocol relies on, once")
 # The maintainer builds VOCO's snap from the release's staged tree; hosted CI

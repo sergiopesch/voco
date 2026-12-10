@@ -57,8 +57,10 @@ root, snap_root, version = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
 summary, text = snap_package.description(snap_root / snap_package.METAINFO)
 if (snap_root / "snap/snapcraft.yaml").read_text() != snap_package.render_recipe(version, summary, text):
     raise SystemExit("The snap's snapcraft.yaml isn't this checkout's recipe")
+# snapcraft names the snap's app in place of the packages' path to VOCO.
 expected = (root / "packaging/tauri/VOCO.desktop").read_text().replace(
-    "Icon=voco\n", "Icon=${SNAP}/meta/gui/icon.png\n")
+    "Icon=voco\n", "Icon=${SNAP}/meta/gui/icon.png\n").replace(
+    "Exec=/usr/bin/voco\n", "Exec=voco\n")
 actual = (snap_root / "meta/gui/voco.desktop").read_text()
 if [line for line in actual.splitlines() if line] != [line for line in expected.splitlines() if line]:
     raise SystemExit("The snap's launcher entry isn't the packages' with the snap's icon")

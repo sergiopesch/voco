@@ -354,6 +354,7 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
         wayland,
         crate::confinement::is_snap(),
         companion_asks_for_work,
+        compositor_keys,
     );
     // Create the keyboard before replacing clipboard contents, so a missing
     // device can never leave the clipboard changed with nothing typed.
@@ -390,7 +391,12 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
     // until the shortcut is released, and VOCO's Shift would turn a shortcut
     // someone is pressing into another chord (x11_keys_held).
-    let held: fn() -> Option<bool> = if wayland {
+    // The compositor's own keys go under Shift alone, whatever is held, so
+    // they wait only for a modifier VOCO reads on a keyboard, never for one
+    // it can only guess from the shortcut's timing.
+    let held: fn() -> Option<bool> = if keys.under_own_modifiers() {
+        crate::evdev_modifiers_held
+    } else if wayland {
         shortcut_modifiers_held
     } else {
         x11_keys_held
@@ -525,8 +531,10 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
 
 /// Unknown state never blocks delivery: evdev may lack permission, and other
 /// desktops, or a companion that hasn't asked for work yet, give no answer.
-/// Where none does, a desktop shortcut's `voco --toggle` counts its modifier
-/// as held for a moment after the call, which is all VOCO learns of the keys.
+/// KDE Plasma's compositor says which modifiers are down where it is asked
+/// (kwin_keystate.rs). Where none answers, a desktop shortcut's
+/// `voco --toggle` counts its modifier as held for a moment after the call,
+/// which is all VOCO learns of the keys.
 fn shortcut_modifiers_held() -> Option<bool> {
     crate::evdev_modifiers_held()
         .or_else(|| {
@@ -536,7 +544,26 @@ fn shortcut_modifiers_held() -> Option<bool> {
                 .map(|clear| !clear)
         })
         .or_else(portal_keys_held)
+        .or_else(compositor_modifiers_held)
         .or_else(crate::command_modifier_held)
+}
+
+#[cfg(target_os = "linux")]
+fn compositor_modifiers_held() -> Option<bool> {
+    crate::kwin_keystate::modifiers_held()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn compositor_modifiers_held() -> Option<bool> {
+    None
+}
+
+/// The modifiers read between the uinput keyboard's Shift and its Insert:
+/// the physical keyboards', among which VOCO's own never counts, else the
+/// compositor's without Shift, which it then counts as down for VOCO's.
+#[cfg(target_os = "linux")]
+fn modifiers_held_under_shift() -> Option<bool> {
+    crate::evdev_modifiers_held().or_else(crate::kwin_keystate::modifiers_held_besides_shift)
 }
 
 /// In the snap's portal session: the modifiers GNOME reports down, where it
@@ -710,6 +737,10 @@ enum PasteKeys {
     Companion,
     /// VOCO's own uinput device (virtual_keyboard.rs).
     Uinput,
+    /// Hyprland itself, asked over its command socket (hyprland_keys.rs).
+    Hyprland,
+    /// A keyboard VOCO makes inside Sway (wayland_keyboard.rs).
+    Sway,
     /// GNOME's RemoteDesktop portal, for the snap (portal_keys.rs).
     Portal,
     /// VOCO's own connection to the X server, through XTEST (x11_keyboard.rs).
@@ -721,20 +752,30 @@ impl PasteKeys {
         match self {
             Self::Companion => "companion",
             Self::Uinput => "uinput",
+            Self::Hyprland => "hyprland",
+            Self::Sway => "sway",
             Self::Portal => "portal",
             Self::Xtest => "xtest",
         }
+    }
+
+    /// Whether the focused window is told this route's own modifiers, apart
+    /// from the ones held on the person's keyboard.
+    fn under_own_modifiers(self) -> bool {
+        matches!(self, Self::Hyprland | Self::Sway)
     }
 }
 
 /// On GNOME Wayland, the attached companion types once its loaded copy asks
 /// VOCO for work; otherwise VOCO's uinput device does, or in the snap, which
-/// can't open uinput, GNOME's RemoteDesktop portal. On X11 VOCO's own
-/// connection to the X server does.
+/// can't open uinput, GNOME's RemoteDesktop portal. Where the compositor has
+/// keys of its own for VOCO, as Hyprland and Sway do, those go in place of
+/// the uinput device's. On X11 VOCO's own connection to the X server does.
 fn paste_keys(
     wayland: bool,
     confined: bool,
     companion_asks_for_work: impl FnOnce() -> bool,
+    compositor_keys: impl FnOnce() -> Option<PasteKeys>,
 ) -> PasteKeys {
     if !wayland {
         PasteKeys::Xtest
@@ -743,8 +784,26 @@ fn paste_keys(
     } else if confined {
         PasteKeys::Portal
     } else {
-        PasteKeys::Uinput
+        compositor_keys().unwrap_or(PasteKeys::Uinput)
     }
+}
+
+/// Keys the compositor sends, or lets VOCO send, apart from the keyboards'
+/// modifiers. Sway's are asked for here, the first time, before the copy.
+#[cfg(target_os = "linux")]
+fn compositor_keys() -> Option<PasteKeys> {
+    if crate::hyprland_keys::available() {
+        Some(PasteKeys::Hyprland)
+    } else if crate::wayland_keyboard::available() {
+        Some(PasteKeys::Sway)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn compositor_keys() -> Option<PasteKeys> {
+    None
 }
 
 #[cfg(target_os = "linux")]
@@ -791,9 +850,8 @@ fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
             .map(Some)
             .map_err(companion_failure),
         #[cfg(target_os = "linux")]
-        // The physical keyboards' modifiers, read once more just before
-        // Insert; VOCO's own keyboard never counts among them.
-        PasteKeys::Uinput => crate::virtual_keyboard::paste(crate::evdev_modifiers_held)
+        // The modifiers, read once more just before Insert.
+        PasteKeys::Uinput => crate::virtual_keyboard::paste(modifiers_held_under_shift)
             .map(Some)
             .map_err(|failure| match failure {
                 crate::virtual_keyboard::PasteError::HeldBack(message) => InsertionError {
@@ -801,6 +859,32 @@ fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
                     ..InsertionError::no_mutation(message)
                 },
                 crate::virtual_keyboard::PasteError::Uncertain(message) => {
+                    InsertionError::uncertain(message)
+                }
+            }),
+        #[cfg(target_os = "linux")]
+        // No modifier to read: Hyprland sends the keys under Shift alone.
+        PasteKeys::Hyprland => {
+            crate::hyprland_keys::paste()
+                .map(Some)
+                .map_err(|failure| match failure {
+                    crate::hyprland_keys::PasteError::NoMutation(message) => {
+                        InsertionError::no_mutation(message)
+                    }
+                    crate::hyprland_keys::PasteError::Uncertain(message) => {
+                        InsertionError::uncertain(message)
+                    }
+                })
+        }
+        #[cfg(target_os = "linux")]
+        // No modifier to read here either: this keyboard has only its own.
+        PasteKeys::Sway => crate::wayland_keyboard::paste()
+            .map(Some)
+            .map_err(|failure| match failure {
+                crate::wayland_keyboard::PasteError::NoMutation(message) => {
+                    InsertionError::no_mutation(message)
+                }
+                crate::wayland_keyboard::PasteError::Uncertain(message) => {
                     InsertionError::uncertain(message)
                 }
             }),
@@ -839,9 +923,12 @@ fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
                 }
             }),
         #[cfg(not(target_os = "linux"))]
-        PasteKeys::Companion | PasteKeys::Uinput | PasteKeys::Portal | PasteKeys::Xtest => {
-            Err(InsertionError::no_mutation("Paste keys need Linux."))
-        }
+        PasteKeys::Companion
+        | PasteKeys::Uinput
+        | PasteKeys::Hyprland
+        | PasteKeys::Sway
+        | PasteKeys::Portal
+        | PasteKeys::Xtest => Err(InsertionError::no_mutation("Paste keys need Linux.")),
     }
 }
 
@@ -1337,27 +1424,62 @@ mod tests {
 
     #[test]
     fn wayland_pastes_through_the_companion_only_when_it_asks_for_work() {
-        assert_eq!(paste_keys(true, false, || true), PasteKeys::Companion);
-        assert_eq!(paste_keys(true, false, || false), PasteKeys::Uinput);
+        let none = || None;
+        assert_eq!(paste_keys(true, false, || true, none), PasteKeys::Companion);
+        assert_eq!(paste_keys(true, false, || false, none), PasteKeys::Uinput);
         // The snap can't open uinput: without the companion GNOME's portal types.
-        assert_eq!(paste_keys(true, true, || true), PasteKeys::Companion);
-        assert_eq!(paste_keys(true, true, || false), PasteKeys::Portal);
+        assert_eq!(paste_keys(true, true, || true, none), PasteKeys::Companion);
+        assert_eq!(paste_keys(true, true, || false, none), PasteKeys::Portal);
         for confined in [false, true] {
             assert_eq!(
-                paste_keys(false, confined, || panic!("X11 asked the companion")),
+                paste_keys(
+                    false,
+                    confined,
+                    || panic!("X11 asked the companion"),
+                    || panic!("X11 asked the compositor")
+                ),
                 PasteKeys::Xtest
             );
+        }
+        // The compositor's own keys go where VOCO's uinput keyboard would
+        // type: never in place of the companion or the snap's portal.
+        for keys in [PasteKeys::Hyprland, PasteKeys::Sway] {
+            assert_eq!(paste_keys(true, false, || false, || Some(keys)), keys);
+            assert!(keys.under_own_modifiers());
+        }
+        assert_eq!(
+            paste_keys(true, false, || true, || panic!("the companion types")),
+            PasteKeys::Companion
+        );
+        assert_eq!(
+            paste_keys(
+                true,
+                true,
+                || false,
+                || panic!("the snap asked the compositor")
+            ),
+            PasteKeys::Portal
+        );
+        for keys in [
+            PasteKeys::Companion,
+            PasteKeys::Uinput,
+            PasteKeys::Portal,
+            PasteKeys::Xtest,
+        ] {
+            assert!(!keys.under_own_modifiers());
         }
         let labels = [
             PasteKeys::Companion,
             PasteKeys::Uinput,
+            PasteKeys::Hyprland,
+            PasteKeys::Sway,
             PasteKeys::Portal,
             PasteKeys::Xtest,
         ]
         .map(PasteKeys::label);
         assert_eq!(
             labels,
-            ["companion", "uinput", "portal", "xtest"],
+            ["companion", "uinput", "hyprland", "sway", "portal", "xtest"],
             "performance.rs keeps exactly these"
         );
     }
