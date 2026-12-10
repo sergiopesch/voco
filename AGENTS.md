@@ -609,9 +609,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   itself, swayidle or light-locker. A process is of this login when its
   `/proc/PID/loginuid` is VOCO's own, which a setuid locker keeps, as slock
   does when it drops to nobody, or when it runs as VOCO's user, the first
-  `Uid` of its `status`: a system unit that runs a locker as the user, as a
-  sleep hook does, gives it no audit login, and VOCO kept typing behind one.
-  Where the kernel keeps no audit login, any owner counts.
+  `Uid` of its `status`. The kernel's all-ones value is no login, and never
+  compare two of them: every program of a login through Ubuntu's LightDM
+  carries it, another person's locker included, and so does a locker that a
+  system unit runs as the user, as a sleep hook does, behind which VOCO kept
+  typing while it compared logins alone.
   VOCO reads `comm` of each process and, of a locker's, `loginuid` and then
   those users, and never
   starts, signals or reads anything else of one. One look takes about 2 ms

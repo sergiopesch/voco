@@ -39,22 +39,24 @@ const COMM_BYTES: usize = 16;
 /// Who VOCO runs for, which tells this login's lockers from another's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Own {
-    /// VOCO's audit login, or None where the kernel keeps none.
+    /// VOCO's audit login, or None where the kernel recorded none.
     pub login: Option<u32>,
     /// The user VOCO runs as.
     pub user: u32,
 }
 
 /// Whether a locker's process of this login runs now, from one pass over
-/// `proc`, the kernel's process folder. A locker is of this login when its
-/// audit login is VOCO's own, which a process keeps through setuid, as slock
-/// does when it drops to nobody, or when it runs as VOCO's user: a system
-/// unit that starts a locker as the user, as a sleep hook does, gives it no
-/// audit login, and VOCO then kept typing behind it. Another login's locker
-/// covers another screen. Where the kernel keeps no audit login, a locker of
-/// any owner counts. Of each process only `comm` is read, and of one named as
-/// a locker `loginuid` and, where that isn't VOCO's, the users in `status`:
-/// nothing else, and nothing is started or signalled.
+/// `proc`, the kernel's process folder. A locker is of this login when the
+/// kernel recorded VOCO's own audit login for it, which a process keeps
+/// through setuid, as slock does when it drops to nobody, or when it runs as
+/// VOCO's user. The user alone tells where no login is recorded: for every
+/// program of a login through Ubuntu's LightDM, whose PAM files leave
+/// `pam_loginuid` out, and for a locker that a system unit runs as the user,
+/// as a sleep hook does. Another person's locker covers another screen, so
+/// two processes without a recorded login are never taken for one login. Of
+/// each process only `comm` is read, and of one named as a locker `loginuid`
+/// and, where that isn't VOCO's, the users in `status`: nothing else, and
+/// nothing is started or signalled.
 pub fn running(proc: &Path, own: Own) -> bool {
     let Ok(processes) = fs::read_dir(proc) else {
         return false;
@@ -69,15 +71,14 @@ pub fn running(proc: &Path, own: Own) -> bool {
         if !is_locker(&process.join("comm")) {
             return false;
         }
-        // A process that ended between the two reads locks nothing.
-        own.login.is_none_or(|login| {
-            audit_login(&process.join("loginuid")) == Some(login)
-                || real_user(&process.join("status")) == Some(own.user)
-        })
+        // A process that ended between the reads locks nothing.
+        let login = audit_login(&process.join("loginuid"));
+        (login.is_some() && login == own.login)
+            || real_user(&process.join("status")) == Some(own.user)
     })
 }
 
-/// VOCO's own audit login, or None where the kernel keeps none.
+/// VOCO's own audit login, or None where the kernel recorded none.
 pub fn own_login(proc: &Path) -> Option<u32> {
     audit_login(&proc.join("self/loginuid"))
 }
@@ -93,8 +94,12 @@ fn is_locker(comm: &Path) -> bool {
     LOCKERS.iter().any(|locker| locker.as_bytes() == name)
 }
 
+/// The audit login the kernel recorded for a process. None where it keeps
+/// none, and for its all-ones value, which a process has until a login sets
+/// one.
 fn audit_login(path: &Path) -> Option<u32> {
-    fs::read_to_string(path).ok()?.trim().parse().ok()
+    let login: u32 = fs::read_to_string(path).ok()?.trim().parse().ok()?;
+    (login != u32::MAX).then_some(login)
 }
 
 /// The user that started a process, the first of the four its `status`
@@ -301,8 +306,13 @@ mod tests {
         // A locker that ended before its login was read locks nothing.
         proc.add(42, "swaylock", None);
         assert!(!proc.locked(Some(1000)));
-        // A kernel without audit logins: a locker of any owner counts.
+        assert!(!proc.locked(None));
+        // A kernel without audit logins: the user tells whose locker it is.
+        proc.users(42, USER, USER);
         assert!(proc.locked(None));
+        proc.end(42);
+        proc.add(43, "swaylock", None).users(43, 1001, 1001);
+        assert!(!proc.locked(None));
     }
 
     #[test]
@@ -314,22 +324,29 @@ mod tests {
             .users(50, USER, USER);
         assert!(proc.locked(Some(1000)));
         proc.end(50);
-        // The other way round: VOCO without a login, the locker with one.
+        // The other way round, as after a login through Ubuntu's LightDM:
+        // VOCO without a login, the locker of a user unit with one.
         proc.add(51, "i3lock", Some(1000)).users(51, USER, USER);
-        assert!(proc.locked(Some(u32::MAX)));
+        assert!(proc.locked(None));
         proc.end(51);
-        // A setuid locker runs as root and stays the person's.
-        proc.add(52, "physlock", Some(u32::MAX)).users(52, USER, 0);
-        assert!(proc.locked(Some(1000)));
+        // Neither with a login.
+        proc.add(52, "i3lock", Some(u32::MAX)).users(52, USER, USER);
+        assert!(proc.locked(None));
         proc.end(52);
-        // Another person's, and root's own, cover another screen.
-        proc.add(53, "i3lock", Some(u32::MAX)).users(53, 1001, 1001);
-        proc.add(54, "physlock", Some(u32::MAX)).users(54, 0, 0);
-        proc.add(55, "slock", Some(1001)).users(55, 1001, 1001);
+        // A setuid locker runs as root and stays the person's.
+        proc.add(53, "physlock", Some(u32::MAX)).users(53, USER, 0);
+        assert!(proc.locked(Some(1000)));
+        proc.end(53);
+        // Another person's, and root's own, cover another screen: with a
+        // login, without one, and whether or not VOCO has one.
+        proc.add(54, "i3lock", Some(u32::MAX)).users(54, 1001, 1001);
+        proc.add(55, "physlock", Some(u32::MAX)).users(55, 0, 0);
+        proc.add(56, "slock", Some(1001)).users(56, 1001, 1001);
         assert!(!proc.locked(Some(1000)));
+        assert!(!proc.locked(None));
         // A process whose users can't be read, as one that just ended.
-        proc.add(56, "swaylock", Some(u32::MAX));
-        fs::write(proc.0.join("56/status"), "Name:\tswaylock\n").unwrap();
+        proc.add(57, "swaylock", Some(u32::MAX));
+        fs::write(proc.0.join("57/status"), "Name:\tswaylock\n").unwrap();
         assert!(!proc.locked(Some(1000)));
     }
 
@@ -339,10 +356,10 @@ mod tests {
         assert_eq!(own_login(&proc.0), None);
         fs::write(proc.0.join("self/loginuid"), "1000").unwrap();
         assert_eq!(own_login(&proc.0), Some(1000));
-        // A login the kernel never set is still compared: a locker started
-        // the same way carries the same value.
+        // The value of a process no login was recorded for is no login:
+        // every such process carries it, whoever it belongs to.
         fs::write(proc.0.join("self/loginuid"), "4294967295\n").unwrap();
-        assert_eq!(own_login(&proc.0), Some(u32::MAX));
+        assert_eq!(own_login(&proc.0), None);
         let nobody = Own {
             login: None,
             user: USER,
