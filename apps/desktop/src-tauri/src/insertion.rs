@@ -694,10 +694,8 @@ fn check_session(wayland: bool) -> Result<(), InsertionError> {
             return crate::virtual_keyboard::require_active_session()
                 .map_err(InsertionError::no_mutation);
         }
-        if crate::desktop_session::is_locked() {
-            return Err(InsertionError::no_mutation(
-                crate::desktop_session::LOCKED_DETAIL,
-            ));
+        if let Some(detail) = crate::desktop_session::refusal() {
+            return Err(InsertionError::no_mutation(detail));
         }
     }
     #[cfg(not(target_os = "linux"))]

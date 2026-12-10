@@ -50,7 +50,7 @@ aren't part of a release's checks.
 | MATE 1.26, X11 | Ubuntu 24.04, `.deb` | Not tried | Only setup and the lock were tried; locking stops a dictation. |
 | KDE Plasma 5.27, X11 | Ubuntu 24.04, `.deb` | Super+X | Locking stops a dictation. |
 | KDE Plasma 6.8, Wayland | Fedora 44, RPM | A key you [bind](../install.md#wayland-compositor-shortcuts) to `voco --toggle` | |
-| Sway 1.10 and 1.11 | Debian 13, `.deb`; Fedora 44, RPM | A key you bind | Start VOCO from Sway's configuration. VOCO can't see swaylock without the [lock script](#known-limits). Sway's own bar shows VOCO's icon but no tray menu; waybar shows both. |
+| Sway 1.10 and 1.11 | Debian 13, `.deb`; Fedora 44, RPM | A key you bind | Start VOCO from Sway's configuration. Locking with swaylock stops a dictation within a second. Sway's own bar shows VOCO's icon but no tray menu; waybar shows both. |
 | Hyprland 0.55 | Debian 13, `.deb` | A key you bind | The same, with hyprlock. |
 
 On Xfce, opening VOCO from the app menu while it isn't running starts it in
@@ -305,23 +305,43 @@ polling, and keeps watching when none is readable at startup.
   remotely has no access to `/dev/uinput`.
 - While the screen is locked, VOCO sends no keys and its shortcut doesn't start
   dictation, and locking the screen stops a dictation. VOCO knows about the lock
-  in two ways. GNOME and KDE Plasma report it to logind. The Xfce, Cinnamon and
-  MATE screensavers don't, so the `.deb` and RPM follow those three themselves;
-  there an active screensaver counts as a lock even when it asks for no
-  password. The snap can't reach them and knows only what logind reports.
+  in these ways:
+  - GNOME and KDE Plasma report it to logind.
+  - A desktop session that is no longer the one in front counts as locked:
+    after a switch to another user or a text console, and behind the greeter
+    that light-locker shows as its lock screen.
+  - The Xfce, Cinnamon and MATE screensavers report nothing to logind, so the
+    `.deb` and RPM follow those three themselves; there an active screensaver
+    counts as a lock even when it asks for no password.
+  - The lockers people start themselves report to nobody, so the `.deb` and
+    RPM know them by their running program: swaylock, hyprlock, gtklock and
+    waylock on Wayland, i3lock, slock, xsecurelock, xtrlock and xlock on X11,
+    physlock on the console, and xscreensaver 6 while it blanks or locks.
+    VOCO looks for them once a second while it dictates, when you press the
+    shortcut and before it types: a dictation stops within a second of the
+    lock, with the microphone open until then, and from a tenth of a second
+    after the locker started VOCO types nothing.
+  - The `.deb` and RPM also stop a dictation when logind asks the session to
+    lock, as `loginctl lock-session` and idle tools such as swayidle, hypridle
+    and xss-lock do, whichever locker they start.
+
+  The snap can reach neither the screensavers nor other programs, and knows
+  only what logind reports: the lock on GNOME and KDE Plasma, and a session
+  that is no longer in front.
   The Xfce, Cinnamon and MATE screensavers empty the clipboard when they ask
   for the password, so the words VOCO copied there at the lock, those it hadn't typed,
   are gone after unlocking. A screensaver takes the keyboard before it says it
   is active: what VOCO pastes in between, well under a second of speech, still
   goes to the lock screen, and on Cinnamon into its password field.
-- VOCO can't see a screen locker that reports neither way: xscreensaver, i3lock,
-  slock, swaylock, hyprlock and light-locker don't, and nor do the Xfce,
-  Cinnamon and MATE screensavers for the snap. A dictation running when one of
-  them locks keeps listening, and what it hears is typed into the lock screen,
+- VOCO can't see a screen locker that is none of those: one that isn't named
+  above or runs under another name, xscreensaver before version 6, and for
+  the snap every locker and screensaver outside GNOME and KDE Plasma. On Sway
+  and Hyprland, a locker that ends without unlocking leaves the screen locked
+  while VOCO takes it for unlocked. A dictation running when such a lock
+  begins keeps listening, and what it hears is typed into the lock screen,
   its password field included, or lost behind it. Stop dictation before you
-  lock there, or make the locker report its lock. On Sway and Hyprland, lock
-  with a script that tells logind, and use it for your lock key and your idle
-  tool:
+  lock there, or make the locker report its lock: lock with a script that
+  tells logind, and use it for your lock key and your idle tool:
 
   ```sh
   #!/bin/sh
@@ -330,7 +350,7 @@ polling, and keeps watching when none is readable at startup.
       org.freedesktop.login1.Session SetLockedHint b "$1"
   }
   hint true
-  swaylock   # or hyprlock; in the foreground, so without swaylock's -f
+  your-locker   # in the foreground, so it returns when you unlock
   hint false
   ```
 

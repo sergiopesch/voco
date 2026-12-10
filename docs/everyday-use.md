@@ -19,16 +19,19 @@ Click in your app and press the shortcut again.
 
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen
-is locked, the shortcut doesn't start VOCO. That holds on GNOME, KDE Plasma,
-Xfce, Cinnamon and MATE. Their lock screens empty the clipboard
+is locked, the shortcut doesn't start VOCO. Switching to another user or to a
+text console does the same. That holds on GNOME, KDE Plasma,
+Xfce, Cinnamon and MATE. The Xfce, Cinnamon and MATE lock screens empty the clipboard
 when they ask for your password, so there the words VOCO hadn't typed are gone,
 and a word or two said in the moment the lock screen appears can still land in
-it. VOCO can't
-see some other screen lockers, such as i3lock and swaylock, or the Xfce,
-Cinnamon and MATE ones from the snap: stop dictation before you lock there, or
+it. With the `.deb` and RPM it also holds for the lockers people start
+themselves, such as swaylock, hyprlock, i3lock and slock: VOCO stops within a
+second of the lock. VOCO can't
+see every screen locker, and from the snap it sees none of those and none of
+the Xfce, Cinnamon and MATE ones: stop dictation before you lock there, or
 VOCO keeps listening, and what you say is typed into the lock screen or lost
-behind it. The [platform notes](platform/README.md#known-limits) list them,
-with a lock script for Sway and Hyprland that VOCO can see.
+behind it. The [platform notes](platform/README.md#known-limits) list the
+lockers VOCO sees, with a lock script for any other.
 
 ## Where your words go
 

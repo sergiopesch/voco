@@ -104,7 +104,13 @@ the paste, but when logind refuses VOCO, as it refuses the snap until
 Wayland. These checks do not lock the session: a switch after the last check
 can still redirect the keys. VOCO also follows the screen lock that logind
 reports for that session: while the screen is locked it sends no keys and its
-shortcut starts nothing, and locking the screen stops a dictation.
+shortcut starts nothing, and locking the screen stops a dictation. A session
+that logind reports as no longer active counts as locked in the same way, on
+X11 as on Wayland: after a switch to another user or a text console, and
+behind the greeter that light-locker shows as its lock screen. The `.deb` and
+RPM also stop a dictation when logind asks the session to lock, as
+`loginctl lock-session` and idle tools do; that request alone refuses nothing
+afterwards, because logind sends it whether or not a locker answers.
 
 GNOME and KDE Plasma report their lock to logind. The Xfce, Cinnamon and MATE
 screensavers don't, so the `.deb` and RPM also listen on the session bus for
@@ -117,14 +123,35 @@ only listens and asks whether one is active; it never
 starts or controls a screensaver. Any program of yours can own those names on
 your session bus, and one that did could only stop VOCO from typing. The snap's
 confinement lets it neither call those screensavers nor hear them, so the snap
-knows only logind's lock.
+knows only what logind reports.
 
-A locker that reports neither way is invisible to VOCO: xscreensaver, i3lock,
-slock, swaylock, hyprlock and light-locker, and for the snap the Xfce,
-Cinnamon and MATE screensavers too. A dictation running when such a locker
-locks keeps listening behind it, and the keys VOCO sends go to the lock screen,
-where the password field can receive what you say, or to the session hidden
-behind it. Stop dictation before you lock the screen there.
+The lockers people start themselves, such as swaylock and i3lock, report to
+nobody, and each runs only while it covers the screen. The `.deb` and RPM
+therefore know them by their process: swaylock, hyprlock, gtklock, waylock,
+i3lock, slock, xsecurelock, xtrlock, physlock, xlock, and the two programs
+xscreensaver 6 runs while it blanks or locks. While one of them runs in your
+login, the screen counts as locked. VOCO finds them in `/proc`, where it reads
+each process's name and, for one with a locker's name, the login it belongs
+to, so another person's locker on the same computer doesn't count. It reads
+nothing else of any process and never starts or signals one. It looks once a
+second while a dictation runs or starts, when the shortcut is pressed and
+before each paste, and not while it is idle. A dictation therefore stops
+within a second of the lock, and the microphone is open until then. A paste
+that falls in that second types nothing: it looks again before its keys,
+unless it looked in the tenth of a second before, so at most one paste can
+still reach a locker that takes the keyboard that fast. Any program of yours can run under
+one of those names, and one that did could only stop VOCO from typing. The
+snap's confinement lets it read no other program's process.
+
+A locker that is none of these is invisible to VOCO: one with another name,
+xscreensaver before version 6, and for the snap every locker and screensaver
+outside GNOME and KDE Plasma. On Sway and Hyprland the compositor keeps the
+screen locked when its locker ends without unlocking, and VOCO then takes the
+screen for unlocked. A dictation running when such a lock begins keeps
+listening behind it, and the keys VOCO sends go to the lock screen, where the
+password field can receive what you say, or are lost behind it. Stop dictation
+before you lock the screen there, or lock through a script that reports the
+lock to logind ([platform notes](../platform/README.md#known-limits)).
 
 A typing daemon that runs as you needs this same access, and adds a socket that
 every program running as you can write to. The `input` group grants far more:

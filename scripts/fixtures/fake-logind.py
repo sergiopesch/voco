@@ -7,7 +7,11 @@ It serves one local graphical X11 session of this user on seat0, as VOCO's
 binding expects, and writes READY_FILE once it owns the name. With --locked the
 session starts locked, so a reader sees the lock without any change signal.
 SIGUSR1 locks the screen and SIGUSR2 unlocks it: each sets LockedHint and emits
-PropertiesChanged, as logind does. It answers only what VOCO asks.
+PropertiesChanged, as logind does. SIGWINCH takes the session out of the
+foreground, as a switch to a greeter or another console does, and SIGINT
+brings it back: each sets Active and emits PropertiesChanged. SIGHUP emits the
+session's Lock signal, logind's request to lock, and changes no property, as
+when the locker that hears it sets no hint. It answers only what VOCO asks.
 """
 import os
 from pathlib import Path
@@ -37,12 +41,13 @@ NODE = Gio.DBusNodeInfo.new_for_xml('''<node>
     <property name="Seat" type="(so)" access="read"/>
     <property name="Active" type="b" access="read"/>
     <property name="LockedHint" type="b" access="read"/>
+    <signal name="Lock"/>
   </interface>
   <interface name="org.freedesktop.login1.User">
     <property name="Sessions" type="a(so)" access="read"/>
   </interface>
 </node>''')
-state = {'locked': sys.argv[3:] == ['--locked']}
+state = {'LockedHint': sys.argv[3:] == ['--locked'], 'Active': True}
 
 
 def manager_call(connection, sender, path, interface, method, parameters, invocation):
@@ -60,8 +65,8 @@ def session_property(connection, sender, path, interface, name):
         'Class': GLib.Variant('s', 'user'),
         'Remote': GLib.Variant('b', False),
         'Seat': GLib.Variant('(so)', ('seat0', SEAT)),
-        'Active': GLib.Variant('b', True),
-        'LockedHint': GLib.Variant('b', state['locked']),
+        'Active': GLib.Variant('b', state['Active']),
+        'LockedHint': GLib.Variant('b', state['LockedHint']),
     }[name]
 
 
@@ -77,16 +82,24 @@ bus.register_object(SESSION, interfaces['org.freedesktop.login1.Session'], None,
 bus.register_object(USER, interfaces['org.freedesktop.login1.User'], None, user_property, None)
 
 
-def set_locked(locked):
-    state['locked'] = locked
+def change(name, value):
+    state[name] = value
     bus.emit_signal(None, SESSION, 'org.freedesktop.DBus.Properties', 'PropertiesChanged',
-                    GLib.Variant('(sa{sv}as)', ('org.freedesktop.login1.Session', {'LockedHint': GLib.Variant('b', locked)}, [])))
+                    GLib.Variant('(sa{sv}as)', ('org.freedesktop.login1.Session', {name: GLib.Variant('b', value)}, [])))
+    return GLib.SOURCE_CONTINUE
+
+
+def ask_to_lock():
+    bus.emit_signal(None, SESSION, 'org.freedesktop.login1.Session', 'Lock', None)
     return GLib.SOURCE_CONTINUE
 
 
 loop = GLib.MainLoop()
-GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, set_locked, True)
-GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, set_locked, False)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, change, 'LockedHint', True)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR2, change, 'LockedHint', False)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGWINCH, change, 'Active', False)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, change, 'Active', True)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGHUP, ask_to_lock)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: loop.quit() or GLib.SOURCE_REMOVE)
 Gio.bus_own_name_on_connection(bus, 'org.freedesktop.login1', Gio.BusNameOwnerFlags.NONE,
                                lambda *_: ready.write_text('ready\n'), lambda *_: loop.quit())
