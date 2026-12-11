@@ -259,12 +259,13 @@ VOCO types by pasting. It puts each phrase on the clipboard and presses
 Shift+Insert in the app that has keyboard focus. Helper programs set the
 clipboard. VOCO presses the keys itself: on X11 through the X server's XTEST
 extension, on Wayland through its own virtual keyboard, or on GNOME through
-the [GNOME panel](#gnome-panel) while it's on:
+the [GNOME panel](#gnome-panel) while it's on. On Hyprland and Sway the
+compositor sends the keys for VOCO:
 
 | Session | Keys | Clipboard | Setup |
 | --- | --- | --- | --- |
 | X11 | VOCO, through the X server's XTEST extension | `xclip` | None; the package depends on `xclip` |
-| Wayland | VOCO's virtual keyboard, or the GNOME panel | `wl-copy`, or `xclip` on GNOME | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
+| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | `wl-copy`, or `xclip` on GNOME | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
 
 To check, run `voco --check-desktop-input`. It doesn't record, copy or type
 anything.
@@ -277,7 +278,10 @@ service or group is involved. The package installs a udev rule that gives the
 user of the active local session access to `/dev/uinput`, and applies it as it
 installs, so your session usually has access straight away. On GNOME the panel
 presses the keys from inside GNOME Shell while it's on, and VOCO's keyboard
-takes over whenever it isn't, so VOCO needs this access either way.
+takes over whenever it isn't, so VOCO needs this access either way. On
+Hyprland and Sway the compositor sends the keys, so a modifier you still hold
+can't join them; VOCO keeps its own keyboard for when the compositor's route
+can't be used, so it needs the access there too.
 
 If `voco --check-desktop-input` says VOCO can't open `/dev/uinput`, sign out and
 back in once, then check again. [Access to /dev/uinput](platform/README.md#access-to-devuinput)
@@ -327,8 +331,9 @@ Sway and Hyprland have no keyboard settings, so there setup's last screen,
 VOCO's notice and Settings give these lines, never a shortcut of VOCO's, and
 the installer ends by saying to bind a key.
 
-Sway and Hyprland run no startup apps, so VOCO doesn't start at sign-in
-there by itself: setup's last screen gives the
+Sway and Hyprland run no startup apps unless a session manager such as uwsm
+runs them, so otherwise VOCO doesn't start at sign-in there by itself: setup's
+last screen gives the
 [line to add to their configuration](everyday-use.md#start-when-you-sign-in).
 For VOCO's tray menu, use a bar that shows tray menus, such as waybar; Sway's
 own bar shows VOCO's icon and its meter while you dictate, but no menu.
@@ -336,12 +341,14 @@ own bar shows VOCO's icon and its meter while you dictate, but no menu.
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those.
 
-A key bound with Super or Alt works too, but let go of it promptly when you
-press it to stop. VOCO can't see your keyboard on these desktops, so it waits
-0.4 seconds after the press before it types the last words. A modifier still
-down after that turns VOCO's paste into another shortcut, and those words
-aren't typed. A key without a modifier, such as F8, has no such limit. Test
-start and stop in the app you plan to use.
+A key bound with Super or Alt works too. On Hyprland and Sway the compositor
+sends VOCO's paste keys, which a modifier you still hold can't change. On other
+compositors, where VOCO can't see your keyboard, let go of the modifier
+promptly when you press the key to stop: VOCO waits 0.4 seconds after the press
+before it types the last words, and a modifier still down after that turns
+VOCO's paste into another shortcut, so those words aren't typed. A key without
+a modifier, such as F8, has no such limit. Test start and stop in the app you
+plan to use.
 
 VOCO can't see which key your desktop assigned. Where that key is the only
 shortcut that reaches VOCO, its Shortcut page names no keys; elsewhere the page

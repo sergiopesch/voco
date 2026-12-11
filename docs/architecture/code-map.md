@@ -14,7 +14,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `speech_stream.rs` — The speech worker process and the `speech_stream` command: NDJSON requests, deadlines, size limits and restarting a dead idle worker.
 - `processor.rs` — Whether the processor has the AVX2, FMA and F16C the speech runtime needs, read once from `/proc/cpuinfo`, and the message that names what's missing.
 - `worker_sandbox.rs` — Confines the speech worker before its Python starts: only the variables it reads, close-on-exec descriptors, no-new-privileges and a seccomp filter that refuses network sockets and io_uring.
-- `insertion.rs` — Desktop paste and copy: helper and `/dev/uinput` checks, the clipboard transaction, Shift+Insert and the three failure outcomes.
+- `insertion.rs` — Desktop paste and copy: the paste checks, the clipboard transaction, which keyboard sends Shift+Insert (`PasteKeys`: the companion, VOCO's uinput device, Hyprland, VOCO's keyboard in Sway, GNOME's portal or XTEST), the modifier waits and the three failure outcomes.
 - `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced.
 - `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock: logind's `LockedHint` and `Active` and, outside the snap, logind's `Lock` signal, the Xfce, Cinnamon and MATE screensavers on the session bus and the lockers known by their process; bounded logind discovery supports user-manager app launches.
 - `locker_processes.rs` — The screen lockers that report to nobody, by the names of their processes, and the look through `/proc` for one that runs in this login.
@@ -28,7 +28,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. Hidden and still mapped there, the window gives the keyboard back when it has it: it is unmapped and mapped again with a user time of zero.
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
-- `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store.
+- `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store; the plug checks through `snapctl`; and the clean exit that ends this run's xclip helpers.
 - `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete. It also says where the entry starts nothing, in Sway and Hyprland, so Settings and setup give the line to add to their configuration.
 - `update_install.rs` — Install update's commands: where it's offered, the download, verification, `pkexec` helper run and restart, reported as `voco:update-install` events.
 - `update_download.rs` — Install update's download: release asset addresses, the redirect allowlist, size limits and cancelling, with libsoup.
@@ -43,10 +43,11 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `portal_keys.rs` — The snap's paste keys through GNOME's RemoteDesktop portal: the saved permission, a session per desktop dictation and Shift+Insert.
 - `portal_eis.rs` — That session's keyboard connection to GNOME (libei's protocol): the paste keys, and the modifiers GNOME reports down.
 - `gnome_shortcut.rs` — The snap's shortcut on GNOME Wayland: keeping VOCO's entry in GNOME's keyboard shortcuts in step with the saved chord, telling its presses from a held chord's repeats, and its paste wait.
+- `gnome_custom_shortcut.rs` — VOCO's entry in GNOME's custom keyboard shortcuts for the snap, read and written through GSettings; added or moved only when no GNOME window shortcut or other custom shortcut uses the chord.
 - `shortcut_chord.rs` — A shortcut in GNOME's spelling: a GTK accelerator, and back from one.
 - `portal_fixture.rs` — Test-only: the portal suite's VOCO, an ignored test that runs the portal code and production paste one command at a time.
 - `ibus_shortcut.rs` — Client for the optional IBus engine's private socket (protocol 6).
-- `shortcut_arbitration.rs` — Tells confirmed IBus authority apart from an unanswered poll, and guards evdev and X11 toggles.
+- `shortcut_arbitration.rs` — Tells confirmed IBus authority apart from an unanswered poll, and guards evdev and X11 toggles; tells a held desktop shortcut's `voco --toggle` repeats from presses (`CommandCalls`), and how long its modifier counts as held.
 - `shortcut_readiness.rs` — Shortcut status observations and their text; it never registers or admits a shortcut.
 - `hotkey_state.rs` — Physical key state per evdev device for the passive shortcut listener, each preset's chord matched with exactly its own modifiers, and the count of live keyboards that can type it, which shortcut status reports.
 - `hotkey_trace.rs` — Opt-in shortcut timing trace, enabled with `VOCO_HOTKEY_TRACE=1`.
@@ -109,6 +110,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `StartByHand.tsx` — The line that starts VOCO at sign-in from Sway's or Hyprland's configuration, for setup and Settings.
 - `PortalSetup.tsx` — The snap's GNOME permissions in setup, Help and the shortcut page: Allow typing, then Add and the shortcut, such as Add Super+X.
 - `NativeMicrophoneSettings.tsx` — Microphone list for native capture.
+- `NativeMicrophoneSettings.test.tsx` — The system default shown while nothing is chosen, and a chosen microphone.
 - `DeviceSelect.tsx` — Accessible device picker.
 - `VoiceSignal.tsx` — Level display for the microphone signal.
 - `StatusMark.tsx` — Status glyph.
@@ -148,10 +150,12 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `captureDescriptor.ts` — Capture backend selection and the retained audio format.
 - `captureDescriptor.test.ts` — Retained audio format.
 - `audioInput.ts` — Opens the WebKit microphone stream at 44.1 kHz and picks the device: the chosen one, or the system's default by its label. The only code that stops a microphone stream, and never within 250 ms of its start.
+- `audioInput.test.ts` — The system's default microphone by its label, the snap's microphone access, the first opening that names WebKit's devices, and no stop within 250 ms of a start.
 - `audioLevel.ts` — Level meter values for every capture path, shown in the window, the tray and the companion.
 - `nativeCapture.ts` — Renderer side of native capture: sources, packets and acknowledgements.
 - `nativeCapture.test.ts` — Native capture protocol and ownership.
 - `nativeCaptureSettings.ts` — Native capture availability and source selection commands.
+- `nativeCaptureSettings.test.ts` — `defaultSourceStep`: each start with none chosen reads the system's default again.
 - `nativeCaptureAudit.ts` — Renderer half of the opt-in capture audit.
 - `nativeCaptureAudit.test.ts` — Audit records.
 - `browserStreamDelivery.ts` — Chromium exact-field delivery; a missing receipt is never retried.
@@ -285,9 +289,12 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `debian/postinst.py.in` — The Debian package's only maintainer action: repairs group-writable VOCO directories to 0755 and applies the `/dev/uinput` rule.
 - `rpm/voco.spec.in` — The Fedora RPM's spec template: the Fedora requirements, no build stages, and the payload and dependency-generator settings.
 - `rpm/post.sh` — The RPM's only scriptlet: applies the `/dev/uinput` rule, as the Debian `postinst` does.
+- `polkit/com.sergiopesch.voco.update.policy` — The polkit action that lets `pkexec` run only `voco-update-helper`, always with an administrator's password.
 - `snap/snapcraft.yaml.in` — The strict snap's recipe template: `core24`, the GNOME extension, VOCO's plugs and the panel slot, and the parts that put Ubuntu's Python, NumPy, SentencePiece, xclip and notify-send in private folders.
 - `snap/wrappers/python3`, `snap/wrappers/run-helper` — Run the worker's Python and the helpers from those folders, with their libraries.
+- `snap/schemas/voco-gnome-custom-shortcut.gschema.xml` — GNOME's custom-shortcut schema, with the same IDs, paths and types, which the snap's runtime lacks.
 - `published-release.json` — The version the README installs.
+- `release-key.gpg` — The release signing key that `update_verify.rs` builds in for Install update.
 
 ## Scripts: `scripts/`
 
@@ -363,6 +370,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-chromium-exact-field.mjs`, `chromium-background.test.cjs`, `chromium-content-lifecycle.test.cjs` — Extension scripts.
 - `test-native-desktop.py`, `test-native-desktop.sh`, `test-native-full-app.py`, `test-native-atspi.py`, `test-native-recovery-controls.py` — GTK and WebKit fields in a private X11 session.
 - `test-native-wayland.py`, `test-native-wayland.sh` — Wayland toolkit and lifecycle checks.
+- `test-sway-keyboard.sh` — VOCO's keyboard in a real headless Sway: Super held on another keyboard, and Shift+Insert received under Shift alone. CI's Rust job runs it.
 - `test-native-gnome.py`, `test-native-gnome.sh`, `test_native_crash_review.py`, `test_native_cursor_capture.py`, `test_native_onboarding_capture.py` — The packaged app in a private GNOME session.
 - `native_tray_app.py` — The tray app helpers the GNOME, KDE and Wayland suites share: readiness, the registered tray item and its menu.
 - `test-native-kde.py`, `test-native-kde.sh`, `test-native-kde-identity.py` — KWin and Plasma in a private session.
@@ -371,6 +379,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-speech-package.py`, `test-speech-worker.py`, `test-audio-continuity.py` — Speech packaging and worker pipes.
 - `test-rpm-package.py` — The RPM's file list, spec, header policy and parity checks; with rpmbuild installed, a real build.
 - `test-snap-package.py` — The snap's payload, store listing, recipe and build command, and each of its checks against deliberate mistakes.
+- `test-snap-dbus-probe.py` — What a strict snap's `dbus` slot allows, with the probe snap in `fixtures/snap-dbus-probe`: an unconfined caller's pending call answered, the snap's own calls to it refused.
 - `test-model-tokenizer.py` — The tokenizer graft adds one metadata entry, keeps every tensor byte, fetches one bounded range and replaces a model only with the pinned result.
 - `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py` — Installer.
 - `test-install-update-app.sh`, `test-install-update-app.py` — Install update in the real app, from a build one version below a published release to that release, on a disposable machine.
@@ -387,6 +396,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `fixtures/speech/*` — Public development speech corpus; see its [README](../../tests/fixtures/speech/README.md).
 - `fixtures/speech/adversarial/*` — Held-out speakers; see its [README](../../tests/fixtures/speech/adversarial/README.md).
 - `fixtures/installer/*` — Installer test fixtures.
+- `fixtures/mywords/entries.json`, `fixtures/mywords/benchmark.json` — The My words rules' shared cases, which `config.rs`, `mywords.py` and `myWords.ts` each run, and the pinned My words benchmark `check-speech.sh` judges.
 - `fixtures/typesafe/calibration.json` — Synthetic calibration cases for the evaluation tooling.
 
 ## Vendored code: `vendor/`
@@ -435,8 +445,8 @@ can't take its single-instance lock or reach the running instance, it prints
 | Option | Behaviour | Exit status |
 | --- | --- | --- |
 | `--toggle` | Asks the VOCO running in this session to start or stop. It doesn't launch VOCO, change focus or confirm the recording state. | 1 if VOCO's socket can't be reached |
-| `--check-desktop-input` | Checks the paste prerequisites: the clipboard helper, plus an X server that takes XTEST keys on X11 or access to `/dev/uinput` on Wayland. In the snap on Wayland, it asks the running VOCO whether the companion asks it for work instead. It doesn't launch VOCO, create a keyboard or send keys. | 1 on failure |
-| `--check-panel` | Checks the GNOME companion without changing settings. | 2 unless the companion is active, the desktop isn't GNOME, or GNOME isn't 46, 48, 50 or 51; 1 on error |
+| `--check-desktop-input` | Checks the paste prerequisites: the clipboard helper, plus an X server that takes XTEST keys on X11 or access to `/dev/uinput` on Wayland. In the snap on GNOME Wayland, it passes when the running VOCO says the companion asks it for work or GNOME has let VOCO type; on other Wayland desktops the snap can't type. It doesn't launch VOCO, create a keyboard or send keys. | 1 on failure |
+| `--check-panel` | Checks the GNOME companion without changing settings. | 2 unless the companion is active, the desktop isn't GNOME, GNOME isn't 46, 48, 50 or 51, or, in the snap, it is optional; 1 on error |
 | `--setup-panel` | Enables the packaged GNOME companion for this user, on GNOME 46, 48, 50 or 51. It may need a sign-out and never restarts Shell. | As for `--check-panel` |
 | `--version` | Prints `VOCO` and the version. | 0 |
 | `--help`, `-h` | Prints usage. | 0 |

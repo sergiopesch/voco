@@ -174,7 +174,7 @@ from the published tag in a desktop session, on Ubuntu or Debian and on Fedora:
 wget -qO voco-install https://raw.githubusercontent.com/sergiopesch/voco/voco.<version>/install && bash voco-install
 ```
 
-Then check that Install update reaches the release, on a disposable Ubuntu 24.04
+Then check that Install update reaches the release, on a disposable Ubuntu 26.04
 machine as root: the script builds the tagged source one version below it,
 installs that build, and updates it to the published release through the app's
 own Settings window ([Testing](testing/README.md#suites-ci-doesnt-run)):
@@ -266,6 +266,8 @@ A new key must replace the old fingerprint everywhere `git grep` finds it, in
 one change: `KEYS`, `VOCO_RELEASE_KEY_BASE64` and `VOCO_RELEASE_KEY_FINGERPRINT`
 in `install`, `FINGERPRINT` in `scripts/assemble-release.sh`,
 `scripts/render-release-body.sh`, `scripts/test-install-journey.py`,
+`packaging/release-key.gpg` and `RELEASE_FINGERPRINT` in
+`apps/desktop/src-tauri/src/update_verify.rs`, which Install update checks with,
 [SECURITY.md](../SECURITY.md), the install guide, the security model and this
 page. Then set `user.signingkey` to the new key. Each tag's installer carries
 its own copy of the key that signed that tag's release.

@@ -28,6 +28,7 @@ node scripts/score-dictation-worker.mjs NEW-REPLAY/run.json NEW-score.json
 | `--threads` | 4 | 1 to 8, as `NEMO_SPEECH_CPU_THREADS`; VOCO uses one fewer than the available CPUs, between 1 and 4 |
 | `--repeats` | 1 | 1 to 10, each in its own shuffled order, the same on every run |
 | `--paced` | Off | Sends each packet in real time and records how late each send was |
+| `--words` | None | A JSON file with the My words list (`words`) and, optionally, its taught versions (`heard`), sent with every session start |
 
 The worker keeps its default backend and silence gate, without performance
 logging or `TYPESAFE` variables. The evaluator checks each clip's SHA-256 and
