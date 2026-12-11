@@ -57,7 +57,7 @@ lesson(
         ),
         (
             "Microphone",
-            "VOCO records the microphone. On Wayland, Rust records through libpulse. On X11, the window records through a WebKit AudioWorklet.",
+            "VOCO records the microphone. Rust records through libpulse, on Wayland and on X11 with PipeWire. On X11 with PulseAudio itself, the window records through a WebKit AudioWorklet.",
         ),
         (
             "Speech model",
@@ -307,7 +307,7 @@ lesson(
     "A microphone measures tiny changes in air pressure. VOCO reads those measurements as a long list of numbers called samples.",
     [
         "On Wayland, Rust records through libpulse from PipeWire's Pulse service, which gives each source the identity VOCO needs to select it. It takes 44,100 samples per second on two channels and averages them into one.",
-        "On X11, the window records through WebKit with an AudioWorklet. With no microphone chosen it asks Rust for the label of the sound server's default source and opens the WebKit device with that label, because WebKit by itself opens the first device it lists. Every microphone request asks WebKit for 44,100 samples per second as an ideal rate: asked for no rate, WebKit names none to its capture source, and a PipeWire source can then settle on a stream that carries silence. VOCO stops no microphone stream before it is 250 ms old, and stops a younger one once it is: stopped at the moment it starts, a stream can leave WebKit waiting for ever, and VOCO's window with it. If WebKit offers only the older ScriptProcessor fallback, VOCO can't confirm that it receives every sample. It shows \"Dictation won't be typed\" and never pastes that recording.",
+        "On X11 VOCO asks the sound server once, at startup, whether its sources carry the PipeWire serial its own recorder names microphones by. Where they do, as with PipeWire's PulseAudio service, Rust records as on Wayland. With PulseAudio itself, or where no server answers within 3 seconds, the window records through WebKit with an AudioWorklet. VOCO_WINDOW_CAPTURE=1 asks for the window's recorder. There, with no microphone chosen it asks Rust for the label of the sound server's default source and opens the WebKit device with that label, because WebKit by itself opens the first device it lists. Every microphone request asks WebKit for 44,100 samples per second as an ideal rate: asked for no rate, WebKit names none to its capture source, and a PipeWire source can then settle on a stream that carries silence. VOCO stops no microphone stream before it is 250 ms old, and stops a younger one once it is: stopped at the moment it starts, a stream can leave WebKit waiting for ever, and VOCO's window with it. If WebKit offers only the older ScriptProcessor fallback, VOCO can't confirm that it receives every sample. It shows \"Dictation won't be typed\" and never pastes that recording.",
         "Silence is valid audio, so a long pause never ends a recording. A dictation ends on its own only when capture or recognition fails, or after ten minutes.",
     ],
     [
@@ -363,9 +363,9 @@ lesson(
             "apps/desktop/src-tauri/native/native_capture_pulse.c",
             "Records from libpulse: 16-bit stereo at 44,100 Hz.",
         ),
-        (B + "native_capture_commands.rs", "The commands the window uses for native capture and for the default microphone's label."),
+        (B + "native_capture_commands.rs", "The commands the window uses for native capture and for the default microphone's label, and the X11 choice of recorder from the sound server's PipeWire serials."),
         (F + "lib/audioInput.ts", "Opens the window's microphone on X11: the chosen one, or the system default by its label, always asking for 44,100 Hz. Stops every microphone stream, none before it is 250 ms old."),
-        ("apps/desktop/public/audio-processor.js", "The X11 AudioWorklet that forwards samples."),
+        ("apps/desktop/public/audio-processor.js", "The window's AudioWorklet, on X11 with PulseAudio itself, that forwards samples."),
         (F + "hooks/useDictation.ts", "Opens the microphone and wires capture into a recording."),
         (F + "hooks/useNativeCaptureSettings.ts", "Loads the list of native sources for settings."),
         (F + "lib/captureHealth.ts", "The WebKit health checks."),
@@ -656,7 +656,7 @@ lesson(
         ),
         (
             "Press",
-            "VOCO waits up to 1.5 seconds for the shortcut's modifier keys to be released, and on X11 also while the X server reports Shift, Control, Alt, Super or AltGr held. If they are still down then, it sends no keys. Otherwise it sends Shift+Insert.",
+            "VOCO waits up to 1.5 seconds for the shortcut's modifier keys to be released, asking KWin on KDE Plasma from 6.3 where it reads no keyboard, and on X11 also while the X server reports Shift, Control, Alt, Super or AltGr held. If they are still down then, it sends no keys. Otherwise it sends Shift+Insert.",
         ),
     ],
     [
@@ -690,7 +690,7 @@ lesson(
         ),
         (
             "Keys up, on VOCO's own keyboard",
-            "Outside the snap and without the companion, VOCO's own keyboard makes the same check where VOCO can read your keyboards, which takes the input group: it reads their modifiers once more just before Insert, and with one down it sends no Insert, lets Shift up and keeps the words for the next paste. Where it can't read them it has nothing to check, so a modifier pressed at that instant, such as the shortcut's when you stop just as words go out, makes the paste another chord and those words are lost. On X11 VOCO sends the keys itself, through the XTEST extension on its own connection to the X server, and reads the server's modifiers once more just before Insert in the same way; only a modifier that lands in the one round trip after that read can still lose a paste.",
+            "Outside the snap and without the companion, VOCO's own keyboard makes the same check where VOCO can read your keyboards, which takes the input group: it reads their modifiers once more just before Insert, and with one down it sends no Insert, lets Shift up and keeps the words for the next paste. Where it can't read them, KWin on KDE Plasma from 6.3 says which modifiers are held, never a key, and VOCO checks that instead. On Hyprland and Sway the compositor's own keys type: Hyprland sends Shift+Insert when VOCO asks over its command socket, and in Sway VOCO types with a keyboard of the virtual keyboard protocol, which Sway never joins with yours, so a modifier you hold can't join the paste. Elsewhere VOCO has nothing to check, so a modifier pressed at that instant, such as the shortcut's when you stop just as words go out, makes the paste another chord and those words are lost. On X11 VOCO sends the keys itself, through the XTEST extension on its own connection to the X server, and reads the server's modifiers once more just before Insert in the same way; only a modifier that lands in the one round trip after that read can still lose a paste.",
         ),
         (
             "Three failure outcomes",
@@ -706,7 +706,7 @@ lesson(
         ),
         (
             "Nothing while the screen is locked",
-            "VOCO follows logind's LockedHint for the session it started in. Outside the snap it also follows the Xfce, Cinnamon and MATE screensavers on the session bus, which never set that hint, and an active one counts as a lock. While the screen is locked, a paste fails with \"The screen is locked, so VOCO sent no paste keys.\" and no shortcut starts dictation. Locking the screen during a dictation stops it, and VOCO shows \"Dictation stopped\" with \"VOCO stopped listening when the screen locked.\" A dictation still starting when the screen locks is cancelled where it stands, so no typing session or microphone opens behind the lock. GNOME doesn't end a remote desktop session at the lock, so VOCO closes the snap's typing session itself.",
+            "VOCO follows logind's LockedHint for the session it started in, and counts that session as locked when it is no longer the one in front. Outside the snap it also follows the Xfce, Cinnamon and MATE screensavers on the session bus, which never set that hint, and an active one counts as a lock; it stops a dictation when logind asks the session to lock; and it looks in /proc for the lockers that tell nobody, such as swaylock, hyprlock and i3lock, run in this login or as you, once a second while it dictates, when the shortcut is pressed and before it types. While the screen is locked, a paste fails with \"The screen is locked, so VOCO sent no paste keys.\" and no shortcut starts dictation. Locking the screen during a dictation stops it, and VOCO shows \"Dictation stopped\" with \"VOCO stopped listening when the screen locked.\" A dictation still starting when the screen locks is cancelled where it stands, so no typing session or microphone opens behind the lock. GNOME doesn't end a remote desktop session at the lock, so VOCO closes the snap's typing session itself.",
         ),
         (
             "VOCO steps aside",
@@ -725,6 +725,10 @@ lesson(
         (B + "insertion.rs", "Checks helpers, copies both selections and presses Shift+Insert."),
         (B + "virtual_keyboard.rs", "VOCO's own keyboard for the Wayland paste keys, which reports when Insert went out."),
         (B + "x11_keyboard.rs", "The X11 paste keys through XTEST, with the modifiers read once more just before Insert."),
+        (B + "hyprland_keys.rs", "Asks Hyprland to send Shift+Insert itself over its command socket, in its hyprlang or Lua form."),
+        (B + "wayland_keyboard.rs", "VOCO's keyboard inside Sway, of the virtual keyboard protocol, with the seat's keymap."),
+        (B + "kwin_keystate.rs", "The modifiers KWin says are held, from one listening object of org_kde_kwin_keystate."),
+        (B + "wayland_wire.rs", "VOCO's own Wayland client: messages, file passing and the registry."),
         (B + "panel.rs", "Hands the GNOME companion each paste through its waiting NextRequest call, once the Shell's loaded copy asks for work."),
         (B + "selection_owner.rs", "The copies on GNOME Wayland and X11: xclip helpers that keep both selections and report each read."),
         (B + "portal_keys.rs", "The snap's paste keys through GNOME's RemoteDesktop portal: Allow typing, the restore token and a session only while you dictate."),
@@ -733,6 +737,7 @@ lesson(
         (B + "gnome_shortcut.rs", "Holds a paste for the repeat delay and 400 ms after the snap's GNOME shortcut last called, where GNOME reports no modifiers."),
         (F + "components/PortalSetup.tsx", "Allow typing, and the snap's shortcut: added by setup itself, with an Add button in Settings."),
         (B + "desktop_session.rs", "Tracks the originating desktop session and asks logind whether it is active and locked."),
+        (B + "locker_processes.rs", "Finds the lockers that tell nobody, such as swaylock and i3lock, by their process in /proc."),
         (F + "lib/dictationRecording.ts", "Checks paste readiness before a recording starts."),
         (F + "App.tsx", "Hides VOCO's window before dictation into another app."),
         (F + "lib/dictationStream.ts", "Ends each live paste inside the words and lets held text go after a pause."),
@@ -771,7 +776,7 @@ lesson(
     [
         (
             "Flush",
-            "On X11 the AudioWorklet must confirm its flush within 80 ms. Otherwise VOCO says \"The end of this recording could not be confirmed, so VOCO did not finish it. Try again.\"",
+            "Where the window records, the AudioWorklet must confirm its flush within 80 ms. Otherwise VOCO says \"The end of this recording could not be confirmed, so VOCO did not finish it. Try again.\"",
         ),
         (
             "Forward the tail",
@@ -1005,7 +1010,7 @@ lesson(
     [
         "Only one copy of VOCO runs per login. Launching it again brings the running copy forward and never starts a recording.",
         "Other programs reach VOCO through private sockets that check the caller's user ID. Notifications go through D-Bus, the desktop's message bus.",
-        "On Wayland, VOCO presses the paste keys through its own virtual keyboard, or on GNOME through the companion once it asks VOCO for work. A udev rule in the package lets the person at the computer use /dev/uinput, so there is no service, daemon or group to set up. The snap can't open /dev/uinput, so on GNOME Wayland it types through the companion when it asks for work, and otherwise through GNOME's RemoteDesktop portal.",
+        "On Wayland, VOCO presses the paste keys through its own virtual keyboard, on GNOME through the companion once it asks VOCO for work, on Hyprland through the compositor itself and in Sway through a keyboard of the compositor's virtual keyboard protocol. A udev rule in the package lets the person at the computer use /dev/uinput, so there is no service, daemon or group to set up. The snap can't open /dev/uinput, so on GNOME Wayland it types through the companion when it asks for work, and otherwise through GNOME's RemoteDesktop portal.",
     ],
     [
         ("Lock", "instance.lock in $XDG_RUNTIME_DIR/voco makes sure only one copy runs."),
@@ -1038,7 +1043,7 @@ lesson(
         ),
         (
             "A hidden window",
-            "With native capture VOCO really hides its window. On X11, where WebKit records, VOCO instead shrinks the window to 1 by 1 pixel and moves it off-screen. A window manager can leave the keyboard with that window, where nobody sees it, so whenever the hidden window has the keyboard it gives it back: VOCO withdraws the window, which makes the window manager pass the keyboard on, and shows it again as a window that asks for none. It never does so during a dictation, which needs the window.",
+            "On Wayland VOCO really hides its window. On X11, whichever recorder runs, VOCO instead shrinks the window to 1 by 1 pixel and moves it off-screen. A window manager can leave the keyboard with that window, where nobody sees it, so whenever the hidden window has the keyboard it gives it back: VOCO withdraws the window, which makes the window manager pass the keyboard on, and shows it again as a window that asks for none. It never does so during a dictation, which needs the window.",
         ),
         (
             "Checking input",
@@ -1230,7 +1235,7 @@ lesson(
         ),
         (
             "Which keyboard typed",
-            "Each paste's record also names the keyboard that sent its keys: companion, uinput, portal or xtest. report-dictation-quality-events.py counts them for each session, so timings can be compared by keyboard.",
+            "Each paste's record also names the keyboard that sent its keys: companion, uinput, hyprland, sway, portal or xtest. report-dictation-quality-events.py counts them for each session, so timings can be compared by keyboard.",
         ),
         (
             "Descriptive statistics",
