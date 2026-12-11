@@ -67,8 +67,11 @@ weren't typed go to the clipboard, or to Review if the copy fails.
 
 ## Input devices
 
-On Wayland, VOCO sends its paste keys through its own virtual keyboard on
-`/dev/uinput`, the kernel's interface for creating input devices. It is the only
+On Wayland with the `.deb` or RPM, VOCO sends its paste keys through its own
+virtual keyboard on `/dev/uinput`, the kernel's interface for creating input
+devices, except on Hyprland, which sends them itself, and in Sway, where VOCO's
+keyboard is one of the Wayland virtual keyboard protocol
+([Local interfaces](#local-interfaces)). The uinput keyboard is the only kernel
 device VOCO creates: it has only Shift and Insert, and VOCO keeps it while it
 runs. No daemon, socket or service stands between VOCO and the kernel.
 

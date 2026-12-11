@@ -82,7 +82,7 @@ into one field itself, refuses password fields.
 ### No appearance settings
 
 VOCO's settings are the microphone, the shortcut, English spelling, My words,
-the update channel and whether VOCO checks for updates at startup. VOCO follows
+whether VOCO starts when you sign in, the update channel and whether VOCO checks for updates at startup. VOCO follows
 your system's accessibility preferences, such as reduced motion, instead of
 adding its own theme options.
 

@@ -122,8 +122,8 @@ i3lock: VOCO takes the screen for locked for as long as that program runs.
 
 VOCO shows **Dictation stopped** and **VOCO stopped listening when the screen
 locked.** when the screen locks, when you switch to another user or to a text
-console, and when a tool such as swayidle or `loginctl lock-session` asks your
-session to lock. The words it hadn't typed are on the clipboard. Unlock, or
+console, and, with the `.deb` or RPM, when a tool such as swayidle or
+`loginctl lock-session` asks your session to lock. The words it hadn't typed are on the clipboard. Unlock, or
 come back to your session, and start again.
 
 If VOCO keeps listening behind a lock screen instead, it can't see that
@@ -161,8 +161,9 @@ these ways:
   keyboard focus.
 - Run `voco --check-desktop-input` and fix what it names.
 - Let go of the shortcut and other modifier keys, such as Alt, Ctrl and Super,
-  while VOCO types. VOCO waits up to 1.5 seconds for them before it pastes,
-  then stops typing.
+  while VOCO types. VOCO waits up to 1.5 seconds for them before it pastes; if
+  they are still down, it holds those words back and types them with your next
+  words or when you stop.
 - If the last words go missing when you stop with a key you bound to
   `voco --toggle` together with Super or Alt, you held the modifier longer
   than the 0.4 seconds VOCO waits on desktops where it can't see the keyboard:
@@ -175,7 +176,8 @@ these ways:
   down. Press the modifier again.
 - With the `.deb` or RPM on Wayland, if VOCO reports that it can't open
   `/dev/uinput`, sign out and back in once, then check again. The snap types on
-  Wayland only through the VOCO panel; see [The VOCO snap](#the-voco-snap).
+  Wayland only on GNOME, through GNOME's permission to type or the VOCO panel;
+  see [The VOCO snap](#the-voco-snap).
 - Apps that remap Shift+Insert, remote desktops and virtual machines may ignore
   the paste, and VOCO can't tell when they do.
 
@@ -236,7 +238,8 @@ and copies them to the clipboard if it can't. In the other cases, words it
 hadn't typed yet aren't kept. Either way VOCO heard nothing after the
 interruption, so check the end of your text and start again.
 
-Where VOCO's window records, on X11 with PulseAudio itself, **Dictation won't
+Where VOCO's window records, on X11 with PulseAudio itself or with
+`VOCO_WINDOW_CAPTURE=1`, **Dictation won't
 be typed** means VOCO can't confirm it receives all of your audio. Stop and try
 again. If it happens again, quit and reopen VOCO.
 

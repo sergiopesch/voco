@@ -53,7 +53,7 @@ pub struct PasteMetrics {
     /// where the helpers can't tell. A read isn't proof the text was inserted.
     pub selection_read: &'static str,
     pub selection_read_ms: Option<f64>,
-    /// Which keyboard sent the keys: "companion", "uinput", "portal" or "xtest".
+    /// Which keyboard sent the keys, one of `PASTE_KEY_LABELS`.
     pub paste_keys: &'static str,
 }
 

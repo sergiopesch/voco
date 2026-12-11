@@ -3,8 +3,9 @@
 VOCO is a Linux desktop app for local English dictation. You press a shortcut,
 speak, and VOCO pastes your words into the app that has keyboard focus while
 you talk. Recognition runs on the CPU with NVIDIA Nemotron Speech Streaming
-0.6B. Audio and text stay on the computer. The only network request is a
-check for new releases.
+0.6B. Audio and text stay on the computer. Update checks read GitHub's
+releases API, and only **Install update**, which you choose, downloads a
+release.
 
 The [code map](code-map.md) lists every source file.
 [Platform support](../platform/README.md) covers desktops and helper programs,
@@ -14,7 +15,7 @@ and [Security](../security/README.md) covers trust boundaries and data handling.
 
 | Component | Location | Role |
 | --- | --- | --- |
-| Desktop shell | `apps/desktop/src-tauri/src/` | Rust on Tauri 2. Wayland capture, shortcuts, tray, sockets, paste, configuration, crash journal and the speech worker process. |
+| Desktop shell | `apps/desktop/src-tauri/src/` | Rust on Tauri 2. Native capture, shortcuts, tray, sockets, paste, configuration, crash journal and the speech worker process. |
 | Renderer | `apps/desktop/src/` | React and TypeScript in WebKitGTK. Window, onboarding, settings, recording orchestration and the window's own capture. |
 | Speech worker | `runtime/speech/` | Python process with a C++ bridge to the native recognizer. One warm worker serves every recording. |
 | Native runtime | `runtime/native/` | Pinned, patched build of NeMo-Speech.cpp and ggml for x86-64 with AVX2, FMA and F16C. |
@@ -23,7 +24,7 @@ and [Security](../security/README.md) covers trust boundaries and data handling.
 | GNOME companion | `integrations/gnome/` | Optional extension for GNOME 46, 48, 50 and 51: panel pill, live meter, Stop, a shortcut grab and the paste keys on Wayland. |
 | IBus engine | `apps/desktop/src-tauri/resources/`, `packaging/ibus/` | Optional input source that consumes the shortcut in IBus-aware fields. It never edits text. |
 | Chromium extension | `integrations/chromium/` | Optional delivery into one plain text field of an enabled tab, through `voco-browser-host`. |
-| Packages | `packaging/`, `scripts/package-nvidia.py`, `scripts/rpm_package.py` | One staged tree becomes the Debian package and the Fedora RPM, with the same files; see [Linux packaging](../linux-packaging.md). |
+| Packages | `packaging/`, `scripts/package-nvidia.py`, `scripts/rpm_package.py`, `scripts/snap_package.py` | One staged tree becomes the Debian package, the Fedora RPM and the strict snap, with the same files apart from what confinement forbids; see [Linux packaging](../linux-packaging.md). |
 
 ## Production path
 
@@ -83,7 +84,7 @@ connecting. Rust pumps the stream every
 renderer stops draining for 5 seconds, and only VOCO's main page may call it.
 
 Where the window records, the renderer captures through WebKit with an
-AudioWorklet. Until 2026.0.82 every X11 session recorded this way. Three
+AudioWorklet. Three
 faults of WebKitGTK's capture, none of which the page can prevent, moved the
 sessions that can to VOCO's recorder: its capture pipeline can crash the web
 process when a stream stops while the pipeline's thread is stalled; through
@@ -223,12 +224,14 @@ says which words are everyday; it loads in its own chunk on the first check.
 
 Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 
-1. VOCO checks that the screen isn't locked, then the clipboard helper, plus
-   an X server that takes XTEST keys on X11 or access to `/dev/uinput` on
-   Wayland. On Wayland it then
-   picks the keyboard: the GNOME companion's while it's attached and its loaded
-   copy asks VOCO for work, otherwise its own virtual keyboard, which it makes sure
-   exists, so a missing device fails before the clipboard changes.
+1. VOCO checks the clipboard helper, plus an X server that takes XTEST keys on
+   X11 or, on Wayland, access to `/dev/uinput` (in the snap, the companion or
+   GNOME's permission to type). It then picks the keyboard (`PasteKeys`): XTEST
+   on X11; on Wayland the GNOME companion's while it's attached and its loaded
+   copy asks VOCO for work, otherwise in the snap GNOME's RemoteDesktop portal,
+   otherwise Hyprland's own keys or VOCO's keyboard in Sway, otherwise its own
+   virtual keyboard, which it makes sure exists, so a missing device fails
+   before the clipboard changes.
 2. ASCII control characters, including newlines and tabs, become spaces, so a
    terminal never receives Enter.
 3. Unless VOCO saw the app read the previous paste, it waits until 150 ms have
@@ -239,7 +242,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
    told from the app's, and a read only lengthens the wait. Where xclip can't
    tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
-4. It copies the text to CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
+4. Just before the copy it checks that the screen isn't locked and the session
+   is still active, and again just before the keys. It copies the text to
+   CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
    failure there only logs a warning. On GNOME Wayland and on X11 the helpers
    are xclip in the foreground (`selection_owner.rs`), which report each request
    they answer and keep their selection until the next copy. On GNOME Wayland
@@ -268,11 +273,14 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    such as Super+X, into Super+Shift+X, which nothing takes for the shortcut.
    Where Hyprland or Sway sends the keys (step 6), no modifier held on a
    keyboard can join them, so VOCO waits only for one it reads on a keyboard.
-6. It sends Shift+Insert: through the companion, Hyprland, VOCO's keyboard in
-   Sway or the virtual keyboard on Wayland, and through the XTEST extension on its own connection to the X
-   server on X11 (`x11_keyboard.rs`). Each of these keyboards reads the
-   modifiers once more just before Insert and sends none with one down, so the
-   text stays pending. Toolkits paste CLIPBOARD and terminals paste PRIMARY.
+6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
+   Hyprland, VOCO's keyboard in Sway or the virtual keyboard on Wayland, and
+   through the XTEST extension on its own connection to the X server on X11
+   (`x11_keyboard.rs`). The companion, the portal's keyboard connection, the
+   virtual keyboard and XTEST read the modifiers once more just before Insert
+   and send none with one down, so the text stays pending; Hyprland and Sway
+   send under Shift alone, so they read none. Toolkits paste CLIPBOARD and
+   terminals paste PRIMARY.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
    keyboard that sent it reports, for the app to read the paste. Mutter's clipboard
    manager reads each new CLIPBOARD once, right after the copy. When that read
@@ -342,9 +350,12 @@ accepting keys, VOCO releases Shift and drops it, and the next paste creates a
 new one. The evdev shortcut listener ignores the device by name, so its keys
 never count as the shortcut or a held modifier. Where VOCO reads no keyboard
 on KDE Plasma from 6.3, the read just before Insert asks KWin instead, leaving
-out Shift, which KWin counts for VOCO's own key.
+out Shift, which KWin counts for VOCO's own key. When VOCO exits, the kernel
+removes the device and releases any key it still held.
 
-On Hyprland and Sway the virtual keyboard sends nothing: the compositor joins
+On Hyprland and Sway the compositor's own route sends the keys, and the
+virtual keyboard only where the compositor refuses it, for the rest of that
+process: the compositor joins
 the modifiers of every keyboard, so a modifier held on yours would make
 VOCO's Shift+Insert another chord, and where VOCO can read no keyboard it
 couldn't see that coming. `hyprland_keys.rs` asks Hyprland over its command
@@ -362,9 +373,9 @@ keeps one object of KWin's `org_kde_kwin_keystate`, version 5, which KWin
 tells of every change of Shift, Control, Alt, Meta and AltGr, never a key; a
 thread keeps the last state. KWin 6.3 to 6.5 offer it only to a program whose
 desktop entry asks for it and names its path, which the packages'
-`VOCO.desktop` does. All three speak the Wayland wire protocol through
-`wayland_wire.rs`, VOCO's own client, with no library. When VOCO exits, the kernel
-removes the device and releases any key it still held.
+`VOCO.desktop` does. `wayland_keyboard.rs` and `kwin_keystate.rs` speak the
+Wayland wire protocol through `wayland_wire.rs`, VOCO's own client, with no
+library.
 
 On GNOME with the companion attached, the companion types the keys instead.
 VOCO never calls the Shell, because a confined VOCO can't: snapd's `dbus` slot
@@ -394,7 +405,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. A helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held, or the companion refused or went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held or went down under VOCO's Shift, the companion, Hyprland or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
@@ -438,6 +449,7 @@ it is.
 | Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. |
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
 | IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. |
+| GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that fails; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. |
 
 The companion holds a 2.5-second lease on the exact configured accelerator and
@@ -446,8 +458,9 @@ chord. While the IBus engine holds its 1-second lease, evdev ignores the chord
 and VOCO releases its X11 grab so the engine receives it. The lease ends when
 VOCO closes its channel to the engine, which disarms the engine at once: the
 X11 grab is registered again before the close returns, and evdev takes the
-chord again. On Wayland, a shortcut
-other than the three presets needs a desktop binding that runs `voco --toggle`.
+chord again. On Wayland, except for the snap's entry in GNOME's keyboard
+shortcuts, a shortcut other than the three presets needs a desktop binding
+that runs `voco --toggle`.
 
 Where VOCO reads no keyboard and neither the companion nor the IBus engine
 takes the chord, pressing it does nothing. `shortcut_unreachable` in `lib.rs`
@@ -847,13 +860,15 @@ the model.
 - **The companion's keys on GNOME.** Typing inside the Shell needs no device to
   settle, no portal dialog and no screen-sharing indicator. CI's companion suite
   holds it within 1 ms of Mutter's RemoteDesktop API at the median and 2 ms at
-  the 99th percentile. VOCO keeps its own keyboard for other Wayland sessions
-  and whenever the companion isn't attached.
+  the 99th percentile. Elsewhere on Wayland VOCO's own keyboard types, or
+  Hyprland's keys, or VOCO's keyboard in Sway, and in the snap GNOME's portal,
+  whenever the companion isn't attached.
 - **xclip on GNOME's XWayland.** GNOME lacks the wlroots data-control protocol,
   and `wl-copy`'s temporary focus surface can stall under focus-stealing
   prevention. XWayland bridges the clipboard without a focus-taking surface, so
   on GNOME with a `DISPLAY` VOCO sets both selections through xclip. Keys still
-  go through the companion or VOCO's virtual keyboard.
+  go through the companion, GNOME's portal in the snap, or VOCO's virtual
+  keyboard.
 - **No focus probe or per-app routing.** Each chunk goes to whatever has focus
   when it is ready. One path for every app is simpler to reason about than
   guessing a destination.

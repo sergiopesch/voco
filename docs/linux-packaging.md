@@ -80,9 +80,17 @@ the IBus input source and the Chromium extension stay off until you add them.
 
 The desktop entry sets `StartupNotify=false`. VOCO often starts in the tray
 without a window, so a launcher couldn't count on seeing it finish starting:
-GNOME would show its busy cursor for about 15 seconds. A start from the app menu
-opens the popover once VOCO is ready, and the windows VOCO opens, such as setup
-and the tray menu, still take focus.
+GNOME would show its busy cursor for about 15 seconds. A start from a launcher
+that names VOCO's entry, as GNOME's and KDE Plasma's do, opens the popover once
+VOCO is ready; elsewhere, as in Xfce's menu, VOCO starts in the tray and a
+second click opens it. The windows VOCO opens, such as setup and the tray menu,
+still take focus.
+
+The entry runs `/usr/bin/voco` by its full path and lists
+`org_kde_kwin_keystate` in `X-KDE-Wayland-Interfaces`: KDE Plasma 6.3 to 6.5
+tell a program which modifiers are held only when its entry names that
+interface and the program's own path. The snap's entry, which snapcraft writes,
+runs `voco`. `npm run verify:devops` checks these fields.
 
 ## Documentation and licenses
 
@@ -109,11 +117,12 @@ the folder as documentation.
 
 | Used by | Debian package | RPM |
 | --- | --- | --- |
-| The app | `libpulse0` for Wayland capture, `libnotify-bin` for the startup failure notice, `libc6 (>= 2.39)`, `libstdc++6 (>= 13.2.0)` | `pulseaudio-libs`, `libnotify`, `glibc >= 2.39`, `libstdc++ >= 13.2` |
+| The app | `libpulse0` for VOCO's own recorder, `libnotify-bin` for the startup failure notice, `libc6 (>= 2.39)`, `libstdc++6 (>= 13.2.0)` | `pulseaudio-libs`, `libnotify`, `glibc >= 2.39`, `libstdc++ >= 13.2` |
 | WebKitGTK, GTK and the tray icon | `libwebkit2gtk-4.1-0`, `libgtk-3-0`, `libayatana-appindicator3-1` | `webkit2gtk4.1`, `gtk3`, `libayatana-appindicator-gtk3` |
 | Speech worker | `python3`, `python3-numpy`, `libsentencepiece0` | `python3`, `python3-numpy`, `sentencepiece-libs` |
 | Paste | `xclip`, `wl-clipboard` | `xclip`, `wl-clipboard` |
 | IBus engine | `ibus`, `gir1.2-ibus-1.0`, `python3-gi` | `ibus`, `ibus-libs`, `python3-gobject` |
+| Install update | `pkexec`, `gpgv` | `polkit`, `gnupg2-verify` |
 
 `tauri.conf.json` lists the Debian dependencies, and Tauri adds the WebKitGTK,
 GTK and AppIndicator libraries itself. `DEBIAN_TO_FEDORA` in
@@ -125,7 +134,7 @@ Debian 13 and Fedora 44 containers, so a renamed or missing package fails there
 before a release does.
 
 Neither package recommends anything. VOCO presses the Wayland paste keys through
-its own virtual keyboard, so the helpers that either session needs are all
+its own virtual keyboard, or Hyprland or Sway does, so the helpers that either session needs are all
 dependencies. The guided installer gives APT or DNF only the VOCO package, and
 `setup.sh --install` gives APT only the Debian package.
 
@@ -228,7 +237,7 @@ unsquashfs, dpkg-deb, readelf, python3 with PyYAML (`python3-yaml`) and the
   programs and the speech runtime need is in their own folders, on their
   `RUNPATH` or in `core24`;
 - that the snap's `snap/snapcraft.yaml` is this checkout's recipe, its launcher
-  entry is the packages' with the snap's icon, and it carries a build manifest;
+  entry is the packages' with the snap's icon and `Exec=voco`, and it carries a build manifest;
 - the speech payload and both identity receipts, as the Debian verifier checks
   them.
 
@@ -242,7 +251,9 @@ snap: hosted CI builds only the probe snaps in `scripts/fixtures`.
 ## Wayland paste keys
 
 On Wayland, VOCO presses the paste keys through its own virtual keyboard on
-`/dev/uinput`, so the package ships no input daemon or service. It installs two
+`/dev/uinput`, except on Hyprland, which sends them itself, and in Sway, where
+VOCO makes a keyboard of the Wayland virtual keyboard protocol and keeps the
+uinput one for when Sway's can't be used. So the package ships no input daemon or service. It installs two
 files instead:
 
 - `/usr/lib/udev/rules.d/70-voco-uinput.rules` tags `/dev/uinput` with

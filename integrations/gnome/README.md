@@ -170,7 +170,7 @@ that needs Shell to load new code raises both `version-name` in `metadata.json`
 and `COMPANION_VERSION` in `voco_gnome_panel.py`. The metadata has no `version`,
 because extensions.gnome.org replaces it with its own upload number; it keeps
 `version-name`, so a copy from the site and the packaged copy read alike. `scripts/package-gnome-panel.py`
-writes a reproducible archive of the five files, attached to each release.
+writes a reproducible archive of these ten files, attached to each release.
 
 - `node --test scripts/test-panel-model.mjs` checks state validation, meter
   bounds and accelerator filtering.

@@ -104,7 +104,7 @@ it never touches a service that someone else set up.
 | --- | --- | --- |
 | Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
 | Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME | `xclip` |
-| Paste keys | The GNOME companion while it's attached (version 17 and later), otherwise VOCO's virtual keyboard through `/dev/uinput` | VOCO's own connection to the X server, through XTEST |
+| Paste keys | The GNOME companion while it's attached (version 17 and later); on Hyprland, Hyprland itself; in Sway, a keyboard VOCO makes in Sway; otherwise VOCO's virtual keyboard through `/dev/uinput`. The snap uses GNOME's RemoteDesktop portal | VOCO's own connection to the X server, through XTEST |
 | Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
 
 ## Paste helpers
@@ -114,8 +114,9 @@ sends Shift+Insert to the app that has keyboard focus. Each clipboard or key
 helper gets 5 seconds. VOCO never restores the earlier clipboard, and a
 clipboard manager may keep dictated text in its history.
 
-On Wayland, VOCO sends the keys itself, through its
-[virtual keyboard](#wayland-paste-keys). On X11 it sends them through the
+On Wayland, VOCO sends the keys through its
+[virtual keyboard](#wayland-paste-keys), except where the GNOME companion,
+Hyprland or Sway sends them for it. On X11 it sends them through the
 X server's XTEST extension, on its own connection, and reads the held
 modifiers once more just before Insert. On GNOME under Wayland with
 `DISPLAY` set, the clipboard goes through `xclip` and XWayland, because GNOME
@@ -302,9 +303,10 @@ polling, and keeps watching when none is readable at startup.
 - Text reaches only apps that paste on Shift+Insert. A passing desktop input
   check can't show that an app accepts it, and VOCO can't tell whether a paste
   landed.
-- On Wayland, VOCO checks its originating desktop session before copying and
-  sending keys. An inactive result stops the paste; unavailable status permits
-  it, and a later session switch can still redirect keys. A user signed in only
+- VOCO checks its originating desktop session before copying and sending
+  keys, on X11 as on Wayland, and an inactive result stops the paste. On
+  Wayland an unavailable status permits it, and a later session switch can
+  still redirect keys. A user signed in only
   remotely has no access to `/dev/uinput`.
 - While the screen is locked, VOCO sends no keys and its shortcut doesn't start
   dictation, and locking the screen stops a dictation. VOCO knows about the lock
