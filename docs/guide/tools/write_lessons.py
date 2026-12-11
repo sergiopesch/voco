@@ -1763,7 +1763,7 @@ lesson(
     "Linux desktops differ in how programs may read keys and send them. VOCO picks a helper for each job from the session it runs in.",
     [
         "VOCO reads XDG_SESSION_TYPE, WAYLAND_DISPLAY and DISPLAY. If XDG_SESSION_TYPE says wayland, VOCO takes the Wayland path. If it says x11, VOCO takes X11 even when WAYLAND_DISPLAY is set. When XDG_SESSION_TYPE is tty, unset or empty, WAYLAND_DISPLAY chooses Wayland and DISPLAY alone chooses X11; neither variable means no desktop session.",
-        "On Wayland, keys go through VOCO's own virtual keyboard, a uinput device named VOCO virtual keyboard, or on GNOME through the companion's keyboard inside the Shell once it asks VOCO for work. The snap, which can't open /dev/uinput, types on GNOME Wayland through GNOME's RemoteDesktop portal when the companion doesn't. On GNOME with an X display, xclip sets the clipboard through XWayland: GNOME lacks the wlroots data-control protocol, wl-copy's temporary focus surface can stall, and XWayland bridges the clipboard without taking focus. Other Wayland desktops use wl-copy.",
+        "On Wayland, keys go through VOCO's own virtual keyboard, a uinput device named VOCO virtual keyboard, or on GNOME through the companion's keyboard inside the Shell once it asks VOCO for work. On Hyprland the compositor presses them itself when VOCO asks over its command socket, and in Sway VOCO types with a keyboard of the compositor's virtual keyboard protocol, so a modifier held on your keyboard can't join the paste. On KDE Plasma from 6.3, KWin tells VOCO which modifiers are held where it can't read the keyboards. The snap, which can't open /dev/uinput, types on GNOME Wayland through GNOME's RemoteDesktop portal when the companion doesn't. On GNOME with an X display, xclip sets the clipboard through XWayland: GNOME lacks the wlroots data-control protocol, wl-copy's temporary focus surface can stall, and XWayland bridges the clipboard without taking focus. Other Wayland desktops use wl-copy.",
         "On X11, VOCO sends the keys itself through the X server's XTEST extension, and xclip sets the clipboard. The table below shows each combination.",
     ],
     [
@@ -1774,7 +1774,7 @@ lesson(
         ),
         (
             "Keys",
-            "On Wayland the GNOME companion presses Shift+Insert once it asks for work, and VOCO's virtual keyboard otherwise, or in the snap GNOME's RemoteDesktop portal. On X11 VOCO sends them through the X server's XTEST extension.",
+            "On Wayland the GNOME companion presses Shift+Insert once it asks for work, Hyprland itself on Hyprland, VOCO's keyboard of the virtual keyboard protocol in Sway, and VOCO's virtual keyboard otherwise, or in the snap GNOME's RemoteDesktop portal. On X11 VOCO sends them through the X server's XTEST extension.",
         ),
         ("Clipboard", "xclip on X11 and on GNOME with DISPLAY set, wl-copy on other Wayland sessions."),
         ("Paste", "Every path ends with Shift+Insert into the focused app."),
@@ -1817,6 +1817,9 @@ lesson(
         (B + "insertion.rs", "Chooses the clipboard helper and the paste keys for each session."),
         (B + "virtual_keyboard.rs", "VOCO's keyboard: two keys, 12 ms apart."),
         (B + "x11_keyboard.rs", "The X11 keys: XTEST on VOCO's own connection to the X server."),
+        (B + "hyprland_keys.rs", "Hyprland's own paste keys, asked for over its command socket."),
+        (B + "wayland_keyboard.rs", "VOCO's keyboard in Sway, of the virtual keyboard protocol."),
+        (B + "kwin_keystate.rs", "The modifiers KWin says are held, on KDE Plasma from 6.3."),
         (B + "selection_owner.rs", "Runs xclip with -verbose where it copies, on GNOME Wayland and X11, and reports each read."),
         (B + "desktop_session.rs", "Binds the originating desktop session and checks whether it is active and locked."),
         (B + "lib.rs", "Shortcut routes for each session, and the keyboard created at startup."),
@@ -1849,9 +1852,21 @@ chapters[-1]["comparison"] = {
             "xclip through XWayland when DISPLAY is set, run with -verbose so it reports each read; otherwise wl-copy",
         ],
         [
-            "Other Wayland desktops",
+            "Hyprland",
+            "VOCO reads the keyboards for Super+X, Alt+D and Alt+Shift+D, and the focused app also sees them; for another chord, a binding in Hyprland's configuration that runs voco --toggle",
+            "Hyprland's own sendshortcut, asked over its command socket in the hyprlang or Lua form, after the session check and a wait only for a modifier VOCO reads on a keyboard; VOCO virtual keyboard if Hyprland refuses both",
+            "wl-copy",
+        ],
+        [
+            "Sway",
+            "VOCO reads the keyboards for Super+X, Alt+D and Alt+Shift+D, and the focused app also sees them; for another chord, a binding in Sway's configuration that runs voco --toggle",
+            "VOCO's keyboard of the virtual keyboard protocol, with the seat's keymap, after the session check and a wait only for a modifier VOCO reads on a keyboard; VOCO virtual keyboard where the keymap lacks Shift and Insert at their usual codes",
+            "wl-copy",
+        ],
+        [
+            "KDE Plasma and other Wayland desktops",
             "VOCO reads the keyboards for Super+X, Alt+D and Alt+Shift+D, and the focused app also sees them; for another chord, a desktop binding that runs voco --toggle",
-            "VOCO virtual keyboard, after the modifier wait and session check; unavailable session status permits keys",
+            "VOCO virtual keyboard, after the modifier wait and session check, with the modifiers KWin reports on KDE Plasma from 6.3 where VOCO can't read the keyboards; unavailable session status permits keys",
             "wl-copy",
         ],
         [
@@ -1876,7 +1891,7 @@ chapters[-1]["comparison"] = {
     "scope": "Code paths at the commit this guide records. Session detection reads XDG_SESSION_TYPE, WAYLAND_DISPLAY and DISPLAY as the table describes.",
     "limits": "Pasting replaces CLIPBOARD and PRIMARY and leaves the words there. Keys go to whichever app has focus. Each desktop and app still needs its own testing.",
 }
-chapters[-1]["sourceNote"] = "The table follows insertion.rs (helpers and keys), selection_owner.rs (the GNOME copies), virtual_keyboard.rs (the Wayland keys), x11_keyboard.rs (the X11 keys), desktop_session.rs (the session check), lib.rs (shortcut routes), confinement.rs (the snap), portal_keys.rs (the snap's GNOME portal), gnome_shortcut.rs and gnome_custom_shortcut.rs (its GNOME shortcut), and the companion's shortcut.js (the GNOME grab) and paster.js (its keys). It describes code paths, not a compatibility promise."
+chapters[-1]["sourceNote"] = "The table follows insertion.rs (helpers and keys), selection_owner.rs (the GNOME copies), virtual_keyboard.rs (the Wayland keys), hyprland_keys.rs and wayland_keyboard.rs (Hyprland's and Sway's keys), kwin_keystate.rs (KWin's modifiers), x11_keyboard.rs (the X11 keys), desktop_session.rs (the session check), lib.rs (shortcut routes), confinement.rs (the snap), portal_keys.rs (the snap's GNOME portal), gnome_shortcut.rs and gnome_custom_shortcut.rs (its GNOME shortcut), and the companion's shortcut.js (the GNOME grab) and paster.js (its keys). It describes code paths, not a compatibility promise."
 
 # Fail closed if a lesson cites a path absent from the pinned source.
 root = Path(__file__).resolve().parents[1]
