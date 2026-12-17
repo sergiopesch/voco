@@ -258,6 +258,12 @@ def build_snap(stage, work, version):
     mode = os.environ.get("VOCO_SNAP_BUILD", "lxd")
     if mode not in ("lxd", "destructive"):
         raise ValueError("VOCO_SNAP_BUILD must be lxd or destructive")
+    if mode == "destructive":
+        # snapcraft stages Ubuntu packages from this computer's package lists as
+        # they are. Lists left from an earlier build still name the versions they
+        # named then, and a snap built from them ships packages a security notice
+        # has since replaced.
+        subprocess.run(["apt-get", "update"], check=True)
     # snapcraft writes a snap only inside its project folder.
     built = project / snap_name(version)
     command = ["snapcraft", "pack", "--use-lxd" if mode == "lxd" else "--destructive-mode",
