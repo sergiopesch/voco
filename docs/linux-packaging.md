@@ -193,8 +193,11 @@ snap's license, and none names the model's NVIDIA Open Model License, so the
 license reads `MIT AND Apache-2.0` and the description names the model's
 license, whose text the snap carries. Then it runs `snapcraft pack` in an LXD
 instance, or on the computer itself with `VOCO_SNAP_BUILD=destructive`, which
-needs Ubuntu 24.04 and root. `SNAPCRAFT_BUILD_INFO=1` records every stage
-package's version in the snap's `snap/manifest.yaml`.
+needs Ubuntu 24.04 and root. There snapcraft stages Ubuntu's packages from the
+computer's own package lists, so the build runs `apt-get update` first: lists
+left from an earlier build would stage versions a security notice has since
+replaced. `SNAPCRAFT_BUILD_INFO=1` records every stage package's version in the
+snap's `snap/manifest.yaml`.
 
 - **Confinement.** Strict, on `core24` for amd64, with Snapcraft's GNOME
   extension, which brings GNOME 46's libraries, WebKitGTK and the desktop
