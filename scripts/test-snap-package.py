@@ -210,17 +210,26 @@ class SnapPackageTest(unittest.TestCase):
         work = self.root / "work"
         calls = []
 
-        def run(command, cwd, check, env):
+        def run(command, cwd=None, check=False, env=None):
+            self.assertTrue(check)
             calls.append((command, cwd, env))
-            Path(cwd, command[command.index("--output") + 1]).write_text("snap")
+            if command[0] == "snapcraft":
+                Path(cwd, command[command.index("--output") + 1]).write_text("snap")
 
         for mode, flag in ((None, "--use-lxd"), ("destructive", "--destructive-mode")):
             environment = {key: value for key, value in os.environ.items() if key != "VOCO_SNAP_BUILD"}
             if mode:
                 environment["VOCO_SNAP_BUILD"] = mode
             shutil.rmtree(work, ignore_errors=True)
+            calls.clear()
             with patch.dict(os.environ, environment, clear=True), patch.object(snap.subprocess, "run", run):
                 built = snap.build_snap(self.stage, work, "2026.0.64")
+            # A build on this computer refreshes its package lists first, so it
+            # stages the versions Ubuntu serves now.
+            self.assertEqual([call[0][0] for call in calls],
+                             ["apt-get", "snapcraft"] if mode == "destructive" else ["snapcraft"])
+            if mode == "destructive":
+                self.assertEqual(calls[0][0], ["apt-get", "update"])
             command, cwd, env = calls[-1]
             # snapcraft refuses to write outside its project folder.
             self.assertEqual(built, work / "project/voco_2026.0.64_amd64.snap")
