@@ -228,6 +228,35 @@ After publishing, update in one pull request `version` in
 release, and `npm run rehearse:release` fails if the README doesn't match the
 JSON file.
 
+## Rebuild the published snap
+
+The Snap Store's security review reads each revision's `snap/manifest.yaml` and
+flags one that stages an Ubuntu package a security notice has since replaced.
+The fix is a new revision of the same version, built again from its signed tag
+so that it stages Ubuntu's current packages. The GitHub release, its tag and
+its assets don't change, and nothing from the new build goes to GitHub.
+
+1. Check out the published tag, `git switch --detach voco.<version>`, with a
+   clean tree, and provision the runtime as in step 5.
+2. Build as in step 6, into a new output directory:
+   `VOCO_RELEASE_SNAP=1 bash scripts/assemble-release.sh ~/voco-snap-rebuild`.
+   With `VOCO_SNAP_BUILD=destructive`, run `sudo apt-get update` on the build
+   computer first: snapcraft stages Ubuntu's packages from that computer's
+   lists, and only a tag whose `scripts/snap_package.py` runs `apt-get update`
+   refreshes them by itself.
+3. Check that `snap/manifest.yaml` in the new snap holds at least the fixed
+   version of each package the notice names:
+   `unsquashfs -cat ~/voco-snap-rebuild/snap/voco_<version>_amd64.snap snap/manifest.yaml`.
+4. Run `snap-review` and try the snap on both systems, as in steps 6 and 9.
+5. Upload it to `edge`, try the store's copy as in step 9, then release that
+   revision to every other channel that served the flagged one:
+   `snapcraft release voco <revision> candidate,beta,stable`, naming only those
+   channels.
+
+The new build also writes release assets and signs their manifests. They
+describe a package the release already carries, so keep them out of the
+GitHub release.
+
 ## What CI checks
 
 `.github/workflows/ci.yml` is the only workflow. It runs on every pull request
