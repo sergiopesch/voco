@@ -240,8 +240,10 @@ its assets don't change, and nothing from the new build goes to GitHub.
    clean tree, and provision the runtime as in step 5.
 2. Build as in step 6, into a new output directory:
    `VOCO_RELEASE_SNAP=1 bash scripts/assemble-release.sh ~/voco-snap-rebuild`.
-   A build with `VOCO_SNAP_BUILD=destructive` refreshes the computer's package
-   lists before snapcraft stages anything.
+   With `VOCO_SNAP_BUILD=destructive`, run `sudo apt-get update` on the build
+   computer first: snapcraft stages Ubuntu's packages from that computer's
+   lists, and only a tag whose `scripts/snap_package.py` runs `apt-get update`
+   refreshes them by itself.
 3. Check that `snap/manifest.yaml` in the new snap holds at least the fixed
    version of each package the notice names:
    `unsquashfs -cat ~/voco-snap-rebuild/snap/voco_<version>_amd64.snap snap/manifest.yaml`.
