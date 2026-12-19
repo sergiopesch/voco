@@ -193,7 +193,10 @@ snapcraft upload --release=edge ~/voco-release/snap/voco_<version>_amd64.snap
 
 Promote it past `edge` only after trying the store's copy on both systems, from
 `sudo snap install voco --edge` with the VOCO panel from extensions.gnome.org:
-`snapcraft release voco <revision> candidate`, then `stable`.
+`snapcraft release voco <revision> candidate,beta,stable`, so that every channel
+serves the same revision. Credentials exported for `edge` alone can upload but
+can't promote, so promote with the publisher's own `snapcraft login` or from the
+store dashboard.
 
 The store reviews each upload automatically. VOCO's snap declaration allows its
 `panel` slot, the session `dbus` slot that owns `com.sergiopesch.voco.Panel`,
@@ -271,7 +274,10 @@ the snap's portal code against GNOME's portals on Ubuntu 26.04, and its Debian 1
 Fedora 44 Runtime jobs install the packages' dependencies by those systems'
 names and run the speech runtime there. No job builds a package or VOCO's
 snap; the Snap Confinement Probe job builds only a test snap from
-`scripts/fixtures`. The assembler requires every job to have passed.
+`scripts/fixtures`. The assembler requires every job to have passed, and
+`master`'s branch protection requires each of them, by its job name, before a
+pull request merges. A job that is added or renamed must be added to the
+required checks too.
 
 `npm run verify:devops` runs `scripts/check-devops.sh`, which fails when another
 workflow file appears or when `ci.yml` mentions `package-nvidia.py`,
