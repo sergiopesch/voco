@@ -80,7 +80,7 @@ pub fn correlated_desktop_paste(
     let started = Instant::now();
     let result = desktop_paste(text);
     crate::fix::note_paste(
-        correlation.and_then(|correlation| correlation.dictation_session_id),
+        correlation.map(|correlation| correlation.session.as_str()),
         &paste_text(text),
         result.as_ref().map(|_| ()).map_err(|error| error.outcome),
     );
@@ -727,9 +727,6 @@ fn virtual_keyboard_access() -> Result<(), String> {
     Err("Wayland paste keys need Linux.".into())
 }
 
-/// The check just before the copy, and again just before keys after the modifier
-/// wait: the screen may have locked, or the session switched, meanwhile.
-/// Nothing is typed yet, so a refusal keeps the text for the next try.
 /// Whether VOCO may act in the person's apps now: the origin login is active
 /// and unlocked, as each paste checks before its copy and its keys. Fixing
 /// text by voice checks it before changing a field through the interface.
@@ -737,6 +734,9 @@ pub(crate) fn session_allows_input() -> Result<(), InsertionError> {
     check_session(matches!(session_kind(), SessionKind::Wayland))
 }
 
+/// The check just before the copy, and again just before keys after the modifier
+/// wait: the screen may have locked, or the session switched, meanwhile.
+/// Nothing is typed yet, so a refusal keeps the text for the next try.
 fn check_session(wayland: bool) -> Result<(), InsertionError> {
     #[cfg(target_os = "linux")]
     {

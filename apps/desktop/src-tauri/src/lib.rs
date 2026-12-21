@@ -1301,11 +1301,9 @@ fn append_browser_field(
     expected_committed_text: String,
     append_text: String,
 ) -> Result<browser_broker::BrowserStatus, String> {
-    browser.session(session_id).ok_or(NO_BROWSER_FIELD)?.append(
-        session_id,
-        &expected_committed_text,
-        &append_text,
-    )
+    let field = browser.session(session_id).ok_or(NO_BROWSER_FIELD)?;
+    fix::note_browser();
+    field.append(session_id, &expected_committed_text, &append_text)
 }
 
 #[tauri::command(async)]
@@ -1952,22 +1950,18 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 const FIX_TEXT_EVENT: &str = "voco:fix-text";
 /// The fix shortcut beside the default dictation shortcut, Super+X.
 pub(crate) const FIX_HOTKEY: &str = "Super+Z";
-/// A fix press within this long of the last one is the same key held: a
-/// desktop binding runs `voco --fix` again for each repeat.
+/// An X11 release within this long of the last one is the same key held: the
+/// X server repeats a held key as releases and presses.
 const FIX_REPEAT_MS: i64 = 600;
-static LAST_FIX_CALL_MS: AtomicI64 = AtomicI64::new(-1);
+static LAST_X11_FIX_MS: AtomicI64 = AtomicI64::new(-1);
+/// VOCO's X11 grab of the fix shortcut stands.
+static FIX_REGISTERED: AtomicBool = AtomicBool::new(false);
 
 /// The fix shortcut: the renderer stops a running dictation, listens for the
 /// words said again and asks Rust to fix them (fix.rs). Never behind a lock,
 /// and never buffered for a renderer that isn't ready: a fix pressed then
 /// would land on text the person can no longer see.
 fn eval_fix(app_handle: &tauri::AppHandle, backend_used: &str) {
-    let now = shortcut_monotonic_ms();
-    let last = LAST_FIX_CALL_MS.swap(now, Ordering::SeqCst);
-    if last >= 0 && now.saturating_sub(last) < FIX_REPEAT_MS {
-        trace_hotkey_event("fix_repeat_ignored", Some(backend_used));
-        return;
-    }
     #[cfg(target_os = "linux")]
     if desktop_session::is_locked() {
         trace_hotkey_event("fix_suppressed_locked", Some(backend_used));
@@ -1985,11 +1979,23 @@ fn eval_fix(app_handle: &tauri::AppHandle, backend_used: &str) {
 }
 
 /// On X11 the fix shortcut is grabbed like the dictation shortcut, and acts on
-/// release so the keys a fix may paste reach the focused app. Wayland
-/// sessions bind `voco --fix` as a desktop shortcut instead.
-fn register_fix_shortcut(app: &tauri::AppHandle, hotkey: &str) {
+/// release so the keys a fix may paste reach the focused app. It gives way
+/// while `hotkey`, the dictation shortcut, is those keys. Wayland sessions
+/// bind `voco --fix` as a desktop shortcut instead.
+fn sync_fix_shortcut(app: &tauri::AppHandle, hotkey: &str) {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
-    if is_wayland_session() || hotkey.eq_ignore_ascii_case(FIX_HOTKEY) {
+    if is_wayland_session() {
+        return;
+    }
+    let shortcuts = app.global_shortcut();
+    let ours = shortcuts.is_registered(FIX_HOTKEY) && FIX_REGISTERED.load(Ordering::SeqCst);
+    if hotkey.eq_ignore_ascii_case(FIX_HOTKEY) {
+        if ours && shortcuts.unregister(FIX_HOTKEY).is_ok() {
+            FIX_REGISTERED.store(false, Ordering::SeqCst);
+        }
+        return;
+    }
+    if ours {
         return;
     }
     let Ok(shortcut) = FIX_HOTKEY.parse::<Shortcut>() else {
@@ -2002,11 +2008,20 @@ fn register_fix_shortcut(app: &tauri::AppHandle, hotkey: &str) {
             let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
             insertion::note_x11_shortcut(pressed);
             if !pressed {
+                let now = shortcut_monotonic_ms();
+                let last = LAST_X11_FIX_MS.swap(now, Ordering::SeqCst);
+                if last >= 0 && now.saturating_sub(last) < FIX_REPEAT_MS {
+                    trace_hotkey_event("fix_repeat_ignored", Some("global_shortcut"));
+                    return;
+                }
                 eval_fix(&handle, "global_shortcut");
             }
         });
     match result {
-        Ok(()) => info!("Registered the fix shortcut {FIX_HOTKEY}"),
+        Ok(()) => {
+            FIX_REGISTERED.store(true, Ordering::SeqCst);
+            info!("Registered the fix shortcut {FIX_HOTKEY}");
+        }
         Err(error) => warn!("The fix shortcut {FIX_HOTKEY} is unavailable: {error}"),
     }
 }
@@ -2201,7 +2216,13 @@ fn apply_hotkey_runtime_state(app: &tauri::AppHandle, new_hotkey: &str) -> Resul
         session_is_wayland,
         IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
     );
-    sync_global_shortcut_binding(app, new_hotkey, enable_plugin)?;
+    if new_hotkey.eq_ignore_ascii_case(FIX_HOTKEY) {
+        sync_fix_shortcut(app, new_hotkey);
+    }
+    let bound = sync_global_shortcut_binding(app, new_hotkey, enable_plugin);
+    let held = if bound.is_ok() { new_hotkey } else { "" };
+    sync_fix_shortcut(app, held);
+    bound?;
 
     USE_EVDEV_HOTKEY.store(use_evdev_hotkey, Ordering::SeqCst);
     EVDEV_PRESET.store(Preset::encode(Preset::of(new_hotkey)), Ordering::SeqCst);
@@ -2275,7 +2296,8 @@ fn install_socket_cleanup_signal_handler() {
     }
 }
 
-/// The latest `voco --toggle` outside the snap, a held key's repeats included.
+/// The latest `voco --toggle` or `voco --fix` outside the snap, a held key's
+/// repeats included.
 static LAST_COMMAND_CALL: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Whether the modifier of the desktop shortcut that ran `voco --toggle` may
@@ -2294,30 +2316,58 @@ pub(crate) fn command_modifier_held() -> Option<bool> {
 /// toggles. One that could still be a held key's first repeat waits
 /// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs).
 fn command_toggle(app_handle: &tauri::AppHandle) {
-    use shortcut_arbitration::{CommandCall, CommandCalls, COMMAND_TRAIN};
-    static CALLS: Mutex<CommandCalls> = Mutex::new(CommandCalls::new());
-    fn calls() -> std::sync::MutexGuard<'static, CommandCalls> {
-        CALLS
+    static CALLS: Mutex<shortcut_arbitration::CommandCalls> =
+        Mutex::new(shortcut_arbitration::CommandCalls::new());
+    command_call(&CALLS, app_handle, "socket_toggle_repeat_ignored", |app| {
+        eval_toggle_with_backend(app, "socket")
+    });
+}
+
+/// A `voco --fix` outside the snap, told from a held key's repeats as
+/// `voco --toggle` is: a repeat would end the listening it had just started.
+/// Its modifier holds pastes back too, since a fix pressed while dictating
+/// first types the last words.
+fn command_fix(app_handle: &tauri::AppHandle) {
+    static CALLS: Mutex<shortcut_arbitration::CommandCalls> =
+        Mutex::new(shortcut_arbitration::CommandCalls::new());
+    command_call(&CALLS, app_handle, "fix_repeat_ignored", |app| {
+        eval_fix(app, "socket")
+    });
+}
+
+fn command_call(
+    calls: &'static Mutex<shortcut_arbitration::CommandCalls>,
+    app_handle: &tauri::AppHandle,
+    repeat_event: &'static str,
+    press: fn(&tauri::AppHandle),
+) {
+    use shortcut_arbitration::{CommandCall, COMMAND_TRAIN};
+    let lock = || {
+        calls
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
+    };
     let now = Instant::now();
     *LAST_COMMAND_CALL
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
-    let (earlier, call) = calls().note(now);
+    let (earlier, call) = lock().note(now);
     if earlier {
-        eval_toggle_with_backend(app_handle, "socket");
+        press(app_handle);
     }
     match call {
-        CommandCall::Press => eval_toggle_with_backend(app_handle, "socket"),
-        CommandCall::Repeat => trace_hotkey_event("socket_toggle_repeat_ignored", Some("socket")),
+        CommandCall::Press => press(app_handle),
+        CommandCall::Repeat => trace_hotkey_event(repeat_event, Some("socket")),
         CommandCall::Unsettled(serial) => {
             let app = app_handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(COMMAND_TRAIN);
-                if calls().settle(serial) {
-                    eval_toggle_with_backend(&app, "socket");
+                let press_after_all = calls
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .settle(serial);
+                if press_after_all {
+                    press(&app);
                 }
             });
         }
@@ -2348,7 +2398,16 @@ fn start_fix_socket_listener(app_handle: tauri::AppHandle) {
                         warn!("Rejected fix connection: {error}");
                         continue;
                     }
-                    eval_fix(&app_handle, "socket");
+                    #[cfg(target_os = "linux")]
+                    if confinement::is_snap() {
+                        if gnome_shortcut::note_fix_press() {
+                            eval_fix(&app_handle, "socket");
+                        } else {
+                            trace_hotkey_event("fix_repeat_ignored", Some("socket"));
+                        }
+                        continue;
+                    }
+                    command_fix(&app_handle);
                 }
                 Err(error) => {
                     warn!("Fix socket accept error (will rebind): {error}");
@@ -3170,7 +3229,7 @@ pub fn run() -> Result<(), String> {
 
             start_socket_listener(app_handle.clone());
             start_fix_socket_listener(app_handle.clone());
-            register_fix_shortcut(&app_handle, &hotkey);
+            sync_fix_shortcut(&app_handle, &hotkey);
             if let Err(error) = activation::start(&app_handle) {
                 warn!("Launcher activation unavailable: {error}");
             }

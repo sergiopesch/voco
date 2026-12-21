@@ -35,8 +35,9 @@ function until(done: () => boolean, timeoutMs: number): Promise<boolean> {
   });
 }
 
-/** Follows the fix's recording until it ends: the words heard, or why none. */
-function follow(stop: () => void): Promise<{ heard: string | null; problem: string | null }> {
+/** Follows the fix's recording until it ends: the words heard, or why none. A
+ * start that comes too late is stopped, so nothing records unfollowed. */
+export function follow(stop: () => void): Promise<{ heard: string | null; problem: string | null }> {
   return new Promise(resolve => {
     const begun = performance.now();
     let seen = false, stopping = false, recordingAt: number | null = null, lastAt = begun;
@@ -75,6 +76,7 @@ function follow(stop: () => void): Promise<{ heard: string | null; problem: stri
       if (!seen) {
         if (now - begun > START_TIMEOUT_MS) {
           window.clearInterval(timer);
+          stop();
           resolve({ heard: null, problem: "VOCO couldn't start listening. Try again." });
         }
         return;
@@ -120,7 +122,12 @@ export function useFixText(env: FixTextEnv) {
           // The dictation types its last words first: the fix works on them too.
           toggle();
           const ended = await until(() => !isDictationActive(useStore.getState().status) && !dictationInProgress(), DICTATION_END_MS);
-          if (!ended || useStore.getState().status === "error") return;
+          if (!ended) {
+            notify("Nothing changed", "Your dictation was still finishing. Press the fix shortcut again.");
+            return;
+          }
+          // The dictation has said what went wrong itself.
+          if (useStore.getState().status === "error") return;
         }
         if (useStore.getState().captureBackendMode !== "webkit") await ensureMicrophone();
         if (!toggle(FIX_TRIGGER, "start")) {

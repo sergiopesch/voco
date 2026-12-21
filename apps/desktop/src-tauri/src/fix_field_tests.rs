@@ -1,0 +1,740 @@
+//! `fix_field::change` against an app that misbehaves: a scripted AT-SPI app
+//! on a private D-Bus connection, which can fail, lie, hang, type or lose the
+//! focus at any call. Real fields are `scripts/test-fix-text.py`'s; these are
+//! the moments a real field can't be made to have on demand. Every outcome
+//! must be a fix the text shows, or an untouched field with the true reason,
+//! or uncertain.
+
+use super::*;
+use crate::correction;
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+
+const PASTED: &str = "meet me at the beach on Friday";
+const HEARD: &str = "at the pier on";
+const FIXED: &str = "meet me at the pier on Friday";
+
+/// What a scripted call does instead of the ordinary thing.
+#[derive(Clone, Copy, PartialEq)]
+enum Act {
+    Do,
+    /// Answers no and does nothing.
+    Fail,
+    /// Answers yes and does nothing.
+    Lie,
+    /// Blocks the whole app this long, then does it.
+    Hang(u64),
+}
+
+#[derive(Clone)]
+struct Field {
+    text: Vec<char>,
+    caret: usize,
+    selection: Option<(usize, usize)>,
+    focused: bool,
+    editable: bool,
+    role: u32,
+    editable_text: bool,
+    window_active: bool,
+}
+
+impl Field {
+    fn new(text: &str) -> Self {
+        let text: Vec<char> = text.chars().collect();
+        Self {
+            caret: text.len(),
+            text,
+            selection: None,
+            focused: true,
+            editable: true,
+            role: ROLE_TEXT,
+            editable_text: true,
+            window_active: true,
+        }
+    }
+
+    fn paste_only(text: &str) -> Self {
+        Self {
+            editable_text: false,
+            ..Self::new(text)
+        }
+    }
+
+    fn string(&self) -> String {
+        self.text.iter().collect()
+    }
+
+    fn remove(&mut self, from: usize, to: usize) {
+        self.text.drain(from..to);
+        if self.caret >= to {
+            self.caret -= to - from;
+        } else if self.caret > from {
+            self.caret = from;
+        }
+    }
+
+    fn insert(&mut self, at: usize, text: &str) {
+        let new: Vec<char> = text.chars().collect();
+        if self.caret >= at {
+            self.caret += new.len();
+        }
+        self.text.splice(at..at, new);
+    }
+
+    /// Typing or a paste: over the selection, else at the caret.
+    fn enter(&mut self, text: &str) {
+        if let Some((from, to)) = self.selection.take() {
+            self.remove(from, to);
+            self.caret = from;
+        }
+        self.insert(self.caret, text);
+    }
+}
+
+type Script = Box<dyn FnMut(&str, &mut Vec<Field>) -> Act + Send>;
+
+struct World {
+    fields: Vec<Field>,
+    script: Option<Script>,
+    calls: Vec<String>,
+    /// The bus's policy lets VOCO read only each app's root, as snapd's
+    /// desktop-legacy interface does.
+    confined: bool,
+}
+
+type Shared = Arc<Mutex<World>>;
+
+fn lock(world: &Shared) -> MutexGuard<'_, World> {
+    world
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn reference(of: &str) -> (String, ObjectPath) {
+    ("org.voco.Fake".into(), path(of).unwrap())
+}
+
+/// The object's kind and which app it is in: `/app0`, `/window0`, `/field0`.
+fn kind(at: &str) -> (&str, usize) {
+    let split = at.find(|c: char| c.is_ascii_digit()).unwrap_or(at.len());
+    (&at[..split], at[split..].parse().unwrap_or(0))
+}
+
+fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
+    let (kind, index) = kind(at);
+    let mut act = Act::Do;
+    if kind == "/field" {
+        let mut now = lock(world);
+        now.calls.push(method.to_string());
+        if let Some(mut script) = now.script.take() {
+            act = script(method, &mut now.fields);
+            now.script = Some(script);
+        }
+    }
+    if let Act::Hang(ms) = act {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
+    let mut now = lock(world);
+    let count = now.fields.len();
+    let field = &mut now.fields[index];
+    let states = |set: &[u32]| {
+        let all = set.iter().fold(0_u64, |all, state| all | 1 << state);
+        (vec![all as u32, (all >> 32) as u32],).to_variant()
+    };
+    match method {
+        "GetChildren" => {
+            let children: Vec<(String, ObjectPath)> = match kind {
+                "/app" => vec![reference(&format!("/window{index}"))],
+                "/window" => vec![reference(&format!("/field{index}"))],
+                "/field" => vec![],
+                _ => (0..count).map(|i| reference(&format!("/app{i}"))).collect(),
+            };
+            return (children,).to_variant();
+        }
+        "GetState" => {
+            let mut set = vec![STATE_SHOWING];
+            if kind == "/window" && field.window_active {
+                set.push(STATE_ACTIVE);
+            }
+            if kind == "/field" {
+                set.extend(field.focused.then_some(STATE_FOCUSED));
+                set.extend(field.editable.then_some(STATE_EDITABLE));
+            }
+            return states(&set);
+        }
+        "GetRole" => {
+            return (match kind {
+                "/app" => ROLE_APPLICATION,
+                "/window" => 23,
+                _ => field.role,
+            },)
+                .to_variant()
+        }
+        "GetInterfaces" => {
+            let mut names = vec!["org.a11y.atspi.Accessible".to_string()];
+            if kind == "/field" {
+                names.push("org.a11y.atspi.Text".into());
+                if field.editable_text {
+                    names.push("org.a11y.atspi.EditableText".into());
+                }
+            }
+            return (names,).to_variant();
+        }
+        "GetApplication" => return (reference(&format!("/app{index}")),).to_variant(),
+        "Parent" => {
+            return match kind {
+                "/field" => reference(&format!("/window{index}")),
+                "/window" => reference(&format!("/app{index}")),
+                _ => reference("/org/a11y/atspi/accessible/root"),
+            }
+            .to_variant()
+        }
+        "ToolkitName" => return "GTK".to_variant(),
+        "CharacterCount" => return (field.text.len() as i32).to_variant(),
+        "CaretOffset" => return (field.caret as i32).to_variant(),
+        "GetText" => {
+            let (from, to) = args.get::<(i32, i32)>().unwrap();
+            let to = if to < 0 {
+                field.text.len()
+            } else {
+                to as usize
+            };
+            let text: String = field.text[from as usize..to.min(field.text.len())]
+                .iter()
+                .collect();
+            return (text,).to_variant();
+        }
+        "GetNSelections" => return (i32::from(field.selection.is_some()),).to_variant(),
+        "GetSelection" => {
+            let (from, to) = field.selection.unwrap_or_default();
+            return (from as i32, to as i32).to_variant();
+        }
+        _ => {}
+    }
+    if matches!(act, Act::Fail | Act::Lie) {
+        return (act == Act::Lie,).to_variant();
+    }
+    match method {
+        "AddSelection" => {
+            let (from, to) = args.get::<(i32, i32)>().unwrap();
+            field.selection = Some((from as usize, to as usize));
+            field.caret = to as usize;
+        }
+        "SetSelection" => {
+            let (_, from, to) = args.get::<(i32, i32, i32)>().unwrap();
+            field.selection = Some((from as usize, to as usize));
+            field.caret = to as usize;
+        }
+        "RemoveSelection" => field.selection = None,
+        "SetCaretOffset" => {
+            field.caret = args.get::<(i32,)>().unwrap().0 as usize;
+            field.selection = None;
+        }
+        "DeleteText" => {
+            let (from, to) = args.get::<(i32, i32)>().unwrap();
+            field.remove(from as usize, to as usize);
+        }
+        "InsertText" => {
+            let (at, text, length) = args.get::<(i32, String, i32)>().unwrap();
+            assert_eq!(length as usize, text.len());
+            field.insert(at as usize, &text);
+        }
+        _ => unreachable!("{method}"),
+    }
+    (true,).to_variant()
+}
+
+/// Serves `fields`, each in an app of its own, and returns VOCO's end.
+fn serve(fields: Vec<Field>, script: Option<Script>) -> (Bus, Shared) {
+    use webkit2gtk::gio::prelude::*;
+    let world: Shared = Arc::new(Mutex::new(World {
+        fields,
+        script,
+        calls: Vec::new(),
+        confined: false,
+    }));
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    fn stream(end: std::os::unix::net::UnixStream) -> gio::SocketConnection {
+        use std::os::fd::IntoRawFd;
+        // SAFETY: the descriptor is this end's own, handed over once.
+        unsafe { gio::Socket::from_fd(end.into_raw_fd()) }
+            .unwrap()
+            .connection_factory_create_connection()
+    }
+    /// A call on its way from GDBus's thread to the app's.
+    struct Call(gio::DBusMessage);
+    // SAFETY: GDBusMessage counts its references atomically, and only the
+    // app's thread uses the message once the filter has handed it over.
+    unsafe impl Send for Call {}
+    let shared = world.clone();
+    let (ready, wait) = mpsc::channel();
+    std::thread::spawn(move || {
+        let connection = gio::DBusConnection::new_sync(
+            &stream(theirs),
+            Some(&gio::dbus_generate_guid()),
+            gio::DBusConnectionFlags::AUTHENTICATION_SERVER,
+            None,
+            gio::Cancellable::NONE,
+        )
+        .unwrap();
+        // GDBus has one thread for every connection of the process, so a
+        // hanging app hangs in its own.
+        let (calls, incoming) = mpsc::channel();
+        connection.add_filter(move |_, message, coming| {
+            if coming && message.message_type() == gio::DBusMessageType::MethodCall {
+                let _ = calls.send(Call(message.clone()));
+                None
+            } else {
+                Some(message.clone())
+            }
+        });
+        ready.send(()).unwrap();
+        while let Ok(Call(message)) = incoming.recv() {
+            let at = message.path().unwrap();
+            let args = message.body().unwrap_or_else(|| ().to_variant());
+            let method = message.member().unwrap();
+            let root = at.ends_with("/root") || at.starts_with("/app");
+            if lock(&shared).confined && !root {
+                let denied = message.new_method_error_literal(
+                    "org.freedesktop.DBus.Error.AccessDenied",
+                    "An AppArmor policy prevents this sender from sending this message",
+                );
+                let _ = connection.send_message(&denied, gio::DBusSendMessageFlags::NONE);
+                continue;
+            }
+            let body = if method == "Get" {
+                let (_, name) = args.get::<(String, String)>().unwrap();
+                let value = answer(&shared, &at, &name, &().to_variant());
+                Variant::tuple_from_iter([Variant::from_variant(&value)])
+            } else {
+                answer(&shared, &at, &method, &args)
+            };
+            let reply = message.new_method_reply();
+            reply.set_body(&body);
+            if connection
+                .send_message(&reply, gio::DBusSendMessageFlags::NONE)
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
+    let connection = gio::DBusConnection::new_sync(
+        &stream(ours),
+        None,
+        gio::DBusConnectionFlags::AUTHENTICATION_CLIENT,
+        None,
+        gio::Cancellable::NONE,
+    )
+    .unwrap();
+    wait.recv_timeout(Duration::from_secs(5)).unwrap();
+    (Bus::new(connection), world)
+}
+
+/// Fixes with a paste that goes where a person's keys would: to the focused
+/// field of the active window.
+fn fix(bus: &Bus, world: &Shared, heard: &str) -> FieldOutcome {
+    fix_pasting(bus, world, heard, |_| {}, |_| Ok(()))
+}
+
+fn enter(fields: &mut [Field], text: &str) {
+    if let Some(field) = fields.iter_mut().find(|f| f.focused && f.window_active) {
+        field.enter(text);
+    }
+}
+
+fn fix_pasting(
+    bus: &Bus,
+    world: &Shared,
+    heard: &str,
+    during_copy: impl FnOnce(&mut Vec<Field>),
+    after_keys: impl FnOnce(&mut Vec<Field>) -> Result<(), PasteFailure>,
+) -> FieldOutcome {
+    let edit = correction::fix(PASTED, heard).unwrap();
+    change_on(bus, PASTED, &edit, |text, between| {
+        during_copy(&mut lock(world).fields);
+        if !between() {
+            return Err(PasteFailure::NotSent);
+        }
+        let mut now = lock(world);
+        enter(&mut now.fields, text);
+        after_keys(&mut now.fields)
+    })
+}
+
+fn refused(reason: Refusal) -> FieldOutcome {
+    FieldOutcome::Refused { reason }
+}
+
+fn changed(method: Method) -> FieldOutcome {
+    FieldOutcome::Changed { method }
+}
+
+/// The field is as it was: its text, its caret and nothing selected.
+fn untouched(world: &Shared, text: &str) {
+    let field = lock(world).fields[0].clone();
+    assert_eq!(field.string(), text);
+    assert_eq!(field.caret, field.text.len());
+    assert!(field.selection.is_none_or(|(a, b)| a == b));
+}
+
+fn text(world: &Shared) -> String {
+    lock(world).fields[0].string()
+}
+
+/// Runs the script at the `nth` call of `method`.
+fn at_call(
+    method: &'static str,
+    nth: usize,
+    mut act: impl FnMut(&mut Vec<Field>) -> Act + Send + 'static,
+) -> Option<Script> {
+    let mut seen = 0;
+    Some(Box::new(move |called, fields| {
+        if called == method {
+            seen += 1;
+            if seen == nth {
+                return act(fields);
+            }
+        }
+        Act::Do
+    }))
+}
+
+/// Answers every call of `methods` with `act`.
+fn always(methods: &'static [&'static str], act: Act) -> Option<Script> {
+    Some(Box::new(move |called, _| {
+        if methods.contains(&called) {
+            act
+        } else {
+            Act::Do
+        }
+    }))
+}
+
+#[test]
+fn both_rungs_fix_an_ordinary_field() {
+    let (bus, world) = serve(vec![Field::new(&format!("Hi, {PASTED}"))], None);
+    assert_eq!(fix(&bus, &world, HEARD), changed(Method::EditableText));
+    untouched(&world, &format!("Hi, {FIXED}"));
+    let (bus, world) = serve(vec![Field::paste_only(&format!("Hi, {PASTED}"))], None);
+    assert_eq!(fix(&bus, &world, HEARD), changed(Method::SelectAndPaste));
+    untouched(&world, &format!("Hi, {FIXED}"));
+}
+
+#[test]
+fn a_removal_that_fails_never_leaves_both_words() {
+    // DeleteText refuses while InsertText works.
+    for act in [Act::Fail, Act::Lie] {
+        let (bus, world) = serve(vec![Field::new(PASTED)], always(&["DeleteText"], act));
+        assert_eq!(fix(&bus, &world, HEARD), changed(Method::SelectAndPaste));
+        untouched(&world, FIXED);
+        assert!(!lock(&world).calls.iter().any(|call| call == "InsertText"));
+    }
+}
+
+#[test]
+fn words_removed_with_none_inserted_are_pasted_or_put_back() {
+    // InsertText does nothing: the paste makes the change.
+    for act in [Act::Fail, Act::Lie] {
+        let (bus, world) = serve(vec![Field::new(PASTED)], always(&["InsertText"], act));
+        assert_eq!(fix(&bus, &world, HEARD), changed(Method::SelectAndPaste));
+        untouched(&world, FIXED);
+        // It fails once and the paste is held back: the old word goes back.
+        let (bus, world) = serve(
+            vec![Field::new(PASTED)],
+            at_call("InsertText", 1, move |_| act),
+        );
+        let edit = correction::fix(PASTED, HEARD).unwrap();
+        assert_eq!(
+            change_on(&bus, PASTED, &edit, |_, _| Err(PasteFailure::NotSent)),
+            refused(Refusal::PasteHeldBack)
+        );
+        untouched(&world, PASTED);
+    }
+    // Neither works: the word is gone, and VOCO says it can't be sure.
+    let (bus, _world) = serve(vec![Field::new(PASTED)], always(&["InsertText"], Act::Fail));
+    let edit = correction::fix(PASTED, HEARD).unwrap();
+    assert!(matches!(
+        change_on(&bus, PASTED, &edit, |_, _| Err(PasteFailure::NotSent)),
+        FieldOutcome::Uncertain { .. }
+    ));
+}
+
+#[test]
+fn a_removal_works_by_paste_too() {
+    // Said without a word: the word before it is pasted over both.
+    let pasted = "meet me at at the pier on Friday";
+    let edit = correction::fix(pasted, "me at the pier").unwrap();
+    let inert = || (Field::new(pasted), always(&["DeleteText"], Act::Lie));
+    for (field, script) in [(Field::paste_only(pasted), None), inert()] {
+        let (bus, world) = serve(vec![field], script);
+        let shared = world.clone();
+        let outcome = change_on(&bus, pasted, &edit, move |text, between| {
+            assert!(between());
+            enter(&mut lock(&shared).fields, text);
+            Ok(())
+        });
+        assert_eq!(outcome, changed(Method::SelectAndPaste));
+        untouched(&world, "meet me at the pier on Friday");
+    }
+}
+
+#[test]
+fn keys_never_go_to_another_window_or_field() {
+    let other = || Field {
+        window_active: false,
+        ..Field::paste_only("another window")
+    };
+    let away = |fields: &mut Vec<Field>| {
+        fields[0].window_active = false;
+        fields[1].window_active = true;
+    };
+    // The person turned away during the copy or the wait for the modifiers.
+    let (bus, world) = serve(vec![Field::paste_only(PASTED), other()], None);
+    assert_eq!(
+        fix_pasting(&bus, &world, HEARD, away, |_| Ok(())),
+        refused(Refusal::NotActiveWindow)
+    );
+    untouched(&world, PASTED);
+    assert_eq!(lock(&world).fields[1].string(), "another window");
+    // Or as the words were selected.
+    let script: Option<Script> = at_call("AddSelection", 1, move |fields| {
+        away(fields);
+        Act::Do
+    });
+    let (bus, world) = serve(vec![Field::paste_only(PASTED), other()], script);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::NotActiveWindow));
+    untouched(&world, PASTED);
+    assert_eq!(lock(&world).fields[1].string(), "another window");
+    // Or to another field of the same window.
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+    assert_eq!(
+        fix_pasting(&bus, &world, HEARD, |f| f[0].focused = false, |_| Ok(())),
+        refused(Refusal::NotActiveWindow)
+    );
+    untouched(&world, PASTED);
+}
+
+#[test]
+fn typing_during_the_copy_is_kept_and_refused() {
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+    assert_eq!(
+        fix_pasting(&bus, &world, HEARD, |f| f[0].enter(" ok"), |_| Ok(())),
+        refused(Refusal::Moved)
+    );
+    untouched(&world, &format!("{PASTED} ok"));
+    // The person's own selection stays theirs.
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+    let select = |fields: &mut Vec<Field>| fields[0].selection = Some((0, 4));
+    assert_eq!(
+        fix_pasting(&bus, &world, HEARD, select, |_| Ok(())),
+        refused(Refusal::Selection)
+    );
+    assert_eq!(lock(&world).fields[0].selection, Some((0, 4)));
+    assert_eq!(text(&world), PASTED);
+}
+
+#[test]
+fn typing_between_the_removal_and_the_new_word_lands_after_the_fix() {
+    let script = at_call("InsertText", 1, |fields| {
+        fields[0].enter("!");
+        Act::Do
+    });
+    let (bus, world) = serve(vec![Field::new(PASTED)], script);
+    assert!(matches!(
+        fix(&bus, &world, HEARD),
+        FieldOutcome::Uncertain { .. }
+    ));
+    assert_eq!(text(&world), format!("{FIXED}!"));
+}
+
+#[test]
+fn typing_as_the_paste_goes_in_never_keeps_the_caret_there() {
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+    let typed = |fields: &mut Vec<Field>| {
+        fields[0].enter("x");
+        Ok(())
+    };
+    let outcome = fix_pasting(&bus, &world, HEARD, |_| {}, typed);
+    assert!(matches!(outcome, FieldOutcome::Uncertain { .. }));
+    // The one key stays where it fell; the next goes to the end again.
+    untouched(&world, "meet me at the pierx on Friday");
+}
+
+#[test]
+fn an_app_that_rewrites_the_text_is_never_reported_fixed() {
+    // Completion adds to the paste a moment after it.
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+    let later = world.clone();
+    let outcome = fix_pasting(
+        &bus,
+        &world,
+        HEARD,
+        |_| {},
+        move |_| {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(60));
+                lock(&later).fields[0].insert(0, "- ");
+            });
+            Ok(())
+        },
+    );
+    assert!(
+        matches!(outcome, FieldOutcome::Uncertain { .. }),
+        "{outcome:?}"
+    );
+}
+
+#[test]
+fn a_paste_that_never_arrives_leaves_no_selection_behind() {
+    // An app that ignores Shift+Insert: a selection left there would go with
+    // the person's next key.
+    for sent in [Ok(()), Err(PasteFailure::Unknown)] {
+        let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+        let edit = correction::fix(PASTED, HEARD).unwrap();
+        let outcome = change_on(&bus, PASTED, &edit, |_, between| {
+            assert!(between());
+            sent
+        });
+        assert!(matches!(outcome, FieldOutcome::Uncertain { .. }));
+        untouched(&world, PASTED);
+    }
+}
+
+#[test]
+fn a_paste_that_may_have_gone_out_is_waited_for() {
+    // The keyboard failed after Insert and the app is slow: the word lands
+    // 200 ms later, on the selection that is still there.
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+    let later = world.clone();
+    let edit = correction::fix(PASTED, HEARD).unwrap();
+    let outcome = change_on(&bus, PASTED, &edit, |text, between| {
+        assert!(between());
+        let text = text.to_string();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            enter(&mut lock(&later).fields, &text);
+        });
+        Err(PasteFailure::Unknown)
+    });
+    assert_eq!(outcome, changed(Method::SelectAndPaste));
+    untouched(&world, FIXED);
+}
+
+#[test]
+fn a_paste_that_never_reached_the_field_touches_nothing() {
+    // No clipboard helper, a locked screen, a held modifier: the field was
+    // never asked, and the reason is the paste's, not the field's.
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+    let edit = correction::fix(PASTED, HEARD).unwrap();
+    assert_eq!(
+        change_on(&bus, PASTED, &edit, |_, _| Err(PasteFailure::NotSent)),
+        refused(Refusal::PasteHeldBack)
+    );
+    assert!(!lock(&world)
+        .calls
+        .iter()
+        .any(|call| call.starts_with("Set") || call.contains("eSelection")));
+    untouched(&world, PASTED);
+}
+
+#[test]
+fn a_field_that_selects_something_else_is_put_back() {
+    let (bus, world) = serve(
+        vec![Field::paste_only(PASTED)],
+        always(&["AddSelection", "SetSelection"], Act::Lie),
+    );
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::NotPlaced));
+    untouched(&world, PASTED);
+}
+
+#[test]
+fn an_app_that_stops_answering_is_never_guessed_at() {
+    // It hangs in the removal and does it on waking, past VOCO's deadline.
+    let script = at_call("DeleteText", 1, |_| Act::Hang(6_500));
+    let (bus, world) = serve(vec![Field::new(PASTED)], script);
+    let outcome = fix(&bus, &world, HEARD);
+    assert!(
+        matches!(outcome, FieldOutcome::Uncertain { .. }),
+        "{outcome:?}"
+    );
+    // Back within the deadline, the text says the removal was done.
+    for ms in [900, 2_600] {
+        let script = at_call("DeleteText", 1, move |_| Act::Hang(ms));
+        let (bus, world) = serve(vec![Field::new(PASTED)], script);
+        assert_eq!(fix(&bus, &world, HEARD), changed(Method::EditableText));
+        untouched(&world, FIXED);
+    }
+    // Asleep before the change: nothing is asked of it, and VOCO says so.
+    let script = at_call("CaretOffset", 2, |_| Act::Hang(1_500));
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], script);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::Unreadable));
+    std::thread::sleep(Duration::from_millis(1_500));
+    untouched(&world, PASTED);
+    // It hangs in the insertion: asked once, never twice.
+    let script = at_call("InsertText", 1, |_| Act::Hang(900));
+    let (bus, world) = serve(vec![Field::new(PASTED)], script);
+    assert_eq!(fix(&bus, &world, HEARD), changed(Method::EditableText));
+    untouched(&world, FIXED);
+}
+
+#[test]
+fn two_active_windows_with_a_focused_field_refuse() {
+    // Both end with the dictation's text: the last to be active isn't told.
+    let (bus, world) = serve(vec![Field::new(PASTED), Field::new(PASTED)], None);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::ManyFields));
+    untouched(&world, PASTED);
+    // One whose field isn't focused is no candidate.
+    let idle = Field {
+        focused: false,
+        ..Field::new(PASTED)
+    };
+    let (bus, world) = serve(vec![Field::new(PASTED), idle], None);
+    assert_eq!(fix(&bus, &world, HEARD), changed(Method::EditableText));
+    assert_eq!(lock(&world).fields[1].string(), PASTED);
+}
+
+#[test]
+fn a_field_voco_must_not_change_says_why() {
+    for (field, reason) in [
+        (
+            Field {
+                editable: false,
+                ..Field::new(PASTED)
+            },
+            Refusal::ReadOnly,
+        ),
+        (
+            Field {
+                role: ROLE_TERMINAL,
+                ..Field::new(PASTED)
+            },
+            Refusal::Terminal,
+        ),
+        (
+            Field {
+                role: ROLE_PASSWORD_TEXT,
+                ..Field::new(PASTED)
+            },
+            Refusal::Password,
+        ),
+        (
+            Field {
+                focused: false,
+                ..Field::new(PASTED)
+            },
+            Refusal::NoField,
+        ),
+    ] {
+        let (bus, world) = serve(vec![field], None);
+        assert_eq!(fix(&bus, &world, HEARD), refused(reason));
+        untouched(&world, PASTED);
+    }
+}
+
+#[test]
+fn a_confined_voco_says_it_isnt_allowed() {
+    let (bus, world) = serve(vec![Field::new(PASTED)], None);
+    lock(&world).confined = true;
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::Denied));
+    untouched(&world, PASTED);
+}

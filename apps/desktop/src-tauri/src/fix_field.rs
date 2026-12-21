@@ -21,6 +21,7 @@
 //! keyboards send no key but Shift and Insert. Password fields are refused.
 //! The interface's calls block, so this runs off the main thread.
 
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use glib::variant::{ObjectPath, ToVariant};
@@ -28,11 +29,23 @@ use glib::{Variant, VariantTy};
 use webkit2gtk::gio;
 
 const CALL_TIMEOUT_MS: i32 = 600;
-/// How long finding the focused field may take, LibreOffice's large trees
-/// included (the research measured 377 ms there by walking).
+/// How long finding the focused field in one window may take, LibreOffice's
+/// large trees included (the research measured 377 ms there by walking).
 const FIND_DEADLINE: Duration = Duration::from_millis(2500);
+/// How long looking through every app may take. An app that doesn't answer
+/// costs one CALL_TIMEOUT_MS, and must not keep VOCO from the one that does.
+const LOOK_DEADLINE: Duration = Duration::from_secs(6);
 /// How long the field may take to show a change.
 const SETTLE_DEADLINE: Duration = Duration::from_secs(3);
+/// How long VOCO waits for an app that stops answering halfway. It does what
+/// it was asked once it wakes, so giving up between the removal and the new
+/// words would lose the old ones.
+const WAKE_DEADLINE: Duration = Duration::from_secs(if cfg!(test) { 4 } else { 10 });
+/// How long a removal may take to show before EditableText counts as inert.
+const REMOVE_DEADLINE: Duration = Duration::from_millis(1500);
+/// A change counts only when it still reads back this much later: an app may
+/// rewrite its text in answer to one, as completion and formatting do.
+const STEADY: Duration = Duration::from_millis(150);
 const MAX_NODES: usize = 20_000;
 
 const STATE_ACTIVE: u32 = 1;
@@ -44,6 +57,8 @@ const ROLE_TERMINAL: u32 = 60;
 const ROLE_APPLICATION: u32 = 75;
 const ROLE_DESKTOP_FRAME: u32 = 14;
 const ROLE_FILLER: u32 = 20;
+const ROLE_TEXT: u32 = 61;
+const ROLE_ENTRY: u32 = 79;
 
 /// What became of a fix in the field.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -72,6 +87,14 @@ pub enum Refusal {
     Unreadable,
     /// No focused editable field was found in the active window.
     NoField,
+    /// The accessibility bus's policy keeps VOCO from other apps' text.
+    Denied,
+    /// None was found, and an app didn't answer while VOCO looked.
+    NoAnswer,
+    /// The focused text can't be edited.
+    ReadOnly,
+    /// More than one window says it is active and holds the focused field.
+    ManyFields,
     Terminal,
     Password,
     NotActiveWindow,
@@ -88,15 +111,28 @@ pub enum Refusal {
     PasteHeldBack,
 }
 
+/// Why a paste failed: whether its keys may have reached the field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteFailure {
+    NotSent,
+    Unknown,
+}
+
 impl Refusal {
     /// What the person reads, after "VOCO didn't change anything: ".
     pub fn message(self) -> &'static str {
         match self {
             Self::Unreadable => "it couldn't read the field you're typing in",
             Self::NoField => "it couldn't find the field you're typing in",
+            Self::Denied => "VOCO isn't allowed to read text in other apps here, as in its snap",
+            Self::NoAnswer => {
+                "it couldn't find the field you're typing in, and an app isn't answering"
+            }
+            Self::ReadOnly => "the text you're in is read-only",
+            Self::ManyFields => "more than one window says you're typing in it",
             Self::Terminal => "it can't fix text in a terminal yet",
             Self::Password => "it never changes a password field",
-            Self::NotActiveWindow => "the window you dictated into isn't the active one",
+            Self::NotActiveWindow => "you moved to another window or field",
             Self::Selection => "text is selected in the field",
             Self::Moved => "the text before the cursor isn't what VOCO typed",
             Self::OffsetsUnsure => "it couldn't be sure where each character is",
@@ -109,13 +145,24 @@ impl Refusal {
 
 type Obj = (String, ObjectPath);
 
-struct Bus(gio::DBusConnection);
+struct Bus {
+    connection: gio::DBusConnection,
+    /// A call was refused by policy, as strict confinement refuses the snap's.
+    denied: Cell<bool>,
+}
 
 fn path(value: &str) -> Option<ObjectPath> {
     ObjectPath::try_from(value).ok()
 }
 
 impl Bus {
+    fn new(connection: gio::DBusConnection) -> Self {
+        Self {
+            connection,
+            denied: Cell::new(false),
+        }
+    }
+
     /// The accessibility bus of this session, from the session bus.
     fn connect() -> Option<Self> {
         let session = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok()?;
@@ -142,7 +189,7 @@ impl Bus {
             gio::Cancellable::NONE,
         )
         .ok()
-        .map(Self)
+        .map(Self::new)
     }
 
     fn call(
@@ -152,7 +199,7 @@ impl Bus {
         method: &str,
         args: Option<Variant>,
     ) -> Option<Variant> {
-        self.0
+        self.connection
             .call_sync(
                 Some(&obj.0),
                 obj.1.as_str(),
@@ -164,6 +211,16 @@ impl Bus {
                 CALL_TIMEOUT_MS,
                 gio::Cancellable::NONE,
             )
+            .map_err(|error| {
+                // GDBus names the peer's error in its message; gio-rs binds no
+                // domain for it.
+                if error
+                    .message()
+                    .contains("org.freedesktop.DBus.Error.AccessDenied")
+                {
+                    self.denied.set(true);
+                }
+            })
             .ok()
     }
 
@@ -182,15 +239,29 @@ impl Bus {
     }
 
     fn children(&self, obj: &Obj) -> Vec<Obj> {
-        self.accessible(obj, "GetChildren")
-            .and_then(|reply| reply.child_value(0).get::<Vec<(String, ObjectPath)>>())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(name, path)| !name.is_empty() && path.as_str() != "/org/a11y/atspi/null")
-            .collect()
+        self.children_told(obj).unwrap_or_default()
+    }
+
+    /// None when the object didn't answer.
+    fn children_told(&self, obj: &Obj) -> Option<Vec<Obj>> {
+        let children = self
+            .accessible(obj, "GetChildren")?
+            .child_value(0)
+            .get::<Vec<(String, ObjectPath)>>()?;
+        Some(
+            children
+                .into_iter()
+                .filter(|(name, path)| !name.is_empty() && path.as_str() != "/org/a11y/atspi/null")
+                .collect(),
+        )
     }
 
     fn states(&self, obj: &Obj) -> u64 {
+        self.states_told(obj).unwrap_or(0)
+    }
+
+    /// None when the object didn't answer.
+    fn states_told(&self, obj: &Obj) -> Option<u64> {
         self.accessible(obj, "GetState")
             .and_then(|reply| reply.child_value(0).get::<Vec<u32>>())
             .map(|words| {
@@ -200,7 +271,6 @@ impl Bus {
                     .enumerate()
                     .fold(0, |all, (i, word)| all | (u64::from(*word) << (32 * i)))
             })
-            .unwrap_or(0)
     }
 
     fn role(&self, obj: &Obj) -> Option<u32> {
@@ -373,7 +443,9 @@ fn from_unit(chars: &[char], offset: i32, unit: Unit) -> Option<usize> {
     (at == offset).then_some(chars.len())
 }
 
-/// The focused, editable object with a Text interface in an active window.
+/// The focused, editable object with a Text interface in an active window. A
+/// window can go on calling itself active after focus left it, so every
+/// active window is looked at, and two that hold a focused field refuse.
 fn find_field(bus: &Bus) -> Result<Obj, Refusal> {
     let started = Instant::now();
     let root = (
@@ -382,29 +454,60 @@ fn find_field(bus: &Bus) -> Result<Obj, Refusal> {
     );
     let apps = bus.children(&root);
     if apps.is_empty() {
-        return Err(Refusal::Unreadable);
+        return Err(if bus.denied.get() {
+            Refusal::Denied
+        } else {
+            Refusal::Unreadable
+        });
     }
-    let mut walk = Walk {
-        bus,
-        started,
-        nodes: 0,
-    };
+    let mut found: Vec<Result<Obj, Refusal>> = Vec::new();
+    let (mut read_only, mut unanswered) = (false, false);
     for app in &apps {
-        for top in bus.children(app) {
-            if bus.states(&top) & (1 << STATE_ACTIVE) != 0 {
-                if let Some(field) = walk.focused_field(top)? {
-                    return Ok(field);
-                }
+        if started.elapsed() > LOOK_DEADLINE {
+            unanswered = true;
+            break;
+        }
+        let Some(windows) = bus.children_told(app) else {
+            unanswered = true;
+            continue;
+        };
+        for top in windows {
+            if bus.states(&top) & (1 << STATE_ACTIVE) == 0 {
+                continue;
+            }
+            let mut walk = Walk {
+                bus,
+                started: Instant::now(),
+                nodes: 0,
+                read_only: false,
+            };
+            match walk.focused_field(top) {
+                Ok(Some(field)) => found.push(Ok(field)),
+                Ok(None) => read_only |= walk.read_only,
+                Err(reason) => found.push(Err(reason)),
             }
         }
     }
-    Err(Refusal::NoField)
+    if found.len() > 1 {
+        return Err(Refusal::ManyFields);
+    }
+    found.pop().unwrap_or(Err(if bus.denied.get() {
+        Refusal::Denied
+    } else if read_only {
+        Refusal::ReadOnly
+    } else if unanswered {
+        Refusal::NoAnswer
+    } else {
+        Refusal::NoField
+    }))
 }
 
 struct Walk<'a> {
     bus: &'a Bus,
     started: Instant,
     nodes: usize,
+    /// A focused text that can't be edited was passed.
+    read_only: bool,
 }
 
 impl Walk<'_> {
@@ -436,6 +539,7 @@ impl Walk<'_> {
                         found = Some(node);
                         continue;
                     }
+                    Some(ROLE_TEXT | ROLE_ENTRY) => self.read_only = true,
                     _ => {}
                 }
             }
@@ -531,42 +635,76 @@ fn locate(
     }
 }
 
-/// Polls until the field's whole text is `expected`, nothing is selected and
-/// the caret stands at `caret` (a char index of `expected`).
-fn verified(bus: &Bus, obj: &Obj, expected: &[char], caret: usize, unit: Unit) -> bool {
-    let want_text = fold(&expected.iter().collect::<String>());
-    let want_caret = to_unit(expected, caret, unit);
-    let deadline = Instant::now() + SETTLE_DEADLINE;
+/// The field's text as it reads now, against the texts it may hold.
+fn reads_as(now: &Read, text: &[char]) -> bool {
+    fold(&now.text) == fold(&text.iter().collect::<String>())
+}
+
+/// Whether the field's whole text is `expected`, nothing is selected and the
+/// caret stands at `caret` (a char index of `expected`).
+fn stands(bus: &Bus, obj: &Obj, expected: &[char], caret: usize, unit: Unit) -> bool {
+    read(bus, obj)
+        .is_some_and(|now| reads_as(&now, expected) && now.caret == to_unit(expected, caret, unit))
+        && unselected(bus, obj)
+}
+
+fn unselected(bus: &Bus, obj: &Obj) -> bool {
+    bus.selections(obj)
+        .is_some_and(|ranges| ranges.iter().all(|(a, b)| a == b))
+}
+
+/// Polls the field until `done`, for `limit` where it answers.
+fn wait_for(bus: &Bus, obj: &Obj, limit: Duration, done: impl Fn(&Read) -> bool) -> bool {
+    let started = Instant::now();
+    let mut limit = started + limit;
     loop {
-        let ok = read(bus, obj)
-            .is_some_and(|now| fold(&now.text) == want_text && now.caret == want_caret)
-            && bus
-                .selections(obj)
-                .is_some_and(|ranges| ranges.iter().all(|(a, b)| a == b));
-        if ok || Instant::now() >= deadline {
-            return ok;
+        match read(bus, obj) {
+            Some(now) if done(&now) => return true,
+            Some(_) if Instant::now() >= limit => return false,
+            None if started.elapsed() >= WAKE_DEADLINE => return false,
+            Some(_) => {}
+            // Asleep: what it was asked to do comes after it wakes.
+            None => limit = limit.max(Instant::now() + REMOVE_DEADLINE),
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
 /// Waits until the text reads as `expected`, then leaves nothing selected
-/// and the caret at the end of the change, as the next paste needs them.
+/// and the caret at the end of the change, as the next paste needs them, and
+/// checks that it stays so.
 fn settle(bus: &Bus, obj: &Obj, expected: &[char], caret: usize, unit: Unit) -> bool {
-    let want_text = fold(&expected.iter().collect::<String>());
-    let deadline = Instant::now() + SETTLE_DEADLINE;
-    while !read(bus, obj).is_some_and(|now| fold(&now.text) == want_text) {
-        if Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    if !wait_for(bus, obj, SETTLE_DEADLINE, |now| reads_as(now, expected)) {
+        return false;
     }
     bus.remove_selections(obj);
     let want = to_unit(expected, caret, unit);
     if bus.caret(obj) != Some(want) {
         bus.set_caret(obj, want);
     }
-    verified(bus, obj, expected, caret, unit)
+    let deadline = Instant::now() + SETTLE_DEADLINE;
+    loop {
+        if stands(bus, obj, expected, caret, unit) {
+            std::thread::sleep(STEADY);
+            if stands(bus, obj, expected, caret, unit) {
+                return true;
+            }
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Why keys wouldn't reach `field` now: it isn't focused, its window isn't
+/// the active one, or it doesn't say.
+fn keyboard_elsewhere(bus: &Bus, field: &Obj) -> Option<Refusal> {
+    match bus.states_told(field) {
+        None => Some(Refusal::Unreadable),
+        Some(states) if states & (1 << STATE_FOCUSED) == 0 => Some(Refusal::NotActiveWindow),
+        Some(_) => (!window_active(bus, field)).then_some(Refusal::NotActiveWindow),
+    }
 }
 
 /// The length InsertText takes beside its text: bytes, as libatspi documents
@@ -582,21 +720,94 @@ fn insert_length(toolkit: &str, text: &str) -> i32 {
 
 /// Makes `edit` to `pasted`, the text VOCO pasted last, in the focused field.
 /// `paste` pastes text through VOCO's desktop paste, running its argument
-/// between the copy and the keys.
+/// between the copy and the keys, which go out only when that says yes.
 pub fn change(
     pasted: &str,
     edit: &crate::correction::Edit,
-    paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), String>,
+    paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
+) -> FieldOutcome {
+    match Bus::connect() {
+        Some(bus) => change_on(&bus, pasted, edit, paste),
+        None => FieldOutcome::Refused {
+            reason: Refusal::Unreadable,
+        },
+    }
+}
+
+/// The field as VOCO found it, and the change asked for: char indices of
+/// `chars`, offsets in `unit`.
+struct Plan<'a> {
+    chars: Vec<char>,
+    /// The caret, after the pasted text.
+    caret: usize,
+    unit: Unit,
+    /// The words to replace, `from == to` for words only added.
+    from: usize,
+    to: usize,
+    replacement: &'a str,
+    /// EditableText already removed the old words and added nothing.
+    removed: bool,
+    toolkit: &'a str,
+}
+
+impl Plan<'_> {
+    fn at(&self, index: usize) -> i32 {
+        to_unit(&self.chars, index, self.unit)
+    }
+
+    /// The whole text and the caret once `from..to` holds `text`.
+    fn with(&self, text: &str) -> (Vec<char>, usize) {
+        let new: Vec<char> = text.chars().collect();
+        let caret = self.caret - (self.to - self.from) + new.len();
+        let chars = self.chars[..self.from]
+            .iter()
+            .chain(&new)
+            .chain(&self.chars[self.to..])
+            .copied()
+            .collect();
+        (chars, caret)
+    }
+
+    fn fixed(&self) -> (Vec<char>, usize) {
+        self.with(self.replacement)
+    }
+
+    /// Where the pasted text ends now, if `now` holds the new words in their
+    /// place with something typed beside them, and all the text around them.
+    fn typed_into(&self, now: &Read) -> Option<i32> {
+        let fold = |c: &char| if *c == '\u{a0}' { ' ' } else { *c };
+        let text: Vec<char> = now.text.chars().collect();
+        let (head, tail) = (&self.chars[..self.from], &self.chars[self.to..]);
+        let end = text.len().checked_sub(tail.len())?;
+        let place = text.get(head.len()..end)?;
+        let same = |a: &[char], b: &[char]| a.iter().map(fold).eq(b.iter().map(fold));
+        let new: Vec<char> = self.replacement.chars().collect();
+        (place.len() > new.len()
+            && same(&text[..head.len()], head)
+            && same(&text[end..], tail)
+            && place.windows(new.len()).any(|run| same(run, &new)))
+        .then(|| to_unit(&text, end + (self.caret - self.to), self.unit))
+    }
+}
+
+fn uncertain(detail: &str) -> FieldOutcome {
+    FieldOutcome::Uncertain {
+        detail: detail.into(),
+    }
+}
+
+fn change_on(
+    bus: &Bus,
+    pasted: &str,
+    edit: &crate::correction::Edit,
+    paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     let refused = |reason| FieldOutcome::Refused { reason };
-    let Some(bus) = Bus::connect() else {
-        return refused(Refusal::Unreadable);
-    };
-    let field = match find_field(&bus) {
+    let field = match find_field(bus) {
         Ok(field) => field,
         Err(reason) => return refused(reason),
     };
-    if !window_active(&bus, &field) {
+    if !window_active(bus, &field) {
         return refused(Refusal::NotActiveWindow);
     }
     match bus.selections(&field) {
@@ -604,7 +815,12 @@ pub fn change(
         Some(ranges) if ranges.iter().any(|(a, b)| a != b) => return refused(Refusal::Selection),
         Some(_) => {}
     }
-    let Some(now) = read(&bus, &field) else {
+    let toolkit = bus.toolkit(&field);
+    let editable_text = bus
+        .interfaces(&field)
+        .iter()
+        .any(|name| name == "org.a11y.atspi.EditableText");
+    let Some(now) = read(bus, &field) else {
         return refused(Refusal::Unreadable);
     };
     let chars: Vec<char> = now.text.chars().collect();
@@ -612,125 +828,262 @@ pub fn change(
     // The edit's byte offsets in the pasted text, as char indices.
     let start = pasted[..edit.start].chars().count();
     let end = pasted[..edit.end].chars().count();
-    let located = match locate(&bus, &field, &chars, now.caret, &pasted_chars, (start, end)) {
+    let located = match locate(bus, &field, &chars, now.caret, &pasted_chars, (start, end)) {
         Ok(located) => located,
         Err(reason) => return refused(reason),
     };
-    let (c, unit) = (located.caret, located.unit);
-    let base = c - pasted_chars.len();
-    let replacement: Vec<char> = edit.replacement.chars().collect();
-    let expected: Vec<char> = chars[..base + start]
-        .iter()
-        .chain(&replacement)
-        .chain(&chars[base + end..])
-        .copied()
-        .collect();
-    let new_caret = c - (end - start) + replacement.len();
-    let at = |index: usize| to_unit(&chars, index, unit);
-
-    if bus
-        .interfaces(&field)
-        .iter()
-        .any(|name| name == "org.a11y.atspi.EditableText")
-    {
-        // EditableText counts in the unit its Text interface reads back in:
-        // code points in GTK, UTF-16 in Qt and LibreOffice, an emoji before
-        // the change included (research/voice-correction-checked-2026-11).
-        let toolkit = bus.toolkit(&field);
-        let mut acted = false;
-        if end > start {
-            acted |= bus.edit(
-                &field,
-                "DeleteText",
-                (at(base + start), at(base + end)).to_variant(),
-            );
+    let base = located.caret - pasted_chars.len();
+    let mut plan = Plan {
+        chars,
+        caret: located.caret,
+        unit: located.unit,
+        from: base + start,
+        to: base + end,
+        replacement: &edit.replacement,
+        removed: false,
+        toolkit: &toolkit,
+    };
+    let mut removed = None;
+    // Nothing comes between `locate`, which read the words at their offsets,
+    // and the removal there.
+    if editable_text {
+        match edit_text(bus, &field, &plan) {
+            Edited::Done(outcome) => return outcome,
+            // The interface is there but does nothing: paste instead.
+            Edited::Untouched => {}
+            // The old words went and the new ones didn't come: paste them
+            // where the old ones stood.
+            Edited::Removed => {
+                let words: String = plan.chars[plan.from..plan.to].iter().collect();
+                let (chars, caret) = plan.with("");
+                plan = Plan {
+                    chars,
+                    caret,
+                    to: plan.from,
+                    removed: true,
+                    ..plan
+                };
+                removed = Some(words);
+            }
         }
-        if !replacement.is_empty() {
-            let text = edit.replacement.as_str();
-            acted |= bus.edit(
-                &field,
-                "InsertText",
-                (at(base + start), text, insert_length(&toolkit, text)).to_variant(),
-            );
+    }
+    // Nothing can be pasted over words that only go: the word before them is
+    // pasted over itself and them.
+    let widened: String;
+    if plan.replacement.is_empty() {
+        let kept = plan.chars[base..plan.from]
+            .iter()
+            .rposition(|c| c.is_whitespace())
+            .map_or(base, |at| base + at + 1);
+        if kept == plan.from {
+            return refused(Refusal::CantRemove);
         }
-        let after = read(&bus, &field);
-        if !acted
-            && after
-                .as_ref()
-                .is_some_and(|after| after.text == now.text && after.caret == now.caret)
-        {
-            // The interface is there but does nothing: fall through to paste.
-        } else {
-            return if settle(&bus, &field, &expected, new_caret, unit) {
-                FieldOutcome::Changed {
-                    method: Method::EditableText,
-                }
+        widened = plan.chars[kept..plan.from].iter().collect();
+        plan.from = kept;
+        plan.replacement = &widened;
+    }
+    let outcome = select_and_paste(bus, &field, &plan, paste);
+    match (outcome, removed) {
+        // Nothing took their place, so the old words go back.
+        (FieldOutcome::Refused { reason }, Some(words)) => {
+            insert(bus, &field, &plan, &words);
+            let (chars, caret) = plan.with(&words);
+            if settle(bus, &field, &chars, caret, plan.unit) {
+                refused(reason)
             } else {
-                FieldOutcome::Uncertain {
-                    detail: "the field didn't read back as fixed".into(),
-                }
+                uncertain("the old words couldn't be put back")
+            }
+        }
+        (outcome, _) => outcome,
+    }
+}
+
+fn insert(bus: &Bus, field: &Obj, plan: &Plan, text: &str) -> bool {
+    bus.edit(
+        field,
+        "InsertText",
+        (plan.at(plan.from), text, insert_length(plan.toolkit, text)).to_variant(),
+    )
+}
+
+/// How far EditableText got.
+enum Edited {
+    Done(FieldOutcome),
+    /// It changed nothing.
+    Untouched,
+    /// It removed the old words and added nothing.
+    Removed,
+}
+
+/// The change through EditableText. It counts in the unit its Text interface
+/// reads back in: code points in GTK, UTF-16 in Qt and LibreOffice, an emoji
+/// before the change included (research/voice-correction-checked-2026-11).
+/// What each step answers is never trusted, nor sent again: the text says
+/// what it did, and words go in only once the old ones read back as gone, so
+/// a removal that did nothing never leaves both.
+fn edit_text(bus: &Bus, field: &Obj, plan: &Plan) -> Edited {
+    let (without, _) = plan.with("");
+    if plan.to > plan.from {
+        let range = (plan.at(plan.from), plan.at(plan.to));
+        bus.edit(field, "DeleteText", range.to_variant());
+        // Typing goes in at the caret, after the pasted text: the text before
+        // it still says whether the removal is done.
+        let upto = plan.caret - (plan.to - plan.from);
+        let head = fold(&without[..upto].iter().collect::<String>());
+        let removed = wait_for(bus, field, REMOVE_DEADLINE, |now| {
+            fold(&now.text).starts_with(&head) && !reads_as(now, &plan.chars)
+        });
+        if !removed {
+            return if read(bus, field).is_some_and(|now| reads_as(&now, &plan.chars)) {
+                Edited::Untouched
+            } else {
+                Edited::Done(uncertain("the field didn't read back without the words"))
             };
         }
     }
-
-    if replacement.is_empty() {
-        return refused(Refusal::CantRemove);
+    if !plan.replacement.is_empty() {
+        insert(bus, field, plan, plan.replacement);
     }
-    let (from, to) = (at(base + start), at(base + end));
-    let mut placed = false;
+    let (fixed, caret) = plan.fixed();
+    if settle(bus, field, &fixed, caret, plan.unit) {
+        return Edited::Done(FieldOutcome::Changed {
+            method: Method::EditableText,
+        });
+    }
+    match read(bus, field) {
+        Some(now) if reads_as(&now, &without) && !plan.replacement.is_empty() => {
+            if plan.to > plan.from {
+                Edited::Removed
+            } else {
+                Edited::Untouched
+            }
+        }
+        _ => Edited::Done(uncertain("the field didn't read back as fixed")),
+    }
+}
+
+/// How far the paste's check of the field got.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placing {
+    NotAsked,
+    Refused(Refusal),
+    /// It selected the words or moved the caret, then refused.
+    Failed(Refusal),
+    Ready,
+}
+
+/// A paste leaves the caret after the new words, in the middle of the text,
+/// where the keys of someone typing on would go. Moves it after the pasted
+/// text, and again while keys that were on their way still land beside the new
+/// words. True when any did.
+fn keep_typing_apart(bus: &Bus, field: &Obj, plan: &Plan) -> bool {
+    let (fixed, caret) = plan.fixed();
+    let want = to_unit(&fixed, caret, plan.unit);
+    let mut typed = false;
+    let until = Instant::now() + STEADY;
+    while Instant::now() < until {
+        let Some(now) = read(bus, field) else { break };
+        let at = plan.typed_into(&now);
+        typed |= at.is_some();
+        let at = at.or_else(|| reads_as(&now, &fixed).then_some(want));
+        if at.is_some_and(|at| at != now.caret) {
+            bus.set_caret(field, at.unwrap_or(want));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    typed
+}
+
+/// The change by selecting the words and one paste over them.
+fn select_and_paste(
+    bus: &Bus,
+    field: &Obj,
+    plan: &Plan,
+    paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
+) -> FieldOutcome {
+    let refused = |reason| FieldOutcome::Refused { reason };
+    let (from, to) = (plan.at(plan.from), plan.at(plan.to));
+    let mut placing = Placing::NotAsked;
+    // The copy and the wait for the shortcut's modifiers can take seconds, in
+    // which the person may type or turn to another window: the field is
+    // looked at again here, just before the keys.
     let mut place = || {
-        placed = if from == to {
-            bus.set_caret(&field, from)
-                && bus.caret(&field) == Some(from)
-                && bus
-                    .selections(&field)
-                    .is_some_and(|ranges| ranges.iter().all(|(a, b)| a == b))
+        let refusal = keyboard_elsewhere(bus, field).or_else(|| match read(bus, field) {
+            Some(now) if !reads_as(&now, &plan.chars) => Some(Refusal::Moved),
+            // Where a removal leaves the caret is the app's affair.
+            Some(now) if !plan.removed && now.caret != plan.at(plan.caret) => Some(Refusal::Moved),
+            Some(_) if !unselected(bus, field) => Some(Refusal::Selection),
+            Some(_) => None,
+            None => Some(Refusal::Unreadable),
+        });
+        placing = refusal.map_or(Placing::Ready, Placing::Refused);
+        if placing != Placing::Ready {
+            return false;
+        }
+        let placed = if from == to {
+            bus.set_caret(field, from) && bus.caret(field) == Some(from) && unselected(bus, field)
         } else {
             // Three reads must agree: the selection's offsets, the text between
             // them and the caret at one of its ends. Chromium reads a selection
             // back one lower for each character outside the Basic Multilingual
             // Plane before it, which this refuses.
-            bus.select(&field, from, to)
+            bus.select(field, from, to)
                 && bus
-                    .selections(&field)
+                    .selections(field)
                     .is_some_and(|ranges| ranges.first() == Some(&(from, to)))
-                && bus.text(&field, from, to).is_some_and(|text| {
-                    fold(&text) == fold(&chars[base + start..base + end].iter().collect::<String>())
+                && bus.text(field, from, to).is_some_and(|text| {
+                    fold(&text) == fold(&plan.chars[plan.from..plan.to].iter().collect::<String>())
                 })
                 && bus
-                    .caret(&field)
+                    .caret(field)
                     .is_some_and(|caret| caret == from || caret == to)
         };
-        placed
+        // Last of all: keys go to the window that has the keyboard, whatever
+        // this field holds.
+        let elsewhere = keyboard_elsewhere(bus, field);
+        if let Some(reason) = elsewhere.or((!placed).then_some(Refusal::NotPlaced)) {
+            placing = Placing::Failed(reason);
+        }
+        placing == Placing::Ready
     };
-    match paste(&edit.replacement, &mut place) {
-        Ok(()) if settle(&bus, &field, &expected, new_caret, unit) => FieldOutcome::Changed {
-            method: Method::SelectAndPaste,
-        },
-        Ok(()) => FieldOutcome::Uncertain {
-            detail: "the field didn't read back as fixed after the paste".into(),
-        },
-        Err(_) if !placed => {
-            // Nothing was sent. The attempt may have left a selection or moved
-            // the caret, where the next paste would land: put both back.
-            let back = settle(&bus, &field, &chars, c, unit);
-            if back {
-                refused(Refusal::NotPlaced)
-            } else {
-                FieldOutcome::Uncertain {
-                    detail: "the selection couldn't be put back".into(),
-                }
+    let sent = paste(plan.replacement, &mut place);
+    // Puts back the selection and the caret this left, where the next paste
+    // or the person's next key would land.
+    let put_back = || settle(bus, field, &plan.chars, plan.caret, plan.unit);
+    let reason = match (sent, placing) {
+        (Ok(()) | Err(PasteFailure::Unknown), Placing::Ready) => {
+            let (fixed, caret) = plan.fixed();
+            wait_for(bus, field, SETTLE_DEADLINE, |now| {
+                reads_as(now, &fixed) || plan.typed_into(now).is_some()
+            });
+            if keep_typing_apart(bus, field, plan) {
+                return uncertain("something was typed as the paste went in");
             }
-        }
-        Err(error) => {
-            if settle(&bus, &field, &chars, c, unit) {
-                refused(Refusal::PasteHeldBack)
-            } else {
-                FieldOutcome::Uncertain { detail: error }
+            if settle(bus, field, &fixed, caret, plan.unit) {
+                return FieldOutcome::Changed {
+                    method: Method::SelectAndPaste,
+                };
             }
+            if read(bus, field).is_some_and(|now| reads_as(&now, &plan.chars)) {
+                put_back();
+            }
+            return uncertain("the field didn't read back as fixed after the paste");
         }
+        (_, Placing::NotAsked) => return refused(Refusal::PasteHeldBack),
+        (_, Placing::Refused(reason)) => return refused(reason),
+        (_, Placing::Failed(reason)) => reason,
+        (Err(PasteFailure::NotSent), Placing::Ready) => Refusal::PasteHeldBack,
+    };
+    if put_back() {
+        refused(reason)
+    } else {
+        uncertain("the selection couldn't be put back")
     }
 }
+
+#[cfg(test)]
+#[path = "fix_field_tests.rs"]
+mod adversarial;
 
 #[cfg(test)]
 mod tests {
@@ -781,25 +1134,30 @@ mod tests {
         let dir = Path::new(&dir);
         let edit = crate::correction::fix(&pasted, &heard).expect("the rule fixes the case");
         let mut asked = false;
+        let started = Instant::now();
         let outcome = change(&pasted, &edit, |text, between| {
             asked = true;
             put(dir, "copy", text);
             if wait(&dir.join("copied")).as_deref() != Some("ok") {
-                return Err("the harness couldn't copy".into());
+                return Err(PasteFailure::NotSent);
             }
             if !between() {
                 put(dir, "keys", "no");
-                return Err("the field changed before the keys".into());
+                return Err(PasteFailure::NotSent);
             }
             put(dir, "keys", "yes");
             match wait(&dir.join("sent")).as_deref() {
                 Some("ok") => Ok(()),
-                _ => Err("the harness couldn't send the keys".into()),
+                _ => Err(PasteFailure::Unknown),
             }
         });
         println!(
             "VOCO_FIX_E2E {}",
-            serde_json::json!({"outcome": outcome, "pasteAsked": asked})
+            serde_json::json!({
+                "outcome": outcome,
+                "pasteAsked": asked,
+                "ms": started.elapsed().as_millis() as u64,
+            })
         );
     }
 

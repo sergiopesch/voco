@@ -36,16 +36,18 @@ setup and pull requests.
   rule is the research's checked rule (`correction.rs`,
   research/voice-correction-checked-2026-11): it changes only between two
   anchor words, at the one place that fits best, by at most half the words
-  between them, and refuses when another place fits as well. The field must
+  between them, rounded up, and refuses when another place fits as well. The field must
   be the focused, editable text of the active window, read through the
   accessibility bus (`fix_field.rs`), with nothing selected and the text before
   the caret ending exactly with what VOCO pasted; the change goes through the
   field's EditableText, or else its selection and one paste, and counts only
-  when the whole text reads back as fixed. Anything else refuses and changes
-  nothing: terminals and password fields always. Refusing is normal, and the
+  when the whole text reads back as fixed. Anything else refuses and leaves
+  the text as it was, or, when the change was begun and can't be read back,
+  says VOCO isn't sure: terminals and fields that say they hold a password
+  always refuse. Refusing is normal, and the
   notification says why without naming a word. VOCO keeps the last
   dictation's pasted text, at most its last 4,000 characters, in memory only,
-  until the next dictation or a paste it can't account for; it never reaches
+  until another dictation is typed or VOCO quits; it never reaches
   disk, logs, metrics, the crash journal or Review, and neither do the words
   said for a fix or the field's text.
 - No assistant, conversation, enhancement, appearance or per-app settings.
@@ -777,9 +779,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   and its own socket, beside `voco --toggle`'s; on X11 VOCO grabs it as it grabs
   the dictation shortcut; in the snap on GNOME Wayland the first start after
   setup is complete adds a second custom shortcut, "VOCO fix", once, never over
-  keys something else uses, and one removed in GNOME Settings stays removed;
-  elsewhere the desktop binds `voco --fix` as it binds `voco --toggle`. Presses within 600 ms of the last are one held
-  key. It never starts anything behind a lock, and a press before the renderer
+  keys something else uses, VOCO's own dictation shortcut included, and one
+  removed in GNOME Settings stays removed; Reset removes both entries;
+  elsewhere the desktop binds `voco --fix` as it binds `voco --toggle`. A held
+  key's repeats are told from presses as `voco --toggle`'s are, apart from
+  them, and a `voco --fix` holds pastes back for its modifier as a toggle does,
+  since a fix pressed while dictating first types the last words. On X11 it
+  gives way while the dictation shortcut is Super+Z. It never starts anything behind a lock, and a press before the renderer
   is ready is dropped, not queued.
 - The presets (`Preset` in `lib.rs`, in the tray's order) are Super+X, the
   default for a new setup and for a reset or repair, then Alt+D and
@@ -1075,23 +1081,47 @@ and the update check. [The snap](#the-snap) lists its rules.
   journaled or traced with its words. Its session start asks Rust to lean
   toward the last dictation's words (`fix_check`); Rust names them from what it
   pasted, never the webview, and adds the user's My words after them.
-- The record of pasted text follows `correlated_desktop_paste`: a new dictation
-  starts a new record, a `no-mutation` paste adds nothing, and any other failed
-  or uncertain paste marks it broken, which refuses every fix until the next
-  dictation. A fix that changed the field updates the record; an uncertain one
-  marks it broken.
-- Each check is made again on the live field just before the change, never
-  from an earlier look: the active window, no selection, the text before the
+- The record of pasted text follows `correlated_desktop_paste`, by its
+  recognition session: another dictation's first paste starts a new record, a
+  `no-mutation` or `rejected` paste typed nothing and adds nothing, and an
+  uncertain one refuses every fix until another dictation is typed. So does a
+  fix whose result is uncertain; one that changed the field updates the
+  record. A dictation the browser extension writes replaces the record with
+  none, so a fix never reaches back past it.
+- The checks are made on the live field and nothing comes between the last of
+  them and the change: the active window, no selection, the text before the
   caret, and offsets that read the pasted text and the span back in exactly
-  one unit (code points or UTF-16). The select-and-paste rung pastes only after
-  the selection reads back three ways, and its paste goes through
-  `desktop_paste_after`, whose origin, lock and modifier checks still run. A
-  rung that fails puts the caret and selection back or reports uncertain.
-- `scripts/test-fix-text.py` makes real fixes in a headless GNOME Shell on
-  Wayland, in GTK 3 and GTK 4 entries and text views, a GTK 3 password entry,
-  gedit, GNOME Text Editor and a WebKitGTK textarea: fixed where it should be,
-  and untouched after a selection, a moved caret, typing after the paste or in
-  the password field.
+  one unit (code points or UTF-16). Two active windows that each hold a
+  focused field refuse.
+- What EditableText answers is never trusted and never asked twice: the text
+  says what it did. New words go in only once the old ones read back as gone.
+  Words removed with none inserted are pasted instead or put back, and an app
+  that stops answering halfway gets 10 s to wake.
+- The select-and-paste rung looks at the field again after the copy and the
+  modifier wait, which can take seconds: still focused, in the active window,
+  the same text, caret and no selection. It pastes only after the selection
+  reads back three ways, and asks for the active window last of all. Its paste
+  goes through `desktop_paste_after`, whose origin, lock and modifier checks
+  still run. A removal pastes the word before it over both. A rung that fails
+  before its keys puts the caret and selection back or reports uncertain, and
+  one whose keys may have gone out waits for them before it does.
+- A change counts only when it still reads back 150 ms later. Typing as a
+  paste goes in is reported as uncertain, and the caret returns to the end of
+  the pasted text at once, so at most the keys already on their way fall
+  beside the new words.
+- `fix_field_tests.rs` runs these moments in every `cargo test` against a
+  scripted app that fails, lies, hangs, types or loses the focus at a chosen
+  call. `scripts/test-fix-text.py` makes real fixes in a headless GNOME Shell on
+  Wayland, in GTK 3 and GTK 4 entries and text views, gedit, GNOME Text Editor
+  and a WebKitGTK textarea, and refuses in password and read-only fields. Its
+  cases include text before the dictation in other scripts, repeated or long,
+  turning away, typing or stopping the app during the fix, and undo after it.
+- GTK 4 tells the interface nothing when an ordinary entry hides its text, so
+  VOCO refuses its password entry but can't refuse that one.
+- snapd's `desktop-legacy` interface lets the snap reach the accessibility bus
+  and each app's root object, but not a window's state, a field's text or a
+  change to it, so by its rules the snap refuses every fix and says it isn't
+  allowed. No real snapd has measured it.
 
 ### Review and the crash journal
 

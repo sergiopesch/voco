@@ -220,20 +220,27 @@ changes only that.
 - Press Super+Z while you're still dictating and VOCO finishes typing first,
   then listens for the fix. It stops listening when you stop speaking, or when
   you press Super+Z again.
-- VOCO fixes only its last dictation, in the field you dictated into, with the
-  cursor still at the end of it and nothing selected. If you've clicked
-  elsewhere, typed after it or selected text, it changes nothing and says why.
+- VOCO fixes only its last dictation, with the cursor still at the end of it
+  and nothing selected. If you've clicked elsewhere, typed after it or selected
+  text, it changes nothing and says why.
+- Wait a moment before you type on: when you type while VOCO is changing the
+  text, it can't be sure of the result and asks you to check it.
 - Say at least three words: the words either side tell VOCO where the change
   goes. When the words could fit in two places, VOCO doesn't guess.
 - A notification says what happened, without repeating your words. VOCO
   doesn't speak.
-- VOCO can't fix text in a terminal and never changes a password field.
+- VOCO can't fix text in a terminal and never changes a field that says it
+  holds a password. Text the browser extension typed can't be fixed yet either.
+- To take a fix back, use the app's own undo. It may take two steps: one for the
+  new word and one for the old.
 - Fixing reads the field through your desktop's accessibility service. Apps
   that don't share their text there, such as Chrome and Electron apps unless
   their accessibility support is on, can't be fixed yet.
 
 On GNOME with the snap, VOCO adds Super+Z to GNOME's keyboard shortcuts as
-"VOCO fix" when it starts after setup. On X11, VOCO listens for Super+Z itself.
+"VOCO fix" when it starts after setup, unless something else already uses those
+keys. The snap isn't yet allowed to read other apps' text, though, so it says
+so and changes nothing; use the `.deb` or RPM to fix text. On X11, VOCO listens for Super+Z itself.
 On other Wayland desktops, bind a key to `voco --fix` the way you bound
 `voco --toggle`.
 

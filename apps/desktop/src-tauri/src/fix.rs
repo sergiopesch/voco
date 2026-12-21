@@ -13,19 +13,33 @@ use std::sync::{LazyLock, Mutex};
 
 use crate::correction::{self, NoChange};
 #[cfg(target_os = "linux")]
-use crate::fix_field::{FieldOutcome, Method};
+use crate::fix_field::{FieldOutcome, Method, PasteFailure};
 use crate::insertion::DeliveryOutcome;
 
 /// The most pasted text kept. The rule reads the last 30 words, and the field
 /// check needs only the end of what was pasted.
 const KEEP_CHARS: usize = 4000;
 
-#[derive(Debug, Default)]
-struct Pasted {
-    dictation: Option<u64>,
-    text: String,
+/// Where a dictation went, and whether VOCO knows what it typed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    #[default]
+    Known,
     /// A paste whose outcome is unknown: what the field holds can't be known.
-    broken: bool,
+    PasteUnknown,
+    /// Nor after a fix that didn't read back as asked.
+    FixUnknown,
+    /// The browser extension wrote it, never the desktop paste.
+    Browser,
+}
+
+#[derive(Default)]
+struct Pasted {
+    /// The recognition session that typed it, which no other dictation has,
+    /// not even one after the window's page reloads and counts from 1 again.
+    dictation: String,
+    text: String,
+    standing: Standing,
 }
 
 static LAST: LazyLock<Mutex<Option<Pasted>>> = LazyLock::new(|| Mutex::new(None));
@@ -43,32 +57,50 @@ fn kept(text: &str) -> &str {
     }
 }
 
+/// The record of `dictation`, a new one where another dictation's stood.
+fn record_of<'a>(last: &'a mut Option<Pasted>, dictation: &str) -> &'a mut Pasted {
+    if last
+        .as_ref()
+        .is_some_and(|record| record.dictation != dictation)
+    {
+        *last = None;
+    }
+    last.get_or_insert_with(|| Pasted {
+        dictation: dictation.to_string(),
+        ..Pasted::default()
+    })
+}
+
 /// Every desktop paste reports here. A paste of another dictation starts a
 /// new record; one without a dictation, Stop's space after a sentence, joins
-/// the current one. A paste that typed nothing changes nothing.
-pub fn note_paste(dictation: Option<u64>, routed: &str, outcome: Result<(), DeliveryOutcome>) {
+/// the current one. A paste that typed nothing adds nothing.
+pub fn note_paste(dictation: Option<&str>, routed: &str, outcome: Result<(), DeliveryOutcome>) {
     let mut last = last();
-    if dictation.is_some()
-        && last
-            .as_ref()
-            .is_none_or(|record| record.dictation != dictation)
-    {
-        *last = Some(Pasted {
-            dictation,
-            ..Pasted::default()
-        });
-    }
-    let Some(record) = last.as_mut() else {
-        return;
+    let record = match dictation {
+        Some(dictation) => record_of(&mut last, dictation),
+        None => match last.as_mut() {
+            Some(record) => record,
+            None => return,
+        },
     };
     match outcome {
         Ok(()) => {
             record.text.push_str(routed);
             record.text = kept(&record.text).to_string();
         }
-        Err(DeliveryOutcome::NoMutation) => {}
-        Err(_) => record.broken = true,
+        // Rejected before the clipboard was touched, or held back before any key.
+        Err(DeliveryOutcome::NoMutation | DeliveryOutcome::Rejected) => {}
+        Err(DeliveryOutcome::Uncertain) => record.standing = Standing::PasteUnknown,
     }
+}
+
+/// The browser extension is writing a dictation: it is the last one now, and
+/// the one before it, wherever it went, is no longer VOCO's to fix.
+pub fn note_browser() {
+    *last() = Some(Pasted {
+        standing: Standing::Browser,
+        ..Pasted::default()
+    });
 }
 
 /// The words a fix's recognition leans toward: those typed last, then the
@@ -77,7 +109,7 @@ pub fn note_paste(dictation: Option<u64>, routed: &str, outcome: Result<(), Deli
 pub fn lean_words(own: Vec<String>) -> Vec<String> {
     let typed = last()
         .as_ref()
-        .filter(|record| !record.broken)
+        .filter(|record| record.standing == Standing::Known)
         .map(|record| correction::lean_list(&record.text))
         .unwrap_or_default();
     let mut seen = std::collections::HashSet::new();
@@ -125,17 +157,29 @@ fn words_changed(before: &str, after: &str) -> usize {
 /// Fixes the last dictation with the words heard. Blocks: run it off the main
 /// thread.
 pub fn fix_text(heard: &str) -> FixReport {
-    let pasted = match last().as_ref() {
+    let (dictation, pasted) = match last().as_ref() {
         None => return unchanged("There's nothing to fix yet. Dictate first, then fix."),
-        Some(record) if record.broken => {
-            return unchanged(
-                "VOCO can't tell what your last dictation typed, so it won't change it.",
-            )
-        }
-        Some(record) if record.text.trim().is_empty() => {
-            return unchanged("There's nothing to fix yet. Dictate first, then fix.")
-        }
-        Some(record) => record.text.clone(),
+        Some(record) => match record.standing {
+            Standing::PasteUnknown => {
+                return unchanged(
+                    "VOCO can't tell what your last dictation typed, so it won't change it.",
+                )
+            }
+            Standing::FixUnknown => {
+                return unchanged(
+                    "VOCO couldn't confirm its last fix, so it won't change that text again.",
+                )
+            }
+            Standing::Browser => {
+                return unchanged(
+                    "VOCO's browser extension typed your last dictation, and VOCO can't fix text there yet.",
+                )
+            }
+            Standing::Known if record.text.trim().is_empty() => {
+                return unchanged("Your last dictation typed nothing, so there's nothing to fix.")
+            }
+            Standing::Known => (record.dictation.clone(), record.text.clone()),
+        },
     };
     let edit = match correction::fix(&pasted, heard) {
         Ok(edit) => edit,
@@ -155,14 +199,15 @@ pub fn fix_text(heard: &str) -> FixReport {
         return unchanged(error.message);
     }
     #[cfg(not(target_os = "linux"))]
+    let _ = dictation;
+    #[cfg(not(target_os = "linux"))]
     return unchanged("Fixing text needs Linux's accessibility interface.");
     #[cfg(target_os = "linux")]
-    change_field(&pasted, &edit)
+    change_field(&dictation, &pasted, &edit)
 }
 
 #[cfg(target_os = "linux")]
-fn change_field(pasted: &str, edit: &correction::Edit) -> FixReport {
-    let pasted = pasted.to_string();
+fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixReport {
     let paste = |text: &str, place: &mut dyn FnMut() -> bool| {
         crate::insertion::desktop_paste_after(text, || {
             if place() {
@@ -174,18 +219,43 @@ fn change_field(pasted: &str, edit: &correction::Edit) -> FixReport {
             }
         })
         .map(|_| ())
-        .map_err(|error| error.message)
+        .map_err(|error| match error.outcome {
+            DeliveryOutcome::Uncertain => PasteFailure::Unknown,
+            DeliveryOutcome::NoMutation | DeliveryOutcome::Rejected => PasteFailure::NotSent,
+        })
     };
-    let outcome = crate::fix_field::change(&pasted, edit, paste);
+    report(
+        dictation,
+        pasted,
+        edit,
+        crate::fix_field::change(pasted, edit, paste),
+    )
+}
+
+/// Keeps the record in step with what the field holds now, and says what
+/// happened.
+#[cfg(target_os = "linux")]
+fn report(
+    dictation: &str,
+    pasted: &str,
+    edit: &correction::Edit,
+    outcome: FieldOutcome,
+) -> FixReport {
     let mut last = last();
     // A dictation that started meanwhile owns the record now.
-    let current = last.as_mut().filter(|record| record.text == pasted);
+    let current = last
+        .as_mut()
+        .filter(|record| record.standing == Standing::Known && record.dictation == dictation);
     match outcome {
         FieldOutcome::Changed { method } => {
-            let fixed = edit.applied(&pasted);
-            let count = words_changed(&pasted, &fixed);
+            let fixed = edit.applied(pasted);
+            let count = words_changed(pasted, &fixed);
             if let Some(record) = current {
-                record.text = fixed;
+                match record.text == pasted {
+                    true => record.text = kept(&fixed).to_string(),
+                    // More of it was typed while the fix ran.
+                    false => record.standing = Standing::FixUnknown,
+                }
             }
             log::info!(
                 "Fix changed the field ({})",
@@ -211,7 +281,7 @@ fn change_field(pasted: &str, edit: &correction::Edit) -> FixReport {
         }
         FieldOutcome::Uncertain { .. } => {
             if let Some(record) = current {
-                record.broken = true;
+                record.standing = Standing::FixUnknown;
             }
             log::warn!("Fix uncertain: the field didn't read back as asked");
             FixReport {
@@ -236,16 +306,14 @@ mod tests {
     // One test owns the shared record, so the steps run in order.
     #[test]
     fn the_record_follows_the_pastes_of_each_dictation() {
+        let text = || last().as_ref().unwrap().text.clone();
         forget();
         assert_eq!(fix_text("at the pier on").outcome, "unchanged");
-        note_paste(Some(1), "Let's meet at the ", Ok(()));
-        note_paste(Some(1), "peer", Err(DeliveryOutcome::NoMutation));
-        note_paste(Some(1), "peer on Thursday.", Ok(()));
+        note_paste(Some("one"), "Let's meet at the ", Ok(()));
+        note_paste(Some("one"), "peer", Err(DeliveryOutcome::NoMutation));
+        note_paste(Some("one"), "peer on Thursday.", Ok(()));
         note_paste(None, " ", Ok(()));
-        assert_eq!(
-            last().as_ref().unwrap().text,
-            "Let's meet at the peer on Thursday. "
-        );
+        assert_eq!(text(), "Let's meet at the peer on Thursday. ");
         let lean = lean_words(vec!["Pier".into(), "VOCO".into()]);
         assert_eq!(
             lean,
@@ -253,14 +321,63 @@ mod tests {
                 .map(String::from)
         );
 
-        // A new dictation starts a new record.
-        note_paste(Some(2), "Hello", Ok(()));
-        assert_eq!(last().as_ref().unwrap().text, "Hello");
+        // A paste VOCO refused to start typed nothing: the rest still stands.
+        note_paste(Some("one"), "x", Err(DeliveryOutcome::Rejected));
+        assert_eq!(text(), "Let's meet at the peer on Thursday. ");
+
+        // A new dictation starts a new record, one that typed nothing too.
+        note_paste(Some("two"), "Hello", Ok(()));
+        assert_eq!(text(), "Hello");
+        note_paste(Some("three"), "Hi", Err(DeliveryOutcome::NoMutation));
+        assert!(fix_text("hello there you")
+            .message
+            .contains("typed nothing"));
 
         // An uncertain paste leaves nothing to fix.
-        note_paste(Some(2), " there", Err(DeliveryOutcome::Uncertain));
+        note_paste(Some("two"), " there", Err(DeliveryOutcome::Uncertain));
         assert!(fix_text("hello there you").message.contains("can't tell"));
         assert!(lean_words(vec!["VOCO".into()]) == ["VOCO"]);
+
+        // The browser extension's dictation is the last one, not the desktop
+        // one before it, which may stand in the field the person is in.
+        note_paste(Some("four"), "meet at the peer on Friday", Ok(()));
+        note_browser();
+        assert!(fix_text("at the pier on").message.contains("browser"));
+        assert!(lean_words(vec!["VOCO".into()]) == ["VOCO"]);
+        note_paste(None, " ", Ok(()));
+        assert!(fix_text("at the pier on").message.contains("browser"));
+
+        // What the field's outcome does to the record.
+        #[cfg(target_os = "linux")]
+        {
+            let pasted = "meet at the peer on Friday";
+            let edit = correction::fix(pasted, "at the pier on").unwrap();
+            let changed = || FieldOutcome::Changed {
+                method: Method::EditableText,
+            };
+            let unsure = || FieldOutcome::Uncertain { detail: "".into() };
+            note_paste(Some("five"), pasted, Ok(()));
+            assert_eq!(
+                report("five", pasted, &edit, changed()).message,
+                "Fixed 1 word."
+            );
+            assert_eq!(text(), "meet at the pier on Friday");
+            // Typed further meanwhile: the record can't say what is there.
+            note_paste(Some("six"), pasted, Ok(()));
+            note_paste(None, " ", Ok(()));
+            report("six", pasted, &edit, changed());
+            assert!(fix_text("at the pier on").message.contains("last fix"));
+            note_paste(Some("seven"), pasted, Ok(()));
+            assert_eq!(
+                report("seven", pasted, &edit, unsure()).outcome,
+                "uncertain"
+            );
+            assert!(fix_text("at the pier on").message.contains("last fix"));
+            // Another dictation owns the record by then.
+            note_paste(Some("eight"), pasted, Ok(()));
+            report("seven", pasted, &edit, unsure());
+            assert_eq!(last().as_ref().unwrap().standing, Standing::Known);
+        }
         forget();
     }
 

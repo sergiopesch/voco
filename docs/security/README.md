@@ -71,15 +71,22 @@ A fix reads the focused field's text through the desktop's accessibility bus,
 the interface screen readers use, and changes it through the same interface
 or with one paste. It does so only when you press the fix shortcut, and only in
 the focused, editable field of the active window, never in a terminal or a
-password field. Before changing anything it checks that nothing is selected and
-that the text before the cursor ends with what VOCO pasted last, and afterwards
-that the whole text reads back as fixed; otherwise it leaves the field alone.
-It never changes the accessibility setting of your session.
+field that says it holds a password; a few apps hide a field's text without
+saying so. Before changing anything it checks that nothing is selected and
+that the text before the cursor ends with what VOCO pasted last; otherwise it
+leaves the field alone. Afterwards it checks that the whole text reads back as
+fixed, and tells you to check the field when it doesn't. A fix made with a
+paste leaves the new words on the clipboard, as dictation does. It never changes the accessibility setting of your session.
 
 To know what it pasted, VOCO keeps the last dictation's text, at most its last
-4,000 characters, in memory until the next dictation. That text, the words
-you say for a fix and the field's text never go to disk, logs, metrics, the
-crash journal or Review, and the notification after a fix names no words.
+4,000 characters, in memory until another dictation is typed or VOCO quits.
+That text, the words you say for a fix and the field's text never go to disk,
+logs, metrics, the crash journal or Review, and the notification after a fix
+names no words.
+
+By snapd's rules the snap can't read other apps' text over this bus, so there a
+fix changes nothing and says so. This comes from snapd's own source
+(`desktop-legacy`) and hasn't been measured on a real snap.
 
 ## Input devices
 

@@ -197,6 +197,7 @@ pub fn checked(window: &[String], heard: &[String]) -> Option<Decision> {
 }
 
 /// The window's words after the decision.
+#[cfg(test)]
 pub fn apply(window: &[String], heard: &[String], decision: Decision) -> Vec<String> {
     let mut out = window[..=decision.p].to_vec();
     out.extend_from_slice(&heard[decision.i + 1..heard.len() - decision.j - 1]);
@@ -204,8 +205,8 @@ pub fn apply(window: &[String], heard: &[String], decision: Decision) -> Vec<Str
     out
 }
 
-/// (a, b, new): the words before[a..b] became `new`.
-fn change(before: &[String], after: &[String]) -> (usize, usize, Vec<String>) {
+/// (a, (b, c)): the words before[a..b] became after[a..c].
+fn change(before: &[String], after: &[String]) -> (usize, (usize, usize)) {
     let shortest = before.len().min(after.len());
     let mut a = 0;
     while a < shortest && before[a] == after[a] {
@@ -215,11 +216,7 @@ fn change(before: &[String], after: &[String]) -> (usize, usize, Vec<String>) {
     while tail < shortest - a && before[before.len() - 1 - tail] == after[after.len() - 1 - tail] {
         tail += 1;
     }
-    (
-        a,
-        before.len() - tail,
-        after[a..after.len() - tail].to_vec(),
-    )
+    (a, (before.len() - tail, after.len() - tail))
 }
 
 /// Byte ranges of the text's whitespace-separated tokens that hold a word.
@@ -241,8 +238,9 @@ fn tokens(text: &str) -> Vec<(usize, usize)> {
     spans
 }
 
+/// An accent of its own belongs to the word it stands on.
 fn word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '\''
+    c.is_alphanumeric() || matches!(c, '_' | '\'' | '\u{300}'..='\u{36f}')
 }
 
 /// A token split into its leading punctuation, its core and its trailing
@@ -379,15 +377,25 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
     }
     let offset = typed.len().saturating_sub(WINDOW);
     let window = &typed[offset..];
-    let decision = checked(window, &heard_words).ok_or(NoChange::NoPlace)?;
-    let result = apply(window, &heard_words, decision);
-    let (a, b, new) = change(window, &result);
-    if a == b && new.is_empty() {
-        return Err(NoChange::AlreadySo);
-    }
-    let interior = &heard_shown[decision.i + 1..heard_words.len() - decision.j - 1];
-    let new_shown = &interior[a - (decision.p + 1)..interior.len() - (decision.q - b)];
-    debug_assert_eq!(new_shown.iter().map(|w| norm(w)).collect::<Vec<_>>(), new);
+    let Some(decision) = checked(window, &heard_words) else {
+        let said = window
+            .windows(heard_words.len())
+            .any(|run| run == heard_words);
+        return Err(if said {
+            NoChange::AlreadySo
+        } else {
+            NoChange::NoPlace
+        });
+    };
+    // Compared inside the place only: a word repeated at its end would
+    // otherwise carry the change past the typed word that ends it.
+    let ends = decision.i + 1..heard_words.len() - decision.j - 1;
+    let (a, (b, c)) = change(
+        &window[decision.p + 1..decision.q],
+        &heard_words[ends.clone()],
+    );
+    let new_shown = &heard_shown[ends][a..c];
+    let (a, b) = (decision.p + 1 + a, decision.p + 1 + b);
     form(pasted, offset + a, offset + b, new_shown).ok_or(NoChange::NoPlace)
 }
 
@@ -487,6 +495,10 @@ mod tests {
         let pasted = "We sailed to the peer, then home.";
         let edit = fix(pasted, "to the pier then").unwrap();
         assert_eq!(edit.applied(pasted), "We sailed to the pier, then home.");
+        // An accent written as a character of its own goes with its word.
+        let pasted = "at the cafe\u{301}, on Friday";
+        let edit = fix(pasted, "the pier on").unwrap();
+        assert_eq!(edit.applied(pasted), "at the pier, on Friday");
         // A sentence's first word keeps its capital.
         let pasted = "It rained. Peer pressure won. We left.";
         let edit = fix(pasted, "rained. Pure pressure won").unwrap();
@@ -506,6 +518,61 @@ mod tests {
         assert_eq!(edit.applied(pasted), "meet me at the pier on Thursday");
     }
 
+    /// A repeated word at the end of the place: the change found from both
+    /// ends then runs into the typed word that ends it.
+    #[test]
+    fn a_word_repeated_at_the_end_of_its_place_is_written() {
+        for (pasted, heard, fixed) in [
+            ("I would say no", "say no no", "I would say no no"),
+            ("I would say no.", "say no no", "I would say no no."),
+            (
+                "It was very good, thanks",
+                "was very very good",
+                "It was very very good, thanks",
+            ),
+        ] {
+            let edit = fix(pasted, heard).unwrap();
+            assert_eq!(edit.applied(pasted), fixed, "{heard:?}");
+        }
+    }
+
+    /// Every edit of short texts over few words, where words repeat most,
+    /// says in the text exactly what the rule decided, and never panics.
+    #[test]
+    fn every_edit_writes_what_the_rule_decided() {
+        let vocabulary = ["no", "good.", "\u{201c}Very", "beach,", "beaches"];
+        let mut seed = 7_u64;
+        let mut next = |bound: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % bound
+        };
+        let mut edits = 0;
+        for _ in 0..60_000 {
+            let mut say = |most: usize| {
+                let count = 3 + next(most);
+                (0..count)
+                    .map(|_| vocabulary[next(5)])
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let (pasted, heard) = (say(6), say(4));
+            let Ok(edit) = fix(&pasted, &heard) else {
+                continue;
+            };
+            let (window, spoken) = (words(&pasted), words(&heard));
+            let decided = apply(&window, &spoken, checked(&window, &spoken).unwrap());
+            assert_eq!(
+                words(&edit.applied(&pasted)),
+                decided,
+                "{pasted:?} {heard:?}"
+            );
+            edits += 1;
+        }
+        assert!(edits > 1_000, "{edits}");
+    }
+
     #[test]
     fn no_change_is_explained() {
         assert_eq!(fix(TYPED, "the pier"), Err(NoChange::TooShort));
@@ -513,7 +580,8 @@ mod tests {
             fix(TYPED, "nothing here matches anything"),
             Err(NoChange::NoPlace)
         );
-        assert_eq!(fix(TYPED, "at the peer on"), Err(NoChange::NoPlace));
+        // Said as it stands: that is the reason, not a place VOCO can't find.
+        assert_eq!(fix(TYPED, "at the peer on"), Err(NoChange::AlreadySo));
     }
 
     #[test]

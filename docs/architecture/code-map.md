@@ -18,6 +18,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `correction.rs` — The fix rule, ported from the research's checked rule: where the words said again belong in the last dictation's text, or why it refuses. Pure; its fixture holds the research harness's decisions.
 - `fix.rs` — The record of the last dictation's pasted text, the lean list a fix's recording starts with, and the `fix_text` command, which turns a fix into a report that names no words.
 - `fix_field.rs` — The focused field, read and changed over the accessibility bus: the active-window, selection and caret checks, the units, EditableText first, then selection and one paste, and the read-back.
+- `fix_field_tests.rs` — `fix_field.rs` against a scripted accessible app that fails, lies, hangs, types or loses the focus at a chosen call.
 - `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced.
 - `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock: logind's `LockedHint` and `Active` and, outside the snap, logind's `Lock` signal, the Xfce, Cinnamon and MATE screensavers on the session bus and the lockers known by their process; bounded logind discovery supports user-manager app launches.
 - `locker_processes.rs` — The screen lockers that report to nobody, by the names of their processes, and the look through `/proc` for one that runs in this login.
@@ -127,6 +128,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `useDictation.desktopTail.test.ts` — Stop tail accounting with deterministic capture and worker IPC.
 - `useGlobalShortcut.ts` — Receives toggles and browser triggers from Rust and reports renderer readiness.
 - `useFixText.ts` — The fix shortcut: ends a running dictation, listens for the words said again, asks Rust to fix them and notifies.
+- `useFixText.test.ts` — How a fix's recording ends: heard, failed or never started.
 - `useWordCheck.ts` — One Say it check: starts it, ends it when the person stops speaking, and returns what VOCO heard.
 - `useNativeCaptureSettings.ts` — Native microphone list and selection.
 - `useGlassPointer.ts` — Pointer highlight on buttons.
