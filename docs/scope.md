@@ -62,7 +62,10 @@ spelling, and the names and terms on your My words list. Spelling never changes
 names or words whose spelling depends on meaning, and it never changes your
 choice of words.
 
-VOCO only adds text. It can't go back and correct words it has already pasted.
+When it gets a word wrong, you can say the right words again and VOCO changes
+only those words in its last dictation (see
+[Fix what VOCO typed](everyday-use.md#fix-what-voco-typed)). It changes nothing
+when it isn't sure where they go.
 
 ### No assistant, conversation or chat
 
@@ -118,12 +121,13 @@ VOCO keeps this engine are recorded in two public benchmarks, of
 VOCO recognises English only today. It writes British spelling unless you choose
 American, or ask it to leave spelling as recognised.
 
-### Dictation only, for now
+### Dictation and fixing it, for now
 
-Dictation is the first step. VOCO doesn't edit text or run commands by voice. A
-new capability like those would first change VOCO's product rules, together
-with its own safety rules, in a reviewed change before any code is written.
-Until something ships, VOCO doesn't describe it as a feature.
+Dictation is the first step, with fixing its last dictation by saying the
+words again. VOCO doesn't otherwise edit text or run commands by voice. A new
+capability like those would first change VOCO's product rules, together with
+its own safety rules, in a reviewed change before any code is written. Until
+something ships, VOCO doesn't describe it as a feature.
 
 ### Supported systems
 

@@ -14,6 +14,9 @@ const LIST: &str = "custom-keybindings";
 const VOCO_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voco/";
 const WINDOW_KEYBINDINGS: &str = "org.gnome.desktop.wm.keybindings";
 const NAME: &str = "VOCO";
+/// VOCO's second entry: the fix shortcut (fix.rs), beside the first.
+const FIX_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voco-fix/";
+const FIX_NAME: &str = "VOCO fix";
 
 fn schema(id: &str) -> Option<gio::SettingsSchema> {
     gio::SettingsSchemaSource::default()?.lookup(id, true)
@@ -78,6 +81,13 @@ pub fn update_command() {
     }
 }
 
+/// What the fix shortcut runs: this snap's `voco --fix`, which asks the
+/// running VOCO over its fix socket and never launches one.
+fn fix_command() -> String {
+    let instance = std::env::var("SNAP_INSTANCE_NAME").unwrap_or_else(|_| "voco".into());
+    format!("/snap/bin/{instance} --fix")
+}
+
 /// GTK accelerators compare without case or modifier order: "<Super>x" and
 /// "<super>X" are one chord.
 fn same_chord(first: &str, second: &str) -> bool {
@@ -127,7 +137,7 @@ fn conflict(accelerator: &str, media_keys: &gio::Settings) -> Option<String> {
         }
     }
     for path in custom_paths(media_keys) {
-        if path == VOCO_PATH {
+        if path == VOCO_PATH || path == FIX_PATH {
             continue;
         }
         let Some(custom) = settings(CUSTOM, Some(&path)) else {
@@ -227,20 +237,62 @@ pub fn add(accelerator: &str, label: &str) -> Result<(), String> {
         .map_err(|error| format!("GNOME didn't save VOCO's shortcut: {error}"))
 }
 
-/// For Reset: removes VOCO's custom shortcut and only it.
+/// GNOME lists VOCO's fix shortcut, whatever its keys.
+pub fn fix_listed() -> bool {
+    settings(MEDIA_KEYS, None).is_some_and(|media_keys| {
+        custom_paths(&media_keys)
+            .iter()
+            .any(|path| path == FIX_PATH)
+    })
+}
+
+/// Adds VOCO's fix shortcut for `accelerator` ("<Super>z"), or says what
+/// already uses it. Its keys and every other shortcut stay as they are.
+pub fn add_fix(accelerator: &str, label: &str) -> Result<(), String> {
+    let media_keys = settings(MEDIA_KEYS, None)
+        .ok_or_else(|| "VOCO can't reach GNOME's keyboard shortcuts.".to_string())?;
+    if let Some(user) = conflict(accelerator, &media_keys) {
+        return Err(format!(
+            "{label} is already {user}, so VOCO's fix shortcut isn't set. Add a custom shortcut for {} in GNOME Settings, under Keyboard.",
+            fix_command()
+        ));
+    }
+    let fix = settings(CUSTOM, Some(FIX_PATH))
+        .ok_or_else(|| "VOCO can't reach GNOME's keyboard shortcuts.".to_string())?;
+    let written = fix
+        .set_string("name", FIX_NAME)
+        .and_then(|()| fix.set_string("command", &fix_command()))
+        .and_then(|()| fix.set_string("binding", accelerator));
+    let mut paths = custom_paths(&media_keys);
+    let listed = if paths.iter().any(|path| path == FIX_PATH) {
+        Ok(())
+    } else {
+        paths.push(FIX_PATH.to_owned());
+        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+        media_keys.set_strv(LIST, refs.as_slice())
+    };
+    gio::Settings::sync();
+    written
+        .and(listed)
+        .map_err(|error| format!("GNOME didn't save VOCO's fix shortcut: {error}"))
+}
+
+/// For Reset: removes VOCO's custom shortcuts and only them.
 pub fn remove() {
     let Some(media_keys) = settings(MEDIA_KEYS, None) else {
         return;
     };
     let paths: Vec<String> = custom_paths(&media_keys)
         .into_iter()
-        .filter(|path| path != VOCO_PATH)
+        .filter(|path| path != VOCO_PATH && path != FIX_PATH)
         .collect();
     let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
     let _ = media_keys.set_strv(LIST, refs.as_slice());
-    if let Some(voco) = settings(CUSTOM, Some(VOCO_PATH)) {
-        for key in ["name", "command", "binding"] {
-            voco.reset(key);
+    for path in [VOCO_PATH, FIX_PATH] {
+        if let Some(entry) = settings(CUSTOM, Some(path)) {
+            for key in ["name", "command", "binding"] {
+                entry.reset(key);
+            }
         }
     }
     gio::Settings::sync();
@@ -271,6 +323,7 @@ mod tests {
             "{command}"
         );
         assert!(launch_command().ends_with(" --toggle"));
+        assert!(fix_command().ends_with(" --fix") && !fix_command().contains('%'));
     }
 
     #[test]

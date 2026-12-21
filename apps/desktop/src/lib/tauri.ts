@@ -317,3 +317,15 @@ export async function getRuntimeDiagnostics(): Promise<RuntimeDiagnostics> {
 export async function syncPanelLevel(epoch: number, level: number): Promise<void> {
   return invoke("sync_panel_level", { epoch, level });
 }
+
+/** What a fix did: Rust places the words said again in what VOCO typed last
+ * and changes the field only where it is sure (fix.rs). The message names no
+ * words. */
+export interface FixReport {
+  outcome: "fixed" | "unchanged" | "uncertain";
+  message: string;
+}
+
+export async function fixText(heard: string): Promise<FixReport> {
+  return invoke<FixReport>("fix_text", { heard });
+}

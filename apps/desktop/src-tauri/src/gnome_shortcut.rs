@@ -23,6 +23,9 @@ const PORTAL_RECORDS: [&str; 2] = ["global-shortcut", "global-shortcut-id"];
 /// shortcuts on this installation. A start adds the entry only where this is
 /// missing, so one the person removed in GNOME Settings stays removed.
 const ADDED_FILE: &str = "gnome-shortcut";
+/// Notes that VOCO added its fix shortcut, so one removed in GNOME Settings
+/// stays removed.
+const FIX_ADDED_FILE: &str = "gnome-fix-shortcut";
 /// After the last sign of the chord, time for its modifier's own release.
 /// People often let go of Super or Alt a moment after the letter, and keys
 /// sent while it is down make another chord, which pastes nothing.
@@ -379,8 +382,10 @@ fn drop_portal_records() {
 /// it again.
 pub fn forget() {
     drop_portal_records();
-    if let Some(path) = config_file(ADDED_FILE) {
-        let _ = std::fs::remove_file(path);
+    for name in [ADDED_FILE, FIX_ADDED_FILE] {
+        if let Some(path) = config_file(name) {
+            let _ = std::fs::remove_file(path);
+        }
     }
     if applies() {
         custom::remove();
@@ -449,6 +454,36 @@ fn add_once(hotkey: &str) {
     }
 }
 
+/// The fix shortcut, Super+Z, joins GNOME's keyboard shortcuts once setup is
+/// complete, and once only: removed or rebound in GNOME Settings, it stays as
+/// the person left it. Skipped when the dictation shortcut is those keys.
+fn add_fix_once(hotkey: &str) {
+    let setup_complete =
+        crate::config::AppConfig::load().is_ok_and(|config| config.onboarding_completed);
+    if !setup_complete || exists(FIX_ADDED_FILE) || hotkey.eq_ignore_ascii_case(crate::FIX_HOTKEY) {
+        return;
+    }
+    let note = || {
+        if let Some(path) = config_file(FIX_ADDED_FILE) {
+            let _ = crate::config::atomic_write(&path, "");
+        }
+    };
+    if custom::fix_listed() {
+        note();
+        return;
+    }
+    let Some(chord) = Chord::of(crate::FIX_HOTKEY) else {
+        return;
+    };
+    match custom::add_fix(&chord.gtk_accelerator(), crate::FIX_HOTKEY) {
+        Ok(()) => {
+            note();
+            log::info!("VOCO added its fix shortcut to GNOME's keyboard shortcuts");
+        }
+        Err(error) => log::warn!("{error}"),
+    }
+}
+
 /// A saved change of shortcut: VOCO's GNOME shortcut takes the new keys
 /// first, added if GNOME lists none, and GNOME refusing them, because
 /// something else uses them, refuses the change. Nothing to do outside the
@@ -493,6 +528,7 @@ pub fn setup(app: &tauri::AppHandle, hotkey: &str) {
     }
     custom::update_command();
     add_once(hotkey);
+    add_fix_once(hotkey);
     if let Some(binding) = custom::binding() {
         follow(&binding);
     }

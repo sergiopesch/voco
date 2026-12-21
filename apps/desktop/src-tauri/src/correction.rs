@@ -149,7 +149,10 @@ fn fits(window: &[String], heard: &[String]) -> (Vec<usize>, Vec<usize>) {
         cost[0] = row + 1;
         for column in 1..=window.len() {
             let options = [
-                (diagonal + usize::from(&window[column - 1] != word), diagonal_start),
+                (
+                    diagonal + usize::from(&window[column - 1] != word),
+                    diagonal_start,
+                ),
                 (cost[column] + 1, start[column]),
                 (cost[column - 1] + 1, start[column - 1]),
             ];
@@ -212,7 +215,11 @@ fn change(before: &[String], after: &[String]) -> (usize, usize, Vec<String>) {
     while tail < shortest - a && before[before.len() - 1 - tail] == after[after.len() - 1 - tail] {
         tail += 1;
     }
-    (a, before.len() - tail, after[a..after.len() - tail].to_vec())
+    (
+        a,
+        before.len() - tail,
+        after[a..after.len() - tail].to_vec(),
+    )
 }
 
 /// Byte ranges of the text's whitespace-separated tokens that hold a word.
@@ -295,7 +302,12 @@ pub struct Edit {
 
 impl Edit {
     pub fn applied(&self, text: &str) -> String {
-        format!("{}{}{}", &text[..self.start], self.replacement, &text[self.end..])
+        format!(
+            "{}{}{}",
+            &text[..self.start],
+            self.replacement,
+            &text[self.end..]
+        )
     }
 }
 
@@ -305,7 +317,11 @@ fn form(text: &str, a: usize, b: usize, new: &[&str]) -> Option<Edit> {
     if a == b {
         // Nothing replaced: after the word before.
         let at = spans.get(a.checked_sub(1)?)?.1;
-        return Some(Edit { start: at, end: at, replacement: format!(" {}", new.join(" ")) });
+        return Some(Edit {
+            start: at,
+            end: at,
+            replacement: format!(" {}", new.join(" ")),
+        });
     }
     if new.is_empty() {
         // Nothing new: the run goes, with the space before it.
@@ -325,12 +341,20 @@ fn form(text: &str, a: usize, b: usize, new: &[&str]) -> Option<Edit> {
             replacement.push_str(&written(text, &spans, index, word));
             at = spans[index].1;
         }
-        return Some(Edit { start, end, replacement });
+        return Some(Edit {
+            start,
+            end,
+            replacement,
+        });
     }
     let (first, last) = (spans.get(a)?, spans.get(b - 1)?);
     let lead = edge(&text[first.0..first.1]).0.len();
     let trail = edge(&text[last.0..last.1]).2.len();
-    Some(Edit { start: first.0 + lead, end: last.1 - trail, replacement: new.join(" ") })
+    Some(Edit {
+        start: first.0 + lead,
+        end: last.1 - trail,
+        replacement: new.join(" "),
+    })
 }
 
 /// Why no change was made.
@@ -399,13 +423,20 @@ mod tests {
     fn the_research_cases_decide_as_recorded() {
         assert_eq!(rule3(TYPED, "at the pier on").as_deref(), Some(FIXED));
         // A nearly alike end, and a garbled first word dropped.
-        assert_eq!(rule3(TYPED, "at the pier on thursdays").as_deref(), Some(FIXED));
-        assert_eq!(rule3(TYPED, "eat the pier on thursday").as_deref(), Some(FIXED));
+        assert_eq!(
+            rule3(TYPED, "at the pier on thursdays").as_deref(),
+            Some(FIXED)
+        );
+        assert_eq!(
+            rule3(TYPED, "eat the pier on thursday").as_deref(),
+            Some(FIXED)
+        );
         // Already so: the first step that finds a place decides, no later one.
         assert_eq!(rule3(TYPED, "at the peer on"), None);
         assert_eq!(rule3(TYPED, "red the pier in"), None);
         // The second study's collateral change, which rule 3 refuses.
-        let rows = "sixteenth row seamed make one at the beginning seventeenth how make one knit three";
+        let rows =
+            "sixteenth row seamed make one at the beginning seventeenth how make one knit three";
         assert_eq!(rule3(rows, "nineteenth row make one"), None);
     }
 
@@ -429,8 +460,17 @@ mod tests {
         assert!(cases.len() > 1000);
         for case in &cases {
             let decision = checked(&case.window, &case.heard);
-            assert_eq!(decision.map(|d| [d.p, d.q, d.i, d.j]), case.decision, "{:?} {:?}", case.window, case.heard);
-            assert_eq!(decision.map(|d| apply(&case.window, &case.heard, d)), case.result);
+            assert_eq!(
+                decision.map(|d| [d.p, d.q, d.i, d.j]),
+                case.decision,
+                "{:?} {:?}",
+                case.window,
+                case.heard
+            );
+            assert_eq!(
+                decision.map(|d| apply(&case.window, &case.heard, d)),
+                case.result
+            );
         }
         assert!(cases.iter().filter(|case| case.decision.is_some()).count() > 500);
     }
@@ -439,7 +479,10 @@ mod tests {
     fn the_change_keeps_the_texts_form() {
         let pasted = "Let's meet at the peer on Thursday afternoon. ";
         let edit = fix(pasted, "At the pier on").unwrap();
-        assert_eq!(edit.applied(pasted), "Let's meet at the pier on Thursday afternoon. ");
+        assert_eq!(
+            edit.applied(pasted),
+            "Let's meet at the pier on Thursday afternoon. "
+        );
         // A replaced word keeps its punctuation.
         let pasted = "We sailed to the peer, then home.";
         let edit = fix(pasted, "to the pier then").unwrap();
@@ -447,7 +490,10 @@ mod tests {
         // A sentence's first word keeps its capital.
         let pasted = "It rained. Peer pressure won. We left.";
         let edit = fix(pasted, "rained. Pure pressure won").unwrap();
-        assert_eq!(edit.applied(pasted), "It rained. Pure pressure won. We left.");
+        assert_eq!(
+            edit.applied(pasted),
+            "It rained. Pure pressure won. We left."
+        );
     }
 
     #[test]
@@ -463,7 +509,10 @@ mod tests {
     #[test]
     fn no_change_is_explained() {
         assert_eq!(fix(TYPED, "the pier"), Err(NoChange::TooShort));
-        assert_eq!(fix(TYPED, "nothing here matches anything"), Err(NoChange::NoPlace));
+        assert_eq!(
+            fix(TYPED, "nothing here matches anything"),
+            Err(NoChange::NoPlace)
+        );
         assert_eq!(fix(TYPED, "at the peer on"), Err(NoChange::NoPlace));
     }
 
@@ -479,7 +528,10 @@ mod tests {
     fn non_ascii_text_keeps_its_offsets() {
         let pasted = "Notes café: we meet at the peer on Thursday.";
         let edit = fix(pasted, "at the pier on").unwrap();
-        assert_eq!(edit.applied(pasted), "Notes café: we meet at the pier on Thursday.");
+        assert_eq!(
+            edit.applied(pasted),
+            "Notes café: we meet at the pier on Thursday."
+        );
     }
 
     #[test]

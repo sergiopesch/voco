@@ -65,6 +65,22 @@ included, into spaces, so pasted text never presses Enter in a terminal or
 submits a form. It refuses text outside 1 to 100,000 bytes. At Stop, words that
 weren't typed go to the clipboard, or to Review if the copy fails.
 
+## Fixing text
+
+A fix reads the focused field's text through the desktop's accessibility bus,
+the interface screen readers use, and changes it through the same interface
+or with one paste. It does so only when you press the fix shortcut, and only in
+the focused, editable field of the active window, never in a terminal or a
+password field. Before changing anything it checks that nothing is selected and
+that the text before the cursor ends with what VOCO pasted last, and afterwards
+that the whole text reads back as fixed; otherwise it leaves the field alone.
+It never changes the accessibility setting of your session.
+
+To know what it pasted, VOCO keeps the last dictation's text, at most its last
+4,000 characters, in memory until the next dictation. That text, the words
+you say for a fix and the field's text never go to disk, logs, metrics, the
+crash journal or Review, and the notification after a fix names no words.
+
 ## Input devices
 
 On Wayland with the `.deb` or RPM, VOCO sends its paste keys through its own
@@ -194,6 +210,7 @@ denials.
 | Interface | Used by | Checks |
 | --- | --- | --- |
 | `$XDG_RUNTIME_DIR/voco.sock` and `voice.sock` | `voco --toggle` and desktop bindings | Private directory, socket 0600, peer user ID must match. Each connection is one toggle. |
+| `$XDG_RUNTIME_DIR/voco-fix.sock` | `voco --fix` | The same directory, mode and peer check as the trigger socket. Each connection is one press of the fix shortcut. |
 | `$XDG_RUNTIME_DIR/voco-activate.sock` | A second `voco` launch, such as a click on VOCO's launcher | The same directory, mode and peer check as the trigger socket. Each connection only presents VOCO's window; it never starts or stops dictation. |
 | `$XDG_RUNTIME_DIR/voco/ibus-engine.sock` | VOCO, talking to its IBus engine | Directory 0700, socket 0600, peer checks on both sides, 1-second timeout, requests up to 65,536 bytes and replies up to 64,000. Protocol 6 rejects every text operation. |
 | `$XDG_RUNTIME_DIR/voco-browser/exact-field.sock` | `voco-browser-host` | Directory 0700 and a socket owned by you with no group or other access; peer user ID must match. |

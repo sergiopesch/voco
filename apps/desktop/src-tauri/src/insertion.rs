@@ -79,6 +79,11 @@ pub fn correlated_desktop_paste(
 ) -> Result<InsertionResult, InsertionError> {
     let started = Instant::now();
     let result = desktop_paste(text);
+    crate::fix::note_paste(
+        correlation.and_then(|correlation| correlation.dictation_session_id),
+        &paste_text(text),
+        result.as_ref().map(|_| ()).map_err(|error| error.outcome),
+    );
     if let Some(correlation) = correlation.filter(|_| crate::performance::enabled()) {
         let mut record = serde_json::json!({"event":"native_dispatch", "session":correlation.session,
             "dictation_session_id":correlation.dictation_session_id,
@@ -143,7 +148,7 @@ impl InsertionError {
         }
     }
 
-    fn no_mutation(message: impl Into<String>) -> Self {
+    pub(crate) fn no_mutation(message: impl Into<String>) -> Self {
         Self {
             outcome: DeliveryOutcome::NoMutation,
             message: message.into(),
@@ -340,6 +345,18 @@ fn settle(last_paste: Option<&Unread>) -> u64 {
 /// paste key shared by GTK, Qt, Chromium, Firefox, Electron and terminal
 /// emulators. Terminals paste PRIMARY, so both selections get the same text.
 pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
+    desktop_paste_after(text, || Ok(()))
+}
+
+/// A desktop paste whose keys go out only after `between` succeeds, run once
+/// the text is on the clipboard and the shortcut's modifiers are up. Fixing
+/// text by voice selects the words to replace there, after the copy, as the
+/// research's field ladder did: the selection then owns PRIMARY, and toolkits
+/// paste CLIPBOARD. A `between` that fails sends no keys (`no-mutation`).
+pub fn desktop_paste_after(
+    text: &str,
+    between: impl FnOnce() -> Result<(), InsertionError>,
+) -> Result<InsertionResult, InsertionError> {
     validate_text(text)?;
     let mut last_paste = delivery_slot();
     let started = Instant::now();
@@ -403,7 +420,8 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     };
     let before_paste = || {
         modifier_wait_ms = wait_for_modifier_release(MODIFIER_RELEASE_TIMEOUT, held)?;
-        check_session(wayland)
+        check_session(wayland)?;
+        between()
     };
     let mut held = None;
     let result = match reads_for(preflight.session, helper) {
@@ -637,7 +655,7 @@ fn wait_for_modifier_release(
     Ok(elapsed_ms(started))
 }
 
-fn paste_text(text: &str) -> String {
+pub(crate) fn paste_text(text: &str) -> String {
     // The focused app may be a terminal: never send control sequences or a
     // line ending that could submit a command.
     text.chars()
@@ -712,6 +730,13 @@ fn virtual_keyboard_access() -> Result<(), String> {
 /// The check just before the copy, and again just before keys after the modifier
 /// wait: the screen may have locked, or the session switched, meanwhile.
 /// Nothing is typed yet, so a refusal keeps the text for the next try.
+/// Whether VOCO may act in the person's apps now: the origin login is active
+/// and unlocked, as each paste checks before its copy and its keys. Fixing
+/// text by voice checks it before changing a field through the interface.
+pub(crate) fn session_allows_input() -> Result<(), InsertionError> {
+    check_session(matches!(session_kind(), SessionKind::Wayland))
+}
+
 fn check_session(wayland: bool) -> Result<(), InsertionError> {
     #[cfg(target_os = "linux")]
     {

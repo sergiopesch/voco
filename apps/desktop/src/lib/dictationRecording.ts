@@ -23,7 +23,7 @@ import {
   startSession,
   type DictationSessionState,
 } from "@/lib/dictationSession";
-import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
+import { FIX_TRIGGER, isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
 import type { useStore as appStore } from "@/store/useStore";
@@ -255,9 +255,9 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (body) void showNotification("Dictation interrupted", body).catch(() => {});
       return;
     }
-    if (current.dictationPurpose === "words") {
-      // Say it records anew each time, and says what went wrong where it was
-      // asked, in setup or Settings.
+    if (current.dictationPurpose === "words" || current.dictationPurpose === "fix") {
+      // Say it and a fix record anew each time, and say what went wrong where
+      // they were asked: setup, Settings, or the fix's notification.
       clearCapturedAudio();
       sessionRef.current = failSession(sessionRef.current);
       setStatus("error");
@@ -284,8 +284,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const completed = useStore.getState();
     if (completed.dictationPurpose === "onboarding") {
       completed.setOnboardingTestPassed(!completed.recovery && Boolean(completed.transcript.trim()) && completed.transcript !== "(no speech detected)");
-    } else if (completed.dictationPurpose !== "words") {
-      // A check's words stay until it has read them.
+    } else if (completed.dictationPurpose !== "words" && completed.dictationPurpose !== "fix") {
+      // A check's or a fix's words stay until it has read them.
       clearTranscript();
     }
     releaseRecordingOrigin();
@@ -314,9 +314,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const onboardingTest = triggerId === "onboarding:test";
     // The voice test and Say it show their words in VOCO's window only.
     const localTest = isLocalTrigger(triggerId);
+    const fixListen = triggerId === FIX_TRIGGER;
     // A notice from an earlier attempt must not outlive the next start.
     if (!localTest) useStore.getState().setCaptureNotice(null);
-    useStore.getState().setDictationPurpose(onboardingTest ? "onboarding" : localTest ? "words" : "cursor");
+    useStore.getState().setDictationPurpose(onboardingTest ? "onboarding" : fixListen ? "fix" : localTest ? "words" : "cursor");
     if (onboardingTest) useStore.getState().setOnboardingTestPassed(false);
     activeTriggerIdRef.current = triggerId;
     desktopPasteSessionRef.current = false;
@@ -574,6 +575,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
           traceDictationEvent("dictation_desktop_stream_failed").catch(() => {});
           if (onboardingTest) setError(`Voice test paused: ${sentence(error.message)} Finish test, then try again.`);
+          else if (fixListen) setError(`VOCO couldn't hear the fix: ${sentence(error.message)}`);
           else if (localTest) setError(`VOCO couldn't check that: ${sentence(error.message)}`);
           else if (sessionRef.current.phase === "recording") {
             if (kind === "delivery") {
@@ -592,7 +594,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
             : event === "deferred" ? "dictation_desktop_paste_deferred"
             : `dictation_desktop_snapshot_${event}`;
           traceDictationEvent(name, durationMs === undefined ? null : { durationMs }).catch(() => {});
-        }, startingSessionId, !localTest && performanceLogMayBeOn(), localTest && !onboardingTest, !localTest && !browserDeliveryRef.current);
+        }, startingSessionId, !localTest && performanceLogMayBeOn(), localTest && !onboardingTest ? (fixListen ? "fix" : "words") : false, !localTest && !browserDeliveryRef.current);
         // Audio can arrive while the worklet is starting. Keep planner offsets
         // aligned with the complete retained source, including that prefix.
         const prefix = collectAudioSamplesRange(audioBufferRef.current, 0, audioBufferRef.current.sampleCount);

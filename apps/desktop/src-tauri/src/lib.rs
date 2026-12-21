@@ -18,6 +18,9 @@ mod desktop_notifications;
 #[cfg(target_os = "linux")]
 mod desktop_session;
 mod digest_hex;
+mod fix;
+#[cfg(target_os = "linux")]
+mod fix_field;
 #[cfg(target_os = "linux")]
 mod hotkey_state;
 mod hotkey_trace;
@@ -73,6 +76,15 @@ pub fn check_desktop_input() -> Result<String, String> {
     } else {
         Err(status.detail)
     }
+}
+
+/// Ask the running application to fix the last dictation by voice.
+pub fn fix_running_application() -> Result<(), String> {
+    trigger_socket::fix().map_err(|error| {
+        format!(
+            "VOCO isn't running in this desktop session, or its fix socket is unavailable: {error}"
+        )
+    })
 }
 
 /// Request one toggle from the running application without launching a window.
@@ -1147,6 +1159,18 @@ async fn copy_desktop_text(text: String) -> Result<(), insertion::InsertionError
         })?
 }
 
+/// Fix the last dictation with words said again (fix.rs). The heard text is
+/// what the fix's recording recognized; Rust holds what was pasted.
+#[tauri::command(async)]
+async fn fix_text(heard: String) -> fix::FixReport {
+    tauri::async_runtime::spawn_blocking(move || fix::fix_text(&heard))
+        .await
+        .unwrap_or_else(|_| fix::FixReport {
+            outcome: "uncertain",
+            message: "VOCO's fix was interrupted. Check the field.".into(),
+        })
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RuntimeDiagnostics {
@@ -1925,6 +1949,68 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
     });
 }
 
+const FIX_TEXT_EVENT: &str = "voco:fix-text";
+/// The fix shortcut beside the default dictation shortcut, Super+X.
+pub(crate) const FIX_HOTKEY: &str = "Super+Z";
+/// A fix press within this long of the last one is the same key held: a
+/// desktop binding runs `voco --fix` again for each repeat.
+const FIX_REPEAT_MS: i64 = 600;
+static LAST_FIX_CALL_MS: AtomicI64 = AtomicI64::new(-1);
+
+/// The fix shortcut: the renderer stops a running dictation, listens for the
+/// words said again and asks Rust to fix them (fix.rs). Never behind a lock,
+/// and never buffered for a renderer that isn't ready: a fix pressed then
+/// would land on text the person can no longer see.
+fn eval_fix(app_handle: &tauri::AppHandle, backend_used: &str) {
+    let now = shortcut_monotonic_ms();
+    let last = LAST_FIX_CALL_MS.swap(now, Ordering::SeqCst);
+    if last >= 0 && now.saturating_sub(last) < FIX_REPEAT_MS {
+        trace_hotkey_event("fix_repeat_ignored", Some(backend_used));
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if desktop_session::is_locked() {
+        trace_hotkey_event("fix_suppressed_locked", Some(backend_used));
+        return;
+    }
+    if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) {
+        trace_hotkey_event("fix_dropped_renderer_not_ready", Some(backend_used));
+        return;
+    }
+    if let Err(error) = app_handle.emit_to("main", FIX_TEXT_EVENT, ()) {
+        error!("Failed to emit the fix event: {error}");
+    } else {
+        trace_hotkey_event("fix_event_emitted", Some(backend_used));
+    }
+}
+
+/// On X11 the fix shortcut is grabbed like the dictation shortcut, and acts on
+/// release so the keys a fix may paste reach the focused app. Wayland
+/// sessions bind `voco --fix` as a desktop shortcut instead.
+fn register_fix_shortcut(app: &tauri::AppHandle, hotkey: &str) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+    if is_wayland_session() || hotkey.eq_ignore_ascii_case(FIX_HOTKEY) {
+        return;
+    }
+    let Ok(shortcut) = FIX_HOTKEY.parse::<Shortcut>() else {
+        return;
+    };
+    let handle = app.clone();
+    let result = app
+        .global_shortcut()
+        .on_shortcut(shortcut, move |_app, _shortcut, event| {
+            let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
+            insertion::note_x11_shortcut(pressed);
+            if !pressed {
+                eval_fix(&handle, "global_shortcut");
+            }
+        });
+    match result {
+        Ok(()) => info!("Registered the fix shortcut {FIX_HOTKEY}"),
+        Err(error) => warn!("The fix shortcut {FIX_HOTKEY} is unavailable: {error}"),
+    }
+}
+
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
@@ -2236,6 +2322,41 @@ fn command_toggle(app_handle: &tauri::AppHandle) {
             });
         }
     }
+}
+
+fn start_fix_socket_listener(app_handle: tauri::AppHandle) {
+    let path = match trigger_socket::fix_path() {
+        Ok(path) => path,
+        Err(error) => {
+            error!("Fix socket unavailable: {error}");
+            return;
+        }
+    };
+    std::thread::spawn(move || loop {
+        let listener = match trigger_socket::bind(&path) {
+            Ok(listener) => listener,
+            Err(error) => {
+                error!("Failed to create fix socket at {}: {error}", path.display());
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                continue;
+            }
+        };
+        for stream in listener.incoming() {
+            match stream {
+                Ok(stream) => {
+                    if let Err(error) = trigger_socket::validate_peer(&stream) {
+                        warn!("Rejected fix connection: {error}");
+                        continue;
+                    }
+                    eval_fix(&app_handle, "socket");
+                }
+                Err(error) => {
+                    warn!("Fix socket accept error (will rebind): {error}");
+                    break;
+                }
+            }
+        }
+    });
 }
 
 fn start_socket_listener(app_handle: tauri::AppHandle) {
@@ -2912,6 +3033,7 @@ pub fn run() -> Result<(), String> {
             activation::take_launcher_activation,
             paste_desktop_text,
             copy_desktop_text,
+            fix_text,
             get_runtime_diagnostics,
             start_browser_field,
             refresh_shortcut_heartbeat,
@@ -3047,6 +3169,8 @@ pub fn run() -> Result<(), String> {
             );
 
             start_socket_listener(app_handle.clone());
+            start_fix_socket_listener(app_handle.clone());
+            register_fix_shortcut(&app_handle, &hotkey);
             if let Err(error) = activation::start(&app_handle) {
                 warn!("Launcher activation unavailable: {error}");
             }

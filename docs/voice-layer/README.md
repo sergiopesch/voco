@@ -1,8 +1,12 @@
 # The voice layer: a design proposal, December 2026
 
-**Status: proposal.** Nothing on this page ships. VOCO today is dictation, and
-the [product contract](../../AGENTS.md#product-contract) says a capability
-beyond it first changes that contract in its own reviewed pull request, with
+**Status: proposal, with phase 1's first part built.** On this branch VOCO
+can [fix what it typed](../everyday-use.md#fix-what-voco-typed): Super+Z, say
+the right words, and the research's checked rule changes only those words, or
+nothing. Its contract and safety rules are in
+[AGENTS.md](../../AGENTS.md#product-contract) under Fixing text; the rest of
+this page is still a proposal. The product contract says a capability beyond
+dictation first changes that contract in its own reviewed pull request, with
 its safety rules, before any code. This page is the case for that change: what
 "the voice layer for Linux" should mean, how it can be safe, what the
 [voice correction research](#what-voco-has-already-measured) already proves,
@@ -430,8 +434,8 @@ direction can be reviewed first.
 
 ## Open questions
 
-1. **The command shortcut.** A second chord (for example Super+Z), or holding
-   a modifier with the dictation shortcut?
+1. **The command shortcut.** Fixing text now takes Super+Z. Commands need
+   another chord, or holding a modifier with the dictation shortcut.
 2. **Spoken answers.** Should VOCO speak its answers through Speech Dispatcher,
    which most desktops have, or only show them in the panel? Speech helps
    hands-free and low-vision use; it should never be the only channel.

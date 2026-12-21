@@ -43,6 +43,7 @@ import { DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, DiagnosticsRequestGate, sameJso
 import { UpdateCheckCoordinator } from "@/lib/updateCheckCoordinator";
 import { createPanelLevelSender } from "@/lib/audioLevel";
 import { useGlobalShortcut } from "@/hooks/useGlobalShortcut";
+import { useFixText } from "@/hooks/useFixText";
 import { useDictation } from "@/hooks/useDictation";
 import { useNativeCaptureSettings } from "@/hooks/useNativeCaptureSettings";
 import { ControlPanel, type PanelSection } from "@/components/ControlPanel";
@@ -323,7 +324,7 @@ export function App() {
     const state = useStore.getState();
     const currentSurface = state.surface;
     // The voice test and a Say it check finish before their window hides.
-    if ((currentSurface === "onboarding" || state.dictationPurpose === "words") &&
+    if ((currentSurface === "onboarding" || state.dictationPurpose === "words" || state.dictationPurpose === "fix") &&
         (startRequestRef.current || isDictationActive(state.status))) return false;
     if (draftsDirtyRef.current && (currentSurface === "settings" || currentSurface === "onboarding")) {
       setCloseRequestId((request) => request + 1);
@@ -543,6 +544,14 @@ export function App() {
     appStartMsRef.current,
     onHotkeyPressed,
   );
+
+  useFixText({
+    toggle,
+    canHandle: () => canHandleHotkey,
+    startPending: () => startRequestRef.current !== null,
+    dictationInProgress,
+    ensureMicrophone: nativeMicrophone.ensureDefault,
+  });
 
   useEffect(() => {
     if (appMountedLoggedRef.current) {

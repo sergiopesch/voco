@@ -27,6 +27,13 @@ fn main() {
             }
             return;
         }
+        [arg] if arg == "--fix" => {
+            if let Err(error) = voco_lib::fix_running_application() {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+            return;
+        }
         [arg] if arg == "--check-desktop-input" => {
             match voco_lib::check_desktop_input() {
                 Ok(detail) => println!("{detail}"),
@@ -42,7 +49,7 @@ fn main() {
             return;
         }
         [arg] if arg == "--help" || arg == "-h" => {
-            println!("Usage: voco [--toggle | --check-desktop-input | --check-panel | --setup-panel | --version | --help]\n\nWithout arguments, launch VOCO or present the existing idle app.\n--toggle  Request Start/Stop from VOCO already running in this desktop session.\n          Does not change focus, launch VOCO, or confirm recording state.\n--check-desktop-input  Check paste prerequisites without launching VOCO or sending keys.\n--check-panel  Check the GNOME companion without changing settings.\n--setup-panel  Enable the packaged GNOME companion (GNOME 46, 48, 50, 51) for this user.\n               May require signing out and back in; does not restart Shell.");
+            println!("Usage: voco [--toggle | --fix | --check-desktop-input | --check-panel | --setup-panel | --version | --help]\n\nWithout arguments, launch VOCO or present the existing idle app.\n--toggle  Request Start/Stop from VOCO already running in this desktop session.\n          Does not change focus, launch VOCO, or confirm recording state.\n--fix     Ask VOCO already running to listen for a fix to its last dictation.\n          Does not launch VOCO or change focus.\n--check-desktop-input  Check paste prerequisites without launching VOCO or sending keys.\n--check-panel  Check the GNOME companion without changing settings.\n--setup-panel  Enable the packaged GNOME companion (GNOME 46, 48, 50, 51) for this user.\n               May require signing out and back in; does not restart Shell.");
             return;
         }
         _ => {

@@ -170,12 +170,18 @@ fn with_configured_settings(
     if request["op"] == "start" {
         if let Some(fields) = request.as_object_mut() {
             let check = fields.remove("words_check") == Some(Value::Bool(true));
+            // A fix leans toward the words VOCO typed last (fix.rs), named by
+            // Rust from what it pasted, never by the webview.
+            let fix = fields.remove("fix_check") == Some(Value::Bool(true));
             let spelling = if check {
                 crate::config::EnglishSpelling::AsRecognised
             } else {
                 spelling()
             };
-            let (words, heard) = words();
+            let (mut words, heard) = words();
+            if fix && !check {
+                words = crate::fix::lean_words(words);
+            }
             fields.insert("spelling".into(), spelling.protocol_name().into());
             fields.insert("words".into(), words.into());
             fields.insert(
@@ -420,6 +426,20 @@ mod tests {
             saved,
         );
         assert_eq!(not_a_check["spelling"], "american");
+        // A fix keeps the spelling and the list, and leans toward what VOCO
+        // typed last: words Rust adds, which the webview can't name.
+        let fix = with_configured_settings(
+            serde_json::json!({"op":"start", "session":"fixture", "seq":0, "fix_check": true, "words": ["named"]}),
+            || EnglishSpelling::American,
+            saved,
+        );
+        assert_eq!(fix["spelling"], "american");
+        assert!(fix.get("fix_check").is_none());
+        let words: Vec<String> = serde_json::from_value(fix["words"].clone()).unwrap();
+        assert!(["GitHub", "New Zealand"]
+            .iter()
+            .all(|own| words.iter().any(|word| word == own)));
+        assert!(!words.iter().any(|word| word == "named"));
         for op in ["push", "finish", "cancel", "warmup"] {
             let request = with_configured_settings(
                 serde_json::json!({"op":op, "session":"fixture", "seq":1}),

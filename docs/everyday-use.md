@@ -209,6 +209,34 @@ is typed or copied, and your spelling choice doesn't apply.
   word's version.
 - The versions VOCO learns stay in your settings file with the list.
 
+## Fix what VOCO typed
+
+When VOCO gets a word wrong, press **Super+Z** and say the right words with a
+word or two either side, the way you said them the first time. If VOCO typed
+"meet me at the beach on Friday" and you said pier, press Super+Z and say "at
+the pier on". VOCO finds where those words belong in what it just typed and
+changes only that.
+
+- Press Super+Z while you're still dictating and VOCO finishes typing first,
+  then listens for the fix. It stops listening when you stop speaking, or when
+  you press Super+Z again.
+- VOCO fixes only its last dictation, in the field you dictated into, with the
+  cursor still at the end of it and nothing selected. If you've clicked
+  elsewhere, typed after it or selected text, it changes nothing and says why.
+- Say at least three words: the words either side tell VOCO where the change
+  goes. When the words could fit in two places, VOCO doesn't guess.
+- A notification says what happened, without repeating your words. VOCO
+  doesn't speak.
+- VOCO can't fix text in a terminal and never changes a password field.
+- Fixing reads the field through your desktop's accessibility service. Apps
+  that don't share their text there, such as Chrome and Electron apps unless
+  their accessibility support is on, can't be fixed yet.
+
+On GNOME with the snap, VOCO adds Super+Z to GNOME's keyboard shortcuts as
+"VOCO fix" when it starts after setup. On X11, VOCO listens for Super+Z itself.
+On other Wayland desktops, bind a key to `voco --fix` the way you bound
+`voco --toggle`.
+
 ## Shortcut
 
 To change the shortcut, choose **Change shortcut** in the tray menu, then
@@ -333,7 +361,9 @@ rm -f ~/.config/autostart/voco-login.desktop
   above about 56 kHz.
 - When it pastes, VOCO can't tell a password field from other fields, so don't
   dictate into one. The Chromium extension refuses password fields.
-- VOCO only adds text. It can't correct words after it pastes them.
+- VOCO fixes only its last dictation, and only in fields that share their text
+  with the desktop's accessibility service. See
+  [Fix what VOCO typed](#fix-what-voco-typed).
 - The speech model usually writes a comma or full stop only once it hears the
   next word. Where you pause between sentences, the full stop often comes a word
   late or not at all, with no capital after it; in public test speech, about 6

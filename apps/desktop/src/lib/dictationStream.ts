@@ -200,8 +200,9 @@ export class DictationStream {
     private onPreview: (event: DesktopStreamEvent, durationMs?: number) => void,
     private dictationSessionId?: number,
     private recordDeliveryQuality = true,
-    /** A Say it check, which Rust starts as recognized, without spelling. */
-    private wordsCheck = false,
+    /** A Say it check, which Rust starts as recognized, without spelling,
+     * or a fix, which Rust starts leaning toward the words VOCO typed last. */
+    private check: "words" | "fix" | false = false,
     /** For desktop paste, which ends each live chunk inside the words
      * (`desktopChunk`); a browser field appends exactly instead. */
     private spacesInsidePastes = false,
@@ -261,7 +262,8 @@ export class DictationStream {
         this.maxQueueAgeMs = Math.max(this.maxQueueAgeMs, queueAgeMs);
         const response = await invoke<{ text: string | null; mode: string; session: string; seq: number }>("speech_stream", {
           request: { op, audio_f32: audio && packSamples(audio), rate, session: this.session, seq, dictation_session_id: this.dictationSessionId, queue_age_ms: queueAgeMs, sample_start: sampleStart, sample_end: sampleEnd,
-            ...(op === "start" && this.wordsCheck ? { words_check: true } : {}) },
+            ...(op === "start" && this.check === "words" ? { words_check: true } : {}),
+            ...(op === "start" && this.check === "fix" ? { fix_check: true } : {}) },
         });
         // A stream that failed takes no late answer: finish() doesn't wait for
         // one, and its words would go out after the dictation had ended.

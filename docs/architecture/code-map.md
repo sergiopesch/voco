@@ -15,6 +15,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `processor.rs` — Whether the processor has the AVX2, FMA and F16C the speech runtime needs, read once from `/proc/cpuinfo`, and the message that names what's missing.
 - `worker_sandbox.rs` — Confines the speech worker before its Python starts: only the variables it reads, close-on-exec descriptors, no-new-privileges and a seccomp filter that refuses network sockets and io_uring.
 - `insertion.rs` — Desktop paste and copy: the paste checks, the clipboard transaction, which keyboard sends Shift+Insert (`PasteKeys`: the companion, VOCO's uinput device, Hyprland, VOCO's keyboard in Sway, GNOME's portal or XTEST), the modifier waits and the three failure outcomes.
+- `correction.rs` — The fix rule, ported from the research's checked rule: where the words said again belong in the last dictation's text, or why it refuses. Pure; its fixture holds the research harness's decisions.
+- `fix.rs` — The record of the last dictation's pasted text, the lean list a fix's recording starts with, and the `fix_text` command, which turns a fix into a report that names no words.
+- `fix_field.rs` — The focused field, read and changed over the accessibility bus: the active-window, selection and caret checks, the units, EditableText first, then selection and one paste, and the read-back.
 - `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced.
 - `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock: logind's `LockedHint` and `Active` and, outside the snap, logind's `Lock` signal, the Xfce, Cinnamon and MATE screensavers on the session bus and the lockers known by their process; bounded logind discovery supports user-manager app launches.
 - `locker_processes.rs` — The screen lockers that report to nobody, by the names of their processes, and the look through `/proc` for one that runs in this login.
@@ -123,6 +126,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `useDictation.desktopLifecycle.test.ts` — Start, Stop and cancel against a delayed paste.
 - `useDictation.desktopTail.test.ts` — Stop tail accounting with deterministic capture and worker IPC.
 - `useGlobalShortcut.ts` — Receives toggles and browser triggers from Rust and reports renderer readiness.
+- `useFixText.ts` — The fix shortcut: ends a running dictation, listens for the words said again, asks Rust to fix them and notifies.
 - `useWordCheck.ts` — One Say it check: starts it, ends it when the person stops speaking, and returns what VOCO heard.
 - `useNativeCaptureSettings.ts` — Native microphone list and selection.
 - `useGlassPointer.ts` — Pointer highlight on buttons.
