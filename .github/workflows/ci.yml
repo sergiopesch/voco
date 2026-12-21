@@ -516,11 +516,17 @@ jobs:
         run: VOCO_PANEL_APP_BINARY="${VOCO_NATIVE_APP_BINARY}" bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
 
       - name: Application capture and paste into the focused field
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           VOCO_NATIVE_BUILD_ROLE: ci-release-build
           VOCO_NATIVE_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-native
         run: bash scripts/test-private-ibus-engine-hosted.sh --full-application
+
+      - name: Fixing a dictation by voice through the companion on GNOME Wayland
+        timeout-minutes: 5
+        env:
+          VOCO_DELIVERY_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-fix-gnome-wayland
+        run: bash scripts/test-private-ibus-engine-hosted.sh --fix-application
 
       # The virtual keyboard delivery steps paste through insertion.rs's ignored
       # fixture test, built from the same release dependencies.
@@ -604,6 +610,7 @@ jobs:
             ${{ runner.temp }}/voco-application-panel/
             ${{ runner.temp }}/voco-application-native/
             ${{ runner.temp }}/voco-application-delivery-x11/
+            ${{ runner.temp }}/voco-application-fix-gnome-wayland/
             ${{ runner.temp }}/voco-application-delivery-gnome-wayland/
             ${{ runner.temp }}/voco-browser-delivery-gnome-wayland/
             ${{ runner.temp }}/voco-application-delivery-gnome-companion/

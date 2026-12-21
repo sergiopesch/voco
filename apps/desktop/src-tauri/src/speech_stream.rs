@@ -178,10 +178,13 @@ fn with_configured_settings(
             } else {
                 spelling()
             };
-            let (mut words, heard) = words();
-            if fix && !check {
-                words = crate::fix::lean_words(words);
-            }
+            let (words, heard) = words();
+            let lean = if fix && !check {
+                crate::fix::lean_words()
+            } else {
+                Vec::new()
+            };
+            fields.insert("lean".into(), lean.into());
             fields.insert("spelling".into(), spelling.protocol_name().into());
             fields.insert("words".into(), words.into());
             fields.insert(
@@ -426,20 +429,19 @@ mod tests {
             saved,
         );
         assert_eq!(not_a_check["spelling"], "american");
+        assert_eq!(not_a_check["lean"], serde_json::json!([]));
         // A fix keeps the spelling and the list, and leans toward what VOCO
         // typed last: words Rust adds, which the webview can't name.
         let fix = with_configured_settings(
-            serde_json::json!({"op":"start", "session":"fixture", "seq":0, "fix_check": true, "words": ["named"]}),
+            serde_json::json!({"op":"start", "session":"fixture", "seq":0, "fix_check": true,
+                "words": ["named"], "lean": ["named"]}),
             || EnglishSpelling::American,
             saved,
         );
         assert_eq!(fix["spelling"], "american");
         assert!(fix.get("fix_check").is_none());
-        let words: Vec<String> = serde_json::from_value(fix["words"].clone()).unwrap();
-        assert!(["GitHub", "New Zealand"]
-            .iter()
-            .all(|own| words.iter().any(|word| word == own)));
-        assert!(!words.iter().any(|word| word == "named"));
+        assert_eq!(fix["words"], serde_json::json!(["GitHub", "New Zealand"]));
+        assert!(!fix["lean"].as_array().unwrap().contains(&"named".into()));
         for op in ["push", "finish", "cancel", "warmup"] {
             let request = with_configured_settings(
                 serde_json::json!({"op":op, "session":"fixture", "seq":1}),

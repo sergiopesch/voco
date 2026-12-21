@@ -313,7 +313,8 @@ shortcuts. Without the [GNOME panel](#gnome-panel), VOCO can't reserve a
 global shortcut on Wayland. Instead, bind a key to `voco --toggle` in your
 desktop settings. The command asks the running VOCO to start or stop dictation.
 It never opens VOCO, so keep VOCO running. The panel handles only `Super+X`,
-`Alt+D` and `Alt+Shift+D`, so with the panel bind any other key the same way.
+`Alt+D` and `Alt+Shift+D`, and `Super+Z` for fixing by voice, so with the panel
+bind any other key the same way.
 
 Pick an unused key such as F8. VOCO briefly holds Shift while it pastes, so the
 binding must also work with Shift held. Either let it ignore modifiers or add a
@@ -340,6 +341,9 @@ own bar shows VOCO's icon and its meter while you dictate, but no menu.
 
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those.
+
+[Fixing by voice](everyday-use.md#fix-what-voco-typed) is a shortcut of its own
+on these desktops: bind another key to `voco --fix` the same way.
 
 A key bound with Super or Alt works too. On Hyprland and Sway the compositor
 sends VOCO's paste keys, which a modifier you still hold can't change. On other

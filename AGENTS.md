@@ -773,13 +773,19 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Shortcut
 
 - Toggles are debounced for 120 ms (`TOGGLE_DEBOUNCE_MS`).
-- The fix shortcut, Super+Z (`FIX_HOTKEY`), reaches VOCO through `voco --fix`
-  and its own socket, beside `voco --toggle`'s; on X11 VOCO grabs it as it grabs
-  the dictation shortcut; in the snap on GNOME Wayland the first start after
-  setup is complete adds a second custom shortcut, "VOCO fix", once, never over
-  keys something else uses, and one removed in GNOME Settings stays removed;
-  elsewhere the desktop binds `voco --fix` as it binds `voco --toggle`. Presses within 600 ms of the last are one held
-  key. It never starts anything behind a lock, and a press before the renderer
+- The fix shortcut, Super+Z (`FIX_HOTKEY`), has the dictation shortcut's routes
+  but the IBus engine's, each its own: the X11 grab; the companion's grab, with a
+  lease apart from the dictation shortcut's (`panel.rs`, `fixAccelerator`);
+  passive evdev in any Wayland session outside the snap, whatever the dictation
+  shortcut is, silent while the companion's lease is fresh; and `voco --fix` on
+  its own socket, which a desktop binds as it binds `voco --toggle`, a held
+  key's repeats told from presses the same way (`CommandCalls`). In the snap on
+  GNOME Wayland the first start after setup is complete adds a second custom
+  shortcut, "VOCO fix", once, never over keys something else uses, and one
+  removed in GNOME Settings stays removed. A dictation shortcut on the same
+  keys takes them, and gives them back when it moves (`fix_has_its_keys`).
+  Two routes that report one press within 300 ms (`FIX_DEBOUNCE_MS`) make one
+  fix. It never starts anything behind a lock, and a press before the renderer
   is ready is dropped, not queued.
 - The presets (`Preset` in `lib.rs`, in the tray's order) are Super+X, the
   default for a new setup and for a reset or repair, then Alt+D and
@@ -1074,12 +1080,26 @@ and the update check. [The snap](#the-snap) lists its rules.
 - The fix's recording is local-only, like Say it: never pasted, copied,
   journaled or traced with its words. Its session start asks Rust to lean
   toward the last dictation's words (`fix_check`); Rust names them from what it
-  pasted, never the webview, and adds the user's My words after them.
+  pasted, never the webview, as `lean`, beside the user's whole My words list
+  and never in it. The worker boosts them and writes them no other way: a word
+  typed at a sentence's start must not capitalize the others.
+- VOCO listens only when there is something to fix (`fix_problem`), and says
+  otherwise at once. The recording ends by itself (`fixListen.ts`): 450 ms of
+  quiet after words that Rust says would change the text (`fix_ready`), since
+  Stop still takes in the last word, and 1.4 s after any others, which are more
+  likely a pause in a sentence. A room that is never quiet ends it once no new
+  words arrive. Its clock is the store's updates, one for each block of audio:
+  VOCO's window is hidden then, and WebKit runs a hidden page's timers only
+  once a second.
+- The dictation shortcut, the tray's Stop and a second fix press all end the
+  listening, and what was heard is still fixed. The lock ends it too, and then
+  nothing changes. Each fix says one thing, in one notification.
 - The record of pasted text follows `correlated_desktop_paste`: a new dictation
   starts a new record, a `no-mutation` paste adds nothing, and any other failed
   or uncertain paste marks it broken, which refuses every fix until the next
   dictation. A fix that changed the field updates the record; an uncertain one
-  marks it broken.
+  marks it broken. A dictation into Chromium's exact field forgets the record:
+  a fix never reaches back past the last dictation.
 - Each check is made again on the live field just before the change, never
   from an earlier look: the active window, no selection, the text before the
   caret, and offsets that read the pasted text and the span back in exactly
@@ -1092,6 +1112,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   gedit, GNOME Text Editor and a WebKitGTK textarea: fixed where it should be,
   and untouched after a selection, a moved caret, typing after the paste or in
   the password field.
+- The whole path, from the key to the changed field with real recognition, is
+  proved by the full-application suite's `fix` case on X11 and by
+  `scripts/test-fix-gnome.py` through the companion on GNOME Wayland.
+  `scripts/evaluate-fix-speech.py` measures the leaned recognition and the rule
+  on synthetic speech.
 
 ### Review and the crash journal
 

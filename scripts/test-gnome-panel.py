@@ -61,13 +61,14 @@ def method(connection, sender, path, interface, name, params, invocation):
         if fail_reservation:
             fail_reservation.pop(); invocation.return_dbus_error('org.voco.TestUnavailable', 'Synthetic transient failure'); return
         accelerator = params.unpack()[0]
-        accepted = accelerator in SUPPORTED and accelerator == state.get('shortcutAccelerator')
+        accepted = (accelerator in SUPPORTED and accelerator == state.get('shortcutAccelerator')
+                    or accelerator == '<Super>z' and accelerator == state.get('fixAccelerator'))
         reservations.append((time.monotonic(), accelerator, accepted))
         invocation.return_value(GLib.Variant('(b)', (accepted,)))
     elif name == 'Action':
         action, token = params.unpack()
         # A consumed chord is the plain toggle; the native app decides Start or Stop.
-        accepted = (action == 'shortcut' and token == '') or (action == 'stop' and state['canStop'] and token == state['stopSession']) or (action in ('open','settings','review') and state['canOpen'] and token == state['token']) or (action == 'quit' and state.get('canQuit') and token == state['token'])
+        accepted = (action in ('shortcut', 'fix') and token == '') or (action == 'stop' and state['canStop'] and token == state['stopSession']) or (action in ('open','settings','review') and state['canOpen'] and token == state['token']) or (action == 'quit' and state.get('canQuit') and token == state['token'])
         if accepted: actions.append((action, token))
         invocation.return_value(GLib.Variant('(b)', (accepted,)))
     elif name == 'Detach':
@@ -256,6 +257,7 @@ try:
         # Only a companion from before v17 read the Stop-only fields. A new
         # setup's shortcut is Super+X.
         assert native.get('shortcutAccelerator') == '<Super>x', native
+        assert native.get('fixAccelerator') == '<Super>z', native
         assert 'stopAccelerator' not in native and 'stopShortcutToken' not in native, native
         report['nativeBridgeState'] = native
         try:
@@ -629,6 +631,23 @@ try:
     assert press('super+x') == consumed, 'the default Super+X must be grabbed like the Alt chords'
     # The focused field still takes the Alt chord, so Super+X opened no overview.
     assert press('alt+shift+d') == released, 'Super+X must return the Alt chord to the application'
+    # The fix shortcut, a grab and a lease of its own beside any dictation shortcut.
+    fixed = (False, [('fix', '')])
+    # This nested Shell keeps every Super chord from the field, grabbed or not, so
+    # only what VOCO hears tells a released fix shortcut.
+    assert press('super+z')[1] == [], 'without VOCO naming it, Super+Z must not be grabbed'
+    for accelerator, combo in (('<Super>x', 'super+x'), ('<Alt>d', 'alt+d'), (None, None)):
+        state['fixAccelerator'] = '<Super>z';shortcut_state('idle', accelerator);mark = len(reservations)
+        assert press('super+z') == fixed, f'Super+Z beside {accelerator}'
+        if combo: assert press(combo) == consumed, f'{combo} beside Super+Z'
+        pump(1.3);assert ('<Super>z', True) in [item[1:] for item in reservations[mark:]], reservations[mark:]
+    # Held past the autorepeat delay: one fix on press.
+    leaked.clear();before=len(actions)
+    keys('keydown','Super_L','keydown','z');pump(.9);keys('keyup','z','keyup','Super_L');pump(.2)
+    assert not leaked and actions[before:] == [('fix', '')], actions[before:]
+    state['fixAccelerator'] = None;shortcut_state('idle','<Super>x')
+    assert press('super+z')[1] == [], 'a fix shortcut VOCO no longer names must be released'
+    assert press('super+x') == consumed, 'releasing the fix shortcut must keep dictation\'s'
     # Late replies about a replaced grab, false or failed, must not release or
     # detach the newer one.
     for accelerator, combo, settle in [
@@ -912,7 +931,7 @@ try:
         'everyStatusConsumed':True,'renewalGaps':renewal_gaps,'changedChordRegrabbed':True,'staleRepliesIsolated':True,
         'rejectedRenewalReleased':True,'unresponsiveAppReleasedAfter':unresponsive_released,'failedRenewalReattached':True,
         'disconnectReleased':True,'disableReleased':True,'unsupportedChordReleased':True,'noLegacyStopReservation':True,
-        'alternateHotkey':True,'textPreserved':True}
+        'alternateHotkey':True,'fixShortcut':True,'textPreserved':True}
     report['actions']=actions
     report['modifierGuard'] = {'callerAuthenticated': True, 'allEightModifiers': True,
         'heldStreamingSeparatorBlocked': True, 'releasePreservedText': True}

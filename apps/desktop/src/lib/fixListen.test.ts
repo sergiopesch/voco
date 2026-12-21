@@ -3,24 +3,33 @@ import { FIX_LISTEN, fixListenEnded, fixTitle, heardForFix, type FixListening } 
 import { FIX_TRIGGER, admitsDictationTrigger, isLocalTrigger } from "./dictationTrigger";
 
 const at = (state: Partial<FixListening>): FixListening =>
-  ({ spokenMs: 0, quietSince: null, words: "", wordsAt: 0, listenedMs: 0, ...state });
+  ({ spokenMs: 0, quietSince: null, words: "", wordsAt: 0, ready: false, listenedMs: 0, ...state });
 
 describe("a fix's recording", () => {
-  it("ends once the person spoke and fell quiet", () => {
-    expect(fixListenEnded(at({ spokenMs: 400, quietSince: 1000, listenedMs: 1500 }), 1000 + FIX_LISTEN.quietMs - 1, 0.1)).toBe(false);
-    expect(fixListenEnded(at({ spokenMs: 400, quietSince: 1000, listenedMs: 2000 }), 1000 + FIX_LISTEN.quietMs, 0.1)).toBe(true);
+  it("ends soon after words that fix something, and waits longer for any others", () => {
+    for (const [ready, quietMs] of [[true, FIX_LISTEN.readyQuietMs], [false, FIX_LISTEN.quietMs]] as const) {
+      const quiet = at({ spokenMs: 400, quietSince: 1000, words: "at the pier on", wordsAt: 1000, ready, listenedMs: 2000 });
+      expect(fixListenEnded(quiet, 1000 + quietMs - 1)).toBe(false);
+      expect(fixListenEnded(quiet, 1000 + quietMs)).toBe(true);
+    }
+    expect(FIX_LISTEN.readyQuietMs).toBeLessThan(FIX_LISTEN.quietMs);
   });
 
-  it("ends when the words stop changing, but not while the voice goes on", () => {
-    const settled = at({ spokenMs: 50, words: "at the pier", wordsAt: 0, listenedMs: 2000 });
-    expect(fixListenEnded(settled, FIX_LISTEN.settledMs, 0.2)).toBe(true);
-    expect(fixListenEnded(settled, FIX_LISTEN.settledMs, 0.9)).toBe(false);
+  it("ends in a room that is never quiet, once the words stop changing", () => {
+    for (const [ready, settledMs] of [[true, FIX_LISTEN.readySettledMs], [false, FIX_LISTEN.settledMs]] as const) {
+      const loud = at({ spokenMs: 9000, words: "at the pier on", wordsAt: 0, ready, listenedMs: 3000 });
+      expect(fixListenEnded(loud, settledMs - 1)).toBe(false);
+      expect(fixListenEnded(loud, settledMs)).toBe(true);
+    }
   });
 
-  it("gives up on silence and never runs past its longest", () => {
-    expect(fixListenEnded(at({ listenedMs: FIX_LISTEN.nothingSaidMs - 1 }), 0, 0)).toBe(false);
-    expect(fixListenEnded(at({ listenedMs: FIX_LISTEN.nothingSaidMs }), 0, 0)).toBe(true);
-    expect(fixListenEnded(at({ spokenMs: 3000, listenedMs: FIX_LISTEN.longestMs }), 0, 0.9)).toBe(true);
+  it("gives up on silence, or on noise without words, and never runs past its longest", () => {
+    expect(fixListenEnded(at({ listenedMs: FIX_LISTEN.nothingSaidMs - 1 }), 0)).toBe(false);
+    expect(fixListenEnded(at({ listenedMs: FIX_LISTEN.nothingSaidMs }), 0)).toBe(true);
+    // Someone who started to speak just before still gets to finish.
+    expect(fixListenEnded(at({ spokenMs: 100, listenedMs: FIX_LISTEN.nothingSaidMs }), 0)).toBe(false);
+    expect(fixListenEnded(at({ spokenMs: 100, listenedMs: FIX_LISTEN.noWordsMs }), 0)).toBe(true);
+    expect(fixListenEnded(at({ spokenMs: 3000, words: "at", listenedMs: FIX_LISTEN.longestMs }), 0)).toBe(true);
   });
 
   it("takes no words from a recording that heard none", () => {

@@ -45,6 +45,33 @@ impl Chord {
     }
 }
 
+/// The fix shortcut, `crate::FIX_HOTKEY`.
+const FIX: Chord = Chord {
+    modifier: SUPER,
+    shift: false,
+    key: KeyCode::KEY_Z,
+};
+
+/// The chords the listener looks for now: the dictation preset, unless the
+/// shortcut is custom, and the fix shortcut, unless dictation has its keys.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Watched {
+    pub preset: Option<Preset>,
+    pub fix: bool,
+}
+
+/// What one key press completed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Press {
+    Dictation,
+    Fix,
+}
+
+/// Whether a keyboard with these keys can type the fix shortcut.
+pub(crate) fn types_fix(supported: impl IntoIterator<Item = KeyCode>) -> bool {
+    FIX.typable(&supported.into_iter().collect())
+}
+
 /// The presets a keyboard with these keys can type.
 pub(crate) fn typable_presets(supported: impl IntoIterator<Item = KeyCode>) -> Vec<Preset> {
     let supported = supported.into_iter().collect();
@@ -110,16 +137,16 @@ impl HotkeyState {
         }))
     }
 
-    /// Count the batch's dictation toggles, or discard an incomplete kernel batch
-    /// and require a fresh state query after SYN_REPORT. Resynchronization never
-    /// creates activation events.
+    /// The batch's presses of a watched chord, or discard an incomplete kernel
+    /// batch and require a fresh state query after SYN_REPORT. Resynchronization
+    /// never creates activation events.
     pub(crate) fn batch(
         &mut self,
         device: &Path,
         events: &[InputEvent],
-        preset: Option<Preset>,
-    ) -> (usize, bool) {
-        let mut toggles = 0;
+        watched: Watched,
+    ) -> (Vec<Press>, bool) {
+        let mut presses = Vec::new();
         let mut needs_sync = false;
         for event in events {
             if matches!(
@@ -128,7 +155,7 @@ impl HotkeyState {
             ) {
                 self.devices.remove(device);
                 self.resynchronizing.insert(device.to_path_buf());
-                toggles = 0;
+                presses.clear();
                 needs_sync = false;
                 continue;
             }
@@ -142,57 +169,58 @@ impl HotkeyState {
                 continue;
             }
             if let EventSummary::Key(_, key, value) = event.destructure() {
-                if self.event(device, key, value, preset) {
-                    toggles += 1;
-                }
+                presses.extend(self.event(device, key, value, watched));
             }
         }
-        (toggles, needs_sync)
+        (presses, needs_sync)
     }
 
-    /// Whether this key event completes the preset's chord; never without one.
+    /// The watched chord this key event completes, if any.
     pub(crate) fn event(
         &mut self,
         device: &Path,
         key: KeyCode,
         value: i32,
-        preset: Option<Preset>,
-    ) -> bool {
-        let Some(Keyboard { keys, .. }) = self.devices.get_mut(device) else {
-            return false;
-        };
+        watched: Watched,
+    ) -> Option<Press> {
+        let Keyboard { keys, .. } = self.devices.get_mut(device)?;
         match value {
             0 => {
                 keys.remove(&key);
-                return false;
+                return None;
             }
             1 if keys.insert(key) => {}
             // Repeats must neither toggle nor release held modifiers.
-            _ => return false,
+            _ => return None,
         }
-        let Some(preset) = preset else {
-            return false;
-        };
         // Until every connected stream is synchronized, an unseen modifier
         // could make a nominal chord inexact.
         if !self.resynchronizing.is_empty() {
-            return false;
+            return None;
         }
         let held = |pair: [KeyCode; 2]| {
             self.devices
                 .values()
                 .any(|keyboard| pair.iter().any(|key| keyboard.keys.contains(key)))
         };
-        let chord = Chord::of(preset);
         // Exact modifiers, on any keyboard: the chord's own, Shift only when it
         // names Shift, and no other. Super+X never fires with Alt held, nor
         // Alt+D with Super.
-        let exact = [ALT, SUPER]
-            .into_iter()
-            .all(|pair| held(pair) == (pair == chord.modifier))
-            && held(SHIFT) == chord.shift
-            && !held(CONTROL);
-        exact && key == chord.key
+        let completes = |chord: &Chord| {
+            key == chord.key
+                && [ALT, SUPER]
+                    .into_iter()
+                    .all(|pair| held(pair) == (pair == chord.modifier))
+                && held(SHIFT) == chord.shift
+                && !held(CONTROL)
+        };
+        if watched
+            .preset
+            .is_some_and(|preset| completes(&Chord::of(preset)))
+        {
+            return Some(Press::Dictation);
+        }
+        (watched.fix && completes(&FIX)).then_some(Press::Fix)
     }
 }
 
@@ -229,7 +257,49 @@ mod tests {
         value: i32,
         preset: Option<Preset>,
     ) -> bool {
-        state.event(Path::new(device), key, value, preset)
+        let watched = Watched { preset, fix: false };
+        state.event(Path::new(device), key, value, watched) == Some(Press::Dictation)
+    }
+
+    fn watching(preset: Option<Preset>) -> Watched {
+        Watched { preset, fix: true }
+    }
+
+    #[test]
+    fn super_z_is_the_fix_beside_any_dictation_shortcut_and_only_alone() {
+        let first = Path::new("first");
+        for preset in [SUPER_X, ALT_D, ALT_SHIFT_D, None] {
+            let mut state = state();
+            assert_eq!(
+                state.event(first, KeyCode::KEY_Z, 1, watching(preset)),
+                None
+            );
+            state.event(first, KeyCode::KEY_Z, 0, watching(preset));
+            state.event(first, KeyCode::KEY_LEFTMETA, 1, watching(preset));
+            assert_eq!(
+                state.event(first, KeyCode::KEY_Z, 1, watching(preset)),
+                Some(Press::Fix)
+            );
+            // Its repeats are the same press.
+            assert_eq!(
+                state.event(first, KeyCode::KEY_Z, 2, watching(preset)),
+                None
+            );
+            state.event(first, KeyCode::KEY_Z, 0, watching(preset));
+            // Redo, in some apps.
+            state.event(first, KeyCode::KEY_LEFTSHIFT, 1, watching(preset));
+            assert_eq!(
+                state.event(first, KeyCode::KEY_Z, 1, watching(preset)),
+                None
+            );
+            state.event(first, KeyCode::KEY_Z, 0, watching(preset));
+            state.event(first, KeyCode::KEY_LEFTSHIFT, 0, watching(preset));
+            // Off where the dictation shortcut has its keys.
+            let off = Watched { preset, fix: false };
+            assert_eq!(state.event(first, KeyCode::KEY_Z, 1, off), None);
+        }
+        assert!(types_fix([KeyCode::KEY_RIGHTMETA, KeyCode::KEY_Z]));
+        assert!(!types_fix([KeyCode::KEY_LEFTALT, KeyCode::KEY_Z]));
     }
 
     #[test]
@@ -353,7 +423,10 @@ mod tests {
             ),
             InputEvent::new(EventType::KEY.0, KeyCode::KEY_D.code(), 1),
         ];
-        assert_eq!(state.batch(Path::new("first"), &events, ALT_D), (0, false));
+        assert_eq!(
+            state.batch(Path::new("first"), &events, watching(ALT_D)),
+            (vec![], false)
+        );
         key(&mut state, "second", KeyCode::KEY_LEFTALT, 1, ALT_D);
         assert!(!key(&mut state, "second", KeyCode::KEY_D, 1, ALT_D));
         let report = [InputEvent::new(
@@ -361,7 +434,10 @@ mod tests {
             SynchronizationCode::SYN_REPORT.0,
             0,
         )];
-        assert_eq!(state.batch(Path::new("first"), &report, ALT_D), (0, true));
+        assert_eq!(
+            state.batch(Path::new("first"), &report, watching(ALT_D)),
+            (vec![], true)
+        );
         state.attach(
             Path::new("first"),
             [KeyCode::KEY_LEFTALT, KeyCode::KEY_D],
@@ -388,7 +464,7 @@ mod tests {
             SynchronizationCode::SYN_DROPPED.0,
             0,
         )];
-        state.batch(Path::new("first"), &dropped, ALT_D);
+        state.batch(Path::new("first"), &dropped, watching(ALT_D));
         assert_eq!(state.modifiers_held(), None);
         state.attach(Path::new("first"), [KeyCode::KEY_LEFTSHIFT], full());
         assert_eq!(state.modifiers_held(), Some(true));
@@ -402,7 +478,7 @@ mod tests {
             SynchronizationCode::SYN_DROPPED.0,
             0,
         )];
-        state.batch(Path::new("second"), &dropped, ALT_D);
+        state.batch(Path::new("second"), &dropped, watching(ALT_D));
         key(&mut state, "first", KeyCode::KEY_LEFTALT, 1, ALT_D);
         assert!(!key(&mut state, "first", KeyCode::KEY_D, 1, ALT_D));
         key(&mut state, "first", KeyCode::KEY_D, 0, ALT_D);
@@ -435,7 +511,7 @@ mod tests {
             SynchronizationCode::SYN_DROPPED.0,
             0,
         )];
-        state.batch(Path::new("full"), &dropped, ALT_D);
+        state.batch(Path::new("full"), &dropped, watching(ALT_D));
         assert_eq!(counts(&state), (1, 2, 0));
         state.attach(Path::new("full"), [], full());
         assert_eq!(counts(&state), (2, 3, 1));

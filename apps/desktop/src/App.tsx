@@ -59,7 +59,7 @@ import {
   deriveStatusLabel,
 } from "@/lib/dictationPresentation";
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
-import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { canStopOnboardingTest, cancelsPendingStart, FIX_TRIGGER, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
 import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
@@ -464,7 +464,8 @@ export function App() {
       return true;
     }
     const stopped = toggle(triggerId, action);
-    if (triggerId === "session:locked" && stopped) {
+    // A fix cut short says so itself.
+    if (triggerId === "session:locked" && stopped && useStore.getState().dictationPurpose !== "fix") {
       await showNotification("Dictation stopped", STOPPED_AT_LOCK).catch(() => {});
     }
     return true;
@@ -504,6 +505,23 @@ export function App() {
       return toggle("words:check", "start") ? null : "VOCO couldn't start listening. Try again.";
     } catch (cause) {
       return request.cancelled ? "The check was cancelled." : errorMessage(cause);
+    } finally {
+      startRequestRef.current = null;
+    }
+  }, [nativeMicrophone.ensureDefault, toggle]);
+  // A fix's start (useFixText.ts), which the lock and Super+X can cancel while
+  // it waits, like any other.
+  const handleStartFix = useCallback(async (): Promise<string | null> => {
+    const state = useStore.getState();
+    if (startRequestRef.current || isDictationActive(state.status)) return "VOCO is already listening.";
+    const request = { cancelled: false, triggerId: FIX_TRIGGER };
+    startRequestRef.current = request;
+    try {
+      if (state.captureBackendMode !== "webkit") await nativeMicrophone.ensureDefault();
+      if (request.cancelled || useStore.getState().surface !== "hidden") return "The fix was cancelled.";
+      return toggle(FIX_TRIGGER, "start") ? null : "Try again.";
+    } catch (cause) {
+      return request.cancelled ? "The fix was cancelled." : errorMessage(cause);
     } finally {
       startRequestRef.current = null;
     }
@@ -550,7 +568,7 @@ export function App() {
     canHandle: () => canHandleHotkey,
     startPending: () => startRequestRef.current !== null,
     dictationInProgress,
-    ensureMicrophone: nativeMicrophone.ensureDefault,
+    start: handleStartFix,
   });
 
   useEffect(() => {

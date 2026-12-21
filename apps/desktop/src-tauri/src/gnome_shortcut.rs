@@ -283,6 +283,8 @@ const COMMAND_GRACE: Duration = Duration::from_millis(400);
 const COMMAND_LAUNCH_MARGIN: Duration = Duration::from_millis(400);
 /// The last `voco --toggle`, a held chord's repeats included.
 static COMMAND_PRESS: Mutex<Option<Instant>> = Mutex::new(None);
+/// The same for `voco --fix`, a shortcut of its own.
+static FIX_PRESS: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// How long after one `voco --toggle` the next is a repeat, and a paste waits
 /// for the keys to come up: the repeat delay and the launch margin.
@@ -305,8 +307,17 @@ fn within_repeat(last: Option<Instant>, now: Instant, window: Option<Duration>) 
 /// A `voco --toggle` reached the snap. False for a held chord's repeat, which
 /// GNOME's shortcut runs too: it doesn't toggle.
 pub fn note_command_press() -> bool {
+    note_press(&COMMAND_PRESS)
+}
+
+/// The same for `voco --fix`.
+pub fn note_fix_press() -> bool {
+    note_press(&FIX_PRESS)
+}
+
+fn note_press(press: &Mutex<Option<Instant>>) -> bool {
     let now = Instant::now();
-    let mut last = COMMAND_PRESS
+    let mut last = press
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let repeat = within_repeat(*last, now, command_window(repeat_delay()));
@@ -321,11 +332,15 @@ pub fn note_command_press() -> bool {
 /// another chord, which pastes nothing, so a paste that outwaits its bound
 /// sends none. Unknown without a press, or once its grace has passed.
 pub fn keys_held() -> Option<bool> {
-    let command = *COMMAND_PRESS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if command.is_some_and(|at| at.elapsed() < command_grace(repeat_delay())) {
-        return Some(true);
+    // A fix pressed while dictating ends the dictation, whose last words then
+    // go out under the same held modifier.
+    for press in [&COMMAND_PRESS, &FIX_PRESS] {
+        let last = *press
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.is_some_and(|at| at.elapsed() < command_grace(repeat_delay())) {
+            return Some(true);
+        }
     }
     bus_held(presses().last(), Instant::now(), repeat_delay())
 }
@@ -460,7 +475,7 @@ fn add_once(hotkey: &str) {
 fn add_fix_once(hotkey: &str) {
     let setup_complete =
         crate::config::AppConfig::load().is_ok_and(|config| config.onboarding_completed);
-    if !setup_complete || exists(FIX_ADDED_FILE) || hotkey.eq_ignore_ascii_case(crate::FIX_HOTKEY) {
+    if !setup_complete || exists(FIX_ADDED_FILE) || !crate::fix_has_its_keys(hotkey) {
         return;
     }
     let note = || {

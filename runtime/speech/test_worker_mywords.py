@@ -41,6 +41,20 @@ class WorkerMyWordsTests(unittest.TestCase):
                 self.assertTrue(all('error' in response for response in responses))
                 self.assertEqual(rows[0]['error_code'], 'invalid_words')
 
+    def test_a_fixs_words_are_boosted_but_written_as_heard(self):
+        # `git` typed at a sentence's start must not capitalise the others, and a
+        # listed word leans once, under the list's own spelling.
+        responses, rows = session(['the git', 'the git hub color'], 'the git hub color', spelling='british',
+                                  words=['Git Hub'], lean=['The', 'Color', 'git', 'GIT HUB', 'C++'])
+        self.assertEqual(session.model.phrases, ['Git Hub', 'The', 'Color', 'git'])
+        self.assertEqual(responses[-1]['text'], 'the Git Hub colour')
+        self.assertFalse(any('Color' in str(value) for row in rows for value in row.values()))
+        for lean in ('The', [3], None):
+            with self.subTest(lean=lean):
+                responses, rows = session(['the color'], 'the color', lean=lean)
+                self.assertTrue(all('error' in response for response in responses))
+                self.assertEqual(rows[0]['error_code'], 'invalid_words')
+
     def test_unusable_entries_are_skipped_and_a_malformed_list_rejects_the_start(self):
         # Of two entries that match alike, both are boosted and the first one's spelling is written.
         responses, rows = session(['the git hub'], 'the git hub', words=['C++', 'GitHub', 'github'])

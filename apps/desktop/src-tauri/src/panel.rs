@@ -38,6 +38,11 @@ static OWNER: Mutex<Option<String>> = Mutex::new(None);
 static LEVEL: Mutex<Option<(u64, f64, Instant)>> = Mutex::new(None);
 // The attached Shell's latest proven grab: a ReserveShortcut accelerator.
 static SHORTCUT_UNTIL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// The same for its grab of the fix shortcut, a lease of its own: either grab
+/// can fail, taken by something else in GNOME, while the other holds.
+static FIX_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+/// The GTK accelerator of `crate::FIX_HOTKEY`.
+pub(crate) const FIX_ACCELERATOR: &str = "<Super>z";
 // The attached Shell once its companion asks for work with NextRequest: it
 // takes the paste keys. Until its first call, VOCO pastes through uinput.
 static ASKING: Mutex<Option<String>> = Mutex::new(None);
@@ -65,6 +70,19 @@ pub(crate) fn reserves_current_shortcut(app: &tauri::AppHandle) -> bool {
 
 fn reserves(state: &serde_json::Value) -> bool {
     is_attached() && holds_shortcut(state)
+}
+
+/// Whether the companion takes the fix shortcut, so passive evdev leaves it.
+pub(crate) fn reserves_fix_shortcut() -> bool {
+    is_attached() && holds_fix()
+}
+
+fn holds_fix() -> bool {
+    FIX_UNTIL
+        .lock()
+        .ok()
+        .and_then(|until| *until)
+        .is_some_and(|until| Instant::now() < until)
 }
 
 /// One fresh reservation decides both routes: while it suppresses passive evdev,
@@ -102,6 +120,13 @@ fn is_preset_accelerator(value: &str) -> bool {
 }
 
 fn reserve_shortcut(state: &serde_json::Value, accelerator: &str) -> bool {
+    // The dictation shortcut never has these keys: VOCO then names no fix's.
+    if state["fixAccelerator"] == FIX_ACCELERATOR && accelerator == FIX_ACCELERATOR {
+        if let Ok(mut until) = FIX_UNTIL.lock() {
+            *until = Some(Instant::now() + SHORTCUT_LEASE);
+        }
+        return true;
+    }
     let accepted = shortcut_accelerator(state) == Some(accelerator);
     if accepted {
         reserve(accelerator, SHORTCUT_LEASE);
@@ -417,6 +442,9 @@ fn instant_at(at_us: u64, now: Instant, now_us: i64) -> Instant {
 }
 
 pub fn clear_shortcut() {
+    if let Ok(mut until) = FIX_UNTIL.lock() {
+        *until = None;
+    }
     if let Ok(mut until) = SHORTCUT_UNTIL.lock() {
         *until = None;
     }
@@ -502,6 +530,8 @@ trait Host {
     fn shortcut_press(&self);
     /// The ordinary shortcut toggle, with native debounce and arbitration.
     fn toggle(&self);
+    /// The fix shortcut.
+    fn fix(&self);
     fn action(&self, action: &str, token: &str) -> bool;
     fn show_tray(&self, visible: bool);
 }
@@ -522,6 +552,10 @@ impl Host for tauri::AppHandle {
 
     fn toggle(&self) {
         crate::eval_toggle_with_backend(self, "gnome_panel");
+    }
+
+    fn fix(&self) {
+        crate::eval_fix(self, "gnome_panel");
     }
 
     fn action(&self, action: &str, token: &str) -> bool {
@@ -593,6 +627,12 @@ fn handle(
                 let accepted = host.snapshot().is_some_and(|state| holds_shortcut(&state));
                 if accepted {
                     host.toggle();
+                }
+                accepted
+            } else if action == "fix" {
+                let accepted = holds_fix();
+                if accepted {
+                    host.fix();
                 }
                 accepted
             } else {
@@ -757,6 +797,7 @@ pub(crate) fn serve_for_fixture(timeout: Duration) -> Result<(), String> {
         }
         fn shortcut_press(&self) {}
         fn toggle(&self) {}
+        fn fix(&self) {}
         fn action(&self, _action: &str, _token: &str) -> bool {
             false
         }
@@ -797,6 +838,7 @@ pub(crate) fn serve_shortcut_for_fixture(pressed: fn(), timeout: Duration) -> Re
             (self.0)();
         }
         fn toggle(&self) {}
+        fn fix(&self) {}
         fn action(&self, _action: &str, _token: &str) -> bool {
             false
         }
@@ -858,6 +900,7 @@ mod tests {
         state: Option<serde_json::Value>,
         presses: Cell<usize>,
         toggles: Cell<usize>,
+        fixes: Cell<usize>,
         actions: RefCell<Vec<(String, String)>>,
         tray: Cell<Option<bool>>,
     }
@@ -873,6 +916,10 @@ mod tests {
 
         fn toggle(&self) {
             self.toggles.set(self.toggles.get() + 1);
+        }
+
+        fn fix(&self) {
+            self.fixes.set(self.fixes.get() + 1);
         }
 
         fn action(&self, action: &str, token: &str) -> bool {
@@ -1115,6 +1162,65 @@ mod tests {
             Ok(false)
         );
         assert_eq!(host.toggles.get(), 2);
+        set_owner(None);
+    }
+
+    #[test]
+    fn a_consumed_fix_shortcut_needs_its_own_reservation() {
+        let _serial = serial();
+        clear_shortcut();
+        let mut state = idle(Some("<Super>x"));
+        state["fixAccelerator"] = serde_json::json!(FIX_ACCELERATOR);
+        let host = fake(state);
+        let mut lease = attach(":1.5");
+        let press = || ("fix", "").to_variant();
+        // The dictation shortcut's grab says nothing about the fix's.
+        assert_eq!(
+            call(
+                &host,
+                &mut lease,
+                ":1.5",
+                "ReserveShortcut",
+                reserve_call("<Super>x")
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            call(&host, &mut lease, ":1.5", "Action", press()),
+            Ok(false)
+        );
+        assert!(!reserves_fix_shortcut());
+        assert_eq!(
+            call(
+                &host,
+                &mut lease,
+                ":1.5",
+                "ReserveShortcut",
+                reserve_call(FIX_ACCELERATOR)
+            ),
+            Ok(true)
+        );
+        assert!(reserves_fix_shortcut());
+        assert_eq!(call(&host, &mut lease, ":1.5", "Action", press()), Ok(true));
+        assert_eq!((host.fixes.get(), host.toggles.get()), (1, 0));
+        // A shortcut dictation has taken over is never leased to the fix.
+        let taken = fake(idle(Some("<Super>x")));
+        assert_eq!(
+            call(
+                &taken,
+                &mut lease,
+                ":1.5",
+                "ReserveShortcut",
+                reserve_call(FIX_ACCELERATOR)
+            ),
+            Ok(false)
+        );
+        clear_shortcut();
+        assert!(!reserves_fix_shortcut());
+        assert_eq!(
+            call(&host, &mut lease, ":1.5", "Action", press()),
+            Ok(false)
+        );
         set_owner(None);
     }
 

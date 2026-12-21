@@ -379,7 +379,18 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
     }
     let offset = typed.len().saturating_sub(WINDOW);
     let window = &typed[offset..];
-    let decision = checked(window, &heard_words).ok_or(NoChange::NoPlace)?;
+    let Some(decision) = checked(window, &heard_words) else {
+        // Said again exactly as typed: the rule finds no place with a word to
+        // change, which isn't a place it couldn't find.
+        let so = window
+            .windows(heard_words.len())
+            .any(|typed| typed == heard_words);
+        return Err(if so {
+            NoChange::AlreadySo
+        } else {
+            NoChange::NoPlace
+        });
+    };
     let result = apply(window, &heard_words, decision);
     let (a, b, new) = change(window, &result);
     if a == b && new.is_empty() {
@@ -513,7 +524,7 @@ mod tests {
             fix(TYPED, "nothing here matches anything"),
             Err(NoChange::NoPlace)
         );
-        assert_eq!(fix(TYPED, "at the peer on"), Err(NoChange::NoPlace));
+        assert_eq!(fix(TYPED, "at the peer on"), Err(NoChange::AlreadySo));
     }
 
     #[test]

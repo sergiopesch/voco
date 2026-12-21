@@ -218,8 +218,8 @@ the pier on". VOCO finds where those words belong in what it just typed and
 changes only that.
 
 - Press Super+Z while you're still dictating and VOCO finishes typing first,
-  then listens for the fix. It stops listening when you stop speaking, or when
-  you press Super+Z again.
+  then listens for the fix. It stops listening when you stop speaking, or at
+  once when you press Super+Z again.
 - VOCO fixes only its last dictation, in the field you dictated into, with the
   cursor still at the end of it and nothing selected. If you've clicked
   elsewhere, typed after it or selected text, it changes nothing and says why.
@@ -233,9 +233,12 @@ changes only that.
   their accessibility support is on, can't be fixed yet.
 
 On GNOME with the snap, VOCO adds Super+Z to GNOME's keyboard shortcuts as
-"VOCO fix" when it starts after setup. On X11, VOCO listens for Super+Z itself.
-On other Wayland desktops, bind a key to `voco --fix` the way you bound
-`voco --toggle`.
+"VOCO fix" when it starts after setup. With the .deb or RPM on GNOME, VOCO's
+panel takes Super+Z along with your dictation shortcut, from panel version 26:
+after an update, sign out and back in once. On X11, VOCO listens for Super+Z
+itself. On other Wayland desktops, bind a key to `voco --fix` the way you bound
+`voco --toggle`. If your dictation shortcut is Super+Z, it stays that, and
+fixing needs a key bound to `voco --fix`.
 
 ## Shortcut
 
