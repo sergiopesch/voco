@@ -90,6 +90,25 @@ pub fn lean_words(own: Vec<String>) -> Vec<String> {
         .collect()
 }
 
+/// Gets the field ready while the person speaks: a browser's page takes a
+/// moment to show its text, a long one seconds. Returns at once, and does
+/// nothing when there is nothing to fix.
+pub fn prepare() {
+    let something = last()
+        .as_ref()
+        .is_some_and(|record| !record.broken && !record.text.trim().is_empty());
+    #[cfg(target_os = "linux")]
+    if something {
+        std::thread::spawn(|| {
+            if crate::insertion::session_allows_input().is_ok() {
+                crate::fix_field::prepare();
+            }
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = something;
+}
+
 /// What a fix did, for the person.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

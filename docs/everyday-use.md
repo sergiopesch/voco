@@ -227,10 +227,16 @@ changes only that.
   goes. When the words could fit in two places, VOCO doesn't guess.
 - A notification says what happened, without repeating your words. VOCO
   doesn't speak.
-- VOCO can't fix text in a terminal and never changes a password field.
-- Fixing reads the field through your desktop's accessibility service. Apps
-  that don't share their text there, such as Chrome and Electron apps unless
-  their accessibility support is on, can't be fixed yet.
+- VOCO can't fix text in a terminal, also one on a web page, and never changes
+  a password field.
+- Fixing reads the field through your desktop's accessibility service.
+  On Ubuntu and Debian, Chrome, Chromium and Electron apps work as they are.
+  Elsewhere they work once your desktop's accessibility support is on and the
+  app has been restarted.
+- Firefox shares its text only when asked in its own settings: open
+  `about:config`, set `accessibility.force_disabled` to `-1` and restart Firefox.
+- Editors that keep their text to themselves, such as the one in VS Code, can't
+  be fixed: VOCO says so and changes nothing.
 
 On GNOME with the snap, VOCO adds Super+Z to GNOME's keyboard shortcuts as
 "VOCO fix" when it starts after setup. On X11, VOCO listens for Super+Z itself.

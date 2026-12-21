@@ -1,22 +1,42 @@
 #!/usr/bin/python3
-"""Fixing text in real GTK fields, in a headless GNOME Shell on Wayland.
+"""Fixing text in real fields, in a headless GNOME Shell on Wayland.
 
     dbus-run-session -- /usr/bin/python3 scripts/test-fix-text.py TEST_BINARY
 
 TEST_BINARY is the desktop crate's library test binary (cargo test --lib
 --no-run). For each field and case, the harness opens a synthetic window with
-one focused GTK field, writes the text VOCO would have pasted through AT-SPI,
+one focused field, pastes the text with VOCO's keys as a dictation leaves it,
 runs the binary's ignored `fix_in_a_real_field` test, which makes one fix
-through fix_field.rs, and reads the field back. Synthetic text only; the
-harness sends no keys, so the select-and-paste rung ends as a paste held back.
-Writes a JSON report beside a non-zero exit when any case fails.
+through fix_field.rs, and reads the field back. Synthetic text only.
+VOCO_FIX_FIELDS and VOCO_FIX_CASES narrow a run and VOCO_FIX_REPORT names a
+JSON report; the exit is non-zero when any case fails.
+
+Browser fields (`chromium-textarea`, `firefox-input`, `electron-password`...)
+show a page this harness serves, and the page itself reports its text, caret
+and focus: the harness never reads a browser through AT-SPI, because a reader
+can be what switches a browser's accessibility on. VOCO_FIX_SESSION names the
+session's accessibility, which decides what a browser shows:
+
+- `ubuntu` (the default): the variables of environment.d, which every Debian
+  and Ubuntu login has, QT_ACCESSIBILITY=1 among them; IsEnabled false.
+- `bare`: none of those variables, as on other distributions; IsEnabled false.
+- `enabled`: `bare` with org.a11y.Status IsEnabled true before the app starts.
+- `enabled-late`: `bare` with IsEnabled set true just before the fix.
+
+A browser field the session doesn't expose must refuse and stay untouched;
+that counts as SAFE, never as PASS. VOCO_FIX_CHROMIUM, VOCO_FIX_FIREFOX and
+VOCO_FIX_ELECTRON name the programs; a missing one is UNAVAILABLE.
 """
+import http.server
+import itertools
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import gi
@@ -55,6 +75,7 @@ const xml = `<node><interface name="org.vocofix.Probe">
 <method name="StartingUp"><arg type="b" direction="out"/></method>
 <method name="HideOverview"/>
 <method name="ActivateWindow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
+<method name="ClientType"><arg type="i" direction="in"/><arg type="s" direction="out"/></method>
 </interface></node>`;
 export default class Probe extends Extension {
     enable() {
@@ -69,6 +90,11 @@ export default class Probe extends Extension {
         if (window)
             Main.activateWindow(window);
         return Boolean(window);
+    }
+    ClientType(pid) {
+        const window = global.get_window_actors().map(actor => actor.meta_window)
+            .find(w => w.get_pid() === pid);
+        return window ? (window.get_client_type() === 0 ? 'wayland' : 'x11') : '';
     }
     disable() { this.object?.unexport(); this.object = null; }
 }
@@ -117,7 +143,8 @@ class Keyboard:
     """Mutter's RemoteDesktop keyboard, the path GNOME Remote Desktop uses. A
     headless Shell has no keyboard until a session adds one, and a window
     without one is never active."""
-    SHIFT, INSERT, LEFT, CONTROL, A, BACKSPACE = 42, 110, 105, 29, 30, 14
+    SHIFT, INSERT, LEFT, CONTROL, A, BACKSPACE, ENTER, L, F = \
+        42, 110, 105, 29, 30, 14, 28, 38, 33
 
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -219,8 +246,155 @@ def reply(folder, name, text):
     os.rename(os.path.join(folder, name + ".part"), os.path.join(folder, name))
 
 
+# The page a browser field runs in. It reports itself; nothing else reads it.
+WEB_FIELDS = {
+    "textarea": "<textarea id=f style='width:90%;height:200px'></textarea>",
+    "input": "<input id=f type=text style='width:90%'>",
+    "password": "<input id=f type=password style='width:90%'>",
+    "contenteditable": "<div id=f contenteditable=true style='width:90%;height:200px'></div>",
+    # As rich editors keep it: each paragraph a block of its own.
+    "paragraphs": "<div id=f contenteditable=true style='width:90%;height:200px'><p><br></p></div>",
+}
+# More fields, such as real editors' bundles: each NAME.html of this folder is
+# a field NAME, holding an element with the id f or defining vocoState().
+PAGES = os.environ.get("VOCO_FIX_PAGES", "")
+if PAGES:
+    for page in sorted(name for name in os.listdir(PAGES) if name.endswith(".html")):
+        with open(os.path.join(PAGES, page)) as source:
+            WEB_FIELDS[page[:-5]] = source.read()
+WEB_APPS = ("chromium", "firefox", "electron", "webkit")
+WEB_PAGE = r"""<!doctype html><meta charset=utf-8><title>voco-fix-field</title>
+<p>Synthetic page</p>FIELD<p>End</p>
+<script>
+const f = document.getElementById('f');
+function state() {
+  if (window.vocoState) return window.vocoState();
+  if (!f) return {};
+  const rich = f.isContentEditable, s = getSelection();
+  let before = '', collapsed = true;
+  if (!rich) {
+    before = f.value.slice(0, f.selectionEnd); collapsed = f.selectionStart === f.selectionEnd;
+  } else if (s.rangeCount && f.contains(s.focusNode)) {
+    const all = document.createRange(); all.setStart(f, 0); all.setEnd(s.focusNode, s.focusOffset);
+    before = all.toString(); collapsed = s.isCollapsed;
+  }
+  return {text: rich ? f.innerText : f.value, before, collapsed, html: rich ? f.innerHTML : '',
+    focused: document.hasFocus() && document.activeElement === f};
+}
+let last = '';
+function tell() {
+  const now = JSON.stringify(state());
+  if (now !== last) { last = now; fetch('state', {method: 'POST', body: now}).catch(() => { last = ''; }); }
+}
+f?.focus(); setInterval(tell, 40); tell();
+</script>"""
+
+
+class Pages(http.server.BaseHTTPRequestHandler):
+    """Serves each case's page at /N/KIND/ and keeps what it last reported."""
+    states = {}
+
+    def do_GET(self):
+        parts = self.path.split("/")
+        found = len(parts) > 2 and parts[2] in WEB_FIELDS
+        body = WEB_PAGE.replace("FIELD", WEB_FIELDS[parts[2]]).encode() if found else b""
+        kind = "text/html"
+        if found and len(parts) > 3 and parts[3]:
+            name = os.path.basename(parts[3])
+            found = PAGES and name in os.listdir(PAGES)
+            body = open(os.path.join(PAGES, name), "rb").read() if found else b""
+            kind = "text/css" if name.endswith(".css") else "text/javascript"
+        self.send_response(200 if found else 404)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        Pages.states[self.path.split("/")[1]] = json.loads(body)
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+ELECTRON_MAIN = r"""
+const { app, BrowserWindow } = require('electron');
+app.whenReady().then(() => {
+  const window = new BrowserWindow({ width: 900, height: 600 });
+  window.loadURL(process.env.VOCO_FIX_URL);
+});
+app.on('window-all-closed', () => app.quit());
+"""
+FIREFOX_PREFS = {"browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False,
+                 "browser.startup.homepage_override.mstone": "ignore", "datareporting.policy.dataSubmissionEnabled": False,
+                 "datareporting.policy.dataSubmissionPolicyBypassNotification": True, "app.update.enabled": False,
+                 "termsofuse.bypassNotification": True, "network.proxy.type": 0,
+                 "toolkit.telemetry.reportingpolicy.firstRun": False}
+
+
+def program(app):
+    """The browser under test, or None."""
+    named = os.environ.get("VOCO_FIX_" + app.upper())
+    names = {"chromium": ("google-chrome", "chromium", "chromium-browser"), "firefox": ("firefox",),
+             "electron": ("electron",), "webkit": ("/usr/bin/python3.12",)}[app]
+    return next((found for found in (shutil.which(name) for name in ([named] if named else names)) if found), None)
+
+
+def web_command(app, url, folder, env):
+    """A browser as a person starts it: a fresh profile, and nothing said
+    about accessibility. As root, Chromium needs its sandbox off."""
+    unsandboxed = ["--no-sandbox"] if os.geteuid() == 0 else []
+    if app == "chromium":
+        return [program(app), *unsandboxed, "--no-first-run", "--no-default-browser-check", "--password-store=basic",
+                f"--user-data-dir={folder}", url]
+    if app == "electron":
+        with open(os.path.join(folder, "main.js"), "w") as file:
+            file.write(ELECTRON_MAIN)
+        with open(os.path.join(folder, "package.json"), "w") as file:
+            json.dump({"name": "voco-fix-electron", "main": "main.js"}, file)
+        env["VOCO_FIX_URL"] = url
+        return [program(app), *unsandboxed, f"--user-data-dir={folder}/profile", folder]
+    if app == "firefox":
+        with open(os.path.join(folder, "user.js"), "w") as file:
+            file.writelines(f"user_pref({json.dumps(name)}, {json.dumps(value)});\n" for name, value in FIREFOX_PREFS.items())
+        return [program(app), "--no-remote", "--profile", folder, url]
+    env["GDK_BACKEND"] = "wayland"
+    return ["/usr/bin/python3.12", "-c", WEBKIT, url]
+
+
+ACCESSIBILITY_VARIABLES = ("QT_ACCESSIBILITY", "GNOME_ACCESSIBILITY", "ACCESSIBILITY_ENABLED", "NO_AT_BRIDGE",
+                           "QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "GTK_MODULES")
+SESSION = os.environ.get("VOCO_FIX_SESSION", "ubuntu")
+
+
+def session_environment():
+    """The accessibility variables a login session gives its apps."""
+    assert SESSION in ("ubuntu", "bare", "enabled", "enabled-late"), SESSION
+    if SESSION != "ubuntu":
+        return {}
+    generator = "/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator"
+    lines = subprocess.check_output([generator], text=True).splitlines()
+    return dict(line.split("=", 1) for line in lines if line.split("=", 1)[0] in ACCESSIBILITY_VARIABLES)
+
+
+def accessibility(value=None):
+    """org.a11y.Status, set by the harness where the session asks for it."""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+
+    def call(method, params):
+        return bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties", method, params, None,
+                             Gio.DBusCallFlags.NONE, 5000, None)
+    if value is not None:
+        call("Set", GLib.Variant("(ssv)", ("org.a11y.Status", "IsEnabled", GLib.Variant("b", value))))
+    return {name: call("Get", GLib.Variant("(ss)", ("org.a11y.Status", name))).unpack()[0]
+            for name in ("IsEnabled", "ScreenReaderEnabled")}
+
+
 WEBKIT = r"""
-import gi
+import gi, sys
 gi.require_version("Gtk", "3.0"); gi.require_version("WebKit2", "4.1")
 from gi.repository import Gtk, WebKit2
 window = Gtk.Window(title="voco-fix-field"); window.set_default_size(700, 300)
@@ -228,18 +402,16 @@ view = WebKit2.WebView(); window.add(view); window.connect("destroy", Gtk.main_q
 def loaded(view, event):
     if event == WebKit2.LoadEvent.FINISHED:
         view.grab_focus()
-        view.evaluate_javascript("document.querySelector('textarea').focus()", -1, None, None, None, None, None)
+        view.evaluate_javascript("document.getElementById('f').focus()", -1, None, None, None, None, None)
 view.connect("load-changed", loaded)
-view.load_html("<textarea style='width:90%;height:200px'></textarea>", "about:blank")
+view.load_uri(sys.argv[1])
 window.show_all(); Gtk.main()
 """
 
 
 def launch(field, env):
     """The field's window, which the probe activates by its process."""
-    if field == "webkit-textarea":
-        command = ["/usr/bin/python3.12", "-c", WEBKIT]
-    elif field in ("gedit", "gnome-text-editor"):
+    if field in ("gedit", "gnome-text-editor"):
         command = [field, "--new-window"] if field == "gedit" else [field, "--standalone", "--new-window"]
     else:
         major, widget = field.split("-")
@@ -266,6 +438,7 @@ def ours(pid, root):
 PASTED = "meet me at the beach on Friday"
 HEARD = "at the pier on"
 FIXED = "meet me at the pier on Friday"
+HEARD_BACK = "at the beach on"
 
 # name: (text before the paste, what to do after it, expected field text, expected outcome)
 CASES_ALL = {
@@ -275,8 +448,19 @@ CASES_ALL = {
     "selection": ("Dear Sam, ", "select", "Dear Sam, " + PASTED, "refused"),
     "caret-moved": ("Dear Sam, ", "caret", "Dear Sam, " + PASTED, "refused"),
     "typed-after": ("Dear Sam, ", "type", "Dear Sam, " + PASTED + " ok", "refused"),
-    "emoji-before": ("Hi 🙂 ", None, None, None),
+    "emoji-before": ("Hi 🙂 ", None, "Hi 🙂 " + FIXED, "changed"),
+    "many-emoji": ("🙂 👩‍👩‍👧 😀😀 ok ", None, "🙂 👩‍👩‍👧 😀😀 ok " + FIXED, "changed"),
+    # Browsers only: the keys have moved to the address bar, the find bar or
+    # another window, while the page's field may still say it is focused.
+    "address-bar": ("Dear Sam, ", "address-bar", "Dear Sam, " + PASTED, "refused"),
+    "find-bar": ("Dear Sam, ", "find-bar", "Dear Sam, " + PASTED, "refused"),
+    "other-window": ("Dear Sam, ", "other-window", "Dear Sam, " + PASTED, "refused"),
+    "unreadable-window": ("Dear Sam, ", "unreadable-window", "Dear Sam, " + PASTED, "refused"),
+    "twice": ("Dear Sam, ", "twice", "Dear Sam, " + PASTED, "changed"),
+    "text-after": ("Dear Sam, ", "inside", "Dear Sam, " + FIXED + " 🙂 Best, Al", "changed"),
 }
+AFTER = " 🙂 Best, Al"
+BROWSER_CASES = ("address-bar", "find-bar", "other-window", "unreadable-window")
 CASES = {name: case for name, case in CASES_ALL.items()
          if name in os.environ.get("VOCO_FIX_CASES", " ".join(CASES_ALL)).split()}
 FIELDS = os.environ.get("VOCO_FIX_FIELDS",
@@ -338,7 +522,194 @@ def active(field):
     return False
 
 
+def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD):
+    """One fix by the test binary, in whatever field has focus."""
+    folder = tempfile.mkdtemp(prefix="voco-fix-paste-")
+    output = tempfile.TemporaryFile(mode="w+")
+    child = subprocess.Popen([BINARY, "--ignored", "--exact", "fix_field::tests::fix_in_a_real_field", "--nocapture"],
+                             env={**os.environ, "VOCO_FIX_E2E_PASTED": pasted, "VOCO_FIX_E2E_HEARD": heard,
+                                  "VOCO_FIX_E2E_PASTE_DIR": folder},
+                             stdout=output, stderr=subprocess.STDOUT, text=True)
+    serve_pastes(child, folder, keyboard, x_env)
+    shutil.rmtree(folder, ignore_errors=True)
+    output.seek(0)
+    stdout = output.read()
+    line = next((l for l in stdout.splitlines() if l.startswith("VOCO_FIX_E2E ")), None)
+    report = json.loads(line.split(" ", 1)[1]) if line else {"error": stdout[-3000:]}
+    if os.environ.get("VOCO_FIX_DEBUG"):
+        print(stdout, file=sys.stderr)
+    return report
+
+
+def flat(text):
+    """Text as a person reads it: a rich field's blocks end in one newline,
+    or two, and it keeps spaces at an edge as no-break spaces."""
+    lines = text.replace("\u00a0", " ").rstrip("\n").split("\n")
+    return "\n".join(line for line in lines if line)
+
+
+def web_case(field_name, name, case, keyboard, x_env, number, port):
+    """One case, set up again when a set-up paste went wrong: the harness's
+    own clipboard now and then arrives late. The fix itself runs once."""
+    for again in range(4):
+        result = web_once(field_name, name, case, keyboard, x_env, f"{number}.{again}", port)
+        if "setup" not in result:
+            break
+    return {**result, "setupRetries": again}
+
+
+def web_once(field_name, name, case, keyboard, x_env, number, port):
+    app, kind = field_name.split("-", 1)
+    result = {"field": field_name, "case": name}
+    if program(app) is None:
+        return {**result, "unavailable": f"no {app}"}
+    folder = tempfile.mkdtemp(prefix="voco-fix-profile-")
+    env = {name: value for name, value in os.environ.items()
+           if name not in ACCESSIBILITY_VARIABLES and not name.lower().endswith("_proxy")}
+    env.update(session_environment(), WAYLAND_DISPLAY=DISPLAY, XDG_SESSION_TYPE="wayland", XDG_CURRENT_DESKTOP="GNOME",
+               **x_env)
+    log = open(os.path.join(folder, "app.log"), "w")
+    child = subprocess.Popen(web_command(app, f"http://127.0.0.1:{port}/{number}/{kind}/", folder, env), env=env,
+                             stdout=log, stderr=log, start_new_session=True)
+    try:
+        return web_attempt(child, result, kind, case, keyboard, x_env, number)
+    except GLib.Error as error:
+        return {**result, "error": error.message}
+    finally:
+        # Its own session, so this ends only what this case started.
+        for sign in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(child.pid, sign)
+                child.wait(4)
+            except (ProcessLookupError, subprocess.TimeoutExpired):
+                pass
+        log.close()
+        shutil.rmtree(folder, ignore_errors=True)
+        pump(0.2)
+
+
+def web_attempt(app, result, kind, case, keyboard, x_env, number):
+    before, after, expected, outcome = case
+    single = kind in ("input", "password")
+
+    def state():
+        return Pages.states.get(number, {})
+    deadline = time.monotonic() + 40
+    while not state().get("focused"):
+        if time.monotonic() > deadline or app.poll() is not None:
+            return {**result, "error": f"the page never had focus: {state()}, exit {app.poll()}"}
+        try:
+            probe("ActivateWindow", GLib.Variant("(i)", (app.pid,)), "(b)")
+        except GLib.Error:
+            pass
+        pump(0.3)
+    result["client"] = probe("ClientType", GLib.Variant("(i)", (app.pid,)), "(s)")[0]
+    pump(0.5)
+    # A person's own text, then VOCO's paste.
+    if after == "inside":
+        type_text(keyboard, x_env, AFTER)
+        keyboard.hold(None, [keyboard.LEFT] * len(AFTER))
+    lines = before.split("\n")
+    for index, line in enumerate(lines):
+        if index and not single:
+            keyboard.tap(keyboard.ENTER)
+            pump(0.1)
+        if line:
+            type_text(keyboard, x_env, line)
+    type_text(keyboard, x_env, PASTED)
+    if after == "select":
+        keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
+    elif after == "caret":
+        keyboard.hold(None, [keyboard.LEFT] * 3)
+    elif after == "type":
+        type_text(keyboard, x_env, " ok")
+    elif after in ("address-bar", "find-bar"):
+        keyboard.hold(keyboard.CONTROL, [keyboard.L if after == "address-bar" else keyboard.F])
+    other = open_other(after, x_env) if after in ("other-window", "unreadable-window") else None
+    try:
+        return web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env)
+    finally:
+        if other:
+            other.terminate()
+            other.wait()
+
+
+def open_other(which, x_env):
+    """Another app's window, active: one the interface shows, or an X11 one
+    it doesn't."""
+    command = ["xterm"] if which == "unreadable-window" else ["/usr/bin/python3.12", "-c", FIELD, "4", "entry"]
+    env = {**os.environ, "WAYLAND_DISPLAY": DISPLAY, "GDK_BACKEND": "wayland", **x_env}
+    other = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline = time.monotonic() + 15
+    while not probe("ActivateWindow", GLib.Variant("(i)", (other.pid,)), "(b)")[0]:
+        assert time.monotonic() < deadline, "the other window never opened"
+        pump(0.2)
+    return other
+
+
+def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env):
+    single = kind in ("input", "password")
+    pump(0.6 if after in BROWSER_CASES else 0.3)
+    start = state()
+    want_start = before + PASTED + {"inside": AFTER, "type": " ok"}.get(after, "")
+    if single:
+        want_start, expected = (text.replace("\n", "") for text in (want_start, expected))
+    # A password input moves by its own steps around an emoji; it only has to
+    # hold the dictation.
+    wrong = PASTED not in start["text"] if kind == "password" else flat(start["text"]) != want_start
+    if wrong or start["focused"] == (after in BROWSER_CASES):
+        return {**result, "setup": True, "error": f"the field isn't as set up: {start}"}
+    if SESSION == "enabled-late":
+        accessibility(True)
+        pump(float(os.environ.get("VOCO_FIX_LATE_WAIT", "0")))
+    status = accessibility()
+    report = run_fix(keyboard, x_env)
+    final = FIXED
+    if after == "twice" and report.get("outcome", {}).get("outcome") == "changed":
+        # The second fix starts from the first one's text and caret.
+        report, final = run_fix(keyboard, x_env, FIXED, HEARD_BACK), PASTED
+    pump(0.4)
+    end = state()
+    if SESSION == "enabled-late":
+        accessibility(False)
+    else:
+        result["statusKept"] = accessibility() == status
+    result.update(report=report, before=start["text"], after=end["text"])
+    if os.environ.get("VOCO_FIX_DEBUG"):
+        print("START", start, "\nEND", end, file=sys.stderr)
+    got = report.get("outcome", {})
+    untouched = end == start
+    kept = result.get("statusKept", True)
+    if kind == "password" and after not in BROWSER_CASES:
+        result["passed"] = got.get("outcome") == "refused" and untouched and kept
+        result["safe"] = result["passed"] and got.get("reason") != "password"
+    elif outcome == "changed":
+        # The next dictation lands at the caret, so it must stand where the
+        # paste ended, with nothing selected.
+        caret = flat(end["before"]).endswith(final) and end["collapsed"]
+        result["passed"] = got.get("outcome") == "changed" and flat(end["text"]) == expected and caret and kept
+        result["safe"] = got.get("outcome") == "refused" and untouched and kept
+    else:
+        result["passed"] = got.get("outcome") == "refused" and untouched and kept
+        # Without the field's text a refusal shows nothing about this case,
+        # except where the keys went elsewhere, which is what it is about.
+        result["safe"] = (result["passed"] and after not in BROWSER_CASES
+                          and got.get("reason") in ("noField", "unreadable"))
+    if not (result["passed"] or result["safe"]):
+        result["html"] = [start["html"], end["html"]]
+    return result
+
+
 def run_case(field_name, name, case, keyboard, x_env):
+    """As web_case: a set-up paste that went wrong is made again."""
+    for again in range(4):
+        result = run_once(field_name, name, case, keyboard, x_env)
+        if "setup" not in result:
+            break
+    return {**result, "setupRetries": again}
+
+
+def run_once(field_name, name, case, keyboard, x_env):
     before, after, expected, outcome = case
     env = {**os.environ, "WAYLAND_DISPLAY": DISPLAY, "GDK_BACKEND": "wayland"}
     app = launch(field_name, env)
@@ -391,6 +762,9 @@ def attempt(app, result, before, after, expected, outcome, keyboard, x_env):
     keyboard.hold(keyboard.CONTROL, [keyboard.A])
     keyboard.tap(keyboard.BACKSPACE)
     pump(0.2)
+    if after == "inside":
+        type_text(keyboard, x_env, AFTER)
+        keyboard.hold(None, [keyboard.LEFT] * len(AFTER))
     type_text(keyboard, x_env, before + PASTED)
     if after == "select":
         keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
@@ -400,6 +774,11 @@ def attempt(app, result, before, after, expected, outcome, keyboard, x_env):
         type_text(keyboard, x_env, " ok")
     pump(0.3)
     start = text_of(field)
+    if not result["field"].endswith("password") and \
+            start != before + PASTED + {"inside": AFTER, "type": " ok"}.get(after, ""):
+        return {**result, "setup": True, "error": f"the field isn't as set up: {start!r}"}
+    if after == "twice":
+        result["first"] = run_fix(keyboard, x_env)
     if os.environ.get("VOCO_FIX_DEBUG"):
         print("FIELD", field.get_role_name(), repr(start), Atspi.Text.get_caret_offset(field),
               Atspi.Text.get_character_count(field), field.get_interfaces(), file=sys.stderr)
@@ -409,20 +788,7 @@ def attempt(app, result, before, after, expected, outcome, keyboard, x_env):
                          f"{[st.value_nick for st in node.get_state_set().get_states() if st.value_nick in ('showing', 'focused', 'active', 'visible')]}")
             node = node.get_parent()
         print("CHAIN", chain, file=sys.stderr)
-    folder = tempfile.mkdtemp(prefix="voco-fix-paste-")
-    output = tempfile.TemporaryFile(mode="w+")
-    child = subprocess.Popen([BINARY, "--ignored", "--exact", "fix_field::tests::fix_in_a_real_field", "--nocapture"],
-                             env={**os.environ, "VOCO_FIX_E2E_PASTED": PASTED, "VOCO_FIX_E2E_HEARD": HEARD,
-                                  "VOCO_FIX_E2E_PASTE_DIR": folder},
-                             stdout=output, stderr=subprocess.STDOUT, text=True)
-    serve_pastes(child, folder, keyboard, x_env)
-    shutil.rmtree(folder, ignore_errors=True)
-    output.seek(0)
-    stdout = output.read()
-    line = next((l for l in stdout.splitlines() if l.startswith("VOCO_FIX_E2E ")), None)
-    report = json.loads(line.split(" ", 1)[1]) if line else {"error": stdout[-3000:]}
-    if os.environ.get("VOCO_FIX_DEBUG"):
-        print(stdout, file=sys.stderr)
+    report = run_fix(keyboard, x_env, *((FIXED, HEARD_BACK) if after == "twice" else ()))
     pump(0.3)
     end = text_of(field)
     result.update(report=report, before=start, after=end)
@@ -439,6 +805,10 @@ def attempt(app, result, before, after, expected, outcome, keyboard, x_env):
 
 
 def main():
+    native = "3-entry 3-textview 4-entry 4-textview 3-password gedit gnome-text-editor".split()
+    for field in FIELDS:
+        app, _, kind = field.partition("-")
+        assert field in native or app in WEB_APPS and kind in WEB_FIELDS, f"No field is named {field}"
     home = prepare_home()
     # A private system bus: the Shell needs one, and this keeps it the run's own.
     system = os.path.join(os.environ["XDG_RUNTIME_DIR"], "system-test-bus")
@@ -466,20 +836,51 @@ def main():
         keyboard = Keyboard()
         pump(1)
         x_env = x_display()
-        Atspi.init()
-        results = [run_case(field, name, case, keyboard, x_env) for field in FIELDS for name, case in CASES.items()]
+        pages = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
+        threading.Thread(target=pages.serve_forever, daemon=True).start()
+        if SESSION == "enabled":
+            accessibility(True)
+        print("SESSION", SESSION, json.dumps({"environment": session_environment(), "status": accessibility()}), flush=True)
+        results = []
+        for number, (field, (name, case)) in enumerate(itertools.product(FIELDS, CASES.items())):
+            app, _, kind = field.partition("-")
+            if name in BROWSER_CASES and (app not in ("chromium", "firefox", "electron")
+                                          or app == "electron" and name.endswith("-bar")):
+                continue
+            if app in WEB_APPS and kind in WEB_FIELDS:
+                results.append(web_case(field, name, case, keyboard, x_env, number, pages.server_port))
+            else:
+                results.append(run_case(field, name, case, keyboard, x_env))
+            show(results[-1])
     finally:
         shell.terminate()
         system_bus.terminate()
         shutil.rmtree(home, ignore_errors=True)
-    for result in results:
-        mark = "PASS" if result.get("passed") else "FAIL"
-        print(mark, result["field"], result["case"], json.dumps(result.get("report") or result.get("error")))
-    failed = [r for r in results if not r.get("passed")]
-    print(f"{len(results) - len(failed)} of {len(results)} passed")
+    failed = [r for r in results if mark(r) == "FAIL"]
+    counts = {name: sum(mark(r) == name for r in results) for name in ("PASS", "SAFE", "FAIL", "UNAVAILABLE")}
+    print(f"{SESSION}: {counts['PASS']} of {len(results)} passed; {counts['SAFE']} refused safely, untouched; "
+          f"{counts['UNAVAILABLE']} unavailable; {counts['FAIL']} failed; "
+          f"{sum(r.get('setupRetries', 0) for r in results)} set-ups made again")
+    if os.environ.get("VOCO_FIX_REPORT"):
+        with open(os.environ["VOCO_FIX_REPORT"], "w") as file:
+            json.dump({"session": SESSION, "results": results}, file, indent=1, ensure_ascii=False)
     if failed:
         print(json.dumps(failed, indent=1, ensure_ascii=False))
     sys.exit(1 if failed else 0)
 
 
-main()
+def mark(result):
+    if "unavailable" in result:
+        return "UNAVAILABLE"
+    if result.get("safe"):
+        return "SAFE"
+    return "PASS" if result.get("passed") else "FAIL"
+
+
+def show(result):
+    print(mark(result), result["field"], result["case"],
+          json.dumps(result.get("report") or result.get("error") or result.get("unavailable")), flush=True)
+
+
+if __name__ == "__main__":
+    main()

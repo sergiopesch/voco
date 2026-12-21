@@ -1087,11 +1087,45 @@ and the update check. [The snap](#the-snap) lists its rules.
   the selection reads back three ways, and its paste goes through
   `desktop_paste_after`, whose origin, lock and modifier checks still run. A
   rung that fails puts the caret and selection back or reports uncertain.
+- Browsers keep a page's text to themselves until a client asks. VOCO never
+  changes the session's accessibility setting (`org.a11y.Status`) or an app's:
+  a fix listens for `window:activate`, without which Chromium and Electron don't
+  say which window is active, and asks the active Chromium window, no other,
+  for its attributes, which makes Chromium build its pages' trees. The app then
+  keeps them until it closes. That starts at the key press (`fix::prepare`),
+  since a long page takes seconds. It works only where the app started with
+  `QT_ACCESSIBILITY=1`, which Debian and Ubuntu set in every login, or with
+  IsEnabled on; Firefox needs IsEnabled or its own `accessibility.force_disabled`
+  at -1. Elsewhere a fix refuses.
+- A focused field in a Chromium page is no proof that it has the keys: it says it
+  is focused while another window, the address bar or the find bar has them. Keep
+  both the active-window check and `focus_elsewhere`, before the change and again
+  between the copy and the keys.
+- Never ask Chromium for the children of an object with many: its answer takes
+  quadratic time on the thread that draws its windows, even after VOCO's call
+  has timed out. In a page, follow the caret (`at_caret`).
+- Chromium reads a selection back wrong after an emoji, by a rule
+  `names_selection` inverts with proof. Never accept another unit or a
+  selection that is merely near: that pasted one character off in the research.
+- Firefox answers that EditableText made a change and makes none, so it gets the
+  select-and-paste rung, with SetSelection: its AddSelection leaves the caret as
+  a second range, and a rich editor then replaces the wrong text.
+- A web editor may focus a hidden input a few pixels in size and draw its text
+  elsewhere: Monaco, Ace, CodeMirror 5 and xterm.js do. `typed_in` refuses those,
+  xterm.js as a terminal. It asks for the size alone: asking for a character's
+  place switches on more of Chromium's accessibility, which Electron apps react to.
+- A rich editor may replace the paragraph a paste lands in, so `settle` finds it
+  again at the caret before it reads it back.
 - `scripts/test-fix-text.py` makes real fixes in a headless GNOME Shell on
   Wayland, in GTK 3 and GTK 4 entries and text views, a GTK 3 password entry,
-  gedit, GNOME Text Editor and a WebKitGTK textarea: fixed where it should be,
-  and untouched after a selection, a moved caret, typing after the paste or in
-  the password field.
+  gedit, GNOME Text Editor, and textareas, inputs, password inputs and editable
+  elements in Chromium, Electron, Firefox and WebKitGTK: fixed where it should be,
+  and untouched after a selection, a moved caret, typing after the paste, in a
+  password field or when the keys have moved to another window, the address bar or
+  the find bar. A browser's page reports itself; never read a browser through
+  AT-SPI there, since a reader can be what wakes it. `VOCO_FIX_SESSION` picks the
+  session's accessibility: report each one apart, and count a safe refusal as
+  SAFE, never as a pass.
 
 ### Review and the crash journal
 

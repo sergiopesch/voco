@@ -289,6 +289,9 @@ pub async fn speech_stream(request: Value) -> Result<Value, String> {
     let op = request["op"].as_str().unwrap_or_default().to_string();
     if op == "start" {
         crate::update_install::session_starting(&session)?;
+        if request["fix_check"] == true {
+            crate::fix::prepare();
+        }
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
         let request = with_configured_settings(
