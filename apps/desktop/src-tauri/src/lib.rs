@@ -11,6 +11,7 @@ mod browser_socket;
 mod command_binding;
 mod config;
 mod confinement;
+mod correction;
 mod crash_recovery;
 #[cfg(target_os = "linux")]
 mod desktop_notifications;
