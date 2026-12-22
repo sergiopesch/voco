@@ -101,6 +101,9 @@ with the harness that covers it ([proof](#proof)).
 - The select-and-paste rung makes the same checks again after the copy and the
   modifier wait, which can take seconds. It pastes only after the selection
   reads back three ways, and asks for the active window last of all.
+  - The selection must still stand `KEPT` later, and is made once more if it
+    doesn't: WebKitGTK in KWin 6.3 and 6.7 dropped one moments after reading it
+    back, and the paste then left the old word beside the new.
   - Its paste goes through `desktop_paste_after`, whose origin, lock and
     modifier checks still run.
   - A paste that would be empty, or begin with a space, takes the word before

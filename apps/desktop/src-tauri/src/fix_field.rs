@@ -48,6 +48,8 @@ const ACTIVE_DEADLINE: Duration = Duration::from_millis(400);
 /// How long a selection may take to read back: browsers make it in the page's
 /// own process.
 const PLACE_DEADLINE: Duration = Duration::from_millis(1500);
+/// How long a selection must stand before the paste goes over it.
+const KEPT: Duration = Duration::from_millis(40);
 /// The narrowest and lowest page field VOCO takes for one a person types in.
 /// Editors that draw their text themselves put a hidden one at their caret, 0
 /// to 10 wide where measured (Ace, Monaco, xterm.js), whose text is a copy: a
@@ -1719,9 +1721,19 @@ fn select_and_paste(
             };
             // Three reads must agree: the selection's offsets, the text between
             // them and the caret at one of its ends.
-            select()
-                && (!caret_left() || (bus.set_caret(obj, to) && select()))
-                && soon(|| selected(bus, field, &plan.chars, from, to, plan.unit))
+            let placed = || {
+                select()
+                    && (!caret_left() || (bus.set_caret(obj, to) && select()))
+                    && soon(|| selected(bus, field, &plan.chars, from, to, plan.unit))
+                    && {
+                        std::thread::sleep(KEPT);
+                        selected(bus, field, &plan.chars, from, to, plan.unit)
+                    }
+            };
+            // WebKitGTK on KDE Plasma can drop a selection moments after it
+            // took it, which left both words once the paste came; it keeps
+            // the next.
+            (placed() || placed())
                 && bus.text(obj, from, to).is_some_and(|text| {
                     fold(&text) == fold(&plan.chars[plan.from..plan.to].iter().collect::<String>())
                 })
