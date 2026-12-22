@@ -99,7 +99,7 @@ fn tell_fix_taken_at(path: Option<&Path>, setup_done: bool, tell: impl Fn(&str, 
     let keys = crate::FIX_HOTKEY;
     tell(
         &format!("{keys} is already in use"),
-        &format!("Something else on your desktop uses {keys}, so it can't fix text by voice. Assign the command voco --fix to another shortcut in your desktop's keyboard settings."),
+        &format!("VOCO uses {keys} to fix a word it got wrong, but something else on your desktop has those keys. Give the command voco --fix another key in your desktop's keyboard settings."),
     );
     true
 }

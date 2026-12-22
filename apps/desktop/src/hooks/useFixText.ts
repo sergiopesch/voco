@@ -144,7 +144,7 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
   }
   if (busy.current || env.startPending()) return;
   if (state.surface !== "hidden") {
-    notify("Close VOCO's window first", "VOCO fixes the text you dictated into another app. Close VOCO's window, click at the end of your dictation and press the fix shortcut again.");
+    notify("Close VOCO's window first", "VOCO fixes what you dictated into another app. Close VOCO's window, go back to your text and press the fix shortcut again.");
     return;
   }
   // Setup's test and Say it are recordings of their own.
@@ -176,7 +176,7 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
     const { heard, problem } = await followFix(env.dictationInProgress, () => { env.toggle(FIX_TRIGGER, "stop"); }, env.peekWords);
     if (!heard) {
       notify("Nothing changed", problem === null
-        ? "VOCO didn't hear any words. Press the fix shortcut and say the right words with a word or two on each side."
+        ? "VOCO didn't hear any words. Press the fix shortcut and say the right word with a word or two on each side: “at the pier on”, not only “pier”."
         : problem === STOPPED_AT_LOCK ? `${problem} Press the fix shortcut to try again.` : problem);
       return;
     }

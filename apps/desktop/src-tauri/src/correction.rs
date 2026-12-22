@@ -485,27 +485,250 @@ pub enum NoChange {
     TooShort,
     /// The heard words fit no place in the text, or more than one equally.
     NoPlace,
+    /// The heard words change the dictation's first or last word, which has no
+    /// typed word on its other side to say how far the change goes.
+    AtEdge,
     /// The text already says what was heard.
     AlreadySo,
+}
+
+/// Whether the heard words end, or begin, at the first or last typed word with
+/// one or two others there: two typed words, heard as they are, lead up to it.
+fn at_edge(typed: &[String], heard: &[String]) -> bool {
+    let meets = |typed: &[String], heard: &[String]| {
+        (1..=2).any(|new| {
+            (1..=2).any(|old| {
+                heard.len() >= new + 2
+                    && typed.len() >= old + 2
+                    && heard[heard.len() - new - 2..heard.len() - new]
+                        == typed[typed.len() - old - 2..typed.len() - old]
+                    && heard[heard.len() - new] != typed[typed.len() - old]
+            })
+        })
+    };
+    let back = |words: &[String]| words.iter().rev().cloned().collect::<Vec<_>>();
+    // The first typed word counts only while the rule reads that far back.
+    meets(typed, heard) || typed.len() <= WINDOW && meets(&back(typed), &back(heard))
+}
+
+/// Small words that sound the same, of which the recognizer writes one or the
+/// other, mostly where a phrase ends: "the graph. Two" for "the graph to".
+const SAME_SOUND: [&[&str]; 8] = [
+    &["to", "too", "two"],
+    &["for", "four", "fur"],
+    &["by", "buy", "bye"],
+    &["in", "inn"],
+    &["their", "there", "they're"],
+    &["your", "you're"],
+    &["its", "it's"],
+    &["here", "hear"],
+];
+
+/// The heard words with an end that isn't typed as the typed word that sounds
+/// the same, when there is one.
+fn ends_as_typed(window: &[String], heard: &[String]) -> Option<Vec<String>> {
+    let mut sounded = heard.to_vec();
+    for at in [0, heard.len() - 1] {
+        if window.contains(&heard[at]) {
+            continue;
+        }
+        let alike = SAME_SOUND
+            .iter()
+            .find(|same| same.contains(&heard[at].as_str()))
+            .and_then(|same| window.iter().find(|word| same.contains(&word.as_str())));
+        if let Some(typed) = alike {
+            sounded[at].clone_from(typed);
+        }
+    }
+    (sounded != heard).then_some(sounded)
+}
+
+/// Hesitations, which the recognizer sometimes writes. They are never words to
+/// type, wherever they are said.
+const FILLERS: [&str; 9] = ["um", "uh", "er", "erm", "ah", "hm", "hmm", "mm", "mhm"];
+
+/// What people say before the words they are fixing: "no, at the pier on",
+/// "it should be at the pier on". Longer ones first where one begins another.
+const OPENINGS: [&[&str]; 40] = [
+    &["it", "should", "have", "been"],
+    &["that", "should", "have", "been"],
+    &["i", "meant", "to", "say"],
+    &["i", "was", "saying"],
+    &["it", "should", "be"],
+    &["it", "should", "say"],
+    &["it", "should", "read"],
+    &["it", "was", "meant", "to", "be"],
+    &["that", "should", "be"],
+    &["that", "should", "say"],
+    &["this", "should", "be"],
+    &["this", "should", "say"],
+    &["change", "it", "to"],
+    &["change", "that", "to"],
+    &["change", "this", "to"],
+    &["correct", "it", "to"],
+    &["correct", "that", "to"],
+    &["change", "to"],
+    &["should", "be"],
+    &["should", "say"],
+    &["i", "meant"],
+    &["i", "mean"],
+    &["i", "said"],
+    &["i", "say"],
+    &["make", "it"],
+    &["make", "that"],
+    &["it", "is"],
+    &["it's"],
+    &["its"],
+    &["that's"],
+    &["no"],
+    &["nope"],
+    &["sorry"],
+    &["actually"],
+    &["wait"],
+    &["oh"],
+    &["oops"],
+    &["okay"],
+    &["ok"],
+    &["well"],
+];
+
+/// Where the words of the fix may begin: after each of the openings heard one
+/// after another, as in "no, I meant", the last one first, and at the first
+/// word. Or only where the person began again with the same two words, "at the,
+/// at the pier on". Never where fewer than three words are left.
+fn beginnings(window: &[String], heard: &[String]) -> Vec<usize> {
+    let mut places = vec![0];
+    while let Some(next) = OPENINGS.iter().find_map(|opening| {
+        let from = places[places.len() - 1];
+        (heard.len() >= from + opening.len() + 3
+            && opening.iter().zip(&heard[from..]).all(|(a, b)| a == b))
+        .then_some(from + opening.len())
+    }) {
+        places.push(next);
+    }
+    let typed_twice = |pair: &[String]| window.windows(2).filter(|run| *run == pair).count() > 1;
+    let again = (1..heard.len().saturating_sub(2)).rfind(|&at| {
+        let pair = &heard[at..at + 2];
+        places
+            .iter()
+            .any(|&from| from < at && heard[from..from + 2] == *pair)
+            && !typed_twice(pair)
+    });
+    if let Some(again) = again {
+        return vec![again];
+    }
+    places.reverse();
+    places
+}
+
+/// Whether a word could be what was typed for the other: at least half of its
+/// letters are the same.
+fn alike(a: &str, b: &str) -> bool {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    distance(&a, &b) * 2 <= a.len().max(b.len())
+}
+
+/// Where the heard words belong, and how many of them only opened the fix.
+/// First without every opening. With one, only when the end words are typed as
+/// heard, since then it may be among the words to fix, and never so that it is
+/// written where nothing like it stood, or a word typed after it goes: "I meant
+/// they call me Beth" must not make "as I am. They" into "as I meant they".
+fn placed(window: &[String], heard: &[String]) -> Option<Decision> {
+    let beginnings = beginnings(window, heard);
+    let opened = beginnings[0];
+    beginnings.into_iter().find_map(|from| {
+        let heard = &heard[from..];
+        let decision = checked(window, heard).or_else(|| {
+            let sounded = ends_as_typed(window, heard)?;
+            checked(window, &sounded).filter(|found| (found.i, found.j) == (0, 0))
+        })?;
+        let unsure = (opened - from).min(heard.len() - 1);
+        if unsure > 0 {
+            let typed = &window[decision.p + 1..decision.q];
+            let said = &heard[1..heard.len() - decision.j - 1];
+            let (a, (b, c)) = change(typed, said);
+            let mut written = a..c.min(unsure - 1);
+            // A step past the first may drop a word heard at the end alone.
+            if !matches!((decision.i, decision.step), (0, 0 | 2))
+                || a < unsure && b != c
+                || !written.all(|at| alike(&said[at], &typed[at]))
+            {
+                return None;
+            }
+        }
+        Some(Decision {
+            i: decision.i + from,
+            ..decision
+        })
+    })
+}
+
+/// What the person says is typed and shouldn't be, after the right words: the
+/// place "not" is heard in "at the pier on Friday, not beach".
+fn rejected(window: &[String], heard: &[String]) -> Option<usize> {
+    let at = heard.iter().rposition(|word| word == "not")?;
+    let words = &heard[at + 1..];
+    (at >= 3 && !words.is_empty() && window.windows(words.len()).any(|run| run == words))
+        .then_some(at)
+}
+
+/// Where the heard words belong. Words said to be wrong must be the very words
+/// that go, and then only point to the place.
+fn located(window: &[String], heard: &[String]) -> Option<Decision> {
+    if let Some(at) = rejected(window, heard) {
+        let decision = placed(window, &heard[..at])
+            .filter(|found| {
+                let (typed, said) = (
+                    &window[found.p + 1..found.q],
+                    &heard[found.i + 1..at - found.j - 1],
+                );
+                let (a, (b, _)) = change(typed, said);
+                a < b && heard[at + 1..].ends_with(&typed[a..b])
+            })
+            .map(|found| Decision {
+                j: found.j + heard.len() - at,
+                ..found
+            });
+        // Otherwise "not" may be a word of the fix, put between two typed words
+        // or in the place of one, but never in the place of several.
+        return decision.or_else(|| {
+            placed(window, heard).filter(|found| {
+                let typed = &window[found.p + 1..found.q];
+                let said = &heard[found.i + 1..heard.len() - found.j - 1];
+                let (a, (b, c)) = change(typed, said);
+                !(a..c).contains(&at.wrapping_sub(found.i + 1))
+                    || a == b
+                    || (b, c) == (a + 1, a + 1)
+            })
+        });
+    }
+    placed(window, heard)
 }
 
 /// The change that fixes `pasted` with what was `heard`, or why there is none.
 pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
     let typed = words(pasted);
-    let heard_words = words(heard);
-    let heard_shown = surface(heard);
-    // Every heard token holds exactly one normalized word.
-    if heard_words.len() < 3 || heard_shown.len() != heard_words.len() {
-        return Err(NoChange::TooShort);
-    }
     let offset = typed.len().saturating_sub(WINDOW);
     let window = &typed[offset..];
-    let Some(decision) = checked(window, &heard_words) else {
-        let said = window
-            .windows(heard_words.len())
-            .any(|run| run == heard_words);
+    // Every token of `surface` holds exactly one normalized word.
+    let (heard_shown, heard_words): (Vec<&str>, Vec<String>) = surface(heard)
+        .into_iter()
+        .map(|word| (word, norm(word)))
+        .filter(|(_, word)| !FILLERS.contains(&word.as_str()) || window.contains(word))
+        .unzip();
+    if heard_words.len() < 3 {
+        return Err(NoChange::TooShort);
+    }
+    let Some(decision) = located(window, &heard_words) else {
+        let said = beginnings(window, &heard_words).into_iter().any(|from| {
+            window
+                .windows(heard_words.len() - from)
+                .any(|run| run == &heard_words[from..])
+        });
         return Err(if said {
             NoChange::AlreadySo
+        } else if at_edge(&typed, &heard_words[beginnings(window, &heard_words)[0]..]) {
+            NoChange::AtEdge
         } else {
             NoChange::NoPlace
         });
@@ -629,6 +852,112 @@ mod tests {
         assert_eq!(
             edit.applied(pasted),
             "It rained. Pure pressure won. We left."
+        );
+    }
+
+    fn fixed(pasted: &str, heard: &str) -> Result<String, NoChange> {
+        fix(pasted, heard).map(|edit| edit.applied(pasted))
+    }
+
+    /// People open a fix with words that are none of the text's.
+    #[test]
+    fn what_opens_a_fix_is_never_typed() {
+        let pasted = "Meet me at the beach on Friday evening.";
+        let pier = Ok("Meet me at the pier on Friday evening.".to_string());
+        for heard in [
+            "No, at the pier on Friday.",
+            "I meant at the pier on Friday.",
+            "No, I said at the pier on Friday.",
+            "It should be at the pier on Friday.",
+            "Sorry, change it to at the pier on Friday.",
+            "Um, at the uh pier on Friday.",
+            "At the, at the pier on Friday.",
+            "At the pee. At the pier on Friday.",
+            "At the pier on Friday, not beach.",
+            "I meant me at the pier. Two",
+        ] {
+            match heard {
+                // Nothing typed ends it, so nothing says how far it goes.
+                "I meant me at the pier. Two" => {
+                    assert_eq!(fixed(pasted, heard), Err(NoChange::NoPlace))
+                }
+                _ => assert_eq!(fixed(pasted, heard), pier, "{heard}"),
+            }
+        }
+        // The research rule alone typed the opening over other words.
+        let pasted = "I am as anxious as I am. They call me both suddenly.";
+        assert_eq!(
+            fixed(pasted, "I meant they call me Beth suddenly").as_deref(),
+            Ok("I am as anxious as I am. They call me Beth suddenly.")
+        );
+        assert_eq!(
+            fixed(pasted, "I meant they call me both suddenly"),
+            Err(NoChange::AlreadySo)
+        );
+        assert_eq!(
+            fixed(
+                "It is as it was. I am sure of it.",
+                "it should be I am sure of it"
+            ),
+            Err(NoChange::AlreadySo)
+        );
+        // Where such words are typed, they can be the ones to fix.
+        assert_eq!(
+            fixed("Then I send at the pier.", "then I said at the").as_deref(),
+            Ok("Then I said at the pier.")
+        );
+        assert_eq!(
+            fixed("I sad at the pier.", "I said at the").as_deref(),
+            Ok("I said at the pier.")
+        );
+        assert_eq!(
+            fixed("There is no fact way out.", "is no easy way out").as_deref(),
+            Ok("There is no easy way out.")
+        );
+    }
+
+    #[test]
+    fn a_word_said_to_be_wrong_only_points_at_itself() {
+        let pasted = "Meet me at the beach on the morning of Friday.";
+        // "Friday" is typed, but it isn't what the fix would take out.
+        assert_eq!(
+            fixed(pasted, "at the beach on, not Friday"),
+            Err(NoChange::NoPlace)
+        );
+        // A "not" the person wants is a word like another.
+        assert_eq!(
+            fixed("But I do think it is open.", "but I do not think it").as_deref(),
+            Ok("But I do not think it is open.")
+        );
+        assert_eq!(
+            fixed("Well it is now a good day.", "well it is not a good").as_deref(),
+            Ok("Well it is not a good day.")
+        );
+    }
+
+    #[test]
+    fn the_first_and_last_word_have_nothing_on_their_other_side() {
+        let pasted = "Mark is bringing the drinks. We meet on the beach.";
+        for heard in [
+            "meet on the pier",
+            "Matt is bringing the",
+            "no, on the pier",
+        ] {
+            assert_eq!(fixed(pasted, heard), Err(NoChange::AtEdge), "{heard}");
+        }
+        assert_eq!(fixed(pasted, "paint the pier"), Err(NoChange::NoPlace));
+    }
+
+    #[test]
+    fn a_small_end_word_may_be_written_as_it_sounds() {
+        let pasted = "Send the draft to Martin for lunch.";
+        assert_eq!(
+            fixed(pasted, "the graph. Two").as_deref(),
+            Ok("Send the graph to Martin for lunch.")
+        );
+        assert_eq!(
+            fixed(pasted, "to Margaret. Four").as_deref(),
+            Ok("Send the draft to Margaret for lunch.")
         );
     }
 
@@ -776,7 +1105,7 @@ mod tests {
                 continue;
             };
             let (window, spoken) = (words(&pasted), words(&heard));
-            let decided = apply(&window, &spoken, checked(&window, &spoken).unwrap());
+            let decided = apply(&window, &spoken, located(&window, &spoken).unwrap());
             assert_eq!(
                 words(&edit.applied(&pasted)),
                 decided,
@@ -897,7 +1226,7 @@ mod tests {
             fixed += 1;
             let (typed, heard_words) = (words(&pasted), words(&heard));
             let offset = typed.len().saturating_sub(WINDOW);
-            let decision = checked(&typed[offset..], &heard_words).unwrap();
+            let decision = located(&typed[offset..], &heard_words).unwrap();
             let mut wanted = typed[..offset].to_vec();
             wanted.extend(apply(&typed[offset..], &heard_words, decision));
             assert_eq!(

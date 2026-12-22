@@ -454,7 +454,9 @@ runtime/speech worker    hears the words, leaned toward the last dictation's
    v
 fix.rs                   the record of what VOCO pasted, in memory only
    v
-correction.rs            where the words belong, or a refusal; no model
+correction.rs            takes away what only opens or closes the fix ("no, I
+   |                     meant"), then where the words belong, or a refusal;
+   |                     no model
    v
 fix_field.rs             finds the focused field of the active window over the
    |                     accessibility bus, checks it still ends with what VOCO

@@ -254,17 +254,22 @@ pub fn fix_text(heard: &str) -> FixReport {
         Ok(edit) => edit,
         Err(NoChange::TooShort) => {
             return unchanged(
-                "VOCO heard too few words. Press the fix shortcut and say the right words with a word or two on each side.",
+                "VOCO heard too few words to know where they go. Press the fix shortcut and say the right word with a word or two on each side: “at the pier on”, not only “pier”.",
             )
         }
         Err(NoChange::NoPlace) => {
             return unchanged(
-                "VOCO couldn't match what it heard to your last dictation. Press the fix shortcut and say the right words with the words around them, as they are in your text.",
+                "VOCO couldn't tell where that goes in your last dictation. Press the fix shortcut and say the right word with the words on each side of it, as they are in your text.",
+            )
+        }
+        Err(NoChange::AtEdge) => {
+            return unchanged(
+                "VOCO can fix only a word with others on both sides of it, not the first or last of a dictation. Correct that one by hand.",
             )
         }
         Err(NoChange::AlreadySo) => {
             return unchanged(
-                "VOCO heard the words your text already has. If one is wrong, press the fix shortcut and say it again more clearly. A name VOCO keeps mishearing can go in My words.",
+                "VOCO heard the words your text already has. It can't tell apart words that sound the same, so correct those by hand. If it misheard you, press the fix shortcut and say it again. A name it keeps mishearing can go in My words.",
             )
         }
     };
@@ -351,10 +356,11 @@ fn report(
             );
             FixReport {
                 outcome: "fixed",
-                message: match count {
-                    1 => "Fixed 1 word.".into(),
-                    count => format!("Fixed {count} words."),
-                },
+                // What VOCO heard may still be wrong, and it can't know.
+                message: format!(
+                    "Fixed {count} {}. If it still isn't right, press the fix shortcut and say it again.",
+                    if count == 1 { "word" } else { "words" }
+                ),
             }
         }
         FieldOutcome::Refused { reason } => {
@@ -480,7 +486,7 @@ mod tests {
             note_paste(Some("five"), pasted, Ok(()));
             assert_eq!(
                 report("five", pasted, &edit, changed()).message,
-                "Fixed 1 word."
+                "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again."
             );
             assert_eq!(text(), "meet at the pier on Friday");
             // Typed further meanwhile: the record can't say what is there.

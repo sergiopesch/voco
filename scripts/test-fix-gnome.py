@@ -283,7 +283,7 @@ def fixes(kind):
 def fix_in(field):
     dictate(field, 'dictation', MEET % 'station')
     fix(field, 'Super+Z', lambda: press('super+z'), 'library', 'Text fixed', MEET % 'library')
-    fix(field, 'a second fix, ended by Super+Z', lambda: press('super+z'), 'museum', 'Text fixed', MEET % 'museum', lambda: press('super+z'))
+    fix(field, 'a second fix, opened with "no, I meant" and ended by Super+Z', lambda: press('super+z'), 'meant', 'Text fixed', MEET % 'museum', lambda: press('super+z'))
     fix(field, 'voco --fix', bound, 'library', 'Text fixed', MEET % 'library')
     fix(field, 'words that belong nowhere', lambda: press('super+z'), 'elsewhere', 'Nothing changed', MEET % 'library')
     # Held past the repeat delay, it is one press.

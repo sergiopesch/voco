@@ -184,8 +184,8 @@ level bars instead, redrawn every 90 ms from 64 frames the app draws at launch.
 | --- | --- | --- |
 | Initializing…, Checking speech model… | Processing | Starting VOCO |
 | Ready to listen, Ready · microphone checks on first use | Ready | None |
-| Starting microphone, Transcribing | Processing | None |
-| Listening, Listening · browser field | Level bars | None |
+| Starting microphone, Transcribing, Fixing your text | Processing | None |
+| Listening, Listening · browser field, Listening for your fix | Level bars | None |
 | Processor not supported, Desktop setup needed, Microphone setup required, Microphone needs permission, Speech model needs attention, Settings need attention, Needs attention | Not ready | Check setup |
 
 Ready and dictating carry no label, so starting and stopping never shifts the
