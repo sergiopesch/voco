@@ -12,7 +12,8 @@ back. Exits non-zero when any case fails.
 
 VOCO_FIX_SESSION picks the session: gnome-wayland (default), a headless GNOME
 Shell; kwin-wayland, KWin on a private Xvfb; or x11, a private Xvfb with KWin
-or Openbox. VOCO_FIX_FIELDS and VOCO_FIX_CASES name fields and cases, and
+or Openbox. In x11, VOCO_FIX_OWN_PASTE=1 leaves the copy and the paste keys to
+VOCO itself, through all of fix.rs, instead of the harness. VOCO_FIX_FIELDS and VOCO_FIX_CASES name fields and cases, and
 VOCO_FIX_REPEATS runs them again. VOCO_FIX_RESULTS writes every result as JSON
 lines. The GTK and WebKit fields, the default ones, run in gnome-wayland only.
 
@@ -46,6 +47,9 @@ from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
 BINARY = sys.argv[1]
 SESSION = os.environ.get("VOCO_FIX_SESSION", "gnome-wayland")
+OWN_PASTE = os.environ.get("VOCO_FIX_OWN_PASTE") == "1"
+if OWN_PASTE and SESSION != "x11":
+    sys.exit("VOCO's own paste needs VOCO_FIX_SESSION=x11: elsewhere it types into the login's seat")
 DISPLAY = f"voco-fix-{os.getpid()}"
 QT_FIELD = str(Path(__file__).resolve().parent / "fixtures" / "fix-text-qt.py")
 
@@ -765,8 +769,9 @@ def run_fix(pasted, heard, keyboard, x_env):
     """One fix by the test binary in whatever has the keyboard."""
     folder = tempfile.mkdtemp(prefix="voco-fix-paste-")
     output = tempfile.TemporaryFile(mode="w+")
+    own = {**x_env, "XDG_SESSION_TYPE": "x11", "VOCO_FIX_E2E_OWN_PASTE": "1"} if OWN_PASTE else {}
     child = subprocess.Popen([BINARY, "--ignored", "--exact", "fix_field::tests::fix_in_a_real_field", "--nocapture"],
-                             env={**os.environ, "VOCO_FIX_E2E_PASTED": pasted, "VOCO_FIX_E2E_HEARD": heard,
+                             env={**os.environ, **own, "VOCO_FIX_E2E_PASTED": pasted, "VOCO_FIX_E2E_HEARD": heard,
                                   "VOCO_FIX_E2E_PASTE_DIR": folder},
                              stdout=output, stderr=subprocess.STDOUT, text=True)
     serve_pastes(child, folder, keyboard, x_env)

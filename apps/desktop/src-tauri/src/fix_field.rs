@@ -1601,6 +1601,8 @@ mod tests {
     /// the text, this checks the field as `desktop_paste_after` does between
     /// the copy and the keys, and the harness sends Shift+Insert. Prints the
     /// outcome as one JSON line for the harness to check.
+    /// `VOCO_FIX_E2E_OWN_PASTE` lets VOCO copy and press the keys itself, as
+    /// the app does: on X11 only, where its keys go to the private server.
     /// `VOCO_FIX_E2E_SPEAK_MS` gives the field that long to get ready first, as
     /// the person's speech does.
     #[test]
@@ -1635,6 +1637,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(spoken.parse().unwrap()));
         }
         let started = Instant::now();
+        // The whole of fix.rs, with VOCO's own copy, checks and paste keys.
+        if std::env::var_os("VOCO_FIX_E2E_OWN_PASTE").is_some() {
+            crate::fix::note_paste(Some("e2e"), &pasted, Ok(()));
+            let report = crate::fix::fix_text(&heard);
+            let outcome = match report.outcome {
+                "fixed" => "changed",
+                "unchanged" => "refused",
+                other => other,
+            };
+            println!(
+                "VOCO_FIX_E2E {}",
+                serde_json::json!({"outcome": {"outcome": outcome, "message": report.message},
+                    "ms": started.elapsed().as_millis() as u64})
+            );
+            return;
+        }
         let outcome = change(&pasted, &edit, |text, between| {
             asked = true;
             put(dir, "copy", text);
