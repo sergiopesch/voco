@@ -972,6 +972,14 @@ try:
         field.grab_focus()
         field.set_position(-1)
         pump(.5)
+        # Asked to lock, logind only signals it, whatever locker answers or none: that ends the fix too.
+        before, seen = counts(), len(notices)
+        press('Super+Z')
+        listening_after(before)
+        pump(.2)
+        say('library')
+        logind.send_signal(signal.SIGHUP)
+        answer('a request to lock while a fix listens', seen, 'Nothing changed', MEET % 'museum' + SEND % 'final')
         # The lock ends a fix that listens, and nothing it heard changes the field.
         before, seen = counts(), len(notices)
         press('Super+Z')

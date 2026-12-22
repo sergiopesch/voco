@@ -168,6 +168,14 @@ def dictate(field, clip, wanted):
 
 def fixes(kind):
     field = Field(kind); field.kind = kind
+    try:
+        fix_in(field)
+    finally:
+        # A field left open keeps the keyboard focus from the next one.
+        field.close()
+
+
+def fix_in(field):
     dictate(field, 'dictation', MEET % 'station')
     fix(field, 'Super+Z', lambda: press('super+z'), 'library', 'Text fixed', MEET % 'library')
     fix(field, 'a second fix, ended by Super+Z', lambda: press('super+z'), 'museum', 'Text fixed', MEET % 'museum', lambda: press('super+z'))
@@ -188,7 +196,6 @@ def fixes(kind):
     press('super+z')
     listening(before, 2)
     answer(field, 'a fix while still dictating', before, seen, 'Text fixed', MEET % 'museum' + SEND % 'final', say('final'), recordings=2)
-    field.close()
 
 
 app = None
@@ -219,8 +226,8 @@ try:
     for kind in os.environ.get('VOCO_FIX_FIELDS', 'gtk3,gtk4,webkit').split(','):
         try:
             fixes(kind)
-        except AssertionError as error:
-            failures.append(f'{kind}: {error}')
+        except (AssertionError, subprocess.SubprocessError) as error:
+            failures.append(f'{kind}: {error}; the last notification: {notices[-1:]}')
             print('FAILED', failures[-1], flush=True)
     named = {'station', 'library', 'museum', 'thursday', 'martin', 'draft', 'kitchen'}
     for path in (out / 'voco.log', trace_path):
