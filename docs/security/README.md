@@ -78,6 +78,12 @@ leaves the field alone. Afterwards it checks that the whole text reads back as
 fixed, and tells you to check the field when it doesn't. A fix made with a
 paste leaves the new words on the clipboard, as dictation does. It never changes the accessibility setting of your session.
 
+Chromium browsers and Electron apps share a page's text only once a program asks
+for it. When you press the fix shortcut in one, VOCO asks its active window, and
+that app then keeps its accessibility support on until you close it. That costs
+it some processor time and memory, most on very long pages. Any program of
+your session that uses the accessibility bus could ask the same.
+
 To know what it pasted, VOCO keeps the last dictation's text, at most its last
 4,000 characters, in memory until another dictation is typed or VOCO quits.
 That text, the words you say for a fix and the field's text never go to disk,

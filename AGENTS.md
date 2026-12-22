@@ -1119,13 +1119,58 @@ and the update check. [The snap](#the-snap) lists its rules.
   the same text, caret and no selection. It pastes only after the selection
   reads back three ways, and asks for the active window last of all. Its paste
   goes through `desktop_paste_after`, whose origin, lock and modifier checks
-  still run. A removal pastes the word before it over both. A rung that fails
+  still run. A paste that would be empty, or begin with a space, takes the
+  word before along (`paste_over`). A rung that fails
   before its keys puts the caret and selection back or reports uncertain, and
   one whose keys may have gone out waits for them before it does.
 - A change counts only when it still reads back 150 ms later. Typing as a
   paste goes in is reported as uncertain, and the caret returns to the end of
   the pasted text at once, so at most the keys already on their way fall
   beside the new words.
+- Browsers keep a page's text to themselves until a client asks. VOCO never
+  changes the session's accessibility setting (`org.a11y.Status`) or an app's:
+  a fix listens for `window:activate`, without which Chromium and Electron don't
+  say which window is active, and asks the active Chromium window, no other,
+  for its attributes, which makes Chromium build its pages' trees. The app then
+  keeps them until it closes. That starts at the key press (`fix::prepare`),
+  since a long page takes seconds. It works only where the app started with
+  `QT_ACCESSIBILITY=1`, which Debian and Ubuntu set in every login, or with
+  IsEnabled on; Firefox needs IsEnabled or its own `accessibility.force_disabled`
+  at -1. Elsewhere a fix refuses.
+- A focused field in a Chromium page is no proof that it has the keys: it says it
+  is focused while another window, the address bar or the find bar has them. Keep
+  both the active-window check and `focus_elsewhere`, before the change and again
+  between the copy and the keys.
+- Never ask Chromium for the children of an object with many: its answer takes
+  quadratic time on the thread that draws its windows, even after VOCO's call
+  has timed out. In a page, follow the caret (`at_caret`).
+- Chromium reads a selection back wrong after an emoji, by a rule
+  `names_selection` inverts with proof. Never accept another unit or a
+  selection that is merely near: that pasted one character off in the research.
+- Firefox gets the select-and-paste rung with SetSelection: its AddSelection leaves the caret as
+  a second range, and a rich editor then replaces the wrong text.
+- A web editor may focus a hidden input a few pixels in size and draw its text
+  elsewhere: Monaco, Ace, CodeMirror 5 and xterm.js do. `typed_in` refuses those,
+  xterm.js as a terminal; CodeMirror 5's is wide in Chromium and refuses since it
+  reads back empty. `typed_in` asks for the size alone: asking for a character's
+  place switches on more of Chromium's accessibility, which Electron apps react to.
+- A rich editor may replace the paragraph a paste lands in, so `settle` finds it
+  again at the caret before it reads it back.
+- Qt fields always take the select-and-paste rung, and so do Firefox's and a
+  field that names no toolkit (`edits_through_interface`). Qt's EditableText sets
+  a line edit's text anew, which clears its undo history and sends no
+  `textEdited`, and a paste is one undo step where EditableText takes two.
+  Firefox's answers that it made the change and makes none.
+- Never list the children of a list or table with more than a thousand: a
+  LibreOffice Calc sheet has two billion, and listing them froze LibreOffice
+  (`children_to_search`).
+- An app that hides its text is refused, and VOCO never makes it show it by a
+  setting. In a Wayland session Qt apps, KDE's among them, hide theirs unless
+  org.a11y.Status IsEnabled is on, which is off by default on GNOME and Plasma:
+  Qt 6.4 reads it once, as the app starts, Qt 6.12 also while it runs, and Qt 5.15
+  mostly fails to follow it at all. In an X11 session the accessibility bus puts
+  its address on the root window, and Qt 5 and Qt 6.12 apps show their text
+  unasked; Qt 6.4 apps don't.
 - `fix_field_tests.rs` runs these moments in every `cargo test` against a
   scripted app that fails, lies, hangs, types or loses the focus at a chosen
   call. `scripts/test-fix-text.py` makes real fixes in a headless GNOME Shell on
@@ -1133,6 +1178,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   and a WebKitGTK textarea, and refuses in password and read-only fields. Its
   cases include text before the dictation in other scripts, repeated or long,
   turning away, typing or stopping the app during the fix, and undo after it.
+- `scripts/test-fix-text-browsers.py` makes the same fixes in textareas, inputs,
+  password inputs and editable elements in Chromium, Electron, Firefox and
+  WebKitGTK, with the keys moved to another window, the address bar or the find
+  bar too. A browser's page reports itself; never read a browser through AT-SPI
+  there, since a reader can be what wakes it. `VOCO_FIX_SESSION` picks the
+  session's accessibility.
+- `scripts/test-fix-text-native.py` makes them in Qt 5, Qt 6 and Qt Quick fields,
+  Kate, KWrite, FeatherPad, Konsole, and LibreOffice Writer and Calc, on GNOME
+  Wayland, KWin's Wayland session or X11 (`VOCO_FIX_SESSION`), and undoes them,
+  fixes twice and dictates into them again.
+- Report each platform and accessibility condition apart: a pass under one is
+  never a pass by default, and a safe refusal counts as a refusal, never a pass.
 - GTK 4 tells the interface nothing when an ordinary entry hides its text, so
   VOCO refuses its password entry but can't refuse that one.
 - snapd's `desktop-legacy` interface lets the snap reach the accessibility bus

@@ -121,6 +121,9 @@ fn kind(at: &str) -> (&str, usize) {
 
 fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
     let (kind, index) = kind(at);
+    if method == "RegisterEvent" {
+        return ().to_variant();
+    }
     let mut act = Act::Do;
     if kind == "/field" {
         let mut now = lock(world);

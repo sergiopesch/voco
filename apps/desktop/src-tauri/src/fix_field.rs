@@ -13,7 +13,11 @@
 //!   VOCO pasted, and whose offsets are sure. Anything else refuses, and a
 //!   refusal leaves the field untouched.
 //! - Change it through EditableText where the field offers it, otherwise by
-//!   selecting the words through the interface and pasting over them.
+//!   selecting the words through the interface and pasting over them, as in
+//!   every Qt field and in Firefox (`edits_through_interface`).
+//! - Browsers show a page's text only to a client that asks for it, and Chromium
+//!   says which window is active only once one listens. VOCO does both, for the
+//!   active window alone, and changes no setting of the session or the app.
 //! - Report a change only when the whole text reads back as asked, the caret
 //!   stands at the end of the changed text and nothing is selected.
 //!
@@ -35,6 +39,21 @@ const FIND_DEADLINE: Duration = Duration::from_millis(2500);
 /// How long looking through every app may take. An app that doesn't answer
 /// costs one CALL_TIMEOUT_MS, and must not keep VOCO from the one that does.
 const LOOK_DEADLINE: Duration = Duration::from_secs(6);
+/// How long a browser may take to build its page's tree once asked (at most
+/// 123 ms in the runs of `scripts/test-fix-text.py`; large pages take longer).
+const TREE_DEADLINE: Duration = Duration::from_millis(2500);
+/// How long an app may take to say which window is active, once a client
+/// listens (at most 11 ms measured).
+const ACTIVE_DEADLINE: Duration = Duration::from_millis(400);
+/// How long a selection may take to read back: browsers make it in the page's
+/// own process.
+const PLACE_DEADLINE: Duration = Duration::from_millis(1500);
+/// The narrowest and lowest page field VOCO takes for one a person types in.
+/// Editors that draw their text themselves put a hidden one at their caret, 0
+/// to 10 wide where measured (Ace, Monaco, xterm.js), whose text is a copy: a
+/// paste there goes to the editor's own caret, or into a terminal.
+const MIN_PAGE_FIELD: (i32, i32) = (64, 8);
+const POLL: Duration = Duration::from_millis(15);
 /// How long the field may take to show a change.
 const SETTLE_DEADLINE: Duration = Duration::from_secs(3);
 /// How long VOCO waits for an app that stops answering halfway. It does what
@@ -47,11 +66,15 @@ const REMOVE_DEADLINE: Duration = Duration::from_millis(1500);
 /// rewrite its text in answer to one, as completion and formatting do.
 const STEADY: Duration = Duration::from_millis(150);
 const MAX_NODES: usize = 20_000;
+/// The most children asked of a list, a table or a Chromium object at once
+/// (`children_to_search`).
+const MAX_CHILDREN: i32 = 1000;
 
 const STATE_ACTIVE: u32 = 1;
 const STATE_EDITABLE: u32 = 7;
 const STATE_FOCUSED: u32 = 12;
 const STATE_SHOWING: u32 = 25;
+const STATE_MANAGES_DESCENDANTS: u32 = 31;
 const ROLE_PASSWORD_TEXT: u32 = 40;
 const ROLE_TERMINAL: u32 = 60;
 const ROLE_APPLICATION: u32 = 75;
@@ -59,6 +82,15 @@ const ROLE_DESKTOP_FRAME: u32 = 14;
 const ROLE_FILLER: u32 = 20;
 const ROLE_TEXT: u32 = 61;
 const ROLE_ENTRY: u32 = 79;
+const ROLE_DIALOG: u32 = 16;
+const ROLE_FRAME: u32 = 23;
+const ROLE_WINDOW: u32 = 69;
+const ROLE_DOCUMENT_WEB: u32 = 95;
+
+/// The toolkit names Chromium (Electron included), Firefox and Qt give.
+const CHROMIUM: &str = "Chromium";
+const GECKO: &str = "Gecko";
+const QT: &str = "Qt";
 
 /// What became of a fix in the field.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -99,13 +131,15 @@ pub enum Refusal {
     Password,
     NotActiveWindow,
     Selection,
+    /// The field is a page editor's hidden one, not the text a person sees.
+    HiddenField,
     /// The text before the caret doesn't end with what VOCO pasted.
     Moved,
     /// The field's offsets couldn't be settled.
     OffsetsUnsure,
     /// The selection or caret didn't read back as asked; nothing was sent.
     NotPlaced,
-    /// A removal needs EditableText, which this field doesn't offer.
+    /// There is no word beside a removal to paste over.
     CantRemove,
     /// The paste that would have made the change sent no keys.
     PasteHeldBack,
@@ -134,6 +168,7 @@ impl Refusal {
             Self::Password => "it never changes a password field",
             Self::NotActiveWindow => "you moved to another window or field",
             Self::Selection => "text is selected in the field",
+            Self::HiddenField => "this editor doesn't share its text",
             Self::Moved => "the text before the cursor isn't what VOCO typed",
             Self::OffsetsUnsure => "it couldn't be sure where each character is",
             Self::NotPlaced => "the field didn't select the words as asked",
@@ -234,6 +269,51 @@ impl Bus {
         reply.child_value(0).as_variant()
     }
 
+    /// Asks to hear of window activation, as any reader does, for as long as
+    /// this connection lasts. Chromium says which of its windows is active
+    /// only once a client listens. It changes no setting of the session, and
+    /// no events are delivered here: the states are read instead.
+    fn listen(&self) {
+        let registry = path("/org/a11y/atspi/registry")
+            .map(|path| ("org.a11y.atspi.Registry".to_string(), path));
+        if let Some(registry) = registry {
+            self.call(
+                &registry,
+                "org.a11y.atspi.Registry",
+                "RegisterEvent",
+                Some(("window:activate", Vec::<String>::new(), "").to_variant()),
+            );
+        }
+    }
+
+    /// Asks a Chromium window for its attributes. Chromium keeps its pages'
+    /// text to itself until a client asks for something only a reader wants,
+    /// and builds their tree then (`AtkGetAttributes` in its
+    /// `ax_platform_node_auralinux.cc`).
+    fn wake(&self, window: &Obj) {
+        self.accessible(window, "GetAttributes");
+    }
+
+    fn attribute(&self, obj: &Obj, name: &str) -> Option<String> {
+        self.accessible(obj, "GetAttributes")?
+            .get::<(std::collections::HashMap<String, String>,)>()?
+            .0
+            .remove(name)
+    }
+
+    fn is_page_root(&self, obj: &Obj) -> bool {
+        self.attribute(obj, "tag").as_deref() == Some("#document")
+    }
+
+    fn size(&self, obj: &Obj) -> Option<(i32, i32)> {
+        self.call(obj, "org.a11y.atspi.Component", "GetSize", None)?
+            .get::<(i32, i32)>()
+    }
+
+    fn has(&self, obj: &Obj, state: u32) -> bool {
+        self.states(obj) & (1 << state) != 0
+    }
+
     fn accessible(&self, obj: &Obj, method: &str) -> Option<Variant> {
         self.call(obj, "org.a11y.atspi.Accessible", method, None)
     }
@@ -254,6 +334,62 @@ impl Bus {
                 .filter(|(name, path)| !name.is_empty() && path.as_str() != "/org/a11y/atspi/null")
                 .collect(),
         )
+    }
+
+    /// The children of an object in these states to look for a field in, none
+    /// where asking is too dear. A Calc sheet has two billion cells for
+    /// children, and LibreOffice answers nothing, the keyboard included, while
+    /// it lists them: it was still frozen after 20 s. The text being edited in a
+    /// cell is no child of the sheet. Chromium's answer takes time with the
+    /// square of their number, on the thread that draws its windows: 0.1 s for
+    /// 2,000 and 8 s for 20,000, whether or not the caller still waits.
+    fn children_to_search(&self, obj: &Obj, toolkit: &str, states: u64) -> Vec<Obj> {
+        let dear = toolkit == CHROMIUM || states & (1 << STATE_MANAGES_DESCENDANTS) != 0;
+        if dear
+            && !self
+                .property(obj, "org.a11y.atspi.Accessible", "ChildCount")
+                .and_then(|count| count.get::<i32>())
+                .is_some_and(|count| (0..=MAX_CHILDREN).contains(&count))
+        {
+            return Vec::new();
+        }
+        self.children(obj)
+    }
+
+    /// The object embedded in `obj`'s text where its caret stands, as a page
+    /// shows its fields and a rich editor its paragraphs: found by its place,
+    /// so in the same time on a page of any length.
+    fn at_caret(&self, obj: &Obj) -> Option<Obj> {
+        let caret = self.caret(obj).filter(|caret| *caret >= 0)?;
+        let (index,) = self
+            .call(
+                obj,
+                "org.a11y.atspi.Hypertext",
+                "GetLinkIndex",
+                Some((caret,).to_variant()),
+            )?
+            .get::<(i32,)>()?;
+        if index < 0 {
+            return None;
+        }
+        let link = self
+            .call(
+                obj,
+                "org.a11y.atspi.Hypertext",
+                "GetLink",
+                Some((index,).to_variant()),
+            )?
+            .child_value(0)
+            .get::<(String, ObjectPath)>()?;
+        self.call(
+            &link,
+            "org.a11y.atspi.Hyperlink",
+            "GetObject",
+            Some((0i32,).to_variant()),
+        )?
+        .child_value(0)
+        .get::<(String, ObjectPath)>()
+        .filter(|(name, path)| !name.is_empty() && path.as_str() != "/org/a11y/atspi/null")
     }
 
     fn states(&self, obj: &Obj) -> u64 {
@@ -340,7 +476,7 @@ impl Bus {
             .is_some_and(|(done,)| done)
     }
 
-    fn select(&self, obj: &Obj, start: i32, end: i32) -> bool {
+    fn select(&self, obj: &Obj, start: i32, end: i32, toolkit: &str) -> bool {
         let existing = self
             .text_call(obj, "GetNSelections", None)
             .and_then(|reply| reply.get::<(i32,)>())
@@ -350,7 +486,9 @@ impl Bus {
                 .and_then(|reply| reply.get::<(bool,)>())
                 .is_some_and(|(done,)| done)
         };
-        if existing > 0 {
+        // Firefox keeps several ranges: one added stands beside the caret's own,
+        // and a paste changes both. Slate lost the text between them that way.
+        if existing > 0 || toolkit == GECKO {
             set("SetSelection", (0i32, start, end).to_variant())
         } else {
             set("AddSelection", (start, end).to_variant())
@@ -443,67 +581,221 @@ fn from_unit(chars: &[char], offset: i32, unit: Unit) -> Option<usize> {
     (at == offset).then_some(chars.len())
 }
 
+/// A focused, editable field, and what its window and toolkit are.
+struct Field {
+    /// The object whose text holds the caret.
+    obj: Obj,
+    /// The object that has the focus: `obj` or an ancestor of it.
+    focused: Obj,
+    window: Obj,
+    toolkit: String,
+}
+
 /// The focused, editable object with a Text interface in an active window. A
 /// window can go on calling itself active after focus left it, so every
 /// active window is looked at, and two that hold a focused field refuse.
-fn find_field(bus: &Bus) -> Result<Obj, Refusal> {
-    let started = Instant::now();
+fn find_field(bus: &Bus) -> Result<Field, Refusal> {
     let root = (
         "org.a11y.atspi.Registry".to_string(),
         path("/org/a11y/atspi/accessible/root").ok_or(Refusal::Unreadable)?,
     );
-    let apps = bus.children(&root);
-    if apps.is_empty() {
-        return Err(if bus.denied.get() {
-            Refusal::Denied
-        } else {
-            Refusal::Unreadable
-        });
+    bus.listen();
+    let mut deadline = Instant::now() + ACTIVE_DEADLINE;
+    let mut woken: Vec<Obj> = Vec::new();
+    let mut looks = 0;
+    loop {
+        let started = Instant::now();
+        let apps = bus.children(&root);
+        if apps.is_empty() {
+            return Err(if bus.denied.get() {
+                Refusal::Denied
+            } else {
+                Refusal::Unreadable
+            });
+        }
+        let mut found: Vec<Result<Field, Refusal>> = Vec::new();
+        let (mut active, mut read_only, mut unanswered) = (false, false, false);
+        for app in &apps {
+            if started.elapsed() > LOOK_DEADLINE {
+                unanswered = true;
+                break;
+            }
+            let Some(windows) = bus.children_told(app) else {
+                unanswered = true;
+                continue;
+            };
+            for window in windows {
+                if !bus.has(&window, STATE_ACTIVE) {
+                    continue;
+                }
+                let toolkit = bus.toolkit(&window);
+                active |= toolkit != CHROMIUM;
+                let mut walk = Walk {
+                    bus,
+                    toolkit: &toolkit,
+                    started: Instant::now(),
+                    nodes: 0,
+                    read_only: false,
+                };
+                match walk.focused_field(window.clone()) {
+                    Ok(Some(focused)) => found.push(Ok(Field {
+                        obj: focused.clone(),
+                        focused,
+                        window,
+                        toolkit,
+                    })),
+                    Err(reason) => found.push(Err(reason)),
+                    Ok(None) => {
+                        read_only |= walk.read_only;
+                        if toolkit == CHROMIUM && !woken.contains(&window) {
+                            bus.wake(&window);
+                            woken.push(window);
+                            deadline = Instant::now() + TREE_DEADLINE;
+                        }
+                    }
+                }
+            }
+        }
+        looks += 1;
+        if found.len() > 1 {
+            return Err(Refusal::ManyFields);
+        }
+        if let Some(found) = found.pop() {
+            return found;
+        }
+        // An active window that has shown its whole tree holds no field. An app
+        // that doesn't answer can use up a look before Chromium has said which
+        // of its windows is active, so there are always two.
+        if (active && woken.is_empty()) || (looks > 1 && Instant::now() >= deadline) {
+            return Err(if bus.denied.get() {
+                Refusal::Denied
+            } else if read_only {
+                Refusal::ReadOnly
+            } else if unanswered {
+                Refusal::NoAnswer
+            } else {
+                Refusal::NoField
+            });
+        }
+        std::thread::sleep(POLL);
     }
-    let mut found: Vec<Result<Obj, Refusal>> = Vec::new();
-    let (mut read_only, mut unanswered) = (false, false);
-    for app in &apps {
-        if started.elapsed() > LOOK_DEADLINE {
-            unanswered = true;
+}
+
+/// Asks the active window, when it is Chromium's, for its page before it is
+/// needed: a fix starts with the person speaking, and a long page takes
+/// seconds to answer. Reads no text and changes nothing. Blocks.
+pub fn prepare() {
+    if let Some(bus) = Bus::connect() {
+        let _ = find_field(&bus);
+    }
+}
+
+/// Whether something else in a Chromium window has the focus. A page's field
+/// says it is focused as long as its page remembers it, also while the
+/// address bar, the find bar or another view of the window takes the keys.
+/// The root of a page with nothing focused in it also says it is focused
+/// whenever its view exists, as Chrome's toolbar, a page of its own, does; one
+/// that isn't editable takes no paste, so it doesn't count.
+fn focus_elsewhere(bus: &Bus, field: &Field) -> bool {
+    if field.toolkit != CHROMIUM {
+        return false;
+    }
+    // The outermost page around the field holds one focus, the field's.
+    let mut page = None;
+    let mut node = field.focused.clone();
+    for _ in 0..200 {
+        if node == field.window {
             break;
         }
-        let Some(windows) = bus.children_told(app) else {
-            unanswered = true;
-            continue;
+        if bus.role(&node) == Some(ROLE_DOCUMENT_WEB) {
+            page = Some(node.clone());
+        }
+        let Some(parent) = bus.parent(&node) else {
+            return true;
         };
-        for top in windows {
-            if bus.states(&top) & (1 << STATE_ACTIVE) == 0 {
-                continue;
-            }
-            let mut walk = Walk {
-                bus,
-                started: Instant::now(),
-                nodes: 0,
-                read_only: false,
-            };
-            match walk.focused_field(top) {
-                Ok(Some(field)) => found.push(Ok(field)),
-                Ok(None) => read_only |= walk.read_only,
-                Err(reason) => found.push(Err(reason)),
-            }
+        node = parent;
+    }
+    let started = Instant::now();
+    let mut stack = vec![field.window.clone()];
+    while let Some(node) = stack.pop() {
+        if Some(&node) == page.as_ref() || node == field.focused {
+            continue;
+        }
+        let states = bus.states(&node);
+        if started.elapsed() > FIND_DEADLINE
+            || (states & (1 << STATE_FOCUSED) != 0
+                && (states & (1 << STATE_EDITABLE) != 0 || !bus.is_page_root(&node)))
+        {
+            return true;
+        }
+        if states & (1 << STATE_SHOWING) != 0 {
+            stack.extend(bus.children_to_search(&node, &field.toolkit, states));
         }
     }
-    if found.len() > 1 {
-        return Err(Refusal::ManyFields);
+    false
+}
+
+/// Whether a page's field is the one a person sees and types in, or why not.
+/// Asks for the field's size and never for a character's place, which would
+/// put Electron apps in their screen reader mode.
+fn typed_in(bus: &Bus, field: &Field) -> Result<(), Refusal> {
+    if !matches!(field.toolkit.as_str(), CHROMIUM | GECKO) {
+        return Ok(());
     }
-    found.pop().unwrap_or(Err(if bus.denied.get() {
-        Refusal::Denied
-    } else if read_only {
-        Refusal::ReadOnly
-    } else if unanswered {
-        Refusal::NoAnswer
-    } else {
-        Refusal::NoField
-    }))
+    // xterm.js, the terminal of VS Code and of web consoles.
+    if bus
+        .attribute(&field.focused, "class")
+        .is_some_and(|class| class.contains("xterm"))
+    {
+        return Err(Refusal::Terminal);
+    }
+    // Firefox answers a first question about size only once its page has.
+    let mut size = None;
+    soon(|| {
+        size = bus.size(&field.focused).filter(|(width, _)| *width >= 0);
+        size.is_some()
+    });
+    match size {
+        Some((width, height)) if width >= MIN_PAGE_FIELD.0 && height >= MIN_PAGE_FIELD.1 => Ok(()),
+        _ => Err(Refusal::HiddenField),
+    }
+}
+
+/// The object under `focused` whose own text holds the caret right after
+/// `pasted`. A rich editor's focused field shows each of its paragraphs only
+/// as U+FFFC; the paragraph has the text and the caret. Goes down only to an
+/// editable object at the caret that says it holds the caret too.
+fn caret_object(bus: &Bus, focused: &Obj, pasted: &str) -> Obj {
+    let pasted = fold(pasted);
+    let mut node = focused.clone();
+    for _ in 0..60 {
+        let Some(now) = read(bus, &node) else {
+            break;
+        };
+        let chars: Vec<char> = now.text.chars().collect();
+        let here = UNITS.iter().any(|unit| {
+            from_unit(&chars, now.caret, *unit)
+                .is_some_and(|c| fold(&chars[..c].iter().collect::<String>()).ends_with(&pasted))
+        });
+        if here || !now.text.contains('\u{fffc}') {
+            break;
+        }
+        match bus.at_caret(&node) {
+            Some(child)
+                if bus.caret(&child).is_some_and(|caret| caret >= 0)
+                    && bus.has(&child, STATE_EDITABLE) =>
+            {
+                node = child
+            }
+            _ => break,
+        }
+    }
+    node
 }
 
 struct Walk<'a> {
     bus: &'a Bus,
+    toolkit: &'a str,
     started: Instant,
     nodes: usize,
     /// A focused text that can't be edited was passed.
@@ -511,11 +803,25 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
+    /// The focused, editable object the caret of `page` leads to.
+    fn field_at_caret(&self, page: &Obj) -> Option<Obj> {
+        let wanted = (1 << STATE_FOCUSED) | (1 << STATE_EDITABLE);
+        let mut node = self.bus.at_caret(page)?;
+        for _ in 0..200 {
+            if self.bus.states(&node) & wanted == wanted {
+                return Some(node);
+            }
+            node = self.bus.at_caret(&node)?;
+        }
+        None
+    }
+
     /// The innermost focused, editable text under `top`. GTK 4's entry
     /// reports itself focused and editable around the text that holds the
     /// caret.
     fn focused_field(&mut self, top: Obj) -> Result<Option<Obj>, Refusal> {
         let bus = self.bus;
+        let web = matches!(self.toolkit, CHROMIUM | GECKO);
         let mut stack = vec![top];
         let mut found = None;
         while let Some(node) = stack.pop() {
@@ -533,9 +839,12 @@ impl Walk<'_> {
                 match bus.role(&node) {
                     Some(ROLE_TERMINAL) => return Err(Refusal::Terminal),
                     Some(ROLE_PASSWORD_TEXT) => return Err(Refusal::Password),
+                    // A page has one focus, and a long text in it many parts.
+                    _ if web && states & (1 << STATE_EDITABLE) != 0 => return Ok(Some(node)),
                     _ if states & (1 << STATE_EDITABLE) != 0 => {
                         // Only its own children can hold a deeper one.
-                        stack = bus.children(&node).into_iter().rev().collect();
+                        stack = bus.children_to_search(&node, self.toolkit, states);
+                        stack.reverse();
                         found = Some(node);
                         continue;
                     }
@@ -552,7 +861,16 @@ impl Walk<'_> {
             {
                 continue;
             }
-            stack.extend(bus.children(&node).into_iter().rev());
+            // A page's caret leads to its focused field; a page can be too long
+            // to walk. A field in a frame of the page is found by walking.
+            if web && bus.role(&node) == Some(ROLE_DOCUMENT_WEB) {
+                if let Some(field) = self.field_at_caret(&node) {
+                    stack.push(field);
+                    continue;
+                }
+            }
+            let children = bus.children_to_search(&node, self.toolkit, states);
+            stack.extend(children.into_iter().rev());
         }
         Ok(found)
     }
@@ -566,7 +884,12 @@ fn window_active(bus: &Bus, field: &Obj) -> bool {
     let mut node = field.clone();
     for _ in 0..60 {
         let Some(parent) = bus.parent(&node) else {
-            return false;
+            // LibreOffice's window now and then names no application as its
+            // parent (3 of 16 Calc windows).
+            return matches!(
+                bus.role(&node),
+                Some(ROLE_FRAME | ROLE_WINDOW | ROLE_DIALOG)
+            ) && bus.states(&node) & (1 << STATE_ACTIVE) != 0;
         };
         if matches!(
             bus.role(&parent),
@@ -635,6 +958,57 @@ fn locate(
     }
 }
 
+/// Whether a selection that reads as `range`, with the caret at `caret`, can
+/// only be the one asked for, `from..to` in `unit`.
+///
+/// Chromium converts a selection's offsets from UTF-16 to code points twice
+/// (`GetSelectionWithText` in its `ax_platform_node_auralinux.cc`), so each
+/// reads lower after a character outside the Basic Multilingual Plane, while
+/// the caret is converted once and reads right. The second conversion gives
+/// every offset it is defined for a different answer, so its answer for both
+/// ends, with the caret at the end where Chromium puts it, names this
+/// selection and no other. A Chromium that converts once reads the offsets
+/// themselves, and with the caret at the end can't be taken for this one.
+fn names_selection(
+    toolkit: &str,
+    chars: &[char],
+    unit: Unit,
+    (from, to): (i32, i32),
+    range: (i32, i32),
+    caret: i32,
+) -> bool {
+    if toolkit == CHROMIUM && unit == Unit::CodePoints {
+        let twice = |offset| from_unit(chars, offset, Unit::Utf16).map(|index| index as i32);
+        return caret == to
+            && (range == (from, to) || (Some(range.0), Some(range.1)) == (twice(from), twice(to)));
+    }
+    range == (from, to) && (caret == from || caret == to)
+}
+
+/// Whether the field shows the selection `from..to`, in `unit`.
+fn selected(bus: &Bus, field: &Field, chars: &[char], from: i32, to: i32, unit: Unit) -> bool {
+    match (bus.selections(&field.obj).as_deref(), bus.caret(&field.obj)) {
+        (Some([range]), Some(caret)) => {
+            names_selection(&field.toolkit, chars, unit, (from, to), *range, caret)
+        }
+        _ => false,
+    }
+}
+
+/// Polls until `check` holds, for at most PLACE_DEADLINE.
+fn soon(mut check: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + PLACE_DEADLINE;
+    loop {
+        if check() {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 /// The field's text as it reads now, against the texts it may hold.
 fn reads_as(now: &Read, text: &[char]) -> bool {
     fold(&now.text) == fold(&text.iter().collect::<String>())
@@ -653,18 +1027,41 @@ fn unselected(bus: &Bus, obj: &Obj) -> bool {
         .is_some_and(|ranges| ranges.iter().all(|(a, b)| a == b))
 }
 
-/// Polls the field until `done`, for `limit` where it answers.
-fn wait_for(bus: &Bus, obj: &Obj, limit: Duration, done: impl Fn(&Read) -> bool) -> bool {
+/// Polls the field until `done`, for `limit` where it answers, and returns the
+/// object whose text is. An editor can put a new paragraph in the changed
+/// one's place, as Trix does: the text is then the one at the caret of the field
+/// that has the focus.
+fn wait_for(
+    bus: &Bus,
+    field: &Field,
+    limit: Duration,
+    done: impl Fn(&Read) -> bool,
+) -> Option<Obj> {
     let started = Instant::now();
     let mut limit = started + limit;
     loop {
-        match read(bus, obj) {
-            Some(now) if done(&now) => return true,
-            Some(_) if Instant::now() >= limit => return false,
-            None if started.elapsed() >= WAKE_DEADLINE => return false,
-            Some(_) => {}
+        let now = read(bus, &field.obj);
+        if now.as_ref().is_some_and(&done) {
+            return Some(field.obj.clone());
+        }
+        let mut awake = now.is_some();
+        if field.obj != field.focused {
+            let mut below =
+                std::iter::successors(bus.at_caret(&field.focused), |node| bus.at_caret(node))
+                    .take(60);
+            if let Some(obj) = below.find(|obj| read(bus, obj).is_some_and(|now| done(&now))) {
+                return Some(obj);
+            }
+            awake |= bus.states_told(&field.focused).is_some();
+        }
+        if !awake {
+            if started.elapsed() >= WAKE_DEADLINE {
+                return None;
+            }
             // Asleep: what it was asked to do comes after it wakes.
-            None => limit = limit.max(Instant::now() + REMOVE_DEADLINE),
+            limit = limit.max(Instant::now() + REMOVE_DEADLINE);
+        } else if Instant::now() >= limit {
+            return None;
         }
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -673,10 +1070,11 @@ fn wait_for(bus: &Bus, obj: &Obj, limit: Duration, done: impl Fn(&Read) -> bool)
 /// Waits until the text reads as `expected`, then leaves nothing selected
 /// and the caret at the end of the change, as the next paste needs them, and
 /// checks that it stays so.
-fn settle(bus: &Bus, obj: &Obj, expected: &[char], caret: usize, unit: Unit) -> bool {
-    if !wait_for(bus, obj, SETTLE_DEADLINE, |now| reads_as(now, expected)) {
+fn settle(bus: &Bus, field: &Field, expected: &[char], caret: usize, unit: Unit) -> bool {
+    let Some(obj) = wait_for(bus, field, SETTLE_DEADLINE, |now| reads_as(now, expected)) else {
         return false;
-    }
+    };
+    let obj = &obj;
     bus.remove_selections(obj);
     let want = to_unit(expected, caret, unit);
     if bus.caret(obj) != Some(want) {
@@ -698,24 +1096,44 @@ fn settle(bus: &Bus, obj: &Obj, expected: &[char], caret: usize, unit: Unit) -> 
 }
 
 /// Why keys wouldn't reach `field` now: it isn't focused, its window isn't
-/// the active one, or it doesn't say.
-fn keyboard_elsewhere(bus: &Bus, field: &Obj) -> Option<Refusal> {
-    match bus.states_told(field) {
+/// the active one, something else in the window has the keys, or it doesn't
+/// say.
+fn keyboard_elsewhere(bus: &Bus, field: &Field) -> Option<Refusal> {
+    match bus.states_told(&field.focused) {
         None => Some(Refusal::Unreadable),
         Some(states) if states & (1 << STATE_FOCUSED) == 0 => Some(Refusal::NotActiveWindow),
-        Some(_) => (!window_active(bus, field)).then_some(Refusal::NotActiveWindow),
+        Some(_) => (!window_active(bus, &field.focused) || focus_elsewhere(bus, field))
+            .then_some(Refusal::NotActiveWindow),
     }
 }
 
-/// The length InsertText takes beside its text: bytes, as libatspi documents
-/// and ATK and GTK take it, but UTF-16 code units for Qt, which resizes the
-/// text to it and pads a longer one with NUL.
-fn insert_length(toolkit: &str, text: &str) -> i32 {
-    if toolkit.eq_ignore_ascii_case("qt") {
-        text.encode_utf16().count() as i32
-    } else {
-        text.len() as i32
+/// Whether the words change through EditableText. Qt makes that change behind
+/// the app's back: a line edit's text is set anew, twice, which clears its undo
+/// history and never tells the app that the person edited it (`textEdited`),
+/// and a text edit takes two undo steps with the words missing in between. A
+/// paste is one edit and one undo step there. Qt also takes InsertText's length
+/// in UTF-16 code units and pads a longer one with NUL, where the rest take
+/// bytes, so a field that doesn't say its toolkit gets a paste too. Firefox
+/// answers that it made the change and makes none.
+fn edits_through_interface(toolkit: &str) -> bool {
+    !toolkit.is_empty() && !toolkit.eq_ignore_ascii_case(QT) && toolkit != GECKO
+}
+
+/// What to paste after `head`, the pasted text before the change, and the
+/// index in `head` it starts at. A paste can't remove words, and one with a
+/// space at its edge loses it in some fields and gets a no-break space in
+/// others. The rule removes and inserts words right after another word: that
+/// word goes along.
+fn paste_over(head: &[char], replacement: &str) -> (usize, String) {
+    if !replacement.is_empty() && replacement.trim() == replacement {
+        return (head.len(), replacement.to_string());
     }
+    let word = head
+        .iter()
+        .rposition(|c| c.is_whitespace())
+        .map_or(0, |space| space + 1);
+    let before: String = head[word..].iter().collect();
+    (word, before + replacement)
 }
 
 /// Makes `edit` to `pasted`, the text VOCO pasted last, in the focused field.
@@ -747,7 +1165,6 @@ struct Plan<'a> {
     replacement: &'a str,
     /// EditableText already removed the old words and added nothing.
     removed: bool,
-    toolkit: &'a str,
 }
 
 impl Plan<'_> {
@@ -803,24 +1220,29 @@ fn change_on(
     paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     let refused = |reason| FieldOutcome::Refused { reason };
-    let field = match find_field(bus) {
+    let mut field = match find_field(bus) {
         Ok(field) => field,
         Err(reason) => return refused(reason),
     };
-    if !window_active(bus, &field) {
-        return refused(Refusal::NotActiveWindow);
+    if let Some(reason) = keyboard_elsewhere(bus, &field) {
+        return refused(reason);
     }
-    match bus.selections(&field) {
+    if let Err(reason) = typed_in(bus, &field) {
+        return refused(reason);
+    }
+    field.obj = caret_object(bus, &field.focused, pasted);
+    let field = field;
+    match bus.selections(&field.obj) {
         None => return refused(Refusal::Unreadable),
         Some(ranges) if ranges.iter().any(|(a, b)| a != b) => return refused(Refusal::Selection),
         Some(_) => {}
     }
-    let toolkit = bus.toolkit(&field);
-    let editable_text = bus
-        .interfaces(&field)
-        .iter()
-        .any(|name| name == "org.a11y.atspi.EditableText");
-    let Some(now) = read(bus, &field) else {
+    let editable_text = edits_through_interface(&field.toolkit)
+        && bus
+            .interfaces(&field.obj)
+            .iter()
+            .any(|name| name == "org.a11y.atspi.EditableText");
+    let Some(now) = read(bus, &field.obj) else {
         return refused(Refusal::Unreadable);
     };
     let chars: Vec<char> = now.text.chars().collect();
@@ -828,7 +1250,14 @@ fn change_on(
     // The edit's byte offsets in the pasted text, as char indices.
     let start = pasted[..edit.start].chars().count();
     let end = pasted[..edit.end].chars().count();
-    let located = match locate(bus, &field, &chars, now.caret, &pasted_chars, (start, end)) {
+    let located = match locate(
+        bus,
+        &field.obj,
+        &chars,
+        now.caret,
+        &pasted_chars,
+        (start, end),
+    ) {
         Ok(located) => located,
         Err(reason) => return refused(reason),
     };
@@ -841,7 +1270,6 @@ fn change_on(
         to: base + end,
         replacement: &edit.replacement,
         removed: false,
-        toolkit: &toolkit,
     };
     let mut removed = None;
     // Nothing comes between `locate`, which read the words at their offsets,
@@ -867,21 +1295,12 @@ fn change_on(
             }
         }
     }
-    // Nothing can be pasted over words that only go: the word before them is
-    // pasted over itself and them.
-    let widened: String;
-    if plan.replacement.is_empty() {
-        let kept = plan.chars[base..plan.from]
-            .iter()
-            .rposition(|c| c.is_whitespace())
-            .map_or(base, |at| base + at + 1);
-        if kept == plan.from {
-            return refused(Refusal::CantRemove);
-        }
-        widened = plan.chars[kept..plan.from].iter().collect();
-        plan.from = kept;
-        plan.replacement = &widened;
+    let (kept, text) = paste_over(&plan.chars[base..plan.from], plan.replacement);
+    if text.is_empty() {
+        return refused(Refusal::CantRemove);
     }
+    plan.from = base + kept;
+    plan.replacement = &text;
     let outcome = select_and_paste(bus, &field, &plan, paste);
     match (outcome, removed) {
         // Nothing took their place, so the old words go back.
@@ -898,11 +1317,12 @@ fn change_on(
     }
 }
 
-fn insert(bus: &Bus, field: &Obj, plan: &Plan, text: &str) -> bool {
+fn insert(bus: &Bus, field: &Field, plan: &Plan, text: &str) -> bool {
+    // The length is in bytes, as libatspi documents and ATK and GTK take it.
     bus.edit(
-        field,
+        &field.obj,
         "InsertText",
-        (plan.at(plan.from), text, insert_length(plan.toolkit, text)).to_variant(),
+        (plan.at(plan.from), text, text.len() as i32).to_variant(),
     )
 }
 
@@ -916,16 +1336,16 @@ enum Edited {
 }
 
 /// The change through EditableText. It counts in the unit its Text interface
-/// reads back in: code points in GTK, UTF-16 in Qt and LibreOffice, an emoji
-/// before the change included (research/voice-correction-checked-2026-11).
+/// reads back in: code points in GTK, UTF-16 in LibreOffice, an emoji before the
+/// change included (research/voice-correction-checked-2026-11).
 /// What each step answers is never trusted, nor sent again: the text says
 /// what it did, and words go in only once the old ones read back as gone, so
 /// a removal that did nothing never leaves both.
-fn edit_text(bus: &Bus, field: &Obj, plan: &Plan) -> Edited {
+fn edit_text(bus: &Bus, field: &Field, plan: &Plan) -> Edited {
     let (without, _) = plan.with("");
     if plan.to > plan.from {
         let range = (plan.at(plan.from), plan.at(plan.to));
-        bus.edit(field, "DeleteText", range.to_variant());
+        bus.edit(&field.obj, "DeleteText", range.to_variant());
         // Typing goes in at the caret, after the pasted text: the text before
         // it still says whether the removal is done.
         let upto = plan.caret - (plan.to - plan.from);
@@ -933,8 +1353,8 @@ fn edit_text(bus: &Bus, field: &Obj, plan: &Plan) -> Edited {
         let removed = wait_for(bus, field, REMOVE_DEADLINE, |now| {
             fold(&now.text).starts_with(&head) && !reads_as(now, &plan.chars)
         });
-        if !removed {
-            return if read(bus, field).is_some_and(|now| reads_as(&now, &plan.chars)) {
+        if removed.is_none() {
+            return if read(bus, &field.obj).is_some_and(|now| reads_as(&now, &plan.chars)) {
                 Edited::Untouched
             } else {
                 Edited::Done(uncertain("the field didn't read back without the words"))
@@ -950,7 +1370,7 @@ fn edit_text(bus: &Bus, field: &Obj, plan: &Plan) -> Edited {
             method: Method::EditableText,
         });
     }
-    match read(bus, field) {
+    match read(bus, &field.obj) {
         Some(now) if reads_as(&now, &without) && !plan.replacement.is_empty() => {
             if plan.to > plan.from {
                 Edited::Removed
@@ -997,7 +1417,7 @@ fn keep_typing_apart(bus: &Bus, field: &Obj, plan: &Plan) -> bool {
 /// The change by selecting the words and one paste over them.
 fn select_and_paste(
     bus: &Bus,
-    field: &Obj,
+    field: &Field,
     plan: &Plan,
     paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
@@ -1008,11 +1428,11 @@ fn select_and_paste(
     // which the person may type or turn to another window: the field is
     // looked at again here, just before the keys.
     let mut place = || {
-        let refusal = keyboard_elsewhere(bus, field).or_else(|| match read(bus, field) {
+        let refusal = keyboard_elsewhere(bus, field).or_else(|| match read(bus, &field.obj) {
             Some(now) if !reads_as(&now, &plan.chars) => Some(Refusal::Moved),
             // Where a removal leaves the caret is the app's affair.
             Some(now) if !plan.removed && now.caret != plan.at(plan.caret) => Some(Refusal::Moved),
-            Some(_) if !unselected(bus, field) => Some(Refusal::Selection),
+            Some(_) if !unselected(bus, &field.obj) => Some(Refusal::Selection),
             Some(_) => None,
             None => Some(Refusal::Unreadable),
         });
@@ -1020,23 +1440,26 @@ fn select_and_paste(
         if placing != Placing::Ready {
             return false;
         }
+        let obj = &field.obj;
         let placed = if from == to {
-            bus.set_caret(field, from) && bus.caret(field) == Some(from) && unselected(bus, field)
+            bus.set_caret(obj, from)
+                && soon(|| bus.caret(obj) == Some(from) && unselected(bus, obj))
         } else {
+            // KTextEditor, Kate's and KWrite's, selects and leaves the caret
+            // where it was: put it at the words' end and select them again.
+            let select = || bus.select(obj, from, to, &field.toolkit);
+            let caret_left = || {
+                field.toolkit.eq_ignore_ascii_case(QT)
+                    && bus.caret(obj).is_none_or(|at| at != from && at != to)
+            };
             // Three reads must agree: the selection's offsets, the text between
-            // them and the caret at one of its ends. Chromium reads a selection
-            // back one lower for each character outside the Basic Multilingual
-            // Plane before it, which this refuses.
-            bus.select(field, from, to)
-                && bus
-                    .selections(field)
-                    .is_some_and(|ranges| ranges.first() == Some(&(from, to)))
-                && bus.text(field, from, to).is_some_and(|text| {
+            // them and the caret at one of its ends.
+            select()
+                && (!caret_left() || (bus.set_caret(obj, to) && select()))
+                && soon(|| selected(bus, field, &plan.chars, from, to, plan.unit))
+                && bus.text(obj, from, to).is_some_and(|text| {
                     fold(&text) == fold(&plan.chars[plan.from..plan.to].iter().collect::<String>())
                 })
-                && bus
-                    .caret(field)
-                    .is_some_and(|caret| caret == from || caret == to)
         };
         // Last of all: keys go to the window that has the keyboard, whatever
         // this field holds.
@@ -1053,10 +1476,10 @@ fn select_and_paste(
     let reason = match (sent, placing) {
         (Ok(()) | Err(PasteFailure::Unknown), Placing::Ready) => {
             let (fixed, caret) = plan.fixed();
-            wait_for(bus, field, SETTLE_DEADLINE, |now| {
+            let holder = wait_for(bus, field, SETTLE_DEADLINE, |now| {
                 reads_as(now, &fixed) || plan.typed_into(now).is_some()
             });
-            if keep_typing_apart(bus, field, plan) {
+            if holder.is_some_and(|obj| keep_typing_apart(bus, &obj, plan)) {
                 return uncertain("something was typed as the paste went in");
             }
             if settle(bus, field, &fixed, caret, plan.unit) {
@@ -1064,7 +1487,7 @@ fn select_and_paste(
                     method: Method::SelectAndPaste,
                 };
             }
-            if read(bus, field).is_some_and(|now| reads_as(&now, &plan.chars)) {
+            if read(bus, &field.obj).is_some_and(|now| reads_as(&now, &plan.chars)) {
                 put_back();
             }
             return uncertain("the field didn't read back as fixed after the paste");
@@ -1101,6 +1524,76 @@ mod tests {
         assert_eq!(from_unit(&chars, 7, Unit::Utf16), None);
     }
 
+    /// Every selection of texts with characters outside the Basic Multilingual
+    /// Plane, as Chromium reads it back today and as it would once fixed: only
+    /// the selection asked for is taken for it.
+    #[test]
+    fn a_chromium_selection_is_taken_only_for_itself() {
+        for text in [
+            "🙂🙂 ab🙂c",
+            "🙂🙂🙂🙂abcdef",
+            "ab 🙂 cd",
+            "plain",
+            "a👩\u{200d}👧b🙂🙂",
+        ] {
+            let chars: Vec<char> = text.chars().collect();
+            let count = chars.len() as i32;
+            let twice = |offset| from_unit(&chars, offset, Unit::Utf16).map(|i| i as i32);
+            let pairs = || (0..count).flat_map(|a| (a + 1..=count).map(move |b| (a, b)));
+            let mut taken = 0;
+            for asked in pairs() {
+                for real in pairs() {
+                    let reads = [
+                        Some(real),
+                        twice(real.0).and_then(|a| twice(real.1).map(|b| (a, b))),
+                    ];
+                    for range in reads.into_iter().flatten() {
+                        let accepts = names_selection(
+                            CHROMIUM,
+                            &chars,
+                            Unit::CodePoints,
+                            asked,
+                            range,
+                            real.1,
+                        );
+                        assert!(
+                            !accepts || real == asked,
+                            "{text}: {asked:?} {real:?} {range:?}"
+                        );
+                        taken += i32::from(accepts);
+                    }
+                }
+            }
+            assert!(taken > 0);
+        }
+        // As measured: (21, 26) after one emoji reads (20, 25), caret 26.
+        let chars: Vec<char> = "Hi 🙂 meet me at the beach on Friday".chars().collect();
+        assert!(names_selection(
+            CHROMIUM,
+            &chars,
+            Unit::CodePoints,
+            (21, 26),
+            (20, 25),
+            26
+        ));
+        assert!(!names_selection(
+            CHROMIUM,
+            &chars,
+            Unit::CodePoints,
+            (21, 26),
+            (20, 25),
+            25
+        ));
+        assert!(!names_selection(
+            "WebKitGTK",
+            &chars,
+            Unit::CodePoints,
+            (21, 26),
+            (20, 25),
+            26
+        ));
+    }
+
     /// One fix in the focused field of a real desktop session, which
     /// `scripts/test-fix-text.py` sets up: the field ends with
     /// `VOCO_FIX_E2E_PASTED` and the person said `VOCO_FIX_E2E_HEARD`. A
@@ -1108,6 +1601,8 @@ mod tests {
     /// the text, this checks the field as `desktop_paste_after` does between
     /// the copy and the keys, and the harness sends Shift+Insert. Prints the
     /// outcome as one JSON line for the harness to check.
+    /// `VOCO_FIX_E2E_SPEAK_MS` gives the field that long to get ready first, as
+    /// the person's speech does.
     #[test]
     #[ignore = "needs a desktop session with a focused field (scripts/test-fix-text.py)"]
     fn fix_in_a_real_field() {
@@ -1134,6 +1629,11 @@ mod tests {
         let dir = Path::new(&dir);
         let edit = crate::correction::fix(&pasted, &heard).expect("the rule fixes the case");
         let mut asked = false;
+        // The app prepares the field while the person speaks.
+        if let Ok(spoken) = std::env::var("VOCO_FIX_E2E_SPEAK_MS") {
+            std::thread::spawn(prepare);
+            std::thread::sleep(Duration::from_millis(spoken.parse().unwrap()));
+        }
         let started = Instant::now();
         let outcome = change(&pasted, &edit, |text, between| {
             asked = true;
@@ -1153,17 +1653,29 @@ mod tests {
         });
         println!(
             "VOCO_FIX_E2E {}",
-            serde_json::json!({
-                "outcome": outcome,
-                "pasteAsked": asked,
-                "ms": started.elapsed().as_millis() as u64,
-            })
+            serde_json::json!({"outcome": outcome, "pasteAsked": asked, "ms": started.elapsed().as_millis() as u64})
         );
     }
 
     #[test]
-    fn qt_takes_utf16_lengths_and_the_rest_bytes() {
-        assert_eq!(insert_length("Qt", "café🙂"), 6);
-        assert_eq!(insert_length("GTK", "café🙂"), 9);
+    fn a_paste_takes_the_word_before_where_it_has_no_word_of_its_own() {
+        let pasted: Vec<char> = "meet at the the café on Friday".chars().collect();
+        let over = |start, replacement| paste_over(&pasted[..start], replacement);
+        assert_eq!(over(16, "pier"), (16, "pier".into()));
+        // The words after "the" go, or more come after it.
+        assert_eq!(over(11, ""), (8, "the".into()));
+        assert_eq!(over(11, " north"), (8, "the north".into()));
+        assert_eq!(over(4, ""), (0, "meet".into()));
+        assert_eq!(over(0, ""), (0, String::new()));
+    }
+
+    #[test]
+    fn qt_firefox_and_a_silent_toolkit_get_a_paste() {
+        assert!(edits_through_interface("gtk"));
+        assert!(edits_through_interface("GTK"));
+        assert!(edits_through_interface(CHROMIUM));
+        assert!(!edits_through_interface("Qt"));
+        assert!(!edits_through_interface(GECKO));
+        assert!(!edits_through_interface(""));
     }
 }

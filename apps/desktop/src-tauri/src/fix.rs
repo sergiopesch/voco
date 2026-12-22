@@ -156,6 +156,20 @@ fn pasted() -> Result<(String, String), &'static str> {
     }
 }
 
+/// Gets the field ready while the person speaks: a browser's page takes a
+/// moment to show its text, a long one seconds. Returns at once, and does
+/// nothing when there is nothing to fix.
+pub fn prepare() {
+    #[cfg(target_os = "linux")]
+    if pasted().is_ok() {
+        std::thread::spawn(|| {
+            if crate::insertion::session_allows_input().is_ok() {
+                crate::fix_field::prepare();
+            }
+        });
+    }
+}
+
 /// What a fix did, for the person.
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
