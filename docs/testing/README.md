@@ -68,9 +68,9 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
 | `node --test scripts/test-panel-model.mjs` | The GNOME companion's presentation model, in Node |
 
-`VOCO_RENDERER_EVIDENCE_DIR` receives screenshots and results. The microphone,
-native-capture and brand-motion suites require it and create it, so name a new
-directory whose parent exists.
+`VOCO_RENDERER_EVIDENCE_DIR` receives screenshots and results. Every suite here
+but the dictation, exact-field and panel ones requires it and creates it, so name
+a new directory whose parent exists.
 
 ## Isolated desktop suites
 
@@ -223,6 +223,36 @@ VOCO's own keyboard couldn't create it, and no bridge runs. CI runs
 release build of the test executable. `VOCO_DELIVERY_EVIDENCE_DIR` receives `results.json`,
 the bridge's `uinput-bridge.jsonl` and failure screenshots.
 
+### Fix suites
+
+These make real fixes in real fields, in private headless sessions on a throwaway
+home, with synthetic text. CI doesn't run them; it runs the whole path from the
+key to the field with `--fix-application` and the full-application `fix` case.
+
+| Script | Fields | Sessions |
+| --- | --- | --- |
+| `test-fix-text.py` | GTK 3 and GTK 4 entries and text views, gedit, GNOME Text Editor and a WebKitGTK textarea. Password and read-only fields must refuse. Its cases include text before the dictation in other scripts, repeated or long, turning away, typing or stopping the app during the fix, and undo after it | GNOME on Wayland |
+| `test-fix-text-browsers.py` | Text areas, inputs, password inputs and editable elements in Chromium, Electron, Firefox and WebKitGTK, and VS Code's editor, with the keys moved to another window, the address bar or the find bar too. The page reports itself; VS Code's file on disk says what a fix did | GNOME on Wayland. `VOCO_FIX_SESSION` picks the session's accessibility: `ubuntu` (default), `bare`, `enabled`, `enabled-late` or `gsettings` |
+| `test-fix-text-native.py` | Qt 5, Qt 6 and Qt Quick fields, Kate, KWrite, FeatherPad, Konsole, LibreOffice Writer, Calc and Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files, GNOME's own search, Kate's and Okular's find bars and Dolphin's filter. It undoes the fixes, fixes twice and dictates into the fields again | `VOCO_FIX_SESSION` is `gnome-wayland` (default), `kwin-wayland` or `x11`. On X11, `VOCO_FIX_OWN_PASTE=1` leaves the copy and the keys to VOCO |
+| `test-text-sharing.sh` | None: it moves **Fix text in more apps** on and off through VOCO's code and reads the desktop's setting back | A private session bus |
+
+Each takes the library's test binary, whose path `cargo test --locked --lib --no-run`
+prints, and the Python scripts a session of their own:
+
+```bash
+export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
+VOCO_FIX_FIELDS=4-textview VOCO_FIX_CASES="fixes undo" \
+  dbus-run-session -- /usr/bin/python3 scripts/test-fix-text.py TEST_BINARY
+```
+
+`VOCO_FIX_FIELDS` and `VOCO_FIX_CASES` narrow a run; the scripts define the names,
+and leave out a case name they don't know, so check the count at the end.
+`VOCO_FIX_REPEATS` repeats them in `test-fix-text.py` and `test-fix-text-native.py`. A safe
+refusal, by an app that hides its text, is counted apart: `test-fix-text-native.py`
+prints it inside "passed", so read the whole line. Report each platform and
+accessibility condition apart. `/usr/bin/python3` needs python3-gi and
+gir1.2-atspi-2.0.
+
 ### The uinput bridge
 
 On Wayland VOCO pastes through its own uinput keyboard, which a compositor reads
@@ -261,8 +291,10 @@ which sets each selection through the private Shell probe.
 ### The portal suite
 
 `test-gnome-portals.sh` proves the snap's typing through GNOME's portal and
-its shortcut through GNOME's keyboard shortcuts (AGENTS.md, Delivery and
-Shortcut). It needs GNOME Shell 50 and a lib test binary:
+its shortcut through GNOME's keyboard shortcuts
+([paste keys](../../.claude/rules/paste-keys.md) and
+[the snap's shortcut](../../.claude/rules/snap-shortcut.md)). It needs GNOME
+Shell 50 and a lib test binary:
 `cargo test --locked --lib --no-run` prints its path. In the namespace it
 starts PipeWire, a headless Shell with XWayland and the `gnome-portal-probe`
 extension, xdg-desktop-portal with its GNOME backend, and GNOME's media keys
@@ -461,5 +493,11 @@ runtime report holds local paths; remove them before you share it.
   model, program or dependency is never a pass.
 - Keep failures and the number of attempted trials, not only the successes, and
   give each run a new evidence directory.
+- Keep diagnostic DOM logging out of latency measurements in browser tests:
+  repeatedly copying a growing transcript can stall the page it measures.
+- In optimization work, keep deterministic timing and accuracy apart from
+  semantic judgments, and keep baseline and candidate identities, missing
+  measurements and rejected experiments
+  ([TypeSafe evaluation](typesafe-evaluation.md)).
 - Hosted CI never assembles the NVIDIA package or signs anything. The maintainer
   does both locally, as the [release process](../release-process.md) describes.
