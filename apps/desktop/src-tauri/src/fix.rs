@@ -103,23 +103,57 @@ pub fn note_browser() {
     });
 }
 
-/// The words a fix's recognition leans toward: those typed last, then the
-/// person's own list, at most My words' limit. None when there is nothing to
+/// The words a fix's recognition leans toward: those typed last. Beside My
+/// words and never among them: the recognizer hears them more easily, and
+/// writes them no other way (worker_main.py). Empty when there is nothing to
 /// fix, so the session starts as a dictation would.
-pub fn lean_words(own: Vec<String>) -> Vec<String> {
-    let typed = last()
+pub fn lean_words() -> Vec<String> {
+    let mut words = last()
         .as_ref()
         .filter(|record| record.standing == Standing::Known)
         .map(|record| correction::lean_list(&record.text))
         .unwrap_or_default();
-    let mut seen = std::collections::HashSet::new();
-    typed
-        .into_iter()
-        .filter(|term| crate::config::validate_my_words(std::slice::from_ref(term)).is_ok())
-        .chain(own)
-        .filter(|term| seen.insert(term.to_lowercase()))
-        .take(crate::config::MY_WORDS_MAX_TERMS)
-        .collect()
+    words.retain(|term| crate::config::validate_my_words(std::slice::from_ref(term)).is_ok());
+    words
+}
+
+#[cfg(test)]
+fn forget() {
+    *last() = None;
+}
+
+/// Why a fix has nothing to work on, asked before listening: nobody should
+/// say a correction that VOCO already knows it can't make.
+pub fn problem() -> Option<&'static str> {
+    pasted().err()
+}
+
+/// Whether the words heard so far change something already.
+pub fn ready(heard: &str) -> bool {
+    pasted().is_ok_and(|(_, pasted)| correction::fix(&pasted, heard).is_ok())
+}
+
+/// The last dictation and what it pasted, or why it can't be fixed.
+fn pasted() -> Result<(String, String), &'static str> {
+    let last = last();
+    let record = last
+        .as_ref()
+        .ok_or("There's nothing to fix yet. Dictate first, then fix.")?;
+    match record.standing {
+        Standing::PasteUnknown => {
+            Err("VOCO can't tell what your last dictation typed, so it won't change it.")
+        }
+        Standing::FixUnknown => {
+            Err("VOCO couldn't confirm its last fix, so it won't change that text again.")
+        }
+        Standing::Browser => Err(
+            "VOCO's browser extension typed your last dictation, and VOCO can't fix text there yet.",
+        ),
+        Standing::Known if record.text.trim().is_empty() => {
+            Err("Your last dictation typed nothing, so there's nothing to fix.")
+        }
+        Standing::Known => Ok((record.dictation.clone(), record.text.clone())),
+    }
 }
 
 /// What a fix did, for the person.
@@ -157,29 +191,9 @@ fn words_changed(before: &str, after: &str) -> usize {
 /// Fixes the last dictation with the words heard. Blocks: run it off the main
 /// thread.
 pub fn fix_text(heard: &str) -> FixReport {
-    let (dictation, pasted) = match last().as_ref() {
-        None => return unchanged("There's nothing to fix yet. Dictate first, then fix."),
-        Some(record) => match record.standing {
-            Standing::PasteUnknown => {
-                return unchanged(
-                    "VOCO can't tell what your last dictation typed, so it won't change it.",
-                )
-            }
-            Standing::FixUnknown => {
-                return unchanged(
-                    "VOCO couldn't confirm its last fix, so it won't change that text again.",
-                )
-            }
-            Standing::Browser => {
-                return unchanged(
-                    "VOCO's browser extension typed your last dictation, and VOCO can't fix text there yet.",
-                )
-            }
-            Standing::Known if record.text.trim().is_empty() => {
-                return unchanged("Your last dictation typed nothing, so there's nothing to fix.")
-            }
-            Standing::Known => (record.dictation.clone(), record.text.clone()),
-        },
+    let (dictation, pasted) = match pasted() {
+        Ok(pasted) => pasted,
+        Err(problem) => return unchanged(problem),
     };
     let edit = match correction::fix(&pasted, heard) {
         Ok(edit) => edit,
@@ -295,11 +309,6 @@ fn report(
 }
 
 #[cfg(test)]
-pub(crate) fn forget() {
-    *last() = None;
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -314,12 +323,14 @@ mod tests {
         note_paste(Some("one"), "peer on Thursday.", Ok(()));
         note_paste(None, " ", Ok(()));
         assert_eq!(text(), "Let's meet at the peer on Thursday. ");
-        let lean = lean_words(vec!["Pier".into(), "VOCO".into()]);
         assert_eq!(
-            lean,
-            ["Let's", "meet", "at", "the", "peer", "on", "Thursday", "Pier", "VOCO"]
-                .map(String::from)
+            lean_words(),
+            ["Let's", "meet", "at", "the", "peer", "on", "Thursday"].map(String::from)
         );
+        assert_eq!(problem(), None);
+        assert!(!ready("at the"));
+        assert!(!ready("at the peer on"));
+        assert!(ready("at the pier on"));
 
         // A paste VOCO refused to start typed nothing: the rest still stands.
         note_paste(Some("one"), "x", Err(DeliveryOutcome::Rejected));
@@ -336,14 +347,15 @@ mod tests {
         // An uncertain paste leaves nothing to fix.
         note_paste(Some("two"), " there", Err(DeliveryOutcome::Uncertain));
         assert!(fix_text("hello there you").message.contains("can't tell"));
-        assert!(lean_words(vec!["VOCO".into()]) == ["VOCO"]);
+        assert!(problem().unwrap().contains("can't tell"));
+        assert!(lean_words().is_empty());
 
         // The browser extension's dictation is the last one, not the desktop
         // one before it, which may stand in the field the person is in.
         note_paste(Some("four"), "meet at the peer on Friday", Ok(()));
         note_browser();
         assert!(fix_text("at the pier on").message.contains("browser"));
-        assert!(lean_words(vec!["VOCO".into()]) == ["VOCO"]);
+        assert!(lean_words().is_empty());
         note_paste(None, " ", Ok(()));
         assert!(fix_text("at the pier on").message.contains("browser"));
 
@@ -377,6 +389,30 @@ mod tests {
             note_paste(Some("eight"), pasted, Ok(()));
             report("seven", pasted, &edit, unsure());
             assert_eq!(last().as_ref().unwrap().standing, Standing::Known);
+        }
+        forget();
+        assert!(problem().unwrap().contains("nothing to fix"));
+    }
+
+    /// For scripts/evaluate-fix-speech.py: the shipped list and rule, one JSON
+    /// request a line (`pasted`, and `heard` once it was recognized).
+    #[test]
+    #[ignore = "driven by scripts/evaluate-fix-speech.py"]
+    fn answers_the_speech_evaluation() {
+        for line in std::io::stdin().lines() {
+            let request: serde_json::Value = serde_json::from_str(&line.unwrap()).unwrap();
+            let pasted = request["pasted"].as_str().unwrap();
+            forget();
+            note_paste(Some("one"), pasted, Ok(()));
+            let decided = request["heard"].as_str().map(|heard| {
+                correction::fix(pasted, heard)
+                    .map(|edit| edit.applied(pasted))
+                    .map_err(|why| format!("{why:?}"))
+            });
+            println!(
+                "FIX {}",
+                serde_json::json!({"lean": lean_words(), "decided": decided})
+            );
         }
         forget();
     }

@@ -475,7 +475,7 @@ fn add_once(hotkey: &str) {
 fn add_fix_once(hotkey: &str) {
     let setup_complete =
         crate::config::AppConfig::load().is_ok_and(|config| config.onboarding_completed);
-    if !setup_complete || exists(FIX_ADDED_FILE) || hotkey.eq_ignore_ascii_case(crate::FIX_HOTKEY) {
+    if !setup_complete || exists(FIX_ADDED_FILE) || !crate::fix_has_its_keys(hotkey) {
         return;
     }
     let note = || {

@@ -93,6 +93,7 @@ Suites that type through VOCO's virtual keyboard also need the
 | `--native-wayland` | `test-native-wayland.sh` | Real Wayland surfaces in headless Weston; with `VOCO_WAYLAND_APP_BINARY`, the app starting, opening and quitting from its tray. A run whose Weston died by a signal is run again, five times at most, and keeps that attempt's evidence in `compositor-crash-N/` |
 | `--native-pulse-latency` | `test-native-capture-pulse-latency.py` | VOCO's C capture from a private PulseAudio whose fixture source carries the `object.serial` PipeWire would set: a short clip, a long clip, and a starved run that must fail with `capture-duration-deficit` |
 | `--application-delivery`, `--browser-delivery` | `test-application-delivery.sh` | Paste into desktop programs and into Chromium, below |
+| `--fix-application` | `test-application-delivery.sh` with `VOCO_NATIVE_APP_BINARY` | The app fixing its last dictation by voice in a nested GNOME Wayland session: Super+X and Super+Z through the companion, `voco --fix`, a held key, and a fix that ends a running dictation, in GTK 3, GTK 4 and WebKitGTK fields (`test-fix-gnome.py`) |
 | `--full-application` | `test-native-desktop.sh` with `VOCO_NATIVE_APP_BINARY` | The app capturing a clip from a private PulseAudio and pasting into GTK fields |
 | `--browser-application`, `--browser-toolbar` | `test-browser-full-app.sh`, `test-browser-toolbar-app.sh` | The app, extension and host dictating into an exact Chromium field, started with Alt+Shift+V or the toolbar button |
 
@@ -108,7 +109,7 @@ against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application`
 runs in a private X11 session with a PulseAudio fixture. The fixture's source
 carries a PipeWire serial, as every source of PipeWire's PulseAudio service
 does, so VOCO's own recorder captures, and each case fails if another did. It
-has fifteen cases:
+has sixteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -167,6 +168,15 @@ has fifteen cases:
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
   apart must start and stop a dictation.
+- **`fix`:** synthetic speech from `tests/fixtures/fix-speech` dictates a
+  sentence, then says parts of it again after Super+Z. The field must hold
+  exactly the fixed text, and each fix must say so in one notification that
+  names none of its words. It covers a fix that ends by itself and one ended by
+  a second press or by the dictation shortcut, silence, words that belong
+  nowhere or change nothing, a held Super+Z and held `voco --fix` runs at two
+  repeat delays, a new dictation right after a fix, a fix that ends a running
+  dictation, VOCO's own window open, the screen lock while a fix listens and
+  before one, and a press with nothing to fix, which must not listen.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
   itself once it's ready, with no second launch. The harness then tells the
@@ -334,6 +344,13 @@ logs without audio or text. Without `--output-dir` it writes into `runtime/speec
 into the worker to compare changes, as [TypeSafe evaluation](typesafe-evaluation.md)
 describes. `--words FILE` sends a My words list, and optionally taught versions,
 with every session start. Neither `npm test` nor CI runs it.
+
+`scripts/evaluate-fix-speech.py` measures fixing by voice through the real
+worker and the shipped word list and rule: it dictates made-up sentences with
+flite's voices, plants a wrong word, says the phrase again and counts right
+fixes, refusals and changes anywhere else. Synthetic voices compare one version
+with another; they don't say how well VOCO hears people. Neither `npm test` nor
+CI runs it.
 
 `scripts/check-speech.sh` runs the speech evidence in one command, after
 `scripts/provision-ci-speech.sh`, with Python's psutil and Node:

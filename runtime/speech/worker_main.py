@@ -89,7 +89,7 @@ def push_audio(request):
 def serve(protocol, source, model, metrics, spellings=None):
     # Text goes out with My words as listed and in the session's spelling, so
     # the desktop, its quality reports and the crash journal all see the same words.
-    from mywords import BOOST, Words
+    from mywords import BOOST, Words, accepted
     if spellings is None:
         from spelling import Spelling
         spellings = Spelling()
@@ -130,7 +130,11 @@ def serve(protocol, source, model, metrics, spellings=None):
                 # clients and fixtures.
                 spelling = spellings.converter(request.get('spelling', 'as-recognised'))
                 words = Words(request.get('words', []), request.get('heard', []))
-                model.start(words.phrases(), BOOST)
+                # A fix also leans toward the words VOCO typed last. They are heard, not
+                # listed: one typed at a sentence's start must not capitalise the others.
+                lean = accepted(request.get('lean', []))
+                listed = {term.casefold() for term in words.phrases()}
+                model.start(words.phrases() + [term for term in lean if term.casefold() not in listed], BOOST)
                 active, last_request, emitted_text = session, seq, None
                 text = None
                 first_text = False

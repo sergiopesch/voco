@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Send one valid Alt+D gesture, or Super+X when asked, in a private X11 test session.
+"""Send one valid Alt+D gesture, or Super+X or Super+Z when asked, in a private X11 test session.
 
 Two independent XTEST clients using --clearmodifiers can interleave Alt+D
 with a streaming Shift+Insert and manufacture Alt+Shift+D. A server grab
@@ -14,7 +14,7 @@ import time
 
 
 # The modifier's and the letter's keysyms.
-CHORDS = {"Alt+D": (0xffe9, 0x64), "Super+X": (0xffeb, 0x78)}
+CHORDS = {"Alt+D": (0xffe9, 0x64), "Super+X": (0xffeb, 0x78), "Super+Z": (0xffeb, 0x7a)}
 
 
 def send_chord(chord):

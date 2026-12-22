@@ -749,6 +749,10 @@ pub fn panel_snapshot(app: &tauri::AppHandle) -> Option<serde_json::Value> {
     let accelerator = panel_accelerator(crate::is_wayland_session(), &state.current_hotkey);
     // The companion grabs shortcutAccelerator whenever attached.
     presentation["shortcutAccelerator"] = serde_json::json!(accelerator);
+    // And the fix shortcut beside it, from version 26, whatever dictation's is.
+    presentation["fixAccelerator"] = serde_json::json!((crate::is_wayland_session()
+        && crate::fix_has_its_keys(&state.current_hotkey))
+    .then_some(crate::panel::FIX_ACCELERATOR));
     Some(presentation)
 }
 

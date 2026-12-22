@@ -73,7 +73,10 @@ In a Wayland session the attached companion grabs VOCO's shortcut at every
 status, idle included, when it is Super+X, the default, Alt+D or Alt+Shift+D.
 Each press, autorepeat ignored, calls `Action('shortcut', '')`, which toggles like any other route. It
 works in windows, full screen included, and the overview, but not in Shell menus
-or dialogs.
+or dialogs. It also grabs Super+Z, which fixes the last dictation by voice,
+unless the dictation shortcut has those keys; a press calls `Action('fix', '')`.
+Each grab has its own lease, so one that another part of GNOME holds never costs
+VOCO the other.
 
 VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
@@ -97,8 +100,8 @@ GNOME loaded earlier stays detached until you sign out and back in.
 | --- | --- |
 | `Attach() → b` | True only when the caller owns `org.gnome.Shell`. Hides VOCO's tray and clears any lease. |
 | `GetState() → s` | The state as JSON. Each call keeps the attachment alive. |
-| `ReserveShortcut(s) → b` | Holds the 2.5-second lease when the argument is the configured accelerator. |
-| `Action(s, s) → b` | `shortcut` with an empty token, `stop` with `stopSession`, or `settings`, `open`, `review` or `quit` with `token`. Each Stop token works once. |
+| `ReserveShortcut(s) → b` | Holds the 2.5-second lease when the argument is the configured accelerator, or a lease of its own for `fixAccelerator`. |
+| `Action(s, s) → b` | `shortcut` or `fix` with an empty token, `stop` with `stopSession`, or `settings`, `open`, `review` or `quit` with `token`. Each Stop token works once. |
 | `Detach()` | Drops the lease and shows the tray. |
 
 Every method but `Attach` and `CompanionAsking` returns
@@ -113,7 +116,9 @@ menu's status line), `token`, `stopSession`, `canStop`, `canOpen`, `canQuit`, `l
 to 1, only while recording, 0 after 250 ms without a new level),
 and `shortcutAccelerator`. The accelerator is `<Super>x`, `<Alt>d`,
 `<Alt><Shift>d` or null, and null on X11; a companion from before version 23
-grabs no `<Super>x`, and VOCO then takes the shortcut as it does without one. The companion polls every 50 ms while recording, every
+grabs no `<Super>x`, and VOCO then takes the shortcut as it does without one.
+`fixAccelerator` is `<Super>z` or null; a companion from before version 26
+ignores it. The companion polls every 50 ms while recording, every
 1.5 seconds otherwise, and at each `changed` request below.
 
 The companion asks VOCO for work, because a confined VOCO can answer GNOME
@@ -212,7 +217,7 @@ writes a reproducible archive of these ten files, attached to each release.
 
 - Only GNOME 46, 48, 50 and 51 load the companion. Elsewhere VOCO uses its tray,
   which on GNOME needs an AppIndicator extension.
-- The grab covers Super+X, Alt+D and Alt+Shift+D only. It takes the letter, so
+- The grabs cover Super+X, Alt+D, Alt+Shift+D and the fix's Super+Z only. It takes the letter, so
   with an Alt chord the focused app sees Alt pressed and released alone, and
   Firefox, Thunderbird, LibreOffice and VS Code open their menu bar, which takes
   VOCO's pastes. That is why Super+X is the default. Apps that inhibit system

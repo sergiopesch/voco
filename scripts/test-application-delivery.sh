@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Private desktop for the delivery suites. VOCO_DELIVERY_SUITE picks
-# applications (default) or browser. VOCO_DELIVERY_PLATFORM picks x11 (default),
+# applications (default), browser, or fix, the whole of VOCO on gnome-wayland
+# (test-fix-gnome.py), which needs VOCO_NATIVE_APP_BINARY. VOCO_DELIVERY_PLATFORM picks x11 (default),
 # the bare private Xvfb, or gnome-wayland, a nested GNOME Shell with XWayland on
 # that Xvfb. VOCO_FIXTURE_PASTE_BINARY, when set, is the voco library test
 # executable that pastes through production desktop_paste: on x11 through
@@ -27,9 +28,22 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
   production_paste=()
   bridged=false
   keys=${VOCO_DELIVERY_KEYS:-uinput}
+  suite=${VOCO_DELIVERY_SUITE:-applications}
+  if [[ $suite == fix ]]; then
+    [[ $VOCO_DELIVERY_PLATFORM == gnome-wayland && -n ${VOCO_NATIVE_APP_BINARY:-} ]] \
+      || { echo 'The fix suite needs gnome-wayland and VOCO_NATIVE_APP_BINARY' >&2; exit 1; }
+    # VOCO itself serves the panel bridge, and only the companion can type.
+    keys=companion
+    production_paste=(--setenv VOCO_FIXTURE_PANEL 1 --dev-bind /dev/null /dev/uinput)
+    cp --reflink=auto "$VOCO_NATIVE_APP_BINARY" "$fixture/voco"
+    source "$ROOT_DIR/scripts/lib/test-speech-runtime.sh"
+    voco_stage_test_speech "$fixture"
+    mkdir -p "$fixture/config/voco"
+    printf '{"onboardingCompleted":true,"hotkey":"Super+X"}\n' > "$fixture/config/voco/config.json"
+  fi
   case $keys in
     uinput) ;;
-    companion) [[ -n ${VOCO_FIXTURE_PASTE_BINARY:-} && $VOCO_DELIVERY_PLATFORM == gnome-wayland ]] \
+    companion) [[ -n ${VOCO_FIXTURE_PASTE_BINARY:-}${production_paste[*]:-} && $VOCO_DELIVERY_PLATFORM == gnome-wayland ]] \
       || { echo 'The companion types only production pastes on gnome-wayland' >&2; exit 1; } ;;
     *) echo 'Unsupported delivery keys' >&2; exit 1 ;;
   esac
@@ -156,6 +170,7 @@ if [[ ${1:-} == --session ]]; then
     applications) exec /usr/bin/python3 "$ROOT_DIR/scripts/test-application-delivery.py" "$fixture" ;;
     browser) exec "${VOCO_DELIVERY_NODE:?Node.js is required for the browser suite}" \
       "$ROOT_DIR/scripts/test-browser-delivery.mjs" "$fixture/evidence" ;;
+    fix) exec /usr/bin/python3 "$ROOT_DIR/scripts/test-fix-gnome.py" "$fixture" ;;
     *) echo 'Unsupported delivery test suite' >&2; exit 1 ;;
   esac
 fi

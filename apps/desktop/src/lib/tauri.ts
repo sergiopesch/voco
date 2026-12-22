@@ -326,6 +326,16 @@ export interface FixReport {
   message: string;
 }
 
+/** Why a fix has nothing to work on, or null. */
+export async function fixProblem(): Promise<string | null> {
+  return invoke<string | null>("fix_problem");
+}
+
+/** Whether these words, heard so far, would change the text. */
+export async function fixReady(heard: string): Promise<boolean> {
+  return invoke<boolean>("fix_ready", { heard });
+}
+
 export async function fixText(heard: string): Promise<FixReport> {
   return invoke<FixReport>("fix_text", { heard });
 }

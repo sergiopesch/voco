@@ -20,7 +20,7 @@ const REQUEST_TIMEOUT_MS = 30000;
 const isWayland = () => SHELL_MAJOR >= 50 || Meta.is_wayland_compositor();
 
 // Speaks VOCO's panel protocol while VOCO owns its name: shows its state in the
-// pill, holds its shortcut and types the pastes it asks for.
+// pill, holds its shortcuts and types the pastes it asks for.
 export class Companion {
     constructor(extensionPath, uuid) {
         this._owner = null;
@@ -37,13 +37,16 @@ export class Companion {
         this._indicator = new VocoIndicator(extensionPath, action => this._action(action));
         Main.panel.addToStatusArea(uuid, this._indicator, 0, 'right');
         this._paster = new Paster((method, parameters) => this._call(method, parameters, () => {}, () => {}));
-        // The consumed chord is the ordinary toggle; VOCO decides Start or Stop.
-        this._shortcut = new Shortcut({
-            onPressed: () => this._call('Action', new GLib.Variant('(ss)', ['shortcut', '']), () => {}),
+        const shortcut = action => new Shortcut({
+            onPressed: () => this._call('Action', new GLib.Variant('(ss)', [action, '']), () => {}),
             reserve: (accelerator, done, failed) =>
                 this._call('ReserveShortcut', new GLib.Variant('(s)', [accelerator]), result => done(result.deep_unpack()[0] === true), failed),
             onLost: () => this._retry(),
         });
+        // The consumed chord is the ordinary toggle; VOCO decides Start or Stop.
+        this._shortcut = shortcut('shortcut');
+        // Fix the last dictation by voice. Grabbed and leased apart from the other.
+        this._fixShortcut = shortcut('fix');
         this._watchId = Gio.bus_watch_name(Gio.BusType.SESSION, NAME, Gio.BusNameWatcherFlags.NONE,
             (_connection, _name, owner) => {
                 this._owner = owner;
@@ -68,6 +71,8 @@ export class Companion {
         this._owner = null;
         this._shortcut.destroy();
         this._shortcut = null;
+        this._fixShortcut.destroy();
+        this._fixShortcut = null;
         this._paster.destroy();
         this._paster = null;
         this._indicator.destroy();
@@ -170,6 +175,7 @@ export class Companion {
             // Consumed whenever attached, idle included, so the focused app never
             // also acts on it. X11 keeps VOCO's own exclusive global shortcut.
             this._shortcut.hold(isWayland() ? state.shortcutAccelerator : null);
+            this._fixShortcut.hold(isWayland() ? state.fixAccelerator : null);
             this._indicator.update(state);
             // Only recording streams levels; statuses arrive as 'changed' work.
             const delay = this._refreshQueued ? 1 : state.status === 'recording' ? 50 : 1500;
@@ -212,6 +218,7 @@ export class Companion {
 
     _disconnect() {
         this._shortcut.release();
+        this._fixShortcut.release();
         this._cancellable.cancel();
         this._cancellable = new Gio.Cancellable();
         this._attached = false;

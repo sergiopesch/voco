@@ -1,16 +1,23 @@
 /**
- * When a fix's recording ends by itself: the person said the words again and
- * fell quiet, or the words stopped changing, or nothing was said. Like Say it
- * (useWordCheck.ts), with room for a few words.
+ * When a fix's recording ends by itself. The live words say how patient to be:
+ * once they fix something, a short quiet is enough, since Stop still takes in
+ * the last word; until then a pause is more likely a thought, and ending there
+ * would only refuse what the person was about to finish.
  */
 export const FIX_LISTEN = {
   speakingLevel: 0.45,
   quietLevel: 0.3,
   spokenMs: 200,
-  quietMs: 900,
-  settledMs: 1400,
+  /** Quiet after words that fix something. */
+  readyQuietMs: 450,
+  /** The same in a room too loud to ever be quiet: no new words this long. */
+  readySettledMs: 1100,
+  /** Quiet after anything else. */
+  quietMs: 1400,
+  settledMs: 2500,
   nothingSaidMs: 5000,
-  longestMs: 10000,
+  noWordsMs: 7000,
+  longestMs: 12000,
 } as const;
 
 export interface FixListening {
@@ -21,17 +28,21 @@ export interface FixListening {
   /** The words so far, and when they last changed. */
   words: string;
   wordsAt: number;
+  /** Whether Rust would change the text with these very words. */
+  ready: boolean;
   /** How long VOCO has been recording. */
   listenedMs: number;
 }
 
-export function fixListenEnded(state: FixListening, now: number, level: number): boolean {
-  const ended = state.spokenMs >= FIX_LISTEN.spokenMs && state.quietSince !== null &&
-    now - state.quietSince >= FIX_LISTEN.quietMs;
-  const settled = state.words.trim() !== "" && now - state.wordsAt >= FIX_LISTEN.settledMs &&
-    level < FIX_LISTEN.speakingLevel;
-  return ended || settled || state.listenedMs >= FIX_LISTEN.longestMs ||
-    (state.spokenMs === 0 && state.listenedMs >= FIX_LISTEN.nothingSaidMs);
+export function fixListenEnded(state: FixListening, now: number): boolean {
+  const quiet = state.spokenMs >= FIX_LISTEN.spokenMs && state.quietSince !== null &&
+    now - state.quietSince >= (state.ready ? FIX_LISTEN.readyQuietMs : FIX_LISTEN.quietMs);
+  // Speech brings new words well within these, however loud the room is.
+  const settled = state.words.trim() !== "" &&
+    now - state.wordsAt >= (state.ready ? FIX_LISTEN.readySettledMs : FIX_LISTEN.settledMs);
+  const silent = state.words.trim() === "" &&
+    state.listenedMs >= (state.spokenMs === 0 ? FIX_LISTEN.nothingSaidMs : FIX_LISTEN.noWordsMs);
+  return quiet || settled || silent || state.listenedMs >= FIX_LISTEN.longestMs;
 }
 
 /** What the person heard back in the notification, by the fix's outcome. */
