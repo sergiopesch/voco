@@ -13,14 +13,18 @@ describe("Fix text in more apps", () => {
     expect(control(markup)).not.toContain("checked");
     expect(control(markup)).not.toContain("disabled");
     expect(markup).toContain("This turns on your desktop&#x27;s accessibility support");
-    expect(markup).not.toContain("open them again");
+    expect(markup).not.toContain("open it again");
   });
 
   it("asks for a restart of open apps once moved, and can be moved back", () => {
     const markup = render({ sharing: { on: true, screenReader: false }, changed: true });
     expect(control(markup)).toContain('checked=""');
     expect(control(markup)).not.toContain("disabled");
-    expect(markup).toContain("Close your open apps and open them again");
+    expect(markup).toContain("close the app and open it again");
+    const off = render({ changed: true });
+    expect(off).toContain("still share their text until you close them");
+    // Together they would stand below the window's edge.
+    for (const shown of [markup, off]) expect(shown.match(/voco-preferences__helper/g)).toHaveLength(1);
   });
 
   it("waits for the desktop's answer", () => {

@@ -46,9 +46,26 @@ struct Field {
     editor: Option<Editor>,
 }
 
-/// VS Code's editor behind its copy: where its own caret and selection are.
+/// What a Chromium page's editor says of the element that has the focus.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Look {
+    /// VS Code's editor, beside its status bar.
+    #[default]
+    VsCode,
+    /// The same without its text: a point, for a person without a screen reader.
+    VsCodeHidden,
+    /// Monaco before `EditContext`: a sliver drawn at the editor's caret.
+    Sliver,
+    /// MarkText's.
+    MarkText,
+    /// An ordinary field.
+    Plain,
+}
+
+/// An editor behind its copy: where its own caret and selection are.
 #[derive(Clone, Default)]
 struct Editor {
+    look: Look,
     caret: usize,
     selection: Option<(usize, usize)>,
     /// How many places made in the copy it passes over before it hears one.
@@ -82,9 +99,15 @@ impl Field {
     }
 
     fn mirror(text: &str, deaf: usize) -> Self {
+        Self::page(Look::VsCode, text, deaf)
+    }
+
+    fn page(look: Look, text: &str, deaf: usize) -> Self {
         let field = Self::new(text);
         Self {
+            editable_text: look == Look::VsCode,
             editor: Some(Editor {
+                look,
                 caret: field.caret,
                 selection: None,
                 deaf,
@@ -291,10 +314,27 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
         "ToolkitName" if field.editor.is_some() => return CHROMIUM.to_variant(),
         "ToolkitName" => return "GTK".to_variant(),
         "ChildCount" => return 1_i32.to_variant(),
-        "GetSize" => return (500_i32, 20_i32).to_variant(),
+        "GetSize" => {
+            return match field.editor.as_ref().map(|editor| editor.look) {
+                Some(Look::Sliver) => (1_i32, 20_i32),
+                Some(Look::VsCodeHidden) => (1, 1),
+                _ => (500, 20),
+            }
+            .to_variant()
+        }
+        "GetExtents" => {
+            let at = field.editor.as_ref().map_or(0, |editor| editor.caret);
+            return ((8 * at as i32, 0_i32, 1_i32, 20_i32),).to_variant();
+        }
         "GetAttributes" => {
+            let look = field.editor.as_ref().map(|editor| editor.look);
             let attribute = match kind {
-                "/field" => ("class", "native-edit-context"),
+                "/field" => match look {
+                    Some(Look::Sliver) => ("class", "inputarea monaco-mouse-cursor-text"),
+                    Some(Look::MarkText) => ("id", "ag-editor-id"),
+                    Some(Look::Plain) => ("tag", "textarea"),
+                    _ => ("class", "native-edit-context"),
+                },
                 "/item" => ("id", "status.editor.selection"),
                 _ => ("tag", "div"),
             };
@@ -482,15 +522,22 @@ fn fix_pasting(
     after_keys: impl FnOnce(&mut Vec<Field>) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     let edit = correction::fix(PASTED, heard).unwrap();
-    change_on(bus, PASTED, &edit, &|| true, |text, between| {
-        during_copy(&mut lock(world).fields);
-        if !between() {
-            return Err(PasteFailure::NotSent);
-        }
-        let mut now = lock(world);
-        enter(&mut now.fields, text);
-        after_keys(&mut now.fields)
-    })
+    change_on(
+        bus,
+        Seen::default(),
+        PASTED,
+        &edit,
+        &|| true,
+        |text, between| {
+            during_copy(&mut lock(world).fields);
+            if !between() {
+                return Err(PasteFailure::NotSent);
+            }
+            let mut now = lock(world);
+            enter(&mut now.fields, text);
+            after_keys(&mut now.fields)
+        },
+    )
 }
 
 fn refused(reason: Refusal) -> FieldOutcome {
@@ -577,7 +624,7 @@ fn words_removed_with_none_inserted_are_pasted_or_put_back() {
         );
         let edit = correction::fix(PASTED, HEARD).unwrap();
         assert_eq!(
-            change_on(&bus, PASTED, &edit, &|| true, |_, _| Err(
+            change_on(&bus, Seen::default(), PASTED, &edit, &|| true, |_, _| Err(
                 PasteFailure::NotSent
             )),
             refused(Refusal::PasteHeldBack)
@@ -588,7 +635,7 @@ fn words_removed_with_none_inserted_are_pasted_or_put_back() {
     let (bus, _world) = serve(vec![Field::new(PASTED)], always(&["InsertText"], Act::Fail));
     let edit = correction::fix(PASTED, HEARD).unwrap();
     assert!(matches!(
-        change_on(&bus, PASTED, &edit, &|| true, |_, _| Err(
+        change_on(&bus, Seen::default(), PASTED, &edit, &|| true, |_, _| Err(
             PasteFailure::NotSent
         )),
         FieldOutcome::Uncertain { .. }
@@ -604,11 +651,18 @@ fn a_removal_works_by_paste_too() {
     for (field, script) in [(Field::paste_only(pasted), None), inert()] {
         let (bus, world) = serve(vec![field], script);
         let shared = world.clone();
-        let outcome = change_on(&bus, pasted, &edit, &|| true, move |text, between| {
-            assert!(between());
-            enter(&mut lock(&shared).fields, text);
-            Ok(())
-        });
+        let outcome = change_on(
+            &bus,
+            Seen::default(),
+            pasted,
+            &edit,
+            &|| true,
+            move |text, between| {
+                assert!(between());
+                enter(&mut lock(&shared).fields, text);
+                Ok(())
+            },
+        );
         assert_eq!(outcome, changed(Method::SelectAndPaste));
         untouched(&world, "meet me at the pier on Friday");
     }
@@ -727,10 +781,17 @@ fn a_paste_that_never_arrives_leaves_no_selection_behind() {
     for sent in [Ok(()), Err(PasteFailure::Unknown)] {
         let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
         let edit = correction::fix(PASTED, HEARD).unwrap();
-        let outcome = change_on(&bus, PASTED, &edit, &|| true, |_, between| {
-            assert!(between());
-            sent
-        });
+        let outcome = change_on(
+            &bus,
+            Seen::default(),
+            PASTED,
+            &edit,
+            &|| true,
+            |_, between| {
+                assert!(between());
+                sent
+            },
+        );
         assert!(matches!(outcome, FieldOutcome::Uncertain { .. }));
         untouched(&world, PASTED);
     }
@@ -743,15 +804,22 @@ fn a_paste_that_may_have_gone_out_is_waited_for() {
     let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
     let later = world.clone();
     let edit = correction::fix(PASTED, HEARD).unwrap();
-    let outcome = change_on(&bus, PASTED, &edit, &|| true, |text, between| {
-        assert!(between());
-        let text = text.to_string();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(200));
-            enter(&mut lock(&later).fields, &text);
-        });
-        Err(PasteFailure::Unknown)
-    });
+    let outcome = change_on(
+        &bus,
+        Seen::default(),
+        PASTED,
+        &edit,
+        &|| true,
+        |text, between| {
+            assert!(between());
+            let text = text.to_string();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(200));
+                enter(&mut lock(&later).fields, &text);
+            });
+            Err(PasteFailure::Unknown)
+        },
+    );
     assert_eq!(outcome, changed(Method::SelectAndPaste));
     untouched(&world, FIXED);
 }
@@ -763,7 +831,7 @@ fn a_paste_that_never_reached_the_field_touches_nothing() {
     let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
     let edit = correction::fix(PASTED, HEARD).unwrap();
     assert_eq!(
-        change_on(&bus, PASTED, &edit, &|| true, |_, _| Err(
+        change_on(&bus, Seen::default(), PASTED, &edit, &|| true, |_, _| Err(
             PasteFailure::NotSent
         )),
         refused(Refusal::PasteHeldBack)
@@ -882,7 +950,14 @@ fn a_lock_during_the_fix_changes_nothing() {
     // Finding the field can take seconds, and EditableText asks no paste.
     let (bus, world) = serve(vec![Field::new(PASTED)], None);
     let edit = correction::fix(PASTED, HEARD).unwrap();
-    let outcome = change_on(&bus, PASTED, &edit, &|| false, |_, _| unreachable!());
+    let outcome = change_on(
+        &bus,
+        Seen::default(),
+        PASTED,
+        &edit,
+        &|| false,
+        |_, _| unreachable!(),
+    );
     assert_eq!(outcome, refused(Refusal::Locked));
     untouched(&world, PASTED);
     // Or it locks as the words are selected, just before the keys.
@@ -892,10 +967,17 @@ fn a_lock_during_the_fix_changes_nothing() {
         asked.set(asked.get() + 1);
         asked.get() < 3
     };
-    let outcome = change_on(&bus, PASTED, &edit, &allowed, |_, between| {
-        assert!(!between());
-        Err(PasteFailure::NotSent)
-    });
+    let outcome = change_on(
+        &bus,
+        Seen::default(),
+        PASTED,
+        &edit,
+        &allowed,
+        |_, between| {
+            assert!(!between());
+            Err(PasteFailure::NotSent)
+        },
+    );
     assert_eq!(outcome, refused(Refusal::Locked));
     untouched(&world, PASTED);
 }
@@ -980,15 +1062,22 @@ fn a_paste_that_lands_late_goes_where_the_old_words_were() {
         let (bus, world) = serve(vec![Field::paste_only(pasted)], None);
         let later = world.clone();
         let edit = correction::fix(pasted, heard).unwrap();
-        let outcome = change_on(&bus, pasted, &edit, &|| true, |text, between| {
-            assert!(between());
-            let text = text.to_string();
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(300));
-                enter(&mut lock(&later).fields, &text);
-            });
-            Ok(())
-        });
+        let outcome = change_on(
+            &bus,
+            Seen::default(),
+            pasted,
+            &edit,
+            &|| true,
+            |text, between| {
+                assert!(between());
+                let text = text.to_string();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(300));
+                    enter(&mut lock(&later).fields, &text);
+                });
+                Ok(())
+            },
+        );
         assert_eq!(outcome, changed(Method::SelectAndPaste));
         untouched(&world, fixed);
     }
@@ -1058,16 +1147,30 @@ fn a_page_edited_as_a_whole_is_fixed_in_the_text_with_the_caret() {
     let edit = correction::fix(PASTED, HEARD).unwrap();
     let (bus, world) = serve(page(ROLE_PARAGRAPH), None);
     let shared = world.clone();
-    let outcome = change_on(&bus, PASTED, &edit, &|| true, |text, between| {
-        assert!(between());
-        lock(&shared).fields[1].enter(text);
-        Ok(())
-    });
+    let outcome = change_on(
+        &bus,
+        Seen::default(),
+        PASTED,
+        &edit,
+        &|| true,
+        |text, between| {
+            assert!(between());
+            lock(&shared).fields[1].enter(text);
+            Ok(())
+        },
+    );
     assert_eq!(outcome, changed(Method::SelectAndPaste));
     assert_eq!(lock(&world).fields[1].string(), FIXED);
     // A page that is only read holds no field.
     let (bus, world) = serve(page(ROLE_TEXT), None);
-    let outcome = change_on(&bus, PASTED, &edit, &|| true, |_, _| unreachable!());
+    let outcome = change_on(
+        &bus,
+        Seen::default(),
+        PASTED,
+        &edit,
+        &|| true,
+        |_, _| unreachable!(),
+    );
     assert_eq!(outcome, refused(Refusal::NoField));
     assert_eq!(lock(&world).fields[1].string(), PASTED);
 }
@@ -1087,4 +1190,143 @@ fn an_editor_behind_a_copy_is_pasted_into_only_once_it_heard() {
     let outcome = fix(&bus, &world, HEARD);
     assert!(!matches!(outcome, FieldOutcome::Changed { .. }));
     assert_eq!(text(&world), PASTED);
+}
+
+#[test]
+fn an_editor_that_draws_its_copy_at_its_caret_proves_what_it_heard() {
+    for deaf in [0, 1, 3] {
+        let field = Field::page(Look::Sliver, &format!("Hi, {PASTED}"), deaf);
+        let (bus, world) = serve(vec![field], None);
+        assert_eq!(fix(&bus, &world, HEARD), changed(Method::SelectAndPaste));
+        untouched(&world, &format!("Hi, {FIXED}"));
+        let editor = lock(&world).fields[0].editor.clone().unwrap();
+        assert_eq!(editor.caret, FIXED.len() + 4);
+    }
+    // One that hears nothing, or shows a place that says nothing, as where it
+    // wraps its lines, gets no paste.
+    let (bus, world) = serve(vec![Field::page(Look::Sliver, PASTED, 1000)], None);
+    let outcome = fix(&bus, &world, HEARD);
+    assert!(!matches!(outcome, FieldOutcome::Changed { .. }));
+    assert_eq!(text(&world), PASTED);
+    // Nor does a copy so long that it moves along with the caret.
+    let long = format!("{}{PASTED}", "Hi ".repeat(200));
+    let (bus, world) = serve(vec![Field::page(Look::Sliver, &long, 0)], None);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::HiddenField));
+    untouched(&world, &long);
+}
+
+#[test]
+fn an_editor_that_hides_its_text_is_told_apart() {
+    for (look, reason) in [
+        (Look::VsCodeHidden, Refusal::HiddenInVsCode),
+        (Look::MarkText, Refusal::HiddenField),
+    ] {
+        let (bus, world) = serve(vec![Field::page(look, PASTED, 0)], None);
+        assert_eq!(fix(&bus, &world, HEARD), refused(reason));
+        untouched(&world, PASTED);
+    }
+}
+
+#[test]
+fn a_space_the_editor_dropped_and_the_paste_brought_back_is_a_fix() {
+    let (bus, world) = serve(vec![Field::page(Look::Plain, PASTED, 0)], None);
+    let edit = correction::fix(PASTED, HEARD).unwrap();
+    let shared = world.clone();
+    let outcome = change_on(
+        &bus,
+        Seen::default(),
+        &format!("{PASTED} "),
+        &edit,
+        &|| true,
+        |text, between| {
+            assert!(between());
+            assert_eq!(text, "pier on Friday ");
+            enter(&mut lock(&shared).fields, text);
+            Ok(())
+        },
+    );
+    assert_eq!(outcome, changed(Method::SelectAndPaste));
+    untouched(&world, &format!("{FIXED} "));
+}
+
+#[test]
+fn a_line_break_the_page_never_draws_is_no_part_of_the_text() {
+    let field = Field {
+        text: format!("{PASTED}\n").chars().collect(),
+        ..Field::paste_only(PASTED)
+    };
+    let (bus, world) = serve(vec![field], None);
+    // The editor drops it with the paste.
+    let outcome = fix_pasting(
+        &bus,
+        &world,
+        HEARD,
+        |_| {},
+        |fields| {
+            fields[0].text.pop();
+            Ok(())
+        },
+    );
+    assert_eq!(outcome, changed(Method::SelectAndPaste));
+    untouched(&world, FIXED);
+    // One the person typed moves the caret, and the text no longer ends there.
+    let (bus, world) = serve(vec![Field::paste_only(&format!("{PASTED}\n"))], None);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::Moved));
+    untouched(&world, &format!("{PASTED}\n"));
+}
+
+/// Looks for the field as `prepare` does while the person speaks.
+fn seen(bus: &Bus) -> Seen {
+    let mut seen = Seen::default();
+    let field = find_field(bus, &mut seen).unwrap();
+    seen.field = Some(field);
+    seen
+}
+
+#[test]
+fn a_field_found_while_the_person_speaks_is_checked_again() {
+    let edit = correction::fix(PASTED, HEARD).unwrap();
+    let after = |meanwhile: fn(&mut Vec<Field>)| {
+        let other = Field {
+            window_active: false,
+            ..Field::new("another window")
+        };
+        let inner = Field::inside(0, "a dialog's own field");
+        let (bus, world) = serve(vec![Field::new(PASTED), other, inner], None);
+        let seen = seen(&bus);
+        meanwhile(&mut lock(&world).fields);
+        let nothing = |_: &str, _: &mut dyn FnMut() -> bool| Err(PasteFailure::NotSent);
+        let outcome = change_on(&bus, seen, PASTED, &edit, &|| true, nothing);
+        let texts: Vec<String> = lock(&world).fields.iter().map(Field::string).collect();
+        (outcome, texts)
+    };
+    let (outcome, texts) = after(|_| {});
+    assert_eq!(outcome, changed(Method::EditableText));
+    assert_eq!(texts[0], FIXED);
+    // The person turned to another window, or to another field of this one,
+    // typed, or began to type a password.
+    let away = |fields: &mut Vec<Field>| {
+        fields[0].window_active = false;
+        fields[1].window_active = true;
+    };
+    let within = |fields: &mut Vec<Field>| {
+        fields[0].focused = false;
+        fields[2].focused = true;
+    };
+    let typed = |fields: &mut Vec<Field>| fields[0].enter(" and");
+    let secret = |fields: &mut Vec<Field>| fields[0].role = ROLE_PASSWORD_TEXT;
+    let both = |fields: &mut Vec<Field>| fields[1].window_active = true;
+    for (meanwhile, reason) in [
+        (away as fn(&mut Vec<Field>), Refusal::Moved),
+        (within, Refusal::Moved),
+        (typed, Refusal::Moved),
+        (secret, Refusal::Password),
+        (both, Refusal::ManyFields),
+    ] {
+        let (outcome, texts) = after(meanwhile);
+        assert_eq!(outcome, refused(reason));
+        assert!(texts[0].starts_with(PASTED));
+        assert_eq!(texts[1], "another window");
+        assert_eq!(texts[2], "a dialog's own field");
+    }
 }

@@ -303,6 +303,20 @@ fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixRe
     )
 }
 
+/// What the person reads after a refusal. Where the app may show its text once
+/// Fix text in more apps is on, and `off` says it isn't, that is what to do.
+#[cfg(target_os = "linux")]
+fn advice(reason: Refusal, off: impl FnOnce() -> bool) -> &'static str {
+    let could_help = matches!(reason, Refusal::NotShared | Refusal::NoField);
+    match reason {
+        _ if !(could_help && off()) => reason.message(),
+        Refusal::NotShared => "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.",
+        // An app can say that its window is active and hide what is in it, or
+        // another app's window claim to be active still.
+        _ => "VOCO couldn't find the text you dictated. Click at its end and press the fix shortcut again. If that doesn't help, turn on Fix text in more apps in VOCO's settings, then close the app and open it again.",
+    }
+}
+
 /// Keeps the record in step with what the field holds now, and says what
 /// happened.
 #[cfg(target_os = "linux")]
@@ -345,14 +359,9 @@ fn report(
         }
         FieldOutcome::Refused { reason } => {
             log::info!("Fix refused: {reason:?}");
-            // The app may share it once the person turns this on.
-            if reason == Refusal::NotShared && crate::text_sharing::now().is_some_and(|now| !now.on)
-            {
-                return unchanged(
-                    "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.",
-                );
-            }
-            unchanged(reason.message())
+            unchanged(advice(reason, || {
+                crate::text_sharing::now().is_some_and(|now| !now.on)
+            }))
         }
         FieldOutcome::Uncertain { .. } => {
             if let Some(record) = current {
@@ -383,6 +392,22 @@ mod tests {
         assert!(!paste.is_finished());
         drop(change);
         assert!(paste.join().unwrap());
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_switch_is_named_only_where_it_is_off_and_could_help() {
+        let names = |reason, off| {
+            advice(reason, || off).contains("Turn on Fix text")
+                || advice(reason, || off).contains("turn on Fix text")
+        };
+        assert!(names(Refusal::NotShared, true) && names(Refusal::NoField, true));
+        for reason in [Refusal::NotShared, Refusal::NoField, Refusal::HiddenField] {
+            assert!(!names(reason, false));
+        }
+        for reason in [Refusal::Moved, Refusal::Password, Refusal::HiddenField] {
+            assert!(!names(reason, true));
+        }
     }
 
     // One test owns the shared record, so the steps run in order.

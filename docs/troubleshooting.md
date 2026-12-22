@@ -230,8 +230,9 @@ it was.
 | **The cursor isn't at the end of what VOCO typed** | Click at the end of the dictation and press the shortcut again. If you changed those words since, correct them by hand. If a z stands there, your app took Super+Z: load the GNOME panel, or bind `voco --fix`. |
 | **Some text is selected**, **You moved to another window or field**, **VOCO couldn't tell which window you're typing in**, or **The text you're in can't be edited** | Click at the end of the dictation and press the shortcut again. |
 | **This app doesn't share its text** | Choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. [Fix what VOCO typed](everyday-use.md#fix-what-voco-typed) says which apps need it. If it is already on, correct the text by hand. |
-| **VOCO couldn't find the text you dictated** | Click at its end and try again. If that doesn't help, the app doesn't share that field's text: correct it by hand. |
-| **This editor doesn't share its text** | Some editors draw their text themselves and can't be fixed. VS Code's can, once you [change a setting](everyday-use.md#fix-what-voco-typed). |
+| **VOCO couldn't find the text you dictated** | Click at its end and try again. If that doesn't help, choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. If it is already on, the app doesn't share that field's text: correct it by hand. |
+| **VS Code's editor hides its text** | [Change a setting](everyday-use.md#fix-what-voco-typed) of VS Code's. |
+| **This editor doesn't share its text** | Some editors draw their text themselves and can't be fixed: correct it by hand. |
 | **This app didn't let VOCO read your text**, **This app didn't let VOCO select the words to change**, **This app doesn't let VOCO take words out**, or **VOCO couldn't tell exactly where the words are in this app** | Correct it by hand. |
 | **An app isn't answering** | Wait until every app answers, or close the one that doesn't, then try again. |
 | **Your dictation was still finishing** | Wait for its last words, then try again. |

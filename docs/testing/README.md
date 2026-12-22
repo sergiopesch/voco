@@ -247,13 +247,20 @@ VOCO_FIX_FIELDS=4-textview VOCO_FIX_CASES="fixes undo" \
   dbus-run-session -- /usr/bin/python3 scripts/test-fix-text.py TEST_BINARY
 ```
 
-`VOCO_FIX_FIELDS` and `VOCO_FIX_CASES` narrow a run; the scripts define the names,
-and leave out a case name they don't know, so check the count at the end.
-`VOCO_FIX_REPEATS` repeats them in `test-fix-text.py` and `test-fix-text-native.py`. A safe
-refusal, by an app that hides its text, is counted apart: `test-fix-text-native.py`
-prints it inside "passed", so read the whole line. Report each platform and
+`VOCO_FIX_FIELDS` and `VOCO_FIX_CASES` narrow a run. A name the script doesn't
+know ends it with the names it takes, and so does a run that tried nothing.
+`VOCO_FIX_REPEATS` repeats them in `test-fix-text.py` and
+`test-fix-text-native.py`. A refusal where a fix was possible, by an app that
+hides its text, is counted apart and never as passed. Report each platform and
 accessibility condition apart. `/usr/bin/python3` needs python3-gi and
 gir1.2-atspi-2.0.
+
+As in VOCO, each run looks for the field while the person would speak, for
+`VOCO_FIX_SPEAK_MS`, 800 by default; the `-speaking` cases turn away or type in
+that time. A run's `ms` is how long the fix took after that and `copyMs` the part
+of it that is the harness's own clipboard, not VOCO's. In
+`test-fix-text-browsers.py`, `VOCO_FIX_PAGES` names a folder of further pages,
+such as editors' own builds, each a field by its file's name.
 
 ### The uinput bridge
 

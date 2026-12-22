@@ -24,9 +24,9 @@ org.a11y.Status IsEnabled in this private session before the app starts,
 +status-late sets it once the app is up, +always-on sets
 QT_LINUX_ACCESSIBILITY_ALWAYS_ON for the app and +bus-property puts the
 accessibility bus's address on XWayland's root window. Each is a condition of
-its own: a pass under one says nothing of another. An app that hides its text
-passes only by a refusal that leaves it untouched, and is counted apart. An
-app's text is read without the accessibility interface, which they often don't offer: from
+its own: a pass under one says nothing of another. An app that hides its text,
+or lets nothing change it, is SAFE by a refusal that leaves it untouched, which
+is never counted as a pass. An app's text is read without the accessibility interface, which they often don't offer: from
 the synthetic field itself, or by Ctrl+A and Ctrl+C.
 """
 import itertools
@@ -43,7 +43,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
-    DISPLAY, FIXED, HEARD, PASTED, GnomeWayland, copied, copy, focused_field, private, probe, pump,
+    DISPLAY, FIXED, HEARD, PASTED, GnomeWayland, chosen, copied, copy, focused_field, private, probe, pump,
     run_fix, text_of, type_text,
 )
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
@@ -160,8 +160,7 @@ CASES_ALL = {
     "typed-after": native_case(after="type", wanted="refused"),
     "line-inside": native_case(after="line-inside", wanted="refused"),
 }
-CASES = {name: case for name, case in CASES_ALL.items()
-                if name in os.environ.get("VOCO_FIX_CASES", " ".join(CASES_ALL)).split()}
+CASES = {name: CASES_ALL[name] for name in chosen("VOCO_FIX_CASES", CASES_ALL)}
 # The system's Qt 5 and Qt 6, and with VOCO_FIX_QT_PYTHON, a Python with a
 # PyQt6 of its own, another Qt 6 as qtnew-*.
 QT_PYTHON = {"qt5": "/usr/bin/python3.12", "qt6": "/usr/bin/python3.12", "qtnew": os.environ.get("VOCO_FIX_QT_PYTHON")}
@@ -203,8 +202,10 @@ KEYS = {"calc": "F2", "files-rename": "Down F2 1 ctrl+a", "files-newfolder": "ct
 EDITORS = ("kate", "kwrite", "featherpad")
 KDE_FIELDS = ("kate-find", "okular-find", "dolphin-rename", "dolphin-filter")
 # In gnome-wayland, the ones that offer their text to every session.
-FIELDS = os.environ.get("VOCO_FIX_FIELDS", "writer calc impress writer-comment files-rename "
-                        "shell-search evolution evolution-subject").split()
+APPS = [*QT_FIELDS, *OFFICE, *SCREENS, *EDITORS, "konsole"]
+FIELDS = chosen("VOCO_FIX_FIELDS", [app + platform + condition for app in APPS for platform in ("", "@wayland", "@x11")
+                                    for condition in ("", "+status", "+status-late", "+always-on", "+bus-property")],
+                "writer calc impress writer-comment files-rename shell-search evolution evolution-subject".split())
 SINGLE_LINE = (*KDE_FIELDS, "calc", "konsole", "files-rename", "files-newfolder", "shell-search", "evolution-subject", "writer-replace",
                *(f"{qt}-{widget}" for qt in QT_PYTHON for widget in ("line", "password")))
 
@@ -743,6 +744,12 @@ class KwinWayland(PrivateX):
         super().stop()
 
 
+def safe(result):
+    """A refusal, untouched, because the app hides its text or lets nothing
+    change it: no harm, and no fix either."""
+    return bool(result.get("passed") and (result.get("exposed") is False or not lets_change(native_parts(result["field"])[0])))
+
+
 def main():
     results = []
     record = open(os.environ["VOCO_FIX_RESULTS"], "a") if os.environ.get("VOCO_FIX_RESULTS") else None
@@ -756,7 +763,7 @@ def main():
                 result = {**run_case(field, name, case, session), "repeat": repeat + 1}
                 results.append(result)
                 mark = ("SKIP" if "skipped" in result else "FAIL" if not result.get("passed")
-                        else "HIDE" if result.get("exposed") is False else "PASS")
+                        else "SAFE" if safe(result) else "PASS")
                 extra = {key: result[key] for key in ("exposed", "platform", "setupsRetried", "undoSteps", "markupKept",
                                                       "editedSignals", "untouched", "onBus") if result.get(key) is not None}
                 print(mark, "DAMAGED" if result.get("damaged") else "", result["field"], result["case"],
@@ -767,9 +774,11 @@ def main():
                     record.flush()
     ran = [r for r in results if "skipped" not in r]
     failed = [r for r in ran if not r.get("passed")]
-    hidden = [r for r in ran if r.get("passed") and r.get("exposed") is False]
-    print(f"{len(ran) - len(failed)} of {len(ran)} passed" + (
-        f", {len(hidden)} of them refused, untouched, by an app that hides its text" if hidden else ""))
+    if not ran:
+        sys.exit("None of these cases applies to these fields: nothing ran")
+    refused = sum(map(safe, ran))
+    print(f"{SESSION}: {len(ran) - len(failed) - refused} of {len(ran)} passed; {refused} refused safely, untouched; "
+          f"{len(failed)} failed; {len(results) - len(ran)} left out")
     if failed:
         print(json.dumps(failed, indent=1, ensure_ascii=False))
     sys.exit(1 if failed else 0)
