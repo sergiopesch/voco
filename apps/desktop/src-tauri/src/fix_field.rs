@@ -65,6 +65,12 @@ const REMOVE_DEADLINE: Duration = Duration::from_millis(1500);
 /// A change counts only when it still reads back this much later: an app may
 /// rewrite its text in answer to one, as completion and formatting do.
 const STEADY: Duration = Duration::from_millis(150);
+/// How long an editor that mirrors its text ignores a selection after it wrote
+/// that text itself: 100 ms in Monaco (`screenReaderContentSimple.ts`).
+const MIRROR_DEAF: Duration = Duration::from_millis(130);
+/// How often such an editor is asked again, and how long it may take to say.
+const MIRROR_TRIES: usize = 5;
+const MIRROR_ANSWER: Duration = Duration::from_millis(400);
 const MAX_NODES: usize = 20_000;
 /// The most children asked of a list, a table or a Chromium object at once
 /// (`children_to_search`).
@@ -76,6 +82,7 @@ const STATE_FOCUSED: u32 = 12;
 const STATE_SHOWING: u32 = 25;
 const STATE_MANAGES_DESCENDANTS: u32 = 31;
 const ROLE_PASSWORD_TEXT: u32 = 40;
+const ROLE_STATUS_BAR: u32 = 54;
 const ROLE_TERMINAL: u32 = 60;
 const ROLE_APPLICATION: u32 = 75;
 const ROLE_DESKTOP_FRAME: u32 = 14;
@@ -119,6 +126,9 @@ pub enum Refusal {
     Unreadable,
     /// No focused editable field was found in the active window.
     NoField,
+    /// No window says it is active: the one the person is in belongs to an app
+    /// that keeps its text to itself.
+    NotShared,
     /// The accessibility bus's policy keeps VOCO from other apps' text.
     Denied,
     /// None was found, and an app didn't answer while VOCO looked.
@@ -158,6 +168,7 @@ impl Refusal {
         match self {
             Self::Unreadable => "it couldn't read the field you're typing in",
             Self::NoField => "it couldn't find the field you're typing in",
+            Self::NotShared => "this app doesn't share its text. VOCO's guide says what may help",
             Self::Denied => "VOCO isn't allowed to read text in other apps here, as in its snap",
             Self::NoAnswer => {
                 "it couldn't find the field you're typing in, and an app isn't answering"
@@ -589,6 +600,127 @@ struct Field {
     focused: Obj,
     window: Obj,
     toolkit: String,
+    /// The field is a copy of an editor's text, and this is where the editor
+    /// says where its own caret stands (`Mirror`).
+    mirror: Option<Mirror>,
+}
+
+/// VS Code's editor, Monaco, keeps its text elsewhere. With its screen reader
+/// support on it shows a copy in the focused element and follows a selection
+/// made there, but passes over one made just after it wrote the copy itself,
+/// and the copy shows the selection either way: a paste would then go in at the
+/// editor's own caret. The status bar says where that is, "Ln 1, Col 36
+/// (5 selected)", in numbers whatever the language.
+struct Mirror {
+    status: Obj,
+    /// The line of the pasted text, and what its columns are ahead of the
+    /// field's char indices: the pasted text is one line of one-column
+    /// characters.
+    line: usize,
+    ahead: isize,
+}
+
+impl Mirror {
+    /// The status bar's item in the page `obj` is in, without which VOCO can't
+    /// tell what the editor heard. The bar is the last part of the window.
+    fn of(bus: &Bus, obj: &Obj) -> Option<Self> {
+        let mut page = obj.clone();
+        for _ in 0..200 {
+            if bus.role(&page) == Some(ROLE_DOCUMENT_WEB) {
+                break;
+            }
+            page = bus.parent(&page)?;
+        }
+        let started = Instant::now();
+        let mut stack = vec![page];
+        while let Some(node) = stack.pop() {
+            if started.elapsed() > FIND_DEADLINE {
+                return None;
+            }
+            let children = bus.children_to_search(&node, CHROMIUM, 0);
+            if bus.role(&node) == Some(ROLE_STATUS_BAR) {
+                return children
+                    .into_iter()
+                    .find(|item| {
+                        bus.attribute(item, "id").as_deref() == Some("status.editor.selection")
+                    })
+                    .map(|status| Self {
+                        status,
+                        line: 0,
+                        ahead: 0,
+                    });
+            }
+            stack.extend(children);
+        }
+        None
+    }
+
+    /// Line, column and, where text is selected, how many characters.
+    fn told(&self, bus: &Bus) -> Option<Vec<usize>> {
+        let name = bus
+            .property(&self.status, "org.a11y.atspi.Accessible", "Name")?
+            .get::<String>()?;
+        name.split(|c: char| !c.is_ascii_digit())
+            .filter(|digits| !digits.is_empty())
+            .map(|digits| digits.parse().ok())
+            .collect()
+    }
+
+    /// Takes the caret's place, char index `caret`, as the editor says it.
+    fn stand(&mut self, bus: &Bus, caret: usize) -> bool {
+        match self.told(bus).as_deref() {
+            Some([line, column]) => {
+                self.line = *line;
+                self.ahead = *column as isize - caret as isize;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Makes `from..to`, char indices of `chars`, the editor's own selection, or
+    /// puts its caret there where they are the same: asks until the editor says
+    /// so itself. It hears what it passed over once it is asked anew, for
+    /// which the copy must show another place first.
+    fn select(
+        &self,
+        bus: &Bus,
+        obj: &Obj,
+        chars: &[char],
+        (from, to): (usize, usize),
+        unit: Unit,
+    ) -> bool {
+        let mut wanted = vec![self.line, (to as isize + self.ahead).max(0) as usize];
+        if to > from {
+            wanted.push(to - from);
+        }
+        let beside = if to > 0 {
+            to - 1
+        } else {
+            (to + 1).min(chars.len())
+        };
+        let [from, to, beside] = [from, to, beside].map(|index| to_unit(chars, index, unit));
+        for attempt in 0..MIRROR_TRIES {
+            std::thread::sleep(MIRROR_DEAF);
+            if attempt > 0 {
+                bus.set_caret(obj, beside);
+                std::thread::sleep(MIRROR_DEAF);
+            }
+            if from == to {
+                bus.set_caret(obj, to);
+            } else {
+                bus.select(obj, from, to, CHROMIUM);
+            }
+            let until = Instant::now() + MIRROR_ANSWER;
+            while Instant::now() < until {
+                if self.told(bus).as_ref() == Some(&wanted) {
+                    return true;
+                }
+                std::thread::sleep(POLL);
+            }
+        }
+        false
+    }
 }
 
 /// The focused, editable object with a Text interface in an active window. A
@@ -643,6 +775,7 @@ fn find_field(bus: &Bus) -> Result<Field, Refusal> {
                         focused,
                         window,
                         toolkit,
+                        mirror: None,
                     })),
                     Err(reason) => found.push(Err(reason)),
                     Ok(None) => {
@@ -673,8 +806,10 @@ fn find_field(bus: &Bus) -> Result<Field, Refusal> {
                 Refusal::ReadOnly
             } else if unanswered {
                 Refusal::NoAnswer
-            } else {
+            } else if active || !woken.is_empty() {
                 Refusal::NoField
+            } else {
+                Refusal::NotShared
             });
         }
         std::thread::sleep(POLL);
@@ -738,15 +873,13 @@ fn focus_elsewhere(bus: &Bus, field: &Field) -> bool {
 /// Whether a page's field is the one a person sees and types in, or why not.
 /// Asks for the field's size and never for a character's place, which would
 /// put Electron apps in their screen reader mode.
-fn typed_in(bus: &Bus, field: &Field) -> Result<(), Refusal> {
+fn typed_in(bus: &Bus, field: &mut Field) -> Result<(), Refusal> {
     if !matches!(field.toolkit.as_str(), CHROMIUM | GECKO) {
         return Ok(());
     }
+    let class = bus.attribute(&field.focused, "class").unwrap_or_default();
     // xterm.js, the terminal of VS Code and of web consoles.
-    if bus
-        .attribute(&field.focused, "class")
-        .is_some_and(|class| class.contains("xterm"))
-    {
+    if class.contains("xterm") {
         return Err(Refusal::Terminal);
     }
     // Firefox answers a first question about size only once its page has.
@@ -756,9 +889,13 @@ fn typed_in(bus: &Bus, field: &Field) -> Result<(), Refusal> {
         size.is_some()
     });
     match size {
-        Some((width, height)) if width >= MIN_PAGE_FIELD.0 && height >= MIN_PAGE_FIELD.1 => Ok(()),
-        _ => Err(Refusal::HiddenField),
+        Some((width, height)) if width >= MIN_PAGE_FIELD.0 && height >= MIN_PAGE_FIELD.1 => {}
+        _ => return Err(Refusal::HiddenField),
     }
+    if class.contains("native-edit-context") {
+        field.mirror = Some(Mirror::of(bus, &field.focused).ok_or(Refusal::HiddenField)?);
+    }
+    Ok(())
 }
 
 /// The object under `focused` whose own text holds the caret right after
@@ -1077,6 +1214,11 @@ fn settle(bus: &Bus, field: &Field, expected: &[char], caret: usize, unit: Unit)
     let obj = &obj;
     bus.remove_selections(obj);
     let want = to_unit(expected, caret, unit);
+    if let Some(mirror) = &field.mirror {
+        if !mirror.select(bus, obj, expected, (caret, caret), unit) {
+            return false;
+        }
+    }
     if bus.caret(obj) != Some(want) {
         bus.set_caret(obj, want);
     }
@@ -1227,17 +1369,18 @@ fn change_on(
     if let Some(reason) = keyboard_elsewhere(bus, &field) {
         return refused(reason);
     }
-    if let Err(reason) = typed_in(bus, &field) {
+    if let Err(reason) = typed_in(bus, &mut field) {
         return refused(reason);
     }
     field.obj = caret_object(bus, &field.focused, pasted);
-    let field = field;
     match bus.selections(&field.obj) {
         None => return refused(Refusal::Unreadable),
         Some(ranges) if ranges.iter().any(|(a, b)| a != b) => return refused(Refusal::Selection),
         Some(_) => {}
     }
-    let editable_text = edits_through_interface(&field.toolkit)
+    // A copy's own text changes nothing in the editor behind it.
+    let editable_text = field.mirror.is_none()
+        && edits_through_interface(&field.toolkit)
         && bus
             .interfaces(&field.obj)
             .iter()
@@ -1261,6 +1404,12 @@ fn change_on(
         Ok(located) => located,
         Err(reason) => return refused(reason),
     };
+    if let Some(mirror) = &mut field.mirror {
+        if !mirror.stand(bus, located.caret) {
+            return refused(Refusal::HiddenField);
+        }
+    }
+    let field = field;
     let base = located.caret - pasted_chars.len();
     let mut plan = Plan {
         chars,
@@ -1442,12 +1591,19 @@ fn select_and_paste(
         }
         let obj = &field.obj;
         let placed = if from == to {
-            bus.set_caret(obj, from)
-                && soon(|| bus.caret(obj) == Some(from) && unselected(bus, obj))
+            field.mirror.as_ref().map_or_else(
+                || bus.set_caret(obj, from),
+                |mirror| mirror.select(bus, obj, &plan.chars, (plan.from, plan.to), plan.unit),
+            ) && soon(|| bus.caret(obj) == Some(from) && unselected(bus, obj))
         } else {
             // KTextEditor, Kate's and KWrite's, selects and leaves the caret
             // where it was: put it at the words' end and select them again.
-            let select = || bus.select(obj, from, to, &field.toolkit);
+            let select = || match &field.mirror {
+                Some(mirror) => {
+                    mirror.select(bus, obj, &plan.chars, (plan.from, plan.to), plan.unit)
+                }
+                None => bus.select(obj, from, to, &field.toolkit),
+            };
             let caret_left = || {
                 field.toolkit.eq_ignore_ascii_case(QT)
                     && bus.caret(obj).is_none_or(|at| at != from && at != to)

@@ -44,8 +44,9 @@ with the harness that covers it.
   `no-mutation` or `rejected` paste typed nothing and adds nothing, and an
   uncertain one refuses every fix until another dictation is typed. So does a
   fix whose result is uncertain; one that changed the field updates the record.
-  A dictation the browser extension writes replaces the record with none, so a
-  fix never reaches back past it.
+  A dictation the browser extension writes makes a record of its own, from the
+  field's receipts, so a fix never reaches back past it: a phrase the field
+  refused adds nothing, and one without a sure receipt is uncertain.
 
 ## Changing the field
 
@@ -83,7 +84,10 @@ with the harness that covers it.
   since a long page takes seconds. It works only where the app started with
   `QT_ACCESSIBILITY=1`, which Debian and Ubuntu set in every login, or with
   IsEnabled on; Firefox needs IsEnabled or its own
-  `accessibility.force_disabled` at -1. Elsewhere a fix refuses.
+  `accessibility.force_disabled` at -1. Nothing else starts either's: both ask
+  only an environment variable, IsEnabled and GNOME's toolkit-accessibility key.
+  Elsewhere a fix refuses with `NotShared`, no window says it is active, and
+  points at the guide, whose `gsettings` command a person runs themselves.
 - A focused field in a Chromium page is no proof that it has the keys: it says
   it is focused while another window, the address bar or the find bar has them.
   Keep both the active-window check and `focus_elsewhere`, before the change and
@@ -103,6 +107,13 @@ with the harness that covers it.
   since it reads back empty. `typed_in` asks for the size alone: asking for a
   character's place switches on more of Chromium's accessibility, which Electron
   apps react to.
+- VS Code's editor with `editor.accessibilitySupport` on, class
+  `native-edit-context`, shows a copy of its text and follows a selection made
+  there, but passes over one made within 100 ms of its own writing. The copy
+  reads as selected either way, and a paste then goes in at the editor's own
+  caret, and one the paste left in the middle of the text stays there. So `Mirror` takes a selection or a caret only
+  once the status bar (`status.editor.selection`) says the editor has it, and
+  refuses without that bar. EditableText does nothing there.
 - A rich editor may replace the paragraph a paste lands in, so `settle` finds it
   again at the caret before it reads it back.
 
@@ -144,7 +155,9 @@ with the harness that covers it.
   WebKitGTK, with the keys moved to another window, the address bar or the find
   bar too. A browser's page reports itself; never read a browser through AT-SPI
   there, since a reader can be what wakes it. `VOCO_FIX_SESSION` picks the
-  session's accessibility.
+  session's accessibility. Its `vscode-editor` field is VS Code itself, whose
+  file on disk says what a fix did and where the next words go. Never kill VS
+  Code in it: GNOME Shell 46 crashed.
 - `scripts/test-fix-text-native.py` makes them in Qt 5, Qt 6 and Qt Quick
   fields, Kate, KWrite, FeatherPad, Konsole, and LibreOffice Writer and Calc, on
   GNOME Wayland, KWin's Wayland session or X11 (`VOCO_FIX_SESSION`), and undoes

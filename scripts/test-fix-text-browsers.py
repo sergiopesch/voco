@@ -21,11 +21,17 @@ session's accessibility, which decides what a browser shows:
   and Ubuntu login has, QT_ACCESSIBILITY=1 among them; IsEnabled false.
 - `bare`: none of those variables, as on other distributions; IsEnabled false.
 - `enabled`: `bare` with org.a11y.Status IsEnabled true before the app starts.
+- `gsettings`: `bare` after the command docs/everyday-use.md gives people, which
+  sets GNOME's toolkit-accessibility key; the bus's launcher turns IsEnabled on.
 - `enabled-late`: `bare` with IsEnabled set true just before the fix.
 
+VS Code edits a file of its own, which the harness reads: `vscode-editor` with
+its setting `editor.accessibilitySupport` on, which makes it share its text,
+`vscode-default` without. What is typed after a fix must land at the caret.
+
 A browser field the session doesn't expose must refuse and stay untouched;
-that counts as SAFE, never as PASS. VOCO_FIX_CHROMIUM, VOCO_FIX_FIREFOX and
-VOCO_FIX_ELECTRON name the programs; a missing one is UNAVAILABLE.
+that counts as SAFE, never as PASS. VOCO_FIX_CHROMIUM, VOCO_FIX_FIREFOX,
+VOCO_FIX_ELECTRON and VOCO_FIX_VSCODE name the programs; a missing one is UNAVAILABLE.
 """
 import http.server
 import itertools
@@ -269,7 +275,23 @@ if PAGES:
     for page in sorted(name for name in os.listdir(PAGES) if name.endswith(".html")):
         with open(os.path.join(PAGES, page)) as source:
             WEB_FIELDS[page[:-5]] = source.read()
+WEB_FIELDS["written"] = WEB_FIELDS["textarea"] + r"""<script>
+// VOCO's extension writes a dictation like this (integrations/chromium/content.js).
+document.getElementById('f').addEventListener('paste', event => {
+  const f = event.target, text = event.clipboardData.getData('text/plain');
+  if (!text.startsWith('meet me')) return;
+  event.preventDefault();
+  f.dispatchEvent(new InputEvent('beforeinput', {bubbles: true, cancelable: true, inputType: 'insertText', data: text}));
+  f.setRangeText(text, f.selectionStart, f.selectionStart, 'end');
+  f.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: text}));
+});
+</script>"""
 WEB_APPS = ("chromium", "firefox", "electron", "webkit")
+VSCODE_SETTINGS = {"files.autoSave": "afterDelay", "files.autoSaveDelay": 50, "workbench.startupEditor": "none",
+                   "telemetry.telemetryLevel": "off", "update.mode": "none", "security.workspace.trust.enabled": False,
+                   "extensions.autoCheckUpdates": False, "chat.disableAIFeatures": True}
+KEY_Q = 16
+VSCODE_FIELDS = {"default": {}, "editor": {"editor.accessibilitySupport": "on"}}
 WEB_PAGE = r"""<!doctype html><meta charset=utf-8><title>voco-fix-field</title>
 <p>Synthetic page</p>FIELD<p>End</p>
 <script>
@@ -346,7 +368,7 @@ def program(app):
     """The browser under test, or None."""
     named = os.environ.get("VOCO_FIX_" + app.upper())
     names = {"chromium": ("google-chrome", "chromium", "chromium-browser"), "firefox": ("firefox",),
-             "electron": ("electron",), "webkit": ("/usr/bin/python3.12",)}[app]
+             "electron": ("electron",), "vscode": ("code",), "webkit": ("/usr/bin/python3.12",)}[app]
     return next((found for found in (shutil.which(name) for name in ([named] if named else names)) if found), None)
 
 
@@ -379,7 +401,7 @@ SESSION = os.environ.get("VOCO_FIX_SESSION", "ubuntu")
 
 def session_environment():
     """The accessibility variables a login session gives its apps."""
-    assert SESSION in ("ubuntu", "bare", "enabled", "enabled-late"), SESSION
+    assert SESSION in ("ubuntu", "bare", "enabled", "enabled-late", "gsettings"), SESSION
     if SESSION != "ubuntu":
         return {}
     generator = "/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator"
@@ -642,6 +664,105 @@ def web_attempt(app, result, kind, case, keyboard, x_env, number):
             other.wait()
 
 
+def vscode_case(field_name, name, case, keyboard, x_env):
+    """One case in VS Code's editor, set up again as web_case does."""
+    for again in range(4):
+        result = vscode_once(field_name, name, case, keyboard, x_env)
+        if "setup" not in result:
+            break
+    return {**result, "setupRetries": again}
+
+
+def vscode_once(field_name, name, case, keyboard, x_env):
+    before, after, expected, outcome = case
+    result = {"field": field_name, "case": name}
+    if program("vscode") is None:
+        return {**result, "unavailable": "no vscode"}
+    folder = tempfile.mkdtemp(prefix="voco-fix-vscode-")
+    os.makedirs(os.path.join(folder, "user", "User"))
+    with open(os.path.join(folder, "user", "User", "settings.json"), "w") as file:
+        json.dump({**VSCODE_SETTINGS, **VSCODE_FIELDS[field_name.split("-", 1)[1]]}, file)
+    path = os.path.join(folder, "note.txt")
+    open(path, "w").close()
+
+    def text():
+        with open(path) as file:
+            return file.read()
+    env = {name: value for name, value in os.environ.items()
+           if name not in ACCESSIBILITY_VARIABLES and not name.lower().endswith("_proxy")}
+    env.update(session_environment(), WAYLAND_DISPLAY=DISPLAY, XDG_SESSION_TYPE="wayland", XDG_CURRENT_DESKTOP="GNOME",
+               **x_env)
+    log = open(os.path.join(folder, "app.log"), "w")
+    unsandboxed = ["--no-sandbox"] if os.geteuid() == 0 else []
+    child = subprocess.Popen([program("vscode"), *unsandboxed, "--disable-gpu", "--password-store=basic",
+                              f"--user-data-dir={folder}/user",
+                              f"--extensions-dir={folder}/extensions", "--skip-welcome", "--skip-release-notes", path],
+                             env=env, stdout=log, stderr=log, start_new_session=True)
+    try:
+        # Its editor takes no key yet when its window opens.
+        started, deadline = time.monotonic(), time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if (probe("ActivateWindow", GLib.Variant("(i)", (child.pid,)), "(b)")[0]
+                    and time.monotonic() > started + 8):
+                break
+            pump(0.3)
+        else:
+            return {**result, "error": "VS Code opened no window"}
+        result["client"] = probe("ClientType", GLib.Variant("(i)", (child.pid,)), "(s)")[0]
+        if after == "inside":
+            type_text(keyboard, x_env, AFTER)
+            keyboard.hold(None, [keyboard.LEFT] * len(AFTER))
+        for index, line in enumerate(before.split("\n")):
+            if index:
+                keyboard.tap(keyboard.ENTER)
+                pump(0.1)
+            if line:
+                type_text(keyboard, x_env, line)
+        type_text(keyboard, x_env, PASTED)
+        if after == "select":
+            keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
+        elif after == "caret":
+            keyboard.hold(None, [keyboard.LEFT] * 3)
+        elif after == "type":
+            type_text(keyboard, x_env, " ok")
+        pump(0.8)
+        start = text()
+        if start != before + PASTED + {"inside": AFTER, "type": " ok"}.get(after, ""):
+            return {**result, "setup": True, "error": f"the file isn't as set up: {start!r}"}
+        report, final = run_fix(keyboard, x_env), FIXED
+        if after == "twice" and report.get("outcome", {}).get("outcome") == "changed":
+            report, final = run_fix(keyboard, x_env, FIXED, HEARD_BACK), PASTED
+        pump(0.6)
+        end = text()
+        type_text(keyboard, x_env, " on")
+        pump(0.6)
+        typed_on = text()
+        result.update(report=report, before=start, after=end, typedOn=typed_on)
+        got = report.get("outcome", {}).get("outcome")
+        result["safe"] = outcome == "changed" and got == "refused" and end == start
+        result["passed"] = got == outcome and end == expected and (
+            got != "changed" or typed_on == before + final + " on" + (AFTER if after == "inside" else ""))
+        return result
+    except GLib.Error as error:
+        return {**result, "error": error.message}
+    finally:
+        # Asked to quit first: GNOME Shell 46 crashed when it was killed.
+        keyboard.hold(keyboard.CONTROL, [KEY_Q])
+        try:
+            child.wait(6)
+        except subprocess.TimeoutExpired:
+            pass
+        pump(0.5)
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        child.wait()
+        log.close()
+        shutil.rmtree(folder, ignore_errors=True)
+        pump(0.3)
+
+
 def open_other(which, x_env):
     """Another app's window, active: one the interface shows, or an X11 one
     it doesn't."""
@@ -702,7 +823,7 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
         # Without the field's text a refusal shows nothing about this case,
         # except where the keys went elsewhere, which is what it is about.
         result["safe"] = (result["passed"] and after not in BROWSER_CASES
-                          and got.get("reason") in ("noField", "unreadable"))
+                          and got.get("reason") in ("noField", "notShared", "unreadable"))
     if not (result["passed"] or result["safe"]):
         result["html"] = [start["html"], end["html"]]
     return result
@@ -816,7 +937,8 @@ def main():
     native = "3-entry 3-textview 4-entry 4-textview 3-password gedit gnome-text-editor".split()
     for field in FIELDS:
         app, _, kind = field.partition("-")
-        assert field in native or app in WEB_APPS and kind in WEB_FIELDS, f"No field is named {field}"
+        assert (field in native or app in WEB_APPS and kind in WEB_FIELDS
+                or app == "vscode" and kind in VSCODE_FIELDS), f"No field is named {field}"
     home = prepare_home()
     # A private system bus: the Shell needs one, and this keeps it the run's own.
     system = os.path.join(os.environ["XDG_RUNTIME_DIR"], "system-test-bus")
@@ -848,6 +970,9 @@ def main():
         threading.Thread(target=pages.serve_forever, daemon=True).start()
         if SESSION == "enabled":
             accessibility(True)
+        if SESSION == "gsettings":
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "toolkit-accessibility", "true"], check=True)
+            pump(1)
         print("SESSION", SESSION, json.dumps({"environment": session_environment(), "status": accessibility()}), flush=True)
         results = []
         for number, (field, (name, case)) in enumerate(itertools.product(FIELDS, CASES.items())):
@@ -855,7 +980,12 @@ def main():
             if name in BROWSER_CASES and (app not in ("chromium", "firefox", "electron")
                                           or app == "electron" and name.endswith("-bar")):
                 continue
-            if app in WEB_APPS and kind in WEB_FIELDS:
+            # A terminal sends the arrow keys to its program.
+            if kind == "xterm" and name == "caret-moved":
+                continue
+            if app == "vscode":
+                results.append(vscode_case(field, name, case, keyboard, x_env))
+            elif app in WEB_APPS and kind in WEB_FIELDS:
                 results.append(web_case(field, name, case, keyboard, x_env, number, pages.server_port))
             else:
                 results.append(run_case(field, name, case, keyboard, x_env))

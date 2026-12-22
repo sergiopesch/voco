@@ -35,6 +35,17 @@ struct Field {
     role: u32,
     editable_text: bool,
     window_active: bool,
+    /// Its text is a copy of this editor's, which takes the keys.
+    editor: Option<Editor>,
+}
+
+/// VS Code's editor behind its copy: where its own caret and selection are.
+#[derive(Clone, Default)]
+struct Editor {
+    caret: usize,
+    selection: Option<(usize, usize)>,
+    /// How many places made in the copy it passes over before it hears one.
+    deaf: usize,
 }
 
 impl Field {
@@ -49,6 +60,31 @@ impl Field {
             role: ROLE_TEXT,
             editable_text: true,
             window_active: true,
+            editor: None,
+        }
+    }
+
+    fn mirror(text: &str, deaf: usize) -> Self {
+        let field = Self::new(text);
+        Self {
+            editor: Some(Editor {
+                caret: field.caret,
+                selection: None,
+                deaf,
+            }),
+            ..field
+        }
+    }
+
+    /// The editor follows the copy, unless it passes over it.
+    fn heard(&mut self) {
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        if editor.deaf > 0 {
+            editor.deaf -= 1;
+        } else {
+            (editor.caret, editor.selection) = (self.caret, self.selection);
         }
     }
 
@@ -82,11 +118,17 @@ impl Field {
 
     /// Typing or a paste: over the selection, else at the caret.
     fn enter(&mut self, text: &str) {
+        if let Some(editor) = &self.editor {
+            (self.caret, self.selection) = (editor.caret, editor.selection);
+        }
         if let Some((from, to)) = self.selection.take() {
             self.remove(from, to);
             self.caret = from;
         }
         self.insert(self.caret, text);
+        if let Some(editor) = &mut self.editor {
+            (editor.caret, editor.selection) = (self.caret, None);
+        }
     }
 }
 
@@ -147,7 +189,14 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
         "GetChildren" => {
             let children: Vec<(String, ObjectPath)> = match kind {
                 "/app" => vec![reference(&format!("/window{index}"))],
+                "/window" if field.editor.is_some() => vec![reference(&format!("/page{index}"))],
                 "/window" => vec![reference(&format!("/field{index}"))],
+                "/page" => vec![
+                    reference(&format!("/field{index}")),
+                    reference(&format!("/bar{index}")),
+                ],
+                "/bar" => vec![reference(&format!("/item{index}"))],
+                "/item" => vec![],
                 "/field" => vec![],
                 _ => (0..count).map(|i| reference(&format!("/app{i}"))).collect(),
             };
@@ -168,6 +217,9 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
             return (match kind {
                 "/app" => ROLE_APPLICATION,
                 "/window" => 23,
+                "/page" => ROLE_DOCUMENT_WEB,
+                "/bar" => ROLE_STATUS_BAR,
+                "/item" => ROLE_FILLER,
                 _ => field.role,
             },)
                 .to_variant()
@@ -185,13 +237,34 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
         "GetApplication" => return (reference(&format!("/app{index}")),).to_variant(),
         "Parent" => {
             return match kind {
-                "/field" => reference(&format!("/window{index}")),
+                "/field" if field.editor.is_some() => reference(&format!("/page{index}")),
+                "/field" | "/page" => reference(&format!("/window{index}")),
                 "/window" => reference(&format!("/app{index}")),
                 _ => reference("/org/a11y/atspi/accessible/root"),
             }
             .to_variant()
         }
+        "ToolkitName" if field.editor.is_some() => return CHROMIUM.to_variant(),
         "ToolkitName" => return "GTK".to_variant(),
+        "ChildCount" => return 1_i32.to_variant(),
+        "GetLinkIndex" => return (-1_i32,).to_variant(),
+        "GetSize" => return (500_i32, 20_i32).to_variant(),
+        "GetAttributes" => {
+            let attribute = match kind {
+                "/field" => ("class", "native-edit-context"),
+                "/item" => ("id", "status.editor.selection"),
+                _ => ("tag", "div"),
+            };
+            let all = std::collections::HashMap::from([attribute]);
+            return (all,).to_variant();
+        }
+        "Name" => {
+            let editor = field.editor.as_ref().unwrap();
+            let selected = editor.selection.filter(|(from, to)| from < to);
+            let selected = selected.map(|(from, to)| format!(" ({} selected)", to - from));
+            let at = editor.caret + 1;
+            return format!("Ln 1, Col {at}{}", selected.unwrap_or_default()).to_variant();
+        }
         "CharacterCount" => return (field.text.len() as i32).to_variant(),
         "CaretOffset" => return (field.caret as i32).to_variant(),
         "GetText" => {
@@ -242,6 +315,9 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
             field.insert(at as usize, &text);
         }
         _ => unreachable!("{method}"),
+    }
+    if matches!(method, "AddSelection" | "SetSelection" | "SetCaretOffset") {
+        field.heard();
     }
     (true,).to_variant()
 }
@@ -740,4 +816,21 @@ fn a_confined_voco_says_it_isnt_allowed() {
     lock(&world).confined = true;
     assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::Denied));
     untouched(&world, PASTED);
+}
+
+#[test]
+fn an_editor_behind_a_copy_is_pasted_into_only_once_it_heard() {
+    // Two places it passes over still leave it time to hear the words.
+    for deaf in [0, 1, 2] {
+        let (bus, world) = serve(vec![Field::mirror(&format!("Hi, {PASTED}"), deaf)], None);
+        assert_eq!(fix(&bus, &world, HEARD), changed(Method::SelectAndPaste));
+        untouched(&world, &format!("Hi, {FIXED}"));
+        let editor = lock(&world).fields[0].editor.clone().unwrap();
+        assert_eq!(editor.caret, FIXED.len() + 4);
+    }
+    // One that never does gets no paste, however well the copy reads.
+    let (bus, world) = serve(vec![Field::mirror(PASTED, 1000)], None);
+    let outcome = fix(&bus, &world, HEARD);
+    assert!(!matches!(outcome, FieldOutcome::Changed { .. }));
+    assert_eq!(text(&world), PASTED);
 }
