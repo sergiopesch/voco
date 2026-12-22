@@ -222,6 +222,16 @@ impl BrowserBroker {
     ) -> Result<BrowserStatus, String> {
         self.request(session_id, "append", expected_committed_text, append_text)
     }
+    /// Whether the append of `session_id` that just failed surely left the
+    /// field as it was.
+    pub fn took_nothing(&self, session_id: u64) -> bool {
+        self.shared.state.lock().is_ok_and(|state| {
+            state
+                .session
+                .as_ref()
+                .is_some_and(|s| s.id == session_id && !s.uncertain)
+        })
+    }
     /// End the recording's browser authorization, even if its claim never succeeded.
     /// Unknown or stale tokens are idempotent and cannot affect another session.
     pub fn release(&self, trigger_id: &str) -> Result<(), String> {
@@ -894,7 +904,23 @@ mod tests {
         );
         assert!(!broker.session_status(1).unwrap().ownership_intact);
         assert!(broker.append(1, "", "no redirect").is_err());
+        assert!(broker.took_nothing(1));
         assert!(broker.start(8, &id).is_err());
+    }
+    #[test]
+    fn only_a_refused_append_surely_left_the_field_as_it_was() {
+        for (outcome, count, nothing) in [("rejected", 0, true), ("uncertain", 0, false)] {
+            let (broker, mut browser, rx) = fixture();
+            let id = trigger(&mut browser, &rx);
+            claim(&broker, &mut browser, id);
+            let worker = broker.clone();
+            let t = std::thread::spawn(move || worker.append(1, "", "safe"));
+            let request = read(&mut browser);
+            send(&mut browser, &receipt(&request, outcome, count)).unwrap();
+            assert!(t.join().unwrap().is_err());
+            assert_eq!(broker.took_nothing(1), nothing);
+            assert!(!broker.took_nothing(2));
+        }
     }
     #[test]
     fn terminal_tab_loss_revokes_delivery_before_stop_without_content_reply() {

@@ -29,8 +29,6 @@ enum Standing {
     PasteUnknown,
     /// Nor after a fix that didn't read back as asked.
     FixUnknown,
-    /// The browser extension wrote it, never the desktop paste.
-    Browser,
 }
 
 #[derive(Default)]
@@ -71,8 +69,9 @@ fn record_of<'a>(last: &'a mut Option<Pasted>, dictation: &str) -> &'a mut Paste
     })
 }
 
-/// Every desktop paste reports here. A paste of another dictation starts a
-/// new record; one without a dictation, Stop's space after a sentence, joins
+/// Every desktop paste reports here, and every phrase the browser extension
+/// wrote into its field, under a name of its own for that dictation. The
+/// first of another dictation starts a new record; one without a dictation, Stop's space after a sentence, joins
 /// the current one. A paste that typed nothing adds nothing.
 pub fn note_paste(dictation: Option<&str>, routed: &str, outcome: Result<(), DeliveryOutcome>) {
     let mut last = last();
@@ -92,15 +91,6 @@ pub fn note_paste(dictation: Option<&str>, routed: &str, outcome: Result<(), Del
         Err(DeliveryOutcome::NoMutation | DeliveryOutcome::Rejected) => {}
         Err(DeliveryOutcome::Uncertain) => record.standing = Standing::PasteUnknown,
     }
-}
-
-/// The browser extension is writing a dictation: it is the last one now, and
-/// the one before it, wherever it went, is no longer VOCO's to fix.
-pub fn note_browser() {
-    *last() = Some(Pasted {
-        standing: Standing::Browser,
-        ..Pasted::default()
-    });
 }
 
 /// The words a fix's recognition leans toward: those typed last. Beside My
@@ -146,9 +136,6 @@ fn pasted() -> Result<(String, String), &'static str> {
         Standing::FixUnknown => {
             Err("VOCO couldn't confirm its last fix, so it won't change that text again.")
         }
-        Standing::Browser => Err(
-            "VOCO's browser extension typed your last dictation, and VOCO can't fix text there yet.",
-        ),
         Standing::Known if record.text.trim().is_empty() => {
             Err("Your last dictation typed nothing, so there's nothing to fix.")
         }
@@ -365,13 +352,13 @@ mod tests {
         assert!(lean_words().is_empty());
 
         // The browser extension's dictation is the last one, not the desktop
-        // one before it, which may stand in the field the person is in.
+        // one before it, which may stand in the field the person is in. What
+        // its field refused, the field doesn't hold.
         note_paste(Some("four"), "meet at the peer on Friday", Ok(()));
-        note_browser();
-        assert!(fix_text("at the pier on").message.contains("browser"));
-        assert!(lean_words().is_empty());
-        note_paste(None, " ", Ok(()));
-        assert!(fix_text("at the pier on").message.contains("browser"));
+        note_paste(Some("browser:7"), "Hello", Ok(()));
+        note_paste(Some("browser:7"), " there", Ok(()));
+        note_paste(Some("browser:7"), " you", Err(DeliveryOutcome::Rejected));
+        assert_eq!(text(), "Hello there");
 
         // What the field's outcome does to the record.
         #[cfg(target_os = "linux")]

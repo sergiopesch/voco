@@ -1315,8 +1315,18 @@ fn append_browser_field(
     append_text: String,
 ) -> Result<browser_broker::BrowserStatus, String> {
     let field = browser.session(session_id).ok_or(NO_BROWSER_FIELD)?;
-    fix::note_browser();
-    field.append(session_id, &expected_committed_text, &append_text)
+    let appended = field.append(session_id, &expected_committed_text, &append_text);
+    fix::note_paste(
+        Some(&format!("browser:{session_id}")),
+        &append_text,
+        match &appended {
+            Ok(_) => Ok(()),
+            // The extension's receipt says the field took none of it.
+            Err(_) if field.took_nothing(session_id) => Err(insertion::DeliveryOutcome::Rejected),
+            Err(_) => Err(insertion::DeliveryOutcome::Uncertain),
+        },
+    );
+    appended
 }
 
 #[tauri::command(async)]
