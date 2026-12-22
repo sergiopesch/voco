@@ -60,7 +60,10 @@ with the harness that covers it ([proof](#proof)).
   I meant", a false start and a closing "not beach" away before the rule sees
   them (`located`): left in, the rule typed "should be" over other words in 53
   of the research's 1,480 collateral trials and made none of its 740 fixes. A
-  listed opening is written only in the place of a word like it. A change here
+  listed opening is written only in the place of a word like it, and one typed
+  as heard refuses where the words fit both with and without it. A hesitation
+  where a typed word stood is a search for that word, never a wish to have it
+  gone. A change here
   runs all of it: `evaluate-fix-speech.py` with `--says`, and the collateral of
   the research's trials must not rise.
 - Two typed words always anchor a change, so the dictation's first and last
@@ -83,8 +86,9 @@ with the harness that covers it ([proof](#proof)).
 - While a fix listens, the tray and the panel's accessible name say so
   (`fixing` in `tray.rs`), beside the same moving bars as a dictation's.
 - The popover, Settings' **Shortcut** page and setup's last screen name the fix
-  shortcut only while a press of it reaches VOCO (`fix_shortcut_reaches_voco`):
-  never keys that do nothing or type a z.
+  shortcut only while a press of it reaches VOCO (`fix_shortcut_reaches_voco`),
+  by the keys KDE Plasma holds for it where it does: never keys that do nothing
+  or type a z.
 - Each fix says one thing, in one notification: what happened, and what to do
   next. The texts are in `fix.rs`, `Refusal::message` and `useFixText.ts`;
   [troubleshooting](../../docs/troubleshooting.md#a-fix-changed-nothing) quotes

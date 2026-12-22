@@ -197,7 +197,6 @@ pub fn checked(window: &[String], heard: &[String]) -> Option<Decision> {
 }
 
 /// The window's words after the decision.
-#[cfg(test)]
 pub fn apply(window: &[String], heard: &[String], decision: Decision) -> Vec<String> {
     let mut out = window[..=decision.p].to_vec();
     out.extend_from_slice(&heard[decision.i + 1..heard.len() - decision.j - 1]);
@@ -636,7 +635,7 @@ fn alike(a: &str, b: &str) -> bool {
 fn placed(window: &[String], heard: &[String]) -> Option<Decision> {
     let beginnings = beginnings(window, heard);
     let opened = beginnings[0];
-    beginnings.into_iter().find_map(|from| {
+    let decided = beginnings.iter().find_map(|&from| {
         let heard = &heard[from..];
         let decision = checked(window, heard).or_else(|| {
             let sounded = ends_as_typed(window, heard)?;
@@ -660,7 +659,20 @@ fn placed(window: &[String], heard: &[String]) -> Option<Decision> {
             i: decision.i + from,
             ..decision
         })
-    })
+    })?;
+    // The opening may be typed as well: "no it is not from" can be meant for
+    // "No is not from" or say no to a later "it is from". Where the opening
+    // stands as heard and all of it fits another change, neither is sure.
+    let elsewhere = beginnings
+        .iter()
+        .filter(|&&from| from < decided.i)
+        .filter_map(|&from| Some((from, checked(window, &heard[from..])?)))
+        .any(|(from, found)| {
+            (found.i, found.j, found.step) == (0, 0, 0)
+                && window[found.p..].starts_with(&heard[from..opened])
+                && apply(window, &heard[from..], found) != apply(window, heard, decided)
+        });
+    (!elsewhere).then_some(decided)
 }
 
 /// What the person says is typed and shouldn't be, after the right words: the
@@ -711,11 +723,18 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
     let offset = typed.len().saturating_sub(WINDOW);
     let window = &typed[offset..];
     // Every token of `surface` holds exactly one normalized word.
-    let (heard_shown, heard_words): (Vec<&str>, Vec<String>) = surface(heard)
-        .into_iter()
-        .map(|word| (word, norm(word)))
-        .filter(|(_, word)| !FILLERS.contains(&word.as_str()) || window.contains(word))
-        .unzip();
+    let (mut heard_shown, mut heard_words) = (Vec::new(), Vec::new());
+    // The heard words that a hesitation came before.
+    let mut hesitated = Vec::new();
+    for shown in surface(heard) {
+        let word = norm(shown);
+        if FILLERS.contains(&word.as_str()) && !window.contains(&word) {
+            hesitated.push(heard_words.len());
+        } else {
+            heard_shown.push(shown);
+            heard_words.push(word);
+        }
+    }
     if heard_words.len() < 3 {
         return Err(NoChange::TooShort);
     }
@@ -740,6 +759,11 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
         &window[decision.p + 1..decision.q],
         &heard_words[ends.clone()],
     );
+    // A hesitation where a typed word stood, as in "at the, um, on Friday", is
+    // the person looking for the word, not asking for none.
+    if a == c && hesitated.contains(&(ends.start + a)) {
+        return Err(NoChange::NoPlace);
+    }
     let next = heard_shown.get(ends.start + c).copied();
     let new_shown = &heard_shown[ends][a..c];
     let (a, b) = (decision.p + 1 + a, decision.p + 1 + b);
@@ -913,6 +937,33 @@ mod tests {
         assert_eq!(
             fixed("There is no fact way out.", "is no easy way out").as_deref(),
             Ok("There is no easy way out.")
+        );
+    }
+
+    #[test]
+    fn an_opening_that_is_typed_too_leaves_two_places() {
+        let pasted = "And no is not from fear. It is from love.";
+        assert!(fixed(pasted, "no it is not from").is_err());
+        assert_eq!(
+            fixed("It is from love, not fear.", "no it is not from").as_deref(),
+            Ok("It is not from love, not fear.")
+        );
+    }
+
+    #[test]
+    fn a_hesitation_in_the_place_of_a_word_takes_none_away() {
+        let pasted = "Meet me at the beach on Friday evening.";
+        for heard in ["at the, um, on Friday", "at the er on Friday"] {
+            assert_eq!(fixed(pasted, heard), Err(NoChange::NoPlace), "{heard}");
+        }
+        assert_eq!(
+            fixed("Put her in the car now.", "put er in the car"),
+            Err(NoChange::NoPlace)
+        );
+        // Said without a hesitation, a word that isn't there still goes.
+        assert_eq!(
+            fixed("Meet me at the the pier on Friday.", "um me at the pier").as_deref(),
+            Ok("Meet me at the pier on Friday.")
         );
     }
 
