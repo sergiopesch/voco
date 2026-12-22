@@ -300,7 +300,7 @@ select the wrong words and paste over them. Then it copies the text again to che
 | Where, with the switch on | What VOCO does |
 | --- | --- |
 | Terminals, also on a web page, and password fields | Refuses. |
-| Remote desktops, virtual machines, games, spreadsheets, Emacs, Vim, Kate and KWrite | Refuses. |
+| Remote desktops, virtual machines, games, spreadsheets, LibreOffice, Emacs, Vim, Kate and KWrite | Refuses. LibreOffice shares its text on GNOME and in X11 sessions, so there it needs no switch. |
 | One-line fields in Chrome and Electron apps | Refuses. |
 | Text that runs from right to left | May refuse. |
 

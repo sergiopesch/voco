@@ -175,9 +175,10 @@ Accessibility always comes first: it changes less and proves more. `advice` in
 - Qt's own fields (`Toolkit::Qt`, by the libraries the process has loaded, with no
   web engine among them) get Shift+Home and Right in the question. There
   Shift+Page Up keeps its column, so in a short text it selects nothing.
-- Kate, KWrite and KDE's other editors of that library refuse: Right leaves the
-  caret at the selection's start there, and a copy with nothing selected takes
-  the line, which looks like an answer.
+- Kate, KWrite, KDE's other editors of that library and LibreOffice refuse
+  (`Toolkit::LeavesCaret`): Right leaves the caret at the selection's start
+  there, and in Kate a copy with nothing selected takes the line, which looks
+  like an answer.
 - Never leave a page selected while VOCO waits: a key pressed then replaces it.
   A page is selected, copied and let go of in one run of keys (`chord_keys.rs`).
   It goes out as one burst, because a key pressed while VOCO holds Control is a

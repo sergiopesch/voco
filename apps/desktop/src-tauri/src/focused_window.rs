@@ -82,7 +82,7 @@ const OTHERS: [&str; 27] = [
     "gvim",
     "nvim",
     "neovide",
-    "libreoffice-calc",
+    "libreoffice",
     "gnumeric",
     "calligrasheets",
 ];
@@ -130,16 +130,19 @@ fn terminals(files: &Path) -> Terminals {
 pub(crate) enum Toolkit {
     /// Qt's own fields, and no web page in the same process.
     Qt,
-    /// KDE's text editor, in Kate and KWrite: it copies the line where nothing
-    /// is selected, and Right leaves the caret at the selection's start.
-    KTextEditor,
+    /// Right leaves the caret at the selection's start: KDE's text editor, in
+    /// Kate and KWrite, and LibreOffice.
+    LeavesCaret,
     Other,
 }
 
 fn toolkit_of(maps: &str) -> Toolkit {
     let has = |name: &str| maps.contains(name);
-    if has("KF5TextEditor") || has("KF6TextEditor") {
-        Toolkit::KTextEditor
+    if ["KF5TextEditor", "KF6TextEditor", "libvclplug"]
+        .iter()
+        .any(|name| has(name))
+    {
+        Toolkit::LeavesCaret
     } else if (has("libQt5Gui") || has("libQt6Gui"))
         && !["WebEngine", "WebKit", "libxul", "libcef"]
             .iter()
@@ -222,7 +225,7 @@ impl Window {
         match files.map_or(Terminals::Unreadable, terminals) {
             Terminals::Holds => Some(Refusal::Terminal),
             Terminals::Unreadable => Some(Refusal::UnknownWindow),
-            Terminals::None if self.toolkit() == Toolkit::KTextEditor => {
+            Terminals::None if self.toolkit() == Toolkit::LeavesCaret => {
                 Some(Refusal::UnknownWindow)
             }
             Terminals::None => None,
@@ -443,6 +446,7 @@ mod tests {
             "Emacs",
             "gvim",
             "libreoffice-calc",
+            "libreoffice-writer",
             "",
         ] {
             assert_eq!(ask(class), Some(Refusal::UnknownWindow), "{class}");
@@ -466,7 +470,8 @@ mod tests {
         for (maps, toolkit) in [
             ("libQt6Gui.so.6.4.2 libQt6Widgets.so.6", Toolkit::Qt),
             ("libQt5Gui.so.5 libQt5WebEngineCore.so.5", Toolkit::Other),
-            ("libQt5Gui.so.5 libKF5TextEditor.so.5", Toolkit::KTextEditor),
+            ("libQt5Gui.so.5 libKF5TextEditor.so.5", Toolkit::LeavesCaret),
+            ("libQt5Gui.so.5 libvclplug_kf5lo.so", Toolkit::LeavesCaret),
             ("libxul.so libgtk-3.so.0", Toolkit::Other),
         ] {
             assert_eq!(toolkit_of(maps), toolkit, "{maps}");

@@ -74,6 +74,42 @@ What was tried and dropped:
   lost, but the caret was left at the start of the line in 12 of 14 cases, so
   VOCO refuses Kate and KWrite.
 
+## Note, 22 December 2026: decided, and measured again
+
+The owner decided it: a switch in Settings, **Fix text with the clipboard**, off
+at first. The text above and below is the study as it was; this is what changed
+in the code since, and what a new run on the joined code gave.
+
+- **The last character.** The last look now writes the character it selected
+  again, so a key that slips in then costs nothing. In 64 new tries with a key
+  pressed meanwhile (`keys-meanwhile.py`, seed 5, VOCO's trailing space, a
+  Firefox text area and a Chromium rich field) no fix was reported as done, and
+  none as refused, with words lost. 16 said "not sure" with words lost, and
+  Ctrl+Z brought them back in all 16.
+- **"Nothing changed" with the page gone.** Runs before that found a key within
+  the first question replacing the page, which VOCO then took for another text, in
+  5 tries with seeds 3 and 4. It now copies once more before it says so.
+- **LibreOffice.** Writer in KWin shares no text and wasn't tried here before.
+  Its text stayed whole, but Right leaves the caret near the start of the
+  selection, as in Kate, in 8 of 8 cases. VOCO now refuses LibreOffice before any
+  key, as it does Kate.
+
+| Run, December 22 | Cases | Pass | Safe | Moved | Not sure | Wrong text |
+| --- | --- | --- | --- | --- | --- | --- |
+| Firefox, accessibility off | 90 | 79 | 8 | 3 | 0 | 0 |
+| Chromium, accessibility off | 90 | 65 | 21 | 4 | 0 | 0 |
+| Electron and VS Code, accessibility off | 50 | 50 | 0 | 0 | 0 | 0 |
+| 14 web editors in Firefox | 83 | 78 | 5 | 0 | 0 | 0 |
+| 14 web editors in Chromium | 83 | 77 | 6 | 0 | 0 | 0 |
+| Qt and Kate, KWin 5, without Writer | 81 | 64 | 16 | 1 | 0 | 0 |
+| Qt and Kate, GNOME on Wayland | 45 | 27 | 16 | 1 | 1 | 0 |
+| Qt, X11 | 36 | 36 | 0 | 0 | 0 | 0 |
+| Seven native terminals, nine programs | 63 | 63 | 0 | 0 | 0 | 0 |
+
+The one "not sure" in Qt left the text as it was, on a loaded machine; the same
+case then passed 12 times of 12. The whole app, by voice, passed every step in
+Firefox on GNOME, in Sway and in KWin.
+
 ## Method
 
 VOCO's own code (`fix_keys.rs`) runs in the harnesses of `scripts/`, with
