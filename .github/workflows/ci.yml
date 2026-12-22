@@ -458,6 +458,7 @@ jobs:
             weston libweston-13-0 wayland-utils gir1.2-gtk-4.0 gir1.2-webkit-6.0 \
             gnome-shell gnome-shell-extension-appindicator xwayland \
             gnome-text-editor gnome-terminal nano acl \
+            kwin-wayland libxtst-dev x11-xserver-utils wl-clipboard \
             libsentencepiece0 pulseaudio pulseaudio-utils
           sudo apt-get autoclean
 
@@ -527,6 +528,13 @@ jobs:
         env:
           VOCO_DELIVERY_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-fix-gnome-wayland
         run: bash scripts/test-private-ibus-engine-hosted.sh --fix-application
+
+      # A scripted recognizer: the keys and the change are what these check.
+      - name: The fix shortcut in KDE's KWin, and pressed fast as VOCO types on X11
+        timeout-minutes: 8
+        env:
+          VOCO_DELIVERY_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-fix-shortcuts
+        run: bash scripts/test-private-ibus-engine-hosted.sh --fix-shortcuts
 
       # The virtual keyboard delivery steps paste through insertion.rs's ignored
       # fixture test, built from the same release dependencies.
@@ -611,6 +619,7 @@ jobs:
             ${{ runner.temp }}/voco-application-native/
             ${{ runner.temp }}/voco-application-delivery-x11/
             ${{ runner.temp }}/voco-application-fix-gnome-wayland/
+            ${{ runner.temp }}/voco-application-fix-shortcuts/
             ${{ runner.temp }}/voco-application-delivery-gnome-wayland/
             ${{ runner.temp }}/voco-browser-delivery-gnome-wayland/
             ${{ runner.temp }}/voco-application-delivery-gnome-companion/

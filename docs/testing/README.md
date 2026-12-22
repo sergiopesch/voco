@@ -93,6 +93,7 @@ Suites that type through VOCO's virtual keyboard also need the
 | `--native-wayland` | `test-native-wayland.sh` | Real Wayland surfaces in headless Weston; with `VOCO_WAYLAND_APP_BINARY`, the app starting, opening and quitting from its tray. A run whose Weston died by a signal is run again, five times at most, and keeps that attempt's evidence in `compositor-crash-N/` |
 | `--native-pulse-latency` | `test-native-capture-pulse-latency.py` | VOCO's C capture from a private PulseAudio whose fixture source carries the `object.serial` PipeWire would set: a short clip, a long clip, and a starved run that must fail with `capture-duration-deficit` |
 | `--application-delivery`, `--browser-delivery` | `test-application-delivery.sh` | Paste into desktop programs and into Chromium, below |
+| `--fix-shortcuts` | `test-application-delivery.sh` with `VOCO_NATIVE_APP_BINARY` | With a scripted recognizer: the same fixes in KDE's KWin, whose own shortcut service holds VOCO's keys, with System Settings' changes to them, and fast Super+Z presses while VOCO types on X11, none of which may be lost or reach the field |
 | `--fix-application` | `test-application-delivery.sh` with `VOCO_NATIVE_APP_BINARY` | The app fixing its last dictation by voice in a nested GNOME Wayland session: Super+X and Super+Z through the companion, `voco --fix`, a held key, and a fix that ends a running dictation, in GTK 3, GTK 4 and WebKitGTK fields (`test-fix-gnome.py`). `VOCO_DELIVERY_PLATFORM=sway` runs the same steps in Sway, whose own bindings run `voco --toggle` and `voco --fix` |
 | `--full-application` | `test-native-desktop.sh` with `VOCO_NATIVE_APP_BINARY` | The app capturing a clip from a private PulseAudio and pasting into GTK fields |
 | `--browser-application`, `--browser-toolbar` | `test-browser-full-app.sh`, `test-browser-toolbar-app.sh` | The app, extension and host dictating into an exact Chromium field, started with Alt+Shift+V or the toolbar button |
@@ -227,7 +228,7 @@ the bridge's `uinput-bridge.jsonl` and failure screenshots.
 
 These make real fixes in real fields, in private headless sessions on a throwaway
 home, with synthetic text. CI doesn't run them; it runs the whole path from the
-key to the field with `--fix-application` and the full-application `fix` case.
+key to the field with `--fix-application`, `--fix-shortcuts` and the full-application `fix` case.
 
 | Script | Fields | Sessions |
 | --- | --- | --- |

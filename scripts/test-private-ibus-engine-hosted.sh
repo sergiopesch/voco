@@ -13,6 +13,12 @@ case "${1:-}" in
     TEST_SCRIPT="test-application-delivery.sh"
     export VOCO_DELIVERY_SUITE=fix VOCO_DELIVERY_PLATFORM=gnome-wayland
     ;;
+  --fix-shortcuts)
+    : "${VOCO_NATIVE_APP_BINARY:?Set the built application executable}"
+    : "${VOCO_DELIVERY_EVIDENCE_DIR:?Set a directory for evidence}"
+    TEST_SCRIPT="test-application-delivery.sh"
+    export VOCO_DELIVERY_SUITE=fix VOCO_FIX_RECOGNIZER=scripted
+    ;;
   --gnome-panel)
     : "${VOCO_NATIVE_DEPS:?Set the installed or extracted Xvfb root/usr}"
     : "${VOCO_PANEL_EVIDENCE_DIR:?Set a fresh directory for GNOME evidence}"
@@ -108,6 +114,12 @@ elif [[ "${1:-}" == --native-pulse-latency ]]; then
   fi
   python3 -c 'import json,sys; result=json.load(open(sys.argv[1])); assert result.get("error") == "capture-duration-deficit" and result["passed"] is False; print("PASS: starved capture rejected missing audio")' \
     "${VOCO_NATIVE_PULSE_EVIDENCE_DIR}/starved/result.json"
+elif [[ "${1:-}" == --fix-shortcuts ]]; then
+  evidence="${VOCO_DELIVERY_EVIDENCE_DIR}"
+  VOCO_DELIVERY_PLATFORM=kwin VOCO_FIX_FIELDS=gtk3,webkit VOCO_DELIVERY_EVIDENCE_DIR="${evidence}/kwin" \
+    bash "${ROOT_DIR}/scripts/${TEST_SCRIPT}"
+  VOCO_DELIVERY_PLATFORM=x11 VOCO_FIX_FIELDS=gtk3 VOCO_FIX_RACE=12 VOCO_DELIVERY_EVIDENCE_DIR="${evidence}/x11-fast" \
+    bash "${ROOT_DIR}/scripts/${TEST_SCRIPT}"
 elif [[ "${1:-}" == --full-application ]]; then
   application_evidence="${VOCO_NATIVE_EVIDENCE_DIR}"
   for app_case in delivery focus-switch spelling lock screensaver lockers web-process modifier-hold slow-reader super-key default-microphone recognition-failure held-command fix launcher autostart; do
