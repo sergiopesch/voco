@@ -2248,6 +2248,7 @@ fn apply_hotkey_runtime_state(app: &tauri::AppHandle, new_hotkey: &str) -> Resul
     #[cfg(target_os = "linux")]
     if use_evdev_hotkey {
         ensure_evdev_hotkey_listener(app);
+        watch_for_unreachable_shortcut(app);
     }
 
     let enable_plugin = should_register_shortcut_fallback(
@@ -2860,8 +2861,18 @@ fn ensure_evdev_hotkey_listener(app_handle: &tauri::AppHandle) {
     trace_hotkey_event("evdev_listener_started", Some("evdev"));
 
     spawn_evdev_device_watcher(app_handle.clone());
-    // Without a readable keyboard, the panel or IBus, the chord does nothing at
-    // all. Give the panel its usual time to attach, then say how to fix it.
+}
+
+/// Without a readable keyboard, the panel or IBus, a preset does nothing at
+/// all. Once per launch, from the first preset VOCO uses: gives the panel its
+/// usual time to attach, then says how to fix it. Apart from the listener,
+/// which starts beside a custom shortcut too, for the fix.
+#[cfg(target_os = "linux")]
+fn watch_for_unreachable_shortcut(app_handle: &tauri::AppHandle) {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let app = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
@@ -3295,6 +3306,10 @@ pub fn run() -> Result<(), String> {
             #[cfg(target_os = "linux")]
             if wayland_session && !confinement::is_snap() {
                 ensure_evdev_hotkey_listener(&app_handle);
+            }
+            #[cfg(target_os = "linux")]
+            if use_evdev_hotkey {
+                watch_for_unreachable_shortcut(&app_handle);
             }
             #[cfg(target_os = "linux")]
             notify_missing_top_bar_presence(app_handle.clone());
