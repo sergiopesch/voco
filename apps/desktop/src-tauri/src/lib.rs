@@ -777,6 +777,8 @@ fn persist_config_patch(
 ) -> Result<ConfigSnapshot, String> {
     let _guard = config_writer()?;
     let previous = AppConfig::load().map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    let hotkey_chosen = !matches!(patch.hotkey, config::PatchField::Unchanged);
     let config = apply_and_validate_patch(&previous, patch)?;
     let hotkey_changed = previous.hotkey != config.hotkey;
     // In the snap on GNOME Wayland GNOME's keyboard shortcuts hold the chord:
@@ -790,6 +792,11 @@ fn persist_config_patch(
     if hotkey_changed {
         validate_dictation_hotkey(&config.hotkey)?;
         rebind(&config.hotkey).map_err(|error| restore_hotkey(&previous.hotkey, error, rebind))?;
+    } else {
+        #[cfg(target_os = "linux")]
+        if hotkey_chosen {
+            kde_shortcut::choose_again(&config.hotkey)?;
+        }
     }
     let restore_after = |error: String| {
         if hotkey_changed {
@@ -1199,7 +1206,7 @@ struct RuntimeDiagnostics {
     shortcut: shortcut_readiness::Status,
     /// The keys that fix the last dictation, where a press of them reaches
     /// VOCO now, for the texts that tell the person about them.
-    fix_shortcut: Option<&'static str>,
+    fix_shortcut: Option<String>,
     desktop_paste: insertion::DesktopPasteStatus,
     desktop_input: insertion::DesktopInputStatus,
 }
@@ -1232,7 +1239,7 @@ fn get_runtime_diagnostics(
     RuntimeDiagnostics {
         insertion,
         shortcut: shortcut_runtime_status(ibus_shortcut.available, panel_reserved),
-        fix_shortcut: fix_shortcut_reaches_voco().then_some(FIX_HOTKEY),
+        fix_shortcut: fix_shortcut_reaches_voco(),
         ibus_shortcut,
         desktop_paste,
         desktop_input: with_panel_recommendation(&app, desktop_input),
@@ -1918,9 +1925,10 @@ fn suppress_passive_shortcut(app_handle: &tauri::AppHandle, backend: &str) -> bo
 }
 
 /// GNOME Settings changed the keys of the snap's shortcut
-/// (gnome_shortcut.rs), or KDE's System Settings VOCO's (kde_shortcut.rs): VOCO's config follows, off GTK's thread. Not before
-/// setup is complete: a new setup starts from VOCO's own shortcut, and moves
-/// an entry an earlier installation left in GNOME to it.
+/// (gnome_shortcut.rs), or KDE's System Settings VOCO's (kde_shortcut.rs):
+/// VOCO's config follows, off GTK's thread. Not before setup is complete: a new
+/// setup starts from VOCO's own shortcut, and moves an entry an earlier
+/// installation left in GNOME to it.
 #[cfg(target_os = "linux")]
 pub(crate) fn follow_desktop_shortcut(app_handle: &tauri::AppHandle, hotkey: String) {
     let app = app_handle.clone();
@@ -2012,15 +2020,22 @@ static FIX_WATCHED: AtomicBool = AtomicBool::new(true);
 /// Whether VOCO holds the fix shortcut's X11 grab.
 static FIX_GRABBED: AtomicBool = AtomicBool::new(false);
 
-/// Whether a press of the fix shortcut reaches VOCO and nothing else: its X11
-/// grab, or the companion's. A key the person bound to `voco --fix` does too,
-/// but VOCO never learns which, and one only observed also reaches the app.
-fn fix_shortcut_reaches_voco() -> bool {
+/// The keys of which a press reaches VOCO's fix and nothing else: its X11 grab,
+/// the companion's, or those KDE Plasma holds, which the person may have
+/// changed there. A key bound to `voco --fix` does too, but VOCO never learns
+/// which, and one only observed also reaches the app.
+fn fix_shortcut_reaches_voco() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if let Some(keys) = kde_shortcut::fix_keys() {
+        return Some(keys);
+    }
     #[cfg(target_os = "linux")]
     if panel::reserves_fix_shortcut() {
-        return true;
+        return Some(FIX_HOTKEY.into());
     }
-    FIX_GRABBED.load(Ordering::SeqCst)
+    FIX_GRABBED
+        .load(Ordering::SeqCst)
+        .then(|| FIX_HOTKEY.into())
 }
 
 /// Whether the dictation shortcut leaves the fix shortcut its keys. A custom

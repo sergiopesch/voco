@@ -19,7 +19,7 @@
 use crate::shortcut_chord::{hotkey_from_qt, qt_key, QT_SHIFT};
 use glib::variant::ToVariant;
 use glib::{Variant, VariantTy};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use webkit2gtk::gio;
@@ -73,10 +73,14 @@ impl Action {
         vec![COMPONENT, self.unique(), "VOCO", text]
     }
 
-    /// Whether KWin holds keys for it now.
-    fn held(self) -> &'static AtomicBool {
-        static HELD: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+    /// The shortcut KWin holds for it now, as Qt writes one, or 0.
+    fn held(self) -> &'static AtomicI32 {
+        static HELD: [AtomicI32; 2] = [AtomicI32::new(0), AtomicI32::new(0)];
         &HELD[self as usize]
+    }
+
+    fn is_held(self) -> bool {
+        self.held().load(Ordering::SeqCst) != 0
     }
 }
 
@@ -118,12 +122,17 @@ fn applies() -> bool {
 
 /// KWin holds the dictation shortcut for VOCO, and consumes it.
 pub fn holds_dictation() -> bool {
-    Action::Dictation.held().load(Ordering::SeqCst)
+    Action::Dictation.is_held()
 }
 
 /// KWin holds the fix shortcut for VOCO, and consumes it.
 pub fn holds_fix() -> bool {
-    Action::Fix.held().load(Ordering::SeqCst)
+    Action::Fix.is_held()
+}
+
+/// The keys KWin holds for the fix, which the person may have changed.
+pub fn fix_keys() -> Option<String> {
+    hotkey_from_qt(Action::Fix.held().load(Ordering::SeqCst))
 }
 
 fn call(method: &str, args: Variant, reply: Option<&str>) -> Option<Variant> {
@@ -157,14 +166,32 @@ fn first_keys(shortcuts: &Variant) -> Vec<i32> {
         .collect()
 }
 
-/// Who has `key` now, VOCO's own actions aside.
+/// The names of the action that has `key` now, none where nothing does.
+fn holder_names(key: i32) -> Result<Vec<String>, Refused> {
+    Ok(
+        call("actionList", (sequence(key),).to_variant(), Some("(as)"))
+            .ok_or(Refused::Unavailable)?
+            .child_value(0)
+            .get::<Vec<String>>()
+            .unwrap_or_default(),
+    )
+}
+
+/// Whether nothing has `key` now, VOCO's own actions aside.
 fn holder(key: i32) -> Result<(), Refused> {
-    let names = call("actionList", (sequence(key),).to_variant(), Some("(as)"))
-        .ok_or(Refused::Unavailable)?
-        .child_value(0)
-        .get::<Vec<String>>()
-        .unwrap_or_default();
-    read_holder(&names)
+    read_holder(&holder_names(key)?)
+}
+
+/// Whether these names are VOCO's `action`.
+fn is_ours(names: &[String], action: Action) -> bool {
+    names.first().is_some_and(|name| name == COMPONENT)
+        && names.get(1).is_some_and(|name| name == action.unique())
+}
+
+/// Whether `action` can have the Shift twin `key`: KWin gives one action no
+/// keys that another has, VOCO's other one included.
+fn twin_is_free(action: Action, key: i32) -> bool {
+    holder_names(key).is_ok_and(|names| names.is_empty() || is_ours(&names, action))
 }
 
 fn read_holder(names: &[String]) -> Result<(), Refused> {
@@ -219,7 +246,7 @@ fn take(action: Action, hotkey: &str, chosen: bool) -> Result<Option<i32>, Refus
         holder(key)?;
     }
     let mut keys = chords(key);
-    keys.retain(|chord| *chord == key || holder(*chord).is_ok());
+    keys.retain(|chord| *chord == key || twin_is_free(action, *chord));
     let keys: Vec<_> = keys.into_iter().map(sequence).collect();
     call("doRegister", (id.clone(),).to_variant(), None).ok_or(Refused::Unavailable)?;
     let set = |flags: u32| {
@@ -233,13 +260,13 @@ fn take(action: Action, hotkey: &str, chosen: bool) -> Result<Option<i32>, Refus
     set(IS_DEFAULT)?;
     let now = set(SET_PRESENT | if chosen { NO_AUTOLOADING } else { 0 })?;
     let held = shown(&first_keys(&now.child_value(0)), key);
-    action.held().store(held.is_some(), Ordering::SeqCst);
+    action.held().store(held.unwrap_or(0), Ordering::SeqCst);
     Ok(held)
 }
 
 /// Gives the action's keys up and forgets it in System Settings.
 fn drop_action(action: Action) {
-    if action.held().swap(false, Ordering::SeqCst) {
+    if action.held().swap(0, Ordering::SeqCst) != 0 {
         call(
             "unregister",
             (COMPONENT, action.unique()).to_variant(),
@@ -268,6 +295,16 @@ fn take_fix(hotkey: &str, chosen: bool) {
 /// The dictation shortcut changed in VOCO, or was applied again. The error is
 /// for the person: something else has these keys, and nothing changed.
 pub fn sync(hotkey: &str) -> Result<(), String> {
+    bring(hotkey, false)
+}
+
+/// The person chose the shortcut VOCO already has: that brings back keys that
+/// were cleared in System Settings, or that something else had before.
+pub fn choose_again(hotkey: &str) -> Result<(), String> {
+    bring(hotkey, true)
+}
+
+fn bring(hotkey: &str, again: bool) -> Result<(), String> {
     if !applies() {
         return Ok(());
     }
@@ -277,7 +314,7 @@ pub fn sync(hotkey: &str) -> Result<(), String> {
     let Some(current) = asked.as_deref() else {
         return Ok(());
     };
-    if current == hotkey {
+    if current == hotkey && (!again || holds_dictation() && holds_fix()) {
         return Ok(());
     }
     let key = qt_key(hotkey)
@@ -288,13 +325,21 @@ pub fn sync(hotkey: &str) -> Result<(), String> {
             "Something else in KDE Plasma uses {hotkey}. Choose another shortcut."
         ));
     }
-    if !crate::fix_has_its_keys(hotkey) {
+    // Dictation is what the person chose there: the fix gives the keys up,
+    // also where they are only its Shift twin or its keys in System Settings.
+    if !crate::fix_has_its_keys(hotkey)
+        || holder_names(key).is_ok_and(|names| is_ours(&names, Action::Fix))
+    {
         drop_action(Action::Fix);
     }
-    if let Err(refused) = take(Action::Dictation, hotkey, true) {
-        // Their own command has the keys, or KWin is away: the old ones go.
-        log::info!("KDE Plasma holds no {hotkey} for VOCO: {refused:?}");
-        drop_action(Action::Dictation);
+    match take(Action::Dictation, hotkey, true) {
+        Ok(Some(_)) => {}
+        Ok(None) => log::warn!("KDE Plasma gave VOCO no {hotkey}"),
+        Err(refused) => {
+            // Their own command has the keys, or KWin is away: the old ones go.
+            log::info!("KDE Plasma holds no {hotkey} for VOCO: {refused:?}");
+            drop_action(Action::Dictation);
+        }
     }
     *asked = Some(hotkey.to_owned());
     take_fix(hotkey, true);
@@ -324,7 +369,7 @@ fn appeared() {
 
 fn vanished() {
     for action in Action::ALL {
-        action.held().store(false, Ordering::SeqCst);
+        action.held().store(0, Ordering::SeqCst);
     }
     *lock(&ASKED) = None;
 }
@@ -345,9 +390,14 @@ fn changed(action: Action, keys: &[i32]) {
     if asked.is_none() {
         return;
     }
-    action.held().store(!keys.is_empty(), Ordering::SeqCst);
-    let known = asked.as_deref().and_then(qt_key).unwrap_or_default();
-    if let (Action::Dictation, Some(key)) = (action, shown(keys, known)) {
+    let known = match action {
+        Action::Dictation => asked.as_deref().and_then(qt_key),
+        Action::Fix => qt_key(crate::FIX_HOTKEY),
+    }
+    .unwrap_or_default();
+    let now = shown(keys, known);
+    action.held().store(now.unwrap_or(0), Ordering::SeqCst);
+    if let (Action::Dictation, Some(key)) = (action, now) {
         if let Some(chosen) = hotkey_from_qt(key).filter(|_| key != known) {
             // KWin already holds them, so following takes nothing.
             *asked = Some(chosen.clone());
@@ -466,7 +516,7 @@ pub fn start(app: &tauri::AppHandle, hotkey: &str) {
 /// the person's choice for the next start.
 pub fn end() {
     for action in Action::ALL {
-        if action.held().swap(false, Ordering::SeqCst) {
+        if action.held().swap(0, Ordering::SeqCst) != 0 {
             call("setInactive", (action.id(),).to_variant(), None);
         }
     }
@@ -522,6 +572,24 @@ mod tests {
             read_holder(&names(&["kwin", "Overview", "KWin", "Toggle Overview"])),
             Err(Refused::Taken)
         );
+    }
+
+    #[test]
+    fn vocos_two_actions_are_told_apart() {
+        let names = |action: Action| {
+            action
+                .id()
+                .into_iter()
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        assert!(is_ours(&names(Action::Fix), Action::Fix));
+        assert!(!is_ours(&names(Action::Fix), Action::Dictation));
+        assert!(!is_ours(&[], Action::Fix));
+        assert!(!is_ours(
+            &["other".to_owned(), "fix".to_owned()],
+            Action::Fix
+        ));
     }
 
     #[test]

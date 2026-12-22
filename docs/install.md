@@ -438,6 +438,10 @@ On GNOME, also turn off the VOCO panel in the Extensions app, or run
 `gnome-extensions disable voco-panel@sergiopesch.com`. Remove the
 **VOCO Dictation** input source and the Chromium extension if you added them.
 
+On KDE Plasma, VOCO gives its shortcuts back when it quits. After a crash they do
+nothing until VOCO runs again or you sign out. System Settings → Keyboard →
+Shortcuts still lists **VOCO** once it is gone; you can remove it there.
+
 Removing the package keeps your settings and any text saved for Review. See
 [What VOCO keeps](everyday-use.md#what-voco-keeps) for the folders to delete if
 you want them gone.

@@ -116,8 +116,12 @@ shortcuts is in [the snap's shortcut](snap-shortcut.md).
 - Ask who has a chord before setting it, and never take one from anything:
   KWin stores a refused chord as none, for good. So an action that comes back
   without keys was cleared by the person in System Settings, and stays off
-  until they choose a shortcut in VOCO. Keys changed there become VOCO's
-  setting, as GNOME's do for the snap; Settings refuses keys something else has.
+  until they choose a shortcut in VOCO, the same one included (`choose_again`).
+  Keys changed there become VOCO's setting, as GNOME's do for the snap; Settings
+  refuses keys something else has.
+- That holds between VOCO's own two actions as well: keys chosen for dictation
+  that the fix has, as its shortcut in System Settings or as its Shift twin,
+  leave the fix first, which then takes Super+Z again without that twin.
 - Each chord is held with Shift too, for VOCO's own Shift. Plasma returns an
   action's keys in no particular order: `shown` tells the shortcut from its
   Shift twin, or VOCO's setting would become the twin.

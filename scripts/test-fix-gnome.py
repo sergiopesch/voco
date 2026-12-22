@@ -473,27 +473,63 @@ def stalled(field):
     assert 'Text fixed' not in said or text == MEET % 'library', 'a change that failed was reported as right'
 
 
+def preset(keys):
+    """Chooses a preset in the menu of VOCO's tray icon."""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    def call(name, path, interface, method, args=None):
+        return bus.call_sync(name, path, interface, method, args, None, Gio.DBusCallFlags.NONE, 3000, None).unpack()
+    for name in call('org.freedesktop.DBus', '/', 'org.freedesktop.DBus', 'ListNames')[0]:
+        if call('org.freedesktop.DBus', '/', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', GLib.Variant('(s)', (name,)))[0] != app.pid:
+            continue
+        ITEMS = '/org/ayatana/NotificationItem'
+        for path in re.findall(r'<node name="([^"]+)"/>', call(name, ITEMS, 'org.freedesktop.DBus.Introspectable', 'Introspect')[0]):
+            menu = f'{ITEMS}/{path}/Menu'
+            items = [call(name, menu, 'com.canonical.dbusmenu', 'GetLayout', GLib.Variant('(iias)', (0, -1, ['label'])))[1]]
+            while items:
+                number, properties, children = items.pop()
+                if properties.get('label', '').endswith(' ' + keys):
+                    return call(name, menu, 'com.canonical.dbusmenu', 'Event', GLib.Variant('(isvu)', (number, 'clicked', GLib.Variant('i', 0), 0)))
+                items.extend(children)
+    raise AssertionError(f'no preset {keys} in the tray menu')
+
+
 def plasma():
     """What System Settings and other programs do to the keys KWin holds for VOCO."""
     global app
-    meta, letter = 0x10000000, ord
+    meta, alt, letter = 0x10000000, 0x08000000, ord
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     def call(method, signature, *values):
         return bus.call_sync('org.kde.kglobalaccel', '/kglobalaccel', 'org.kde.KGlobalAccel', method, GLib.Variant(signature, values), None,
                              Gio.DBusCallFlags.NONE, 3000, None).unpack()
-    def holder(key):
-        return call('actionList', '((ai))', ([meta | letter(key), 0, 0, 0],))[0][:1]
+    def holder(key, modifier=meta):
+        return call('actionList', '((ai))', ([modifier | letter(key), 0, 0, 0],))[0][:2]
     names = lambda action: ['voco', action, 'VOCO', action]
     config = Path(os.environ['XDG_CONFIG_HOME']) / 'voco/config.json'
-    assert holder('X') == holder('Z') == ['voco'], 'KWin holds the shortcuts for something else'
+    assert holder('X') == ['voco', 'dictation'] and holder('Z') == ['voco', 'fix'], 'KWin holds the shortcuts for something else'
     # The person gives the dictation another key there: VOCO's own settings follow.
     call('setForeignShortcutKeys', '(asa(ai))', names('dictation'), [([meta | letter('J'), 0, 0, 0],)])
-    wait_for(lambda: json.loads(config.read_text())['hotkey'] in ('Super+J', 'Meta+J'), "VOCO's settings to follow System Settings")
+    follows = lambda: wait_for(lambda: json.loads(config.read_text())['hotkey'] in ('Super+J', 'Meta+J'), "VOCO's settings to follow System Settings")
+    follows()
     before = counts()
     press('super+j')
     listening(before)
     press('super+j')
     idle()
+    # Alt+D, chosen in VOCO, is the dictation's also where the person had given it to the fix, which takes Super+Z again.
+    call('setForeignShortcutKeys', '(asa(ai))', names('fix'), [([alt | letter('D'), 0, 0, 0],)])
+    pump(1)
+    preset('Alt+D')
+    wait_for(lambda: holder('D', alt) == ['voco', 'dictation'] and holder('Z') == ['voco', 'fix'], 'Alt+D to pass from the fix to the dictation')
+    # Cleared there, a shortcut stays off until it is chosen in VOCO, where the same one brings it back.
+    preset('Super+X')
+    wait_for(lambda: holder('X') == ['voco', 'dictation'], 'Super+X')
+    call('setForeignShortcutKeys', '(asa(ai))', names('dictation'), [])
+    pump(1)
+    assert holder('X') == [], 'the dictation shortcut was not cleared'
+    preset('Super+X')
+    wait_for(lambda: holder('X') == ['voco', 'dictation'], 'the cleared shortcut to come back')
+    call('setForeignShortcutKeys', '(asa(ai))', names('dictation'), [([meta | letter('J'), 0, 0, 0],)])
+    follows()
     # VOCO quits and gives its keys back; another program takes one of them, once VOCO's entry is gone.
     app.terminate()
     assert app.wait(timeout=20) == 128 + 15, 'VOCO ended without cleaning up'
@@ -509,7 +545,7 @@ def plasma():
     seen = len(notices)
     app = start_voco()
     wait_for(lambda: any(n['summary'] == 'Super+Z is already in use' for n in notices[seen:]), 'VOCO to say that something else has Super+Z')
-    assert holder('Z') == ['other'] and holder('J') == ['voco'], 'VOCO took keys from another program, or lost its own'
+    assert holder('Z') == ['other', 'undo'] and holder('J') == ['voco', 'dictation'], 'VOCO took keys from another program, or lost its own'
     steps.append(dict(step="System Settings and another program's shortcut", passed=True))
     print(json.dumps(steps[-1]), flush=True)
 
