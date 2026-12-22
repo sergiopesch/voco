@@ -532,6 +532,8 @@ trait Host {
     fn toggle(&self);
     /// The fix shortcut.
     fn fix(&self);
+    /// GNOME refused the companion the fix shortcut. True once the person knows.
+    fn fix_taken(&self) -> bool;
     fn action(&self, action: &str, token: &str) -> bool;
     fn show_tray(&self, visible: bool);
 }
@@ -556,6 +558,10 @@ impl Host for tauri::AppHandle {
 
     fn fix(&self) {
         crate::eval_fix(self, "gnome_panel");
+    }
+
+    fn fix_taken(&self) -> bool {
+        crate::command_binding::fix_taken()
     }
 
     fn action(&self, action: &str, token: &str) -> bool {
@@ -635,6 +641,12 @@ fn handle(
                     host.fix();
                 }
                 accepted
+            } else if action == "fix-taken" {
+                // Only where VOCO asks for the grab, and has none.
+                let named = host
+                    .snapshot()
+                    .is_some_and(|state| state["fixAccelerator"] == FIX_ACCELERATOR);
+                named && !holds_fix() && host.fix_taken()
             } else {
                 let repeated = action == "stop" && lease.last_stop == token;
                 let accepted = !repeated && host.action(&action, &token);
@@ -798,6 +810,9 @@ pub(crate) fn serve_for_fixture(timeout: Duration) -> Result<(), String> {
         fn shortcut_press(&self) {}
         fn toggle(&self) {}
         fn fix(&self) {}
+        fn fix_taken(&self) -> bool {
+            false
+        }
         fn action(&self, _action: &str, _token: &str) -> bool {
             false
         }
@@ -839,6 +854,9 @@ pub(crate) fn serve_shortcut_for_fixture(pressed: fn(), timeout: Duration) -> Re
         }
         fn toggle(&self) {}
         fn fix(&self) {}
+        fn fix_taken(&self) -> bool {
+            false
+        }
         fn action(&self, _action: &str, _token: &str) -> bool {
             false
         }
@@ -901,6 +919,7 @@ mod tests {
         presses: Cell<usize>,
         toggles: Cell<usize>,
         fixes: Cell<usize>,
+        fixes_taken: Cell<usize>,
         actions: RefCell<Vec<(String, String)>>,
         tray: Cell<Option<bool>>,
     }
@@ -920,6 +939,11 @@ mod tests {
 
         fn fix(&self) {
             self.fixes.set(self.fixes.get() + 1);
+        }
+
+        fn fix_taken(&self) -> bool {
+            self.fixes_taken.set(self.fixes_taken.get() + 1);
+            true
         }
 
         fn action(&self, action: &str, token: &str) -> bool {
@@ -1190,6 +1214,12 @@ mod tests {
             Ok(false)
         );
         assert!(!reserves_fix_shortcut());
+        // GNOME refusing that grab is told; a companion that holds it is not believed.
+        let refused = || ("fix-taken", "").to_variant();
+        assert_eq!(
+            call(&host, &mut lease, ":1.5", "Action", refused()),
+            Ok(true)
+        );
         assert_eq!(
             call(
                 &host,
@@ -1203,6 +1233,11 @@ mod tests {
         assert!(reserves_fix_shortcut());
         assert_eq!(call(&host, &mut lease, ":1.5", "Action", press()), Ok(true));
         assert_eq!((host.fixes.get(), host.toggles.get()), (1, 0));
+        assert_eq!(
+            call(&host, &mut lease, ":1.5", "Action", refused()),
+            Ok(false)
+        );
+        assert_eq!(host.fixes_taken.get(), 1);
         // A shortcut dictation has taken over is never leased to the fix.
         let taken = fake(idle(Some("<Super>x")));
         assert_eq!(

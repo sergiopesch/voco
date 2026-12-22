@@ -495,7 +495,10 @@ fn add_fix_once(hotkey: &str) {
             note();
             log::info!("VOCO added its fix shortcut to GNOME's keyboard shortcuts");
         }
-        Err(error) => log::warn!("{error}"),
+        Err(error) => {
+            log::warn!("{error}");
+            crate::command_binding::fix_taken();
+        }
     }
 }
 

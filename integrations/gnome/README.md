@@ -75,6 +75,8 @@ Each press, autorepeat ignored, calls `Action('shortcut', '')`, which toggles li
 works in windows, full screen included, and the overview, but not in Shell menus
 or dialogs. It also grabs Super+Z, which fixes the last dictation by voice,
 unless the dictation shortcut has those keys; a press calls `Action('fix', '')`.
+When GNOME refuses that grab, because something else has the keys,
+`Action('fix-taken', '')` has VOCO tell the person, once per installation.
 Each grab has its own lease, so one that another part of GNOME holds never costs
 VOCO the other.
 
@@ -101,7 +103,7 @@ GNOME loaded earlier stays detached until you sign out and back in.
 | `Attach() → b` | True only when the caller owns `org.gnome.Shell`. Hides VOCO's tray and clears any lease. |
 | `GetState() → s` | The state as JSON. Each call keeps the attachment alive. |
 | `ReserveShortcut(s) → b` | Holds the 2.5-second lease when the argument is the configured accelerator, or a lease of its own for `fixAccelerator`. |
-| `Action(s, s) → b` | `shortcut` or `fix` with an empty token, `stop` with `stopSession`, or `settings`, `open`, `review` or `quit` with `token`. Each Stop token works once. |
+| `Action(s, s) → b` | `shortcut`, `fix` or `fix-taken` with an empty token, `stop` with `stopSession`, or `settings`, `open`, `review` or `quit` with `token`. Each Stop token works once. |
 | `Detach()` | Drops the lease and shows the tray. |
 
 Every method but `Attach` and `CompanionAsking` returns

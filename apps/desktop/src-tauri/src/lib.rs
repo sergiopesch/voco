@@ -2061,7 +2061,11 @@ fn sync_fix_shortcut(app: &tauri::AppHandle, hotkey: &str) {
             *registered = true;
             info!("Registered the fix shortcut {FIX_HOTKEY}");
         }
-        Err(error) => warn!("The fix shortcut {FIX_HOTKEY} is unavailable: {error}"),
+        Err(error) => {
+            warn!("The fix shortcut {FIX_HOTKEY} is unavailable: {error}");
+            #[cfg(target_os = "linux")]
+            command_binding::fix_taken();
+        }
     }
 }
 

@@ -8,11 +8,13 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 export class Shortcut {
     // onPressed() runs on each press. reserve(accelerator, done, failed) asks
     // VOCO to keep the reservation: done(accepted) with its answer, failed()
-    // when the call fails, after which onLost() runs.
-    constructor({onPressed, reserve, onLost}) {
+    // when the call fails, after which onLost() runs. onTaken() runs at each
+    // hold() that GNOME refuses, because something else has the accelerator.
+    constructor({onPressed, reserve, onLost, onTaken = () => {}}) {
         this._onPressed = onPressed;
         this._reserve = reserve;
         this._onLost = onLost;
+        this._onTaken = onTaken;
         // The grab held now: {accelerator, action, heartbeatId, reserving}, or null.
         this._grab = null;
         this._activatedId = global.display.connect('accelerator-activated', (_display, action) => {
@@ -30,8 +32,10 @@ export class Shortcut {
         if (!accelerator)
             return;
         const action = global.display.grab_accelerator(accelerator, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
-        if (action === Meta.KeyBindingAction.NONE)
+        if (action === Meta.KeyBindingAction.NONE) {
+            this._onTaken();
             return;
+        }
         const grab = {accelerator, action, heartbeatId: 0, reserving: false};
         this._grab = grab;
         // Ordinary and fullscreen windows and the overview; Shell modals filter it.

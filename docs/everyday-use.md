@@ -252,7 +252,10 @@ and changes nothing; use the `.deb` or RPM to fix text. With those on GNOME,
 VOCO's panel takes Super+Z along with your dictation shortcut, from panel
 version 26: after an update, sign out and back in once. On X11, VOCO listens for
 Super+Z itself. On other Wayland desktops, bind a key to `voco --fix` the way you
-bound `voco --toggle`. If your dictation shortcut is Super+Z, it stays that, and
+bound `voco --toggle`; [Install VOCO](install.md#wayland-compositor-shortcuts)
+gives the lines. When something else on your desktop already uses Super+Z, such
+as the Forge tiling extension for GNOME, VOCO tells you once: bind another key to
+`voco --fix`. If your dictation shortcut is Super+Z, it stays that, and
 fixing needs a key bound to `voco --fix`.
 
 ## Shortcut

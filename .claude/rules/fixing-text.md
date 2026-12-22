@@ -47,6 +47,10 @@ with the harness that covers it.
   read: `fix::note_lock` remembers it until the next press of the fix shortcut.
   Ask `fix::allowed` before listening, before looking for the field and last of
   all before a change.
+- Where the desktop refuses VOCO Super+Z, because something else has it, VOCO
+  says so once per installation (`command_binding::fix_taken`): from the X11
+  grab, the companion's `fix-taken` or the snap's GNOME shortcut. VOCO never
+  takes the keys from what holds them.
 - Each fix says one thing, in one notification: what happened, and what to do
   next.
 - The record of pasted text follows `correlated_desktop_paste`, by its
