@@ -49,7 +49,8 @@ appear where you are typing, while you speak.
   last. It works in most fields, never in terminals or password fields, and
   [says so when it can't](docs/everyday-use.md#fix-what-voco-typed). In apps
   that don't share their text with your desktop's accessibility service, such as
-  Firefox, it uses the keyboard and the clipboard. On GNOME's Wayland session it needs the VOCO panel; the snap
+  Firefox, it uses the keyboard and the clipboard. On GNOME's Wayland session it
+  needs the VOCO panel; the snap
   can't do it yet.
 - **Stays out of the way** in the system tray, or in the GNOME top bar with live
   microphone bars. It starts when you sign in, unless you turn that off.

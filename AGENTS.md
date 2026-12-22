@@ -60,7 +60,9 @@ every change; the rules for one area are in the files listed under
       change, which are copied and compared before one paste over them. Nothing
       is ever cut, deleted or undone.
     - It counts only when the text before the caret, copied again, ends with the
-      fixed text.
+      fixed text, and the text's end is still there after that. A key the
+      person presses in the instant VOCO's own go out can replace what is selected
+      then, at the very end one character, which VOCO can't notice.
     - So the text before the caret, up to 16 pages of it, is on the clipboard
       for a moment, where a clipboard history may keep it. VOCO keeps none of
       it and leaves the dictation there, as a paste does.

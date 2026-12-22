@@ -6,6 +6,7 @@
 Each try starts scripts/test-fix-text-browsers.py's field anew, with a dictation
 in it, and presses x once: `between` runs of keys at a random moment of the fix,
 or `within` one, after a random key event, where Shift or Control may be down.
+Where words were lost, it then presses Ctrl+Z, at most eight times.
 Prints one JSON line for each try. Synthetic text only.
 
 VOCO_TRIES is the tries of each kind (default 20) and VOCO_SEED the random seed.
@@ -80,8 +81,22 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
     got = report.get("outcome", {})
     said = verdict(got.get("outcome"), start["text"], end["text"]) if events[1] else "x never came"
     counts[how, said] += 1
+    undone = None
+    if said.endswith("text lost") or said.startswith("WRONG"):
+        # The person presses Ctrl+Z until the words stand there again.
+        plain = lambda: state()["text"].replace("\xa0", " ").strip("\n")
+        whole = (start["text"].replace("\xa0", " ").strip("\n"),
+                 before + browsers.FIXED)
+        for undone in range(1, 9):
+            keyboard.hold(29, [44])
+            browsers.pump(0.2)
+            if plain() in whole:
+                break
+        else:
+            undone = "never"
+        counts["undo after " + how, f"{said}: {'never' if undone == 'never' else 'whole again'}"] += 1
     print("TRY", json.dumps({"field": result["field"], "x": how, "at": when, "events": events, "verdict": said,
-                             "reason": got.get("reason") or got.get("detail"), "text": end["text"]},
+                             "reason": got.get("reason") or got.get("detail"), "text": end["text"], "undone": undone},
                             ensure_ascii=False), flush=True)
     return {**result, "passed": not said.startswith("WRONG")}
 

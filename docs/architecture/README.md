@@ -338,8 +338,8 @@ clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
-keyboard", with only Shift, Insert and the keys of `chord_keys.rs`. VOCO creates it at startup in a
-Wayland session: the compositor sees a new device only after udev and libinput
+keyboard", with only Shift, Insert and the keys of `chord_keys.rs`. VOCO creates it at
+startup in a Wayland session: the compositor sees a new device only after udev and libinput
 add it, so a device made for each paste could lose its first keys. A keyboard
 created later waits until it is 500 ms old before its first key. Each key event
 goes out in its own report, 12 ms after the one before. Just before Insert VOCO
@@ -478,12 +478,13 @@ focused_window.rs   which window has the keys; a terminal, a remote desktop or
    v                an unknown window refuses before any key
 fix_keys.rs         Shift+Page Up, Ctrl+Insert, Shift+Page Down in one run: the
    v                copy must end with what VOCO pasted
-                    Right, Ctrl+Shift+Left..., Ctrl+Insert: the words to change
-   v                must copy exactly
+                    Right, Ctrl+Shift+Left..., then Ctrl+Insert in a run of its
+   v                own: the words to change must copy exactly
 insertion.rs        one paste over them
    v
 fix_keys.rs         Shift+Page Up, Ctrl+Insert, Right: the copy must end with
-                    the fixed text
+                    the fixed text; then the last word, two characters and one
+                    are copied again, to see that they are still there
 ```
 
 `chord_keys.rs` holds those chords, which the companion, XTEST, VOCO's keyboard

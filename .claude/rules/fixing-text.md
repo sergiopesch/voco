@@ -139,8 +139,10 @@ it changes less and proves more.
 - Never leave a page selected while VOCO waits: a key pressed then replaces it.
   A page is selected, copied and let go of in one run of keys (`chord_keys.rs`).
   It goes out as one burst, because a key pressed while VOCO holds Control is a
-  shortcut, such as Ctrl+W. Only the words about to be written again stay selected, and
-  the paste puts those back if a key took them.
+  shortcut, such as Ctrl+W. Only the words about to be written again stay
+  selected. A key that takes them after they were copied is put right by the
+  paste. Before that, in the wait of `FOLLOWS`, VOCO stops and says it isn't
+  sure, and undo brings them back.
 - Use the clipboard, never the primary selection. Chromium puts a password's own
   letters there when keys select them, and Firefox puts nothing there for a
   selection made with Page Up. Ctrl+Insert copies nothing from a password field

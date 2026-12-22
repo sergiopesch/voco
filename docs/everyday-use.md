@@ -245,13 +245,14 @@ and, on Ubuntu and Debian, Chrome and Electron apps do.
 Firefox, VS Code and many other apps share nothing. There VOCO does what you
 would do by hand. It selects the text before the cursor and copies it, and only
 when that ends with exactly what it typed, it selects the wrong words and pastes
-over them. Then it copies the text once more to check.
+over them. Then it copies the text again to check.
 
 - Text before the cursor, sometimes a few pages of it, is on the clipboard for a
   moment. If you use a clipboard history, it may keep that text. VOCO doesn't,
   and leaves the fixed words on the clipboard.
 - You may see text selected for a moment. Don't type until the notification
-  comes.
+  comes: a key you press can replace what is selected. VOCO then usually says it
+  isn't sure, and undo brings the words back.
 - When the field holds something else, VOCO changes no text, but the cursor may
   have moved.
 - It works in GNOME's Wayland session with the VOCO panel from version 27, in
