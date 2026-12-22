@@ -233,7 +233,8 @@ changes only that.
   field that says it holds a password. Text the browser extension typed can't be
   fixed yet either.
 - To take a fix back, use the app's own undo. It may take two steps: one for the
-  new word and one for the old.
+  new word and one for the old. GNOME's search has no undo, and in the box where
+  GNOME Files renames a file, undo can't take a fix back.
 - Fixing reads the field through your desktop's accessibility service.
   On Ubuntu and Debian, Chrome, Chromium and Electron apps work as they are.
   Elsewhere they work once your desktop's accessibility support is on and the

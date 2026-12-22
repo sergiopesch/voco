@@ -164,8 +164,9 @@ with the harness that covers it.
   session's accessibility.
 - `scripts/test-fix-text-native.py` makes them in Qt 5, Qt 6 and Qt Quick
   fields, Kate, KWrite, FeatherPad, Konsole, LibreOffice Writer, Calc and
-  Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files and
-  GNOME's own search, on GNOME Wayland, KWin's Wayland session or X11 (`VOCO_FIX_SESSION`), and undoes
+  Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files,
+  GNOME's own search, Kate's and Okular's find bars and Dolphin's filter, on
+  GNOME Wayland, KWin's Wayland session or X11 (`VOCO_FIX_SESSION`), and undoes
   them, fixes twice and dictates into them again.
 - `scripts/fix_text_session.py` holds what the three share. It reads nothing
   through the accessibility interface by itself.

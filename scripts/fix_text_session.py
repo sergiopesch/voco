@@ -150,8 +150,8 @@ class Keyboard:
     SHIFT, INSERT, LEFT, CONTROL, A, BACKSPACE = 42, 110, 105, 29, 30, 14
     B, C, F, L, X, Z, END, ENTER, F2 = 48, 46, 33, 38, 45, 44, 107, 28, 60
     # What press() takes, by xdotool's names.
-    NAMES = {"ctrl": 29, "shift": 42, "alt": 56, "u": 22, "Down": 108, "Tab": 15, "Escape": 1, "F2": 60, "a": 30, "c": 46, "h": 35,
-             "n": 49, "x": 45}
+    NAMES = {"ctrl": 29, "shift": 42, "alt": 56, "u": 22, "Down": 108, "Tab": 15, "Escape": 1, "F2": 60, "a": 30, "c": 46,
+             "f": 33, "h": 35, "i": 23, "n": 49, "x": 45}
 
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)

@@ -165,6 +165,11 @@ SCREENS = {"files-rename": (["nautilus", "--new-window", "{files}"], 3),
            "evolution": (["evolution", "mailto:ana@example.invalid?subject=Trip"], 9),
            "evolution-subject": (["evolution", "mailto:ana@example.invalid?body=x"], 9),
            "mousepad": (["mousepad"], 3), "pluma": (["pluma"], 3),
+           # Fields of KDE's dialogs and bars.
+           "kate-find": (["kate", "--new", "--block", "{files}/notes.txt"], 3),
+           "okular-find": (["okular", "{files}/notes.txt"], 3),
+           "dolphin-rename": (["dolphin", "--new-window", "{files}"], 3),
+           "dolphin-filter": (["dolphin", "--new-window", "{files}"], 3),
            # Firefox's code, which shows its text only with IsEnabled on.
            "thunderbird": ([os.environ.get("VOCO_FIX_THUNDERBIRD", "thunderbird"), "--no-remote", "--profile", "{files}"], 12)}
 # An account that reaches nothing: it takes one to write a mail.
@@ -181,13 +186,20 @@ THUNDERBIRD_PREFS = "".join(f"user_pref({json.dumps(name)}, {json.dumps(value)})
 KEYS = {"calc": "F2", "files-rename": "Down F2 1 ctrl+a", "files-newfolder": "ctrl+shift+n 1",
         "shell-search": "x 1", "evolution-subject": "alt+u", "writer-comment": "ctrl+alt+c 1",
         "writer-replace": "ctrl+h 2", "impress": "Escape 1 Tab 0.5 F2 0.5",
-        "thunderbird": "ctrl+n 6 Tab Tab 0.5"}
+        "thunderbird": "ctrl+n 6 Tab Tab 0.5", "kate-find": "ctrl+f 1", "okular-find": "ctrl+f 1",
+        "dolphin-rename": "Down F2 1 ctrl+a", "dolphin-filter": "ctrl+i 1"}
 EDITORS = ("kate", "kwrite", "featherpad")
+KDE_FIELDS = ("kate-find", "okular-find", "dolphin-rename", "dolphin-filter")
 # In gnome-wayland, the ones that offer their text to every session.
 FIELDS = os.environ.get("VOCO_FIX_FIELDS", "writer calc impress writer-comment files-rename "
                         "shell-search evolution evolution-subject").split()
-SINGLE_LINE = ("calc", "konsole", "files-rename", "files-newfolder", "shell-search", "evolution-subject", "writer-replace",
+SINGLE_LINE = (*KDE_FIELDS, "calc", "konsole", "files-rename", "files-newfolder", "shell-search", "evolution-subject", "writer-replace",
                *(f"{qt}-{widget}" for qt in QT_PYTHON for widget in ("line", "password")))
+
+
+# GNOME's search has no undo, and GNOME Files' box for a new name stops undoing
+# once an accessibility client has changed its text.
+NO_UNDO = ("shell-search", "files-rename", "files-newfolder")
 
 
 def native_parts(field):
@@ -234,7 +246,10 @@ def offers_text(app, platform, condition):
     that does otherwise, so a change shows."""
     if app == "thunderbird":
         return condition == "status"
-    if app in SCREENS:
+    if app == "dolphin-rename":
+        # Dolphin's file list leaves out the field it renames in.
+        return False
+    if app in SCREENS and app not in KDE_FIELDS:
         return True
     if app in OFFICE and app != "writer-qt6" and SESSION == "gnome-wayland":
         # LibreOffice's GTK 3 interface, whose accessibility is always on.
@@ -252,7 +267,7 @@ def offers_text(app, platform, condition):
         # Qt 5 told by IsEnabled makes its accessibility before it has the
         # bus, and never makes it again.
         return False
-    if app in ("kate", "kwrite", "konsole"):
+    if app in ("kate", "kwrite", "konsole", *KDE_FIELDS):
         # The same Qt 5, whose KDE apps now and then have the bus in time.
         return None if condition in ("status", "always-on") else False
     # Qt 6.12 also takes the setting while it runs.
@@ -295,6 +310,10 @@ class Native:
             Path(files, "notes.txt").write_text("A note.\n")
             if self.app == "thunderbird":
                 Path(files, "user.js").write_text(THUNDERBIRD_PREFS)
+            if self.app == "mousepad":
+                # Stopped as here, it would ask about its last session.
+                subprocess.run(["gsettings", "set", "org.xfce.mousepad.preferences.file", "session-restore", "never"],
+                               check=True)
             command = SCREENS[self.app][0] and [word.format(files=files) for word in SCREENS[self.app][0]]
         elif self.app == "konsole":
             command = ["konsole", "--separate", "--nofork", "-e", "sh", "-c",
@@ -486,6 +505,12 @@ def attempt(app, result, case):
     if app.app == "konsole" and case["after"] in ("line-inside", "text-after", "caret"):
         result["skipped"] = "cat is sent Return and the arrow keys as text"
         return
+    if app.app in NO_UNDO and case["after"] == "undo":
+        result["skipped"] = "Ctrl+Z does nothing here after a fix"
+        return
+    if app.app == "impress" and "\n" in before:
+        result["skipped"] = "Impress leaves the caret before lines it pastes"
+        return
     if before:
         app.paste(before)
     markup = app.state().get("html") if app.app in QT_FIELDS else None
@@ -534,7 +559,8 @@ def attempt(app, result, case):
             field = app.field(pid) or field
         result["exposed"] = field is not None
     if app.app not in QT_FIELDS and field is not None:
-        held = text_of(field)
+        # Thunderbird writes an emoji with a mark after it.
+        held = text_of(field).replace("\ufeff", "")
         if held.rstrip("\n") not in (start, start.rsplit("\n", 1)[-1]):
             raise SetupFailed(f"the field held {held!r:.200}")
     if app.app.endswith("password") or app.app == "konsole" or field is None:
@@ -672,7 +698,7 @@ class KwinWayland(PrivateX):
         os.chmod(binary, 0o755)
         self.spawn([binary, "--x11-display", self.display, "--width", "1280",
                     "--height", "900", "--socket", DISPLAY, "--xwayland", "--no-lockscreen", "--no-kactivities",
-                    "--no-global-shortcuts", f"sh -c 'env > {told}.part; mv {told}.part {told}; exec sleep infinity'"],
+                    "--no-global-shortcuts", f"sh -c 'env > {told}.part; mv {told}.part {told}; exec tail -f --pid=$PPID /dev/null'"],
                    desktop)
         deadline = time.monotonic() + 40
         while not (os.path.exists(socket) and os.path.exists(told)):
