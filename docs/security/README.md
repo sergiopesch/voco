@@ -74,7 +74,7 @@ or with one paste. It does so only when you press the fix shortcut, and only in
 the focused, editable field of the active window, never in a terminal or a
 field that says it holds a password; a few apps hide a field's text without
 saying so. Before changing anything it checks that nothing is selected and
-that the text before the cursor ends with what VOCO pasted last; otherwise it
+that the text before the cursor ends with what VOCO typed last; otherwise it
 leaves the field alone. Afterwards it checks that the whole text reads back as
 fixed, and tells you to check the field when it doesn't. A fix made with a
 paste leaves the new words on the clipboard, as dictation does. It never changes the accessibility setting of your session.
@@ -85,8 +85,8 @@ that app then keeps its accessibility support on until you close it. That costs
 it some processor time and memory, most on very long pages. Any program of
 your session that uses the accessibility bus could ask the same.
 
-To know what it pasted, VOCO keeps the last dictation's text, at most its last
-4,000 characters, in memory until another dictation is typed or VOCO quits.
+To know what it typed, VOCO keeps the last dictation's text, the browser
+extension's too, at most its last 4,000 characters, in memory until another dictation is typed or VOCO quits.
 That text, the words you say for a fix and the field's text never go to disk,
 logs, metrics, the crash journal or Review, and the notification after a fix
 names no words.

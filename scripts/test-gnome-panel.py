@@ -124,7 +124,7 @@ class RemoteInput:
     """Real compositor input through Mutter's RemoteDesktop API, the path GNOME Remote Desktop uses."""
     # Evdev key and button codes.
     KEYS = {'alt': 56, 'Alt_L': 56, 'Alt_R': 100, 'shift': 42, 'Shift_L': 42, 'Shift_R': 54,
-            'Control_L': 29, 'Control_R': 97, 'Super_L': 125, 'Super_R': 126, 'super': 125, 'd': 32, 'x': 45, 'space': 57,
+            'Control_L': 29, 'Control_R': 97, 'Super_L': 125, 'Super_R': 126, 'super': 125, 'd': 32, 'x': 45, 'z': 44, 'space': 57,
             'Menu': 127, 'F10': 68}
     BUTTONS = {1: 0x110, 2: 0x112, 3: 0x111}
     def __init__(self):
