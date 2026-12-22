@@ -9,7 +9,8 @@ paths:
 # The snap
 
 What strict confinement changes. Its typing session is in
-[paste keys](paste-keys.md) and its shortcut in [shortcut](shortcut.md).
+[paste keys](paste-keys.md) and its shortcut in
+[the snap's shortcut](snap-shortcut.md).
 
 - VOCO ships a `.deb`, an RPM and a strict snap, `voco` in the Snap Store, from
   one staged tree. The snap serves GNOME on Wayland, typing through GNOME's

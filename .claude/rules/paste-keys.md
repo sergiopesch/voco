@@ -169,45 +169,16 @@ releases. Clipboard, timing and failure rules are in [delivery](delivery.md).
     Start there. A key that fails after Shift went out is uncertain, and VOCO
     then releases Shift and drops the connection.
 
-## What CI proves
+## Proof
 
-- CI's companion suite proves this protocol on each Shell it runs. Every paste
-  lands with its exact text in a GTK field on Wayland and under XWayland. From
-  VOCO's answer to the Insert press reaching the field, taking turns with
-  Mutter's RemoteDesktop API sending the same gesture over at least 200 pastes
-  each, the companion's median is at most 1 ms, and its p99 at most 2 ms, above
-  Mutter's. A hosted runner sometimes stretches the three slowest pastes of one
-  side while the medians agree, so the suite measures up to three times: every
-  paste of every measurement must land, and one measurement within the bound
-  passes. A paste answered with a modifier held, while another is in flight, in
-  the `unlock-dialog` session mode or after the companion is disabled sends no
-  key. A modifier pressed under the companion's Shift gets no Insert and a
-  refusal, never a paste reported done that typed nothing. A paste lands after
-  the menu was opened, an item chosen and VOCO's state changed, with the Shell's
-  keyboard focus left on the stage. The application job's GNOME Wayland delivery
-  runs through the companion as well as through uinput. CI's snap probe proves
-  the confinement the protocol relies on: a strict snap with a session `dbus`
-  slot answers an unconfined caller's pending call and receives its calls, and
-  its own calls to that caller are refused.
-- CI's portal suite proves the snap's path in a headless GNOME 50 with the real
-  xdg-desktop-portal, its GNOME backend, which names VOCO by the snap's app ID,
-  and GNOME's media keys daemon, which runs custom shortcuts: the first typing
-  session shows GNOME's dialog and later ones restore without it; every paste
-  lands with its exact text in a GTK field on Wayland and under XWayland;
-  dictation opens a session and its end closes it; the indicator's Stop stops
-  the dictation with no key after it; VOCO's shortcut joins GNOME's keyboard
-  shortcuts with no dialog, and Super+X then toggles through GNOME's daemon, the
-  shortcut's command and VOCO's `Toggle`, and never reaches the focused app; a
-  paste under the held chord, or under Control alone, waits until GNOME's
-  keyboard connection says the modifier is up, and types nothing when it stays
-  down past 1.5 s; with Super let go first the paste goes out at once; a chord
-  held past the repeat delay runs the command again for each repeat, toggles
-  once and keeps its paste waiting; a press half a second after the last, during
-  a dictation, toggles; a saved change moves the shortcut at once, time after
-  time, and only the new keys toggle; keys another custom shortcut or a GNOME
-  window shortcut uses are refused; and Reset removes VOCO's entry and only it.
-  With the connection turned off, as on a GNOME that gives none, the same pastes
-  go through the portal's key calls and wait by the timing of the shortcut's
-  calls; and a connection taken as reporting no modifiers closes its session,
-  and a plain one types. A modifier pressed under VOCO's Shift gets no Insert,
-  and the same text lands once it is up.
+- `cargo test` covers each keyboard's order of keys and its refusals. The
+  companion, portal, Sway, uinput and X11 paths each have a suite that types
+  into real fields ([Testing](../../docs/testing/README.md#isolated-desktop-suites));
+  hold a change to a protocol to its suite, not to unit tests.
+- The [companion's suite](../../integrations/gnome/README.md#files-and-tests) must
+  show that every paste lands exactly, with a latency within a set bound of
+  Mutter's own. [The portal suite](../../docs/testing/README.md#the-portal-suite)
+  lists what the snap's typing must show.
+- The snap probe (`scripts/test-snap-dbus-probe.py`) proves the confinement the
+  companion's protocol relies on: a strict snap answers an unconfined caller's
+  pending call and receives its calls, and its own calls to it are refused.
