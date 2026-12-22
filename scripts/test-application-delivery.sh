@@ -31,15 +31,21 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
   keys=${VOCO_DELIVERY_KEYS:-uinput}
   suite=${VOCO_DELIVERY_SUITE:-applications}
   if [[ $suite == fix ]]; then
-    [[ $VOCO_DELIVERY_PLATFORM != x11 && -n ${VOCO_NATIVE_APP_BINARY:-} ]] \
-      || { echo 'The fix suite needs gnome-wayland or sway, and VOCO_NATIVE_APP_BINARY' >&2; exit 1; }
+    [[ -n ${VOCO_NATIVE_APP_BINARY:-} ]] || { echo 'The fix suite needs VOCO_NATIVE_APP_BINARY' >&2; exit 1; }
     # On GNOME VOCO itself serves the panel bridge, and only the companion can
     # type; on Sway only the keyboard VOCO makes inside it (wayland_keyboard.rs).
-    [[ $VOCO_DELIVERY_PLATFORM == sway ]] || keys=companion
+    [[ $VOCO_DELIVERY_PLATFORM != gnome-wayland ]] || keys=companion
     production_paste=(--setenv VOCO_FIXTURE_PANEL 1 --dev-bind /dev/null /dev/uinput)
     cp --reflink=auto "$VOCO_NATIVE_APP_BINARY" "$fixture/voco"
-    source "$ROOT_DIR/scripts/lib/test-speech-runtime.sh"
-    voco_stage_test_speech "$fixture"
+    if [[ ${VOCO_FIX_RECOGNIZER:-model} == scripted ]]; then
+      mkdir "$fixture/speech"
+      cp "$ROOT_DIR/scripts/fixtures/scripted-worker.py" "$fixture/speech/stream_worker.py"
+      : > "$fixture/speech/say.txt"
+      production_paste+=(--setenv VOCO_STREAM_WORKER "$fixture/speech/stream_worker.py")
+    else
+      source "$ROOT_DIR/scripts/lib/test-speech-runtime.sh"
+      voco_stage_test_speech "$fixture"
+    fi
     mkdir -p "$fixture/config/voco"
     printf '{"onboardingCompleted":true,"hotkey":"Super+X"}\n' > "$fixture/config/voco/config.json"
   fi
@@ -72,6 +78,16 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
     fi
   fi
   if [[ $VOCO_DELIVERY_PLATFORM == gnome-wayland ]]; then
+    # GNOME 49 removed the nested backend. Later Shells run headless, and only the
+    # fix suite knows how to press keys there: through Mutter's RemoteDesktop.
+    shell_version=$(gnome-shell --version)
+    shell_major=${shell_version##* }
+    shell_major=${shell_major%%.*}
+    [[ $shell_major =~ ^[0-9]+$ ]] || { echo "Unrecognised GNOME Shell version: $shell_version" >&2; exit 1; }
+    if (( shell_major >= 49 )); then export VOCO_DELIVERY_SHELL_MODE=headless; fi
+    [[ ${VOCO_DELIVERY_SHELL_MODE:=nested} == nested || $suite == fix ]] \
+      || { echo "Only the fix suite runs on GNOME $shell_major" >&2; exit 1; }
+    export VOCO_DELIVERY_SHELL_MODE
     probe="$fixture/data/gnome-shell/extensions/voco-private-probe@test.invalid"
     mkdir -p "$probe"
     cp "$ROOT_DIR/scripts/fixtures/gnome-private-probe/"* "$probe/"
@@ -119,6 +135,10 @@ if [[ ${1:-} == --session ]]; then
       gsettings set org.gnome.shell welcome-dialog-last-shown-version "'999'"
       gsettings set org.gnome.desktop.interface enable-animations false
       gsettings set org.gnome.desktop.session idle-delay 'uint32 0'
+      gsettings set org.gnome.desktop.interface enable-hot-corners false
+      if [[ $VOCO_DELIVERY_SHELL_MODE == headless ]]; then
+        NO_AT_BRIDGE=1 exec gnome-shell --headless --virtual-monitor 1280x900 --wayland --wayland-display=voco-delivery
+      fi
       NO_AT_BRIDGE=1 exec gnome-shell --nested --wayland --wayland-display=voco-delivery --sm-disable
     ) > "$log" 2>&1 &
     shell=$!
@@ -145,6 +165,11 @@ if [[ ${1:-} == --session ]]; then
     until_ready 900 dbus-send --session --print-reply --dest=org.gnome.Shell \
       /org/voco/PrivateShellProbe org.voco.PrivateShellProbe.GetWindows
     until_ready 900 grep -q 'GNOME Shell started' "$log"
+    if [[ $VOCO_DELIVERY_SHELL_MODE == headless ]]; then
+      gdbus call --session --dest org.gnome.Shell --object-path /org/voco/PrivateShellProbe \
+        --method org.voco.PrivateShellProbe.HideOverview > /dev/null
+      export VOCO_DELIVERY_KEYBOARD_DISPLAY=mutter
+    else
     # The Shell opens its overview at startup. Escape on its stage window closes
     # it, and the stage keeps the Xvfb keyboard focus for every later key.
     stage=
@@ -164,6 +189,7 @@ if [[ ${1:-} == --session ]]; then
       sleep .5
     done
     [[ $(overview) == '(<false>,)' ]] || { echo 'The Shell overview stayed open' >&2; exit 1; }
+    fi
     export WAYLAND_DISPLAY=voco-delivery GDK_BACKEND=wayland DISPLAY=$xwayland XAUTHORITY=$auth
     dbus-update-activation-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY GDK_BACKEND \
       XDG_SESSION_TYPE XDG_CURRENT_DESKTOP DBUS_SYSTEM_BUS_ADDRESS LIBGL_ALWAYS_SOFTWARE
@@ -218,7 +244,12 @@ export GSETTINGS_BACKEND=memory GIO_USE_VFS=local
 # GPU-free Xvfb: keep GTK4 on Cairo instead of slow software GL.
 export GSK_RENDERER=cairo
 export PYTHONDONTWRITEBYTECODE=1 LC_ALL=C.UTF-8
-Xvfb :0 -screen 0 1280x900x24 -nolisten tcp > "$fixture/evidence/xvfb.log" 2>&1 &
-for _ in {1..100}; do [[ -S /tmp/.X11-unix/X0 ]] && break; sleep .02; done
-[[ -S /tmp/.X11-unix/X0 ]] || { cat "$fixture/evidence/xvfb.log" >&2; exit 1; }
+if [[ ${VOCO_DELIVERY_SHELL_MODE:-} == headless ]]; then
+  # Nothing here needs an X server but the Shell's own XWayland.
+  mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+else
+  Xvfb :0 -screen 0 1280x900x24 -nolisten tcp > "$fixture/evidence/xvfb.log" 2>&1 &
+  for _ in {1..100}; do [[ -S /tmp/.X11-unix/X0 ]] && break; sleep .02; done
+  [[ -S /tmp/.X11-unix/X0 ]] || { cat "$fixture/evidence/xvfb.log" >&2; exit 1; }
+fi
 exec dbus-run-session -- bash "${BASH_SOURCE[0]}" --session "$fixture"

@@ -29,12 +29,14 @@ from gi.repository import Gio, GLib
 root = Path(sys.argv[1]); out = root / 'evidence'
 repo = Path(__file__).resolve().parent.parent
 clips = repo / 'tests/fixtures/fix-speech'
-assert (os.environ['WAYLAND_DISPLAY'] == 'voco-delivery' or 'SWAYSOCK' in os.environ) and os.environ['HOME'] == str(root / 'home')
+platform = os.environ['VOCO_DELIVERY_PLATFORM']
+assert os.environ['HOME'] == str(root / 'home')
 assert not Path('/dev/input').exists() and os.path.samefile('/dev/uinput', '/dev/null')
-keyboard = {**{k: v for k, v in os.environ.items() if k != 'XAUTHORITY'}, 'DISPLAY': os.environ['VOCO_DELIVERY_KEYBOARD_DISPLAY']}
+scripted = os.environ.get('VOCO_FIX_RECOGNIZER') == 'scripted'
+SENTENCES = dict(re.findall(r'^\| `(\w+)\.wav` \| (.+?) \|$', (clips / 'README.md').read_text(), re.M))
 trace_path = root / 'state/voco/hotkey-trace.jsonl'
 MEET, SEND = "Let's meet at the %s on Thursday afternoon. ", 'Please send the %s report to Martin. '
-steps, processes, notices = [], [], []
+steps, processes, notices, kept = [], [], [], []
 report = {'steps': steps, 'passed': False}
 
 
@@ -76,16 +78,36 @@ def words(text):
 
 
 def show_notifications():
-    """The nested Shell runs no notification service, so this is what the person reads."""
-    xml = '<node><interface name="org.freedesktop.Notifications"><method name="Notify">' + ''.join(
-        f'<arg type="{kind}" direction="in"/>' for kind in ('s', 'u', 's', 's', 's', 'as', 'a{sv}', 'i')) + '<arg type="u" direction="out"/></method></interface></node>'
-    def notify(connection, sender, path, interface, method, values, invocation):
+    """Notes each notification as the person reads it. GNOME 48 and later show them themselves, and a
+    monitor on the session bus listens; elsewhere nothing here shows any, so this does."""
+    def note(values):
         summary, body = values.unpack()[3:5]
         # Sway's session here has no bar for the tray icon, which VOCO says once.
         if summary != 'VOCO has no icon in the top bar':
             notices.append(dict(t=time.monotonic(), summary=summary, body=body))
-        invocation.return_value(GLib.Variant('(u)', (len(notices),)))
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    owned = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner',
+                          GLib.Variant('(s)', ('org.freedesktop.Notifications',)), None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+    if owned:
+        flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+        monitor = Gio.DBusConnection.new_for_address_sync(os.environ['DBUS_SESSION_BUS_ADDRESS'], flags, None, None)
+        service = bus.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetNameOwner',
+                                GLib.Variant('(s)', ('org.freedesktop.Notifications',)), None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        def heard(connection, message, incoming):
+            # GNOME's service hands each one on to the Shell by the same call.
+            if incoming and message.get_member() == 'Notify' and message.get_body() and message.get_sender() != service:
+                note(message.get_body())
+            return None if incoming else message
+        monitor.call_sync('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus.Monitoring', 'BecomeMonitor',
+                          GLib.Variant('(asu)', (["member='Notify',interface='org.freedesktop.Notifications'"], 0)), None, Gio.DBusCallFlags.NONE, 3000, None)
+        monitor.add_filter(heard)
+        kept.append(monitor)
+        return
+    xml = '<node><interface name="org.freedesktop.Notifications"><method name="Notify">' + ''.join(
+        f'<arg type="{kind}" direction="in"/>' for kind in ('s', 'u', 's', 's', 's', 'as', 'a{sv}', 'i')) + '<arg type="u" direction="out"/></method></interface></node>'
+    def notify(connection, sender, path, interface, method, values, invocation):
+        note(values)
+        invocation.return_value(GLib.Variant('(u)', (len(notices) + 1,)))
     bus.register_object('/org/freedesktop/Notifications', Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], notify, None, None)
     Gio.bus_own_name_on_connection(bus, 'org.freedesktop.Notifications', Gio.BusNameOwnerFlags.REPLACE, None, None)
 
@@ -109,17 +131,74 @@ class Field:
         self.child.wait(timeout=5)
 
 
-def press(chord):
-    """As a hand does it: the modifier goes down before the letter, not 12 ms before it as
-    xdotool's own chords. VOCO's paste may hold Shift for up to 24 ms more, which would make
-    a faster chord another one."""
-    modifier, letter = chord.split('+')
-    subprocess.run(['xdotool', 'keydown', modifier, 'sleep', '.05', 'key', letter, 'keyup', modifier],
-                   env=keyboard, check=True, timeout=5)
+class XTest:
+    """The private Xvfb's keyboard, which a nested compositor reads as its own."""
+    def __init__(self):
+        self.env = {**{k: v for k, v in os.environ.items() if k != 'XAUTHORITY'}, 'DISPLAY': os.environ['VOCO_DELIVERY_KEYBOARD_DISPLAY']}
+
+    def typing(self):
+        """Whether Shift is down on this X server: VOCO's own, under a paste."""
+        import ctypes
+        if not hasattr(self, 'x'):
+            self.x = ctypes.CDLL('libX11.so.6')
+            self.x.XOpenDisplay.restype = ctypes.c_void_p
+            self.display = ctypes.c_void_p(self.x.XOpenDisplay(self.env['DISPLAY'].encode()))
+            self.x.XDefaultRootWindow.restype = ctypes.c_ulong
+            self.root = ctypes.c_ulong(self.x.XDefaultRootWindow(self.display))
+        out = [ctypes.c_ulong(), ctypes.c_ulong()] + [ctypes.c_int() for _ in range(4)]
+        mask = ctypes.c_uint()
+        self.x.XQueryPointer(self.display, self.root, *map(ctypes.byref, out), ctypes.byref(mask))
+        return bool(mask.value & 1)
+
+    def chord(self, modifier, letter, gap, hold):
+        subprocess.run(['xdotool', 'keydown', modifier, 'sleep', str(gap), 'keydown', letter, 'sleep', str(hold), 'keyup', letter, 'keyup', modifier],
+                       env=self.env, check=True, timeout=10)
+
+
+class Mutter:
+    """A headless Shell's keyboard, through Mutter's RemoteDesktop as GNOME Remote Desktop's keys go."""
+    KEYS = dict(super=125, alt=56, shift=42, z=44, x=45, d=32)
+
+    def __init__(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.path = self.bus.call_sync('org.gnome.Mutter.RemoteDesktop', '/org/gnome/Mutter/RemoteDesktop', 'org.gnome.Mutter.RemoteDesktop',
+                                       'CreateSession', None, GLib.VariantType('(o)'), Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        self.session('Start')
+        # Mutter adds the keyboard at its first key: a lone Shift, which nothing binds.
+        for pressed in (True, False):
+            self.key('shift', pressed)
+
+    def session(self, method, params=None):
+        self.bus.call_sync('org.gnome.Mutter.RemoteDesktop', self.path, 'org.gnome.Mutter.RemoteDesktop.Session',
+                           method, params, None, Gio.DBusCallFlags.NONE, 3000, None)
+
+    def key(self, name, pressed):
+        self.session('NotifyKeyboardKeycode', GLib.Variant('(ub)', (self.KEYS[name], pressed)))
+
+    def typing(self):
+        state = self.bus.call_sync('org.gnome.Shell', '/org/voco/PrivateShellProbe', 'org.voco.PrivateShellProbe', 'GetInputState',
+                                   None, None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
+        return bool(json.loads(state)['modifiers'] & 1)
+
+    def chord(self, modifier, letter, gap, hold):
+        for name, pressed, wait in ((modifier, True, gap), (letter, True, hold), (letter, False, .002), (modifier, False, 0)):
+            self.key(name, pressed)
+            time.sleep(wait)
+
+
+def press(chord, gap=.05, hold=.02):
+    """As a hand does it: the modifier goes down before the letter."""
+    keyboard.chord(*chord.split('+'), gap, hold)
 
 
 def bound():
     subprocess.run([str(root / 'voco'), '--fix'], check=True, timeout=20)
+
+
+def will_say(clip, sentence=None):
+    """What the scripted recognizer hears next; the model hears the clip itself."""
+    if scripted:
+        (root / 'speech/say.txt').write_text(sentence or SENTENCES.get(clip, ''))
 
 
 def say(clip):
@@ -137,6 +216,7 @@ def listening(before, times=1):
 
 def fix(field, step, start, clip, title, wanted, stop=None):
     before, seen = counts(), len(notices)
+    will_say(clip)
     start()
     listening(before)
     ended = say(clip)
@@ -167,6 +247,7 @@ def answer(field, step, before, seen, title, wanted, ended, recordings=1):
 
 def dictate(field, clip, wanted):
     before = counts()
+    will_say(clip)
     press('super+x')
     listening(before)
     say(clip)
@@ -193,23 +274,96 @@ def fix_in(field):
     fix(field, 'words that belong nowhere', lambda: press('super+z'), 'elsewhere', 'Nothing changed', MEET % 'library')
     # Held past the repeat delay, it is one press.
     before, seen = counts(), len(notices)
-    subprocess.run(['xdotool', 'keydown', 'super', 'keydown', 'z', 'sleep', '1.2', 'keyup', 'z', 'keyup', 'super'], env=keyboard, check=True, timeout=10)
+    will_say('museum')
+    press('super+z', hold=1.2)
     listening(before)
     answer(field, 'a held Super+Z', before, seen, 'Text fixed', MEET % 'museum', say('museum'))
     # A new dictation right after, which the next fix ends and works on.
     before = counts()
+    will_say('dictation2')
     press('super+x')
     listening(before)
     say('dictation2')
     pump(.4)
     seen = len(notices)
+    will_say('final')
     press('super+z')
     listening(before, 2)
     answer(field, 'a fix while still dictating', before, seen, 'Text fixed', MEET % 'museum' + SEND % 'final', say('final'), recordings=2)
 
 
+def resources():
+    """What VOCO and its web process hold: files, threads and resident megabytes."""
+    pids, total = {app.pid}, dict(files=0, threads=0, mb=0)
+    for entry in sorted((int(name) for name in os.listdir('/proc') if name.isdigit())):
+        try:
+            status = dict(line.split(':', 1) for line in Path(f'/proc/{entry}/status').read_text().splitlines() if ':' in line)
+            if entry in pids or int(status['PPid']) in pids:
+                pids.add(entry)
+                total['files'] += len(os.listdir(f'/proc/{entry}/fd'))
+                total['threads'] += int(status['Threads'])
+                total['mb'] += int(status.get('VmRSS', '0').split()[0]) // 1024
+        except (OSError, KeyError):
+            continue
+    return dict(total, processes=len(pids))
+
+
+def idle():
+    """Nothing listens, types or fixes any more."""
+    wait_for(lambda: counts()['dictation_stop_to_idle'] >= counts()['recording_state_active'], 'VOCO to be idle')
+    pump(.3)
+
+
+def race(field, times):
+    """A fast Super+Z at any moment of VOCO's typing, every other time as VOCO's own Shift is down: each must end the dictation and start a fix, and
+    no letter of it may reach the field. A tone keeps the scripted recognizer talking."""
+    import random, wave
+    chance = random.Random(int(os.environ.get('VOCO_FIX_SEED', '1')))
+    with wave.open(str(root / 'tone.wav'), 'wb') as tone:
+        tone.setparams((1, 2, 16000, 0, 'NONE', None))
+        tone.writeframes(b''.join(int(8000 if at // 40 % 2 else -8000).to_bytes(2, 'little', signed=True) for at in range(16000 * 8)))
+    lost, typed = [], []
+    for trial in range(times):
+        before = counts()
+        # A dictation long enough to be typing at any moment of the press.
+        will_say(None, '@0.08 ' + ' '.join(['alpha', 'bravo', 'delta', 'echo'] * 40))
+        keyboard.chord('super', 'x', .05, .02)
+        listening(before)
+        player = subprocess.Popen(['paplay', '--device=fixture', str(root / 'tone.wav')])
+        pump(chance.uniform(1, 2.5))
+        gap = chance.choice((.002, .005, .01, .015, .02, .03, .05))
+        until = time.monotonic() + (2 if trial % 2 else 0)
+        while time.monotonic() < until and not keyboard.typing():
+            pass
+        press('super+z', gap, chance.choice((.01, .03, .06)))
+        end = time.monotonic() + 1.5
+        while counts()['fix_event_emitted'] == before['fix_event_emitted'] and time.monotonic() < end:
+            pump(.02)
+        if counts()['fix_event_emitted'] == before['fix_event_emitted']:
+            lost.append([gap, bool(trial % 2)])
+            press('super+z')
+        player.kill(); player.wait()
+        # The fix that now listens hears nothing and is ended.
+        try:
+            wait_for(lambda: counts()['recording_state_active'] >= before['recording_state_active'] + 2, 'the fix', 12)
+            pump(.4)
+            press('super+z')
+        except AssertionError as error:
+            print('race:', trial, error, notices[-1:], flush=True)
+        idle()
+        text = field.text()
+        if re.search('[zx]', text, re.I):
+            typed.append(text[-40:])
+        field.ask('clear')
+    result = dict(step='race', presses=times, lost=lost, letters=typed)
+    steps.append(result)
+    print(json.dumps(result), flush=True)
+    assert not lost and not typed, f'{len(lost)} of {times} presses were lost, {len(typed)} typed a letter'
+
+
 app = None
 try:
+    keyboard = Mutter() if os.environ['VOCO_DELIVERY_KEYBOARD_DISPLAY'] == 'mutter' else XTest()
     show_notifications()
     runtime = Path(os.environ['XDG_RUNTIME_DIR'])
     per_user = Path(f'/run/user/{os.getuid()}/pulse')
@@ -235,6 +389,11 @@ try:
     failures = []
     for kind in os.environ.get('VOCO_FIX_FIELDS', 'gtk3,gtk4,webkit').split(','):
         try:
+            if times := int(os.environ.get('VOCO_FIX_RACE', '0')):
+                field = Field(kind); field.kind = kind
+                race(field, times)
+                field.close()
+                continue
             fixes(kind)
         except (AssertionError, subprocess.SubprocessError) as error:
             failures.append(f'{kind}: {error}; the last notification: {notices[-1:]}')
