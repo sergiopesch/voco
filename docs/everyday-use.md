@@ -251,8 +251,9 @@ so it can fix text only in apps that share their text there.
 | Code editors on web pages | CodeMirror 6 works. Monaco does in its older form where long lines don't wrap; its newer one, Ace and CodeMirror 5 keep their text to themselves. |
 | Terminals, and editors that keep their text to themselves | VOCO can't fix text there. It says so and changes nothing. |
 
-The switch is **Fix text in more apps** in VOCO's settings. Turn it on, then
-close those apps and open them again. It turns on your desktop's own
+The switch is **Fix text in more apps** in VOCO's settings. Turn it on.
+Some apps, Firefox among them, notice when you come back to them; close the
+others, such as Chrome, and open them again. The switch turns on your desktop's own
 accessibility support:
 
 - Every app that supports accessibility then shares its text with the programs

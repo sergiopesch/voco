@@ -139,7 +139,9 @@ with the harness that covers it ([proof](#proof)).
   and Ubuntu set in every login, or with `org.a11y.Status` IsEnabled on. Firefox
   needs IsEnabled, or its own `accessibility.force_disabled` at -1. Nothing else
   starts either's: they ask only an environment variable, IsEnabled and GNOME's
-  toolkit-accessibility key, and only when the app starts.
+  toolkit-accessibility key. Chromium asks when it starts, and Firefox also when
+  the person comes back to its window; either goes on sharing, once it does,
+  until it is closed.
 - In a Wayland session Qt apps, KDE's among them, hide their text unless
   IsEnabled is on: Qt 6.4 reads it once, as the app starts, Qt 6.12 also while
   it runs, and Qt 5.15 mostly fails to follow it. In an X11 session the
@@ -149,8 +151,11 @@ with the harness that covers it ([proof](#proof)).
   person moves **Fix text in more apps** (`text_sharing.rs`), never on its own,
   never off under a screen reader, and never an app's own setting. at-spi2-core
   keeps it in GNOME's `toolkit-accessibility` key, so it lasts past the login.
-- Where no window says it is active, a fix refuses with `NotShared` and, while
-  the switch is off, names it.
+- Where no window says it is active a fix refuses with `NotShared`, and where one
+  does and shows no field, as Firefox's first does, with `NoField`; while the
+  switch is off, both name it.
+- Settings says one thing under the switch at a time: a second line stood below
+  the window's edge, unseen, when it told the person to open their apps again.
 - The snap has no switch and refuses every fix before it listens: snapd's
   `desktop-legacy` interface lets it reach the accessibility bus and each app's
   root object, but not a window's state, a field's text or a change to it. That

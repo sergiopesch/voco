@@ -2,12 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/dictationRecovery";
 import { setTextSharing, textSharing, type TextSharing as Sharing } from "@/lib/tauri";
 
+/** One text at a time: a second one stood below the window's edge, unseen,
+ * when it told the person to open their apps again. */
+function helper(on: boolean, kept: boolean, changed: boolean): string {
+  if (kept) return "On, because your screen reader needs it.";
+  if (changed) return on
+    ? "Some apps you have open share their text at once. Where VOCO still can't fix it, close the app and open it again."
+    : "Apps you have open still share their text until you close them.";
+  return on
+    ? "Firefox and other apps that hid their text now share it with the programs you run, which can slow them a little."
+    : "VOCO can change words it typed when you say them again, but Firefox and some other apps hide their text from it. This turns on your desktop's accessibility support: apps then share their text with the programs you run, which can slow them a little.";
+}
+
 /** The switch itself, for what the desktop says now. */
 export function TextSharingSwitch({ sharing, wanted, changed, error, onChoose }: {
   sharing: Sharing;
   /** Where the person moved it, until the desktop has answered. */
   wanted: boolean | null;
-  /** Moved since Settings opened: open apps haven't noticed yet. */
+  /** Moved since Settings opened, also back again: most open apps haven't noticed. */
   changed: boolean;
   error: string | null;
   onChoose: (on: boolean) => void;
@@ -21,11 +33,7 @@ export function TextSharingSwitch({ sharing, wanted, changed, error, onChoose }:
         <label className="voco-field voco-preferences__field-row"><span>Fix text in more apps</span>
           <input type="checkbox" role="switch" checked={on} disabled={kept || wanted !== null} aria-describedby="voco-text-sharing-helper"
             onChange={event => onChoose(event.target.checked)} /></label>
-        <p className="voco-preferences__helper" id="voco-text-sharing-helper">{kept
-          ? "On, because your screen reader needs it."
-          : on ? "Firefox and other apps that hid their text now share it with the programs you run, which can slow them a little."
-          : "Firefox and some other apps hide their text, so VOCO can't fix it there. This turns on your desktop's accessibility support: apps then share their text with the programs you run, which can slow them a little."}</p>
-        {changed ? <p className="voco-preferences__helper" role="status">Close your open apps and open them again for this to take effect.</p> : null}
+        <p className="voco-preferences__helper" id="voco-text-sharing-helper" aria-live="polite">{helper(on, kept, changed)}</p>
         {error ? <div className="voco-inline-note voco-inline-note--error" role="alert">{error}</div> : null}
       </div>
     </div>
@@ -39,13 +47,17 @@ export function TextSharing() {
   const [sharing, setSharing] = useState<Sharing | null>(null);
   const [wanted, setWanted] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const opened = useRef<boolean | null>(null);
+  const [moved, setMoved] = useState(false);
+  const last = useRef<boolean | null>(null);
+  function show(now: Sharing | null) {
+    if (now && last.current !== null && last.current !== now.on) setMoved(true);
+    last.current = now?.on ?? last.current;
+    setSharing(now);
+  }
   useEffect(() => {
     let left = false;
     const read = () => void textSharing().then(now => {
-      if (left) return;
-      opened.current ??= now?.on ?? null;
-      setSharing(now);
+      if (!left) show(now);
     }, () => {});
     read();
     window.addEventListener("focus", read);
@@ -55,7 +67,7 @@ export function TextSharing() {
     setWanted(on);
     setError(null);
     try {
-      setSharing(await setTextSharing(on));
+      show(await setTextSharing(on));
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -63,5 +75,5 @@ export function TextSharing() {
   }
   if (!sharing) return null;
   return <TextSharingSwitch sharing={sharing} wanted={wanted} error={error}
-    changed={wanted === null && opened.current !== null && opened.current !== sharing.on} onChoose={on => void choose(on)} />;
+    changed={wanted === null && moved} onChoose={on => void choose(on)} />;
 }
