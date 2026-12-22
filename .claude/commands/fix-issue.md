@@ -28,8 +28,8 @@ throwaway test machine, never in the maintainer's own session.
    this issue needs. Add a test that fails without the change wherever a test
    can show the problem, and update the docs the change makes wrong.
 5. **Check.** Run the focused checks, then the gates in AGENTS.md that the
-   change touches, then the same reproduction as step 2 on a build with the
-   fix. Keep failures and attempt counts, not only successes.
+   change touches and the proof [verify](../skills/verify/SKILL.md) names, then
+   the same reproduction as step 2 on a build with the fix. Keep failures and attempt counts, not only successes.
 6. **Open one pull request** against `master` with `Closes #N`, the cause, the
    change and the evidence. Answer the review bot's findings. Merge only
    through the queue and only as the maintainer's rules allow.

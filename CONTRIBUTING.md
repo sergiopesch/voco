@@ -115,7 +115,8 @@ The renderer, desktop and speech-model suites run separately. The desktop suites
 need Linux, and several need Bubblewrap, Xvfb, GNOME Shell or the provisioned
 runtime.
 [Testing](docs/testing/README.md) lists each suite, what it needs and which CI job
-runs it.
+runs it, and [Verify](.claude/skills/verify/SKILL.md) says which of them prove a
+change to each part of VOCO, and how long they take.
 
 Two commands measure VOCO end to end on Linux, and each writes an evidence folder
 to keep out of the repository:
