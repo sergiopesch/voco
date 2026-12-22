@@ -55,6 +55,7 @@ try {
             return {status:'restart',detail:'Panel enabled. Sign out and back in to load it; saving your work first is recommended.',canEnable:false};
           }
           if (command === 'trace_hotkey_event') return;
+          if (command === 'text_sharing') return {on:false,screenReader:false};
           // Read-only: the fixture installs nothing, so Updates offers no Install update.
           if (command === 'update_install_availability') return {available:false};
           if (command === 'update_install_status') return null;
