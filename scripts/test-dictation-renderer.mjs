@@ -47,6 +47,8 @@ export const getPortalSetupStatus = async () => ({applies:false,typingAllowed:fa
 export const allowPortalTyping = getPortalSetupStatus;
 export const holdGnomeShortcut = getPortalSetupStatus;
 export const chooseGnomeShortcut = getPortalSetupStatus;
+export const textSharing = async () => null;
+export const setTextSharing = async (on) => ({on,screenReader:false});
 export const openProblemReport = async () => { calls.push(['openProblemReport']); };
 export const beginDesktopTyping = async () => { calls.push(['beginDesktopTyping']); };
 export const openExternalUrl = async (url) => { calls.push(['openExternalUrl', url]); };
