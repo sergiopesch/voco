@@ -9,7 +9,7 @@ or `within` one, after a random key event, where Shift or Control may be down.
 Where words were lost, it then presses Ctrl+Z, at most eight times.
 Prints one JSON line for each try. Synthetic text only.
 
-VOCO_TRIES is the tries of each kind (default 20) and VOCO_SEED the random seed.
+VOCO_SPACE=0 leaves out the space a dictation ends with. VOCO_TRIES is the tries of each kind (default 20) and VOCO_SEED the random seed.
 """
 import collections
 import importlib.util
@@ -27,9 +27,16 @@ spec.loader.exec_module(browsers)
 from gi.repository import GLib  # noqa: E402
 
 os.environ["VOCO_FIX_KEYS"] = "1"
+# x comes during the fix itself, not while the person still speaks.
+os.environ["VOCO_FIX_SPEAK_MS"] = "0"
+import fix_text_session  # noqa: E402
+fix_text_session.SPEAK_MS = "0"
+# As VOCO types it, with a space at its end; "0" leaves that out.
+if os.environ.get("VOCO_SPACE", "1") == "1":
+    browsers.PASTED, browsers.FIXED = browsers.PASTED + " ", browsers.FIXED + " "
 TRIES = int(os.environ.get("VOCO_TRIES", "20"))
 chance = random.Random(int(os.environ.get("VOCO_SEED", "1")))
-X, FIX_SECONDS, FIX_EVENTS = 45, 1.6, 100
+X, FIX_SECONDS, FIX_EVENTS = 45, 2, 110
 plans = [(kind, chance.uniform(0, FIX_SECONDS) if kind == "between" else chance.randrange(FIX_EVENTS))
          for kind in ("between", "within") for _ in range(TRIES)]
 counts = collections.Counter()
@@ -47,7 +54,7 @@ def verdict(outcome, start, end):
     return f"{'not sure' if outcome == 'uncertain' else outcome}, {text}"
 
 
-def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env):
+def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env, *_more):
     how, when = plans[int(result["case"])]
     browsers.pump(0.3)
     start = state()
@@ -64,7 +71,7 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
             press(keyboard, X, False)
 
     def now():
-        events[1] = events[0]
+        events[1] = events[0] or 1
         press(keyboard, X, True)
         press(keyboard, X, False)
         return False

@@ -410,6 +410,13 @@ fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
                     };
                     assert!(whole, "{kind:?} {step} {index} {text:?}");
                 }
+                // Nor is it said that nothing changed.
+                if matches!(outcome, FieldOutcome::Refused { .. }) {
+                    assert!(
+                        text.replace('x', "") == format!("Dear Sam, {PASTED}"),
+                        "{kind:?} {step} {index} {outcome:?} {text:?}"
+                    );
+                }
             }
         }
     }

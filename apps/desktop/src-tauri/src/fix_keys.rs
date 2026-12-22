@@ -84,6 +84,7 @@ pub(crate) trait Desk {
 /// someone pastes it.
 const BLANK: &str = " ";
 const LEFT: &str = "words may still be selected";
+const LOST: &str = "a key may have replaced what the question selected";
 const POLL: Duration = Duration::from_millis(12);
 /// How long an app gets to copy with nothing selected, which most never do.
 const NO_ANSWER: Duration = Duration::from_millis(140);
@@ -204,8 +205,8 @@ enum Asked {
         /// The copy left out the space the text ends with.
         unspaced: bool,
     },
-    /// It is a field, and holds something else there.
-    Other,
+    /// It is a field, and holds something else there: what it copied.
+    Other(String),
     /// Nothing came back: a terminal, a password, or an app with no such keys.
     Silent,
     /// The keys didn't go out, or go elsewhere now.
@@ -278,7 +279,7 @@ impl Field<'_> {
         if !self.desk.put(marker) {
             return Asked::Stopped(Refusal::PasteHeldBack);
         }
-        let mut answered = false;
+        let mut answered = None;
         while pages <= PAGES {
             let let_go = match self.qt || proven {
                 true => Chord::Right,
@@ -307,7 +308,7 @@ impl Field<'_> {
                     unspaced: text.ends_with(' ') && !now.trim_end_matches('\n').ends_with(' '),
                 };
             }
-            answered = true;
+            answered = Some(now.clone());
             let part = now.trim_end();
             if part.is_empty() || !text.trim_end().ends_with(part) {
                 break;
@@ -315,10 +316,7 @@ impl Field<'_> {
             old = now;
             pages *= 2;
         }
-        match answered {
-            true => Asked::Other,
-            false => Asked::Silent,
-        }
+        answered.map_or(Asked::Silent, Asked::Other)
     }
 
     fn change(&self, unread: Refusal) -> FieldOutcome {
@@ -332,23 +330,34 @@ impl Field<'_> {
         }
         let line = self.read(BLANK, NO_ANSWER, |_| false);
         let of_this = |line: &str| line.contains(self.pasted.trim_end());
-        if line.is_some_and(|line| !line.trim().is_empty() && !of_this(&line)) {
+        if line
+            .as_deref()
+            .is_some_and(|line| !line.trim().is_empty() && !of_this(line))
+        {
             return refused(Refusal::Selection);
         }
         // An editor busy following the page's selection may miss the first
         // question. A second one does no more than the first where none answers.
-        let asked = match self.ask(&self.pasted, BLANK, 1, false) {
-            Asked::Silent => self.ask(&self.pasted, BLANK, 1, false),
-            asked => asked,
+        let (asked, missed) = match self.ask(&self.pasted, BLANK, 1, false) {
+            Asked::Silent => (self.ask(&self.pasted, BLANK, 1, false), true),
+            asked => (asked, false),
         };
         let (head, pages) = match asked {
             Asked::Holds { head, pages, .. } => (head, pages),
-            Asked::Other if self.qt => return refused(Refusal::Moved),
-            Asked::Other => {
-                return match self.send(&back_to_the_caret(1)) {
-                    Ok(()) => refused(Refusal::Moved),
-                    Err(_) => uncertain(LEFT),
-                }
+            // A key pressed in the question that went unanswered may have taken
+            // the page: what copies now would then be all that is left.
+            Asked::Other(_) if missed => return self.let_go_of_pages(uncertain(LOST)),
+            Asked::Other(held) => {
+                // An editor that copied its line showed the dictation there a
+                // moment ago, and the text up to the caret begins as it did.
+                let last = held.trim_end().rsplit('\n').next().unwrap_or_default();
+                let of_line = line.is_none_or(|line| {
+                    line.trim().is_empty() || line.lines().any(|line| line.starts_with(last))
+                });
+                return match of_line {
+                    true => self.moved(&held),
+                    false => self.let_go_of_pages(uncertain(LOST)),
+                };
             }
             Asked::Silent => return refused(unread),
             Asked::Stopped(reason) => return refused(reason),
@@ -356,6 +365,45 @@ impl Field<'_> {
         match self.select(&head, pages) {
             Ok(()) => self.write(&head, pages),
             Err(outcome) => outcome,
+        }
+    }
+
+    /// Lets go of what the question may have left selected.
+    fn let_go_of_pages(&self, then: FieldOutcome) -> FieldOutcome {
+        if self.qt {
+            return then;
+        }
+        match self.send(&back_to_the_caret(1)) {
+            Ok(()) => then,
+            Err(_) => uncertain(LEFT),
+        }
+    }
+
+    /// The field holds something else before the caret, `held`. It is copied
+    /// once more, on the way back to the caret: a key pressed within the
+    /// question replaced the page it had selected, which is no refusal that
+    /// left the text alone.
+    fn moved(&self, held: &str) -> FieldOutcome {
+        if !self.desk.put(BLANK) {
+            return self.let_go_of_pages(uncertain(LEFT));
+        }
+        let [up, right] = back_to_the_caret(1);
+        let mut look = vec![up, Chord::Copy, right];
+        if self.qt {
+            look.insert(1, Chord::Home);
+        }
+        if self.send(&look).is_err() {
+            let _ = self.send(&[Chord::Right]);
+            return uncertain(LEFT);
+        }
+        let held = held.trim_end();
+        let same = |now: &str| {
+            let now = now.trim_end();
+            !now.is_empty() && (now.ends_with(held) || held.ends_with(now))
+        };
+        match self.read(BLANK, ANSWER, same) {
+            Some(now) if same(&now) => refused(Refusal::Moved),
+            _ => uncertain(LOST),
         }
     }
 
@@ -593,7 +641,7 @@ impl Field<'_> {
                     };
                 }
                 Asked::Stopped(_) => return uncertain("the window after the paste"),
-                Asked::Other | Asked::Silent => self.desk.sleep(TRY_AGAIN),
+                Asked::Other(_) | Asked::Silent => self.desk.sleep(TRY_AGAIN),
             }
         }
         uncertain("the text after the paste")
