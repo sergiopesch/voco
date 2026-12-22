@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Fixing text in real fields, in a private headless session.
 
-    dbus-run-session -- /usr/bin/python3 scripts/test-fix-text.py TEST_BINARY
+    dbus-run-session -- /usr/bin/python3 scripts/test-fix-text-native.py TEST_BINARY
 
 TEST_BINARY is the desktop crate's library test binary (cargo test --lib
 --no-run). For each field and case, the harness opens an app with one focused

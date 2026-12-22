@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Fixing text in real fields, in a headless GNOME Shell on Wayland.
 
-    dbus-run-session -- /usr/bin/python3 scripts/test-fix-text.py TEST_BINARY
+    dbus-run-session -- /usr/bin/python3 scripts/test-fix-text-browsers.py TEST_BINARY
 
 TEST_BINARY is the desktop crate's library test binary (cargo test --lib
 --no-run). For each field and case, the harness opens a synthetic window with
@@ -45,7 +45,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
 BINARY = sys.argv[1]
-DISPLAY = "voco-fix-test"
+DISPLAY = os.environ.get("VOCO_FIX_DISPLAY", f"voco-fix-{os.getpid()}")
 
 FIELD = r"""
 import sys, gi
@@ -182,17 +182,24 @@ class Keyboard:
             time.sleep(0.012)
 
 
-def x_display():
-    """XWayland's display and authority, which the Shell started: VOCO copies
-    through xclip on GNOME Wayland too, and Mutter hands the text on."""
-    sockets = sorted(os.listdir("/tmp/.X11-unix"), key=lambda name: os.stat(os.path.join("/tmp/.X11-unix", name)).st_mtime)
-    runtime = os.environ["XDG_RUNTIME_DIR"]
-    authorities = sorted((name for name in os.listdir(runtime) if name.startswith(".mutter-Xwaylandauth.")),
-                         key=lambda name: os.stat(os.path.join(runtime, name)).st_mtime)
-    env = {"DISPLAY": ":" + sockets[-1].lstrip("X")}
-    if authorities:
-        env["XAUTHORITY"] = os.path.join(runtime, authorities[-1])
-    return env
+def x_display(shell):
+    """XWayland's display and authority, from the command line of the one this
+    Shell started: VOCO copies through xclip on GNOME Wayland too, and Mutter
+    hands the text on. Other runs' Shells share /tmp/.X11-unix."""
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or not ours(int(entry), shell.pid):
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline") as file:
+                words = file.read().split("\0")
+        except OSError:
+            continue
+        if os.path.basename(words[0]) == "Xwayland":
+            env = {"DISPLAY": next(word for word in words[1:] if word.startswith(":"))}
+            if "-auth" in words:
+                env["XAUTHORITY"] = words[words.index("-auth") + 1]
+            return env
+    raise SystemExit("The Shell started no XWayland")
 
 
 def serve_pastes(child, folder, keyboard, x_env, timeout=60):
@@ -464,7 +471,8 @@ BROWSER_CASES = ("address-bar", "find-bar", "other-window", "unreadable-window")
 CASES = {name: case for name, case in CASES_ALL.items()
          if name in os.environ.get("VOCO_FIX_CASES", " ".join(CASES_ALL)).split()}
 FIELDS = os.environ.get("VOCO_FIX_FIELDS",
-                        "3-entry 3-textview 4-entry 4-textview 3-password gedit gnome-text-editor webkit-textarea").split()
+                        " ".join(f"{app}-{kind}" for app in ("chromium", "electron", "firefox", "webkit")
+                                 for kind in ("textarea", "input", "password", "contenteditable", "paragraphs"))).split()
 
 
 def pump(seconds):
@@ -835,7 +843,7 @@ def main():
         probe("HideOverview")
         keyboard = Keyboard()
         pump(1)
-        x_env = x_display()
+        x_env = x_display(shell)
         pages = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
         threading.Thread(target=pages.serve_forever, daemon=True).start()
         if SESSION == "enabled":
