@@ -229,8 +229,9 @@ changes only that.
   doesn't speak.
 - VOCO can't fix text in a terminal and never changes a password field.
 - Fixing reads the field through your desktop's accessibility service. Apps
-  that don't share their text there, such as Chrome and Electron apps unless
-  their accessibility support is on, can't be fixed yet.
+  that don't share their text there can't be fixed yet: Chrome and Electron
+  apps unless their accessibility support is on and, on Wayland, most Qt apps,
+  KDE's among them.
 
 On GNOME with the snap, VOCO adds Super+Z to GNOME's keyboard shortcuts as
 "VOCO fix" when it starts after setup. On X11, VOCO listens for Super+Z itself.

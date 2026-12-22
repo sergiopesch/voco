@@ -40,14 +40,14 @@ setup and pull requests.
   be the focused, editable text of the active window, read through the
   accessibility bus (`fix_field.rs`), with nothing selected and the text before
   the caret ending exactly with what VOCO pasted; the change goes through the
-  field's EditableText, or else its selection and one paste, and counts only
-  when the whole text reads back as fixed. Anything else refuses and changes
-  nothing: terminals and password fields always. Refusing is normal, and the
-  notification says why without naming a word. VOCO keeps the last
-  dictation's pasted text, at most its last 4,000 characters, in memory only,
-  until the next dictation or a paste it can't account for; it never reaches
-  disk, logs, metrics, the crash journal or Review, and neither do the words
-  said for a fix or the field's text.
+  field's EditableText, or else, and in every Qt field, its selection and one
+  paste, and counts only when the whole text reads back as fixed. Anything else
+  refuses and changes nothing: terminals and password fields always. Refusing
+  is normal, and the notification says why without naming a word. VOCO keeps
+  the last dictation's pasted text, at most its last 4,000 characters, in
+  memory only, until the next dictation or a paste it can't account for; it
+  never reaches disk, logs, metrics, the crash journal or Review, and neither
+  do the words said for a fix or the field's text.
 - No assistant, conversation, enhancement, appearance or per-app settings.
   A fix reads the field it changes and refuses terminals and password fields,
   never more per app than that.
@@ -1087,11 +1087,32 @@ and the update check. [The snap](#the-snap) lists its rules.
   the selection reads back three ways, and its paste goes through
   `desktop_paste_after`, whose origin, lock and modifier checks still run. A
   rung that fails puts the caret and selection back or reports uncertain.
-- `scripts/test-fix-text.py` makes real fixes in a headless GNOME Shell on
-  Wayland, in GTK 3 and GTK 4 entries and text views, a GTK 3 password entry,
-  gedit, GNOME Text Editor and a WebKitGTK textarea: fixed where it should be,
-  and untouched after a selection, a moved caret, typing after the paste or in
-  the password field.
+- Qt fields always take the select-and-paste rung, and so does a field that
+  names no toolkit. Qt's EditableText sets a line edit's text anew, which
+  clears its undo history and sends no `textEdited`, and a paste is one undo
+  step where EditableText takes two (`edits_through_interface`). A paste that
+  would be empty, or begin with a space, takes the word before along
+  (`paste_over`).
+- Never list the children of a list or table with more than a thousand: a
+  LibreOffice Calc sheet has two billion, and listing them froze LibreOffice
+  (`walkable_children`).
+- An app that hides its text is refused, and VOCO never makes it show it. In a
+  Wayland session Qt apps, KDE's among them, hide theirs unless the
+  accessibility interface is on (org.a11y.Status IsEnabled, off by default on
+  GNOME and Plasma): Qt 6.4 reads that once, as the app starts, Qt 6.12 also
+  while it runs, and Qt 5.15 mostly fails to follow it at all. In an X11
+  session the accessibility bus puts its address on the root window, and Qt 5
+  and Qt 6.12 apps show their text unasked; Qt 6.4 apps don't.
+- `scripts/test-fix-text.py` makes real fixes in private sessions: a headless
+  GNOME Shell on Wayland, and with `VOCO_FIX_SESSION` KWin's Wayland session or
+  an X11 one. By default it covers GTK 3 and GTK 4 entries and text views, a
+  GTK 3 password entry, gedit, GNOME Text Editor and a WebKitGTK textarea:
+  fixed where it should be, and untouched after a selection, a moved caret,
+  typing after the paste or in the password field. `VOCO_FIX_FIELDS` names Qt 5,
+  Qt 6 and Qt Quick fields, Kate, KWrite, FeatherPad, Konsole, and LibreOffice
+  Writer and Calc, which it also undoes, fixes twice and dictates into again.
+  Each platform and accessibility condition is a field of its own there: never
+  report a pass under one as a pass by default.
 
 ### Review and the crash journal
 

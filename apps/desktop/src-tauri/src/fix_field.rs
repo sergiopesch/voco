@@ -13,7 +13,8 @@
 //!   VOCO pasted, and whose offsets are sure. Anything else refuses, and a
 //!   refusal leaves the field untouched.
 //! - Change it through EditableText where the field offers it, otherwise by
-//!   selecting the words through the interface and pasting over them.
+//!   selecting the words through the interface and pasting over them, as in
+//!   every Qt field (`edits_through_interface`).
 //! - Report a change only when the whole text reads back as asked, the caret
 //!   stands at the end of the changed text and nothing is selected.
 //!
@@ -34,16 +35,22 @@ const FIND_DEADLINE: Duration = Duration::from_millis(2500);
 /// How long the field may take to show a change.
 const SETTLE_DEADLINE: Duration = Duration::from_secs(3);
 const MAX_NODES: usize = 20_000;
+/// The most children a list or table may have and still be walked into.
+const MAX_MANAGED_CHILDREN: i32 = 1_000;
 
 const STATE_ACTIVE: u32 = 1;
 const STATE_EDITABLE: u32 = 7;
 const STATE_FOCUSED: u32 = 12;
 const STATE_SHOWING: u32 = 25;
+const STATE_MANAGES_DESCENDANTS: u32 = 31;
 const ROLE_PASSWORD_TEXT: u32 = 40;
 const ROLE_TERMINAL: u32 = 60;
 const ROLE_APPLICATION: u32 = 75;
 const ROLE_DESKTOP_FRAME: u32 = 14;
 const ROLE_FILLER: u32 = 20;
+const ROLE_DIALOG: u32 = 16;
+const ROLE_FRAME: u32 = 23;
+const ROLE_WINDOW: u32 = 69;
 
 /// What became of a fix in the field.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -82,7 +89,7 @@ pub enum Refusal {
     OffsetsUnsure,
     /// The selection or caret didn't read back as asked; nothing was sent.
     NotPlaced,
-    /// A removal needs EditableText, which this field doesn't offer.
+    /// There is no word beside a removal to paste over.
     CantRemove,
     /// The paste that would have made the change sent no keys.
     PasteHeldBack,
@@ -190,6 +197,23 @@ impl Bus {
             .collect()
     }
 
+    /// The children of an object in these states to look for a field in. A
+    /// Calc sheet has two billion cells for children, and LibreOffice answers
+    /// nothing, the keyboard included, while it lists them: it was still
+    /// frozen after 20 s. The text being edited in a cell is no child of the
+    /// sheet.
+    fn walkable_children(&self, obj: &Obj, states: u64) -> Vec<Obj> {
+        if states & (1 << STATE_MANAGES_DESCENDANTS) != 0
+            && !self
+                .property(obj, "org.a11y.atspi.Accessible", "ChildCount")
+                .and_then(|count| count.get::<i32>())
+                .is_some_and(|count| (0..=MAX_MANAGED_CHILDREN).contains(&count))
+        {
+            return Vec::new();
+        }
+        self.children(obj)
+    }
+
     fn states(&self, obj: &Obj) -> u64 {
         self.accessible(obj, "GetState")
             .and_then(|reply| reply.child_value(0).get::<Vec<u32>>())
@@ -222,13 +246,12 @@ impl Bus {
         (!name.is_empty() && path.as_str() != "/org/a11y/atspi/null").then_some((name, path))
     }
 
-    fn toolkit(&self, obj: &Obj) -> String {
+    fn toolkit(&self, obj: &Obj) -> Option<String> {
         let app = self
             .accessible(obj, "GetApplication")
             .and_then(|reply| reply.child_value(0).get::<(String, ObjectPath)>());
         app.and_then(|app| self.property(&app, "org.a11y.atspi.Application", "ToolkitName"))
             .and_then(|name| name.get::<String>())
-            .unwrap_or_default()
     }
 
     fn text_call(&self, obj: &Obj, method: &str, args: Option<Variant>) -> Option<Variant> {
@@ -432,7 +455,11 @@ impl Walk<'_> {
                     Some(ROLE_PASSWORD_TEXT) => return Err(Refusal::Password),
                     _ if states & (1 << STATE_EDITABLE) != 0 => {
                         // Only its own children can hold a deeper one.
-                        stack = bus.children(&node).into_iter().rev().collect();
+                        stack = bus
+                            .walkable_children(&node, states)
+                            .into_iter()
+                            .rev()
+                            .collect();
                         found = Some(node);
                         continue;
                     }
@@ -448,7 +475,7 @@ impl Walk<'_> {
             {
                 continue;
             }
-            stack.extend(bus.children(&node).into_iter().rev());
+            stack.extend(bus.walkable_children(&node, states).into_iter().rev());
         }
         Ok(found)
     }
@@ -462,7 +489,12 @@ fn window_active(bus: &Bus, field: &Obj) -> bool {
     let mut node = field.clone();
     for _ in 0..60 {
         let Some(parent) = bus.parent(&node) else {
-            return false;
+            // LibreOffice's window now and then names no application as its
+            // parent (3 of 16 Calc windows).
+            return matches!(
+                bus.role(&node),
+                Some(ROLE_FRAME | ROLE_WINDOW | ROLE_DIALOG)
+            ) && bus.states(&node) & (1 << STATE_ACTIVE) != 0;
         };
         if matches!(
             bus.role(&parent),
@@ -569,15 +601,31 @@ fn settle(bus: &Bus, obj: &Obj, expected: &[char], caret: usize, unit: Unit) -> 
     verified(bus, obj, expected, caret, unit)
 }
 
-/// The length InsertText takes beside its text: bytes, as libatspi documents
-/// and ATK and GTK take it, but UTF-16 code units for Qt, which resizes the
-/// text to it and pads a longer one with NUL.
-fn insert_length(toolkit: &str, text: &str) -> i32 {
-    if toolkit.eq_ignore_ascii_case("qt") {
-        text.encode_utf16().count() as i32
-    } else {
-        text.len() as i32
+/// Whether the words change through EditableText. Qt makes that change behind
+/// the app's back: a line edit's text is set anew, twice, which clears its undo
+/// history and never tells the app that the person edited it (`textEdited`),
+/// and a text edit takes two undo steps with the words missing in between. A
+/// paste is one edit and one undo step there. Qt also takes InsertText's length
+/// in UTF-16 code units and pads a longer one with NUL, where the rest take
+/// bytes, so a field that doesn't say its toolkit gets a paste too.
+fn edits_through_interface(toolkit: Option<&str>) -> bool {
+    toolkit.is_some_and(|name| !name.is_empty() && !name.eq_ignore_ascii_case("qt"))
+}
+
+/// Where a paste for the edit starts in the pasted text, a char index, and
+/// what it pastes. A paste can't remove words, and one with a space at its
+/// edge loses it in some fields and gets a no-break space in others. The rule
+/// removes and inserts words right after another word: that word goes along.
+fn paste_over(pasted: &[char], start: usize, replacement: &str) -> (usize, String) {
+    if !replacement.is_empty() && replacement.trim() == replacement {
+        return (start, replacement.to_string());
     }
+    let word = pasted[..start]
+        .iter()
+        .rposition(|c| c.is_whitespace())
+        .map_or(0, |space| space + 1);
+    let before: String = pasted[word..start].iter().collect();
+    (word, before + replacement)
 }
 
 /// Makes `edit` to `pasted`, the text VOCO pasted last, in the focused field.
@@ -632,11 +680,11 @@ pub fn change(
         .interfaces(&field)
         .iter()
         .any(|name| name == "org.a11y.atspi.EditableText")
+        && edits_through_interface(bus.toolkit(&field).as_deref())
     {
         // EditableText counts in the unit its Text interface reads back in:
-        // code points in GTK, UTF-16 in Qt and LibreOffice, an emoji before
-        // the change included (research/voice-correction-checked-2026-11).
-        let toolkit = bus.toolkit(&field);
+        // code points in GTK, UTF-16 in LibreOffice, an emoji before the
+        // change included (research/voice-correction-checked-2026-11).
         let mut acted = false;
         if end > start {
             acted |= bus.edit(
@@ -647,10 +695,11 @@ pub fn change(
         }
         if !replacement.is_empty() {
             let text = edit.replacement.as_str();
+            // The length is in bytes, as libatspi documents and ATK and GTK take it.
             acted |= bus.edit(
                 &field,
                 "InsertText",
-                (at(base + start), text, insert_length(&toolkit, text)).to_variant(),
+                (at(base + start), text, text.len() as i32).to_variant(),
             );
         }
         let after = read(&bus, &field);
@@ -673,10 +722,12 @@ pub fn change(
         }
     }
 
-    if replacement.is_empty() {
+    let (paste_start, paste_text) = paste_over(&pasted_chars, start, &edit.replacement);
+    if paste_text.is_empty() {
         return refused(Refusal::CantRemove);
     }
-    let (from, to) = (at(base + start), at(base + end));
+    let words = &chars[base + paste_start..base + end];
+    let (from, to) = (at(base + paste_start), at(base + end));
     let mut placed = false;
     let mut place = || {
         placed = if from == to {
@@ -690,20 +741,28 @@ pub fn change(
             // them and the caret at one of its ends. Chromium reads a selection
             // back one lower for each character outside the Basic Multilingual
             // Plane before it, which this refuses.
-            bus.select(&field, from, to)
-                && bus
-                    .selections(&field)
-                    .is_some_and(|ranges| ranges.first() == Some(&(from, to)))
-                && bus.text(&field, from, to).is_some_and(|text| {
-                    fold(&text) == fold(&chars[base + start..base + end].iter().collect::<String>())
-                })
-                && bus
-                    .caret(&field)
+            let selected = || {
+                bus.select(&field, from, to)
+                    && bus
+                        .selections(&field)
+                        .is_some_and(|ranges| ranges == [(from, to)])
+                    && bus
+                        .text(&field, from, to)
+                        .is_some_and(|text| fold(&text) == fold(&words.iter().collect::<String>()))
+            };
+            let caret_at_an_end = || {
+                bus.caret(&field)
                     .is_some_and(|caret| caret == from || caret == to)
+            };
+            // KTextEditor, Kate's and KWrite's, selects and leaves the caret
+            // where it was: put it at the words' end and select them again.
+            selected()
+                && (caret_at_an_end()
+                    || (bus.set_caret(&field, to) && selected() && caret_at_an_end()))
         };
         placed
     };
-    match paste(&edit.replacement, &mut place) {
+    match paste(&paste_text, &mut place) {
         Ok(()) if settle(&bus, &field, &expected, new_caret, unit) => FieldOutcome::Changed {
             method: Method::SelectAndPaste,
         },
@@ -804,8 +863,23 @@ mod tests {
     }
 
     #[test]
-    fn qt_takes_utf16_lengths_and_the_rest_bytes() {
-        assert_eq!(insert_length("Qt", "café🙂"), 6);
-        assert_eq!(insert_length("GTK", "café🙂"), 9);
+    fn a_paste_takes_the_word_before_where_it_has_no_word_of_its_own() {
+        let pasted: Vec<char> = "meet at the the café on Friday".chars().collect();
+        let over = |start, replacement| paste_over(&pasted, start, replacement);
+        assert_eq!(over(16, "pier"), (16, "pier".into()));
+        // The words after "the" go, or more come after it.
+        assert_eq!(over(11, ""), (8, "the".into()));
+        assert_eq!(over(11, " north"), (8, "the north".into()));
+        assert_eq!(over(4, ""), (0, "meet".into()));
+        assert_eq!(over(0, ""), (0, String::new()));
+    }
+
+    #[test]
+    fn qt_and_a_silent_toolkit_get_a_paste() {
+        assert!(edits_through_interface(Some("gtk")));
+        assert!(edits_through_interface(Some("GTK")));
+        assert!(!edits_through_interface(Some("Qt")));
+        assert!(!edits_through_interface(Some("")));
+        assert!(!edits_through_interface(None));
     }
 }
