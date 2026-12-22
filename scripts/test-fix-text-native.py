@@ -698,7 +698,8 @@ class KwinWayland(PrivateX):
         os.chmod(binary, 0o755)
         self.spawn([binary, "--x11-display", self.display, "--width", "1280",
                     "--height", "900", "--socket", DISPLAY, "--xwayland", "--no-lockscreen", "--no-kactivities",
-                    "--no-global-shortcuts", f"sh -c 'env > {told}.part; mv {told}.part {told}; exec tail -f --pid=$PPID /dev/null'"],
+                    "--no-global-shortcuts",
+                    f"sh -c 'HELD=$$ env > {told}.part; mv {told}.part {told}; exec sleep infinity'"],
                    desktop)
         deadline = time.monotonic() + 40
         while not (os.path.exists(socket) and os.path.exists(told)):
@@ -706,6 +707,7 @@ class KwinWayland(PrivateX):
             assert time.monotonic() < deadline, f"KWin did not start; see {self.log.name}"
             pump(0.2)
         given = dict(line.split("=", 1) for line in open(told).read().splitlines() if "=" in line)
+        self.held = int(given["HELD"])
         self.x_env = {name: given[name] for name in ("DISPLAY", "XAUTHORITY") if name in given}
         self.x_env["WAYLAND_DISPLAY"] = DISPLAY
         self.app_env = {**self.x_env, **desktop}
@@ -720,6 +722,11 @@ class KwinWayland(PrivateX):
     def activate(self, pids):
         # KWin gives a new window the keyboard.
         return bool(pids)
+
+    def stop(self):
+        # KWin leaves what it started running.
+        os.kill(self.held, signal.SIGTERM)
+        super().stop()
 
 
 def main():
