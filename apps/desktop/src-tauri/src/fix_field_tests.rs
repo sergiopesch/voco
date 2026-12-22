@@ -13,6 +13,9 @@ const PASTED: &str = "meet me at the beach on Friday";
 const HEARD: &str = "at the pier on";
 const FIXED: &str = "meet me at the pier on Friday";
 
+/// AT-SPI's role of a paragraph, which these pages are edited by.
+const ROLE_PARAGRAPH: u32 = 73;
+
 /// What a scripted call does instead of the ordinary thing.
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
@@ -167,6 +170,12 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
             .collect()
     };
     match method {
+        // A page edited as a whole says so of its parts here alone.
+        "GetDefaultAttributes" => {
+            let all = [("editable", (field.role == ROLE_PARAGRAPH).to_string())];
+            let all = all.map(|(name, value)| (name.to_string(), value));
+            return (std::collections::HashMap::from(all),).to_variant();
+        }
         "GetLinkIndex" => return (if inside.is_empty() { -1 } else { 0 },).to_variant(),
         "GetLink" => return (reference(&format!("/field{}", inside[0])),).to_variant(),
         "GetObject" => return (reference(at),).to_variant(),
@@ -204,7 +213,9 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
         "GetInterfaces" => {
             let mut names = vec!["org.a11y.atspi.Accessible".to_string()];
             if kind == "/field" {
-                names.push("org.a11y.atspi.Text".into());
+                if field.role != ROLE_DOCUMENT_WEB {
+                    names.push("org.a11y.atspi.Text".into());
+                }
                 if field.editable_text {
                     names.push("org.a11y.atspi.EditableText".into());
                 }
@@ -225,6 +236,7 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
         }
         "ToolkitName" => return "GTK".to_variant(),
         "CharacterCount" => return (field.text.len() as i32).to_variant(),
+        "CaretOffset" if field.role == ROLE_DOCUMENT_WEB => return (-1).to_variant(),
         "CaretOffset" => return (field.caret as i32).to_variant(),
         "GetText" => {
             let (from, to) = args.get::<(i32, i32)>().unwrap();
@@ -946,4 +958,40 @@ fn a_second_look_finds_the_window_another_claims_to_be() {
     });
     assert_eq!(fix(&bus, &world, HEARD), changed(Method::EditableText));
     untouched(&world, FIXED);
+}
+
+#[test]
+fn a_page_edited_as_a_whole_is_fixed_in_the_text_with_the_caret() {
+    // As Evolution's mails are: the document has the focus and no text, and
+    // its parts have neither the focus nor the state of an editable one.
+    let page = |part| {
+        let document = Field {
+            editable: false,
+            role: ROLE_DOCUMENT_WEB,
+            ..Field::paste_only("")
+        };
+        let text = Field {
+            within: Some(0),
+            focused: false,
+            editable: false,
+            role: part,
+            ..Field::paste_only(PASTED)
+        };
+        vec![document, text]
+    };
+    let edit = correction::fix(PASTED, HEARD).unwrap();
+    let (bus, world) = serve(page(ROLE_PARAGRAPH), None);
+    let shared = world.clone();
+    let outcome = change_on(&bus, PASTED, &edit, &|| true, |text, between| {
+        assert!(between());
+        lock(&shared).fields[1].enter(text);
+        Ok(())
+    });
+    assert_eq!(outcome, changed(Method::SelectAndPaste));
+    assert_eq!(lock(&world).fields[1].string(), FIXED);
+    // A page that is only read holds no field.
+    let (bus, world) = serve(page(ROLE_TEXT), None);
+    let outcome = change_on(&bus, PASTED, &edit, &|| true, |_, _| unreachable!());
+    assert_eq!(outcome, refused(Refusal::NoField));
+    assert_eq!(lock(&world).fields[1].string(), PASTED);
 }

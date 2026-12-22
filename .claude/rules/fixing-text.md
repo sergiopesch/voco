@@ -135,6 +135,13 @@ with the harness that covers it.
   unasked; Qt 6.4 apps don't.
 - GTK 4 tells the interface nothing when an ordinary entry hides its text, so
   VOCO refuses its password entry but can't refuse that one.
+- A WebKitGTK page edited as a whole, as Evolution's mails are, has the focus on
+  its document, which has no text, and in WebKitGTK 2.52 its parts don't say they
+  can be edited: `text_of_page` takes the one with the caret, and
+  only when its text attributes say `editable`.
+- Fields no accessibility client can see: the search in GNOME Files 46, whose
+  entry offers no text, LibreOffice's find toolbar (its Find and Replace dialog
+  works) and AbiWord's page. They refuse.
 - snapd's `desktop-legacy` interface lets the snap reach the accessibility bus
   and each app's root object, but not a window's state, a field's text or a
   change to it, so by its rules the snap refuses every fix and says it isn't
@@ -156,9 +163,12 @@ with the harness that covers it.
   there, since a reader can be what wakes it. `VOCO_FIX_SESSION` picks the
   session's accessibility.
 - `scripts/test-fix-text-native.py` makes them in Qt 5, Qt 6 and Qt Quick
-  fields, Kate, KWrite, FeatherPad, Konsole, and LibreOffice Writer and Calc, on
-  GNOME Wayland, KWin's Wayland session or X11 (`VOCO_FIX_SESSION`), and undoes
+  fields, Kate, KWrite, FeatherPad, Konsole, LibreOffice Writer, Calc and
+  Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files and
+  GNOME's own search, on GNOME Wayland, KWin's Wayland session or X11 (`VOCO_FIX_SESSION`), and undoes
   them, fixes twice and dictates into them again.
+- `scripts/fix_text_session.py` holds what the three share. It reads nothing
+  through the accessibility interface by itself.
 - Report each platform and accessibility condition apart: a pass under one is
   never a pass by default, and a safe refusal counts as a refusal, never a pass.
 - The whole path, from the key to the changed field with real recognition, is

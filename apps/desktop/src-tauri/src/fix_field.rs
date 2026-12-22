@@ -454,6 +454,16 @@ impl Bus {
             .get::<i32>()
     }
 
+    /// Whether the object's text can be edited. WebKitGTK gives the parts of an
+    /// edited page no such state and says it among their text's attributes.
+    fn edits(&self, obj: &Obj) -> bool {
+        self.has(obj, STATE_EDITABLE)
+            || self
+                .text_call(obj, "GetDefaultAttributes", None)
+                .and_then(|reply| reply.get::<(std::collections::HashMap<String, String>,)>())
+                .is_some_and(|(all,)| all.get("editable").is_some_and(|is| is == "true"))
+    }
+
     fn text(&self, obj: &Obj, start: i32, end: i32) -> Option<String> {
         self.text_call(obj, "GetText", Some((start, end).to_variant()))?
             .get::<(String,)>()
@@ -643,8 +653,8 @@ fn find_field(bus: &Bus) -> Result<Field, Refusal> {
                     read_only: false,
                 };
                 match walk.focused_field(window.clone()) {
-                    Ok(Some(focused)) => found.push(Ok(Field {
-                        obj: focused.clone(),
+                    Ok(Some((focused, obj))) => found.push(Ok(Field {
+                        obj,
                         focused,
                         window,
                         toolkit,
@@ -766,13 +776,13 @@ fn typed_in(bus: &Bus, field: &Field) -> Result<(), Refusal> {
     }
 }
 
-/// The object under `focused` whose own text holds the caret right after
+/// The object under `top` whose own text holds the caret right after
 /// `pasted`. A rich editor's focused field shows each of its paragraphs only
 /// as U+FFFC; the paragraph has the text and the caret. Goes down only to an
 /// editable object at the caret that says it holds the caret too.
-fn caret_object(bus: &Bus, focused: &Obj, pasted: &str) -> Obj {
+fn caret_object(bus: &Bus, top: &Obj, pasted: &str) -> Obj {
     let pasted = fold(pasted);
-    let mut node = focused.clone();
+    let mut node = top.clone();
     for _ in 0..60 {
         let Some(now) = read(bus, &node) else {
             break;
@@ -787,8 +797,7 @@ fn caret_object(bus: &Bus, focused: &Obj, pasted: &str) -> Obj {
         }
         match bus.at_caret(&node) {
             Some(child)
-                if bus.caret(&child).is_some_and(|caret| caret >= 0)
-                    && bus.has(&child, STATE_EDITABLE) =>
+                if bus.caret(&child).is_some_and(|caret| caret >= 0) && bus.edits(&child) =>
             {
                 node = child
             }
@@ -821,14 +830,33 @@ impl Walk<'_> {
         None
     }
 
-    /// The innermost focused, editable text under `top`. GTK 4's entry
-    /// reports itself focused and editable around the text that holds the
-    /// caret.
-    fn focused_field(&mut self, top: Obj) -> Result<Option<Obj>, Refusal> {
+    /// The text that holds the caret in a page edited as a whole, as mail
+    /// editors do: its document has the focus and no text of its own.
+    fn text_of_page(&self, page: &Obj) -> Option<Obj> {
+        let started = Instant::now();
+        let mut stack = self.bus.children(page);
+        stack.reverse();
+        while let Some(node) = stack.pop() {
+            if started.elapsed() > FIND_DEADLINE {
+                return None;
+            }
+            if self.bus.caret(&node).is_some_and(|caret| caret >= 0) {
+                return self.bus.edits(&node).then_some(node);
+            }
+            stack.extend(self.bus.children(&node).into_iter().rev());
+        }
+        None
+    }
+
+    /// The innermost focused, editable text under `top`, and the object whose
+    /// text holds the caret as far as it is known, else the same. GTK 4's
+    /// entry reports itself focused and editable around the text that holds
+    /// the caret.
+    fn focused_field(&mut self, top: Obj) -> Result<Option<(Obj, Obj)>, Refusal> {
         let bus = self.bus;
         let web = matches!(self.toolkit, CHROMIUM | GECKO);
         let mut stack = vec![top];
-        let mut found = None;
+        let (mut found, mut page) = (None, None);
         while let Some(node) = stack.pop() {
             self.nodes += 1;
             // What wasn't looked at inside the field may be a password's.
@@ -852,12 +880,14 @@ impl Walk<'_> {
                     Some(ROLE_TERMINAL) => return Err(Refusal::Terminal),
                     Some(ROLE_PASSWORD_TEXT) => return Err(Refusal::Password),
                     // A page has one focus, and a long text in it many parts.
-                    _ if web && states & (1 << STATE_EDITABLE) != 0 => return Ok(Some(node)),
+                    _ if web && states & (1 << STATE_EDITABLE) != 0 => {
+                        return Ok(Some((node.clone(), node)))
+                    }
                     _ if states & (1 << STATE_EDITABLE) != 0 => {
                         // Only its own children can hold a deeper one.
                         stack = bus.children_told(&node).ok_or(Refusal::NoAnswer)?;
                         stack.reverse();
-                        found = Some(node);
+                        found = Some((node.clone(), node));
                         // They get the whole time, however long the way here.
                         self.nodes = 0;
                         self.started = Instant::now();
@@ -876,6 +906,12 @@ impl Walk<'_> {
             {
                 continue;
             }
+            if !web
+                && states & (1 << STATE_FOCUSED) != 0
+                && bus.role(&node) == Some(ROLE_DOCUMENT_WEB)
+            {
+                page = Some(node.clone());
+            }
             // A page's caret leads to its focused field; a page can be too long
             // to walk. A field in a frame of the page is found by walking.
             if web && bus.role(&node) == Some(ROLE_DOCUMENT_WEB) {
@@ -887,7 +923,11 @@ impl Walk<'_> {
             let children = bus.children_to_search(&node, self.toolkit, states);
             stack.extend(children.into_iter().rev());
         }
-        Ok(found)
+        // A page says it has the focus with a field of it, which comes first.
+        Ok(found.or_else(|| {
+            let page = page?;
+            self.text_of_page(&page).map(|text| (page, text))
+        }))
     }
 }
 
@@ -1274,7 +1314,7 @@ fn change_on(
     if let Err(reason) = typed_in(bus, &field) {
         return refused(reason);
     }
-    field.obj = caret_object(bus, &field.focused, pasted);
+    field.obj = caret_object(bus, &field.obj, pasted);
     // Selecting moves the caret, and what the person hears of is the selection.
     match bus.selections(&field.obj) {
         None => return refused(Refusal::Unreadable),
