@@ -150,7 +150,7 @@ fn request_metadata(request: &Value) -> Value {
     // packet. Keep this projection finite even for an invalid IPC request.
     serde_json::json!({
         "op": request["op"].as_str().filter(|op|
-            matches!(*op, "warmup" | "start" | "push" | "finish" | "cancel")
+            matches!(*op, "warmup" | "start" | "push" | "peek" | "finish" | "cancel")
         ).unwrap_or("invalid"),
         "session": request["session"].as_str().filter(|session| session.len() <= 80),
         "seq": request["seq"].as_u64(),

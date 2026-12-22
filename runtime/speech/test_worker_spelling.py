@@ -70,6 +70,20 @@ class WorkerSpellingTests(unittest.TestCase):
         self.assertEqual({row['spelling'] for row in completed}, {'british'})
         self.assertFalse(any({'text', 'transcript', 'audio'} & row.keys() for row in rows))
 
+    def test_a_peek_writes_what_finish_would_and_changes_no_push(self):
+        model = ScriptedModel(self.HYPOTHESES, self.FINAL)
+        model.peek = lambda: 'I recognized the color'
+        ops = ['start', 'push', 'push', 'peek', 'push', 'push', 'finish']
+        source = io.BytesIO(''.join(json.dumps(
+            {'op': op, 'session': 'one', 'seq': seq, 'spelling': 'british', 'audio': [0.], 'rate': 16000}) + '\n'
+            for seq, op in enumerate(ops)).encode())
+        output = io.StringIO()
+        serve(output, source, model, FakeMetrics())
+        texts = [json.loads(line)['text'] for line in output.getvalue().splitlines()[1:]]
+        # The pushes are those of the session without a peek, above.
+        self.assertEqual(texts, [None, 'I recogn', 'I recogni', 'I recognised the colour', 'I recognised the colo', None,
+                                 'I recognised the colours.'])
+
     def test_american_session_and_a_start_without_spelling(self):
         responses, _ = session(['The colour of the centre'], 'The colour of the centre.', spelling='american')
         self.assertEqual(responses[-1]['text'], 'The color of the center.')

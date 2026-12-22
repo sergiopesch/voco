@@ -118,7 +118,7 @@ def serve(protocol, source, model, metrics, spellings=None):
             request = decoded
             session, seq = identity(request)
             op = request.get('op')
-            if op not in ('start', 'push', 'finish', 'cancel'):
+            if op not in ('start', 'push', 'peek', 'finish', 'cancel'):
                 op = 'invalid'
                 raise ValueError('operation')
             if op == 'cancel' and session != active:
@@ -148,6 +148,11 @@ def serve(protocol, source, model, metrics, spellings=None):
                     if text is not None:
                         restored, listed, settled = words.restore(text, final=False)
                         text = spelling.stable(restored[:settled], listed)
+                elif op == 'peek':
+                    # Written as finish writes it, open last word and all, and an
+                    # answer on its own: later pushes extend the last push, not this.
+                    restored, listed, _ = words.restore(model.peek(), final=True)
+                    text = spelling.final(restored, listed)
                 elif op == 'finish':
                     text = model.finish()
                     if text is not None:
@@ -159,7 +164,9 @@ def serve(protocol, source, model, metrics, spellings=None):
                     active = None
                     text = None
             fresh = text is not None and text != emitted_text
-            if text is not None and (fresh or op == 'finish'):
+            if op == 'peek':
+                fresh = False
+            elif text is not None and (fresh or op == 'finish'):
                 emitted_text = text
             elif op == 'push':
                 text = None

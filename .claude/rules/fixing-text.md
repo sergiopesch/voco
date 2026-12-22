@@ -35,12 +35,18 @@ with the harness that covers it.
   sentence's start must not capitalize the others.
 - VOCO listens only when there is something to fix (`fix_problem`), and says
   otherwise at once. The recording ends by itself (`fixListen.ts`): 450 ms of
-  quiet after words that Rust says would change the text (`fix_ready`), since
-  Stop still takes in the last word, and 1.4 s after any others, which are more
-  likely a pause in a sentence. A room that is never quiet ends it once no new
+  quiet after words that Rust says would change the text (`fix_ready`), and 2 s
+  after any others, which are more likely a pause in a sentence. A room that is never quiet ends it once no new
   words arrive. Its clock is the store's updates, one for each block of audio:
   VOCO's window is hidden then, and WebKit runs a hidden page's timers only once
   a second.
+- The live words lag by up to a second, so after 250 ms of quiet the renderer
+  asks the worker to `peek`: 0.56 s of silence brings out every word said, as
+  `finish` would, with the session left open. Stop then has nothing to wait
+  for. The renderer holds back the real quiet after a peek and, when the
+  speaker goes on, sends it less that 0.56 s, so the recognizer hears the pause
+  they made and VOCO never recognizes audio twice. Peek only for a fix: a
+  dictation has no use for it, and it costs about what `finish` does.
 - The dictation shortcut, the tray's Stop and a second fix press all end the
   listening, and what was heard is still fixed. The lock ends it too, and then
   nothing changes, logind's request to lock included, which leaves no state to
