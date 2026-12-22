@@ -1,20 +1,22 @@
 /**
  * When a fix's recording ends by itself. The live words say how patient to be:
- * once they fix something, a short quiet is enough, since Stop still takes in
- * the last word; until then a pause is more likely a thought, and ending there
+ * once they fix something, a short quiet is enough, since VOCO has asked for
+ * the last word by then or Stop takes it in; until then a pause is more likely a thought, and ending there
  * would only refuse what the person was about to finish.
  */
 export const FIX_LISTEN = {
   speakingLevel: 0.45,
   quietLevel: 0.3,
   spokenMs: 200,
+  /** Quiet after which VOCO asks for every word said so far. */
+  peekQuietMs: 250,
   /** Quiet after words that fix something. */
   readyQuietMs: 450,
   /** The same in a room too loud to ever be quiet: no new words this long. */
   readySettledMs: 1100,
-  /** Quiet after anything else. */
-  quietMs: 1400,
-  settledMs: 2500,
+  /** Quiet after anything else: people think for more than a second midway. */
+  quietMs: 2000,
+  settledMs: 3000,
   nothingSaidMs: 5000,
   noWordsMs: 7000,
   longestMs: 12000,

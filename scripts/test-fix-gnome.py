@@ -1,10 +1,13 @@
-"""Fixing the last dictation by voice, whole, on GNOME Wayland: real VOCO, the pinned model, a
-virtual microphone, VOCO's GNOME companion and fields of real toolkits in a nested GNOME Shell.
+"""Fixing the last dictation by voice, whole, on Wayland: real VOCO, the pinned model, a virtual
+microphone and fields of real toolkits in a nested GNOME Shell with VOCO's companion, or in Sway.
 
     VOCO_DELIVERY_PLATFORM=gnome-wayland VOCO_DELIVERY_SUITE=fix VOCO_NATIVE_APP_BINARY=target/debug/voco \\
       scripts/test-application-delivery.sh
 
-The Shell takes Super+X and Super+Z as pressed on its keyboard, and the companion passes them on
+VOCO_DELIVERY_PLATFORM=sway runs it in Sway, whose own bindings run `voco --toggle` and `voco --fix`
+on the same keys, and where VOCO types with the keyboard it makes inside Sway.
+
+On GNOME the Shell takes Super+X and Super+Z as pressed on its keyboard, and the companion passes them on
 and types VOCO's pastes; the namespace has no /dev/input and a null /dev/uinput, so nothing else
 can. `voco --fix` is the other route, a desktop binding's. Each step wants exactly the fixed text
 in the field, one notification that names none of its words, and one recording. Synthetic speech
@@ -26,7 +29,7 @@ from gi.repository import Gio, GLib
 root = Path(sys.argv[1]); out = root / 'evidence'
 repo = Path(__file__).resolve().parent.parent
 clips = repo / 'tests/fixtures/fix-speech'
-assert os.environ['WAYLAND_DISPLAY'] == 'voco-delivery' and os.environ['HOME'] == str(root / 'home')
+assert (os.environ['WAYLAND_DISPLAY'] == 'voco-delivery' or 'SWAYSOCK' in os.environ) and os.environ['HOME'] == str(root / 'home')
 assert not Path('/dev/input').exists() and os.path.samefile('/dev/uinput', '/dev/null')
 keyboard = {**{k: v for k, v in os.environ.items() if k != 'XAUTHORITY'}, 'DISPLAY': os.environ['VOCO_DELIVERY_KEYBOARD_DISPLAY']}
 trace_path = root / 'state/voco/hotkey-trace.jsonl'
@@ -78,7 +81,9 @@ def show_notifications():
         f'<arg type="{kind}" direction="in"/>' for kind in ('s', 'u', 's', 's', 's', 'as', 'a{sv}', 'i')) + '<arg type="u" direction="out"/></method></interface></node>'
     def notify(connection, sender, path, interface, method, values, invocation):
         summary, body = values.unpack()[3:5]
-        notices.append(dict(t=time.monotonic(), summary=summary, body=body))
+        # Sway's session here has no bar for the tray icon, which VOCO says once.
+        if summary != 'VOCO has no icon in the top bar':
+            notices.append(dict(t=time.monotonic(), summary=summary, body=body))
         invocation.return_value(GLib.Variant('(u)', (len(notices),)))
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     bus.register_object('/org/freedesktop/Notifications', Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], notify, None, None)
@@ -104,8 +109,13 @@ class Field:
         self.child.wait(timeout=5)
 
 
-def press(*keys):
-    subprocess.run(['xdotool', 'key', *keys], env=keyboard, check=True, timeout=5)
+def press(chord):
+    """As a hand does it: the modifier goes down before the letter, not 12 ms before it as
+    xdotool's own chords. VOCO's paste may hold Shift for up to 24 ms more, which would make
+    a faster chord another one."""
+    modifier, letter = chord.split('+')
+    subprocess.run(['xdotool', 'keydown', modifier, 'sleep', '.05', 'key', letter, 'keyup', modifier],
+                   env=keyboard, check=True, timeout=5)
 
 
 def bound():
@@ -168,6 +178,14 @@ def dictate(field, clip, wanted):
 
 def fixes(kind):
     field = Field(kind); field.kind = kind
+    try:
+        fix_in(field)
+    finally:
+        # A field left open keeps the keyboard focus from the next one.
+        field.close()
+
+
+def fix_in(field):
     dictate(field, 'dictation', MEET % 'station')
     fix(field, 'Super+Z', lambda: press('super+z'), 'library', 'Text fixed', MEET % 'library')
     fix(field, 'a second fix, ended by Super+Z', lambda: press('super+z'), 'museum', 'Text fixed', MEET % 'museum', lambda: press('super+z'))
@@ -188,7 +206,6 @@ def fixes(kind):
     press('super+z')
     listening(before, 2)
     answer(field, 'a fix while still dictating', before, seen, 'Text fixed', MEET % 'museum' + SEND % 'final', say('final'), recordings=2)
-    field.close()
 
 
 app = None
@@ -219,8 +236,8 @@ try:
     for kind in os.environ.get('VOCO_FIX_FIELDS', 'gtk3,gtk4,webkit').split(','):
         try:
             fixes(kind)
-        except AssertionError as error:
-            failures.append(f'{kind}: {error}')
+        except (AssertionError, subprocess.SubprocessError) as error:
+            failures.append(f'{kind}: {error}; the last notification: {notices[-1:]}')
             print('FAILED', failures[-1], flush=True)
     named = {'station', 'library', 'museum', 'thursday', 'martin', 'draft', 'kitchen'}
     for path in (out / 'voco.log', trace_path):

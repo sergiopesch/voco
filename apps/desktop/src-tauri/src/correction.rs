@@ -266,28 +266,43 @@ fn surface(text: &str) -> Vec<&str> {
         .collect()
 }
 
-fn begins_sentence(text: &str, spans: &[(usize, usize)], index: usize) -> bool {
-    if index == 0 {
-        return true;
-    }
-    let (a, b) = spans[index - 1];
-    let previous = text[a..b].trim_end_matches(['"', '\'', ')', ']', '\u{201d}', '\u{2019}']);
-    previous.ends_with(['.', '?', '!', '\u{2026}'])
+/// Whether text that ends so has ended a sentence.
+fn ends_sentence(text: &str) -> bool {
+    text.trim_end_matches(CLOSERS).ends_with(ENDERS)
 }
 
-/// `word` in the place of the text's token `index`: that token's punctuation,
-/// and a capital where the token had one and began a sentence.
-fn written(text: &str, spans: &[(usize, usize)], index: usize, word: &str) -> String {
-    let (lead, core, trail) = edge(&text[spans[index].0..spans[index].1]);
-    let mut word = word.to_string();
-    if core.chars().next().is_some_and(char::is_uppercase) && begins_sentence(text, spans, index) {
-        let mut letters = word.chars();
-        if let Some(first) = letters.next() {
-            word = first.to_uppercase().chain(letters).collect();
-        }
-    }
-    format!("{lead}{word}{trail}")
+const ENDERS: [char; 4] = ['.', '?', '!', '\u{2026}'];
+const OPENERS: [char; 5] = ['"', '(', '[', '\u{201c}', '\u{2018}'];
+const CLOSERS: [char; 6] = ['"', '\'', ')', ']', '\u{201d}', '\u{2019}'];
+
+fn capital(word: &str) -> bool {
+    word.chars().next().is_some_and(char::is_uppercase)
 }
+
+fn with_first(word: &str, change: impl Fn(char) -> String) -> String {
+    let mut letters = word.chars();
+    letters.next().map_or_else(String::new, |first| {
+        format!("{}{}", change(first), letters.as_str())
+    })
+}
+
+fn capitalized(word: &str) -> String {
+    with_first(word, |first| first.to_uppercase().collect())
+}
+
+fn uncapitalized(word: &str) -> String {
+    with_first(word, |first| first.to_lowercase().collect())
+}
+
+/// Small words that name nothing. The recognizer starts a sentence after a
+/// pause, so one of these can be heard with a capital it hasn't in the text.
+const SMALL_WORDS: [&str; 55] = [
+    "a", "all", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "had", "has",
+    "have", "he", "her", "his", "how", "if", "in", "is", "it", "its", "my", "no", "not", "of",
+    "on", "one", "or", "our", "she", "so", "that", "the", "their", "then", "there", "they", "this",
+    "to", "was", "we", "were", "what", "when", "where", "which", "who", "why", "with", "yes",
+    "you", "your",
+];
 
 /// A change to the pasted text: the characters `start..end` (byte offsets)
 /// become `replacement`.
@@ -309,49 +324,157 @@ impl Edit {
     }
 }
 
-/// Where and what to write so that the pasted text's words a..b become `new`.
-fn form(text: &str, a: usize, b: usize, new: &[&str]) -> Option<Edit> {
-    let spans = tokens(text);
-    if a == b {
-        // Nothing replaced: after the word before.
-        let at = spans.get(a.checked_sub(1)?)?.1;
-        return Some(Edit {
-            start: at,
-            end: at,
-            replacement: format!(" {}", new.join(" ")),
-        });
-    }
-    if new.is_empty() {
-        // Nothing new: the run goes, with the space before it.
-        return Some(Edit {
-            start: spans.get(a.checked_sub(1)?)?.1,
-            end: spans.get(b - 1)?.1,
-            replacement: String::new(),
-        });
-    }
-    if b - a == new.len() {
-        // Word for word, each keeping its place's punctuation.
-        let (start, end) = (spans.get(a)?.0, spans.get(b - 1)?.1);
-        let mut replacement = String::new();
-        let mut at = start;
-        for (index, word) in (a..b).zip(new) {
-            replacement.push_str(&text[at..spans[index].0]);
-            replacement.push_str(&written(text, &spans, index, word));
-            at = spans[index].1;
+/// How the typed words become the new ones, in order: a typed word and the new
+/// one in its place, a typed word that goes, or a new one that comes.
+/// Word for word wherever that costs no more, and otherwise the most alike.
+fn aligned(typed: &[String], new: &[String]) -> Vec<(Option<usize>, Option<usize>)> {
+    const GAP: usize = 100;
+    let instead = |a: &String, b: &String| {
+        if a == b {
+            return 0;
         }
-        return Some(Edit {
-            start,
-            end,
-            replacement,
-        });
+        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+        GAP + GAP * distance(&a, &b) / (2 * a.len().max(b.len()).max(1))
+    };
+    let mut cost = vec![vec![0; new.len() + 1]; typed.len() + 1];
+    for i in 0..=typed.len() {
+        for j in 0..=new.len() {
+            cost[i][j] = match (i, j) {
+                (0, _) => j * GAP,
+                (_, 0) => i * GAP,
+                _ => (cost[i - 1][j - 1] + instead(&typed[i - 1], &new[j - 1]))
+                    .min(cost[i - 1][j] + GAP)
+                    .min(cost[i][j - 1] + GAP),
+            };
+        }
     }
-    let (first, last) = (spans.get(a)?, spans.get(b - 1)?);
-    let lead = edge(&text[first.0..first.1]).0.len();
-    let trail = edge(&text[last.0..last.1]).2.len();
+    let (mut i, mut j, mut pairs) = (typed.len(), new.len(), Vec::new());
+    while i + j > 0 {
+        if i > 0 && j > 0 && cost[i][j] == cost[i - 1][j - 1] + instead(&typed[i - 1], &new[j - 1])
+        {
+            (i, j) = (i - 1, j - 1);
+            pairs.push((Some(i), Some(j)));
+        } else if i > 0 && cost[i][j] == cost[i - 1][j] + GAP {
+            i -= 1;
+            pairs.push((Some(i), None));
+        } else {
+            j -= 1;
+            pairs.push((None, Some(j)));
+        }
+    }
+    pairs.reverse();
+    pairs
+}
+
+/// Where and what to write so that the pasted text's words a..b become `new`,
+/// in the text's own form: a word in another's place takes its punctuation, a
+/// sentence keeps its capital and its stop, and quotation marks stay in pairs.
+/// `next` is how the word after was heard. A word always stands on both sides
+/// (`checked`).
+fn form(text: &str, a: usize, b: usize, new: &[&str], next: Option<&str>) -> Option<Edit> {
+    let spans = tokens(text);
+    let before = spans.get(a.checked_sub(1)?)?.1;
+    let after = *spans.get(b)?;
+    let token = |index: usize| edge(&text[spans[index].0..spans[index].1]);
+    let space_before = |index: usize| &text[spans[index - 1].1..spans[index].0];
+    let shown: Vec<String> = (a..b).map(|index| norm(token(index).1)).collect();
+    let heard: Vec<String> = new.iter().map(|word| norm(word)).collect();
+
+    // What stands after the word before, up to the word after.
+    let mut out = String::new();
+    let starts =
+        |out: &str| ends_sentence(&text[..before]) && out.trim().is_empty() || ends_sentence(out);
+    // From words that go, for the one that follows: an opening quotation mark,
+    // a line's end, and the capital of the sentence they began.
+    let (mut opening, mut line, mut sentence) = (String::new(), None, false);
+    let pairs = aligned(&shown, &heard);
+    for (at, &(typed, said)) in pairs.iter().enumerate() {
+        match (typed.map(|index| a + index), said.map(|index| new[index])) {
+            (Some(index), None) => {
+                let (lead, core, trail) = token(index);
+                sentence |= capital(core) && starts(&out);
+                if space_before(index).contains('\n') {
+                    line = Some(space_before(index));
+                }
+                let opens = lead.contains(OPENERS);
+                let closes = trail.contains(CLOSERS);
+                if opens && !closes {
+                    opening.push_str(lead);
+                }
+                let kept: String = trail
+                    .chars()
+                    .filter(|c| ENDERS.contains(c) || CLOSERS.contains(c) && !opens)
+                    .collect();
+                let ended = ends_sentence(&text[..before]) && out.is_empty() || ends_sentence(&out);
+                if !(kept.is_empty() || ended && ends_sentence(&kept)) {
+                    out.push_str(&kept);
+                }
+            }
+            (typed, Some(word)) => {
+                let (lead, core, trail) = typed.map_or(("", "", ""), token);
+                let begins = starts(&out);
+                // A new word takes the capital of the one it comes before.
+                let place = pairs[at..].iter().find_map(|&(typed, _)| typed);
+                let was_capital = capital(token(place.map_or(b, |index| a + index)).1);
+                let word = if begins && (was_capital || sentence) {
+                    capitalized(word)
+                } else if !begins && !capital(core) && SMALL_WORDS.contains(&norm(word).as_str()) {
+                    uncapitalized(word)
+                } else {
+                    word.to_string()
+                };
+                let space = typed.map_or(" ", space_before);
+                out.push_str(line.take().unwrap_or(space));
+                out.push_str(&std::mem::take(&mut opening));
+                out.push_str(&format!("{lead}{word}{trail}"));
+                sentence = false;
+            }
+            (None, None) => {}
+        }
+    }
+
+    // The word after changes only by its first letter's case, where it starts
+    // the sentence now or no longer does, and by a mark that was opened.
+    let mut end = if a == b { before } else { spans[b - 1].1 };
+    let (lead, core, _) = token(b);
+    let began = ends_sentence(&text[..spans[b - 1].1]);
+    let begins = starts(&out);
+    let first = if begins && !began && sentence && !capital(core) {
+        capitalized(core)
+    } else if began
+        && !begins
+        && next.is_some_and(|word| !capital(word) && norm(word) == norm(core))
+    {
+        uncapitalized(core)
+    } else {
+        core.to_string()
+    };
+    if first != core || !opening.is_empty() || line.is_some() {
+        out.push_str(line.unwrap_or(space_before(b)));
+        out.push_str(&format!("{opening}{lead}{first}"));
+        end = after.0 + lead.len() + core.len();
+    }
+
+    // Only what changes: the space before the first word stays where it is.
+    let kept = text[before..end]
+        .char_indices()
+        .zip(out.chars())
+        .find(|((_, old), new)| old != new || !old.is_whitespace())
+        .map_or(end - before, |((at, _), _)| at)
+        .min(out.len());
+    let start = if out.trim().is_empty() {
+        before
+    } else {
+        before + kept
+    };
     Some(Edit {
-        start: first.0 + lead,
-        end: last.1 - trail,
-        replacement: new.join(" "),
+        start,
+        end,
+        replacement: if start == before {
+            out
+        } else {
+            out[kept..].to_string()
+        },
     })
 }
 
@@ -394,9 +517,10 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
         &window[decision.p + 1..decision.q],
         &heard_words[ends.clone()],
     );
+    let next = heard_shown.get(ends.start + c).copied();
     let new_shown = &heard_shown[ends][a..c];
     let (a, b) = (decision.p + 1 + a, decision.p + 1 + b);
-    form(pasted, offset + a, offset + b, new_shown).ok_or(NoChange::NoPlace)
+    form(pasted, offset + a, offset + b, new_shown, next).ok_or(NoChange::NoPlace)
 }
 
 /// The words a correction's recognition leans toward: the last WINDOW words
@@ -518,6 +642,96 @@ mod tests {
         assert_eq!(edit.applied(pasted), "meet me at the pier on Thursday");
     }
 
+    /// More or fewer words than before keep the text's form too: a sentence
+    /// still starts with its capital and ends with its stop.
+    #[test]
+    fn another_number_of_words_keeps_the_texts_form() {
+        for (pasted, heard, fixed) in [
+            // More words in a sentence's first place.
+            (
+                "It rained. Peer pressure groups won it. We left.",
+                "rained the pier pressure groups won",
+                "It rained. The pier pressure groups won it. We left.",
+            ),
+            // One added before it, and the word after it starts nothing now.
+            (
+                "It rained. Beer won it.",
+                "rained the beer won",
+                "It rained. The beer won it.",
+            ),
+            // A sentence's last word goes, and its stop stays.
+            (
+                "We went home now. Then we slept.",
+                "went home then we",
+                "We went home. Then we slept.",
+            ),
+            // Its first word goes, and the next one takes the capital.
+            (
+                "It rained. So peers won it.",
+                "rained peers won",
+                "It rained. Peers won it.",
+            ),
+            // The stop between two sentences, with a word fewer around it.
+            (
+                "We met at the big peer. Sam left early.",
+                "at the pier sam left",
+                "We met at the pier. Sam left early.",
+            ),
+            // A line's end inside them.
+            (
+                "Buy bread, old\nwhite milk and tea today.",
+                "bread cold milk and tea",
+                "Buy bread, cold\nmilk and tea today.",
+            ),
+            // A quotation's marks stay in pairs.
+            (
+                "He said \u{201c}go home now\u{201d} and left.",
+                "go home and left",
+                "He said \u{201c}go home\u{201d} and left.",
+            ),
+            (
+                "He said \u{201c}please go home\u{201d} and left.",
+                "said go home",
+                "He said \u{201c}go home\u{201d} and left.",
+            ),
+            // A comma belongs to the word that goes.
+            (
+                "A big, old pier stood there.",
+                "a old pier",
+                "A old pier stood there.",
+            ),
+        ] {
+            let edit = fix(pasted, heard).expect(heard);
+            assert_eq!(edit.applied(pasted), fixed, "{heard:?}");
+        }
+    }
+
+    /// The recognizer starts a sentence after each pause, so a small word of
+    /// the fix can come with a capital that the middle of a sentence hasn't.
+    #[test]
+    fn a_small_word_takes_no_capital_inside_a_sentence() {
+        for (pasted, heard, fixed) in [
+            (
+                "She listened anxiously an reflected on it.",
+                "She listened anxiously. And reflected on",
+                "She listened anxiously and reflected on it.",
+            ),
+            (
+                "We met at the peer on Thursday.",
+                "at the Pierre on",
+                "We met at the Pierre on Thursday.",
+            ),
+            (
+                "It rained. An then we left.",
+                "rained. And then we",
+                "It rained. And then we left.",
+            ),
+        ] {
+            let edit = fix(pasted, heard).expect(heard);
+            assert_eq!(edit.applied(pasted), fixed, "{heard:?}");
+        }
+    }
+
     /// A repeated word at the end of the place: the change found from both
     /// ends then runs into the typed word that ends it.
     #[test]
@@ -568,6 +782,9 @@ mod tests {
                 decided,
                 "{pasted:?} {heard:?}"
             );
+            let applied = edit.applied(&pasted);
+            assert!(!applied.contains("  "), "{pasted:?} {heard:?} {applied:?}");
+            assert_eq!(applied, applied.trim(), "{pasted:?} {heard:?}");
             edits += 1;
         }
         assert!(edits > 1_000, "{edits}");

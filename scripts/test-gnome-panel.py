@@ -68,7 +68,7 @@ def method(connection, sender, path, interface, name, params, invocation):
     elif name == 'Action':
         action, token = params.unpack()
         # A consumed chord is the plain toggle; the native app decides Start or Stop.
-        accepted = (action in ('shortcut', 'fix') and token == '') or (action == 'stop' and state['canStop'] and token == state['stopSession']) or (action in ('open','settings','review') and state['canOpen'] and token == state['token']) or (action == 'quit' and state.get('canQuit') and token == state['token'])
+        accepted = (action in ('shortcut', 'fix', 'fix-taken') and token == '') or (action == 'stop' and state['canStop'] and token == state['stopSession']) or (action in ('open','settings','review') and state['canOpen'] and token == state['token']) or (action == 'quit' and state.get('canQuit') and token == state['token'])
         if accepted: actions.append((action, token))
         invocation.return_value(GLib.Variant('(b)', (accepted,)))
     elif name == 'Detach':
@@ -648,6 +648,16 @@ try:
     state['fixAccelerator'] = None;shortcut_state('idle','<Super>x')
     assert press('super+z')[1] == [], 'a fix shortcut VOCO no longer names must be released'
     assert press('super+x') == consumed, 'releasing the fix shortcut must keep dictation\'s'
+    # Taken by something else in GNOME: said until VOCO has told the person, and
+    # held as soon as the keys are free again.
+    wm=['gsettings','set','org.gnome.desktop.wm.keybindings','toggle-above'];mark=len(actions)
+    subprocess.run([*wm,"['<Super>z']"],check=True);pump(.5)
+    state['fixAccelerator'] = '<Super>z';shortcut_state('idle','<Super>x');pump(3.5)
+    assert actions[mark:] == [('fix-taken', '')], actions[mark:]
+    assert press('super+x') == consumed, 'a taken fix shortcut must cost dictation nothing'
+    subprocess.run([*wm,"[]"],check=True);pump(3.5)
+    assert press('super+z') == fixed, 'freed keys must be grabbed'
+    state['fixAccelerator'] = None;shortcut_state('idle','<Super>x')
     # Late replies about a replaced grab, false or failed, must not release or
     # detach the newer one.
     for accelerator, combo, settle in [

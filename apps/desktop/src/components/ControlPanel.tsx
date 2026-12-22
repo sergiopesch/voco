@@ -1051,6 +1051,7 @@ export function ControlPanel({
                         : <p>You can assign <code>voco --toggle</code> to a key in your desktop's keyboard settings.
                           Keep VOCO running and press that key to start and stop dictation.
                           Use an unused key such as F8, and let the binding ignore modifiers: VOCO briefly holds Shift while pasting.</p>}
+                        <p>Give <code>voco --fix</code> another key the same way to fix by voice what VOCO typed.</p>
                         {shortcut.keys ? <p>The shortcut above and its status describe VOCO’s built-in keyboard handling.
                           Your desktop controls external bindings; VOCO cannot verify which keys you assigned.</p> : null}
                       </div> : null}</details>

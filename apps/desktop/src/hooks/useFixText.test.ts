@@ -38,6 +38,7 @@ function recorder() {
       store().setStatus("recording");
       return null as string | null;
     }),
+    peekWords: vi.fn(async () => null as string | null),
   } satisfies FixTextEnv;
   return { env, finish, dictate: () => { inProgress = true; store().setDictationPurpose("cursor"); store().setStatus("recording"); } };
 }
@@ -87,6 +88,47 @@ describe("the fix shortcut", () => {
     expect(rust.fixText.mock.calls).toEqual([["at the pier on Thursday"]]);
     expect(rust.showNotification.mock.calls).toEqual([["Text fixed", "Fixed 1 word."]]);
     expect(useStore.getState().transcript).toBe("A new one");
+  });
+
+  it("asks for the last words once the speaker is quiet, and ends on them", async () => {
+    const { env, finish } = recorder();
+    rust.fixReady.mockImplementation(async heard => heard === "at the pier on");
+    env.peekWords.mockResolvedValue("at the pier on");
+    const fixing = pressFix(env, { current: false });
+    await settle();
+    useStore.setState({ audioLevel: 0.8 });
+    await vi.advanceTimersByTimeAsync(400);
+    useStore.setState({ transcript: "at the", audioLevel: 0 });
+    await vi.advanceTimersByTimeAsync(FIX_LISTEN.peekQuietMs - 100);
+    expect(env.peekWords).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(env.peekWords).toHaveBeenCalledOnce();
+    // The live words lag behind; the ones asked for say the text can be fixed.
+    await vi.advanceTimersByTimeAsync(FIX_LISTEN.readyQuietMs - FIX_LISTEN.peekQuietMs);
+    expect(env.toggle.mock.calls).toEqual([[FIX_TRIGGER, "stop"]]);
+    expect(env.peekWords).toHaveBeenCalledOnce();
+    finish("at the pier on");
+    await fixing;
+    expect(rust.fixText.mock.calls).toEqual([["at the pier on"]]);
+  });
+
+  it("asks again at the next quiet when the speaker went on", async () => {
+    const { env, finish } = recorder();
+    env.peekWords.mockResolvedValue("at the");
+    const fixing = pressFix(env, { current: false });
+    await settle();
+    for (const said of [1, 2]) {
+      useStore.setState({ audioLevel: 0.8, transcript: said === 1 ? "at" : "at the pier" });
+      await vi.advanceTimersByTimeAsync(400);
+      useStore.setState({ audioLevel: 0 });
+      await vi.advanceTimersByTimeAsync(FIX_LISTEN.quietMs - 200);
+      expect(env.peekWords).toHaveBeenCalledTimes(said);
+      expect(env.toggle).not.toHaveBeenCalled();
+    }
+    await vi.advanceTimersByTimeAsync(300);
+    expect(env.toggle).toHaveBeenCalledOnce();
+    finish("at the");
+    await fixing;
   });
 
   it("keeps time by the audio, since a hidden page's timers run once a second", async () => {
@@ -149,7 +191,7 @@ describe("the fix shortcut", () => {
     await settle();
     finish("(no speech detected)");
     await fixing;
-    expect(rust.showNotification.mock.calls.map(([, body]) => body)).toEqual([STOPPED_AT_LOCK, expect.stringContaining("didn't hear")]);
+    expect(rust.showNotification.mock.calls.map(([, body]) => body)).toEqual([`${STOPPED_AT_LOCK} Press the fix shortcut to try again.`, expect.stringContaining("didn't hear")]);
     expect(rust.fixText).not.toHaveBeenCalled();
   });
 

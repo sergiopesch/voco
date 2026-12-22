@@ -311,7 +311,12 @@ pub fn speech_exchange(request: &Value, result: &Result<Value, String>, elapsed:
     }
     let op = request["op"]
         .as_str()
-        .filter(|s| matches!(*s, "warmup" | "start" | "push" | "finish" | "cancel"))
+        .filter(|s| {
+            matches!(
+                *s,
+                "warmup" | "start" | "push" | "peek" | "finish" | "cancel"
+            )
+        })
         .unwrap_or("invalid");
     let outcome = match result {
         Ok(_) => "ok",

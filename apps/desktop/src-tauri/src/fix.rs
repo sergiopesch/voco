@@ -9,6 +9,7 @@
 //! sees the first. Nothing here reaches logs, metrics, the crash journal or
 //! Review, and the record goes when VOCO quits.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use crate::correction::{self, NoChange};
@@ -122,9 +123,41 @@ fn forget() {
     *last() = None;
 }
 
+/// Whether the screen locked, or logind asked for it, since the person last
+/// pressed the fix shortcut. logind's request leaves no state behind to read
+/// (desktop_session.rs), so a fix remembers it: whoever stands at the
+/// keyboard after it may not be the person who asked.
+static LOCKED_SINCE_PRESS: AtomicBool = AtomicBool::new(false);
+
+/// The fix shortcut was pressed, with the screen free.
+pub fn note_press() {
+    LOCKED_SINCE_PRESS.store(false, Ordering::SeqCst);
+}
+
+/// The screen locked, or logind asked for it.
+pub fn note_lock() {
+    LOCKED_SINCE_PRESS.store(true, Ordering::SeqCst);
+}
+
+pub(crate) const LOCKED: &str =
+    "The screen locked before VOCO could fix your text. Press the fix shortcut to try again.";
+
+/// Whether the fix asked for may still change the person's text: no lock came
+/// since, and the login is active and free now. Asked before listening, before
+/// a field is looked for and last of all before each change.
+pub fn allowed() -> Result<(), String> {
+    if LOCKED_SINCE_PRESS.load(Ordering::SeqCst) || crate::desktop_session::is_locked() {
+        return Err(LOCKED.into());
+    }
+    crate::insertion::session_allows_input().map_err(|error| error.message)
+}
+
 /// Why a fix has nothing to work on, asked before listening: nobody should
 /// say a correction that VOCO already knows it can't make.
 pub fn problem() -> Option<&'static str> {
+    if LOCKED_SINCE_PRESS.load(Ordering::SeqCst) {
+        return Some(LOCKED);
+    }
     pasted().err()
 }
 
@@ -138,19 +171,19 @@ fn pasted() -> Result<(String, String), &'static str> {
     let last = last();
     let record = last
         .as_ref()
-        .ok_or("There's nothing to fix yet. Dictate first, then fix.")?;
+        .ok_or("VOCO hasn't typed anything yet. Dictate first, then press the fix shortcut.")?;
     match record.standing {
-        Standing::PasteUnknown => {
-            Err("VOCO can't tell what your last dictation typed, so it won't change it.")
-        }
-        Standing::FixUnknown => {
-            Err("VOCO couldn't confirm its last fix, so it won't change that text again.")
-        }
+        Standing::PasteUnknown => Err(
+            "VOCO can't tell how much of your last dictation was typed, so it won't change it. Correct this one by hand.",
+        ),
+        Standing::FixUnknown => Err(
+            "VOCO couldn't confirm its last fix, so it won't change that text again. Correct it by hand; your next dictation can be fixed.",
+        ),
         Standing::Browser => Err(
-            "VOCO's browser extension typed your last dictation, and VOCO can't fix text there yet.",
+            "VOCO's browser extension typed your last dictation, and VOCO can't fix text there yet. Correct it by hand.",
         ),
         Standing::Known if record.text.trim().is_empty() => {
-            Err("Your last dictation typed nothing, so there's nothing to fix.")
+            Err("Your last dictation typed nothing. Dictate first, then press the fix shortcut.")
         }
         Standing::Known => Ok((record.dictation.clone(), record.text.clone())),
     }
@@ -163,7 +196,7 @@ pub fn prepare() {
     #[cfg(target_os = "linux")]
     if pasted().is_ok() {
         std::thread::spawn(|| {
-            if crate::insertion::session_allows_input().is_ok() {
+            if allowed().is_ok() {
                 crate::fix_field::prepare();
             }
         });
@@ -205,6 +238,10 @@ fn words_changed(before: &str, after: &str) -> usize {
 /// Fixes the last dictation with the words heard. Blocks: run it off the main
 /// thread.
 pub fn fix_text(heard: &str) -> FixReport {
+    // Before the words: behind a lock they may be cut short, or someone else's.
+    if let Err(problem) = allowed() {
+        return unchanged(problem);
+    }
     let (dictation, pasted) = match pasted() {
         Ok(pasted) => pasted,
         Err(problem) => return unchanged(problem),
@@ -213,19 +250,20 @@ pub fn fix_text(heard: &str) -> FixReport {
         Ok(edit) => edit,
         Err(NoChange::TooShort) => {
             return unchanged(
-                "Say the right words with a word or two on each side, at least three words.",
+                "VOCO heard too few words. Press the fix shortcut and say the right words with a word or two on each side.",
             )
         }
         Err(NoChange::NoPlace) => {
             return unchanged(
-                "VOCO couldn't tell where those words go in what it typed. Nothing changed.",
+                "VOCO couldn't match what it heard to your last dictation. Press the fix shortcut and say the right words with the words around them, as they are in your text.",
             )
         }
-        Err(NoChange::AlreadySo) => return unchanged("Your text already says that."),
+        Err(NoChange::AlreadySo) => {
+            return unchanged(
+                "VOCO heard the words your text already has. If one is wrong, press the fix shortcut and say it again more clearly. A name VOCO keeps mishearing can go in My words.",
+            )
+        }
     };
-    if let Err(error) = crate::insertion::session_allows_input() {
-        return unchanged(error.message);
-    }
     #[cfg(not(target_os = "linux"))]
     let _ = dictation;
     #[cfg(not(target_os = "linux"))]
@@ -238,7 +276,7 @@ pub fn fix_text(heard: &str) -> FixReport {
 fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixReport {
     let paste = |text: &str, place: &mut dyn FnMut() -> bool| {
         crate::insertion::desktop_paste_after(text, || {
-            if place() {
+            if allowed().is_ok() && place() {
                 Ok(())
             } else {
                 Err(crate::insertion::InsertionError::no_mutation(
@@ -259,7 +297,7 @@ fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixRe
         crate::fix_field::change(
             pasted,
             edit,
-            &|| crate::insertion::session_allows_input().is_ok(),
+            &|| allowed().is_ok(),
             paste,
         ),
     )
@@ -307,10 +345,7 @@ fn report(
         }
         FieldOutcome::Refused { reason } => {
             log::info!("Fix refused: {reason:?}");
-            unchanged(format!(
-                "VOCO didn't change anything: {}.",
-                reason.message()
-            ))
+            unchanged(reason.message())
         }
         FieldOutcome::Uncertain { .. } => {
             if let Some(record) = current {
@@ -320,7 +355,7 @@ fn report(
             FixReport {
                 outcome: "uncertain",
                 message:
-                    "VOCO tried to fix your text but couldn't confirm the result. Check the field."
+                    "VOCO tried to change your text but couldn't confirm the result. Read it through, and correct it by hand if it's wrong."
                         .into(),
             }
         }
@@ -337,6 +372,17 @@ mod tests {
         let text = || last().as_ref().unwrap().text.clone();
         forget();
         assert_eq!(fix_text("at the pier on").outcome, "unchanged");
+        // A lock, asked for or real, ends the fix that was asked for before it:
+        // VOCO neither listens nor changes anything until the next press.
+        note_paste(Some("zero"), "meet at the peer on Friday", Ok(()));
+        note_press();
+        assert_eq!(problem(), None);
+        note_lock();
+        assert_eq!(problem(), Some(LOCKED));
+        assert_eq!(fix_text("at the pier on").message, LOCKED);
+        note_press();
+        assert_eq!(problem(), None);
+        assert!(!fix_text("nothing like it").message.contains("lock"));
         note_paste(Some("one"), "Let's meet at the ", Ok(()));
         note_paste(Some("one"), "peer", Err(DeliveryOutcome::NoMutation));
         note_paste(Some("one"), "peer on Thursday.", Ok(()));
@@ -410,7 +456,7 @@ mod tests {
             assert_eq!(last().as_ref().unwrap().standing, Standing::Known);
         }
         forget();
-        assert!(problem().unwrap().contains("nothing to fix"));
+        assert!(problem().unwrap().contains("Dictate first"));
     }
 
     /// For scripts/evaluate-fix-speech.py: the shipped list and rule, one JSON

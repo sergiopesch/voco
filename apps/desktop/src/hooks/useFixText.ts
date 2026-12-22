@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isDictationActive } from "@/lib/activityMode";
-import { FIX_TRIGGER, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { FIX_TRIGGER, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { fixListenEnded, fixTitle, heardForFix, FIX_LISTEN, type FixListening } from "@/lib/fixListen";
 import { fixProblem, fixReady, fixText, showNotification } from "@/lib/tauri";
 import { useStore } from "@/store/useStore";
@@ -19,6 +19,9 @@ export interface FixTextEnv {
   dictationInProgress: () => boolean;
   /** Starts the fix's recording: why it couldn't, or null once it is starting. */
   start: () => Promise<string | null>;
+  /** The words said so far, last one included, once the speaker is quiet, or
+   * null when they went on meanwhile. The recording goes on (dictationStream.ts). */
+  peekWords: () => Promise<string | null>;
 }
 
 function notify(title: string, body: string) {
@@ -61,12 +64,18 @@ function until(done: () => boolean, timeoutMs: number): Promise<boolean> {
  * or why there are none. The words are taken in the store update that ends the
  * recording, so a dictation started right after never mixes with them.
  */
-export function followFix(inProgress: () => boolean, stop: () => void): Promise<{ heard: string | null; problem: string | null }> {
+export function followFix(inProgress: () => boolean, stop: () => void, peekWords: FixTextEnv["peekWords"]): Promise<{ heard: string | null; problem: string | null }> {
   return new Promise(resolve => {
     const noticeBefore = useStore.getState().captureNotice;
     let stopping = false, recordingAt: number | null = null, lastAt = performance.now();
+    let live = "", peeked = false;
     const listening: FixListening = { spokenMs: 0, quietSince: null, words: "", wordsAt: lastAt, ready: false, listenedMs: 0 };
 
+    const heard = (words: string) => {
+      Object.assign(listening, { words, wordsAt: performance.now(), ready: false });
+      // An answer about earlier words says nothing about these.
+      void fixReady(words).then(ready => { if (listening.words === words) listening.ready = ready; }, () => {});
+    };
     // The reason follows the state that ended the recording, in the same turn.
     const end = (heard: string | null, problem: () => string | null) => {
       queueMicrotask(() => { resolve({ heard, problem: problem() }); });
@@ -97,15 +106,21 @@ export function followFix(inProgress: () => boolean, stop: () => void): Promise<
       }
       if (store.status === "recording") {
         recordingAt ??= now;
-        if (store.transcript !== listening.words) {
-          const words = store.transcript;
-          Object.assign(listening, { words, wordsAt: now, ready: false });
-          // An answer about earlier words says nothing about these.
-          void fixReady(words).then(ready => { if (listening.words === words) listening.ready = ready; }, () => {});
+        if (store.transcript !== live) {
+          live = store.transcript;
+          heard(live);
         }
         if (store.audioLevel >= FIX_LISTEN.speakingLevel) listening.spokenMs += now - lastAt;
-        if (store.audioLevel >= FIX_LISTEN.quietLevel) listening.quietSince = null;
-        else listening.quietSince ??= now;
+        if (store.audioLevel >= FIX_LISTEN.quietLevel) {
+          listening.quietSince = null;
+          peeked = false;
+        } else {
+          listening.quietSince ??= now;
+          if (!peeked && listening.spokenMs >= FIX_LISTEN.spokenMs && now - listening.quietSince >= FIX_LISTEN.peekQuietMs) {
+            peeked = true;
+            void peekWords().then(words => { if (words && words !== listening.words) heard(words); }, () => {});
+          }
+        }
         listening.listenedMs = now - recordingAt;
         if (!stopping && fixListenEnded(listening, now)) {
           stopping = true;
@@ -129,7 +144,7 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
   }
   if (busy.current || env.startPending()) return;
   if (state.surface !== "hidden") {
-    notify("Close VOCO's window first", "A fix changes the text field you dictated into, so VOCO's window has to be closed.");
+    notify("Close VOCO's window first", "VOCO fixes the text you dictated into another app. Close VOCO's window, click at the end of your dictation and press the fix shortcut again.");
     return;
   }
   // Setup's test and Say it are recordings of their own.
@@ -141,7 +156,7 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
       if (state.status !== "processing") env.toggle();
       const ended = await until(() => !isDictationActive(useStore.getState().status) && !env.dictationInProgress(), DICTATION_END_MS);
       if (!ended) {
-        notify("Nothing changed", "Your dictation was still finishing. Press the fix shortcut again.");
+        notify("Nothing changed", "Your dictation was still finishing. Wait for its last words, then press the fix shortcut again.");
         return;
       }
       // The dictation has said what went wrong itself.
@@ -158,15 +173,17 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
       notify("VOCO couldn't listen for a fix", refused);
       return;
     }
-    const { heard, problem } = await followFix(env.dictationInProgress, () => { env.toggle(FIX_TRIGGER, "stop"); });
+    const { heard, problem } = await followFix(env.dictationInProgress, () => { env.toggle(FIX_TRIGGER, "stop"); }, env.peekWords);
     if (!heard) {
-      notify("Nothing changed", problem ?? "VOCO didn't hear the words to fix. Press the fix shortcut and say them again.");
+      notify("Nothing changed", problem === null
+        ? "VOCO didn't hear any words. Press the fix shortcut and say the right words with a word or two on each side."
+        : problem === STOPPED_AT_LOCK ? `${problem} Press the fix shortcut to try again.` : problem);
       return;
     }
     const report = await fixText(heard);
     notify(fixTitle(report.outcome), report.message);
   } catch (cause) {
-    notify("Nothing changed", cause instanceof Error ? cause.message : "VOCO couldn't fix that. Try again.");
+    notify("Nothing changed", cause instanceof Error ? cause.message : "VOCO couldn't fix that. Press the fix shortcut to try again.");
   } finally {
     busy.current = false;
   }

@@ -44,6 +44,9 @@ in [fixing text](fixing-text.md), and the microphone is in
     the same samples bit for bit as a JSON list of numbers in a quarter of the
     bytes; the worker still takes that list (`audio`) from fixtures and research
     tools, and a push names exactly one of the two.
+  - `peek`, which only a fix sends, feeds 0.56 s of silence, answers with the
+    words so far as `finish` writes them, and never counts as a push's text
+    (fixing-text.md).
 - VOCO never recognizes audio a second time. A failed recording notifies and
   returns to idle; the voice test's "Test again" records anew. A desktop or
   browser dictation ends the moment recognition fails, without waiting for a

@@ -72,6 +72,9 @@ class SilenceGate:
 # words that show about 0.1 s later. 0 and 1 (80 and 160 ms) stay for research.
 CONTEXTS = {'0': 0, '1': 1, '6': 6}
 DEFAULT_CONTEXT = '6'
+# The silence a peek feeds: one step at the shipped look-ahead, its longest.
+# PEEKED_S in dictationStream.ts is the same length.
+PEEK_S = .56
 def right_context():
     value = os.environ.get('VOCO_NEMOTRON_CONTEXT', DEFAULT_CONTEXT)
     if value not in CONTEXTS: raise ValueError('unsupported context')
@@ -130,6 +133,18 @@ class StreamingSession:
         text = self.model.finish(); self.active = False
         self.metrics = {'asr_ms': (time.monotonic()-started)*1000, 'gate_ms': 0.}
         return text
+    def peek(self):
+        """The text finish() would return now, with the session left open.
+
+        One look-ahead of silence brings out every word said so far. The desktop
+        asks once the speaker has gone quiet, and sends that much less of the real
+        quiet should they go on, so the stream hears the pause they made.
+        """
+        if not self.active: raise ValueError('inactive session')
+        started = time.monotonic()
+        if self.rate: self.model.push(np.zeros(round(self.rate*PEEK_S), np.float32), self.rate)
+        self.metrics = {'asr_ms': (time.monotonic()-started)*1000, 'gate_ms': 0.}
+        return self.model.last
     def cancel(self):
         self.model.release_stream(); self.active = False; self.metrics = {}
 

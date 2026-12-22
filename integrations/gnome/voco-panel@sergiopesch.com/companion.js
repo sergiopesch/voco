@@ -37,16 +37,24 @@ export class Companion {
         this._indicator = new VocoIndicator(extensionPath, action => this._action(action));
         Main.panel.addToStatusArea(uuid, this._indicator, 0, 'right');
         this._paster = new Paster((method, parameters) => this._call(method, parameters, () => {}, () => {}));
-        const shortcut = action => new Shortcut({
+        const shortcut = (action, onTaken) => new Shortcut({
             onPressed: () => this._call('Action', new GLib.Variant('(ss)', [action, '']), () => {}),
             reserve: (accelerator, done, failed) =>
                 this._call('ReserveShortcut', new GLib.Variant('(s)', [accelerator]), result => done(result.deep_unpack()[0] === true), failed),
             onLost: () => this._retry(),
+            onTaken,
         });
         // The consumed chord is the ordinary toggle; VOCO decides Start or Stop.
         this._shortcut = shortcut('shortcut');
         // Fix the last dictation by voice. Grabbed and leased apart from the other.
-        this._fixShortcut = shortcut('fix');
+        // Refused, VOCO tells the person, once setup is done: ask until it has.
+        this._fixTakenTold = false;
+        this._fixShortcut = shortcut('fix', () => {
+            if (!this._fixTakenTold) {
+                this._call('Action', new GLib.Variant('(ss)', ['fix-taken', '']),
+                    result => { this._fixTakenTold = result.deep_unpack()[0] === true; });
+            }
+        });
         this._watchId = Gio.bus_watch_name(Gio.BusType.SESSION, NAME, Gio.BusNameWatcherFlags.NONE,
             (_connection, _name, owner) => {
                 this._owner = owner;
