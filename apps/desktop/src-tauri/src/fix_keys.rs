@@ -91,6 +91,9 @@ const NO_ANSWER: Duration = Duration::from_millis(140);
 const ANSWER: Duration = Duration::from_millis(600);
 /// An answer that no longer changes for this long is the whole one.
 const CALM: Duration = Duration::from_millis(40);
+/// An editor that keeps a selection of its own, as Slate, takes this long to
+/// follow the page's after Right, and undoes what is selected before it has.
+const FOLLOWS: Duration = Duration::from_millis(60);
 /// How often the paste is waited for, and the text read again after it.
 const PASTE_TRIES: usize = 8;
 const READ_TRIES: usize = 4;
@@ -347,11 +350,13 @@ impl Field<'_> {
     fn select(&self, head: &str, pages: usize) -> Result<(), FieldOutcome> {
         let old = &self.pasted[self.from..];
         let whole = format!("{head}{}", self.pasted);
-        let mut chords = match self.qt {
-            true => Vec::new(),
-            false => back_to_the_caret(pages).to_vec(),
-        };
-        chords.push(Chord::Words(old.split_whitespace().count()));
+        if !self.qt {
+            if let Err(reason) = self.send(&back_to_the_caret(pages)) {
+                return Err(self.let_go(reason));
+            }
+            self.desk.sleep(FOLLOWS);
+        }
+        let mut chords = vec![Chord::Words(old.split_whitespace().count())];
         let mut last = whole.clone();
         // The first answer may be all of the text, which the clipboard holds
         // already.
@@ -402,14 +407,19 @@ impl Field<'_> {
     /// pages selected for a moment, and a key pressed just then replaced them
     /// after they were copied, so the copy read right with the text gone. Each
     /// look here selects less than the one it checks: the last word, two
-    /// characters, and one, which after a dictation is its space. The text ends in `spaces` spaces
-    /// at most.
+    /// characters, and one, which after a dictation is its space. The text ends
+    /// in `spaces` spaces at most. By characters, since for some editors a last
+    /// space is a word.
     fn still_there(&self, spaces: usize) -> bool {
         // Never a text that ends the fixed one.
         let marker = format!("{}?", self.fixed);
-        [Chord::Words(1), Chord::Back(1 + spaces), Chord::Back(1)]
+        let word = self.fixed.split_whitespace().last().unwrap_or_default();
+        let word = word.chars().count().clamp(2, MAX_STEPS);
+        [word + spaces, 1 + spaces, 1]
+            .map(Chord::Back)
             .into_iter()
             .all(|back| {
+                self.desk.sleep(FOLLOWS);
                 if !self.desk.put(&marker) {
                     return false;
                 }
@@ -420,11 +430,13 @@ impl Field<'_> {
                 // Some editors copy no space that stands alone.
                 let space = back == Chord::Back(1) && self.fixed.ends_with(' ');
                 let limit = if space { NO_ANSWER } else { ANSWER };
-                match self.read(&marker, limit, |_| false) {
-                    Some(end) if !end.trim().is_empty() => {
-                        self.fixed.trim_end().ends_with(end.trim_end())
-                            && (!space || end.ends_with(' '))
-                    }
+                let right = |end: &str| {
+                    !end.trim().is_empty()
+                        && self.fixed.trim_end().ends_with(end.trim_end())
+                        && (!space || end.ends_with(' '))
+                };
+                match self.read(&marker, limit, right) {
+                    Some(end) if !end.trim().is_empty() => right(&end),
                     _ => space,
                 }
             })
