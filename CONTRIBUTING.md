@@ -16,8 +16,10 @@ report: triage, reproduction, the cause, then one pull request for one issue.
 ## Before you start
 
 - Read [AGENTS.md](AGENTS.md). It sets the product contract, such as local
-  recognition, one output path and a short list of settings, and the rules each
-  change must keep. [What VOCO doesn't do](docs/scope.md) describes the product
+  recognition, one output path and a short list of settings, and the working
+  practices for every change. Its [area rules](AGENTS.md#area-rules) list a file
+  for each part of VOCO, in `.claude/rules/`: read the one for the code you
+  change. They are for people and coding agents alike. [What VOCO doesn't do](docs/scope.md) describes the product
   choices behind it.
 - The [architecture overview](docs/architecture/README.md) follows one recording
   from the microphone to the paste. The [code map](docs/architecture/code-map.md)
@@ -148,7 +150,8 @@ pull request as the behaviour:
   [Everyday use](docs/everyday-use.md), [What VOCO doesn't do](docs/scope.md)
   and [Troubleshooting](docs/troubleshooting.md);
 - setup: [Install](docs/install.md) and [Platform support](docs/platform/README.md);
-- internals: [Architecture](docs/architecture/README.md) and the code map;
+- internals: [Architecture](docs/architecture/README.md), the code map, and the
+  [area's rules](AGENTS.md#area-rules) when an invariant changes;
 - security: [Security](docs/security/README.md);
 - packaging and releases: [Linux packaging](docs/linux-packaging.md) and the
   [release process](docs/release-process.md).

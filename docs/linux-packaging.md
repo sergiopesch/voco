@@ -106,6 +106,7 @@ runs `voco`. `npm run verify:devops` checks these fields.
   `runtime/notices/`.
 - `vendor/`: the license, patch and upstream record of each vendored crate.
 - `README.md`, `AGENTS.md` and `docs/`, without `docs/guide/` and `docs/testing/`.
+  The area rules `AGENTS.md` links to, in `.claude/rules/`, are only in the source.
 - `report-performance.py` and `report-speech-performance.py`, which summarize
   the opt-in [performance logs](troubleshooting.md#performance-logs).
 

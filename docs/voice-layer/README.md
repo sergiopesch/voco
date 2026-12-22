@@ -395,8 +395,8 @@ already shows it safe and useful in a test session.
 ## Proposed contract text
 
 These would replace the first bullet of the product contract in
-[AGENTS.md](../../AGENTS.md#product-contract) and add a section after
-**Delivery**, in the pull request that starts phase 1. Shown here so the
+[AGENTS.md](../../AGENTS.md#product-contract) and add a rule file beside
+[Delivery](../../.claude/rules/delivery.md)'s, in the pull request that starts phase 1. Shown here so the
 direction can be reviewed first.
 
 > - Direction: the voice layer for Linux, private, local and under the user's

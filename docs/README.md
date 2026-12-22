@@ -19,7 +19,7 @@ dictation. Start with the [project README](../README.md) for a quick overview.
 | Guide | What it covers |
 | --- | --- |
 | [Contributing](../CONTRIBUTING.md) | How to propose and submit changes |
-| [Development rules](../AGENTS.md) | Product rules and working practices for people and coding agents |
+| [Development rules](../AGENTS.md) | Product rules, working practices and each area's rules, for people and coding agents |
 | [Architecture](architecture/README.md) | How the parts fit together |
 | [Code map](architecture/code-map.md) | Where each feature lives in the source |
 | [Inside VOCO](guide/README.md) | A visual tour from spoken word to source code |
