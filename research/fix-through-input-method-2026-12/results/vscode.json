@@ -1,0 +1,196 @@
+{
+ "session": "bare",
+ "results": [
+  {
+   "field": "vscode-default",
+   "case": "fixes",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 1,
+     "tail": 14
+    },
+    "ms": 174
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "typedOn": "Dear Sam, meet me at the pier on Friday on",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "vscode-default",
+   "case": "after-a-line",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 1,
+     "tail": 14
+    },
+    "ms": 164
+   },
+   "before": "Hello\nmeet me at the beach on Friday",
+   "after": "Hello\nmeet me at the pier on Friday",
+   "typedOn": "Hello\nmeet me at the pier on Friday on",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "vscode-default",
+   "case": "accented",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 1,
+     "tail": 14
+    },
+    "ms": 170
+   },
+   "before": "Café rendez-vous: meet me at the beach on Friday",
+   "after": "Café rendez-vous: meet me at the pier on Friday",
+   "typedOn": "Café rendez-vous: meet me at the pier on Friday on",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "vscode-default",
+   "case": "selection",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "selection"
+    },
+    "ms": 57
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "typedOn": "Dear Sam, meet me at the beach on  on",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "vscode-default",
+   "case": "caret-moved",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 58
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "typedOn": "Dear Sam, meet me at the beach on Fri onday",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "vscode-default",
+   "case": "typed-after",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 55
+   },
+   "before": "Dear Sam, meet me at the beach on Friday ok",
+   "after": "Dear Sam, meet me at the beach on Friday ok",
+   "typedOn": "Dear Sam, meet me at the beach on Friday ok on",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "vscode-default",
+   "case": "emoji-before",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0,
+     "tail": 14
+    },
+    "ms": 116
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "typedOn": "Hi 🙂 meet me at the pier on Friday on",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 1
+  },
+  {
+   "field": "vscode-default",
+   "case": "many-emoji",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0,
+     "tail": 14
+    },
+    "ms": 106
+   },
+   "before": "🙂 👩‍👩‍👧 😀😀 ok meet me at the beach on Friday",
+   "after": "🙂 👩‍👩‍👧 😀😀 ok meet me at the pier on Friday",
+   "typedOn": "🙂 👩‍👩‍👧 😀😀 ok meet me at the pier on Friday on",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "vscode-default",
+   "case": "twice",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "uncertain"
+    },
+    "ms": 698
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "typedOn": "Dear Sam, meet me at the beach on Friday on",
+   "safe": false,
+   "passed": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "vscode-default",
+   "case": "text-after",
+   "client": "wayland",
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0,
+     "tail": 13
+    },
+    "ms": 106
+   },
+   "before": "Dear Sam, meet me at the beach on Friday 🙂 Best, Al",
+   "after": "Dear Sam, meet me at the pier on Friday 🙂 Best, Al",
+   "typedOn": "Dear Sam, meet me at the pier on Friday on 🙂 Best, Al",
+   "safe": false,
+   "passed": true,
+   "setupRetries": 0
+  }
+ ]
+}

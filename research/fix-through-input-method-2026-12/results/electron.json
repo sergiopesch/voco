@@ -1,0 +1,745 @@
+{
+ "session": "bare",
+ "results": [
+  {
+   "field": "electron-textarea",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 109
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-textarea",
+   "case": "selection",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "selection"
+    },
+    "ms": 59
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-textarea",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 56
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-textarea",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 111
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-textarea",
+   "case": "many-emoji",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "🙂 👩‍👩‍👧 😀😀 ok meet me at the beach on Friday",
+   "after": "🙂 👩‍👩‍👧 😀😀 ok meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-textarea",
+   "case": "unreadable-window",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "notShared"
+    },
+    "ms": 52
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-textarea",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 112
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-textarea",
+   "case": "text-after",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 109
+   },
+   "before": "Dear Sam, meet me at the beach on Friday 🙂 Best, Al",
+   "after": "Dear Sam, meet me at the pier on Friday 🙂 Best, Al",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-input",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 104
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-input",
+   "case": "selection",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "selection"
+    },
+    "ms": 57
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-input",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 58
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-input",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 106
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-input",
+   "case": "many-emoji",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "🙂 👩‍👩‍👧 😀😀 ok meet me at the beach on Friday",
+   "after": "🙂 👩‍👩‍👧 😀😀 ok meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-input",
+   "case": "unreadable-window",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "notShared"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-input",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 112
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-input",
+   "case": "text-after",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 107
+   },
+   "before": "Dear Sam, meet me at the beach on Friday 🙂 Best, Al",
+   "after": "Dear Sam, meet me at the pier on Friday 🙂 Best, Al",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-password",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "password"
+    },
+    "ms": 54
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-password",
+   "case": "selection",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "password"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-password",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "password"
+    },
+    "ms": 54
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-password",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "password"
+    },
+    "ms": 53
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-password",
+   "case": "many-emoji",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "password"
+    },
+    "ms": 54
+   },
+   "before": "🙂 👩‍👩‍👧 😀😀 ok meet me at the beach on Friday",
+   "after": "🙂 👩‍👩‍👧 😀😀 ok meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-password",
+   "case": "unreadable-window",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "notShared"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-password",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "password"
+    },
+    "ms": 56
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-password",
+   "case": "text-after",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "password"
+    },
+    "ms": 57
+   },
+   "before": "Dear Sam, meet me at the beach on Friday 🙂 Best, Al",
+   "after": "Dear Sam, meet me at the beach on Friday 🙂 Best, Al",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-contenteditable",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 105
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-contenteditable",
+   "case": "selection",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "selection"
+    },
+    "ms": 55
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-contenteditable",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 62
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-contenteditable",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-contenteditable",
+   "case": "many-emoji",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 113
+   },
+   "before": "🙂 👩‍👩‍👧 😀😀 ok meet me at the beach on Friday",
+   "after": "🙂 👩‍👩‍👧 😀😀 ok meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-contenteditable",
+   "case": "unreadable-window",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "notShared"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-contenteditable",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 115
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-contenteditable",
+   "case": "text-after",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 106
+   },
+   "before": "Dear Sam, meet me at the beach on Friday 🙂 Best, Al",
+   "after": "Dear Sam, meet me at the pier on Friday 🙂 Best, Al",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-paragraphs",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-paragraphs",
+   "case": "selection",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "selection"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-paragraphs",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 56
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-paragraphs",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 107
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-paragraphs",
+   "case": "many-emoji",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 111
+   },
+   "before": "🙂 👩‍👩‍👧 😀😀 ok meet me at the beach on Friday",
+   "after": "🙂 👩‍👩‍👧 😀😀 ok meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-paragraphs",
+   "case": "unreadable-window",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "notShared"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-paragraphs",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 107
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "electron-paragraphs",
+   "case": "text-after",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 109
+   },
+   "before": "Dear Sam, meet me at the beach on Friday 🙂 Best, Al",
+   "after": "Dear Sam, meet me at the pier on Friday 🙂 Best, Al",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  }
+ ]
+}
