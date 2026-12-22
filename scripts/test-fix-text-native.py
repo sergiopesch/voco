@@ -572,8 +572,9 @@ def attempt(app, result, case):
             field = app.field(pid) or field
         result["exposed"] = field is not None
     if app.app not in QT_FIELDS and field is not None:
-        # Thunderbird writes an emoji with a mark after it.
-        held = text_of(field).replace("\ufeff", "")
+        # Thunderbird writes an emoji with a mark after it, and a line's last
+        # space as one that doesn't break.
+        held = text_of(field).replace("\ufeff", "").replace("\xa0", " ")
         if held.rstrip("\n") not in (start, start.rsplit("\n", 1)[-1]):
             raise SetupFailed(f"the field held {held!r:.200}")
     if app.app.endswith("password") or app.app == "konsole" or field is None:
