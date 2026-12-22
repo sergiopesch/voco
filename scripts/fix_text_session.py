@@ -194,15 +194,12 @@ class Keyboard:
         for modifiers, key, times in chords:
             for code in modifiers:
                 self.key(code, True)
-                time.sleep(0.001)
             for _ in range(times):
                 self.key(key, True)
-                time.sleep(0.001)
                 self.key(key, False)
-                time.sleep(0.001)
             for code in reversed(modifiers):
                 self.key(code, False)
-                time.sleep(0.001)
+            time.sleep(0.001)
 
     def press(self, chord):
         """`ctrl+alt+c`, as xdotool names keys."""

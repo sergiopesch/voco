@@ -89,7 +89,7 @@ class XKeyboard:
         for modifiers, key, times in chords:
             for code in modifiers:
                 words += ["keydown", names[code]]
-            words += ["key", "--delay", "2", *[names[key]] * times]
+            words += ["key", "--delay", "0", *[names[key]] * times]
             for code in reversed(modifiers):
                 words += ["keyup", names[code]]
         self.run(*words)

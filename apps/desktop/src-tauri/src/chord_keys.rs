@@ -7,10 +7,15 @@ use evdev::KeyCode;
 
 use crate::fix_keys::Chord;
 
-/// Between two events. As short as it can be: a page is selected for the few
-/// events between Shift+Page Up and the key that lets go of it, and a key the
-/// person presses just then would replace it.
+/// Between two chords, never within one. A key the person presses while VOCO
+/// holds Control would be a shortcut, such as Ctrl+W, and one pressed while a
+/// page is selected would replace the page, so both last as short as they can.
+/// A pause there is still needed: the kernel keeps some 64 events for a
+/// compositor that hasn't read them, and drops them all when more come.
 pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(1);
+
+/// So many presses in a row, and then a gap all the same.
+const AT_ONCE: usize = 16;
 
 /// Every key a chord may use, for a keyboard that declares its keys.
 pub(crate) const KEYS: [KeyCode; 7] = [
@@ -70,22 +75,18 @@ pub(crate) fn send(
         let mut sent = true;
         for modifier in modifiers {
             sent = sent && emit(*modifier, 1).is_ok();
-            gap();
         }
         sent = sent && other_held(modifiers) != Some(true);
-        for _ in 0..times {
-            sent = sent && emit(key, 1).is_ok();
-            // Released whatever happened, so no key ever stays down.
-            if sent {
-                gap();
-                sent = emit(key, 0).is_ok();
+        for time in 1..=times {
+            sent = sent && emit(key, 1).is_ok() && emit(key, 0).is_ok();
+            if sent && time % AT_ONCE == 0 {
                 gap();
             }
         }
         for modifier in modifiers.iter().rev() {
             sent = emit(*modifier, 0).is_ok() && sent;
-            gap();
         }
+        gap();
         if !sent {
             return false;
         }

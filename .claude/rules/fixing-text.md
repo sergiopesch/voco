@@ -131,8 +131,9 @@ it changes less and proves more.
   (`/dev/ptmx`) its process holds open, which needs no list; names and menu
   categories only add to that. A window whose process can't be read refuses.
 - Never leave a page selected while VOCO waits: a key pressed then replaces it.
-  A page is selected, copied and let go of in one run of keys, 1 ms apart
-  (`chord_keys.rs`). Only the words about to be written again stay selected, and
+  A page is selected, copied and let go of in one run of keys (`chord_keys.rs`).
+  Its chords go out whole, with 1 ms between them, because a key pressed while
+  VOCO holds Control is a shortcut, such as Ctrl+W. Only the words about to be written again stay selected, and
   the paste puts those back if a key took them.
 - Use the clipboard, never the primary selection. Chromium puts a password's own
   letters there when keys select them, and Firefox puts nothing there for a
