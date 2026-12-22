@@ -16,6 +16,7 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
   export VOCO_DELIVERY_PLATFORM=${VOCO_DELIVERY_PLATFORM:-x11}
   case $VOCO_DELIVERY_PLATFORM in
     x11|gnome-wayland) ;;
+    sway) [[ ${VOCO_DELIVERY_SUITE:-} == fix ]] || { echo 'Sway runs only the fix suite' >&2; exit 1; } ;;
     *) echo 'Unsupported delivery platform' >&2; exit 1 ;;
   esac
   fixture=$(mktemp -d -t voco-application-delivery-XXXXXX)
@@ -30,10 +31,11 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
   keys=${VOCO_DELIVERY_KEYS:-uinput}
   suite=${VOCO_DELIVERY_SUITE:-applications}
   if [[ $suite == fix ]]; then
-    [[ $VOCO_DELIVERY_PLATFORM == gnome-wayland && -n ${VOCO_NATIVE_APP_BINARY:-} ]] \
-      || { echo 'The fix suite needs gnome-wayland and VOCO_NATIVE_APP_BINARY' >&2; exit 1; }
-    # VOCO itself serves the panel bridge, and only the companion can type.
-    keys=companion
+    [[ $VOCO_DELIVERY_PLATFORM != x11 && -n ${VOCO_NATIVE_APP_BINARY:-} ]] \
+      || { echo 'The fix suite needs gnome-wayland or sway, and VOCO_NATIVE_APP_BINARY' >&2; exit 1; }
+    # On GNOME VOCO itself serves the panel bridge, and only the companion can
+    # type; on Sway only the keyboard VOCO makes inside it (wayland_keyboard.rs).
+    [[ $VOCO_DELIVERY_PLATFORM == sway ]] || keys=companion
     production_paste=(--setenv VOCO_FIXTURE_PANEL 1 --dev-bind /dev/null /dev/uinput)
     cp --reflink=auto "$VOCO_NATIVE_APP_BINARY" "$fixture/voco"
     source "$ROOT_DIR/scripts/lib/test-speech-runtime.sh"
@@ -165,6 +167,39 @@ if [[ ${1:-} == --session ]]; then
     export WAYLAND_DISPLAY=voco-delivery GDK_BACKEND=wayland DISPLAY=$xwayland XAUTHORITY=$auth
     dbus-update-activation-environment DISPLAY XAUTHORITY WAYLAND_DISPLAY GDK_BACKEND \
       XDG_SESSION_TYPE XDG_CURRENT_DESKTOP DBUS_SYSTEM_BUS_ADDRESS LIBGL_ALWAYS_SOFTWARE
+  fi
+  if [[ $VOCO_DELIVERY_PLATFORM == sway ]]; then
+    [[ ! -e /dev/input && /dev/uinput -ef /dev/null ]]
+    export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=sway LIBGL_ALWAYS_SOFTWARE=1
+    log=$fixture/evidence/sway.log
+    # The person's own lines, as docs/install.md gives them, on VOCO's own keys.
+    {
+      printf 'xwayland disable\n'
+      for shift in '' Shift+; do
+        printf 'bindsym Mod4+%sx exec %s/voco --toggle\n' "$shift" "$fixture"
+        printf 'bindsym Mod4+%sz exec %s/voco --fix\n' "$shift" "$fixture"
+      done
+    } > "$fixture/config/sway.conf"
+    WLR_BACKENDS=x11 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 \
+      sway -c "$fixture/config/sway.conf" > "$log" 2>&1 &
+    sway_ready() {
+      SWAYSOCK=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'sway-ipc.*.sock' | head -1)
+      WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n' | head -1)
+      [[ -n $SWAYSOCK && -n $WAYLAND_DISPLAY ]] && SWAYSOCK=$SWAYSOCK swaymsg -t get_version > /dev/null 2>&1
+    }
+    for _ in {1..200}; do sway_ready && break; sleep .05; done
+    sway_ready || { cat "$log" >&2; echo 'Sway was not ready' >&2; exit 1; }
+    # Its nameless window, the last on Xvfb, keeps the keyboard for every later key.
+    for _ in {1..100}; do
+      window=$(xdotool search --onlyvisible --name '.*' | tail -n +2 | tail -1)
+      [[ -n $window ]] && break
+      sleep .05
+    done
+    [[ -n $window ]] || { echo "Sway's window is unavailable" >&2; exit 1; }
+    xdotool windowfocus --sync "$window"
+    export SWAYSOCK WAYLAND_DISPLAY GDK_BACKEND=wayland
+    unset DISPLAY
+    dbus-update-activation-environment WAYLAND_DISPLAY GDK_BACKEND SWAYSOCK XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
   fi
   case ${VOCO_DELIVERY_SUITE:-applications} in
     applications) exec /usr/bin/python3 "$ROOT_DIR/scripts/test-application-delivery.py" "$fixture" ;;
