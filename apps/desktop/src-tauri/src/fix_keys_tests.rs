@@ -56,6 +56,8 @@ struct Stand {
     process: Option<u32>,
     /// At this step a modifier goes down after the run's first chord.
     held_at: Option<usize>,
+    /// At this step the person types x after so many of the run's chords.
+    typed_in: Option<(usize, usize)>,
     clock: Cell<Duration>,
 }
 
@@ -84,6 +86,7 @@ impl Stand {
             moment: None,
             process: Some(std::process::id()),
             held_at: None,
+            typed_in: None,
             clock: Cell::default(),
         }
     }
@@ -200,11 +203,18 @@ impl Desk for Stand {
     }
 
     fn send(&self, chords: &[Chord]) -> bool {
-        let held = self.held_at == Some(self.step.get());
+        let step = self.step.get();
+        let held = self.held_at == Some(step);
         self.step();
-        for chord in &chords[..if held { 1 } else { chords.len() }] {
+        for (index, chord) in chords[..if held { 1 } else { chords.len() }]
+            .iter()
+            .enumerate()
+        {
             let clipboard = &mut self.clipboard.borrow_mut();
             self.app.borrow_mut().key(*chord, clipboard);
+            if self.typed_in == Some((step, index + 1)) {
+                self.app.borrow_mut().put_in("x");
+            }
         }
         !held
     }
@@ -374,6 +384,30 @@ fn whatever_happens_meanwhile_is_never_reported_as_right() {
         }
     }
     assert!(endings.iter().all(|count| *count > 0), "{endings:?}");
+}
+
+/// A key pressed within a run may replace what is selected just then. VOCO
+/// calls the text fixed only where all but its last word is.
+#[test]
+fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
+    let mut lost = 0;
+    for kind in FIELDS {
+        for step in 0..14 {
+            for index in 1..5 {
+                let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), "");
+                stand.typed_in = Some((step, index));
+                let outcome = stand.fix();
+                let text = stand.text().replace("  ", " ");
+                let whole = text.contains("Dear Sam, Meet me at the");
+                lost += usize::from(!whole);
+                if matches!(outcome, FieldOutcome::Changed { .. }) {
+                    let most = "Dear Sam, Meet me at the pier on ";
+                    assert!(text.starts_with(most), "{kind:?} {step} {index} {text:?}");
+                }
+            }
+        }
+    }
+    assert!(lost > 0);
 }
 
 /// A modifier that goes down within a run ends it there, perhaps with a page

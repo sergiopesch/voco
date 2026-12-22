@@ -153,6 +153,8 @@ it changes less and proves more.
   paste that arrives late then writes them back as they were.
 - Before the text counts as fixed, the old words must no longer copy, and the
   text before the caret must end with the fixed text after the same beginning.
+  Then ask for the last word once more (`still_there`): a key pressed between the
+  copy and the key that lets go replaced the page, and the copy still read right.
 - Quill in Chromium leaves a last space it doesn't draw out of a copy and stands
   before it, so VOCO pastes the space again.
 - Each run asks first whether the same window still has the keys, the screen is

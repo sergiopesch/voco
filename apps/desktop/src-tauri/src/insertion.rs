@@ -548,7 +548,7 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
     copy_selections(&paste_text(text), &mut clipboard, &mut primary)
 }
 
-/// Puts `text` on both selections for a question a fix by keys asks
+/// Puts `text` on the clipboard for a question a fix by keys asks
 /// (fix_keys.rs), once the last paste has been read. False when it isn't there.
 #[cfg(target_os = "linux")]
 pub(crate) fn hold_selections(text: &str) -> bool {
@@ -558,8 +558,11 @@ pub(crate) fn hold_selections(text: &str) -> bool {
     let helper = desktop_clipboard_helper();
     let reads = reads_for(session_kind(), helper);
     if reads == Reads::Unseen {
-        let (mut clipboard, mut primary) = copy_commands();
-        return copy_selections(&paste_text(text), &mut clipboard, &mut primary).is_ok();
+        // Only the clipboard: a fix asks several times, and each wl-copy takes
+        // a while. The primary selection stays as the last paste left it.
+        let (mut clipboard, _) = copy_commands();
+        let text = paste_text(text);
+        return run_helper(&mut clipboard, Some(text.as_bytes()), HELPER_TIMEOUT).is_ok();
     }
     let mut owners = SelectionOwners::new();
     let payload = paste_text(text);

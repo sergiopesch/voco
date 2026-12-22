@@ -398,6 +398,24 @@ impl Field<'_> {
         Err(self.let_go(Refusal::NotPlaced))
     }
 
+    /// Whether the text's last word is still there. The question before it held
+    /// pages selected for a moment, and a key pressed just then replaced them
+    /// after they were copied. Now only one word is.
+    fn still_there(&self) -> bool {
+        if !self.desk.put(BLANK) {
+            return false;
+        }
+        let look = [Chord::Words(1), Chord::Copy, Chord::Right];
+        if self.send(&look).is_err() {
+            let _ = self.send(&[Chord::Right]);
+            return false;
+        }
+        self.read(BLANK, ANSWER, |_| false).is_some_and(|word| {
+            let word = word.trim();
+            !word.is_empty() && self.fixed.trim_end().ends_with(word)
+        })
+    }
+
     /// Pastes over the selected words and reads the text back.
     fn write(&self, head: &str, pages: usize) -> FieldOutcome {
         let (old, new) = (&self.pasted[self.from..], &self.fixed[self.from..]);
@@ -443,8 +461,11 @@ impl Field<'_> {
                     if unspaced {
                         let _ = self.desk.paste(" ", &mut there);
                     }
-                    return FieldOutcome::Changed {
-                        method: Method::Keys,
+                    return match self.still_there() {
+                        true => FieldOutcome::Changed {
+                            method: Method::Keys,
+                        },
+                        false => uncertain("the text after it was read"),
                     };
                 }
                 Asked::Stopped(_) => return uncertain("the window after the paste"),

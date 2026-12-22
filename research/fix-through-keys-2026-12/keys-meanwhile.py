@@ -36,7 +36,8 @@ counts = collections.Counter()
 
 def verdict(outcome, start, end):
     """What the person is told against what the field holds."""
-    typed = end.replace("x", "")
+    # A capital one where Shift was down.
+    typed = end.replace("x", "").replace("X", "")
     fixed, kept = typed == start.replace(browsers.PASTED, browsers.FIXED), typed == start
     if outcome == "changed":
         return "right" if fixed else "WRONG, reported as right"
