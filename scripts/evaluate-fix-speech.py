@@ -2,7 +2,8 @@
 """Fix dictated text by voice through the real speech worker and the shipped rule.
 
   evaluate-fix-speech.py ITEMS.json TEST_BINARY OUT.jsonl [--voices slt,rms] [--arms shipped,plain]
-                         [--own FILE.json] [--limit N]
+                         [--says 'No, {}'] [--own FILE.json] [--limit N]
+  evaluate-fix-speech.py --everyday EVERYDAY.json TEST_BINARY OUT.jsonl [--voices slt,rms] [--arms shipped,plain]
 
 ITEMS.json holds {"items": [{"id", "previous", "phrase", "next"}]}, public or
 made-up text; the voice correction research's 380 items are of this kind. All
@@ -18,7 +19,12 @@ all, or the correction goes to another item's text. The correction is the
 phrase, said faster than it was dictated, in a session started as speech_stream.rs starts a
 fix. Outcomes: right (every word as recognized before the planting), none (nothing changed), contained (wrong between the
 phrase's end words) and collateral (changed anywhere else). `form` counts the
-right ones that are also right letter for letter.
+right ones that are also right letter for letter. `--says` puts words around the
+phrase, the way people start a correction; collateral must not rise with them.
+
+`--everyday` instead takes tests/fixtures/fix-speech/everyday.json, sentences
+that hold {typed|wanted}, and says each fix every way SAID lists, so a change
+shows which ways of asking work. A wrong outcome there is any other changed text.
 """
 import argparse
 import base64
@@ -39,6 +45,15 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from speech_worker import WorkerResponses  # noqa: E402
 
 RATE, PACKET, SEED = 16000, 1600, 20261221
+
+# Ways to say a fix: {0}, {1} and {2} are the right words with one, two and three words around them.
+SAID = {
+    'one around': '{0}', 'two around': '{1}', 'three around': '{2}', 'the sentence': '{sentence}',
+    'no': 'No, {1}', 'I meant': 'I meant {1}', 'I said': 'I said {1}', 'it should be': 'It should be {1}',
+    'only words before': '{lead}', 'only words after': '{rest}',
+    'the word': '{new}', 'no, the word': 'No, {new}', 'X not Y': '{new}, not {old}', 'change Y to X': 'Change {old} to {new}',
+    'spelled': '{letters}',
+}
 
 
 def norm(word):
@@ -113,6 +128,27 @@ class Shipped:
         raise RuntimeError('the test program ended')
 
 
+def everyday(path):
+    """Each sentence as typed, as wanted, and the fix said every way in SAID."""
+    marked = re.compile(r'\{([^|}]*)\|([^}]*)\}')
+
+    def tidy(text):
+        return re.sub(r' +', ' ', text).strip().replace(' .', '.')
+
+    for kind, sentences in json.loads(Path(path).read_text()).items():
+        for sentence in sentences:
+            marks = list(marked.finditer(sentence))
+            before, after = sentence[:marks[0].start()].split(), sentence[marks[-1].end():].strip(' .?!').split()
+            old, new = (tidy(marked.sub(group, sentence[marks[0].start():marks[-1].end()])) for group in (r'\1', r'\2'))
+            wanted = tidy(marked.sub(r'\2', sentence))
+            around = {count: ' '.join([*before[-count:], *new.split(), *after[:count]]) for count in (1, 2, 3)}
+            ways = {name: way.format(*around.values(), sentence=wanted, old=old, new=new, lead=' '.join([*before[-3:], new]),
+                                     rest=' '.join([new, *after[:3]]), letters=', '.join(new.upper()))
+                    for name, way in SAID.items()
+                    if new and (old and len(marks) == 1 or not {'{old}', '{letters}'} & set(re.findall(r'{\w+}', way)))}
+            yield kind, tidy(marked.sub(r'\1', sentence)), wanted, ways
+
+
 def place(before, phrase, after, typed):
     """Where the phrase's words are in the typed ones, or None when that is unclear or under three words."""
     reference = before + phrase + after
@@ -154,6 +190,29 @@ def outcome(result, wanted, first, last, control):
     return 'contained' if got[:first + 1] == want[:first + 1] and got[len(got) - tail:] == want[last:] else 'collateral'
 
 
+def evaluate_everyday(args):
+    worker, shipped = Worker(), Shipped(args.binary)
+    tally = collections.defaultdict(collections.Counter)
+    with open(args.out, 'w') as log:
+        for voice in args.voices.split(','):
+            for kind, typed, wanted, ways in list(everyday(args.items))[:args.limit]:
+                lean = shipped.ask(typed)['lean']
+                for way, said in ways.items():
+                    audio = np.concatenate([np.zeros(4800, np.float32), spoken(said, voice, 1), np.zeros(8000, np.float32)])
+                    for arm in args.arms.split(','):
+                        heard = worker.hear(audio, **({} if arm == 'plain' else dict(lean=lean)))
+                        decided = shipped.ask(typed, heard)['decided']
+                        result = decided.get('Ok')
+                        got = 'none' if result is None else 'right' if words(result) == words(wanted) else 'wrong'
+                        tally[arm, way][got] += 1
+                        tally[arm, f'({kind})'][got] += 1
+                        log.write(json.dumps(dict(voice=voice, arm=arm, kind=kind, way=way, outcome=got, typed=typed, wanted=wanted,
+                                                  heard=heard, result=result, why=decided.get('Err')), ensure_ascii=False) + '\n')
+    shipped.child.communicate()
+    for (arm, way), count in tally.items():
+        print(f"{arm:8} {way:18} right {count['right']:3} none {count['none']:3} wrong {count['wrong']:3} of {count.total()}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('items')
@@ -163,7 +222,11 @@ def main():
     parser.add_argument('--arms', default='shipped,plain')
     parser.add_argument('--own', help='a JSON list: the My words a person has saved')
     parser.add_argument('--limit', type=int)
+    parser.add_argument('--says', default='{}', help='what is said, with {} for the phrase')
+    parser.add_argument('--everyday', action='store_true', help='ITEMS is everyday.json')
     args = parser.parse_args()
+    if args.everyday:
+        return evaluate_everyday(args)
     items = json.loads(Path(args.items).read_text())['items'][:args.limit]
     own = json.loads(Path(args.own).read_text()) if args.own else []
     vocabulary = sorted({w for item in items for part in ('previous', 'phrase', 'next') for w in words(item[part])})
@@ -198,7 +261,7 @@ def main():
                 near = rng.choice([w for w, gap in gaps.items() if gap == min(gaps.values())])
                 dictated.append((item, text, where, target, dict(far=far, near=near)))
             for index, (item, text, where, target, planted) in enumerate(dictated):
-                correction = np.concatenate([np.zeros(4800, np.float32), spoken(item['phrase'], voice, .92), np.zeros(8000, np.float32)])
+                correction = np.concatenate([np.zeros(4800, np.float32), spoken(args.says.format(item['phrase']), voice, .92), np.zeros(8000, np.float32)])
                 elsewhere = dictated[(index + 7) % len(dictated)][1]
                 for arm in args.arms.split(','):
                     for kind in ('far', 'near', 'same', 'elsewhere'):

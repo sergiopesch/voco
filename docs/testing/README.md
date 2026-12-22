@@ -380,7 +380,9 @@ with every session start. Neither `npm test` nor CI runs it.
 `scripts/evaluate-fix-speech.py` measures fixing by voice through the real
 worker and the shipped word list and rule: it dictates made-up sentences with
 flite's voices, plants a wrong word, says the phrase again and counts right
-fixes, refusals and changes anywhere else. Synthetic voices compare one version
+fixes, refusals and changes anywhere else. `--says 'No, {}'` says words around the
+phrase, and `--everyday tests/fixtures/fix-speech/everyday.json` says everyday
+fixes in fifteen ways and counts what each does. Synthetic voices compare one version
 with another; they don't say how well VOCO hears people. Neither `npm test` nor
 CI runs it.
 

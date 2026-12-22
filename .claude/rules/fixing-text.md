@@ -32,6 +32,9 @@ with the harness that covers it ([proof](#proof)).
   says the words would change the text (`fix_ready`), and after a longer one
   otherwise, which is more likely a pause in a sentence. In a room that is never
   quiet it ends once no new words arrive.
+- The short quiet is as short as it can be. People pause between two mistakes in
+  one phrase, and after the first the words would already change the text: at
+  0.3 s instead of 0.45 s, a pause of 0.4 s there left the second mistake.
 - Its clock is the store's updates, one for each block of audio: VOCO's window
   is hidden then, and WebKit runs a hidden page's timers only once a second.
 - The live words lag by up to a second, so after a moment of quiet the renderer

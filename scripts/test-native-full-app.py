@@ -910,7 +910,7 @@ try:
         assert counts()['recording_state_active'] == before['recording_state_active'], 'VOCO listened with nothing to fix'
         dictate('dictation', MEET % 'station')
         fix('a fix that ends by itself', 'library', 'Text fixed', MEET % 'library')
-        fix('a second fix', 'museum', 'Text fixed', MEET % 'museum')
+        fix('a second fix, opened with "no, I meant"', 'meant', 'Text fixed', MEET % 'museum')
         fix('a fix ended by a second press', 'library', 'Text fixed', MEET % 'library', stop=lambda: press('Super+Z'))
         fix('silence', None, 'Nothing changed', MEET % 'library')
         fix('words that belong nowhere', 'elsewhere', 'Nothing changed', MEET % 'library')
