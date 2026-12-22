@@ -22,6 +22,7 @@ build of `app` or the test binary adds one to two minutes.
 | The lock, held keys, the web process, the launcher | The same script's `lock`, `lockers`, `screensaver`, `modifier-hold`, `held-command`, `web-process`, `launcher` or `autostart` case | not timed | app, speech |
 | How a fix reads or changes a field | `scripts/test-fix-text*.py` for that app ([fix suites](../../../docs/testing/README.md#fix-suites)): one field first, then every field you may have touched | 1 min a field, 7 min for all of GTK | test binary, GNOME Shell |
 | How a fix hears, decides, or is pressed | The `fix` case on X11, and the fix suite on GNOME or Sway | 1.5 to 2 min each | app, speech |
+| A shortcut on KDE Plasma, or one pressed as VOCO types | The fix suite with `VOCO_DELIVERY_PLATFORM=kwin`, and with `VOCO_FIX_RACE=20` on X11 and GNOME | 1 min a field, 3 min | app; `VOCO_FIX_RECOGNIZER=scripted` needs no speech |
 | **Fix text in more apps** | `scripts/test-text-sharing.sh`, then a Firefox field with `VOCO_FIX_SESSION=enabled` | 1 s, 2 min | test binary, dconf |
 | The GNOME companion | `scripts/test-gnome-panel.sh` and `node --test scripts/test-panel-model.mjs` | 2 min | GNOME Shell |
 | The snap's typing or shortcut | `scripts/test-gnome-portals.sh` | not timed | GNOME Shell 50, test binary |
