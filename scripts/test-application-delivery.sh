@@ -16,7 +16,7 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
   export VOCO_DELIVERY_PLATFORM=${VOCO_DELIVERY_PLATFORM:-x11}
   case $VOCO_DELIVERY_PLATFORM in
     x11|gnome-wayland) ;;
-    sway|hyprland|kwin) [[ ${VOCO_DELIVERY_SUITE:-} == fix ]] || { echo "$VOCO_DELIVERY_PLATFORM runs only the fix suite" >&2; exit 1; } ;;
+    sway|labwc|kwin) [[ ${VOCO_DELIVERY_SUITE:-} == fix ]] || { echo "$VOCO_DELIVERY_PLATFORM runs only the fix suite" >&2; exit 1; } ;;
     *) echo 'Unsupported delivery platform' >&2; exit 1 ;;
   esac
   fixture=$(mktemp -d -t voco-application-delivery-XXXXXX)
@@ -37,12 +37,12 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
     [[ $VOCO_DELIVERY_PLATFORM != gnome-wayland ]] || keys=companion
     production_paste=(--setenv VOCO_FIXTURE_PANEL 1 --dev-bind /dev/null /dev/uinput)
     cp --reflink=auto "$VOCO_NATIVE_APP_BINARY" "$fixture/voco"
-    if [[ $VOCO_DELIVERY_PLATFORM == kwin ]]; then
-      # KWin takes VOCO's keys from its uinput keyboard only; the shim carries them where the machine has none.
+    if [[ $VOCO_DELIVERY_PLATFORM == kwin || $VOCO_DELIVERY_PLATFORM == labwc ]]; then
+      # VOCO's keys reach these from its uinput keyboard only; the shim carries them where the machine has none.
       cc -shared -fPIC -o "$fixture/uinput-shim.so" "$ROOT_DIR/scripts/fixtures/uinput-shim.c" -ldl -lX11 -lXtst 2> /dev/null \
         || cp "${VOCO_UINPUT_SHIM:?No C compiler here: name a built uinput-shim.so}" "$fixture/uinput-shim.so"
       # A copy, since the installed one has a file capability that the sandbox may not grant.
-      cp "$(command -v kwin_wayland)" "$fixture/kwin_wayland"
+      [[ $VOCO_DELIVERY_PLATFORM != kwin ]] || cp "$(command -v kwin_wayland)" "$fixture/kwin_wayland"
     fi
     if [[ ${VOCO_FIX_RECOGNIZER:-model} == scripted ]]; then
       mkdir "$fixture/speech"
@@ -99,7 +99,7 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
     mkdir -p "$probe"
     cp "$ROOT_DIR/scripts/fixtures/gnome-private-probe/"* "$probe/"
     if [[ $keys == companion ]]; then
-      cp -r "$ROOT_DIR/integrations/gnome/voco-panel@sergiopesch.com" "$fixture/data/gnome-shell/extensions/"
+      cp -r "${VOCO_FIX_OLD_PANEL:-$ROOT_DIR/integrations/gnome/voco-panel@sergiopesch.com}" "$fixture/data/gnome-shell/extensions/"
     fi
   fi
   status=0
@@ -119,6 +119,8 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
   exit "$status"
 fi
 fixture=${2:?}
+# The layout that the fix suite types in, as the person's keyboard settings name it: de, fr, 'us(dvorak)', ru or us,ru.
+layout=${VOCO_FIX_LAYOUT:-us}
 if [[ ${1:-} == --session ]]; then
   if [[ $VOCO_DELIVERY_PLATFORM == gnome-wayland ]]; then
     [[ ! -e /dev/input ]]
@@ -143,6 +145,8 @@ if [[ ${1:-} == --session ]]; then
       gsettings set org.gnome.desktop.interface enable-animations false
       gsettings set org.gnome.desktop.session idle-delay 'uint32 0'
       gsettings set org.gnome.desktop.interface enable-hot-corners false
+      sources=$(sed "s/(/+/g; s/)//g; s/,/'), ('xkb', '/g; s/.*/[('xkb', '&')]/" <<< "$layout")
+      gsettings set org.gnome.desktop.input-sources sources "$sources"
       if [[ $VOCO_DELIVERY_SHELL_MODE == headless ]]; then
         NO_AT_BRIDGE=1 exec gnome-shell --headless --virtual-monitor 1280x900 --wayland --wayland-display=voco-delivery
       fi
@@ -234,9 +238,45 @@ if [[ ${1:-} == --session ]]; then
     unset DISPLAY
     dbus-update-activation-environment WAYLAND_DISPLAY GDK_BACKEND SWAYSOCK XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
   fi
+  if [[ $VOCO_DELIVERY_PLATFORM == labwc ]]; then
+    export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=labwc:wlroots LIBGL_ALWAYS_SOFTWARE=1
+    log=$fixture/evidence/labwc.log
+    mkdir -p "$fixture/config/labwc"
+    {
+      printf '<labwc_config><keyboard>'
+      for shift in '' S-; do
+        printf '<keybind key="W-%sx"><action name="Execute" command="%s/voco --toggle"/></keybind>' "$shift" "$fixture"
+        printf '<keybind key="W-%sz"><action name="Execute" command="%s/voco --fix"/></keybind>' "$shift" "$fixture"
+      done
+      printf '</keyboard></labwc_config>\n'
+    } > "$fixture/config/labwc/rc.xml"
+    WLR_BACKENDS=x11 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 labwc > "$log" 2>&1 &
+    for _ in {1..200}; do
+      WAYLAND_DISPLAY=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n' | head -1)
+      window=$(xdotool search --onlyvisible --name '.*' | tail -n +2 | tail -1 || true)
+      [[ -n $WAYLAND_DISPLAY && -n $window ]] && break
+      sleep .05
+    done
+    [[ -n $WAYLAND_DISPLAY && -n $window ]] || { cat "$log" >&2; echo 'labwc was not ready' >&2; exit 1; }
+    xdotool windowfocus --sync "$window"
+    export WAYLAND_DISPLAY GDK_BACKEND=wayland VOCO_UINPUT_DISPLAY=:0
+    unset DISPLAY
+    dbus-update-activation-environment WAYLAND_DISPLAY GDK_BACKEND XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+  fi
+  if [[ $VOCO_DELIVERY_PLATFORM == x11 && ${VOCO_DELIVERY_SUITE:-} == fix ]]; then
+    [[ $layout == us ]] || setxkbmap "$(sed 's/(.*//' <<< "$layout")" "$(sed -n 's/.*(\(.*\))/\1/p' <<< "$layout")"
+    if [[ -n ${VOCO_DELIVERY_WM:-} ]]; then
+      # Xfce's window manager is xfwm4 and Cinnamon's muffin.
+      case $VOCO_DELIVERY_WM in xfwm4) export XDG_CURRENT_DESKTOP=XFCE ;; muffin) export XDG_CURRENT_DESKTOP=X-Cinnamon ;; esac
+      LIBGL_ALWAYS_SOFTWARE=1 "$VOCO_DELIVERY_WM" > "$fixture/evidence/wm.log" 2>&1 &
+      for _ in {1..200}; do xprop -root _NET_SUPPORTING_WM_CHECK 2> /dev/null | grep -q 'window id' && break; sleep .05; done
+      xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id' || { cat "$fixture/evidence/wm.log" >&2; echo "$VOCO_DELIVERY_WM was not ready" >&2; exit 1; }
+    fi
+  fi
   if [[ $VOCO_DELIVERY_PLATFORM == kwin ]]; then
     # KWin with the keys as Plasma has them, on the private Xvfb, whose keyboard it takes as its own.
     export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE LIBGL_ALWAYS_SOFTWARE=1
+    printf '[Layout]\nLayoutList=%s\nVariantList=%s\nUse=true\n' "${layout%%(*}" "$(sed -n 's/.*(\(.*\))/\1/p' <<< "$layout")" > "$fixture/config/kxkbrc"
     log=$fixture/evidence/kwin.log
     "$fixture/kwin_wayland" --x11-display :0 --width 1200 --height 800 --socket voco-delivery --no-lockscreen --xwayland > "$log" 2>&1 &
     for _ in {1..200}; do [[ -S $XDG_RUNTIME_DIR/voco-delivery ]] && gdbus introspect --session --dest org.kde.kglobalaccel --object-path /kglobalaccel > /dev/null 2>&1 && break; sleep .05; done
@@ -275,7 +315,7 @@ if [[ ${VOCO_DELIVERY_SHELL_MODE:-} == headless ]]; then
   # Nothing here needs an X server but the Shell's own XWayland.
   mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 else
-  Xvfb :0 -screen 0 1280x900x24 -nolisten tcp > "$fixture/evidence/xvfb.log" 2>&1 &
+  Xvfb :0 -screen 0 1280x900x24 -nolisten tcp -noreset > "$fixture/evidence/xvfb.log" 2>&1 &
   for _ in {1..100}; do [[ -S /tmp/.X11-unix/X0 ]] && break; sleep .02; done
   [[ -S /tmp/.X11-unix/X0 ]] || { cat "$fixture/evidence/xvfb.log" >&2; exit 1; }
 fi

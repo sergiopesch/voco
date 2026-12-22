@@ -266,7 +266,8 @@ To turn it on in Firefox alone, open `about:config` instead, set
 
 - **GNOME on Wayland:** VOCO's panel takes Super+Z along with your dictation
   shortcut, from panel version 26. After an update, sign out and back in once.
-  Until then Super+Z reaches your app instead, and some apps type a z.
+  Until then VOCO says so once each time it starts, and Super+Z reaches your app
+  instead, where some apps type a z.
 - **X11:** VOCO listens for Super+Z itself.
 - **KDE Plasma on Wayland:** Plasma holds Super+Z for VOCO. You can give it
   another key under **VOCO** in System Settings → Keyboard → Shortcuts.

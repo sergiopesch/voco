@@ -68,6 +68,23 @@ pub fn fix_taken() -> bool {
     })
 }
 
+/// GNOME still runs a VOCO panel from before the update, which leaves the fix
+/// shortcut to the app, where it can type a z. Nothing else says that VOCO has
+/// a fix but waits for a sign-in, so VOCO does, once per launch.
+pub fn fix_waits_for_sign_in() {
+    static TOLD: std::sync::Once = std::sync::Once::new();
+    if !crate::config::AppConfig::load().is_ok_and(|config| config.onboarding_completed) {
+        return;
+    }
+    TOLD.call_once(|| {
+        let keys = crate::FIX_HOTKEY;
+        crate::send_notification(
+            &format!("Sign out once to use {keys}"),
+            &format!("GNOME still runs the VOCO panel from before the update. After you sign out and back in, {keys} fixes your last dictation. Until then {keys} goes to your app."),
+        );
+    });
+}
+
 fn tell_fix_taken_at(path: Option<&Path>, setup_done: bool, tell: impl Fn(&str, &str)) -> bool {
     let Some(path) = path else {
         return false;

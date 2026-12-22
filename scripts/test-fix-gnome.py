@@ -34,6 +34,10 @@ assert os.environ['HOME'] == str(root / 'home')
 assert not Path('/dev/input').exists() and os.path.samefile('/dev/uinput', '/dev/null')
 scripted = os.environ.get('VOCO_FIX_RECOGNIZER') == 'scripted'
 SENTENCES = dict(re.findall(r'^\| `(\w+)\.wav` \| (.+?) \|$', (clips / 'README.md').read_text(), re.M))
+# The keys, by their kernel codes, that type the letters VOCO's shortcuts name in the layout under test. A Russian layout types none of them, and its
+# keyboards show both alphabets, so there it is the US layout's.
+LETTERS = {'de': dict(z=21, x=45, j=36), 'fr': dict(z=17, x=45, j=36), 'us(dvorak)': dict(z=53, x=48, j=46)}.get(
+    os.environ.get('VOCO_FIX_LAYOUT', 'us'), dict(z=44, x=45, j=36))
 trace_path = root / 'state/voco/hotkey-trace.jsonl'
 MEET, SEND = "Let's meet at the %s on Thursday afternoon. ", 'Please send the %s report to Martin. '
 steps, processes, notices, kept = [], [], [], []
@@ -157,13 +161,14 @@ class XTest:
         return self.mask & 0b1001101
 
     def chord(self, modifier, letter, gap, hold):
+        letter = str(LETTERS[letter] + 8)
         subprocess.run(['xdotool', 'keydown', modifier, 'sleep', str(gap), 'keydown', letter, 'sleep', str(hold), 'keyup', letter, 'keyup', modifier],
                        env=self.env, check=True, timeout=10)
 
 
 class Mutter:
     """A headless Shell's keyboard, through Mutter's RemoteDesktop as GNOME Remote Desktop's keys go."""
-    KEYS = dict(super=125, alt=56, shift=42, z=44, x=45, d=32)
+    KEYS = dict(super=125, alt=56, shift=42)
 
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -179,7 +184,7 @@ class Mutter:
                            method, params, None, Gio.DBusCallFlags.NONE, 3000, None)
 
     def key(self, name, pressed):
-        self.session('NotifyKeyboardKeycode', GLib.Variant('(ub)', (self.KEYS[name], pressed)))
+        self.session('NotifyKeyboardKeycode', GLib.Variant('(ub)', ({**self.KEYS, **LETTERS}[name], pressed)))
 
     def typing(self):
         return bool(self.modifiers() & 1)
@@ -431,6 +436,43 @@ def soak(field, cycles):
     assert not wrong and not held_down, f'{len(wrong)} of {cycles} cycles went wrong, {held_down} left a modifier down'
 
 
+def stalled(field):
+    """The app stops answering as VOCO changes its text, and the person goes on in another one: that dictation waits for the change to give up, and loses
+    no word. Whatever VOCO then says of the change must be true."""
+    import signal
+    dictate(field, 'dictation', MEET % 'station')
+    before, seen = counts(), len(notices)
+    will_say('library')
+    press('super+z')
+    listening(before)
+    say('library')
+    wait_for(lambda: counts()['dictation_recording_stopped'] > before['dictation_recording_stopped'], 'the listening to end')
+    field.child.send_signal(signal.SIGSTOP)
+    try:
+        other = Field('gtk3')
+        started = time.monotonic()
+        before = counts()
+        will_say('dictation2')
+        press('super+x')
+        listening(before)
+        say('dictation2')
+        press('super+x')
+        stopped = time.monotonic()
+        wait_for(lambda: counts()['dictation_stop_to_idle'] > before['dictation_stop_to_idle'], 'the dictation to end', timeout=60)
+        waited = time.monotonic() - stopped
+        wait_for(lambda: other.text() == SEND % 'draft', f'the dictation in the other field, not {other.text()!r}', timeout=5)
+        said = [n['summary'] for n in notices[seen:]]
+        other.close()
+    finally:
+        field.child.send_signal(signal.SIGCONT)
+    pump(1)
+    text = field.text()
+    row = dict(step='an app that stops answering', notifications=said, stopToIdle=round(waited, 2), text=text)
+    steps.append(row); print(json.dumps(row), flush=True)
+    assert text in (MEET % 'station', MEET % 'library') or 'Text fixed' not in said, 'a wrong change was reported as right'
+    assert 'Text fixed' not in said or text == MEET % 'library', 'a change that failed was reported as right'
+
+
 def plasma():
     """What System Settings and other programs do to the keys KWin holds for VOCO."""
     global app
@@ -458,7 +500,7 @@ def plasma():
     app = None
     field = Field('gtk3')
     press('super+z')
-    wait_for(lambda: field.text() == 'z', 'Super+Z to reach the app again')
+    wait_for(lambda: field.text() != '', 'Super+Z to reach the app again')
     field.close()
     other = ['other', 'undo', 'Other', 'Undo']
     call('unregister', '(ss)', 'voco', 'fix')
@@ -473,7 +515,7 @@ def plasma():
 
 
 def start_voco():
-    shim = {'LD_PRELOAD': str(root / 'uinput-shim.so')} if platform == 'kwin' else {}
+    shim = {'LD_PRELOAD': str(root / 'uinput-shim.so')} if platform in ('kwin', 'labwc') else {}
     before = counts()
     started = launch('voco', [str(root / 'voco')], stdout=None, env={**os.environ, **shim, 'RUST_LOG': 'info', 'VOCO_HOTKEY_TRACE': '1'})
     wait_for(lambda: counts()['frontend_hotkey_listener_registered'] > before['frontend_hotkey_listener_registered'], 'VOCO to start', timeout=60)
@@ -499,6 +541,13 @@ try:
     wait_for((runtime / 'pulse.sock').exists, 'PulseAudio')
     subprocess.run(['pactl', 'set-default-source', 'voco_fixture'], check=True)
     app = start_voco()
+    if os.environ.get('VOCO_FIX_OLD_PANEL'):
+        # GNOME still runs the panel from before an update: VOCO says so, once, and its own keys stay the app's.
+        pump(25)
+        said = [n for n in notices if n['summary'] == 'Sign out once to use Super+Z']
+        print(json.dumps(notices), flush=True)
+        report.update(passed=len(said) == 1, steps=notices)
+        sys.exit(0 if report['passed'] else 1)
     first = Field('gtk3'); first.kind = 'gtk3'
     before, seen = counts(), len(notices)
     press('super+z')
@@ -510,6 +559,11 @@ try:
             if times := int(os.environ.get('VOCO_FIX_RACE', '0')):
                 field = Field(kind); field.kind = kind
                 race(field, times)
+                field.close()
+                continue
+            if os.environ.get('VOCO_FIX_STALL'):
+                field = Field(kind); field.kind = kind
+                stalled(field)
                 field.close()
                 continue
             if cycles := int(os.environ.get('VOCO_FIX_SOAK', '0')):

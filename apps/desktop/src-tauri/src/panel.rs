@@ -514,9 +514,42 @@ struct Lease {
     sender: String,
     seen: Option<Instant>,
     last_stop: String,
+    fix: FixGrab,
 }
 
+/// What this companion made of the fix shortcut VOCO offers it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum FixGrab {
+    #[default]
+    NotOffered,
+    Offered(Instant),
+    /// It holds the grab, or said that something else has the keys, or the
+    /// person was told that it knows of no fix.
+    Settled,
+}
+
+/// A companion that knows the fix takes it or says why not at its first look
+/// at VOCO's state; the ones before version 26 never do.
+const FIX_ANSWER: Duration = Duration::from_secs(10);
+
 impl Lease {
+    /// At each look at `state`: whether this companion is one from before the
+    /// fix, which GNOME keeps running until the next sign-in. Super+Z reaches
+    /// the app until then. True once.
+    fn leaves_the_fix(&mut self, state: &serde_json::Value, now: Instant) -> bool {
+        match self.fix {
+            FixGrab::NotOffered if state["fixAccelerator"] == FIX_ACCELERATOR => {
+                self.fix = FixGrab::Offered(now);
+            }
+            FixGrab::Offered(since) if now.saturating_duration_since(since) >= FIX_ANSWER => {
+                self.fix = FixGrab::Settled;
+                return state["fixAccelerator"] == FIX_ACCELERATOR;
+            }
+            _ => {}
+        }
+        false
+    }
+
     fn admits(&self, sender: &str) -> bool {
         self.seen.is_some() && self.sender == sender
     }
@@ -534,6 +567,8 @@ trait Host {
     fn fix(&self);
     /// GNOME refused the companion the fix shortcut. True once the person knows.
     fn fix_taken(&self) -> bool;
+    /// The attached companion is an older one, which leaves the fix shortcut.
+    fn fix_waits_for_sign_in(&self) {}
     fn action(&self, action: &str, token: &str) -> bool;
     fn show_tray(&self, visible: bool);
 }
@@ -562,6 +597,10 @@ impl Host for tauri::AppHandle {
 
     fn fix_taken(&self) -> bool {
         crate::command_binding::fix_taken()
+    }
+
+    fn fix_waits_for_sign_in(&self) {
+        crate::command_binding::fix_waits_for_sign_in();
     }
 
     fn action(&self, action: &str, token: &str) -> bool {
@@ -623,6 +662,9 @@ fn handle(
     let accepted = match method {
         "ReserveShortcut" => {
             let (accelerator,) = parameters.get::<(String,)>().unwrap_or_default();
+            if accelerator == FIX_ACCELERATOR {
+                lease.fix = FixGrab::Settled;
+            }
             host.snapshot()
                 .is_some_and(|state| reserve_shortcut(&state, &accelerator))
         }
@@ -642,6 +684,7 @@ fn handle(
                 }
                 accepted
             } else if action == "fix-taken" {
+                lease.fix = FixGrab::Settled;
                 // Only where VOCO asks for the grab, and has none.
                 let named = host
                     .snapshot()
@@ -665,6 +708,9 @@ fn handle(
         "GetState" => {
             lease.seen = Some(Instant::now());
             let state = host.snapshot().unwrap_or(serde_json::Value::Null);
+            if lease.leaves_the_fix(&state, Instant::now()) {
+                host.fix_waits_for_sign_in();
+            }
             return Ok(Some((state.to_string(),).to_variant()));
         }
         "Detach" => {
@@ -1186,6 +1232,38 @@ mod tests {
             Ok(false)
         );
         assert_eq!(host.toggles.get(), 2);
+        set_owner(None);
+    }
+
+    #[test]
+    fn a_companion_from_before_the_fix_is_told_from_one_that_answers() {
+        let offers = serde_json::json!({ "fixAccelerator": FIX_ACCELERATOR });
+        let start = Instant::now();
+        let mut old = Lease::default();
+        assert!(!old.leaves_the_fix(&offers, start));
+        assert!(!old.leaves_the_fix(&offers, start + Duration::from_secs(9)));
+        assert!(old.leaves_the_fix(&offers, start + FIX_ANSWER));
+        assert!(!old.leaves_the_fix(&offers, start + FIX_ANSWER * 2), "once");
+        // Dictation has the keys: there is no fix for a companion to take.
+        let mut none = Lease::default();
+        assert!(!none.leaves_the_fix(&serde_json::json!({}), start));
+        assert!(!none.leaves_the_fix(&serde_json::json!({}), start + FIX_ANSWER));
+
+        let _serial = serial();
+        clear_shortcut();
+        let mut state = idle(Some("<Super>x"));
+        state["fixAccelerator"] = serde_json::json!(FIX_ACCELERATOR);
+        let host = fake(state);
+        for answer in [
+            ("ReserveShortcut", reserve_call(FIX_ACCELERATOR)),
+            ("Action", ("fix-taken", "").to_variant()),
+        ] {
+            let mut lease = attach(":1.5");
+            assert!(call(&host, &mut lease, ":1.5", answer.0, answer.1).is_ok());
+            assert!(!lease.leaves_the_fix(&offers, start));
+            assert!(!lease.leaves_the_fix(&offers, start + FIX_ANSWER * 2));
+        }
+        clear_shortcut();
         set_owner(None);
     }
 

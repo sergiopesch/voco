@@ -30,6 +30,10 @@ shortcuts is in [the snap's shortcut](snap-shortcut.md).
     ([fixing text](fixing-text.md#whether-an-app-shares-its-text)).
   - A dictation shortcut on the same keys takes them, and gives them back when
     it moves (`fix_has_its_keys`).
+  - GNOME keeps a companion from before version 26 running until the next
+    sign-in, and it leaves Super+Z to the app. A companion that has read VOCO's
+    state for 10 s and neither held the fix's grab nor said that it is taken is
+    one of those (`leaves_the_fix` in `panel.rs`), and VOCO says to sign out.
   - Two routes that report one press within 300 ms (`FIX_DEBOUNCE_MS`) make one
     fix.
   - It never starts anything behind a lock, and a press before the renderer is

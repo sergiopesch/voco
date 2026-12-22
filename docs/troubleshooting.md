@@ -250,8 +250,9 @@ on.
 those keys. VOCO says it once.
 [Bind another key to `voco --fix`](install.md#wayland-compositor-shortcuts).
 
-If Super+Z does nothing at all on GNOME, sign out and back in once after an
-update, so that GNOME loads the panel that takes it. On other Wayland desktops,
+**Sign out once to use Super+Z**, or a Super+Z that types a z or does nothing on
+GNOME, means that GNOME still runs the VOCO panel from before an update. Sign out
+and back in once, so that GNOME loads the panel that takes it. On other Wayland desktops,
 [bind a key to `voco --fix`](install.md#wayland-compositor-shortcuts).
 
 ## A terminal prompt took your words as an answer
