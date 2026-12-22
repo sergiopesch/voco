@@ -189,6 +189,7 @@ export const POPOVER_FOCUS_SETTLE_MS = 600;
 export function App() {
   const nativeMicrophone = useNativeCaptureSettings();
   const status = useStore((state) => state.status);
+  const fixing = useStore((state) => state.dictationPurpose === "fix" && isDictationActive(state.status));
   const error = useStore((state) => state.error);
   const captureNotice = useStore((state) => state.captureNotice);
   const surface = useStore((state) => state.surface);
@@ -1005,6 +1006,7 @@ export function App() {
       nativeMicrophoneReady,
       dictationStatus: status,
       dictationSessionId,
+      fixing,
       cursorDelivery: cursorDeliveryState,
       cursorRequired,
       cursorSetupState,
@@ -1013,6 +1015,7 @@ export function App() {
     });
   }, [
     dictationSessionId,
+    fixing,
     cursorRequired,
     cursorDeliveryState,
     cursorSetupState,

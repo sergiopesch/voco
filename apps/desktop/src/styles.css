@@ -951,3 +951,5 @@ input[type="checkbox"]:disabled { opacity: 0.5; }
 .voco-panel[data-surface="onboarding"] .voco-voice-control > button:focus-visible {
   outline: none;
 }
+.voco-popover__state .voco-popover__fix { font-size: 13px; color: #a9b0ba; }
+.voco-popover__fix kbd { font: inherit; color: #ecf0f5; white-space: nowrap; }

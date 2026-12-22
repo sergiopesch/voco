@@ -1192,6 +1192,9 @@ struct RuntimeDiagnostics {
     insertion: insertion::RuntimeDiagnostics,
     ibus_shortcut: ibus_shortcut::IbusShortcutStatus,
     shortcut: shortcut_readiness::Status,
+    /// The keys that fix the last dictation, where a press of them reaches
+    /// VOCO now, for the texts that tell the person about them.
+    fix_shortcut: Option<&'static str>,
     desktop_paste: insertion::DesktopPasteStatus,
     desktop_input: insertion::DesktopInputStatus,
 }
@@ -1224,6 +1227,7 @@ fn get_runtime_diagnostics(
     RuntimeDiagnostics {
         insertion,
         shortcut: shortcut_runtime_status(ibus_shortcut.available, panel_reserved),
+        fix_shortcut: fix_shortcut_reaches_voco().then_some(FIX_HOTKEY),
         ibus_shortcut,
         desktop_paste,
         desktop_input: with_panel_recommendation(&app, desktop_input),
@@ -1985,6 +1989,19 @@ const FIX_DEBOUNCE_MS: i64 = 300;
 static LAST_FIX_MS: AtomicI64 = AtomicI64::new(-1);
 /// Whether dictation leaves Super+Z to the fix, for the evdev workers.
 static FIX_WATCHED: AtomicBool = AtomicBool::new(true);
+/// Whether VOCO holds the fix shortcut's X11 grab.
+static FIX_GRABBED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a press of the fix shortcut reaches VOCO and nothing else: its X11
+/// grab, or the companion's. A key the person bound to `voco --fix` does too,
+/// but VOCO never learns which, and one only observed also reaches the app.
+fn fix_shortcut_reaches_voco() -> bool {
+    #[cfg(target_os = "linux")]
+    if panel::reserves_fix_shortcut() {
+        return true;
+    }
+    FIX_GRABBED.load(Ordering::SeqCst)
+}
 
 /// Whether the dictation shortcut leaves the fix shortcut its keys. A custom
 /// shortcut on the same keys wins: dictation is what the person chose there.
@@ -2050,7 +2067,10 @@ fn sync_fix_shortcut(app: &tauri::AppHandle, hotkey: &str) {
     }
     if !wanted {
         match app.global_shortcut().unregister(shortcut) {
-            Ok(()) => *registered = false,
+            Ok(()) => {
+                *registered = false;
+                FIX_GRABBED.store(false, Ordering::SeqCst);
+            }
             Err(error) => warn!("The fix shortcut {FIX_HOTKEY} is still taken: {error}"),
         }
         return;
@@ -2076,6 +2096,7 @@ fn sync_fix_shortcut(app: &tauri::AppHandle, hotkey: &str) {
     match result {
         Ok(()) => {
             *registered = true;
+            FIX_GRABBED.store(true, Ordering::SeqCst);
             info!("Registered the fix shortcut {FIX_HOTKEY}");
         }
         Err(error) => {

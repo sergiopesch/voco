@@ -213,15 +213,25 @@ is typed or copied, and your spelling choice doesn't apply.
 
 When VOCO gets a word wrong, press **Super+Z** and say the right words with a
 word or two either side, the way you said them the first time. If VOCO typed
-"meet me at the beach on Friday" and you said pier, press Super+Z and say "at
-the pier on". VOCO finds where those words belong in what it just typed and
-changes only that.
+"meet me at the beach on Friday" and you said pier, press Super+Z, wait until
+VOCO shows **Listening**, and say "at the pier on". VOCO finds where those words
+belong in what it just typed and changes only that.
 
 - Press Super+Z while you're still dictating and VOCO finishes typing first,
   then listens for the fix. It stops listening when you stop speaking, or at
   once when you press Super+Z or your dictation shortcut.
 - Say at least three words: the words either side tell VOCO where the change
-  goes. When the words could fit in two places, VOCO doesn't guess.
+  goes. When the words could fit in two places, VOCO doesn't guess. You can say
+  the whole sentence again.
+- You can start the way you'd tell a person: "no, at the pier on", "I meant at
+  the pier on", "it should be at the pier on", or end with "at the pier on
+  Friday, not beach". VOCO types none of that. If you slip, begin again: "at
+  the, at the pier on".
+- VOCO can't fix the first or last word of a dictation, which has a word on one
+  side only, or tell apart words that sound the same, such as sales and sails.
+  Correct those by hand.
+- VOCO may mishear the fix as well. If the word still isn't right, press Super+Z
+  and say it again.
 - VOCO fixes only its last dictation, in the field you dictated into, with the
   cursor still at the end of it and nothing selected. If you've clicked
   elsewhere, typed after it or selected text, it changes nothing and says why.

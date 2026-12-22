@@ -35,6 +35,8 @@ interface OnboardingProps {
   saving: boolean;
   blocked: boolean;
   hotkey: string;
+  /** The keys that fix a dictated word, once a press of them reaches VOCO. */
+  fixShortcut?: string | null;
   microphoneControls?: (onSelected: () => void) => ReactNode;
   desktopReady?: boolean;
   onStart: () => void;
@@ -64,7 +66,7 @@ interface OnboardingProps {
 }
 
 export function Onboarding({ microphone, status, passed,
-  failed, preparing, saving, blocked, hotkey, microphoneControls, desktopReady = false,
+  failed, preparing, saving, blocked, hotkey, fixShortcut = null, microphoneControls, desktopReady = false,
   onStart, onStop, onFinish, attempted, setupError, onRetrySetup, desktopSetupError, desktopSetupArea = null,
   shortcutArea = null, storeSetup = false,
   checkingDesktopSetup, onCheckDesktopSetup, onOpenDesktopSetupGuide, spelling = "british", focusPrimary = false,
@@ -154,6 +156,7 @@ export function Onboarding({ microphone, status, passed,
           // Which keys will reach VOCO is the desktop's to say, so none is named.
           : <p>Choose Done first. Once a shortcut reaches VOCO, click where you want the text and press it. Press again to finish.</p>
         : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>}
+      {fixShortcut && !awaitingShortcut ? <p>If VOCO gets a word wrong, press <kbd className="voco-glass voco-shortcut">{fixShortcut}</kbd> right after and say it again with a word or two on each side.</p> : null}
       {/* Never "starts by itself" where the session runs no startup apps. */}
       <p>{startByHand ? <>VOCO is running now. <StartByHand compositor={startByHand} /></>
         : startsAtLogin ? "VOCO is running now, and starts by itself each time you sign in. You can turn that off in Settings."

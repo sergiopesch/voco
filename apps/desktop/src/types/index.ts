@@ -122,6 +122,9 @@ export interface RuntimeDiagnostics {
   desktopInput?: DesktopInputStatus;
   desktopPaste?: { enabled: boolean; available: boolean; detail: string };
   shortcut: ShortcutDiagnostics;
+  /** The keys that fix the last dictation, while a press of them reaches VOCO.
+   * Null where only a key the person bound to `voco --fix` does, and in the snap. */
+  fixShortcut?: string | null;
   sessionType: "wayland" | "x11-or-other";
   typeSimulation: InsertionSupport;
   clipboard: InsertionSupport;
@@ -171,6 +174,8 @@ export interface RuntimeStatusSnapshot {
   nativeMicrophoneReady?: boolean | null;
   dictationStatus: DictationStatus;
   dictationSessionId?: number;
+  /** The recording is a fix's, so the tray and the panel say so. */
+  fixing?: boolean;
   cursorDelivery: CursorDeliveryState;
   cursorRequired: boolean;
   cursorSetupState: CursorSetupState;

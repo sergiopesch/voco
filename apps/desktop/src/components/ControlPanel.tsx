@@ -319,6 +319,7 @@ export function ControlPanel({
     ...availableDevices.map((device) => ({ value: device.deviceId, label: device.label })),
   ], [availableDevices]);
   const shortcut = shortcutPresentation(config.hotkey, runtimeDiagnostics?.shortcut, desktopInput);
+  const fixShortcut = runtimeDiagnostics?.fixShortcut ?? null;
   // The popover heading stays short; the tray menu's status line carries the full label.
   const statusHeading = desktopSetupError ? "Setup needed" : statusLabel.startsWith("Ready") ? "Ready" : statusLabel;
   const updateInstallCopy = config.installChannel === "source"
@@ -859,6 +860,7 @@ export function ControlPanel({
                 {shortcut.keys ? <kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd> : null}
               </div>
               <p>{desktopSetupError ? "Open Help to finish desktop setup." : shortcut.available ? "Click where you want the text, then use your shortcut." : shortcut.unavailable ? "Check shortcut setup in Help." : "Click where you want the text, then start dictation."}</p>
+              {fixShortcut && !desktopSetupError && !spellingNotice ? <p className="voco-popover__fix">Wrong word? Press <kbd>{fixShortcut}</kbd> and say it again with a word or two on each side.</p> : null}
             </div>
             {captureNotice ? <div className="voco-inline-note" role="status">{captureNotice}</div> : null}
             <div className="voco-popover__actions">
@@ -918,6 +920,7 @@ export function ControlPanel({
                 <button className="voco-button voco-button--ghost" disabled={saving || dictationBusy || testPreparing} onClick={() => void onRefreshDevices()}>Refresh devices</button>
                 {microphoneSaveError ? <p role="alert">{microphoneSaveError}</p> : null}</div>}
             hotkey={config.hotkey}
+            fixShortcut={fixShortcut}
             onStart={() => onStartTest?.()}
             onStop={() => onStopTest?.()}
             onFinish={prepareFirstDictation}
@@ -1041,6 +1044,11 @@ export function ControlPanel({
                         : !gnomeHoldsShortcut ? shortcut.instruction
                         : !editingShortcut ? "GNOME keeps this shortcut for VOCO, so the app you’re typing in never receives it."
                         : "VOCO changes it in GNOME’s keyboard shortcuts.")}</p>
+                      {/* The snap can't read other apps' text, so it fixes none. */}
+                      {updatesByStore ? null : <>
+                        <div className="voco-preferences__shortcut-summary"><span>Fix a word in your last dictation</span>{fixShortcut ? <kbd className="voco-glass voco-shortcut">{fixShortcut}</kbd> : <span>The key you give <code>voco --fix</code></span>}</div>
+                        <p className="voco-preferences__helper">Press it when VOCO got a word wrong, and say that word again with a word or two on each side. If VOCO typed “at the beach on” and you meant pier, say “at the pier on”.</p>
+                      </>}
                       <details className="voco-preferences__disclosure"><summary>Shortcut help</summary><p className="voco-preferences__helper">{shortcut.detail}</p>
                       {shortcut.setup ? <p className="voco-preferences__helper">{shortcut.setup}</p> : null}
                       {waylandDesktop ? <div className="voco-inline-note">

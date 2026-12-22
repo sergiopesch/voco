@@ -988,7 +988,7 @@ try {
         window.diagnosticRequests = (window.diagnosticRequests || 0) + 1;
         const base = await originalCall(name, args);
         if (window.deferDiagnostics) return new Promise(resolve => { window.resolveDiagnostics = () => resolve({ ...base, shortcut: { hotkey: 'Alt+D', route: 'evdev', state: 'available', detail: 'Old observation' } }); });
-        return { ...base, shortcut: { ...window.shortcutObservation } };
+        return { ...base, shortcut: { ...window.shortcutObservation }, fixShortcut: window.fixShortcut ?? null };
       };
       window.store.getState().setSurface('popover');
     });
@@ -999,6 +999,30 @@ try {
     await captureStyledPanel('shortcut-unavailable-popover-420x520', footer, { width: 420, height: 520 });
     await noCapture();
     expected.push('unavailable-shortcut-and-approved-native-footer-at-popover-size'); record(expected.at(-1));
+    // Where a press reaches VOCO, the popover and Settings say how to fix a word.
+    const fixLine = page.getByText('Wrong word? Press Super+Z and say it again with a word or two on each side.', { exact: true });
+    assert.equal(await fixLine.count(), 0, 'No keys are named that do nothing');
+    await page.evaluate(() => {
+      window.fixShortcut = 'Super+Z';
+      window.shortcutObservation = { hotkey: 'Alt+D', route: 'gnome-panel', state: 'available', detail: "VOCO's GNOME panel handles this shortcut." };
+    });
+    await fixLine.waitFor();
+    await captureStyledPanel('fix-line-popover-420x520', footer, { width: 420, height: 520 });
+    await page.setViewportSize({ width: 760, height: 560 });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Shortcut', exact: true }).click();
+    const fixRow = page.getByText('Fix a word in your last dictation', { exact: true });
+    await fixRow.waitFor();
+    await captureStyledPanel('fix-shortcut-settings-760x560', fixRow, { width: 760, height: 560 });
+    await page.evaluate(() => { window.fixShortcut = null; });
+    await page.getByText('The key you give voco --fix', { exact: true }).waitFor();
+    await page.evaluate(() => {
+      window.shortcutObservation = { hotkey: 'Alt+D', route: null, state: 'unavailable', detail: 'No readable keyboard. Select VOCO Dictation explicitly in Input Sources.' };
+      window.store.getState().setSurface('popover');
+    });
+    await page.setViewportSize({ width: 420, height: 520 });
+    await noCapture();
+    expected.push('the-fix-shortcut-is-told-only-where-it-reaches-voco'); record(expected.at(-1));
 
     await page.setViewportSize({ width: 760, height: 560 });
     await page.getByRole('button', { name: 'Settings', exact: true }).click();

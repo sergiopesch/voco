@@ -94,6 +94,9 @@ pub struct RuntimeStatusSnapshot {
     pub dictation_status: DictationStatus,
     #[serde(default)]
     pub dictation_session_id: u64,
+    /// The recording is a fix's (useFixText.ts), which types nothing it hears.
+    #[serde(default)]
+    pub fixing: bool,
     pub cursor_delivery: CursorDeliveryState,
     pub cursor_required: bool,
     pub cursor_setup_state: String,
@@ -176,6 +179,12 @@ fn derive_tray_presentation(snapshot: &RuntimeStatusSnapshot) -> TrayPresentatio
         match snapshot.dictation_status {
             DictationStatus::Starting => {
                 (TrayVisualState::Processing, "VOCO — Starting microphone")
+            }
+            DictationStatus::Recording if snapshot.fixing => {
+                (TrayVisualState::Recording, "VOCO — Listening for your fix")
+            }
+            DictationStatus::Processing if snapshot.fixing => {
+                (TrayVisualState::Processing, "VOCO — Fixing your text")
             }
             DictationStatus::Recording => {
                 if snapshot.cursor_required
@@ -261,6 +270,8 @@ fn derive_tray_presentation(snapshot: &RuntimeStatusSnapshot) -> TrayPresentatio
     };
     let stop_label = if snapshot.dictation_status == DictationStatus::Starting {
         "Stop after microphone starts"
+    } else if snapshot.fixing && dictation_active {
+        "Stop and fix"
     } else {
         "Stop dictation"
     };
@@ -1182,6 +1193,33 @@ mod tests {
             derive_tray_presentation(&snapshot).status_text,
             "VOCO — Listening"
         );
+    }
+
+    #[test]
+    fn a_fix_says_what_it_listens_for() {
+        let mut snapshot = ready_snapshot();
+        snapshot.fixing = true;
+        snapshot.dictation_status = DictationStatus::Recording;
+        let listening = derive_tray_presentation(&snapshot);
+        assert_eq!(listening.status_text, "VOCO — Listening for your fix");
+        assert_eq!(listening.stop_label, "Stop and fix");
+        assert_eq!(listening.visual_state, TrayVisualState::Recording);
+        assert_eq!(listening.dictation_action, TrayDictationAction::Stop);
+        // Over the panel's bus as its accessible name, never with a word of it.
+        assert_eq!(
+            panel_presentation(&snapshot)["description"],
+            "VOCO — Listening for your fix"
+        );
+        snapshot.dictation_status = DictationStatus::Processing;
+        assert_eq!(
+            derive_tray_presentation(&snapshot).status_text,
+            "VOCO — Fixing your text"
+        );
+        // The last purpose stays in the store: idle says nothing of it.
+        snapshot.dictation_status = DictationStatus::Idle;
+        let idle = derive_tray_presentation(&snapshot);
+        assert_eq!(idle.status_text, "VOCO — Ready to listen");
+        assert_eq!(idle.stop_label, "Stop dictation");
     }
 
     #[test]
