@@ -49,11 +49,19 @@ with the harness that covers it.
 
 ## Changing the field
 
-- The checks are made on the live field and nothing comes between the last of
-  them and the change: the active window, no selection, the text before the
-  caret, and offsets that read the pasted text and the span back in exactly one
-  unit (code points or UTF-16). Two active windows that each hold a focused
-  field refuse.
+- The checks are made on the live field: the active window, no selection, the
+  text before the caret, and offsets that read the pasted text and the span back
+  in exactly one unit (code points or UTF-16). Reading a field can take seconds,
+  so on both rungs `changed_since` asks again whether the keys would still go
+  there, whether the screen is unlocked and, last, whether the text, caret and
+  selection are the same, and nothing comes between that and the change. Two
+  active windows that each hold a focused field refuse.
+- A field is a password's until its role says otherwise. A walk that ran out of
+  time, or an answer that never came, inside or about a focused field refuses
+  it, since what wasn't seen may be a password's (`Walk::focused_field`).
+- Two looks for the field, `ACTIVE_DEADLINE` apart: a window can go on calling
+  itself active, with nothing focused in it, while the one that has the keys
+  hasn't said so yet.
 - What EditableText answers is never trusted and never asked twice: the text
   says what it did. New words go in only once the old ones read back as gone.
   Words removed with none inserted are pasted instead or put back, and an app
@@ -70,7 +78,8 @@ with the harness that covers it.
 - A change counts only when it still reads back 150 ms later. Typing as a paste
   goes in is reported as uncertain, and the caret returns to the end of the
   pasted text at once, so at most the keys already on their way fall beside the
-  new words.
+  new words. A field that still reads as before the paste is never taken for one
+  where the paste landed beside typing: "beaches" already holds a new "beach".
 
 ## Browsers
 
@@ -104,7 +113,8 @@ with the harness that covers it.
   character's place switches on more of Chromium's accessibility, which Electron
   apps react to.
 - A rich editor may replace the paragraph a paste lands in, so `settle` finds it
-  again at the caret before it reads it back.
+  again at the caret before it reads it back, and `edit_text` puts the new words
+  in the paragraph it found, never in the one that is gone.
 
 ## Other toolkits
 

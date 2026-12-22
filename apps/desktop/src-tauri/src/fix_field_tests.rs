@@ -35,6 +35,10 @@ struct Field {
     role: u32,
     editable_text: bool,
     window_active: bool,
+    /// The field it is part of, or none for one in an app of its own.
+    within: Option<usize>,
+    /// The app took it away: it answers nothing but errors.
+    gone: bool,
 }
 
 impl Field {
@@ -49,6 +53,16 @@ impl Field {
             role: ROLE_TEXT,
             editable_text: true,
             window_active: true,
+            within: None,
+            gone: false,
+        }
+    }
+
+    fn inside(field: usize, text: &str) -> Self {
+        Self {
+            within: Some(field),
+            focused: false,
+            ..Self::new(text)
         }
     }
 
@@ -137,19 +151,34 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
         std::thread::sleep(Duration::from_millis(ms));
     }
     let mut now = lock(world);
-    let count = now.fields.len();
+    let parts = |of: Option<usize>| -> Vec<usize> {
+        let part = |i: &usize| now.fields[*i].within == of && !now.fields[*i].gone;
+        (0..now.fields.len()).filter(part).collect()
+    };
+    let (apps, inside) = (parts(None), parts(Some(index)));
     let field = &mut now.fields[index];
     let states = |set: &[u32]| {
         let all = set.iter().fold(0_u64, |all, state| all | 1 << state);
         (vec![all as u32, (all >> 32) as u32],).to_variant()
     };
+    let fields = |all: &[usize]| {
+        all.iter()
+            .map(|i| reference(&format!("/field{i}")))
+            .collect()
+    };
     match method {
+        "GetLinkIndex" => return (if inside.is_empty() { -1 } else { 0 },).to_variant(),
+        "GetLink" => return (reference(&format!("/field{}", inside[0])),).to_variant(),
+        "GetObject" => return (reference(at),).to_variant(),
         "GetChildren" => {
             let children: Vec<(String, ObjectPath)> = match kind {
                 "/app" => vec![reference(&format!("/window{index}"))],
                 "/window" => vec![reference(&format!("/field{index}"))],
-                "/field" => vec![],
-                _ => (0..count).map(|i| reference(&format!("/app{i}"))).collect(),
+                "/field" => fields(&inside),
+                _ => apps
+                    .iter()
+                    .map(|i| reference(&format!("/app{i}")))
+                    .collect(),
             };
             return (children,).to_variant();
         }
@@ -185,7 +214,10 @@ fn answer(world: &Shared, at: &str, method: &str, args: &Variant) -> Variant {
         "GetApplication" => return (reference(&format!("/app{index}")),).to_variant(),
         "Parent" => {
             return match kind {
-                "/field" => reference(&format!("/window{index}")),
+                "/field" => match field.within {
+                    Some(outer) => reference(&format!("/field{outer}")),
+                    None => reference(&format!("/window{index}")),
+                },
                 "/window" => reference(&format!("/app{index}")),
                 _ => reference("/org/a11y/atspi/accessible/root"),
             }
@@ -304,6 +336,15 @@ fn serve(fields: Vec<Field>, script: Option<Script>) -> (Bus, Shared) {
                 let _ = connection.send_message(&denied, gio::DBusSendMessageFlags::NONE);
                 continue;
             }
+            let (of, index) = kind(&at);
+            if of == "/field" && lock(&shared).fields[index].gone {
+                let gone = message.new_method_error_literal(
+                    "org.freedesktop.DBus.Error.UnknownObject",
+                    "No such object",
+                );
+                let _ = connection.send_message(&gone, gio::DBusSendMessageFlags::NONE);
+                continue;
+            }
             let body = if method == "Get" {
                 let (_, name) = args.get::<(String, String)>().unwrap();
                 let value = answer(&shared, &at, &name, &().to_variant());
@@ -353,7 +394,7 @@ fn fix_pasting(
     after_keys: impl FnOnce(&mut Vec<Field>) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     let edit = correction::fix(PASTED, heard).unwrap();
-    change_on(bus, PASTED, &edit, |text, between| {
+    change_on(bus, PASTED, &edit, &|| true, |text, between| {
         during_copy(&mut lock(world).fields);
         if !between() {
             return Err(PasteFailure::NotSent);
@@ -448,7 +489,9 @@ fn words_removed_with_none_inserted_are_pasted_or_put_back() {
         );
         let edit = correction::fix(PASTED, HEARD).unwrap();
         assert_eq!(
-            change_on(&bus, PASTED, &edit, |_, _| Err(PasteFailure::NotSent)),
+            change_on(&bus, PASTED, &edit, &|| true, |_, _| Err(
+                PasteFailure::NotSent
+            )),
             refused(Refusal::PasteHeldBack)
         );
         untouched(&world, PASTED);
@@ -457,7 +500,9 @@ fn words_removed_with_none_inserted_are_pasted_or_put_back() {
     let (bus, _world) = serve(vec![Field::new(PASTED)], always(&["InsertText"], Act::Fail));
     let edit = correction::fix(PASTED, HEARD).unwrap();
     assert!(matches!(
-        change_on(&bus, PASTED, &edit, |_, _| Err(PasteFailure::NotSent)),
+        change_on(&bus, PASTED, &edit, &|| true, |_, _| Err(
+            PasteFailure::NotSent
+        )),
         FieldOutcome::Uncertain { .. }
     ));
 }
@@ -471,7 +516,7 @@ fn a_removal_works_by_paste_too() {
     for (field, script) in [(Field::paste_only(pasted), None), inert()] {
         let (bus, world) = serve(vec![field], script);
         let shared = world.clone();
-        let outcome = change_on(&bus, pasted, &edit, move |text, between| {
+        let outcome = change_on(&bus, pasted, &edit, &|| true, move |text, between| {
             assert!(between());
             enter(&mut lock(&shared).fields, text);
             Ok(())
@@ -594,7 +639,7 @@ fn a_paste_that_never_arrives_leaves_no_selection_behind() {
     for sent in [Ok(()), Err(PasteFailure::Unknown)] {
         let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
         let edit = correction::fix(PASTED, HEARD).unwrap();
-        let outcome = change_on(&bus, PASTED, &edit, |_, between| {
+        let outcome = change_on(&bus, PASTED, &edit, &|| true, |_, between| {
             assert!(between());
             sent
         });
@@ -610,7 +655,7 @@ fn a_paste_that_may_have_gone_out_is_waited_for() {
     let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
     let later = world.clone();
     let edit = correction::fix(PASTED, HEARD).unwrap();
-    let outcome = change_on(&bus, PASTED, &edit, |text, between| {
+    let outcome = change_on(&bus, PASTED, &edit, &|| true, |text, between| {
         assert!(between());
         let text = text.to_string();
         std::thread::spawn(move || {
@@ -630,7 +675,9 @@ fn a_paste_that_never_reached_the_field_touches_nothing() {
     let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
     let edit = correction::fix(PASTED, HEARD).unwrap();
     assert_eq!(
-        change_on(&bus, PASTED, &edit, |_, _| Err(PasteFailure::NotSent)),
+        change_on(&bus, PASTED, &edit, &|| true, |_, _| Err(
+            PasteFailure::NotSent
+        )),
         refused(Refusal::PasteHeldBack)
     );
     assert!(!lock(&world)
@@ -740,4 +787,163 @@ fn a_confined_voco_says_it_isnt_allowed() {
     lock(&world).confined = true;
     assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::Denied));
     untouched(&world, PASTED);
+}
+
+#[test]
+fn a_lock_during_the_fix_changes_nothing() {
+    // Finding the field can take seconds, and EditableText asks no paste.
+    let (bus, world) = serve(vec![Field::new(PASTED)], None);
+    let edit = correction::fix(PASTED, HEARD).unwrap();
+    let outcome = change_on(&bus, PASTED, &edit, &|| false, |_, _| unreachable!());
+    assert_eq!(outcome, refused(Refusal::Locked));
+    untouched(&world, PASTED);
+    // Or it locks as the words are selected, just before the keys.
+    let (bus, world) = serve(vec![Field::paste_only(PASTED)], None);
+    let asked = Cell::new(0);
+    let allowed = || {
+        asked.set(asked.get() + 1);
+        asked.get() < 3
+    };
+    let outcome = change_on(&bus, PASTED, &edit, &allowed, |_, between| {
+        assert!(!between());
+        Err(PasteFailure::NotSent)
+    });
+    assert_eq!(outcome, refused(Refusal::Locked));
+    untouched(&world, PASTED);
+}
+
+#[test]
+fn a_person_who_turns_away_or_types_as_voco_reads_changes_nothing() {
+    // Each at a later moment of the reading, up to VOCO's last look.
+    let other = || Field {
+        window_active: false,
+        ..Field::new("another window")
+    };
+    let mut reads = 0;
+    for nth in 1.. {
+        let script = at_call("GetText", nth, |fields| {
+            fields[0].window_active = false;
+            fields[1].window_active = true;
+            Act::Do
+        });
+        let (bus, world) = serve(vec![Field::new(PASTED), other()], script);
+        match fix(&bus, &world, HEARD) {
+            // The look at the window came first by then.
+            FieldOutcome::Changed { .. } => break,
+            outcome => assert_eq!(outcome, refused(Refusal::NotActiveWindow)),
+        }
+        untouched(&world, PASTED);
+        reads = nth;
+    }
+    // The first whole read, and the four that settle the offsets.
+    assert!(reads >= 4, "{reads}");
+    let script = at_call("GetText", 3, |fields| {
+        fields[0].enter(" ok");
+        Act::Do
+    });
+    let (bus, world) = serve(vec![Field::new(PASTED)], script);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::Moved));
+    untouched(&world, &format!("{PASTED} ok"));
+}
+
+#[test]
+fn a_password_field_is_never_missed_in_a_slow_app() {
+    // The field that holds it answers first, and the look runs out of time
+    // before it reaches the password's.
+    let mut fields = vec![Field::new(PASTED)];
+    fields.extend((0..8).map(|_| Field::inside(0, "")));
+    fields.push(Field {
+        focused: true,
+        role: ROLE_PASSWORD_TEXT,
+        ..Field::inside(0, PASTED)
+    });
+    let slow = always(&["GetState"], Act::Hang(400));
+    let (bus, world) = serve(fields.clone(), slow);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::NoField));
+    untouched(&world, PASTED);
+    // In time, it is found.
+    let (bus, world) = serve(fields, None);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::Password));
+    untouched(&world, PASTED);
+    // A field that doesn't say what it is may be one.
+    let script = at_call("GetRole", 1, |_| Act::Hang(900));
+    let (bus, world) = serve(vec![Field::new(PASTED)], script);
+    assert_eq!(fix(&bus, &world, HEARD), refused(Refusal::NoAnswer));
+    std::thread::sleep(Duration::from_millis(900));
+    untouched(&world, PASTED);
+}
+
+#[test]
+fn a_paste_that_lands_late_goes_where_the_old_words_were() {
+    // The new words are part of the old ones, so the field reads as if they
+    // had landed with something beside them until the paste does.
+    for (pasted, heard, fixed) in [
+        (
+            "meet me at the beaches on Friday",
+            "at the beach on",
+            "meet me at the beach on Friday",
+        ),
+        (
+            "meet me at at the pier on Friday",
+            "me at the pier",
+            "meet me at the pier on Friday",
+        ),
+    ] {
+        let (bus, world) = serve(vec![Field::paste_only(pasted)], None);
+        let later = world.clone();
+        let edit = correction::fix(pasted, heard).unwrap();
+        let outcome = change_on(&bus, pasted, &edit, &|| true, |text, between| {
+            assert!(between());
+            let text = text.to_string();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                enter(&mut lock(&later).fields, &text);
+            });
+            Ok(())
+        });
+        assert_eq!(outcome, changed(Method::SelectAndPaste));
+        untouched(&world, fixed);
+    }
+}
+
+#[test]
+fn new_words_follow_an_editor_that_replaces_its_paragraph() {
+    // As Trix does in answer to a change: the old paragraph answers nothing.
+    let script = at_call("DeleteText", 1, |fields| {
+        fields[2].text = "meet me at the  on Friday".chars().collect();
+        fields[2].caret = fields[2].text.len();
+        fields[1].gone = true;
+        fields[2].gone = false;
+        Act::Lie
+    });
+    let next = Field {
+        gone: true,
+        ..Field::inside(0, "")
+    };
+    let editor = vec![Field::new("\u{fffc}"), Field::inside(0, PASTED), next];
+    let (bus, world) = serve(editor, script);
+    assert_eq!(fix(&bus, &world, HEARD), changed(Method::EditableText));
+    assert_eq!(lock(&world).fields[2].string(), FIXED);
+}
+
+#[test]
+fn a_second_look_finds_the_window_another_claims_to_be() {
+    // A window can go on calling itself active after the focus left it, and
+    // the one that has it now say so only once VOCO listens.
+    let stale = Field {
+        focused: false,
+        ..Field::new("another window")
+    };
+    let late = Field {
+        window_active: false,
+        ..Field::new(PASTED)
+    };
+    let (bus, world) = serve(vec![late, stale], None);
+    let shared = world.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        lock(&shared).fields[0].window_active = true;
+    });
+    assert_eq!(fix(&bus, &world, HEARD), changed(Method::EditableText));
+    untouched(&world, FIXED);
 }

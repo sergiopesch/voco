@@ -143,6 +143,8 @@ pub enum Refusal {
     CantRemove,
     /// The paste that would have made the change sent no keys.
     PasteHeldBack,
+    /// The screen locked, or another login took the seat, during the fix.
+    Locked,
 }
 
 /// Why a paste failed: whether its keys may have reached the field.
@@ -174,6 +176,7 @@ impl Refusal {
             Self::NotPlaced => "the field didn't select the words as asked",
             Self::CantRemove => "this field can't remove words without typing over them",
             Self::PasteHeldBack => "the paste couldn't go out",
+            Self::Locked => "the screen was locked",
         }
     }
 }
@@ -582,6 +585,7 @@ fn from_unit(chars: &[char], offset: i32, unit: Unit) -> Option<usize> {
 }
 
 /// A focused, editable field, and what its window and toolkit are.
+#[derive(Clone)]
 struct Field {
     /// The object whose text holds the caret.
     obj: Obj,
@@ -614,7 +618,7 @@ fn find_field(bus: &Bus) -> Result<Field, Refusal> {
             });
         }
         let mut found: Vec<Result<Field, Refusal>> = Vec::new();
-        let (mut active, mut read_only, mut unanswered) = (false, false, false);
+        let (mut read_only, mut unanswered) = (false, false);
         for app in &apps {
             if started.elapsed() > LOOK_DEADLINE {
                 unanswered = true;
@@ -625,11 +629,12 @@ fn find_field(bus: &Bus) -> Result<Field, Refusal> {
                 continue;
             };
             for window in windows {
-                if !bus.has(&window, STATE_ACTIVE) {
+                let states = bus.states_told(&window);
+                unanswered |= states.is_none();
+                if states.unwrap_or(0) & (1 << STATE_ACTIVE) == 0 {
                     continue;
                 }
                 let toolkit = bus.toolkit(&window);
-                active |= toolkit != CHROMIUM;
                 let mut walk = Walk {
                     bus,
                     toolkit: &toolkit,
@@ -663,10 +668,10 @@ fn find_field(bus: &Bus) -> Result<Field, Refusal> {
         if let Some(found) = found.pop() {
             return found;
         }
-        // An active window that has shown its whole tree holds no field. An app
-        // that doesn't answer can use up a look before Chromium has said which
-        // of its windows is active, so there are always two.
-        if (active && woken.is_empty()) || (looks > 1 && Instant::now() >= deadline) {
+        // Chromium may not have said yet which of its windows is active, also
+        // where another app's window goes on calling itself so. An app that
+        // doesn't answer can use up a look, so there are always two.
+        if looks > 1 && Instant::now() >= deadline {
             return Err(if bus.denied.get() {
                 Refusal::Denied
             } else if read_only {
@@ -826,10 +831,15 @@ impl Walk<'_> {
         let mut found = None;
         while let Some(node) = stack.pop() {
             self.nodes += 1;
+            // What wasn't looked at inside the field may be a password's.
             if self.nodes > MAX_NODES || self.started.elapsed() > FIND_DEADLINE {
-                return found.map(Some).ok_or(Refusal::NoField);
+                return Err(Refusal::NoField);
             }
-            let states = bus.states(&node);
+            let states = match bus.states_told(&node) {
+                Some(states) => states,
+                None if found.is_some() => return Err(Refusal::NoAnswer),
+                None => 0,
+            };
             if states & (1 << STATE_FOCUSED) != 0
                 && bus
                     .interfaces(&node)
@@ -837,15 +847,20 @@ impl Walk<'_> {
                     .any(|name| name == "org.a11y.atspi.Text")
             {
                 match bus.role(&node) {
+                    // It may be a terminal or a password field.
+                    None => return Err(Refusal::NoAnswer),
                     Some(ROLE_TERMINAL) => return Err(Refusal::Terminal),
                     Some(ROLE_PASSWORD_TEXT) => return Err(Refusal::Password),
                     // A page has one focus, and a long text in it many parts.
                     _ if web && states & (1 << STATE_EDITABLE) != 0 => return Ok(Some(node)),
                     _ if states & (1 << STATE_EDITABLE) != 0 => {
                         // Only its own children can hold a deeper one.
-                        stack = bus.children_to_search(&node, self.toolkit, states);
+                        stack = bus.children_told(&node).ok_or(Refusal::NoAnswer)?;
                         stack.reverse();
                         found = Some(node);
+                        // They get the whole time, however long the way here.
+                        self.nodes = 0;
+                        self.started = Instant::now();
                         continue;
                     }
                     Some(ROLE_TEXT | ROLE_ENTRY) => self.read_only = true,
@@ -1137,15 +1152,17 @@ fn paste_over(head: &[char], replacement: &str) -> (usize, String) {
 }
 
 /// Makes `edit` to `pasted`, the text VOCO pasted last, in the focused field.
-/// `paste` pastes text through VOCO's desktop paste, running its argument
+/// `allowed` says whether VOCO may type in this session now, which the lock
+/// ends. `paste` pastes text through VOCO's desktop paste, running its argument
 /// between the copy and the keys, which go out only when that says yes.
 pub fn change(
     pasted: &str,
     edit: &crate::correction::Edit,
+    allowed: &dyn Fn() -> bool,
     paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     match Bus::connect() {
-        Some(bus) => change_on(&bus, pasted, edit, paste),
+        Some(bus) => change_on(&bus, pasted, edit, allowed, paste),
         None => FieldOutcome::Refused {
             reason: Refusal::Unreadable,
         },
@@ -1198,6 +1215,10 @@ impl Plan<'_> {
         let end = text.len().checked_sub(tail.len())?;
         let place = text.get(head.len()..end)?;
         let same = |a: &[char], b: &[char]| a.iter().map(fold).eq(b.iter().map(fold));
+        // Before the paste lands, "beaches" already holds a new "beach".
+        if same(&text, &self.chars) {
+            return None;
+        }
         let new: Vec<char> = self.replacement.chars().collect();
         (place.len() > new.len()
             && same(&text[..head.len()], head)
@@ -1213,10 +1234,36 @@ fn uncertain(detail: &str) -> FieldOutcome {
     }
 }
 
+/// Why the change can't be made now. Finding the field and the copy can each
+/// take seconds, in which the person may type, turn to another window or lock
+/// the screen, so all of it is asked again, the text last: nothing comes
+/// between that and the change.
+fn changed_since(
+    bus: &Bus,
+    field: &Field,
+    plan: &Plan,
+    allowed: &dyn Fn() -> bool,
+) -> Option<Refusal> {
+    if let Some(reason) = keyboard_elsewhere(bus, field) {
+        return Some(reason);
+    }
+    if !allowed() {
+        return Some(Refusal::Locked);
+    }
+    match read(bus, &field.obj) {
+        None => Some(Refusal::Unreadable),
+        Some(now) if !reads_as(&now, &plan.chars) => Some(Refusal::Moved),
+        Some(_) if !unselected(bus, &field.obj) => Some(Refusal::Selection),
+        // Where a removal leaves the caret is the app's affair.
+        Some(now) => (!plan.removed && now.caret != plan.at(plan.caret)).then_some(Refusal::Moved),
+    }
+}
+
 fn change_on(
     bus: &Bus,
     pasted: &str,
     edit: &crate::correction::Edit,
+    allowed: &dyn Fn() -> bool,
     paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     let refused = |reason| FieldOutcome::Refused { reason };
@@ -1224,14 +1271,11 @@ fn change_on(
         Ok(field) => field,
         Err(reason) => return refused(reason),
     };
-    if let Some(reason) = keyboard_elsewhere(bus, &field) {
-        return refused(reason);
-    }
     if let Err(reason) = typed_in(bus, &field) {
         return refused(reason);
     }
     field.obj = caret_object(bus, &field.focused, pasted);
-    let field = field;
+    // Selecting moves the caret, and what the person hears of is the selection.
     match bus.selections(&field.obj) {
         None => return refused(Refusal::Unreadable),
         Some(ranges) if ranges.iter().any(|(a, b)| a != b) => return refused(Refusal::Selection),
@@ -1271,11 +1315,12 @@ fn change_on(
         replacement: &edit.replacement,
         removed: false,
     };
+    if let Some(reason) = changed_since(bus, &field, &plan, allowed) {
+        return refused(reason);
+    }
     let mut removed = None;
-    // Nothing comes between `locate`, which read the words at their offsets,
-    // and the removal there.
     if editable_text {
-        match edit_text(bus, &field, &plan) {
+        match edit_text(bus, &mut field, &plan) {
             Edited::Done(outcome) => return outcome,
             // The interface is there but does nothing: paste instead.
             Edited::Untouched => {}
@@ -1301,7 +1346,7 @@ fn change_on(
     }
     plan.from = base + kept;
     plan.replacement = &text;
-    let outcome = select_and_paste(bus, &field, &plan, paste);
+    let outcome = select_and_paste(bus, &field, &plan, allowed, paste);
     match (outcome, removed) {
         // Nothing took their place, so the old words go back.
         (FieldOutcome::Refused { reason }, Some(words)) => {
@@ -1341,7 +1386,9 @@ enum Edited {
 /// What each step answers is never trusted, nor sent again: the text says
 /// what it did, and words go in only once the old ones read back as gone, so
 /// a removal that did nothing never leaves both.
-fn edit_text(bus: &Bus, field: &Field, plan: &Plan) -> Edited {
+/// An editor may put a new paragraph in the changed one's place, which is the
+/// field's from then on.
+fn edit_text(bus: &Bus, field: &mut Field, plan: &Plan) -> Edited {
     let (without, _) = plan.with("");
     if plan.to > plan.from {
         let range = (plan.at(plan.from), plan.at(plan.to));
@@ -1353,7 +1400,9 @@ fn edit_text(bus: &Bus, field: &Field, plan: &Plan) -> Edited {
         let removed = wait_for(bus, field, REMOVE_DEADLINE, |now| {
             fold(&now.text).starts_with(&head) && !reads_as(now, &plan.chars)
         });
-        if removed.is_none() {
+        if let Some(obj) = removed {
+            field.obj = obj;
+        } else {
             return if read(bus, &field.obj).is_some_and(|now| reads_as(&now, &plan.chars)) {
                 Edited::Untouched
             } else {
@@ -1419,23 +1468,14 @@ fn select_and_paste(
     bus: &Bus,
     field: &Field,
     plan: &Plan,
+    allowed: &dyn Fn() -> bool,
     paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     let refused = |reason| FieldOutcome::Refused { reason };
     let (from, to) = (plan.at(plan.from), plan.at(plan.to));
     let mut placing = Placing::NotAsked;
-    // The copy and the wait for the shortcut's modifiers can take seconds, in
-    // which the person may type or turn to another window: the field is
-    // looked at again here, just before the keys.
     let mut place = || {
-        let refusal = keyboard_elsewhere(bus, field).or_else(|| match read(bus, &field.obj) {
-            Some(now) if !reads_as(&now, &plan.chars) => Some(Refusal::Moved),
-            // Where a removal leaves the caret is the app's affair.
-            Some(now) if !plan.removed && now.caret != plan.at(plan.caret) => Some(Refusal::Moved),
-            Some(_) if !unselected(bus, &field.obj) => Some(Refusal::Selection),
-            Some(_) => None,
-            None => Some(Refusal::Unreadable),
-        });
+        let refusal = changed_since(bus, field, plan, allowed);
         placing = refusal.map_or(Placing::Ready, Placing::Refused);
         if placing != Placing::Ready {
             return false;
@@ -1463,8 +1503,10 @@ fn select_and_paste(
         };
         // Last of all: keys go to the window that has the keyboard, whatever
         // this field holds.
-        let elsewhere = keyboard_elsewhere(bus, field);
-        if let Some(reason) = elsewhere.or((!placed).then_some(Refusal::NotPlaced)) {
+        let reason = keyboard_elsewhere(bus, field)
+            .or_else(|| (!allowed()).then_some(Refusal::Locked))
+            .or((!placed).then_some(Refusal::NotPlaced));
+        if let Some(reason) = reason {
             placing = Placing::Failed(reason);
         }
         placing == Placing::Ready
@@ -1487,7 +1529,8 @@ fn select_and_paste(
                     method: Method::SelectAndPaste,
                 };
             }
-            if read(bus, &field.obj).is_some_and(|now| reads_as(&now, &plan.chars)) {
+            let unchanged = |now: &Read| reads_as(now, &plan.chars);
+            if wait_for(bus, field, Duration::ZERO, unchanged).is_some() {
                 put_back();
             }
             return uncertain("the field didn't read back as fixed after the paste");
@@ -1635,7 +1678,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(spoken.parse().unwrap()));
         }
         let started = Instant::now();
-        let outcome = change(&pasted, &edit, |text, between| {
+        let outcome = change(&pasted, &edit, &|| true, |text, between| {
             asked = true;
             put(dir, "copy", text);
             if wait(&dir.join("copied")).as_deref() != Some("ok") {

@@ -256,7 +256,12 @@ fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixRe
         dictation,
         pasted,
         edit,
-        crate::fix_field::change(pasted, edit, paste),
+        crate::fix_field::change(
+            pasted,
+            edit,
+            &|| crate::insertion::session_allows_input().is_ok(),
+            paste,
+        ),
     )
 }
 
