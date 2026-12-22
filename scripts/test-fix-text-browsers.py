@@ -38,219 +38,14 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
-import gi
-
-gi.require_version("Atspi", "2.0")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fix_text_session import (  # noqa: E402
+    DISPLAY, FIXED, PASTED, GnomeWayland, active, focused_field, gtk_field, private, probe, pump, run_fix,
+    text_of, type_text,
+)
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
-
-BINARY = sys.argv[1]
-DISPLAY = os.environ.get("VOCO_FIX_DISPLAY", f"voco-fix-{os.getpid()}")
-
-FIELD = r"""
-import sys, gi
-major, widget = sys.argv[1], sys.argv[2]
-gi.require_version("Gtk", "4.0" if major == "4" else "3.0")
-from gi.repository import GLib, Gtk
-field = Gtk.TextView() if widget == "textview" else Gtk.Entry()
-if widget == "password":
-    field.set_visibility(False)
-window = Gtk.Window(title="voco-fix-field")
-window.set_default_size(700, 160)
-if major == "4":
-    window.set_child(field); window.present(); field.grab_focus(); GLib.MainLoop().run()
-else:
-    window.add(field); window.connect("destroy", Gtk.main_quit); window.show_all(); field.grab_focus(); Gtk.main()
-"""
-
-# Test-only Shell extension, installed in the run's throwaway home: it hides
-# the overview the Shell starts in and activates a window by its process. It
-# sends no key and changes no text.
-PROBE_UUID = "voco-fix-probe@test.invalid"
-PROBE_JS = """
-import Gio from 'gi://Gio';
-import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-const xml = `<node><interface name="org.vocofix.Probe">
-<method name="StartingUp"><arg type="b" direction="out"/></method>
-<method name="HideOverview"/>
-<method name="ActivateWindow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
-<method name="ClientType"><arg type="i" direction="in"/><arg type="s" direction="out"/></method>
-</interface></node>`;
-export default class Probe extends Extension {
-    enable() {
-        this.object = Gio.DBusExportedObject.wrapJSObject(xml, this);
-        this.object.export(Gio.DBus.session, '/org/vocofix/Probe');
-    }
-    StartingUp() { return Boolean(Main.layoutManager._startingUp); }
-    HideOverview() { Main.overview.hide(); }
-    ActivateWindow(pid) {
-        const window = global.get_window_actors().map(actor => actor.meta_window)
-            .find(w => w.get_pid() === pid);
-        if (window)
-            Main.activateWindow(window);
-        return Boolean(window);
-    }
-    ClientType(pid) {
-        const window = global.get_window_actors().map(actor => actor.meta_window)
-            .find(w => w.get_pid() === pid);
-        return window ? (window.get_client_type() === 0 ? 'wayland' : 'x11') : '';
-    }
-    disable() { this.object?.unexport(); this.object = null; }
-}
-"""
-
-
-def probe(method, params=None, reply=None):
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-    result = bus.call_sync("org.gnome.Shell", "/org/vocofix/Probe", "org.vocofix.Probe", method, params,
-                           GLib.VariantType.new(reply) if reply else None, Gio.DBusCallFlags.NONE, 3000, None)
-    return result.unpack() if reply else None
-
-
-def prepare_home():
-    """A throwaway home with the probe enabled, so nothing of this machine's
-    own settings changes."""
-    home = tempfile.mkdtemp(prefix="voco-fix-home-")
-    for name, folder in (("HOME", ""), ("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share"),
-                         ("XDG_CACHE_HOME", ".cache")):
-        os.environ[name] = os.path.join(home, folder)
-        os.makedirs(os.environ[name], exist_ok=True)
-    # dconf's service, which the session bus starts for gsettings, takes the
-    # bus's activation environment, not this process's.
-    Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
-        "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "UpdateActivationEnvironment",
-        GLib.Variant("(a{ss})", ({name: os.environ[name] for name in
-                                  ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME")},)),
-        None, Gio.DBusCallFlags.NONE, 3000, None)
-    extension = os.path.join(os.environ["XDG_DATA_HOME"], "gnome-shell", "extensions", PROBE_UUID)
-    os.makedirs(extension)
-    with open(os.path.join(extension, "extension.js"), "w") as file:
-        file.write(PROBE_JS)
-    with open(os.path.join(extension, "metadata.json"), "w") as file:
-        major = subprocess.check_output(["gnome-shell", "--version"], text=True).split()[-1].split(".")[0]
-        json.dump({"uuid": PROBE_UUID, "name": "VOCO fix probe", "description": "Test only",
-                   "shell-version": [major], "session-modes": ["user"]}, file)
-    for schema, key, value in (("org.gnome.shell", "enabled-extensions", f"['{PROBE_UUID}']"),
-                               ("org.gnome.shell", "disable-user-extensions", "false"),
-                               ("org.gnome.shell", "welcome-dialog-last-shown-version", "'999'"),
-                               ("org.gnome.desktop.interface", "enable-animations", "false")):
-        subprocess.run(["gsettings", "set", schema, key, value], check=False)
-    return home
-
-
-class Keyboard:
-    """Mutter's RemoteDesktop keyboard, the path GNOME Remote Desktop uses. A
-    headless Shell has no keyboard until a session adds one, and a window
-    without one is never active."""
-    SHIFT, INSERT, LEFT, CONTROL, A, BACKSPACE, ENTER, L, F = \
-        42, 110, 105, 29, 30, 14, 28, 38, 33
-
-    def __init__(self):
-        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        self.path = self.bus.call_sync(
-            "org.gnome.Mutter.RemoteDesktop", "/org/gnome/Mutter/RemoteDesktop", "org.gnome.Mutter.RemoteDesktop",
-            "CreateSession", None, GLib.VariantType.new("(o)"), Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
-        self.session("Start")
-        # Mutter adds the keyboard at its first key: a lone Shift, which nothing binds.
-        self.tap(self.SHIFT)
-
-    def session(self, method, params=None):
-        self.bus.call_sync("org.gnome.Mutter.RemoteDesktop", self.path, "org.gnome.Mutter.RemoteDesktop.Session",
-                           method, params, None, Gio.DBusCallFlags.NONE, 1500, None)
-
-    def key(self, code, pressed):
-        self.session("NotifyKeyboardKeycode", GLib.Variant("(ub)", (code, pressed)))
-
-    def tap(self, code):
-        self.key(code, True)
-        self.key(code, False)
-
-    def hold(self, modifier, codes):
-        if modifier:
-            self.key(modifier, True)
-        for code in codes:
-            self.tap(code)
-            time.sleep(0.012)
-        if modifier:
-            self.key(modifier, False)
-
-    def paste(self):
-        # VOCO's gesture: Shift, Insert and their releases, 12 ms apart.
-        for code, pressed in ((self.SHIFT, True), (self.INSERT, True), (self.INSERT, False), (self.SHIFT, False)):
-            self.key(code, pressed)
-            time.sleep(0.012)
-
-
-def x_display(shell):
-    """XWayland's display and authority, from the command line of the one this
-    Shell started: VOCO copies through xclip on GNOME Wayland too, and Mutter
-    hands the text on. Other runs' Shells share /tmp/.X11-unix."""
-    for entry in os.listdir("/proc"):
-        if not entry.isdigit() or not ours(int(entry), shell.pid):
-            continue
-        try:
-            with open(f"/proc/{entry}/cmdline") as file:
-                words = file.read().split("\0")
-        except OSError:
-            continue
-        if os.path.basename(words[0]) == "Xwayland":
-            env = {"DISPLAY": next(word for word in words[1:] if word.startswith(":"))}
-            if "-auth" in words:
-                env["XAUTHORITY"] = words[words.index("-auth") + 1]
-            return env
-    raise SystemExit("The Shell started no XWayland")
-
-
-def serve_pastes(child, folder, keyboard, x_env, timeout=60):
-    """Answers the test binary's paste, as desktop_paste_after does: copy,
-    let it check the field, then the keys."""
-    copier = None
-    deadline = time.monotonic() + timeout
-    served = False
-    while child.poll() is None and time.monotonic() < deadline:
-        request = os.path.join(folder, "copy")
-        if not served and os.path.exists(request):
-            served = True
-            with open(request) as file:
-                text = file.read()
-            copier = copy(x_env, text)
-            reply(folder, "copied", "ok" if copier.poll() is None else "no")
-            keys = os.path.join(folder, "keys")
-            until = time.monotonic() + 5
-            while not os.path.exists(keys) and time.monotonic() < until:
-                pump(0.01)
-            if os.path.exists(keys) and open(keys).read() == "yes":
-                keyboard.paste()
-                reply(folder, "sent", "ok")
-        pump(0.02)
-    if child.poll() is None:
-        child.kill()
-    if copier and copier.poll() is None:
-        copier.terminate()
-
-
-def copy(x_env, text):
-    """Copies as VOCO does on GNOME Wayland, an xclip that holds the text."""
-    copier = subprocess.Popen(["xclip", "-selection", "clipboard", "-in", "-quiet"], stdin=subprocess.PIPE,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, **x_env})
-    copier.stdin.write(text.encode())
-    copier.stdin.close()
-    pump(0.2)
-    return copier
-
-
-def type_text(keyboard, x_env, text):
-    copier = copy(x_env, text)
-    keyboard.paste()
-    pump(0.4)
-    copier.terminate()
-
-
-def reply(folder, name, text):
-    with open(os.path.join(folder, name + ".part"), "w") as file:
-        file.write(text)
-    os.rename(os.path.join(folder, name + ".part"), os.path.join(folder, name))
 
 
 # The page a browser field runs in. It reports itself; nothing else reads it.
@@ -421,30 +216,10 @@ def launch(field, env):
     if field in ("gedit", "gnome-text-editor"):
         command = [field, "--new-window"] if field == "gedit" else [field, "--standalone", "--new-window"]
     else:
-        major, widget = field.split("-")
-        command = ["/usr/bin/python3.12", "-c", FIELD, major, widget]
+        return gtk_field(*field.split("-"), env)
     return subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def ours(pid, root):
-    """Whether pid is root or one of its descendants: WebKit's page runs in
-    a web process of its own."""
-    for _ in range(20):
-        if pid == root:
-            return True
-        try:
-            with open(f"/proc/{pid}/stat") as file:
-                pid = int(file.read().rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
-            return False
-        if pid <= 1:
-            return False
-    return False
-
-
-PASTED = "meet me at the beach on Friday"
-HEARD = "at the pier on"
-FIXED = "meet me at the pier on Friday"
 HEARD_BACK = "at the beach on"
 
 # name: (text before the paste, what to do after it, expected field text, expected outcome)
@@ -473,80 +248,6 @@ CASES = {name: case for name, case in CASES_ALL.items()
 FIELDS = os.environ.get("VOCO_FIX_FIELDS",
                         " ".join(f"{app}-{kind}" for app in ("chromium", "electron", "firefox", "webkit")
                                  for kind in ("textarea", "input", "password", "contenteditable", "paragraphs"))).split()
-
-
-def pump(seconds):
-    """Waits while libatspi's main loop runs: it learns of new apps there."""
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        while GLib.MainContext.default().pending():
-            GLib.MainContext.default().iteration(False)
-        time.sleep(0.01)
-
-
-def walk(node, depth=0):
-    if node is None or depth > 30:
-        return None
-    try:
-        states = node.get_state_set()
-        if states.contains(Atspi.StateType.FOCUSED) and states.contains(Atspi.StateType.EDITABLE):
-            return node
-        for index in range(node.get_child_count()):
-            found = walk(node.get_child_at_index(index), depth + 1)
-            if found:
-                return found
-    except Exception:
-        return None
-    return None
-
-
-def focused_field(pid, timeout=15):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        desktop = Atspi.get_desktop(0)
-        for index in range(desktop.get_child_count()):
-            app = desktop.get_child_at_index(index)
-            if app is not None and ours(app.get_process_id(), pid):
-                found = walk(app)
-                if found:
-                    return found
-        pump(0.2)
-    return None
-
-
-def text_of(field):
-    return Atspi.Text.get_text(field, 0, Atspi.Text.get_character_count(field))
-
-
-def active(field):
-    node = field
-    while node is not None:
-        try:
-            if node.get_role() == Atspi.Role.FRAME or node.get_role() == Atspi.Role.WINDOW:
-                return node.get_state_set().contains(Atspi.StateType.ACTIVE)
-            node = node.get_parent()
-        except Exception:
-            return False
-    return False
-
-
-def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD):
-    """One fix by the test binary, in whatever field has focus."""
-    folder = tempfile.mkdtemp(prefix="voco-fix-paste-")
-    output = tempfile.TemporaryFile(mode="w+")
-    child = subprocess.Popen([BINARY, "--ignored", "--exact", "fix_field::tests::fix_in_a_real_field", "--nocapture"],
-                             env={**os.environ, "VOCO_FIX_E2E_PASTED": pasted, "VOCO_FIX_E2E_HEARD": heard,
-                                  "VOCO_FIX_E2E_PASTE_DIR": folder},
-                             stdout=output, stderr=subprocess.STDOUT, text=True)
-    serve_pastes(child, folder, keyboard, x_env)
-    shutil.rmtree(folder, ignore_errors=True)
-    output.seek(0)
-    stdout = output.read()
-    line = next((l for l in stdout.splitlines() if l.startswith("VOCO_FIX_E2E ")), None)
-    report = json.loads(line.split(" ", 1)[1]) if line else {"error": stdout[-3000:]}
-    if os.environ.get("VOCO_FIX_DEBUG"):
-        print(stdout, file=sys.stderr)
-    return report
 
 
 def flat(text):
@@ -645,9 +346,9 @@ def web_attempt(app, result, kind, case, keyboard, x_env, number):
 def open_other(which, x_env):
     """Another app's window, active: one the interface shows, or an X11 one
     it doesn't."""
-    command = ["xterm"] if which == "unreadable-window" else ["/usr/bin/python3.12", "-c", FIELD, "4", "entry"]
     env = {**os.environ, "WAYLAND_DISPLAY": DISPLAY, "GDK_BACKEND": "wayland", **x_env}
-    other = subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    other = (subprocess.Popen(["xterm"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+             if which == "unreadable-window" else gtk_field("4", "entry", env))
     deadline = time.monotonic() + 15
     while not probe("ActivateWindow", GLib.Variant("(i)", (other.pid,)), "(b)")[0]:
         assert time.monotonic() < deadline, "the other window never opened"
@@ -817,33 +518,7 @@ def main():
     for field in FIELDS:
         app, _, kind = field.partition("-")
         assert field in native or app in WEB_APPS and kind in WEB_FIELDS, f"No field is named {field}"
-    home = prepare_home()
-    # A private system bus: the Shell needs one, and this keeps it the run's own.
-    system = os.path.join(os.environ["XDG_RUNTIME_DIR"], "system-test-bus")
-    system_bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", f"--address=unix:path={system}"])
-    os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = f"unix:path={system}"
-    # XWayland, which the Shell starts, needs the shared socket folder.
-    os.makedirs("/tmp/.X11-unix", exist_ok=True)
-    os.chmod("/tmp/.X11-unix", 0o1777)
-    log = tempfile.NamedTemporaryFile(prefix="voco-fix-shell-", suffix=".log", delete=False)
-    shell = subprocess.Popen(["gnome-shell", "--headless", "--virtual-monitor", "1024x768", "--wayland",
-                              f"--wayland-display={DISPLAY}"], stdout=log, stderr=subprocess.STDOUT,
-                             env={**os.environ, "LIBGL_ALWAYS_SOFTWARE": "1", "XDG_SESSION_TYPE": "wayland"})
-    try:
-        deadline = time.monotonic() + 120
-        while True:
-            assert shell.poll() is None, f"The Shell exited; see {log.name}"
-            assert time.monotonic() < deadline, "The Shell did not start"
-            try:
-                if not probe("StartingUp", reply="(b)")[0]:
-                    break
-            except GLib.Error:
-                pass
-            pump(0.2)
-        probe("HideOverview")
-        keyboard = Keyboard()
-        pump(1)
-        x_env = x_display(shell)
+    with private(GnomeWayland) as session:
         pages = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
         threading.Thread(target=pages.serve_forever, daemon=True).start()
         if SESSION == "enabled":
@@ -856,14 +531,10 @@ def main():
                                           or app == "electron" and name.endswith("-bar")):
                 continue
             if app in WEB_APPS and kind in WEB_FIELDS:
-                results.append(web_case(field, name, case, keyboard, x_env, number, pages.server_port))
+                results.append(web_case(field, name, case, session.keyboard, session.x_env, number, pages.server_port))
             else:
-                results.append(run_case(field, name, case, keyboard, x_env))
+                results.append(run_case(field, name, case, session.keyboard, session.x_env))
             show(results[-1])
-    finally:
-        shell.terminate()
-        system_bus.terminate()
-        shutil.rmtree(home, ignore_errors=True)
     failed = [r for r in results if mark(r) == "FAIL"]
     counts = {name: sum(mark(r) == name for r in results) for name in ("PASS", "SAFE", "FAIL", "UNAVAILABLE")}
     print(f"{SESSION}: {counts['PASS']} of {len(results)} passed; {counts['SAFE']} refused safely, untouched; "
