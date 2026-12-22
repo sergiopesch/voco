@@ -250,9 +250,10 @@ On GNOME with the snap, VOCO adds Super+Z to GNOME's keyboard shortcuts as
 keys. The snap isn't yet allowed to read other apps' text, though, so it says so
 and changes nothing; use the `.deb` or RPM to fix text. With those on GNOME,
 VOCO's panel takes Super+Z along with your dictation shortcut, from panel
-version 26: after an update, sign out and back in once. On X11, VOCO listens for
+version 26: after an update, sign out and back in once. Until then Super+Z
+reaches your app instead, and some apps type a z. On X11, VOCO listens for
 Super+Z itself. On other Wayland desktops, bind a key to `voco --fix` the way you
-bound `voco --toggle`. If your dictation shortcut is Super+Z, it stays that, and
+bound `voco --toggle`; choose keys no app acts on. If your dictation shortcut is Super+Z, it stays that, and
 fixing needs a key bound to `voco --fix`.
 
 ## Shortcut

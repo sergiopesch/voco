@@ -212,6 +212,28 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
   those words when you mean them. Forget that version under **Heard as**.
 - A change applies from your next dictation, not one already running.
 
+## A fix changed nothing
+
+[Fixing by voice](everyday-use.md#fix-what-voco-typed) says in a notification why
+it changed nothing. Your text is then as it was.
+
+| VOCO says | What to do |
+| --- | --- |
+| **There's nothing to fix yet.** | VOCO fixes only what it typed itself since it started. Dictate first. |
+| **VOCO couldn't tell where those words go in what it typed.** | Say the right words with more of the words around them, as VOCO typed them. |
+| **the text before the cursor isn't what VOCO typed** | Something was typed or changed after the dictation, or the app rewrote it. Put the cursor back at the end of the dictation, or correct it by hand. If a z stands there, your app took Super+Z: load the GNOME panel, or bind `voco --fix`. |
+| **it couldn't find the field you're typing in**, or **it couldn't read the field you're typing in** | The app doesn't share its text with the desktop's accessibility service. [Fix what VOCO typed](everyday-use.md#fix-what-voco-typed) says which apps do, and what turns it on in others. |
+| **this editor doesn't share its text** | Editors that draw their text themselves, as VS Code's does, can't be fixed. |
+| **it can't fix text in a terminal yet** | Correct it by hand. |
+| **VOCO isn't allowed to read text in other apps here, as in its snap** | The snap can't fix text. Install the `.deb` or RPM. |
+
+**Check your text** means that VOCO changed the field, or tried to, and couldn't
+confirm the result. Read the text before you go on.
+
+If Super+Z does nothing at all on GNOME, sign out and back in once after an
+update, so that GNOME loads the panel that takes it. On other Wayland desktops,
+[bind a key to `voco --fix`](install.md#wayland-compositor-shortcuts).
+
 ## A terminal prompt took your words as an answer
 
 A terminal passes VOCO's paste to the program running in it. A program that

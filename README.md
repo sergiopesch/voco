@@ -44,6 +44,12 @@ appear where you are typing, while you speak.
 - **Writes your words your way.** List names and terms on the **My words** page,
   and VOCO writes them as you typed them, with their capitals and accents. Say a
   word to check it, and if VOCO hears it wrong, teach VOCO how you say it.
+- **Fixes a word when you say it again.** Press `Super+Z`, say the right words
+  with a word or two either side, and VOCO changes only those in what it typed
+  last. It works in fields that share their text with your desktop's
+  accessibility service, never in terminals or password fields, and
+  [says so when it can't](docs/everyday-use.md#fix-what-voco-typed). On GNOME's
+  Wayland session it needs the VOCO panel; the snap can't do it yet.
 - **Stays out of the way** in the system tray, or in the GNOME top bar with live
   microphone bars. It starts when you sign in, unless you turn that off.
 - **Keeps your words.** If a paste fails, VOCO copies the rest of your words to
@@ -120,7 +126,7 @@ dialog, and in X11 sessions.
 You also need a microphone. On Wayland, the packages need access to
 `/dev/uinput`, which they give the user of the active local session. On GNOME
 46, 48, 50 and 51 the VOCO panel handles the shortcut; on other Wayland
-desktops, bind a keyboard shortcut to `voco --toggle`.
+desktops, bind a keyboard shortcut to `voco --toggle`, and one to `voco --fix`.
 [Platform support](docs/platform/README.md) covers each system and how it is
 tested.
 
@@ -137,6 +143,9 @@ tested.
   Clipboard managers may keep a copy.
 - While you dictate, VOCO keeps a private copy of the text so it can recover it
   after a crash. It deletes that copy when the dictation ends normally.
+- To fix a word, VOCO keeps its last dictation's text in memory until the next
+  one or until it quits, and reads the field you are in, only when you press the
+  fix shortcut.
 - Diagnostic logs are off unless you turn them on.
 
 See [What VOCO keeps](docs/everyday-use.md#what-voco-keeps) and the
