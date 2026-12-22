@@ -109,8 +109,13 @@ class Field:
         self.child.wait(timeout=5)
 
 
-def press(*keys):
-    subprocess.run(['xdotool', 'key', *keys], env=keyboard, check=True, timeout=5)
+def press(chord):
+    """As a hand does it: the modifier goes down before the letter, not 12 ms before it as
+    xdotool's own chords. VOCO's paste may hold Shift for up to 24 ms more, which would make
+    a faster chord another one."""
+    modifier, letter = chord.split('+')
+    subprocess.run(['xdotool', 'keydown', modifier, 'sleep', '.05', 'key', letter, 'keyup', modifier],
+                   env=keyboard, check=True, timeout=5)
 
 
 def bound():
