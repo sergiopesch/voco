@@ -695,6 +695,7 @@ def main():
             else:
                 results.append(run_case(field, name, case, session.keyboard, session.x_env))
             show(results[-1])
+            save(results)
     if not results:
         sys.exit("None of these cases applies to these fields: nothing ran")
     failed = [r for r in results if mark(r) == "FAIL"]
@@ -702,12 +703,16 @@ def main():
     print(f"{SESSION}: {counts['PASS']} of {len(results)} passed; {counts['SAFE']} refused safely, untouched; "
           f"{counts['UNAVAILABLE']} unavailable; {counts['FAIL']} failed; "
           f"{sum(r.get('setupRetries', 0) for r in results)} set-ups made again")
-    if os.environ.get("VOCO_FIX_REPORT"):
-        with open(os.environ["VOCO_FIX_REPORT"], "w") as file:
-            json.dump({"session": SESSION, "results": results}, file, indent=1, ensure_ascii=False)
     if failed:
         print(json.dumps(failed, indent=1, ensure_ascii=False))
     sys.exit(1 if failed else 0)
+
+
+def save(results):
+    """After each case, so a run that is cut short still leaves its report."""
+    if os.environ.get("VOCO_FIX_REPORT"):
+        with open(os.environ["VOCO_FIX_REPORT"], "w") as file:
+            json.dump({"session": SESSION, "results": results}, file, indent=1, ensure_ascii=False)
 
 
 def mark(result):

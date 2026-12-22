@@ -377,7 +377,7 @@ fn report(
             FixReport {
                 outcome: "uncertain",
                 message:
-                    "VOCO tried to change your text but couldn't confirm the result. Read it through, and correct it by hand if it's wrong."
+                    "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand."
                         .into(),
             }
         }
