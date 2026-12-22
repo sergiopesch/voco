@@ -387,12 +387,12 @@ fn whatever_happens_meanwhile_is_never_reported_as_right() {
 }
 
 /// A key pressed within a run may replace what is selected just then. VOCO
-/// calls the text fixed only where all but its last word is.
+/// calls the text fixed only where at most its last space is lost.
 #[test]
 fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
     let mut lost = 0;
     for kind in FIELDS {
-        for step in 0..14 {
+        for step in 0..18 {
             for index in 1..5 {
                 let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), "");
                 stand.typed_in = Some((step, index));
@@ -401,8 +401,11 @@ fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
                 let whole = text.contains("Dear Sam, Meet me at the");
                 lost += usize::from(!whole);
                 if matches!(outcome, FieldOutcome::Changed { .. }) {
-                    let most = "Dear Sam, Meet me at the pier on ";
-                    assert!(text.starts_with(most), "{kind:?} {step} {index} {text:?}");
+                    let fixed = format!("Dear Sam, {FIXED}");
+                    assert!(
+                        text.replace('x', "").trim_end() == fixed.trim_end(),
+                        "{kind:?} {step} {index} {text:?}"
+                    );
                 }
             }
         }

@@ -28,7 +28,7 @@ from gi.repository import GLib  # noqa: E402
 os.environ["VOCO_FIX_KEYS"] = "1"
 TRIES = int(os.environ.get("VOCO_TRIES", "20"))
 chance = random.Random(int(os.environ.get("VOCO_SEED", "1")))
-X, FIX_SECONDS, FIX_EVENTS = 45, 1.6, 75
+X, FIX_SECONDS, FIX_EVENTS = 45, 1.6, 100
 plans = [(kind, chance.uniform(0, FIX_SECONDS) if kind == "between" else chance.randrange(FIX_EVENTS))
          for kind in ("between", "within") for _ in range(TRIES)]
 counts = collections.Counter()
@@ -37,6 +37,7 @@ counts = collections.Counter()
 def verdict(outcome, start, end):
     """What the person is told against what the field holds."""
     # A capital one where Shift was down.
+    start, end = (text.replace("\xa0", " ").strip("\n") for text in (start, end))
     typed = end.replace("x", "").replace("X", "")
     fixed, kept = typed == start.replace(browsers.PASTED, browsers.FIXED), typed == start
     if outcome == "changed":
@@ -49,8 +50,8 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
     how, when = plans[int(result["case"])]
     browsers.pump(0.3)
     start = state()
-    if start["text"] != before + browsers.PASTED or not start["focused"]:
-        return {**result, "setup": True, "error": "not as set up"}
+    if start["text"].replace("\xa0", " ").strip("\n") != before + browsers.PASTED or not start["focused"]:
+        return {**result, "setup": True, "error": f"not as set up: {start}"}
     press, events = type(keyboard).key, [0, 0]
 
     def key(code, down):

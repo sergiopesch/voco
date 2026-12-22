@@ -398,22 +398,36 @@ impl Field<'_> {
         Err(self.let_go(Refusal::NotPlaced))
     }
 
-    /// Whether the text's last word is still there. The question before it held
+    /// Whether the text's end is still there. The question before this one held
     /// pages selected for a moment, and a key pressed just then replaced them
-    /// after they were copied. Now only one word is.
-    fn still_there(&self) -> bool {
-        if !self.desk.put(BLANK) {
-            return false;
-        }
-        let look = [Chord::Words(1), Chord::Copy, Chord::Right];
-        if self.send(&look).is_err() {
-            let _ = self.send(&[Chord::Right]);
-            return false;
-        }
-        self.read(BLANK, ANSWER, |_| false).is_some_and(|word| {
-            let word = word.trim();
-            !word.is_empty() && self.fixed.trim_end().ends_with(word)
-        })
+    /// after they were copied, so the copy read right with the text gone. Each
+    /// look here selects less than the one it checks: the last word, two
+    /// characters, and one, which after a dictation is its space. The text ends in `spaces` spaces
+    /// at most.
+    fn still_there(&self, spaces: usize) -> bool {
+        // Never a text that ends the fixed one.
+        let marker = format!("{}?", self.fixed);
+        [Chord::Words(1), Chord::Back(1 + spaces), Chord::Back(1)]
+            .into_iter()
+            .all(|back| {
+                if !self.desk.put(&marker) {
+                    return false;
+                }
+                if self.send(&[back, Chord::Copy, Chord::Right]).is_err() {
+                    let _ = self.send(&[Chord::Right]);
+                    return false;
+                }
+                // Some editors copy no space that stands alone.
+                let space = back == Chord::Back(1) && self.fixed.ends_with(' ');
+                let limit = if space { NO_ANSWER } else { ANSWER };
+                match self.read(&marker, limit, |_| false) {
+                    Some(end) if !end.trim().is_empty() => {
+                        self.fixed.trim_end().ends_with(end.trim_end())
+                            && (!space || end.ends_with(' '))
+                    }
+                    _ => space,
+                }
+            })
     }
 
     /// Pastes over the selected words and reads the text back.
@@ -461,7 +475,7 @@ impl Field<'_> {
                     if unspaced {
                         let _ = self.desk.paste(" ", &mut there);
                     }
-                    return match self.still_there() {
+                    return match self.still_there(1 + usize::from(unspaced)) {
                         true => FieldOutcome::Changed {
                             method: Method::Keys,
                         },

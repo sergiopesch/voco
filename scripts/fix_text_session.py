@@ -199,7 +199,6 @@ class Keyboard:
                 self.key(key, False)
             for code in reversed(modifiers):
                 self.key(code, False)
-            time.sleep(0.001)
 
     def press(self, chord):
         """`ctrl+alt+c`, as xdotool names keys."""

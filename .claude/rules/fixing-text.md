@@ -138,8 +138,8 @@ it changes less and proves more.
   the line, which looks like an answer.
 - Never leave a page selected while VOCO waits: a key pressed then replaces it.
   A page is selected, copied and let go of in one run of keys (`chord_keys.rs`).
-  Its chords go out whole, with 1 ms between them, because a key pressed while
-  VOCO holds Control is a shortcut, such as Ctrl+W. Only the words about to be written again stay selected, and
+  It goes out as one burst, because a key pressed while VOCO holds Control is a
+  shortcut, such as Ctrl+W. Only the words about to be written again stay selected, and
   the paste puts those back if a key took them.
 - Use the clipboard, never the primary selection. Chromium puts a password's own
   letters there when keys select them, and Firefox puts nothing there for a
@@ -153,8 +153,9 @@ it changes less and proves more.
   paste that arrives late then writes them back as they were.
 - Before the text counts as fixed, the old words must no longer copy, and the
   text before the caret must end with the fixed text after the same beginning.
-  Then ask for the last word once more (`still_there`): a key pressed between the
-  copy and the key that lets go replaced the page, and the copy still read right.
+  Then look again (`still_there`) at the last word, two characters and one: a key
+  pressed between the copy and the key that lets go replaces what is selected, and
+  the copy still reads right. Each look puts less at stake than the one it checks.
 - Quill in Chromium leaves a last space it doesn't draw out of a copy and stands
   before it, so VOCO pastes the space again.
 - Each run asks first whether the same window still has the keys, the screen is

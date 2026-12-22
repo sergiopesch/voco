@@ -7,14 +7,14 @@ use evdev::KeyCode;
 
 use crate::fix_keys::Chord;
 
-/// Between two chords, never within one. A key the person presses while VOCO
+/// After a run, and within a long one. A key the person presses while VOCO
 /// holds Control would be a shortcut, such as Ctrl+W, and one pressed while a
-/// page is selected would replace the page, so both last as short as they can.
-/// A pause there is still needed: the kernel keeps some 64 events for a
+/// page is selected would replace the page, so a run goes out as one burst. A
+/// long one still needs pauses: the kernel keeps some 64 events for a
 /// compositor that hasn't read them, and drops them all when more come.
 pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(1);
 
-/// So many presses in a row, and then a gap all the same.
+/// So many presses without a pause.
 const AT_ONCE: usize = 16;
 
 /// Every key a chord may use, for a keyboard that declares its keys.
@@ -73,6 +73,7 @@ pub(crate) fn send(
     other_held: impl Fn(&[KeyCode]) -> Option<bool>,
     gap: impl Fn(),
 ) -> bool {
+    let mut presses = 0;
     for chord in chords {
         let (modifiers, key, times) = chord.keys();
         let mut sent = true;
@@ -80,20 +81,22 @@ pub(crate) fn send(
             sent = sent && emit(*modifier, 1).is_ok();
         }
         sent = sent && other_held(modifiers) != Some(true);
-        for time in 1..=times {
+        for _ in 0..times {
             sent = sent && emit(key, 1).is_ok() && emit(key, 0).is_ok();
-            if sent && time % AT_ONCE == 0 {
+            presses += 1;
+            if sent && presses % AT_ONCE == 0 {
                 gap();
             }
         }
         for modifier in modifiers.iter().rev() {
             sent = emit(*modifier, 0).is_ok() && sent;
         }
-        gap();
         if !sent {
+            gap();
             return false;
         }
     }
+    gap();
     true
 }
 
