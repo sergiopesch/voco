@@ -40,6 +40,9 @@ every change; the rules for one area are in the files listed under
     research/voice-correction-checked-2026-11): it changes only between two
     anchor words, at the one place that fits best, by at most half the words
     between them, rounded up, and refuses when another place fits as well.
+    Where that finds no place, the dictation's first or last word changes when
+    the two typed words beside it are heard as typed and stand together nowhere
+    else. Never one word by its sound alone.
   - The field must be the focused, editable text of the active window, read
     through the accessibility bus (`fix_field.rs`), with nothing selected and
     the text before the caret ending exactly with what VOCO pasted; the change
@@ -48,6 +51,27 @@ every change; the rules for one area are in the files listed under
     refuses and leaves the text as it was, or, when the change was begun and
     can't be read back, says VOCO isn't sure: terminals and fields that say they
     hold a password always refuse.
+  - Where the app shares none of its text there, and only once the person has
+    turned on **Fix text with the clipboard** in Settings, off at first, VOCO
+    asks the field with keys and the clipboard (`fix_keys.rs`).
+    - It must first know which window has the keys, and that it is no terminal,
+      remote desktop, game or spreadsheet, nor Emacs, Vim or Kate (`focused_window.rs`). A
+      window it can't place refuses.
+    - It asks with Shift+Page Up, Shift+Page Down and Ctrl+Insert only, which a
+      terminal on a web page keeps from its program, and in Qt's own fields,
+      which are no web page, Shift+Home and Right too. Any other key goes out only
+      once a copy ends exactly with what VOCO pasted: to select the words to
+      change, which are copied and compared before one paste over them. Nothing
+      is ever cut, deleted or undone.
+    - It counts only when the text before the caret, copied again, ends with the
+      fixed text, and the text's end is still there after that. A key the
+      person presses meanwhile can replace what is selected then: VOCO says it
+      isn't sure, never that it is fixed.
+    - So the text before the caret, up to 16 pages of it, is on the clipboard
+      for a moment, where a clipboard history may keep it. VOCO keeps none of
+      it and leaves the dictation there, as a paste does.
+    - A field that turns out to hold something else keeps its text, but its
+      caret or selection may have moved.
   - Refusing is normal, and the notification says why without naming a word.
   - Some apps share their text only when the desktop's accessibility support is
     on. **Fix text in more apps** in Settings turns that on and off, only when
@@ -81,7 +105,8 @@ every change; the rules for one area are in the files listed under
   start from a terminal or at login stays in the tray.
 - Settings are the microphone, the shortcut, English spelling, My words with its
   taught versions, whether VOCO starts at login, the desktop's accessibility
-  support that lets it fix text in more apps, the update channel and whether
+  support that lets it fix text in more apps, whether it may fix text with the
+  clipboard, the update channel and whether
   VOCO checks for updates at startup. Onboarding state and the installation
   method are stored alongside them. The snap has no update settings.
 - VOCO starts at login unless the user turns it off, and only once setup is
@@ -144,14 +169,14 @@ yours to choose.
 | [Speech](.claude/rules/speech.md) | the worker, its protocol or sandbox, spelling, My words, the model |
 | [Capture](.claude/rules/capture.md) | recording, microphone choice, native or WebKit capture |
 | [Delivery](.claude/rules/delivery.md) | `insertion.rs`, clipboard and paste timing, Stop, failures, browser fields |
-| [Paste keys](.claude/rules/paste-keys.md) | any keyboard that sends Shift+Insert: companion, portal, uinput, Hyprland, Sway, X11 |
+| [Paste keys](.claude/rules/paste-keys.md) | any keyboard that sends Shift+Insert or a fix's chords: companion, portal, uinput, Hyprland, Sway, X11 |
 | [Session and lock](.claude/rules/session-lock.md) | which login VOCO types into, screen locks and lockers |
 | [Shortcut](.claude/rules/shortcut.md) | the dictation or fix shortcut on any desktop, `voco --toggle`, IBus, shortcut code in `lib.rs` |
 | [The snap's shortcut](.claude/rules/snap-shortcut.md) | `gnome_shortcut.rs`, `gnome_custom_shortcut.rs`, the `Toggle` call |
 | [GNOME companion and tray](.claude/rules/gnome-companion.md) | the Shell extension, `panel.rs`, its setup, the tray icon |
 | [Window and start](.claude/rules/window.md) | the popover, Settings' window, focus, the launcher, start at login |
 | [Onboarding](.claude/rules/onboarding.md) | setup's steps and its voice test |
-| [Fixing text](.claude/rules/fixing-text.md) | `fix*.rs`, `correction.rs`, `text_sharing.rs`, `useFixText.ts`, the worker's `lean`, the `test-fix-*` harnesses |
+| [Fixing text](.claude/rules/fixing-text.md) | `fix*.rs`, `focused_window.rs`, `correction.rs`, `text_sharing.rs`, `useFixText.ts`, the worker's `lean`, the `test-fix-*` harnesses |
 | [Settings, Review and logs](.claude/rules/settings-review-logs.md) | the config, the crash journal, Review, logs |
 | [Installer and packages](.claude/rules/packages.md) | the installer, Install update, the `.deb` and RPM, vendored crates, a release |
 | [The snap](.claude/rules/snap.md) | anything that behaves differently under strict confinement |

@@ -227,14 +227,14 @@ it was.
 | **VOCO hasn't typed anything yet**, or **Your last dictation typed nothing** | VOCO fixes only what it typed since it started. Dictate first. |
 | **VOCO didn't hear any words**, or **VOCO heard too few words to know where they go** | Say at least three words: the right one, with a word or two on each side. |
 | **VOCO couldn't tell where that goes in your last dictation** | Say the words around the change as they stand in your text. |
-| **VOCO can fix only a word with others on both sides of it** | The first or last word of a dictation has no word on its other side to say where the change ends. Correct it by hand. |
 | **VOCO heard the words your text already has** | It can't tell apart words that sound the same, such as sales and sails: correct those by hand. If it misheard you, say the word again. Add a name VOCO keeps mishearing to [My words](everyday-use.md#my-words). |
 | **The cursor isn't at the end of what VOCO typed** | Click at the end of the dictation and press the shortcut again. If you changed those words since, correct them by hand. If a z stands there, your app took Super+Z: load the GNOME panel, or bind `voco --fix`. |
 | **Some text is selected**, **You moved to another window or field**, **VOCO couldn't tell which window you're typing in**, or **The text you're in can't be edited** | Click at the end of the dictation and press the shortcut again. |
-| **This app doesn't share its text** | Choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. [Fix what VOCO typed](everyday-use.md#fix-what-voco-typed) says which apps need it. If it is already on, correct the text by hand. |
-| **VOCO couldn't find the text you dictated** | Click at its end and try again. If that doesn't help, choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. If it is already on, the app doesn't share that field's text: correct it by hand. |
+| **This app doesn't share its text** | Choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. [Fix what VOCO typed](everyday-use.md#fix-what-voco-typed) says which apps need it. If the notification names **Fix text with the clipboard**, that [other switch](everyday-use.md#fix-text-with-the-clipboard) lets VOCO fix text there anyway. |
+| **VOCO couldn't find the text you dictated** | Click at its end and try again. If that doesn't help, choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. If it is already on, the app doesn't share that field's text: [the clipboard](everyday-use.md#fix-text-with-the-clipboard) may still reach it. |
 | **VS Code's editor hides its text** | [Change a setting](everyday-use.md#fix-what-voco-typed) of VS Code's. |
 | **This editor doesn't share its text** | Some editors draw their text themselves and can't be fixed: correct it by hand. |
+| **This app doesn't share its text, so VOCO can't fix it here** | VOCO couldn't tell which app this is, or it is one where VOCO's keys mean something else. Correct the text by hand. |
 | **This app didn't let VOCO read your text**, **This app didn't let VOCO select the words to change**, **This app doesn't let VOCO take words out**, or **VOCO couldn't tell exactly where the words are in this app** | Correct it by hand. |
 | **An app isn't answering** | Wait until every app answers, or close the one that doesn't, then try again. |
 | **Your dictation was still finishing** | Wait for its last words, then try again. |

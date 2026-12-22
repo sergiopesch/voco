@@ -93,7 +93,7 @@ try {
     await page.waitForFunction(() => window.saves.length === 2);
     await add('Ma\u0301laga');
     await page.waitForFunction(() => window.saves.length === 3);
-    assert.deepEqual((await saves()).at(-1), { myWords: ['Siobhán', 'Pipe Wire', 'Málaga'], myWordsHeard: [] });
+    assert.deepEqual((await saves()).at(-1), { myWords: ['Siobhán', 'Pipe Wire', 'Málaga'], myWordsHeard: [], fixWithClipboard: false });
     assert.deepEqual(await entries(), ['Siobhán', 'Pipe Wire', 'Málaga']);
     assert.equal(await field().inputValue(), '', 'The field clears after a save');
     assert.equal(await field().evaluate(input => input === document.activeElement), true, 'Focus stays in the field');
@@ -134,7 +134,7 @@ try {
     // Removing an entry saves at once and moves focus to the one that took its place.
     await page.getByRole('button', { name: 'Remove Pipe Wire', exact: true }).click();
     await page.waitForFunction(() => window.saves.length === 5);
-    assert.deepEqual((await saves()).at(-1), { myWords: ['Siobhán', 'Málaga', 'Kubernetes'], myWordsHeard: [] });
+    assert.deepEqual((await saves()).at(-1), { myWords: ['Siobhán', 'Málaga', 'Kubernetes'], myWordsHeard: [], fixWithClipboard: false });
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Remove Málaga');
     await page.getByRole('button', { name: 'Remove Kubernetes', exact: true }).click();
     await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Remove Málaga');
@@ -149,7 +149,7 @@ try {
 
     // Say it in Settings: VOCO shows what it heard, learns the version it's taught,
     // shows it under the entry, and forgets it when asked.
-    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub'], myWordsHeard: [] });
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub'], myWordsHeard: [], fixWithClipboard: false });
     const siobhan = page.getByRole('list', { name: 'My words' }).getByRole('listitem').filter({ hasText: 'Siobhán' });
     await page.evaluate(() => { window.heardNext = 'Shivon.'; });
     await page.getByRole('button', { name: 'Say it: Siobhán' }).click();

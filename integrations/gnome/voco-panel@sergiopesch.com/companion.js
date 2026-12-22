@@ -155,11 +155,27 @@ export class Companion {
                 const [kind, id] = request;
                 if (kind === 'paste')
                     this._paster.paste(id);
+                else if (kind.startsWith('chords '))
+                    this._paster.chords(id, kind.slice('chords '.length));
+                else if (kind === 'window')
+                    this._window(id);
                 else if (kind === 'modifiers')
                     this._call('ModifiersState', new GLib.Variant('(ub)', [id, modifiersClear()]), () => {}, () => {});
                 else if (kind === 'changed')
                     this._poll();
             });
+    }
+
+    // The window with the keyboard, for a fix by keys: a number of its own, its
+    // app and its process. Never its title.
+    _window(id) {
+        const window = global.display.focus_window;
+        const app = window?.get_gtk_application_id() ?? window?.get_wm_class() ?? '';
+        const inShell = global.stage.key_focus !== null && global.stage.key_focus !== undefined;
+        const known = window && !inShell;
+        this._call('WindowState', new GLib.Variant('(ussu)', [id,
+            known ? `${window.get_stable_sequence()}` : '', known ? app : '', known ? Math.max(0, window.get_pid()) : 0]),
+        () => {}, () => {});
     }
 
     _poll() {

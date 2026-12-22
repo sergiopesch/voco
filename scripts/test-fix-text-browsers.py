@@ -686,7 +686,7 @@ def main():
                                           or app == "electron" and "-bar" in name):
                 continue
             # A terminal sends the arrow keys to its program.
-            if kind == "xterm" and name == "caret-moved":
+            if kind == "xterm" and name in ("caret-moved", "selection", "text-after"):
                 continue
             if app == "vscode":
                 results.append(vscode_case(field, name, case, keyboard, x_env))
@@ -699,9 +699,11 @@ def main():
     if not results:
         sys.exit("None of these cases applies to these fields: nothing ran")
     failed = [r for r in results if mark(r) == "FAIL"]
-    counts = {name: sum(mark(r) == name for r in results) for name in ("PASS", "SAFE", "FAIL", "UNAVAILABLE")}
+    counts = {name: sum(mark(r) == name for r in results)
+              for name in ("PASS", "SAFE", "MOVED", "SETUP", "FAIL", "UNAVAILABLE")}
     print(f"{SESSION}: {counts['PASS']} of {len(results)} passed; {counts['SAFE']} refused safely, untouched; "
-          f"{counts['UNAVAILABLE']} unavailable; {counts['FAIL']} failed; "
+          f"{counts['MOVED']} refused with the caret or selection moved; "
+          f"{counts['SETUP']} never set up; {counts['UNAVAILABLE']} unavailable; {counts['FAIL']} failed; "
           f"{sum(r.get('setupRetries', 0) for r in results)} set-ups made again")
     if failed:
         print(json.dumps(failed, indent=1, ensure_ascii=False))
@@ -718,8 +720,16 @@ def save(results):
 def mark(result):
     if "unavailable" in result:
         return "UNAVAILABLE"
+    # No fix was tried: the harness's own keys or paste didn't make the case.
+    if result.get("setup"):
+        return "SETUP"
     if result.get("safe"):
         return "SAFE"
+    # The keys route asks before it knows: a refusal then leaves the text as it
+    # was, but not always the caret.
+    refused = result.get("report", {}).get("outcome", {}).get("outcome") == "refused"
+    if not result.get("passed") and refused and "before" in result and result["before"] == result["after"]:
+        return "MOVED"
     return "PASS" if result.get("passed") else "FAIL"
 
 

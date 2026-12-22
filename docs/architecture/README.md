@@ -338,8 +338,8 @@ clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
-keyboard", with only Shift and Insert. VOCO creates it at startup in a
-Wayland session: the compositor sees a new device only after udev and libinput
+keyboard", with only Shift, Insert and the keys of `chord_keys.rs`. VOCO creates it at
+startup in a Wayland session: the compositor sees a new device only after udev and libinput
 add it, so a device made for each paste could lose its first keys. A keyboard
 created later waits until it is 500 ms old before its first key. Each key event
 goes out in its own report, 12 ms after the one before. Just before Insert VOCO
@@ -472,6 +472,29 @@ selects the words through the interface and sends one paste over them, through
 the same `insertion.rs` checks as a dictation. A change and a dictation's paste
 never overlap (`fix::typing`).
 
+Where the app shares no text at all, and `fixWithClipboard` is on, `fix_keys.rs`
+asks the field with keys and the clipboard:
+
+```text
+focused_window.rs   which window has the keys; a terminal, a remote desktop or
+   v                an unknown window refuses before any key
+fix_keys.rs         Shift+Page Up, Ctrl+Insert, Shift+Page Down in one run: the
+   v                copy must end with what VOCO pasted
+                    Right, Ctrl+Shift+Left..., then Ctrl+Insert in a run of its
+   v                own: the words to change must copy exactly
+insertion.rs        one paste over them
+   v
+fix_keys.rs         Shift+Page Up, Ctrl+Insert, Right: the copy must end with
+                    the fixed text; then the last word and two characters are
+                    copied again, and the last character is written again
+```
+
+`chord_keys.rs` holds those chords, which the companion, XTEST, VOCO's keyboard
+in Sway and its uinput keyboard can send. Shift+Page Up and Ctrl+Insert are the
+two that a terminal in a web page doesn't pass to its program. In Qt's own fields,
+which `focused_window.rs` knows by the libraries their process has loaded, the
+question also takes Shift+Home.
+
 Some apps share their text only when the desktop's accessibility support is on.
 `text_sharing.rs` reads and sets that desktop setting for **Fix text in more
 apps** in Settings (`TextSharing.tsx`); VOCO keeps no copy of it. The snap can't
@@ -591,14 +614,15 @@ that itself, and asks you to quit and open VOCO again.
 
 ## Configuration
 
-Settings live in `$XDG_CONFIG_HOME/voco/config.json` with ten fields:
+Settings live in `$XDG_CONFIG_HOME/voco/config.json` with eleven fields:
 `hotkey` (default `Super+X`), `selectedMic`, `onboardingCompleted`,
 `startAtLogin` (on until the user turns it off), `updateChannel` (`stable` or
 `beta`), `automaticUpdateChecks`, `installChannel`,
 `englishSpelling` (`british`, `american` or `as-recognised`, and `null`
 until someone chooses, which spells British), `myWords`, the My words list,
-empty until the user adds one, and `myWordsHeard`, its taught versions, each a
-`heard` version and the entry or word it `writes`. A save checks the list
+empty until the user adds one, `myWordsHeard`, its taught versions, each a
+`heard` version and the entry or word it `writes`, and `fixWithClipboard`, off
+until the user lets a fix use the clipboard. A save checks the list
 against the worker's rules: at most 100 entries of at most four words and 40
 characters, letters and digits, each with up to three combining marks, with
 single spaces, hyphens, apostrophes and full stops, and no two that match

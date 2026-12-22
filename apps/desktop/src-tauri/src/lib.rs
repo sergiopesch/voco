@@ -8,6 +8,8 @@ mod browser_broker;
 mod browser_event_delivery;
 mod browser_protocol;
 mod browser_socket;
+#[cfg(target_os = "linux")]
+mod chord_keys;
 mod command_binding;
 mod config;
 mod confinement;
@@ -21,6 +23,10 @@ mod digest_hex;
 mod fix;
 #[cfg(target_os = "linux")]
 mod fix_field;
+#[cfg(target_os = "linux")]
+mod fix_keys;
+#[cfg(target_os = "linux")]
+mod focused_window;
 #[cfg(target_os = "linux")]
 mod hotkey_state;
 mod hotkey_trace;

@@ -78,6 +78,7 @@ const xml = `<node><interface name="org.vocofix.Probe">
 <method name="ShowOverview"/>
 <method name="ActivateWindow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
 <method name="ClientType"><arg type="i" direction="in"/><arg type="s" direction="out"/></method>
+<method name="FocusedWindow"><arg type="s" direction="out"/></method>
 </interface></node>`;
 export default class Probe extends Extension {
     enable() {
@@ -99,6 +100,11 @@ export default class Probe extends Extension {
     ClientType(pid) {
         const window = this.windowOf(pid);
         return window ? (window.get_client_type() === 0 ? 'wayland' : 'x11') : '';
+    }
+    FocusedWindow() {
+        const window = global.display.focus_window;
+        return JSON.stringify(window ? {id: `${window.get_stable_sequence()}`,
+            class: window.get_wm_class() ?? '', pid: window.get_pid()} : null);
     }
     disable() { this.object?.unexport(); this.object = null; }
 }
@@ -150,7 +156,7 @@ class Keyboard:
     SHIFT, INSERT, LEFT, CONTROL, A, BACKSPACE = 42, 110, 105, 29, 30, 14
     B, C, F, L, X, Z, END, ENTER, F2 = 48, 46, 33, 38, 45, 44, 107, 28, 60
     # What press() takes, by xdotool's names.
-    NAMES = {"ctrl": 29, "shift": 42, "alt": 56, "u": 22, "Down": 108, "Tab": 15, "Escape": 1, "F2": 60, "a": 30, "c": 46,
+    NAMES = {"d": 32, "ctrl": 29, "shift": 42, "alt": 56, "u": 22, "Down": 108, "Tab": 15, "Escape": 1, "F2": 60, "a": 30, "c": 46,
              "f": 33, "h": 35, "i": 23, "n": 49, "x": 45}
 
     def __init__(self):
@@ -181,6 +187,18 @@ class Keyboard:
             time.sleep(0.012)
         if modifier:
             self.key(modifier, False)
+
+    def chords(self, chords):
+        """What a fix by keys sends (chord_keys.rs): each chord's modifiers,
+        its key and how often it is pressed."""
+        for modifiers, key, times in chords:
+            for code in modifiers:
+                self.key(code, True)
+            for _ in range(times):
+                self.key(key, True)
+                self.key(key, False)
+            for code in reversed(modifiers):
+                self.key(code, False)
 
     def press(self, chord):
         """`ctrl+alt+c`, as xdotool names keys."""
@@ -236,6 +254,9 @@ class GnomeWayland:
             if os.environ.get("VOCO_FIX_DEBUG"):
                 print("activate:", error.message, file=sys.stderr)
             return False
+
+    def focused(self):
+        return json.loads(probe("FocusedWindow", reply="(s)")[0])
 
     def stop(self):
         self.shell.terminate()
@@ -307,7 +328,7 @@ def pump(seconds):
     while time.monotonic() < end:
         while GLib.MainContext.default().pending():
             GLib.MainContext.default().iteration(False)
-        time.sleep(0.01)
+        time.sleep(min(seconds, 0.01))
 
 
 def chosen(variable, names, default=None):
@@ -392,7 +413,35 @@ def reply(folder, name, text):
 SPEAK_MS, SPEAKING_MS = os.environ.get("VOCO_FIX_SPEAK_MS", "800"), 4000
 
 
-def serve_pastes(child, folder, keyboard, x_env, meanwhile=None, timeout=60):
+def focused_window():
+    """The window with the keys, as the GNOME companion tells VOCO."""
+    return json.loads(probe("FocusedWindow", reply="(s)")[0])
+
+
+def serve_keys(folder, number, keyboard, window, meanwhile):
+    """Answers one request of a fix by keys, if there is one: which window has
+    the keyboard, chords, or VOCO's paste. `meanwhile` names, by the number of
+    the request, what the person does just before it is answered."""
+    path = os.path.join(folder, f"ask-{number}")
+    if not os.path.exists(path):
+        return False
+    with open(path) as file:
+        request = json.load(file)
+    act = meanwhile.get("before")
+    if act:
+        act(request)
+    if "keys" in request:
+        keyboard.chords(request["keys"])
+    elif "paste" in request:
+        keyboard.paste()
+    reply(folder, f"answer-{number}", json.dumps(window() if "window" in request else "ok"))
+    act = meanwhile.get("after")
+    if act:
+        act(request)
+    return True
+
+
+def serve_pastes(child, folder, keyboard, x_env, meanwhile=None, timeout=60, window=focused_window):
     """Answers the test binary's paste, as desktop_paste_after does: copy,
     let it check the field, then the keys. `meanwhile` is what the person or
     the app does: `speaking` once, after VOCO got the field ready and before it
@@ -406,6 +455,7 @@ def serve_pastes(child, folder, keyboard, x_env, meanwhile=None, timeout=60):
     served = False
     meanwhile = meanwhile or {}
     always = meanwhile.get("always")
+    asked = 0
     while child.poll() is None and time.monotonic() < deadline:
         request = os.path.join(folder, "copy")
         if not served and os.path.exists(request):
@@ -426,14 +476,17 @@ def serve_pastes(child, folder, keyboard, x_env, meanwhile=None, timeout=60):
                 reply(folder, "sent", "ok")
         if always:
             always()
-        pump(0.02)
+        if serve_keys(folder, asked, keyboard, window, meanwhile):
+            asked += 1
+        # While keys ask, each answer counts in the fix's own time.
+        pump(0.02 if not asked else 0.001)
     if child.poll() is None:
         child.kill()
     if copier and copier.poll() is None:
         copier.terminate()
 
 
-def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD, meanwhile=None):
+def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD, meanwhile=None, window=focused_window):
     """One fix by the test binary, the harness's argument, in whatever has the
     keyboard, and what it reported."""
     folder = tempfile.mkdtemp(prefix="voco-fix-paste-")
@@ -442,11 +495,15 @@ def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD, meanwhile=None):
     own = ({**x_env, "XDG_SESSION_TYPE": "x11", "VOCO_FIX_E2E_OWN_PASTE": "1"}
            if os.environ.get("VOCO_FIX_OWN_PASTE") == "1" else {})
     speak = str(SPEAKING_MS) if "speaking" in (meanwhile or {}) else SPEAK_MS
+    # Where the accessibility bus shows no field, the fix by keys, off unless asked for.
+    if os.environ.get("VOCO_FIX_KEYS") == "1" and not own:
+        own = {**x_env, "XDG_SESSION_TYPE": "wayland", "VOCO_FIX_E2E_KEYS": "1",
+               "XDG_CURRENT_DESKTOP": "KDE" if "WAYLAND_DISPLAY" in x_env else "GNOME"}
     child = subprocess.Popen([sys.argv[1], "--ignored", "--exact", "fix_field::tests::fix_in_a_real_field", "--nocapture"],
                              env={**os.environ, **own, "VOCO_FIX_E2E_PASTED": pasted, "VOCO_FIX_E2E_HEARD": heard,
                                   "VOCO_FIX_E2E_PASTE_DIR": folder, "VOCO_FIX_E2E_SPEAK_MS": speak},
                              stdout=output, stderr=subprocess.STDOUT, text=True)
-    serve_pastes(child, folder, keyboard, x_env, meanwhile)
+    serve_pastes(child, folder, keyboard, x_env, meanwhile, window=window)
     shutil.rmtree(folder, ignore_errors=True)
     output.seek(0)
     stdout = output.read()

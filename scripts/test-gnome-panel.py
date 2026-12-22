@@ -76,7 +76,7 @@ def method(connection, sender, path, interface, name, params, invocation):
     elif name == 'NextRequest':
         if queued: invocation.return_value(GLib.Variant('(su)', (queued.pop(0), 0)))
         else: requests.append(invocation)
-    elif name in ('PasteDone', 'PasteRefused', 'ModifiersState'):
+    elif name in ('PasteDone', 'PasteRefused', 'ModifiersState', 'ChordsDone', 'WindowState'):
         reports.append((name, params.unpack())); invocation.return_value(None)
 registration = bus.register_object('/com/sergiopesch/voco/Panel', Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], method, None, None)
 owner = Gio.bus_own_name_on_connection(bus, 'com.sergiopesch.voco.Panel', Gio.BusNameOwnerFlags.NONE, None, None)
@@ -834,6 +834,24 @@ try:
     second, _ = hand_out('paste')
     assert report_on(second) == ('PasteRefused', (second, 'Busy')), reports[-3:]
     assert wait_for(lambda: report_on(first, 0) and field.text() == 'busyx', 2) and len(field.seen('insert', started)) == 1, field.text()
+    # A fix by keys: which window has the keyboard, by its app and process, and
+    # chords that select, copy and let go, which a paste then shows.
+    request_id, _ = hand_out('window')
+    name, (_, window_id, window_class, window_process) = report_on(request_id)
+    assert name == 'WindowState' and window_id and window_class, reports[-3:]
+    assert window_process == field.process.pid, (window_process, field.process.pid)
+    request_id, _ = hand_out('chords back*2 forth*1 back*2 copy right')
+    assert report_on(request_id) == ('ChordsDone', (request_id,)), reports[-3:]
+    request_id, _ = hand_out('paste')
+    assert wait_for(lambda: report_on(request_id, 0) and field.text() == 'busyxsyx', 2), field.text()
+    for bad in ('chords back*2 enter', 'chords back*999', 'chords toString', 'chords '):
+        request_id, _ = hand_out(bad)
+        assert report_on(request_id) == ('PasteRefused', (request_id, 'Unknown')), (bad, reports[-3:])
+    keys('keydown', 'Alt_L'); pump(.05)
+    request_id, _ = hand_out('chords back*4 copy')
+    assert report_on(request_id) == ('PasteRefused', (request_id, 'ModifiersHeld')), reports[-3:]
+    keys('keyup', 'Alt_L'); pump(.05)
+    assert field.text() == 'busyxsyx' and not call('Modifiers').unpack()[0] & 5, 'refused chords must send no key'
     # A modifier that goes down under the gesture's Shift: Insert under it would
     # be another chord, which types nothing while VOCO counted the words as
     # typed (#354). The companion must send no Insert, bring its Shift back up

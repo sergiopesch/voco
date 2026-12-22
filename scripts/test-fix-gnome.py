@@ -13,8 +13,13 @@ can. `voco --fix` is the other route, a desktop binding's. Each step wants exact
 in the field, one notification that names none of its words, and one recording. Synthetic speech
 only (tests/fixtures/fix-speech). test-native-full-app.py's `fix` case covers X11, the screen lock
 and VOCO's own window.
+
+VOCO_FIX_FIELDS picks the fields, separated by commas: gtk3, gtk4 and webkit; `firefox`, a text area
+in the Firefox that VOCO_FIX_FIREFOX names, which shares no text, so VOCO asks it with keys; and
+`foot`, a terminal whose program writes down every byte it gets, where every fix must refuse.
 """
 import collections
+import http.server
 import json
 import os
 from pathlib import Path
@@ -22,6 +27,7 @@ import re
 import select
 import subprocess
 import sys
+import threading
 import time
 
 from gi.repository import Gio, GLib
@@ -135,6 +141,63 @@ class Field:
         self.child.wait(timeout=5)
 
 
+class Firefox(Field):
+    """The page says what it holds, so nothing asks Firefox for it."""
+    PAGE = """<!doctype html><title>field</title><textarea id=f style="width:90%;height:200px"></textarea><script>
+        setInterval(() => fetch('/', {method: 'POST', body: JSON.stringify({text: f.value, focused:
+            document.hasFocus() && document.activeElement === f, collapsed: f.selectionStart === f.selectionEnd,
+            caret: f.selectionStart})}), 40); f.focus();</script>"""
+
+    def __init__(self, kind):
+        self.state = {}
+        field = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def answer(self, body=b''):
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.answer(Firefox.PAGE.encode())
+
+            def do_POST(self):
+                field.state = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                self.answer()
+
+            def log_message(self, *_args):
+                pass
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        profile = root / 'firefox'
+        profile.mkdir()
+        (profile / 'user.js').write_text(''.join(f'user_pref("{name}", {value});\n' for name, value in {
+            'browser.aboutwelcome.enabled': 'false', 'browser.shell.checkDefaultBrowser': 'false',
+            'datareporting.policy.dataSubmissionEnabled': 'false', 'browser.sessionstore.resume_from_crash': 'false',
+            'toolkit.telemetry.reportingpolicy.firstRun': 'false', 'app.update.enabled': 'false'}.items()))
+        self.child = launch(kind, [os.environ['VOCO_FIX_FIREFOX'], '--no-remote', '--profile', str(profile),
+                                   f'http://127.0.0.1:{self.server.server_port}/'],
+                            env={**os.environ, 'MOZ_ENABLE_WAYLAND': '1'})
+        wait_for(lambda: self.state.get('focused'), 'Firefox to have the keyboard focus', timeout=60)
+
+    def text(self):
+        return self.state.get('text')
+
+
+class Terminal(Field):
+    RAW = "import os, sys, tty; tty.setraw(0)\nwhile True: open(sys.argv[1], 'ab').write(os.read(0, 1024))"
+
+    def __init__(self, kind):
+        self.bytes = out / f'{kind}.bytes'
+        self.bytes.write_bytes(b'')
+        self.child = launch(kind, ['foot', sys.executable, '-c', self.RAW, str(self.bytes)])
+        pump(4)
+
+    def text(self):
+        return self.bytes.read_bytes().decode(errors='replace')
+
+
 class XTest:
     """The private Xvfb's keyboard, which a nested compositor reads as its own."""
     def __init__(self):
@@ -205,6 +268,7 @@ def press(chord, gap=.05, hold=.02):
     keyboard.chord(*chord.split('+'), gap, hold)
 
 
+
 def bound():
     subprocess.run([str(root / 'voco'), '--fix'], check=True, timeout=20)
 
@@ -272,26 +336,29 @@ def dictate(field, clip, wanted):
 
 
 def fixes(kind):
-    field = Field(kind); field.kind = kind
+    field = {'firefox': Firefox, 'foot': Terminal}.get(kind, Field)(kind); field.kind = kind
     try:
-        fix_in(field)
+        (refuse_in if kind == 'foot' else fix_in)(field)
     finally:
         # A field left open keeps the keyboard focus from the next one.
         field.close()
 
 
 def fix_in(field):
+    evening = MEET.replace('afternoon', 'evening')
     dictate(field, 'dictation', MEET % 'station')
     fix(field, 'Super+Z', lambda: press('super+z'), 'library', 'Text fixed', MEET % 'library')
-    fix(field, 'a second fix, opened with "no, I meant" and ended by Super+Z', lambda: press('super+z'), 'meant', 'Text fixed', MEET % 'museum', lambda: press('super+z'))
-    fix(field, 'voco --fix', bound, 'library', 'Text fixed', MEET % 'library')
-    fix(field, 'words that belong nowhere', lambda: press('super+z'), 'elsewhere', 'Nothing changed', MEET % 'library')
+    # The dictation's last word, said with the words before it.
+    fix(field, 'the last word', lambda: press('super+z'), 'evening', 'Text fixed', evening % 'library')
+    fix(field, 'a second fix, opened with "no, I meant" and ended by Super+Z', lambda: press('super+z'), 'meant', 'Text fixed', evening % 'museum', lambda: press('super+z'))
+    fix(field, 'voco --fix', bound, 'library', 'Text fixed', evening % 'library')
+    fix(field, 'words that belong nowhere', lambda: press('super+z'), 'elsewhere', 'Nothing changed', evening % 'library')
     # Held past the repeat delay, it is one press.
     before, seen = counts(), len(notices)
     will_say('museum')
     press('super+z', hold=1.2)
     listening(before)
-    answer(field, 'a held Super+Z', before, seen, 'Text fixed', MEET % 'museum', say('museum'))
+    answer(field, 'a held Super+Z', before, seen, 'Text fixed', evening % 'museum', say('museum'))
     # A new dictation right after, which the next fix ends and works on.
     before = counts()
     will_say('dictation2')
@@ -303,7 +370,13 @@ def fix_in(field):
     will_say('final')
     press('super+z')
     listening(before, 2)
-    answer(field, 'a fix while still dictating', before, seen, 'Text fixed', MEET % 'museum' + SEND % 'final', say('final'), recordings=2)
+    answer(field, 'a fix while still dictating', before, seen, 'Text fixed', evening % 'museum' + SEND % 'final', say('final'), recordings=2)
+
+
+def refuse_in(field):
+    dictate(field, 'dictation', MEET % 'station')
+    fix(field, 'Super+Z', lambda: press('super+z'), 'library', 'Nothing changed', MEET % 'station')
+    fix(field, 'voco --fix', bound, 'library', 'Nothing changed', MEET % 'station')
 
 
 def resources():
@@ -569,6 +642,7 @@ def start_voco():
     return started
 
 
+
 app = None
 try:
     keyboard = Mutter() if os.environ['VOCO_DELIVERY_KEYBOARD_DISPLAY'] == 'mutter' else XTest()
@@ -623,7 +697,7 @@ try:
             print('FAILED', failures[-1], flush=True)
     if platform == 'kwin' and not failures:
         plasma()
-    named = {'station', 'library', 'museum', 'thursday', 'martin', 'draft', 'kitchen'}
+    named = {'station', 'evening', 'library', 'museum', 'thursday', 'martin', 'draft', 'kitchen'}
     for path in (out / 'voco.log', trace_path):
         assert not named & set(words(path.read_text())), f'{path.name} names dictated words'
     report.update(passed=not failures, failures=failures)

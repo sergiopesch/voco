@@ -128,6 +128,8 @@ pub enum FieldOutcome {
 pub enum Method {
     EditableText,
     SelectAndPaste,
+    /// Not through the accessibility bus at all (fix_keys.rs).
+    Keys,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -169,6 +171,9 @@ pub enum Refusal {
     PasteHeldBack,
     /// The screen locked, or another login took the seat, during the fix.
     Locked,
+    /// The app shares nothing, and VOCO can't tell what it is or
+    /// knows it as one its keys mustn't ask (focused_window.rs).
+    UnknownWindow,
 }
 
 /// Why a paste failed: whether its keys may have reached the field.
@@ -179,6 +184,16 @@ pub enum PasteFailure {
 }
 
 impl Refusal {
+    /// Whether the accessibility bus shows no field at all, so that keys may
+    /// ask the app for its text (fix_keys.rs). Never where it showed one and
+    /// VOCO refused that, nor while an app doesn't answer.
+    pub fn unread(self) -> bool {
+        matches!(
+            self,
+            Self::Unreadable | Self::NoField | Self::NotShared | Self::HiddenField
+        )
+    }
+
     /// What the person reads under "Nothing changed": what happened, and what
     /// to do next. Never a word of the text.
     pub fn message(self) -> &'static str {
@@ -202,6 +217,7 @@ impl Refusal {
             Self::CantRemove => "This app doesn't let VOCO take words out. Correct them by hand.",
             Self::PasteHeldBack => "VOCO couldn't paste the change. Let go of every key and press the fix shortcut again.",
             Self::Locked => crate::fix::LOCKED,
+            Self::UnknownWindow => "This app doesn't share its text, so VOCO can't fix it here. Correct it by hand.",
         }
     }
 }
@@ -2327,7 +2343,7 @@ mod tests {
             return;
         }
         let mut copying = Duration::ZERO;
-        let outcome = change(&pasted, &edit, &|| true, |text, between| {
+        let mut outcome = change(&pasted, &edit, &|| true, |text, between| {
             asked = true;
             let copied = Instant::now();
             put(dir, "copy", text);
@@ -2345,9 +2361,20 @@ mod tests {
                 _ => Err(PasteFailure::Unknown),
             }
         });
+        let mut unread = None;
+        if let (FieldOutcome::Refused { reason }, true) =
+            (&outcome, std::env::var_os("VOCO_FIX_E2E_KEYS").is_some())
+        {
+            if reason.unread() {
+                unread = Some(*reason);
+                let desk = crate::insertion::HarnessDesk::new(dir);
+                outcome = crate::fix_keys::change(&desk, &pasted, &edit, *reason);
+                eprintln!("KEYS {}", desk.log());
+            }
+        }
         println!(
             "VOCO_FIX_E2E {}",
-            serde_json::json!({"outcome": outcome, "pasteAsked": asked, "ms": started.elapsed().as_millis() as u64,
+            serde_json::json!({"outcome": outcome, "unread": unread, "pasteAsked": asked, "ms": started.elapsed().as_millis() as u64,
                 // The harness's own, slower than the app's.
                 "copyMs": copying.as_millis() as u64})
         );

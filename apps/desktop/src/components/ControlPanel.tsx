@@ -22,7 +22,7 @@ import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
 import { BIND_BY_HAND, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
-import { TextSharing } from "@/components/TextSharing";
+import { ClipboardFixSwitch, TextSharing } from "@/components/TextSharing";
 import { StartByHand } from "@/components/StartByHand";
 import { Onboarding } from "@/components/Onboarding";
 import { PanelSetup } from "@/components/PanelSetup";
@@ -284,6 +284,9 @@ export function ControlPanel({
   const [loginStartChoice, setLoginStartChoice] = useState<boolean | null>(null);
   const [loginStartError, setLoginStartError] = useState<string | null>(null);
   const loginStartRequest = useRef(0);
+  const [clipboardFixChoice, setClipboardFixChoice] = useState<boolean | null>(null);
+  const [clipboardFixError, setClipboardFixError] = useState<string | null>(null);
+  const clipboardFixRequest = useRef(0);
   const startsAtLogin = loginStartChoice ?? config.startAtLogin;
   const askedSpelling = useRef(false);
   // The popover's note for earlier setups stays until they choose, then says
@@ -609,6 +612,16 @@ export function ControlPanel({
     if (request !== loginStartRequest.current) return;
     setLoginStartChoice(null);
     if (!result.ok) setLoginStartError(result.message);
+  }
+
+  async function chooseClipboardFix(value: boolean) {
+    const request = ++clipboardFixRequest.current;
+    setClipboardFixChoice(value);
+    setClipboardFixError(null);
+    const result = await savePatch({ fixWithClipboard: value });
+    if (request !== clipboardFixRequest.current) return;
+    setClipboardFixChoice(null);
+    if (!result.ok) setClipboardFixError(result.message);
   }
 
   async function confirmSpelling() {
@@ -985,7 +998,9 @@ export function ControlPanel({
                       {spellingSaveError ? <div className="voco-inline-note voco-inline-note--error" role="alert">{spellingSaveError}</div> : null}
                     </div>
                   </div>
-                  <TextSharing />
+                  {/* The snap may not read other apps' text, and takes no fix. */}
+                  <TextSharing>{updatesByStore ? null : <ClipboardFixSwitch on={clipboardFixChoice ?? config.fixWithClipboard}
+                    error={clipboardFixError} onChoose={on => void chooseClipboardFix(on)} />}</TextSharing>
                   {/* No switch where the entry it keeps starts nothing. */}
                   {loginStartAvailable && loginStartByHand ? <>
                     <h3 className="voco-preferences__group-title">Startup</h3>

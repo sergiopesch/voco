@@ -23,6 +23,8 @@ const XML: &str = r#"<node><interface name="com.sergiopesch.voco.Panel1">
 <method name="NextRequest"><arg type="s" direction="out"/><arg type="u" direction="out"/></method>
 <method name="PasteDone"><arg type="u" direction="in"/><arg type="t" direction="in"/></method>
 <method name="PasteRefused"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
+<method name="ChordsDone"><arg type="u" direction="in"/></method>
+<method name="WindowState"><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="u" direction="in"/></method>
 <method name="ModifiersState"><arg type="u" direction="in"/><arg type="b" direction="in"/></method>
 <method name="CompanionAsking"><arg type="b" direction="out"/></method>
 <method name="Toggle"/>
@@ -54,6 +56,9 @@ static SERVE_CONTEXT: Mutex<Option<glib::MainContext>> = Mutex::new(None);
 // The companion reports a paste once its 36 ms gesture is out; longer means the
 // Shell is stuck, and its keys may or may not have gone.
 const PASTE_TIMEOUT: Duration = Duration::from_millis(1000);
+/// A run of chords is at most a few hundred key events, 4 ms apart.
+const CHORDS_TIMEOUT: Duration = Duration::from_secs(4);
+const WINDOW_TIMEOUT: Duration = Duration::from_millis(500);
 // A modifier check waits at most this long; the companion reads its state at once.
 const MODIFIERS_TIMEOUT: Duration = Duration::from_millis(150);
 // How long withdrawing a request waits for the serving thread.
@@ -206,19 +211,25 @@ pub(crate) fn ask_running_voco() -> Option<bool> {
 
 /// Work for the companion. A confined VOCO can answer the Shell but not call
 /// it, so the companion keeps one NextRequest call pending (AGENTS.md).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Request {
     Paste(u32),
     Modifiers(u32),
+    /// A fix by keys (fix_keys.rs): the chords' names, and which window has
+    /// the keyboard. A companion before version 27 answers neither.
+    Chords(u32, String),
+    Window(u32),
     Changed,
 }
 
 impl Request {
-    fn wire(self) -> (&'static str, u32) {
+    fn wire(&self) -> (String, u32) {
         match self {
-            Self::Paste(id) => ("paste", id),
-            Self::Modifiers(id) => ("modifiers", id),
-            Self::Changed => ("changed", 0),
+            Self::Paste(id) => ("paste".into(), *id),
+            Self::Modifiers(id) => ("modifiers".into(), *id),
+            Self::Chords(id, chords) => (format!("chords {chords}"), *id),
+            Self::Window(id) => ("window".into(), *id),
+            Self::Changed => ("changed".into(), 0),
         }
     }
 }
@@ -229,6 +240,8 @@ enum Report {
     Pasted(u64),
     Refused(String),
     Modifiers(bool),
+    Chords,
+    Window(crate::focused_window::Window),
 }
 
 /// The one request VOCO waits on, and where its report goes: pastes are
@@ -342,6 +355,7 @@ enum Unanswered {
 /// Ask the companion and wait for its report on this request.
 fn ask(request: Request, id: u32, timeout: Duration) -> Result<Report, Unanswered> {
     let (report, reports) = mpsc::channel();
+    let asked = request.clone();
     if let Ok(mut open) = OPEN.lock() {
         *open = Some(Open { id, report });
     }
@@ -352,7 +366,7 @@ fn ask(request: Request, id: u32, timeout: Duration) -> Result<Report, Unanswere
         // Withdrawn on the serving thread, where calls take work, no call can
         // take it afterwards.
         .map_err(
-            |_| match on_serving_thread(move || withdraw(request), WITHDRAW_TIMEOUT) {
+            |_| match on_serving_thread(move || withdraw(asked), WITHDRAW_TIMEOUT) {
                 Some(true) => Unanswered::NeverTaken,
                 _ => Unanswered::NoReport,
             },
@@ -403,12 +417,29 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
     match reply {
         Ok(Report::Pasted(insert_us)) => Ok(instant_at(insert_us, now, now_us)),
         Ok(Report::Refused(reason)) => Err(refusal(&reason)),
-        Ok(Report::Modifiers(_)) | Err(Unanswered::NoReport) => Err(
-            CompanionPasteError::Uncertain("The GNOME panel's paste may not have finished.".into()),
-        ),
+        Ok(_) | Err(Unanswered::NoReport) => Err(CompanionPasteError::Uncertain(
+            "The GNOME panel's paste may not have finished.".into(),
+        )),
         Err(Unanswered::NeverTaken) => Err(CompanionPasteError::NoMutation(
             "The GNOME panel didn't take the paste; no paste keys were sent.".into(),
         )),
+    }
+}
+
+/// The chords of a fix by keys, typed by the companion. True when all went out.
+pub(crate) fn companion_chords(chords: &[crate::fix_keys::Chord]) -> bool {
+    let names: Vec<String> = chords.iter().map(|chord| chord.wire()).collect();
+    let id = next_request_id();
+    let reply = ask(Request::Chords(id, names.join(" ")), id, CHORDS_TIMEOUT);
+    reply == Ok(Report::Chords)
+}
+
+/// The window GNOME gives the keyboard, as the companion sees it.
+pub(crate) fn companion_window() -> Option<crate::focused_window::Window> {
+    let id = next_request_id();
+    match ask(Request::Window(id), id, WINDOW_TIMEOUT) {
+        Ok(Report::Window(window)) => Some(window),
+        _ => None,
     }
 }
 
@@ -724,6 +755,21 @@ fn handle(
         "PasteRefused" => {
             let (id, reason) = parameters.get::<(u32, String)>().unwrap_or_default();
             return report_for(id, Report::Refused(reason));
+        }
+        "ChordsDone" => {
+            let (id,) = parameters.get::<(u32,)>().unwrap_or_default();
+            return report_for(id, Report::Chords);
+        }
+        "WindowState" => {
+            let (id, window, class, process) = parameters
+                .get::<(u32, String, String, u32)>()
+                .unwrap_or_default();
+            let window = crate::focused_window::Window {
+                id: window,
+                class,
+                process: Some(process),
+            };
+            return report_for(id, Report::Window(window));
         }
         "ModifiersState" => {
             let (id, clear) = parameters.get::<(u32, bool)>().unwrap_or_default();
@@ -1376,9 +1422,9 @@ mod tests {
 
     #[test]
     fn each_request_has_its_wire_name() {
-        assert_eq!(Request::Paste(4).wire(), ("paste", 4));
-        assert_eq!(Request::Modifiers(5).wire(), ("modifiers", 5));
-        assert_eq!(Request::Changed.wire(), ("changed", 0));
+        assert_eq!(Request::Paste(4).wire(), ("paste".to_string(), 4));
+        assert_eq!(Request::Modifiers(5).wire(), ("modifiers".to_string(), 5));
+        assert_eq!(Request::Changed.wire(), ("changed".to_string(), 0));
     }
 
     #[test]

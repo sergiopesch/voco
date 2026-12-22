@@ -18,7 +18,7 @@ use std::time::Instant;
 use evdev::KeyCode;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    ConnectionExt as _, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    AtomEnum, ConnectionExt as _, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -228,6 +228,79 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
             Err(PasteError::Uncertain(message))
         }
     }
+}
+
+/// Sends the chords of a fix by keys. True when all went out.
+pub(crate) fn chords(
+    chords: &[crate::fix_keys::Chord],
+    also_held: impl Fn() -> Option<bool>,
+) -> bool {
+    const KEYSYMS: [u32; 8] = [
+        SHIFT_L, 0xffe3, INSERT, 0xff55, 0xff56, 0xff50, 0xff51, 0xff53,
+    ];
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let Some(connected) = server.as_ref().filter(|server| server.has_xtest()) else {
+        return false;
+    };
+    let Some(codes) = connected.keycodes(KEYSYMS) else {
+        return false;
+    };
+    let held = |own: &[KeyCode]| {
+        connected.mask().map(|mask| {
+            let extra = [
+                (KeyCode::KEY_LEFTSHIFT, KeyButMask::SHIFT),
+                (KeyCode::KEY_LEFTCTRL, KeyButMask::CONTROL),
+            ]
+            .iter()
+            .any(|(key, bit)| !own.contains(key) && u16::from(mask & *bit) != 0);
+            let others = KeyButMask::MOD1 | KeyButMask::MOD4 | KeyButMask::MOD5;
+            extra || u16::from(mask & others) != 0
+        })
+    };
+    crate::chord_keys::send(
+        chords,
+        |key, value| {
+            let index = crate::chord_keys::KEYS.iter().position(|own| *own == key);
+            let code = index.map(|index| codes[index]).ok_or("no such key")?;
+            connected.key(code, value == 1)
+        },
+        |own| crate::insertion::any_held(also_held(), held(own)),
+        || std::thread::sleep(crate::chord_keys::GAP),
+    )
+}
+
+/// The window the window manager calls active, for a fix by keys.
+pub(crate) fn focused_window() -> Option<crate::focused_window::Window> {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let connected = server.as_ref()?;
+    let connection = &connected.connection;
+    let atom = |name: &[u8]| Some(connection.intern_atom(true, name).ok()?.reply().ok()?.atom);
+    let property = |window: Window, name: u32| {
+        connection
+            .get_property(false, window, name, AtomEnum::ANY, 0, 256)
+            .ok()?
+            .reply()
+            .ok()
+    };
+    let window = property(connected.root, atom(b"_NET_ACTIVE_WINDOW")?)?
+        .value32()?
+        .next()
+        .filter(|window| *window != x11rb::NONE)?;
+    // Its instance and its class, each with an end of its own.
+    let class = property(window, AtomEnum::WM_CLASS.into())?.value;
+    let class = class.split(|byte| *byte == 0).nth(1)?;
+    let process = property(window, atom(b"_NET_WM_PID")?).and_then(|pid| pid.value32()?.next());
+    Some(crate::focused_window::Window {
+        id: window.to_string(),
+        class: String::from_utf8_lossy(class).into_owned(),
+        process,
+    })
 }
 
 #[cfg(test)]

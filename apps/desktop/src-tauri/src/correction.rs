@@ -484,30 +484,74 @@ pub enum NoChange {
     TooShort,
     /// The heard words fit no place in the text, or more than one equally.
     NoPlace,
-    /// The heard words change the dictation's first or last word, which has no
-    /// typed word on its other side to say how far the change goes.
-    AtEdge,
     /// The text already says what was heard.
     AlreadySo,
 }
 
-/// Whether the heard words end, or begin, at the first or last typed word with
-/// one or two others there: two typed words, heard as they are, lead up to it.
-fn at_edge(typed: &[String], heard: &[String]) -> bool {
-    let meets = |typed: &[String], heard: &[String]| {
-        (1..=2).any(|new| {
-            (1..=2).any(|old| {
-                heard.len() >= new + 2
-                    && typed.len() >= old + 2
-                    && heard[heard.len() - new - 2..heard.len() - new]
-                        == typed[typed.len() - old - 2..typed.len() - old]
-                    && heard[heard.len() - new] != typed[typed.len() - old]
-            })
-        })
-    };
+/// Typed words `a..b` that become the heard words `new`, found otherwise than
+/// between two typed words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pointed {
+    a: usize,
+    b: usize,
+    new: std::ops::Range<usize>,
+}
+
+/// Where the run of words is typed, when that is one place only.
+fn only_place(window: &[String], run: &[String]) -> Option<usize> {
+    let mut found = (0..(window.len() + 1).saturating_sub(run.len()))
+        .filter(|&at| window[at..at + run.len()] == *run);
+    let first = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+/// The dictation's last or first words, said with the words that lead to them:
+/// its end is as sure an end as a typed word is. At least two typed words lead
+/// up to it, every one heard as typed and the two nearest typed together
+/// nowhere else. One word becomes any other; two only what is alike.
+fn at_edge(typed: &[String], window: &[String], heard: &[String]) -> Option<Pointed> {
     let back = |words: &[String]| words.iter().rev().cloned().collect::<Vec<_>>();
+    let meets = |window: &[String], heard: &[String], forward: bool| {
+        let whole = |words: &[String]| {
+            if forward {
+                words.concat()
+            } else {
+                back(words).concat()
+            }
+        };
+        [(1, 1), (2, 2), (2, 1), (1, 2)]
+            .into_iter()
+            .find(|&(old, new)| {
+                let (Some(said), Some(put)) =
+                    (heard.len().checked_sub(new), window.len().checked_sub(old))
+                else {
+                    return false;
+                };
+                said >= 2
+                    && put >= said
+                    && heard[..said] == window[put - said..put]
+                    && only_place(window, &heard[said - 2..said]).is_some()
+                    && heard[said] != window[put]
+                    && ((old, new) == (1, 1)
+                        || alike(&whole(&window[put..]), &whole(&heard[said..])))
+            })
+    };
+    if let Some((old, new)) = meets(window, heard, true) {
+        return Some(Pointed {
+            a: window.len() - old,
+            b: window.len(),
+            new: heard.len() - new..heard.len(),
+        });
+    }
     // The first typed word counts only while the rule reads that far back.
-    meets(typed, heard) || typed.len() <= WINDOW && meets(&back(typed), &back(heard))
+    (typed.len() == window.len())
+        .then(|| meets(&back(window), &back(heard), false))
+        .flatten()
+        .map(|(old, new)| Pointed {
+            a: 0,
+            b: old,
+            new: 0..new,
+        })
 }
 
 /// Small words that sound the same, of which the recognizer writes one or the
@@ -719,6 +763,18 @@ fn located(window: &[String], heard: &[String]) -> Option<Decision> {
 
 /// The change that fixes `pasted` with what was `heard`, or why there is none.
 pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
+    decided(pasted, heard).map(|(edit, _)| edit)
+}
+
+/// Whether what was `heard` so far fixes `pasted`, and nothing said next could
+/// belong to it. Without a typed word after the new ones, "on the old" would
+/// make "on the beach" "on the old" before the person says "pier".
+pub fn settled(pasted: &str, heard: &str) -> bool {
+    decided(pasted, heard).is_ok_and(|(_, open)| !open)
+}
+
+/// The change, and whether the words it writes were the last ones heard.
+fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
     let typed = words(pasted);
     let offset = typed.len().saturating_sub(WINDOW);
     let window = &typed[offset..];
@@ -739,18 +795,25 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
         return Err(NoChange::TooShort);
     }
     let Some(decision) = located(window, &heard_words) else {
-        let said = beginnings(window, &heard_words).into_iter().any(|from| {
+        let openings = beginnings(window, &heard_words);
+        let said = openings.iter().any(|from| {
             window
                 .windows(heard_words.len() - from)
-                .any(|run| run == &heard_words[from..])
+                .any(|run| run == &heard_words[*from..])
         });
-        return Err(if said {
-            NoChange::AlreadySo
-        } else if at_edge(&typed, &heard_words[beginnings(window, &heard_words)[0]..]) {
-            NoChange::AtEdge
-        } else {
-            NoChange::NoPlace
-        });
+        if said {
+            return Err(NoChange::AlreadySo);
+        }
+        let from = openings[0];
+        let heard = &heard_words[from..];
+        let found = at_edge(&typed, window, heard).ok_or(NoChange::NoPlace)?;
+        let shown = &heard_shown[from..];
+        // A capital the recognizer only gave what follows a pause says nothing.
+        let started = found.new.start == 0;
+        let open = found.new.end == shown.len();
+        return pointed(pasted, offset, &found, &shown[found.new.clone()], started)
+            .map(|edit| (edit, open))
+            .ok_or(NoChange::NoPlace);
     };
     // Compared inside the place only: a word repeated at its end would
     // otherwise carry the change past the typed word that ends it.
@@ -767,7 +830,34 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
     let next = heard_shown.get(ends.start + c).copied();
     let new_shown = &heard_shown[ends][a..c];
     let (a, b) = (decision.p + 1 + a, decision.p + 1 + b);
-    form(pasted, offset + a, offset + b, new_shown, next).ok_or(NoChange::NoPlace)
+    form(pasted, offset + a, offset + b, new_shown, next)
+        .map(|edit| (edit, false))
+        .ok_or(NoChange::NoPlace)
+}
+
+/// `form` for words that may be the text's first or last: it writes between two
+/// words, so it gets one of our own on each side.
+fn pointed(
+    pasted: &str,
+    offset: usize,
+    found: &Pointed,
+    new: &[&str],
+    started: bool,
+) -> Option<Edit> {
+    const BEFORE: &str = "0. ";
+    let (a, b) = (offset + found.a, offset + found.b);
+    let mut new: Vec<String> = new.iter().map(|word| word.to_string()).collect();
+    if started && norm(&new[0]) != "i" && !capital(edge(surface(pasted)[a]).1) {
+        new[0] = uncapitalized(&new[0]);
+    }
+    let new: Vec<&str> = new.iter().map(String::as_str).collect();
+    let edit = form(&format!("{BEFORE}{pasted} 0"), a + 1, b + 1, &new, None)?;
+    let end = edit.end.checked_sub(BEFORE.len())?;
+    (end <= pasted.len()).then_some(Edit {
+        start: edit.start.checked_sub(BEFORE.len())?,
+        end,
+        replacement: edit.replacement,
+    })
 }
 
 /// The words a correction's recognition leans toward: the last WINDOW words
@@ -987,16 +1077,55 @@ mod tests {
     }
 
     #[test]
-    fn the_first_and_last_word_have_nothing_on_their_other_side() {
+    fn the_texts_ends_end_a_change() {
         let pasted = "Mark is bringing the drinks. We meet on the beach.";
-        for heard in [
-            "meet on the pier",
-            "Matt is bringing the",
-            "no, on the pier",
+        for (heard, wanted) in [
+            (
+                "Meet on the pier.",
+                Ok("Mark is bringing the drinks. We meet on the pier."),
+            ),
+            ("No, we meet on the old pier.", Err(NoChange::NoPlace)),
+            (
+                "Matt is bringing the",
+                Ok("Matt is bringing the drinks. We meet on the beach."),
+            ),
+            (
+                "It should be Matt is bringing",
+                Ok("Matt is bringing the drinks. We meet on the beach."),
+            ),
+            // One word leads up to it, or one isn't heard as typed.
+            ("Um, the pier now.", Err(NoChange::NoPlace)),
+            ("We met on a pier.", Err(NoChange::NoPlace)),
+            ("Meet on the beach.", Err(NoChange::AlreadySo)),
         ] {
-            assert_eq!(fixed(pasted, heard), Err(NoChange::AtEdge), "{heard}");
+            assert_eq!(fixed(pasted, heard), wanted.map(String::from), "{heard}");
         }
-        assert_eq!(fixed(pasted, "paint the pier"), Err(NoChange::NoPlace));
+        // The two words that lead up to it are typed twice.
+        assert_eq!(
+            fixed("Go to the shop, then to the bank.", "to the bench"),
+            Err(NoChange::NoPlace)
+        );
+        // The text goes further back than the rule reads.
+        let long = format!("Mark is bringing the drinks{}", " so we walk".repeat(12));
+        assert_eq!(fixed(&long, "Matt is bringing the"), Err(NoChange::NoPlace));
+        // A capital only where the text had one, and every mark stays.
+        assert_eq!(
+            fixed("(plain to see) or not!", "Plane to see").as_deref(),
+            Ok("(plane to see) or not!")
+        );
+    }
+
+    #[test]
+    fn a_change_that_ends_the_words_waits_for_more() {
+        let pasted = "Mark is bringing the drinks. We meet on the beach.";
+        for (heard, ends) in [
+            ("meet on the old", false),
+            ("Matt is bringing the", true),
+            ("is buying the drinks", true),
+            ("nothing of the kind", false),
+        ] {
+            assert_eq!(settled(pasted, heard), ends, "{heard}");
+        }
     }
 
     #[test]
@@ -1156,7 +1285,10 @@ mod tests {
                 continue;
             };
             let (window, spoken) = (words(&pasted), words(&heard));
-            let decided = apply(&window, &spoken, located(&window, &spoken).unwrap());
+            let Some(decision) = located(&window, &spoken) else {
+                continue;
+            };
+            let decided = apply(&window, &spoken, decision);
             assert_eq!(
                 words(&edit.applied(&pasted)),
                 decided,
@@ -1277,7 +1409,9 @@ mod tests {
             fixed += 1;
             let (typed, heard_words) = (words(&pasted), words(&heard));
             let offset = typed.len().saturating_sub(WINDOW);
-            let decision = located(&typed[offset..], &heard_words).unwrap();
+            let Some(decision) = located(&typed[offset..], &heard_words) else {
+                continue;
+            };
             let mut wanted = typed[..offset].to_vec();
             wanted.extend(apply(&typed[offset..], &heard_words, decision));
             assert_eq!(

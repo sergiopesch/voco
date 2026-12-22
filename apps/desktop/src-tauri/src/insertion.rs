@@ -548,6 +548,241 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
     copy_selections(&paste_text(text), &mut clipboard, &mut primary)
 }
 
+/// Puts `text` on the clipboard for a question a fix by keys asks
+/// (fix_keys.rs), once the last paste has been read. False when it isn't there.
+#[cfg(target_os = "linux")]
+pub(crate) fn hold_selections(text: &str) -> bool {
+    let mut last_paste = delivery_slot();
+    settle(last_paste.as_ref());
+    *last_paste = None;
+    let helper = desktop_clipboard_helper();
+    let reads = reads_for(session_kind(), helper);
+    if reads == Reads::Unseen {
+        // Only the clipboard: a fix asks several times, and each wl-copy takes
+        // a while. The primary selection stays as the last paste left it.
+        let (mut clipboard, _) = copy_commands();
+        let text = paste_text(text);
+        return run_helper(&mut clipboard, Some(text.as_bytes()), HELPER_TIMEOUT).is_ok();
+    }
+    let mut owners = SelectionOwners::new();
+    let payload = paste_text(text);
+    let mut own = |selection| owners.own(helper, selection, payload.as_bytes(), HELPER_TIMEOUT);
+    let _ = own(Selection::Primary);
+    let held = own(Selection::Clipboard).is_ok();
+    // As in observed_transaction: the read proves the switch.
+    if held && reads == Reads::Told {
+        owners.wait_clipboard_served(MUTTER_READ_WAIT);
+    }
+    held
+}
+
+/// The clipboard's text.
+#[cfg(target_os = "linux")]
+pub(crate) fn read_clipboard() -> Option<String> {
+    let helper = desktop_clipboard_helper();
+    let mut command = if helper == "wl-copy" {
+        let mut command = process_runner::command("wl-paste");
+        command.args(["--no-newline", "--type", "text/plain"]);
+        command
+    } else {
+        let mut command = process_runner::command("xclip");
+        command.args(["-selection", "clipboard", "-out", "-target", "UTF8_STRING"]);
+        command
+    };
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let child = command.spawn().ok()?;
+    let output = process_runner::wait_with_output(child, READ_TIMEOUT, 1 << 20).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+/// Sends the chords of a fix by keys, with the checks of a paste's keys. True
+/// when all went out.
+#[cfg(target_os = "linux")]
+pub(crate) fn send_chords(chords: &[crate::fix_keys::Chord]) -> bool {
+    use evdev::KeyCode;
+    let wayland = matches!(session_kind(), SessionKind::Wayland);
+    let keys = paste_keys(
+        wayland,
+        crate::confinement::is_snap(),
+        companion_asks_for_work,
+        compositor_keys,
+    );
+    let held: fn() -> Option<bool> = match keys {
+        PasteKeys::Sway => crate::evdev_modifiers_held,
+        PasteKeys::Xtest => x11_keys_held,
+        _ => shortcut_modifiers_held,
+    };
+    if wait_for_modifier_release(MODIFIER_RELEASE_TIMEOUT, held).is_err()
+        || check_session(wayland).is_err()
+    {
+        return false;
+    }
+    // The physical keyboards' modifiers, among which VOCO's own never count;
+    // KWin counts them, so it is asked only where VOCO presses Shift alone.
+    let other_held = |own: &[KeyCode]| {
+        crate::evdev_modifiers_held().or_else(|| match own {
+            [] => crate::kwin_keystate::modifiers_held(),
+            [KeyCode::KEY_LEFTSHIFT] => crate::kwin_keystate::modifiers_held_besides_shift(),
+            _ => None,
+        })
+    };
+    match keys {
+        PasteKeys::Companion => crate::panel::companion_chords(chords),
+        PasteKeys::Uinput => crate::virtual_keyboard::chords(chords, other_held),
+        PasteKeys::Xtest => crate::x11_keyboard::chords(chords, x11_shortcut_held),
+        PasteKeys::Sway => crate::wayland_keyboard::chords(chords),
+        // Neither was measured: the snap refuses every fix, and VOCO doesn't
+        // ask Hyprland which window has the keys.
+        PasteKeys::Hyprland | PasteKeys::Portal => false,
+    }
+}
+
+/// The desktop of a fix harness (scripts/fix_text_session.py), which sends the
+/// keys and says which window has them, as the GNOME companion does; the
+/// clipboard is read and written as VOCO does. Requests and answers are files.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) struct HarnessDesk {
+    folder: std::path::PathBuf,
+    requests: std::cell::Cell<u32>,
+    log: std::cell::RefCell<Vec<serde_json::Value>>,
+    started: Instant,
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl HarnessDesk {
+    pub(crate) fn new(folder: &Path) -> Self {
+        Self {
+            folder: folder.to_owned(),
+            requests: std::cell::Cell::new(0),
+            log: std::cell::RefCell::default(),
+            started: Instant::now(),
+        }
+    }
+
+    pub(crate) fn log(&self) -> String {
+        serde_json::json!(*self.log.borrow()).to_string()
+    }
+
+    fn note(&self, what: serde_json::Value) {
+        let at = self.started.elapsed().as_millis() as u64;
+        self.log.borrow_mut().push(serde_json::json!([at, what]));
+    }
+
+    fn ask(&self, request: serde_json::Value) -> Option<serde_json::Value> {
+        let number = self.requests.get();
+        self.requests.set(number + 1);
+        let part = self.folder.join("ask.part");
+        std::fs::write(&part, request.to_string()).ok()?;
+        std::fs::rename(&part, self.folder.join(format!("ask-{number}"))).ok()?;
+        let answer = self.folder.join(format!("answer-{number}"));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if let Ok(text) = std::fs::read(&answer) {
+                return serde_json::from_slice(&text).ok();
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        None
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+impl crate::fix_keys::Desk for HarnessDesk {
+    fn window(&self) -> Option<crate::focused_window::Window> {
+        let answer = self.ask(serde_json::json!({"window": true}))?;
+        // KWin tells VOCO's own code.
+        if answer.is_null() {
+            return crate::focused_window::now();
+        }
+        Some(crate::focused_window::Window {
+            id: answer["id"].as_str()?.into(),
+            class: answer["class"].as_str()?.into(),
+            process: answer["pid"].as_u64().map(|pid| pid as u32),
+        })
+    }
+
+    fn allowed(&self) -> bool {
+        true
+    }
+
+    fn send(&self, chords: &[crate::fix_keys::Chord]) -> bool {
+        let keys: Vec<_> = chords
+            .iter()
+            .map(|chord| {
+                let (modifiers, key, times) = chord.keys();
+                let modifiers: Vec<u16> = modifiers.iter().map(|key| key.0).collect();
+                (modifiers, key.0, times)
+            })
+            .collect();
+        self.note(serde_json::json!(chords
+            .iter()
+            .map(|chord| chord.wire())
+            .collect::<Vec<_>>()));
+        self.ask(serde_json::json!({"keys": keys})) == Some(serde_json::json!("ok"))
+    }
+
+    fn put(&self, text: &str) -> bool {
+        self.note("put".into());
+        hold_selections(text)
+    }
+
+    fn get(&self) -> Option<String> {
+        let text = read_clipboard();
+        let seen = serde_json::json!(text);
+        if self.log.borrow().last().map(|last| &last[1]) != Some(&seen) {
+            self.note(seen);
+        }
+        text
+    }
+
+    fn paste(
+        &self,
+        text: &str,
+        last: &mut dyn FnMut() -> bool,
+    ) -> Result<(), crate::fix_field::PasteFailure> {
+        use crate::fix_field::PasteFailure;
+        self.note("paste".into());
+        let helper = desktop_clipboard_helper();
+        let place = || match last() {
+            true => Ok(()),
+            false => Err(InsertionError::no_mutation("The window changed.")),
+        };
+        // VOCO's own transaction, with the harness's keyboard for the keys.
+        let keys = || {
+            self.ask(serde_json::json!({"paste": true}))
+                .map(|_| Some(Instant::now()))
+                .ok_or_else(|| InsertionError::uncertain("No answer."))
+        };
+        let result = if helper == "xclip" {
+            observed_transaction(helper, text, place, keys).map(|_| ())
+        } else {
+            let (mut clipboard, mut primary) = copy_commands();
+            clipboard_transaction(text, &mut clipboard, &mut primary, place, || {
+                keys().map(|_| ())
+            })
+            .map(|_| std::thread::sleep(PASTE_SETTLE))
+        };
+        result.map_err(|error| match error.outcome {
+            DeliveryOutcome::Uncertain => PasteFailure::Unknown,
+            _ => PasteFailure::NotSent,
+        })
+    }
+
+    fn clock(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    fn sleep(&self, time: Duration) {
+        std::thread::sleep(time);
+    }
+}
+
 /// Unknown state never blocks delivery: evdev may lack permission, and other
 /// desktops, or a companion that hasn't asked for work yet, give no answer.
 /// KDE Plasma's compositor says which modifiers are down where it is asked

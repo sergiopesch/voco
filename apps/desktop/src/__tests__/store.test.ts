@@ -84,6 +84,7 @@ describe("useStore", () => {
       englishSpelling: null,
       myWords: [],
       myWordsHeard: [],
+      fixWithClipboard: false,
     };
     useStore.getState().setConfig(config);
     expect(useStore.getState().config).toEqual(config);
@@ -102,6 +103,7 @@ describe("useStore", () => {
       englishSpelling: null,
       myWords: [],
       myWordsHeard: [],
+      fixWithClipboard: false,
     };
 
     useStore.setState({
@@ -130,6 +132,7 @@ describe("useStore", () => {
       englishSpelling: null,
       myWords: [],
       myWordsHeard: [],
+      fixWithClipboard: false,
     };
 
     expect(
@@ -171,6 +174,7 @@ describe("useStore", () => {
       installChannel: "github-release" as const,
       myWords: [],
       myWordsHeard: [],
+      fixWithClipboard: false,
     };
     useStore.setState({ config: null, onboardingSpellingConfirmed: false });
     useStore.getState().setConfig({ ...base, englishSpelling: null });
@@ -193,7 +197,7 @@ describe("useStore", () => {
     const base = {
       hotkey: "Alt+D", selectedMic: null, onboardingCompleted: false, startAtLogin: true, updateChannel: "stable" as const,
       automaticUpdateChecks: true, installChannel: "github-release" as const, englishSpelling: "british" as const,
-      myWords: ["Siobhán"], myWordsHeard: [],
+      myWords: ["Siobhán"], myWordsHeard: [], fixWithClipboard: false,
     };
     useStore.setState({ config: null, onboardingWordsConfirmed: false, onboardingWordsChecked: false });
     useStore.getState().setConfig(base);

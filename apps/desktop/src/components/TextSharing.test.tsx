@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { TextSharingSwitch } from "@/components/TextSharing";
+import { ClipboardFixSwitch, TextSharingSwitch } from "@/components/TextSharing";
 
 const render = (props: Partial<Parameters<typeof TextSharingSwitch>[0]>) => renderToStaticMarkup(
   <TextSharingSwitch sharing={{ on: false, screenReader: false }} wanted={null} changed={false} error={null} onChoose={() => {}} {...props} />);
@@ -37,5 +37,18 @@ describe("Fix text in more apps", () => {
     expect(control(on)).toContain('disabled=""');
     expect(on).toContain("your screen reader needs it");
     expect(control(render({ sharing: { on: false, screenReader: true } }))).not.toContain("disabled");
+  });
+});
+
+describe("Fix text with the clipboard", () => {
+  it("says what it does and what may keep the text, and shows a failed save", () => {
+    const off = renderToStaticMarkup(<ClipboardFixSwitch on={false} error={null} onChoose={() => {}} />);
+    expect(control(off)).toContain('role="switch"');
+    expect(control(off)).not.toContain("checked");
+    expect(off).toContain("up to 16 pages");
+    expect(off).toContain("A clipboard history may keep that text");
+    const failed = renderToStaticMarkup(<ClipboardFixSwitch on error="Disk full" onChoose={() => {}} />);
+    expect(control(failed)).toContain('checked=""');
+    expect(failed).toContain("Disk full");
   });
 });

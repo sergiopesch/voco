@@ -1,0 +1,501 @@
+//! fix_keys.rs against a scripted app: a field that shows its selection one
+//! way or another, a terminal, a password, and a person or an app that does
+//! something at a chosen moment.
+
+use std::cell::{Cell, RefCell};
+use std::time::Duration;
+
+use super::*;
+use crate::correction;
+
+const PASTED: &str = "Meet me at the beach on Friday. ";
+const HEARD: &str = "at the pier on";
+const FIXED: &str = "Meet me at the pier on Friday. ";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Copies,
+    /// Also copies the line where nothing is selected, as code editors do.
+    CopiesLine,
+    /// Leaves the last space out of what it copies, as Quill does.
+    HidesSpace,
+    /// Shows nothing, whatever is selected.
+    Password,
+    /// One line that Shift+Page Up doesn't select in.
+    NoPages,
+    /// Qt's: Shift+Page Up stays in its column, here at the text's end.
+    Qt,
+    /// A terminal in a page: these are the keys its program was sent.
+    Terminal,
+}
+
+struct App {
+    kind: Kind,
+    text: Vec<char>,
+    caret: usize,
+    anchor: usize,
+    /// Characters a page has.
+    page: usize,
+    program: Vec<Chord>,
+    /// Pastes that were asked for and not read yet: read after so many polls.
+    late: usize,
+    waiting: Vec<usize>,
+    ignores_paste: bool,
+}
+
+type Moment = Box<dyn Fn(&mut App, &Cell<u32>, &Cell<bool>)>;
+
+struct Stand {
+    app: RefCell<App>,
+    clipboard: RefCell<String>,
+    window: Cell<u32>,
+    allowed: Cell<bool>,
+    /// Counts sends and pastes; at `moment.0`, `moment.1` happens.
+    step: Cell<usize>,
+    moment: Option<(usize, Moment)>,
+    process: Option<u32>,
+    /// At this step a modifier goes down after the run's first chord.
+    held_at: Option<usize>,
+    /// At this step the person types x after so many of the run's chords.
+    typed_in: Option<(usize, usize)>,
+    clock: Cell<Duration>,
+}
+
+impl Stand {
+    fn new(kind: Kind, before: &str, after: &str) -> Self {
+        let head: Vec<char> = before.chars().collect();
+        let caret = head.len();
+        let mut text = head;
+        text.extend(after.chars());
+        Self {
+            app: RefCell::new(App {
+                kind,
+                text,
+                caret,
+                anchor: caret,
+                page: 400,
+                program: Vec::new(),
+                late: 0,
+                waiting: Vec::new(),
+                ignores_paste: false,
+            }),
+            clipboard: RefCell::new("something else".into()),
+            window: Cell::new(1),
+            allowed: Cell::new(true),
+            step: Cell::new(0),
+            moment: None,
+            process: Some(std::process::id()),
+            held_at: None,
+            typed_in: None,
+            clock: Cell::default(),
+        }
+    }
+
+    fn text(&self) -> String {
+        self.app.borrow().text.iter().collect()
+    }
+
+    fn fix(&self) -> FieldOutcome {
+        let edit = correction::fix(PASTED, HEARD).unwrap();
+        change(self, PASTED, &edit, Refusal::NotShared)
+    }
+
+    fn step(&self) {
+        let now = self.step.get();
+        self.step.set(now + 1);
+        if let Some((at, moment)) = &self.moment {
+            if *at == now {
+                moment(&mut self.app.borrow_mut(), &self.window, &self.allowed);
+            }
+        }
+    }
+}
+
+impl App {
+    fn selected(&self) -> String {
+        let (from, to) = (self.caret.min(self.anchor), self.caret.max(self.anchor));
+        let mut text: String = self.text[from..to].iter().collect();
+        if self.kind == Kind::HidesSpace && to == self.text.len() && text.ends_with(' ') {
+            text.pop();
+        }
+        text
+    }
+
+    fn put_in(&mut self, new: &str) {
+        let (from, to) = (self.caret.min(self.anchor), self.caret.max(self.anchor));
+        self.text.splice(from..to, new.chars());
+        self.caret = from + new.chars().count();
+        self.anchor = self.caret;
+    }
+
+    fn word_back(&self) -> usize {
+        let mut at = self.caret;
+        while at > 0 && self.text[at - 1].is_whitespace() {
+            at -= 1;
+        }
+        // Punctuation is a stop of its own, as in Chromium.
+        let kind = |c: char| c.is_alphanumeric();
+        if at > 0 {
+            let same = kind(self.text[at - 1]);
+            while at > 0 && !self.text[at - 1].is_whitespace() && kind(self.text[at - 1]) == same {
+                at -= 1;
+            }
+        }
+        at
+    }
+
+    fn key(&mut self, chord: Chord, clipboard: &mut String) {
+        if self.kind == Kind::Terminal {
+            if !matches!(chord, Chord::Up(_) | Chord::Down(_) | Chord::Copy) {
+                self.program.push(chord);
+            }
+            return;
+        }
+        match chord {
+            Chord::Up(_) if matches!(self.kind, Kind::NoPages | Kind::Qt) => {}
+            Chord::Home => self.caret = 0,
+            Chord::Up(times) => self.caret = self.caret.saturating_sub(times * self.page),
+            Chord::Down(times) => {
+                self.caret = (self.caret + times * self.page).min(self.text.len())
+            }
+            Chord::Copy if self.kind == Kind::Password => {}
+            Chord::Copy => {
+                if self.caret != self.anchor {
+                    *clipboard = self.selected();
+                } else if self.kind == Kind::CopiesLine {
+                    *clipboard = self.text.iter().collect::<String>() + "\n";
+                }
+            }
+            Chord::Right => {
+                let end = self.caret.max(self.anchor);
+                self.caret = if self.caret == self.anchor {
+                    (end + 1).min(self.text.len())
+                } else {
+                    end
+                };
+                self.anchor = self.caret;
+            }
+            Chord::Words(times) => (0..times).for_each(|_| self.caret = self.word_back()),
+            Chord::Back(times) => self.caret = self.caret.saturating_sub(times),
+            Chord::Forth(times) => self.caret = (self.caret + times).min(self.text.len()),
+        }
+    }
+}
+
+impl Desk for Stand {
+    fn window(&self) -> Option<Window> {
+        Some(Window {
+            id: self.window.get().to_string(),
+            class: "app".into(),
+            process: self.process,
+        })
+    }
+
+    fn toolkit(&self, _: &Window) -> Toolkit {
+        match self.app.borrow().kind {
+            Kind::Qt => Toolkit::Qt,
+            _ => Toolkit::Other,
+        }
+    }
+
+    fn allowed(&self) -> bool {
+        self.allowed.get()
+    }
+
+    fn send(&self, chords: &[Chord]) -> bool {
+        let step = self.step.get();
+        let held = self.held_at == Some(step);
+        self.step();
+        for (index, chord) in chords[..if held { 1 } else { chords.len() }]
+            .iter()
+            .enumerate()
+        {
+            let clipboard = &mut self.clipboard.borrow_mut();
+            self.app.borrow_mut().key(*chord, clipboard);
+            if self.typed_in == Some((step, index + 1)) {
+                self.app.borrow_mut().put_in("x");
+            }
+        }
+        !held
+    }
+
+    fn put(&self, text: &str) -> bool {
+        *self.clipboard.borrow_mut() = text.into();
+        true
+    }
+
+    fn get(&self) -> Option<String> {
+        Some(self.clipboard.borrow().clone())
+    }
+
+    fn paste(&self, text: &str, last: &mut dyn FnMut() -> bool) -> Result<(), PasteFailure> {
+        self.put(text);
+        if !last() {
+            return Err(PasteFailure::NotSent);
+        }
+        self.step();
+        let mut app = self.app.borrow_mut();
+        if !app.ignores_paste {
+            match app.late {
+                0 => app.put_in(text),
+                late => app.waiting.push(late),
+            }
+        }
+        Ok(())
+    }
+
+    fn sleep(&self, time: Duration) {
+        // An app reads a paste once it gets to it, from the clipboard of then.
+        let mut app = self.app.borrow_mut();
+        let mut due = 0;
+        app.waiting.retain_mut(|left| {
+            *left -= 1;
+            due += usize::from(*left == 0);
+            *left > 0
+        });
+        for _ in 0..due {
+            let text = self.clipboard.borrow().clone();
+            app.put_in(&text);
+        }
+        drop(app);
+        self.clock.set(self.clock.get() + time);
+    }
+
+    fn clock(&self) -> Duration {
+        self.clock.get()
+    }
+}
+
+const FIELDS: [Kind; 4] = [Kind::Copies, Kind::CopiesLine, Kind::HidesSpace, Kind::Qt];
+
+#[test]
+fn a_field_that_shares_nothing_is_fixed_by_keys() {
+    for kind in FIELDS {
+        for (before, after) in [("", ""), ("Dear Sam, ", ""), ("One\nTwo ", " Best, Al")] {
+            let stand = Stand::new(kind, &format!("{before}{PASTED}"), after);
+            let outcome = stand.fix();
+            let method = Method::Keys;
+            assert_eq!(outcome, FieldOutcome::Changed { method }, "{kind:?}");
+            // The space it left out stays, after the one VOCO wrote.
+            let fixed = stand.text().replace("  ", " ");
+            assert_eq!(fixed, format!("{before}{FIXED}{after}").replace("  ", " "));
+            let app = stand.app.borrow();
+            assert_eq!(app.caret, app.anchor, "{kind:?} is left selected");
+            // With the space VOCO adds where the app shows none.
+            let space = usize::from(kind == Kind::HidesSpace && after.is_empty());
+            let end = before.chars().count() + FIXED.chars().count();
+            assert_eq!(app.caret, end + space, "{kind:?}");
+            // The person's own text isn't what stays on the clipboard.
+            assert_eq!(*stand.clipboard.borrow(), FIXED);
+        }
+    }
+}
+
+#[test]
+fn a_dictation_longer_than_a_page_is_read_page_by_page() {
+    for kind in FIELDS {
+        let stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), "");
+        stand.app.borrow_mut().page = 9;
+        let method = Method::Keys;
+        assert_eq!(stand.fix(), FieldOutcome::Changed { method }, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_terminal_or_a_password_gets_no_key_that_does_anything() {
+    let shell = Stand::new(Kind::Terminal, &format!("$ echo {PASTED}"), "");
+    assert_eq!(shell.fix(), refused(Refusal::NotShared));
+    assert!(shell.app.borrow().program.is_empty());
+    for kind in [Kind::Password, Kind::NoPages] {
+        let field = Stand::new(kind, PASTED, "");
+        assert_eq!(field.fix(), refused(Refusal::NotShared), "{kind:?}");
+        assert_eq!(field.text(), PASTED);
+        let app = field.app.borrow();
+        assert_eq!(app.caret, app.anchor, "{kind:?} is left selected");
+        assert_eq!(*field.clipboard.borrow(), PASTED);
+    }
+}
+
+#[test]
+fn a_window_that_cant_be_placed_gets_no_key() {
+    let mut stand = Stand::new(Kind::Copies, PASTED, "");
+    stand.process = None;
+    assert_eq!(stand.fix(), refused(Refusal::UnknownWindow));
+    assert_eq!(stand.step.get(), 0);
+}
+
+#[test]
+fn a_caret_elsewhere_or_a_selection_refuses_and_changes_nothing() {
+    for kind in FIELDS {
+        let typed = Stand::new(kind, &format!("{PASTED}ok"), "");
+        assert_eq!(typed.fix(), refused(Refusal::Moved), "{kind:?}");
+        let moved = Stand::new(kind, "Meet me at the beach on Fri", "day. ");
+        assert_eq!(moved.fix(), refused(Refusal::Moved), "{kind:?}");
+        let app = moved.app.borrow();
+        assert_eq!((app.caret, app.anchor), (27, 27), "{kind:?}");
+        let selected = Stand::new(kind, PASTED, "");
+        selected.app.borrow_mut().caret -= 6;
+        assert_eq!(selected.fix(), refused(Refusal::Selection), "{kind:?}");
+        assert_eq!(selected.text(), PASTED);
+    }
+}
+
+/// At every step the person presses a key, turns to another window or locks
+/// the screen. VOCO may refuse or be unsure. It never says a wrong text is
+/// right, and never loses a word outside the ones it had selected.
+#[test]
+fn whatever_happens_meanwhile_is_never_reported_as_right() {
+    let mut endings = [0; 3];
+    for kind in FIELDS {
+        for at in 0..30 {
+            for what in 0..3 {
+                let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), "");
+                stand.moment = Some((
+                    at,
+                    Box::new(move |app, window, allowed| match what {
+                        0 => app.put_in("x"),
+                        1 => window.set(2),
+                        _ => allowed.set(false),
+                    }),
+                ));
+                let outcome = stand.fix();
+                let text = stand.text().replace("  ", " ");
+                let right = text.trim_end() == format!("Dear Sam, {FIXED}").trim_end();
+                match outcome {
+                    FieldOutcome::Changed { .. } => {
+                        endings[0] += 1;
+                        // A key that lands after the last reading is typed text.
+                        let typed = text.replace('x', "");
+                        let kept = typed.trim_end() == format!("Dear Sam, {FIXED}").trim_end();
+                        assert!(right || what == 0 && kept, "{kind:?} {at}: {text:?}");
+                    }
+                    FieldOutcome::Refused { reason } => {
+                        endings[1] += 1;
+                        let typed = text.replace('x', "");
+                        assert_eq!(
+                            typed.trim_end(),
+                            format!("Dear Sam, {PASTED}").trim_end(),
+                            "{kind:?} {at} {what} {reason:?}"
+                        );
+                    }
+                    FieldOutcome::Uncertain { .. } => endings[2] += 1,
+                }
+            }
+        }
+    }
+    assert!(endings.iter().all(|count| *count > 0), "{endings:?}");
+}
+
+/// A key pressed within a run may replace what is selected just then. VOCO
+/// calls the text fixed only where none of it is lost, but for the space that
+/// an editor doesn't draw.
+#[test]
+fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
+    let mut lost = 0;
+    for kind in FIELDS {
+        for step in 0..30 {
+            for index in 1..5 {
+                let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), "");
+                stand.typed_in = Some((step, index));
+                let outcome = stand.fix();
+                let text = stand.text().replace("  ", " ");
+                let whole = text.contains("Dear Sam, Meet me at the");
+                lost += usize::from(!whole);
+                if matches!(outcome, FieldOutcome::Changed { .. }) {
+                    let fixed = format!("Dear Sam, {FIXED}");
+                    let typed = text.replace('x', "").replace("  ", " ");
+                    let whole = match kind {
+                        Kind::HidesSpace => typed.trim_end() == fixed.trim_end(),
+                        _ => typed == fixed,
+                    };
+                    assert!(whole, "{kind:?} {step} {index} {text:?}");
+                }
+            }
+        }
+    }
+    assert!(lost > 0);
+}
+
+/// A modifier that goes down within a run ends it there, perhaps with a page
+/// selected.
+#[test]
+fn a_run_cut_short_leaves_nothing_selected() {
+    for kind in FIELDS {
+        for at in 0..30 {
+            let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), "");
+            stand.held_at = Some(at);
+            let outcome = stand.fix();
+            let app = stand.app.borrow();
+            let selected = app.caret.abs_diff(app.anchor);
+            assert_eq!(selected, 0, "{kind:?} {at} {outcome:?}");
+            if matches!(outcome, FieldOutcome::Refused { .. }) {
+                assert_eq!(
+                    app.text.iter().collect::<String>(),
+                    format!("Dear Sam, {PASTED}")
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_paste_that_comes_late_never_lands_on_the_page() {
+    for kind in FIELDS {
+        for late in [1, 3, 20, 60, 150] {
+            let stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), "");
+            stand.app.borrow_mut().late = late;
+            let outcome = stand.fix();
+            let text = stand.text().replace("  ", " ");
+            assert!(text.starts_with("Dear Sam, Meet me at the"), "{text:?}");
+            if outcome
+                == (FieldOutcome::Changed {
+                    method: Method::Keys,
+                })
+            {
+                assert_eq!(text.trim_end(), format!("Dear Sam, {FIXED}").trim_end());
+            }
+        }
+    }
+}
+
+#[test]
+fn an_app_that_takes_no_paste_is_never_called_fixed() {
+    for kind in FIELDS {
+        let stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), "");
+        stand.app.borrow_mut().ignores_paste = true;
+        assert!(matches!(stand.fix(), FieldOutcome::Uncertain { .. }));
+        assert_eq!(stand.text(), format!("Dear Sam, {PASTED}"));
+        let app = stand.app.borrow();
+        assert_eq!(app.caret, app.anchor, "{kind:?} is left selected");
+    }
+}
+
+#[test]
+fn a_copy_ends_with_the_pasted_text_as_editors_copy_it() {
+    assert_eq!(
+        before("Dear Sam, at the pier. ", "at the pier. "),
+        Some("Dear Sam, ")
+    );
+    assert_eq!(
+        before("Dear Sam, at the pier.\n", "at the pier. "),
+        Some("Dear Sam, ")
+    );
+    assert_eq!(before("at the pier. x", "at the pier. "), None);
+    assert_eq!(before("at the pier", "at the pier. "), None);
+    assert!(is("at the pier.", "at the pier. "));
+    assert!(!is("look at the pier.", "at the pier. "));
+}
+
+#[test]
+fn the_text_written_again_begins_and_ends_with_a_word() {
+    for (pasted, fixed, start, tail) in [
+        ("at the beach on", "at the pier on", 7, 7),
+        // The change begins inside a word.
+        ("see the beaches", "see the beach", 13, 8),
+        // Only a space would be left.
+        ("one two three", "one two", 7, 4),
+        ("two one", "one", 0, 0),
+    ] {
+        assert_eq!(tail_start(pasted, fixed, start), tail, "{pasted:?}");
+    }
+}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage } from "@/lib/dictationRecovery";
 import { setTextSharing, textSharing, type TextSharing as Sharing } from "@/lib/tauri";
 
@@ -26,8 +26,7 @@ export function TextSharingSwitch({ sharing, wanted, changed, error, onChoose }:
 }) {
   const on = wanted ?? sharing.on;
   const kept = sharing.on && sharing.screenReader;
-  return <>
-    <h3 className="voco-preferences__group-title">Fixing text</h3>
+  return (
     <div className="voco-preferences__group">
       <div className="voco-preferences__card voco-preferences__form">
         <label className="voco-field voco-preferences__field-row"><span>Fix text in more apps</span>
@@ -37,13 +36,33 @@ export function TextSharingSwitch({ sharing, wanted, changed, error, onChoose }:
         {error ? <div className="voco-inline-note voco-inline-note--error" role="alert">{error}</div> : null}
       </div>
     </div>
-  </>;
+  );
+}
+
+/** Lets VOCO fix text through the clipboard in apps that share none of it, off
+ * until the person turns it on: it says what that puts at stake. */
+export function ClipboardFixSwitch({ on, error, onChoose }: {
+  on: boolean;
+  error: string | null;
+  onChoose: (on: boolean) => void;
+}) {
+  return (
+    <div className="voco-preferences__group">
+      <div className="voco-preferences__card voco-preferences__form">
+        <label className="voco-field voco-preferences__field-row"><span>Fix text with the clipboard</span>
+          <input type="checkbox" role="switch" checked={on} aria-describedby="voco-clipboard-fix-helper"
+            onChange={event => onChoose(event.target.checked)} /></label>
+        <p className="voco-preferences__helper" id="voco-clipboard-fix-helper">Where an app hides its text, VOCO selects and copies the text before the cursor, up to 16 pages, then pastes the fix. A clipboard history may keep that text. Don’t type until VOCO says it’s done.</p>
+        {error ? <div className="voco-inline-note voco-inline-note--error" role="alert">{error}</div> : null}
+      </div>
+    </div>
+  );
 }
 
 /** Settings' switch for the desktop's accessibility support. It shows what the
  * desktop says, also when something else changed it, and nothing where there is
- * nothing to switch. */
-export function TextSharing() {
+ * nothing to switch. `children` are the other ways to fix text. */
+export function TextSharing({ children = null }: { children?: ReactNode }) {
   const [sharing, setSharing] = useState<Sharing | null>(null);
   const [wanted, setWanted] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,7 +92,11 @@ export function TextSharing() {
     }
     setWanted(null);
   }
-  if (!sharing) return null;
-  return <TextSharingSwitch sharing={sharing} wanted={wanted} error={error}
-    changed={wanted === null && moved} onChoose={on => void choose(on)} />;
+  if (!sharing && !children) return null;
+  return <>
+    <h3 className="voco-preferences__group-title">Fixing text</h3>
+    {sharing ? <TextSharingSwitch sharing={sharing} wanted={wanted} error={error}
+      changed={wanted === null && moved} onChoose={on => void choose(on)} /> : null}
+    {children}
+  </>;
 }

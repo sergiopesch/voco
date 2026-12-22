@@ -916,6 +916,8 @@ try:
         fix('a fix ended by a second press', 'library', 'Text fixed', MEET % 'library', stop=lambda: press('Super+Z'))
         fix('silence', None, 'Nothing changed', MEET % 'library')
         fix('words that belong nowhere', 'elsewhere', 'Nothing changed', MEET % 'library')
+        MEET = MEET.replace('afternoon', 'evening')
+        fix('the last word', 'evening', 'Text fixed', MEET % 'library')
         fix('the same words again', 'library', 'Nothing changed', MEET % 'library')
         # The dictation shortcut ends the listening as a second press does, and starts nothing.
         fix('the dictation shortcut while a fix listens', 'museum', 'Text fixed', MEET % 'museum', stop=lambda: press('Alt+D'))
@@ -1000,7 +1002,7 @@ try:
         logind.send_signal(signal.SIGUSR2)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         # Neither VOCO's log nor its trace names a word it typed or heard.
-        named = {'station', 'library', 'museum', 'thursday', 'martin', 'draft', 'kitchen', 'window blue'}
+        named = {'station', 'evening', 'library', 'museum', 'thursday', 'martin', 'draft', 'kitchen', 'window blue'}
         for path in (root / 'evidence/full-app.log', trace_path):
             assert not named & set(words(path.read_text())), '%s names dictated words' % path.name
         assert not list((root / 'state/voco/crash-recovery').glob('*')), 'A fix left something for Review'

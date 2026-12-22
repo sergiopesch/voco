@@ -1,6 +1,6 @@
 ---
 paths:
-  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,correction,text_sharing}.rs"
+  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,fix_keys,fix_keys_tests,chord_keys,focused_window,correction,text_sharing}.rs"
   - "apps/desktop/src/hooks/useFixText*.ts"
   - "apps/desktop/src/lib/fixListen*.ts"
   - "apps/desktop/src/components/TextSharing*.tsx"
@@ -66,8 +66,14 @@ with the harness that covers it ([proof](#proof)).
   gone. A change here
   runs all of it: `evaluate-fix-speech.py` with `--says`, and the collateral of
   the research's trials must not rise.
-- Two typed words always anchor a change, so the dictation's first and last
-  words refuse (`AtEdge`): a text's edge is no anchor.
+- Two typed words anchor a change (`located`). Only where they find no place does
+  `at_edge` look for the first or last word, beside two typed words heard as
+  typed and typed together nowhere else. A fix that ends with the new words is
+  never `settled`: "on the old" would otherwise change "on the beach" while the
+  person draws breath for "pier".
+- One word alone never says its place by its sound: words that weren't about the
+  text changed it in 6 of 100 trials. Nor does one side with two typed words,
+  which changed 13 of the research's 1,480 collateral trials.
 - `form` writes the decided words in the text's own form and never changes which
   words they are: punctuation, a sentence's capital and stop, and pairs of
   quotation marks survive a word gained or lost, and a small word the recognizer
@@ -147,6 +153,69 @@ with the harness that covers it ([proof](#proof)).
   fall beside the new words. A field that still reads as before the paste is
   never taken for one where the paste landed beside typing: "beaches" already
   holds a new "beach".
+
+## Asking with keys
+
+Where a refusal means the app shares nothing (`Refusal::unread`), and the person
+has turned on **Fix text with the clipboard** (`fixWithClipboard`, off by
+default), `fix_keys.rs` asks the field itself, through the clipboard.
+Accessibility always comes first: it changes less and proves more. `advice` in
+`fix.rs` names that switch only where these keys could reach the window.
+
+- Ask only with Shift+Page Up, Shift+Page Down and Ctrl+Insert until a copy has
+  ended with the pasted text. xterm.js keeps all three from its program; it
+  passes on Shift+Left, Ctrl+Shift+Left and Right, and a shell types a "D" for
+  the first. Ctrl+C interrupts a program, and Ctrl+Shift+C opens developer
+  tools.
+- A native terminal does pass them on, so know the window first
+  (`focused_window.rs`). A terminal is known by the pseudo-terminal
+  (`/dev/ptmx`) its process holds open, which needs no list; names and menu
+  categories only add to that. A window whose process can't be read refuses.
+- Qt's own fields (`Toolkit::Qt`, by the libraries the process has loaded, with no
+  web engine among them) get Shift+Home and Right in the question. There
+  Shift+Page Up keeps its column, so in a short text it selects nothing.
+- Kate, KWrite and KDE's other editors of that library refuse: Right leaves the
+  caret at the selection's start there, and a copy with nothing selected takes
+  the line, which looks like an answer.
+- Never leave a page selected while VOCO waits: a key pressed then replaces it.
+  A page is selected, copied and let go of in one run of keys (`chord_keys.rs`).
+  It goes out as one burst, because a key pressed while VOCO holds Control is a
+  shortcut, such as Ctrl+W. Only the words about to be written again stay
+  selected. A key that takes them after they were copied is put right by the
+  paste. Before that, in the wait of `FOLLOWS`, VOCO stops and says it isn't
+  sure, and undo brings them back.
+- Use the clipboard, never the primary selection. Chromium puts a password's own
+  letters there when keys select them, and Firefox puts nothing there for a
+  selection made with Page Up. Ctrl+Insert copies nothing from a password field
+  in either.
+- With nothing selected, most apps copy nothing, but Monaco, VS Code and
+  CodeMirror copy the whole line, and Quill an empty text. So a first copy that
+  holds the dictation is no selection of the person's.
+- Every question starts from a marker VOCO put on the clipboard, so an answer is
+  never what was there before. After the paste the marker is the old words: a
+  paste that arrives late then writes them back as they were.
+- Before the text counts as fixed, the old words must no longer copy, and the
+  text before the caret must end with the fixed text after the same beginning.
+  Then look again (`still_there`) at the last word and its last two characters: a
+  key pressed between the copy and the key that lets go replaces what is selected,
+  and the copy still reads right. Each look puts less at stake than the one it
+  checks. No look can check the last one, so that one (`write_the_end`) writes its
+  one character again: a key pressed meanwhile stands before it.
+- Slate and CKEditor follow the page's selection a moment later (`FOLLOWS`). A
+  copy in the same run as the keys that select may read an earlier selection, and
+  a paste then replaces more than was read: "the beach pier". So the words to
+  change are selected in one run, and copied in another after that wait. Only the
+  question, which must let go at once, copies in its own run, and it changes
+  nothing.
+- Quill in Chromium leaves a last space it doesn't draw out of a copy and stands
+  before it, so VOCO pastes the space again.
+- Each run asks first whether the same window still has the keys, the screen is
+  unlocked and no modifier is held, and the last two again before each chord
+  where the keyboard can say.
+- What a run leaves behind: where nothing answers, as in a password field, the
+  selection the person had is gone, and with text after the caret that text is
+  selected instead. Never "repair" that with Right: nothing says it isn't a
+  terminal.
 
 ## Whether an app shares its text
 
@@ -263,9 +332,11 @@ with the harness that covers it ([proof](#proof)).
 [Fix suites](../../docs/testing/README.md#fix-suites) says what each harness
 covers and needs, and how to run one field or case of it.
 
-- `fix_field_tests.rs` runs in every `cargo test`, against a scripted app that
-  fails, lies, hangs, types or loses the focus at a chosen call: add the moment
-  there first, then prove it in the real app.
+- `fix_field_tests.rs` and `fix_keys_tests.rs` run in every `cargo test`,
+  against a scripted app that fails, lies, hangs, types or loses the focus at a
+  chosen call: add the moment there first, then prove it in the real app.
+- `VOCO_FIX_KEYS=1` lets the browser and native harnesses ask with keys too, and
+  `test-fix-text-terminals.py` shows what that does to terminals.
 - Report each platform and accessibility condition apart: a pass under one, such
   as with IsEnabled on, is never a pass by default, and a safe refusal counts as
   a refusal, never a pass.

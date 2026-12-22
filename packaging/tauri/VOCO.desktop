@@ -9,4 +9,4 @@ Terminal=false
 Categories=AudioVideo;Audio;
 StartupNotify=false
 StartupWMClass=voco
-X-KDE-Wayland-Interfaces=org_kde_kwin_keystate
+X-KDE-Wayland-Interfaces=org_kde_kwin_keystate,org_kde_plasma_window_management

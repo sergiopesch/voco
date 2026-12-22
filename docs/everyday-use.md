@@ -227,8 +227,10 @@ belong in what it just typed and changes only that.
   the pier on", "it should be at the pier on", or end with "at the pier on
   Friday, not beach". VOCO types none of that. If you slip, begin again: "at
   the, at the pier on".
-- VOCO can't fix the first or last word of a dictation, which has a word on one
-  side only, or tell apart words that sound the same, such as sales and sails.
+- For the first or last word of a dictation, say at least two words beside it.
+  When your fix ends with the new word, VOCO waits two seconds for more; press
+  Super+Z again to go on at once.
+- VOCO can't tell apart words that sound the same, such as sales and sails.
   Correct those by hand.
 - VOCO may mishear the fix as well. If the word still isn't right, press Super+Z
   and say it again.
@@ -249,7 +251,8 @@ belong in what it just typed and changes only that.
 ### Apps VOCO can fix text in
 
 VOCO reads and changes the field through your desktop's accessibility service,
-so it can fix text only in apps that share their text there.
+so it can fix text only in apps that share their text there, unless you let it
+[use the clipboard](#fix-text-with-the-clipboard).
 
 | App | What it needs |
 | --- | --- |
@@ -262,7 +265,7 @@ so it can fix text only in apps that share their text there.
 | Java apps built on Swing | Java's bridge to the accessibility service, `libatk-wrapper-java-jni` on Ubuntu and Debian, turned on for the Java the app runs on. A field with an emoji in it can't be fixed. |
 | Terminals, and editors that keep their text to themselves | VOCO can't fix text there. It says so and changes nothing. |
 
-The switch is **Fix text in more apps** in VOCO's settings. Turn it on.
+The switch here is **Fix text in more apps** in VOCO's settings. Turn it on.
 Some apps, Firefox among them, notice when you come back to them; close the
 others, such as Chrome, and open them again. The switch turns on your desktop's own
 accessibility support:
@@ -274,6 +277,32 @@ accessibility support:
 
 To turn it on in Firefox alone, open `about:config` instead, set
 `accessibility.force_disabled` to `-1` and restart Firefox.
+
+### Fix text with the clipboard
+
+Where an app shares nothing even so, VOCO can do what you would do by hand.
+**Fix text with the clipboard** in VOCO's settings allows that; it is off until
+you turn it on. In an app that hides its text, VOCO then selects the text before
+the cursor and copies it. Only when that ends with exactly what it typed does it
+select the wrong words and paste over them. Then it copies the text again to check.
+
+- Text before the cursor, up to 16 pages of it, is on the clipboard for a
+  moment. If you use a clipboard history, it may keep that text. VOCO doesn't,
+  and leaves your last dictation on the clipboard.
+- You may see text selected for a moment. Don't type until the notification
+  comes: a key you press can replace what is selected. VOCO then says it isn't
+  sure, and undo brings the words back.
+- When the field holds something else, VOCO changes no text, but the cursor may
+  have moved.
+- It works in GNOME's Wayland session with the VOCO panel from version 27, in
+  X11 sessions, KDE Plasma and Sway, and not in Hyprland. The snap can't do it.
+
+| Where, with the switch on | What VOCO does |
+| --- | --- |
+| Terminals, also on a web page, and password fields | Refuses. |
+| Remote desktops, virtual machines, games, spreadsheets, Emacs, Vim, Kate and KWrite | Refuses. |
+| One-line fields in Chrome and Electron apps | Refuses. |
+| Text that runs from right to left | May refuse. |
 
 ### The fix shortcut on your desktop
 
@@ -420,8 +449,7 @@ rm -f ~/.config/autostart/voco-login.desktop
   above about 56 kHz.
 - When it pastes, VOCO can't tell a password field from other fields, so don't
   dictate into one. The Chromium extension refuses password fields.
-- VOCO fixes only its last dictation, and only in fields that share their text
-  with the desktop's accessibility service. See
+- VOCO fixes only its last dictation, and not in every app. See
   [Fix what VOCO typed](#fix-what-voco-typed).
 - The speech model usually writes a comma or full stop only once it hears the
   next word. Where you pause between sentences, the full stop often comes a word

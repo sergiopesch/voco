@@ -94,7 +94,7 @@ Suites that type through VOCO's virtual keyboard also need the
 | `--native-pulse-latency` | `test-native-capture-pulse-latency.py` | VOCO's C capture from a private PulseAudio whose fixture source carries the `object.serial` PipeWire would set: a short clip, a long clip, and a starved run that must fail with `capture-duration-deficit` |
 | `--application-delivery`, `--browser-delivery` | `test-application-delivery.sh` | Paste into desktop programs and into Chromium, below |
 | `--fix-shortcuts` | `test-application-delivery.sh` with `VOCO_NATIVE_APP_BINARY` | With a scripted recognizer: the same fixes in KDE's KWin, whose own shortcut service holds VOCO's keys, with System Settings' changes to them, and fast Super+Z presses while VOCO types on X11, none of which may be lost or reach the field |
-| `--fix-application` | `test-application-delivery.sh` with `VOCO_NATIVE_APP_BINARY` | The app fixing its last dictation by voice in a nested GNOME Wayland session: Super+X and Super+Z through the companion, `voco --fix`, a held key, and a fix that ends a running dictation, in GTK 3, GTK 4 and WebKitGTK fields (`test-fix-gnome.py`). `VOCO_DELIVERY_PLATFORM=sway` runs the same steps in Sway, whose own bindings run `voco --toggle` and `voco --fix` |
+| `--fix-application` | `test-application-delivery.sh` with `VOCO_NATIVE_APP_BINARY` | The app fixing its last dictation by voice in a nested GNOME Wayland session: Super+X and Super+Z through the companion, `voco --fix`, a held key, and a fix that ends a running dictation, in GTK 3, GTK 4 and WebKitGTK fields (`test-fix-gnome.py`). `VOCO_FIX_FIELDS` adds `firefox`, in the browser `VOCO_FIX_FIREFOX` names, which VOCO asks with keys, and `foot`, a terminal it must refuse. `VOCO_DELIVERY_PLATFORM=sway` runs the same steps in Sway, whose own bindings run `voco --toggle` and `voco --fix` |
 | `--full-application` | `test-native-desktop.sh` with `VOCO_NATIVE_APP_BINARY` | The app capturing a clip from a private PulseAudio and pasting into GTK fields |
 | `--browser-application`, `--browser-toolbar` | `test-browser-full-app.sh`, `test-browser-toolbar-app.sh` | The app, extension and host dictating into an exact Chromium field, started with Alt+Shift+V or the toolbar button |
 
@@ -236,6 +236,7 @@ key to the field with `--fix-application`, `--fix-shortcuts` and the full-applic
 | `test-fix-text.py` | GTK 3 and GTK 4 entries and text views, gedit, GNOME Text Editor and a WebKitGTK textarea. Password and read-only fields must refuse. Its cases include text before the dictation in other scripts, repeated or long, turning away, typing or stopping the app during the fix, and undo after it | GNOME on Wayland |
 | `test-fix-text-browsers.py` | Text areas, inputs, password inputs and editable elements in Chromium, Electron, Firefox and WebKitGTK, and VS Code's editor, with the keys moved to another window, the address bar or the find bar too. The page reports itself; VS Code's file on disk says what a fix did | GNOME on Wayland. `VOCO_FIX_SESSION` picks the session's accessibility: `ubuntu` (default), `bare`, `enabled`, `enabled-late` or `gsettings` |
 | `test-fix-text-native.py` | Qt 5, Qt 6 and Qt Quick fields, Kate, KWrite, FeatherPad, Konsole, LibreOffice Writer, Calc and Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files, GNOME's own search, Kate's and Okular's find bars and Dolphin's filter. It undoes the fixes, fixes twice and dictates into the fields again | `VOCO_FIX_SESSION` is `gnome-wayland` (default), `kwin-wayland` or `x11`. On X11, `VOCO_FIX_OWN_PASTE=1` leaves the copy and the keys to VOCO |
+| `test-fix-text-terminals.py` | xterm, Konsole, GNOME Terminal, a VTE window, kitty, foot and Alacritty, each running bash, zsh, fish, Python, `cat`, Vim, `less` and a program that writes down every byte it gets. Nothing may run or change; `TOLD` marks a terminal passed off as an unknown app that handed its program the keys | GNOME on Wayland |
 | `test-text-sharing.sh` | None: it moves **Fix text in more apps** on and off through VOCO's code and reads the desktop's setting back | A private session bus |
 
 Each takes the library's test binary, whose path `cargo test --locked --lib --no-run`
@@ -246,6 +247,12 @@ export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
 VOCO_FIX_FIELDS=4-textview VOCO_FIX_CASES="fixes undo" \
   dbus-run-session -- /usr/bin/python3 scripts/test-fix-text.py TEST_BINARY
 ```
+
+`VOCO_FIX_KEYS=1` lets a fix in an app that shares no text ask with keys, as the
+desktop app does; without it such an app refuses. The harness then sends the keys
+and answers which window has them, so VOCO's own keyboards and the companion need
+their own suites. `MOVED` marks a refusal that left the text alone but moved the
+caret or the selection.
 
 `VOCO_FIX_FIELDS` and `VOCO_FIX_CASES` narrow a run. A name the script doesn't
 know ends it with the names it takes, and so does a run that tried nothing.
@@ -277,7 +284,8 @@ them to its focused window. Keyboards come and go with each VOCO process. Only
 Shift+Insert is accepted. Any other key, a dropped
 event, or a keyboard that leaves before its grab or in the middle of a paste is
 rejected; the bridge then replays nothing more and the suite fails. So is a
-keyboard that declares any key but Shift and Insert: the bridge reads each
+keyboard that declares other keys than Shift, Insert and those of a fix by keys
+(`chord_keys.rs`), which the bridge doesn't replay: it reads each
 device's key bitmap (`EVIOCGBIT`) as it grabs it, so an extra key fails the suite
 even if VOCO never sends it.
 

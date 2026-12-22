@@ -10,6 +10,7 @@ made-up sentences. The `fix` case of `scripts/test-native-full-app.py` and
 | `library.wav` | at the library on Thursday |
 | `museum.wav` | at the museum on Thursday |
 | `meant.wav` | No, I meant at the museum on Thursday. |
+| `evening.wav` | library on Thursday evening. |
 | `dictation2.wav` | Please send the draft report to Martin. |
 | `final.wav` | send the final report to Martin |
 | `elsewhere.wav` | paint the kitchen window blue |

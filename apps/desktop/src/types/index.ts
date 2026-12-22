@@ -21,6 +21,8 @@ export interface AppConfig {
   myWords: string[];
   /** The versions of entries the user taught VOCO, the way it heard them. */
   myWordsHeard: HeardVersion[];
+  /** Fix text with keys and the clipboard in apps that share none of it. */
+  fixWithClipboard: boolean;
 }
 
 /** What the recognizer wrote when the user said an entry, and the entry, or

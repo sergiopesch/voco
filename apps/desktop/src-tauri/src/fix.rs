@@ -170,7 +170,7 @@ pub fn problem() -> Option<&'static str> {
 
 /// Whether the words heard so far change something already.
 pub fn ready(heard: &str) -> bool {
-    pasted().is_ok_and(|(_, pasted)| correction::fix(&pasted, heard).is_ok())
+    pasted().is_ok_and(|(_, pasted)| correction::settled(&pasted, heard))
 }
 
 /// The last dictation and what it pasted, or why it can't be fixed.
@@ -259,12 +259,7 @@ pub fn fix_text(heard: &str) -> FixReport {
         }
         Err(NoChange::NoPlace) => {
             return unchanged(
-                "VOCO couldn't tell where that goes in your last dictation. Press the fix shortcut and say the right word with the words on each side of it, as they are in your text.",
-            )
-        }
-        Err(NoChange::AtEdge) => {
-            return unchanged(
-                "VOCO can fix only a word with others on both sides of it, not the first or last of a dictation. Correct that one by hand.",
+                "VOCO couldn't tell where that goes in your last dictation. Press the fix shortcut and say the right word with the words around it, as they are in your text.",
             )
         }
         Err(NoChange::AlreadySo) => {
@@ -281,44 +276,98 @@ pub fn fix_text(heard: &str) -> FixReport {
     change_field(&dictation, &pasted, &edit)
 }
 
+/// VOCO's paste, whose keys go out once `place` says the words are selected.
+#[cfg(target_os = "linux")]
+fn paste_when(text: &str, place: &mut dyn FnMut() -> bool) -> Result<(), PasteFailure> {
+    crate::insertion::desktop_paste_after(text, || {
+        if allowed().is_ok() && place() {
+            Ok(())
+        } else {
+            Err(crate::insertion::InsertionError::no_mutation(
+                "The field didn't select the words.",
+            ))
+        }
+    })
+    .map(|_| ())
+    .map_err(|error| match error.outcome {
+        DeliveryOutcome::Uncertain => PasteFailure::Unknown,
+        DeliveryOutcome::NoMutation | DeliveryOutcome::Rejected => PasteFailure::NotSent,
+    })
+}
+
 #[cfg(target_os = "linux")]
 fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixReport {
     let _typing = typing();
-    let paste = |text: &str, place: &mut dyn FnMut() -> bool| {
-        crate::insertion::desktop_paste_after(text, || {
-            if allowed().is_ok() && place() {
-                Ok(())
-            } else {
-                Err(crate::insertion::InsertionError::no_mutation(
-                    "The field didn't select the words.",
-                ))
-            }
-        })
-        .map(|_| ())
-        .map_err(|error| match error.outcome {
-            DeliveryOutcome::Uncertain => PasteFailure::Unknown,
-            DeliveryOutcome::NoMutation | DeliveryOutcome::Rejected => PasteFailure::NotSent,
-        })
-    };
-    report(
-        dictation,
-        pasted,
-        edit,
-        crate::fix_field::change(pasted, edit, &|| allowed().is_ok(), paste),
-    )
+    let mut outcome = crate::fix_field::change(pasted, edit, &|| allowed().is_ok(), paste_when);
+    if let FieldOutcome::Refused { reason } = outcome {
+        if reason.unread() && with_clipboard() {
+            outcome = crate::fix_keys::change(&KeysDesk, pasted, edit, reason);
+        }
+    }
+    report(dictation, pasted, edit, outcome)
 }
 
-/// What the person reads after a refusal. Where the app may show its text once
-/// Fix text in more apps is on, and `off` says it isn't, that is what to do.
+/// Whether the person lets VOCO fix text through keys and the clipboard where
+/// an app shares none. A config that can't be read says no.
 #[cfg(target_os = "linux")]
-fn advice(reason: Refusal, off: impl FnOnce() -> bool) -> &'static str {
+fn with_clipboard() -> bool {
+    crate::config::AppConfig::load().is_ok_and(|config| config.fix_with_clipboard)
+}
+
+/// The person's desktop, for a fix by keys.
+#[cfg(target_os = "linux")]
+struct KeysDesk;
+
+#[cfg(target_os = "linux")]
+impl crate::fix_keys::Desk for KeysDesk {
+    fn window(&self) -> Option<crate::focused_window::Window> {
+        crate::focused_window::now()
+    }
+
+    fn allowed(&self) -> bool {
+        allowed().is_ok()
+    }
+
+    fn send(&self, chords: &[crate::fix_keys::Chord]) -> bool {
+        crate::insertion::send_chords(chords)
+    }
+
+    fn put(&self, text: &str) -> bool {
+        crate::insertion::hold_selections(text)
+    }
+
+    fn get(&self) -> Option<String> {
+        crate::insertion::read_clipboard()
+    }
+
+    fn paste(&self, text: &str, last: &mut dyn FnMut() -> bool) -> Result<(), PasteFailure> {
+        paste_when(text, last)
+    }
+
+    fn clock(&self) -> std::time::Duration {
+        static START: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
+        START.elapsed()
+    }
+
+    fn sleep(&self, time: std::time::Duration) {
+        std::thread::sleep(time);
+    }
+}
+
+/// What the person reads after a refusal, with the switch in Settings that may
+/// help. Fix text in more apps comes first, since it changes less and proves
+/// more: `off` says it isn't on. `keys` says that fixing with the clipboard is
+/// off, and could reach this window.
+#[cfg(target_os = "linux")]
+fn advice(reason: Refusal, off: impl Fn() -> bool, keys: impl Fn() -> bool) -> &'static str {
     let could_help = matches!(reason, Refusal::NotShared | Refusal::NoField);
     match reason {
-        _ if !(could_help && off()) => reason.message(),
-        Refusal::NotShared => "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.",
+        Refusal::NotShared if off() => "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.",
         // An app can say that its window is active and hide what is in it, or
         // another app's window claim to be active still.
-        _ => "VOCO couldn't find the text you dictated. Click at its end and press the fix shortcut again. If that doesn't help, turn on Fix text in more apps in VOCO's settings, then close the app and open it again.",
+        _ if could_help && off() => "VOCO couldn't find the text you dictated. Click at its end and press the fix shortcut again. If that doesn't help, turn on Fix text in more apps in VOCO's settings, then close the app and open it again.",
+        _ if reason.unread() && keys() => "This app doesn't share its text. To let VOCO fix it anyway, turn on Fix text with the clipboard in VOCO's settings, then press the fix shortcut again.",
+        _ => reason.message(),
     }
 }
 
@@ -352,6 +401,7 @@ fn report(
                 match method {
                     Method::EditableText => "editable-text",
                     Method::SelectAndPaste => "select-and-paste",
+                    Method::Keys => "keys",
                 }
             );
             FixReport {
@@ -365,9 +415,15 @@ fn report(
         }
         FieldOutcome::Refused { reason } => {
             log::info!("Fix refused: {reason:?}");
-            unchanged(advice(reason, || {
-                crate::text_sharing::now().is_some_and(|now| !now.on)
-            }))
+            unchanged(advice(
+                reason,
+                || crate::text_sharing::now().is_some_and(|now| !now.on),
+                || {
+                    !with_clipboard()
+                        && crate::focused_window::now()
+                            .is_some_and(|window| window.refusal().is_none())
+                },
+            ))
         }
         FieldOutcome::Uncertain { .. } => {
             if let Some(record) = current {
@@ -404,8 +460,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     fn the_switch_is_named_only_where_it_is_off_and_could_help() {
         let names = |reason, off| {
-            advice(reason, || off).contains("Turn on Fix text")
-                || advice(reason, || off).contains("turn on Fix text")
+            advice(reason, || off, || false).contains("Turn on Fix text")
+                || advice(reason, || off, || false).contains("turn on Fix text")
         };
         assert!(names(Refusal::NotShared, true) && names(Refusal::NoField, true));
         for reason in [Refusal::NotShared, Refusal::NoField, Refusal::HiddenField] {
@@ -413,6 +469,18 @@ mod tests {
         }
         for reason in [Refusal::Moved, Refusal::Password, Refusal::HiddenField] {
             assert!(!names(reason, true));
+        }
+        // The clipboard is offered only where the app shares nothing, the other
+        // switch is on already and the keys could reach the window.
+        let clipboard =
+            |reason, off, keys| advice(reason, || off, || keys).contains("with the clipboard");
+        for reason in [Refusal::NotShared, Refusal::NoField, Refusal::HiddenField] {
+            assert!(clipboard(reason, false, true));
+            assert!(!clipboard(reason, false, false));
+        }
+        assert!(!clipboard(Refusal::NotShared, true, true));
+        for reason in [Refusal::Terminal, Refusal::Password, Refusal::Moved] {
+            assert!(!clipboard(reason, false, true));
         }
     }
 
