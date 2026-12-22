@@ -1,8 +1,8 @@
 # The voice layer: a design proposal, December 2026
 
-**Status: proposal, with phase 1's first part built.** On this branch VOCO
-can [fix what it typed](../everyday-use.md#fix-what-voco-typed): Super+Z, say
-the right words, and the research's checked rule changes only those words, or
+**Status: proposal, with phase 1's first part built.** VOCO can
+[fix what it typed](../everyday-use.md#fix-what-voco-typed): Super+Z, say the
+right words, and the research's checked rule changes only those words, or
 nothing. Its contract and safety rules are in
 [AGENTS.md](../../AGENTS.md#product-contract) under Fixing text; the rest of
 this page is still a proposal. The product contract says a capability beyond
@@ -174,7 +174,10 @@ five design rules carry straight into this proposal:
 What the research has not measured: a real GNOME login (it ran a headless
 Shell), whether the strict snap can reach the accessibility bus, Firefox,
 Thunderbird, VS Code, Qt 6 and KDE apps, password and read-only fields, undo,
-right-to-left scripts, and real people correcting themselves.
+right-to-left scripts, and real people correcting themselves. The
+[fix suites](../testing/README.md#fix-suites) of the fix as built cover those
+apps, fields and scripts in private sessions. A real login, a real snap and real
+people are still unmeasured.
 
 ## Architecture
 
@@ -306,7 +309,7 @@ stage before Dispatched.
 | Effector | Mechanism | Wayland | Notes |
 | --- | --- | --- | --- |
 | Text ladder | AT-SPI `Text`/`EditableText`, with the paste and keys VOCO already sends | Yes | Measured on GNOME Wayland in the research. |
-| Semantic actions | AT-SPI `Action`, `Component.GrabFocus`, `Selection`, `Value` | Yes | Chromium and Electron expose pages only with accessibility on before start; Qt as a Wayland client is unreliable; Firefox, Thunderbird and VS Code are unmeasured. |
+| Semantic actions | AT-SPI `Action`, `Component.GrabFocus`, `Selection`, `Value` | Yes | Several apps share their text only once the desktop's accessibility support is on; [Everyday use](../everyday-use.md#apps-voco-can-fix-text-in) lists them. |
 | Desktop bridge | GNOME: the VOCO companion extension over D-Bus (windows, workspaces, label overlay). KDE: KWin scripting over D-Bus. Sway and Hyprland: their IPC sockets, which VOCO already uses. X11: EWMH. | Per desktop | Wayland gives apps no global window list, so each compositor needs its own small bridge. |
 | Launcher | Desktop entries through GIO, and D-Bus activation | Yes | Never runs a command line from words. |
 | System | MPRIS for media, the sound server for volume, `gsettings`/portals for a short list of settings | Yes | A fixed allowlist of settings, none of them security or privacy. |
@@ -396,8 +399,8 @@ already shows it safe and useful in a test session.
 
 These would replace the first bullet of the product contract in
 [AGENTS.md](../../AGENTS.md#product-contract) and add a rule file beside
-[Delivery](../../.claude/rules/delivery.md)'s, in the pull request that starts phase 1. Shown here so the
-direction can be reviewed first.
+[Fixing text](../../.claude/rules/fixing-text.md)'s, in a pull request of their
+own before the next phase. Shown here so the direction can be reviewed first.
 
 > - Direction: the voice layer for Linux, private, local and under the user's
 >   control. VOCO writes, fixes what it wrote, moves around the desktop,
@@ -441,8 +444,9 @@ direction can be reviewed first.
    hands-free and low-vision use; it should never be the only channel.
 3. **Model budget.** How large an optional download is acceptable for phase 4,
    and should phase 4 wait until phases 1 to 3 have shipped?
-4. **The snap.** Strict confinement may not reach the accessibility bus. Is
-   the snap allowed to lag behind the `.deb` and RPM for voice actions?
+4. **The snap.** By snapd's rules strict confinement can't read other apps'
+   text over the accessibility bus, so the snap can't fix text. Is the
+   snap allowed to lag behind the `.deb` and RPM for voice actions?
 5. **Screen readers.** Orca users already drive the desktop through the same
    accessibility bus. VOCO should coexist with Orca and never move its
    focus unasked; this needs a study of its own.

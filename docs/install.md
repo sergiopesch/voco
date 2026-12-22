@@ -345,7 +345,7 @@ again for each repeat, and VOCO ignores those.
 [Fixing by voice](everyday-use.md#fix-what-voco-typed) is a shortcut of its own
 on these desktops: bind another key to `voco --fix` the same way, once more with
 Shift held. In Sway, for example, that is `bindsym F9 exec voco --fix` and
-`bindsym Shift+F9 exec voco --fix`.
+`bindsym Shift+F9 exec voco --fix`. The snap can't fix text, so it needs none.
 
 A key bound with Super or Alt works too. On Hyprland and Sway the compositor
 sends VOCO's paste keys, which a modifier you still hold can't change. On other

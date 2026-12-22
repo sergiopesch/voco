@@ -247,11 +247,14 @@ bar and it takes the pastes that follow. A lone Super opens nothing in an app.
 | X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. |
 | Any session, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
 
-The [fix shortcut](../everyday-use.md#fix-what-voco-typed), Super+Z, takes the
-same routes but for two: the IBus engine doesn't take it, and other Wayland
-desktops bind `voco --fix`. The GNOME panel takes it from version 26. With passive
-evdev it also reaches the app, and GTK fields type its z, which leaves VOCO
-nothing it can fix: use the panel or a binding there.
+The [fix shortcut](../everyday-use.md#the-fix-shortcut-on-your-desktop), Super+Z,
+takes the same routes but for these: the IBus engine doesn't take it, other
+Wayland desktops bind `voco --fix`, and the snap takes no fix shortcut, because
+it can't read other apps' text. The GNOME panel takes it from version 26. With
+passive evdev it also reaches the app, and GTK fields type its z, which leaves
+VOCO nothing it can fix: use the panel or a binding there.
+[Everyday use](../everyday-use.md#apps-voco-can-fix-text-in) lists the apps that
+share their text with a fix.
 
 With passive evdev, few apps act on Super+X, but browsers move the cursor to
 the address bar on Alt+D and terminals delete a word. VOCO notifies "Your

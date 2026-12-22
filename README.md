@@ -48,8 +48,10 @@ appear where you are typing, while you speak.
   with a word or two either side, and VOCO changes only those in what it typed
   last. It works in fields that share their text with your desktop's
   accessibility service, never in terminals or password fields, and
-  [says so when it can't](docs/everyday-use.md#fix-what-voco-typed). On GNOME's
-  Wayland session it needs the VOCO panel; the snap can't do it yet.
+  [says so when it can't](docs/everyday-use.md#fix-what-voco-typed). Firefox and
+  some other apps share theirs once you turn on **Fix text in more apps** in
+  VOCO's settings. On GNOME's Wayland session it needs the VOCO panel; the snap
+  can't do it yet.
 - **Stays out of the way** in the system tray, or in the GNOME top bar with live
   microphone bars. It starts when you sign in, unless you turn that off.
 - **Keeps your words.** If a paste fails, VOCO copies the rest of your words to

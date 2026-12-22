@@ -77,11 +77,14 @@ saying so. Before changing anything it checks that nothing is selected and
 that the text before the cursor ends with what VOCO typed last; otherwise it
 leaves the field alone. Afterwards it checks that the whole text reads back as
 fixed, and tells you to check the field when it doesn't. A fix made with a
-paste leaves the new words on the clipboard, as dictation does. VOCO
-changes your desktop's accessibility setting only when you move **Fix text in
-more apps** in its settings. While that is on, every app that supports
-accessibility shares its text with any program of your session that asks,
-not only with VOCO.
+paste leaves the new words on the clipboard, as dictation does.
+
+VOCO changes your desktop's accessibility setting (`org.a11y.Status` IsEnabled)
+only when you move **Fix text in more apps** in its settings, and never turns it
+off while a screen reader is on. While it is on, every app that supports
+accessibility shares its text with any program of your session that asks, not
+only with VOCO. It is the desktop's setting: it stays on after you remove VOCO,
+until you turn it off.
 
 Chromium browsers and Electron apps share a page's text only once a program asks
 for it. When you press the fix shortcut in one, VOCO asks its active window, and
@@ -90,13 +93,15 @@ it some processor time and memory, most on very long pages. Any program of
 your session that uses the accessibility bus could ask the same.
 
 To know what it typed, VOCO keeps the last dictation's text, the browser
-extension's too, at most its last 4,000 characters, in memory until another dictation is typed or VOCO quits.
+extension's too, at most its last 4,000 characters, in memory until another
+dictation is typed or VOCO quits.
 That text, the words you say for a fix and the field's text never go to disk,
 logs, metrics, the crash journal or Review, and the notification after a fix
 names no words.
 
-By snapd's rules the snap can't read other apps' text over this bus, so there a
-fix changes nothing and says so. This comes from snapd's own source
+By snapd's rules the snap can't read other apps' text over this bus, so it takes
+no fix shortcut and shows no such switch, and `voco --fix` there says why and
+listens to nothing. This comes from snapd's own source
 (`desktop-legacy`) and hasn't been measured on a real snap.
 
 ## Input devices

@@ -219,52 +219,65 @@ changes only that.
 
 - Press Super+Z while you're still dictating and VOCO finishes typing first,
   then listens for the fix. It stops listening when you stop speaking, or at
-  once when you press Super+Z again.
+  once when you press Super+Z or your dictation shortcut.
+- Say at least three words: the words either side tell VOCO where the change
+  goes. When the words could fit in two places, VOCO doesn't guess.
 - VOCO fixes only its last dictation, in the field you dictated into, with the
   cursor still at the end of it and nothing selected. If you've clicked
   elsewhere, typed after it or selected text, it changes nothing and says why.
 - Wait a moment before you type on: when you type while VOCO is changing the
   text, it can't be sure of the result and asks you to check it.
-- Say at least three words: the words either side tell VOCO where the change
-  goes. When the words could fit in two places, VOCO doesn't guess.
 - A notification says what happened, without repeating your words. VOCO
-  doesn't speak.
+  doesn't speak. [Troubleshooting](troubleshooting.md#a-fix-changed-nothing)
+  lists what each one means.
 - VOCO can't fix text in a terminal, also one on a web page, and never changes a
   field that says it holds a password.
 - To take a fix back, use the app's own undo. It may take two steps: one for the
   new word and one for the old. GNOME's search has no undo, and in the box where
   GNOME Files renames a file, undo can't take a fix back.
-- Fixing reads the field through your desktop's accessibility service.
-  On Ubuntu and Debian, Chrome, Chromium and Electron apps work as they are.
-- Firefox everywhere, Chrome, Chromium and Electron apps on other
-  distributions, and most Qt apps on Wayland, KDE's among them, share their
-  text only when your desktop's accessibility support is on. To turn it on, open
-  VOCO's settings and choose **Fix text in more apps**, then close those apps
-  and open them again. It is your desktop's own setting, so it stays on, also if
-  you remove VOCO, until you turn it off there. Every app that supports
-  accessibility then shares its text with the programs of your session, which
-  costs it some processor time and memory. While a screen reader is on, VOCO
-  leaves it on.
-- To turn it on in Firefox alone, open `about:config`, set
-  `accessibility.force_disabled` to `-1` and restart Firefox.
-- VS Code's editor shares its text once you set `editor.accessibilitySupport`
-  to `on` in its settings. That is its screen reader support, which also changes
-  a few other things in the editor. VOCO needs VS Code's status bar to be
-  showing, to check where its cursor is.
-- Other editors that keep their text to themselves can't be fixed: VOCO says so
-  and changes nothing.
 
-The snap isn't allowed to read other apps' text, so it can't fix any and leaves
-Super+Z to your apps; use the `.deb` or RPM to fix text. With those on GNOME,
-VOCO's panel takes Super+Z along with your dictation shortcut, from panel
-version 26: after an update, sign out and back in once. Until then Super+Z
-reaches your app instead, and some apps type a z. On X11, VOCO listens for
-Super+Z itself. On other Wayland desktops, bind a key to `voco --fix` the way you
-bound `voco --toggle`; [Install VOCO](install.md#wayland-compositor-shortcuts)
-gives the lines. When something else on your desktop already uses Super+Z, such
-as the Forge tiling extension for GNOME, VOCO tells you once: bind another key to
-`voco --fix`, one no app acts on. If your dictation shortcut is Super+Z, it stays that, and
-fixing needs a key bound to `voco --fix`.
+### Apps VOCO can fix text in
+
+VOCO reads and changes the field through your desktop's accessibility service,
+so it can fix text only in apps that share their text there.
+
+| App | What it needs |
+| --- | --- |
+| Most GNOME apps, LibreOffice and Evolution | Nothing. |
+| Chrome, Chromium and Electron apps | Nothing on Ubuntu and Debian; elsewhere, the switch below. |
+| Firefox and Thunderbird | The switch below. |
+| Qt apps, KDE's among them | The switch below on Wayland, and for some on X11. Apps built on Qt 5 mostly keep their text to themselves on Wayland even then. |
+| VS Code's editor | Its own `editor.accessibilitySupport` setting set to `on`, and its status bar showing, where VOCO checks the cursor. That setting is VS Code's screen reader support, and also changes a few other things in the editor. |
+| Terminals, and editors that keep their text to themselves | VOCO can't fix text there. It says so and changes nothing. |
+
+The switch is **Fix text in more apps** in VOCO's settings. Turn it on, then
+close those apps and open them again. It turns on your desktop's own
+accessibility support:
+
+- Every app that supports accessibility then shares its text with the programs
+  you run, which costs it some processor time and memory.
+- It stays on, also if you remove VOCO, until you turn it off there.
+- While a screen reader is on, VOCO leaves it on.
+
+To turn it on in Firefox alone, open `about:config` instead, set
+`accessibility.force_disabled` to `-1` and restart Firefox.
+
+### The fix shortcut on your desktop
+
+- **GNOME on Wayland:** VOCO's panel takes Super+Z along with your dictation
+  shortcut, from panel version 26. After an update, sign out and back in once.
+  Until then Super+Z reaches your app instead, and some apps type a z.
+- **X11:** VOCO listens for Super+Z itself.
+- **Other Wayland desktops:** bind a key to `voco --fix` the way you bound
+  `voco --toggle`. [Install VOCO](install.md#wayland-compositor-shortcuts) gives
+  the lines.
+- **The snap:** it isn't allowed to read other apps' text, so it can't fix any
+  and leaves Super+Z to your apps. Use the `.deb` or RPM to fix text.
+
+When something else on your desktop already uses Super+Z, such as the Forge
+tiling extension for GNOME, VOCO tells you once: bind another key to
+`voco --fix`, one no app acts on. If your dictation shortcut is Super+Z, it stays
+that, and fixing needs a key bound to `voco --fix`.
 
 ## Shortcut
 

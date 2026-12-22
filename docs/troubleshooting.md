@@ -214,21 +214,38 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
 
 ## A fix changed nothing
 
-[Fixing by voice](everyday-use.md#fix-what-voco-typed) says in a notification why
-it changed nothing. Your text is then as it was.
+[Fixing by voice](everyday-use.md#fix-what-voco-typed) says in a notification,
+usually headed **Nothing changed**, why it changed nothing. Your text is then as
+it was.
 
-| VOCO says | What to do |
+| The notification | What to do |
 | --- | --- |
-| **There's nothing to fix yet.** | VOCO fixes only what it typed itself since it started. Dictate first. |
-| **VOCO couldn't tell where those words go in what it typed.** | Say the right words with more of the words around them, as VOCO typed them. |
-| **the text before the cursor isn't what VOCO typed** | Something was typed or changed after the dictation, or the app rewrote it. Put the cursor back at the end of the dictation, or correct it by hand. If a z stands there, your app took Super+Z: load the GNOME panel, or bind `voco --fix`. |
-| **it couldn't find the field you're typing in**, or **it couldn't read the field you're typing in** | The app doesn't share its text with the desktop's accessibility service. [Fix what VOCO typed](everyday-use.md#fix-what-voco-typed) says which apps do, and what turns it on in others. |
-| **this editor doesn't share its text** | Editors that draw their text themselves, as VS Code's does, can't be fixed. |
-| **it can't fix text in a terminal yet** | Correct it by hand. |
-| **VOCO isn't allowed to read text in other apps here, as in its snap** | The snap can't fix text. Install the `.deb` or RPM. |
+| **VOCO hasn't typed anything yet**, or **Your last dictation typed nothing** | VOCO fixes only what it typed since it started. Dictate first. |
+| **VOCO didn't hear any words**, or **VOCO heard too few words** | Say at least three words: the right ones, with a word or two on each side. |
+| **VOCO couldn't match what it heard to your last dictation** | Say the words around the change as they stand in your text. |
+| **VOCO heard the words your text already has** | Say the wrong word again more clearly. Add a name VOCO keeps mishearing to [My words](everyday-use.md#my-words). |
+| **The cursor isn't at the end of what VOCO typed** | Click at the end of the dictation and press the shortcut again. If you changed those words since, correct them by hand. If a z stands there, your app took Super+Z: load the GNOME panel, or bind `voco --fix`. |
+| **Some text is selected**, **You moved to another window or field**, **VOCO couldn't tell which window you're typing in**, or **The text you're in can't be edited** | Click at the end of the dictation and press the shortcut again. |
+| **This app doesn't share its text** | Choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. [Fix what VOCO typed](everyday-use.md#fix-what-voco-typed) says which apps need it. If it is already on, correct the text by hand. |
+| **VOCO couldn't find the text you dictated** | Click at its end and try again. If that doesn't help, the app doesn't share that field's text: correct it by hand. |
+| **This editor doesn't share its text** | Some editors draw their text themselves and can't be fixed. VS Code's can, once you [change a setting](everyday-use.md#fix-what-voco-typed). |
+| **This app didn't let VOCO read your text**, **This app didn't let VOCO select the words to change**, **This app doesn't let VOCO take words out**, or **VOCO couldn't tell exactly where the words are in this app** | Correct it by hand. |
+| **An app isn't answering** | Wait until every app answers, or close the one that doesn't, then try again. |
+| **Your dictation was still finishing** | Wait for its last words, then try again. |
+| **VOCO couldn't paste the change** | Let go of every key and try again. |
+| **The screen locked before VOCO could fix your text** | Press the shortcut again. |
+| **VOCO can't fix text in a terminal yet**, or **VOCO never changes a password field** | Correct it by hand. |
+| **VOCO can't tell how much of your last dictation was typed**, or **VOCO couldn't confirm its last fix** | Correct this one by hand. VOCO can fix your next dictation. |
+| **The VOCO snap isn't allowed to read text in other apps** | The snap can't fix text. Install the `.deb` or RPM. |
+| **Close VOCO's window first** | VOCO fixes text in other apps. Close its window, click at the end of the dictation and try again. |
 
 **Check your text** means that VOCO changed the field, or tried to, and couldn't
-confirm the result. Read the text before you go on.
+confirm the result, as when you type while it works. Read the text before you go
+on.
+
+**Super+Z is already in use** means that something else on your desktop has
+those keys. VOCO says it once.
+[Bind another key to `voco --fix`](install.md#wayland-compositor-shortcuts).
 
 If Super+Z does nothing at all on GNOME, sign out and back in once after an
 update, so that GNOME loads the panel that takes it. On other Wayland desktops,
