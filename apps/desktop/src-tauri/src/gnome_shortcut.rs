@@ -490,7 +490,7 @@ fn follow(binding: &str) {
         return;
     };
     if let Some(app) = APP.get() {
-        crate::follow_gnome_shortcut(app, hotkey);
+        crate::follow_desktop_shortcut(app, hotkey);
     }
 }
 

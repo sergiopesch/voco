@@ -48,8 +48,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `portal_keys.rs` — The snap's paste keys through GNOME's RemoteDesktop portal: the saved permission, a session per desktop dictation and Shift+Insert.
 - `portal_eis.rs` — That session's keyboard connection to GNOME (libei's protocol): the paste keys, and the modifiers GNOME reports down.
 - `gnome_shortcut.rs` — The snap's shortcut on GNOME Wayland: keeping VOCO's entry in GNOME's keyboard shortcuts in step with the saved chord, telling its presses from a held chord's repeats, and its paste wait.
+- `kde_shortcut.rs` — The dictation and fix shortcuts on KDE Plasma's Wayland session, held by KWin through KGlobalAccel's D-Bus service, and kept in step with System Settings.
 - `gnome_custom_shortcut.rs` — VOCO's entry in GNOME's custom keyboard shortcuts for the snap, read and written through GSettings; added or moved only when no GNOME window shortcut or other custom shortcut uses the chord.
-- `shortcut_chord.rs` — A shortcut in GNOME's spelling: a GTK accelerator, and back from one.
+- `shortcut_chord.rs` — A shortcut in GNOME's spelling, a GTK accelerator, or as Qt's number for KDE, and back from either.
 - `portal_fixture.rs` — Test-only: the portal suite's VOCO, an ignored test that runs the portal code and production paste one command at a time.
 - `ibus_shortcut.rs` — Client for the optional IBus engine's private socket (protocol 6).
 - `shortcut_arbitration.rs` — Tells confirmed IBus authority apart from an unanswered poll, and guards evdev and X11 toggles; tells a held desktop shortcut's `voco --toggle` repeats from presses (`CommandCalls`), and how long its modifier counts as held.
@@ -395,7 +396,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py` — Installer.
 - `test-install-update-app.sh`, `test-install-update-app.py` — Install update in the real app, from a build one version below a published release to that release, on a disposable machine.
 - `test-glib-variant.py`, `test-debian-maintainer.py`, `test-check-shell-syntax.py`, `test-report-dictation-quality-events.py`, `test-report-performance.py`, `test-report-speech-timing.py`, `test-typesafe-evaluation.py` — Other checks.
-- `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, a fake logind whose session the full-application suite locks, asks to lock and takes out of the foreground, and a stand-in for the Xfce screensaver that it activates. None is installed.
+- `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, a stand-in for `/dev/uinput` where the machine has none (`uinput-shim.c`), a scripted recognizer (`scripted-worker.py`), a fake logind whose session the full-application suite locks, asks to lock and takes out of the foreground, and a stand-in for the Xfce screensaver that it activates. None is installed.
 
 ### Brand
 

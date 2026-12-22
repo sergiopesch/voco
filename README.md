@@ -127,8 +127,8 @@ dialog, and in X11 sessions.
 
 You also need a microphone. On Wayland, the packages need access to
 `/dev/uinput`, which they give the user of the active local session. On GNOME
-46, 48, 50 and 51 the VOCO panel handles the shortcut; on other Wayland
-desktops, bind a keyboard shortcut to `voco --toggle`, and one to `voco --fix`.
+46, 48, 50 and 51 the VOCO panel handles the shortcut, and KDE Plasma holds it
+for VOCO; on other Wayland desktops, bind a keyboard shortcut to `voco --toggle`, and one to `voco --fix`.
 [Platform support](docs/platform/README.md) covers each system and how it is
 tested.
 

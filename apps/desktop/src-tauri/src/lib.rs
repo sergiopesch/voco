@@ -98,6 +98,8 @@ pub fn toggle_running_application() -> Result<(), String> {
 mod gnome_custom_shortcut;
 mod gnome_shortcut;
 #[cfg(target_os = "linux")]
+mod kde_shortcut;
+#[cfg(target_os = "linux")]
 mod panel;
 #[cfg(target_os = "linux")]
 mod portal;
@@ -1119,6 +1121,9 @@ fn stop_shortcut_setup_issue(app: &tauri::AppHandle) -> Option<String> {
     if gnome_shortcut::applies() {
         return gnome_shortcut_issue(app, &hotkey);
     }
+    if kde_holds_dictation() {
+        return None;
+    }
     let preset = wayland_preset(is_wayland_session(), &hotkey)?;
     panel_setup::stop_shortcut_setup_detail(
         preset.label(),
@@ -1235,6 +1240,16 @@ fn gnome_shortcut_holds(hotkey: &str) -> bool {
     gnome_shortcut::present(hotkey)
 }
 
+#[cfg(target_os = "linux")]
+fn kde_holds_dictation() -> bool {
+    kde_shortcut::holds_dictation()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn kde_holds_dictation() -> bool {
+    false
+}
+
 #[cfg(not(target_os = "linux"))]
 fn gnome_shortcut_holds(_hotkey: &str) -> bool {
     false
@@ -1287,6 +1302,7 @@ fn shortcut_runtime_status(
         bridge_available,
         panel_reserved,
         gnome_bound: gnome_shortcut_holds(&config.hotkey),
+        kde_bound: kde_holds_dictation(),
         desktop_binding,
         compositor: login_start::compositor(),
     })
@@ -1881,6 +1897,10 @@ fn suppress_passive_shortcut(app_handle: &tauri::AppHandle, backend: &str) -> bo
         trace_hotkey_event("eval_toggle_suppressed_panel", Some(backend));
         return true;
     }
+    if backend == "evdev" && kde_holds_dictation() {
+        trace_hotkey_event("eval_toggle_suppressed_kde", Some(backend));
+        return true;
+    }
     if IBUS_SHORTCUT_LEASE.suppresses_backend(backend, shortcut_monotonic_ms()) {
         let event = "eval_toggle_suppressed_ibus";
         trace_hotkey_event(event, Some(backend));
@@ -1894,11 +1914,11 @@ fn suppress_passive_shortcut(app_handle: &tauri::AppHandle, backend: &str) -> bo
 }
 
 /// GNOME Settings changed the keys of the snap's shortcut
-/// (gnome_shortcut.rs): VOCO's config follows, off GTK's thread. Not before
+/// (gnome_shortcut.rs), or KDE's System Settings VOCO's (kde_shortcut.rs): VOCO's config follows, off GTK's thread. Not before
 /// setup is complete: a new setup starts from VOCO's own shortcut, and moves
 /// an entry an earlier installation left in GNOME to it.
 #[cfg(target_os = "linux")]
-pub(crate) fn follow_gnome_shortcut(app_handle: &tauri::AppHandle, hotkey: String) {
+pub(crate) fn follow_desktop_shortcut(app_handle: &tauri::AppHandle, hotkey: String) {
     let app = app_handle.clone();
     tauri::async_runtime::spawn_blocking(move || {
         if tray::current_hotkey(&app).is_ok_and(|current| current == hotkey)
@@ -1911,7 +1931,7 @@ pub(crate) fn follow_gnome_shortcut(app_handle: &tauri::AppHandle, hotkey: Strin
             ..Default::default()
         };
         if let Err(error) = persist_config_patch(&app, patch, false) {
-            warn!("VOCO's shortcut didn't follow GNOME's {hotkey}: {error}");
+            warn!("VOCO's shortcut didn't follow the desktop's {hotkey}: {error}");
         }
     });
 }
@@ -2005,8 +2025,8 @@ pub(crate) fn fix_has_its_keys(hotkey: &str) -> bool {
 /// would land on text the person can no longer see.
 pub(crate) fn eval_fix(app_handle: &tauri::AppHandle, backend_used: &str) {
     #[cfg(target_os = "linux")]
-    if backend_used == "evdev" && panel::reserves_fix_shortcut() {
-        trace_hotkey_event("fix_suppressed_panel", Some(backend_used));
+    if backend_used == "evdev" && (panel::reserves_fix_shortcut() || kde_shortcut::holds_fix()) {
+        trace_hotkey_event("fix_suppressed_held", Some(backend_used));
         return;
     }
     if !shortcut_arbitration::admit_toggle(&LAST_FIX_MS, shortcut_monotonic_ms(), FIX_DEBOUNCE_MS) {
@@ -2267,6 +2287,10 @@ fn apply_hotkey_runtime_state(app: &tauri::AppHandle, new_hotkey: &str) -> Resul
     let session_is_wayland = is_wayland_session();
     let use_evdev_hotkey = uses_evdev_hotkey(session_is_wayland, new_hotkey);
 
+    // First, since it refuses keys something else in Plasma uses.
+    #[cfg(target_os = "linux")]
+    kde_shortcut::sync(new_hotkey)?;
+
     #[cfg(target_os = "linux")]
     if use_evdev_hotkey {
         ensure_evdev_hotkey_listener(app);
@@ -2354,6 +2378,7 @@ fn install_socket_cleanup_signal_handler() {
             cleanup_socket_files();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
+            kde_shortcut::end();
             std::process::exit(128 + received_signal);
         });
     }
@@ -2363,6 +2388,13 @@ fn install_socket_cleanup_signal_handler() {
 /// repeats included. A fix pressed while dictating ends the dictation, whose
 /// last words go out under the same modifier.
 static LAST_COMMAND_CALL: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// A desktop shortcut's press, repeat or release reached VOCO.
+pub(crate) fn note_command_call(now: Instant) {
+    *LAST_COMMAND_CALL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
+}
 
 /// Whether the modifier of the desktop shortcut that ran VOCO's command may
 /// still be down (`COMMAND_MODIFIER_GRACE`). A paste asks this only where
@@ -2412,9 +2444,7 @@ fn command_call(
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     };
     let now = Instant::now();
-    *LAST_COMMAND_CALL
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
+    note_command_call(now);
     let (earlier, call) = lock().note(now);
     if earlier {
         press(app_handle);
@@ -2910,6 +2940,7 @@ fn shortcut_unreachable(app: &tauri::AppHandle, preset: Preset) -> bool {
     USE_EVDEV_HOTKEY.load(Ordering::SeqCst)
         && evdev_keyboards_for(preset) == Some(0)
         && !panel::is_attached()
+        && !kde_shortcut::holds_dictation()
         && !desktop_binding_is_the_shortcut()
         && !app
             .state::<ibus_shortcut::IbusShortcutService>()
@@ -3079,6 +3110,11 @@ pub fn run() -> Result<(), String> {
         .init();
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
+    // Before any other thread starts: each inherits the blocked signals, and
+    // one without them, such as GLib's for the session bus, would take the
+    // signal and end VOCO with nothing cleaned up.
+    #[cfg(target_os = "linux")]
+    install_socket_cleanup_signal_handler();
 
     #[cfg(target_os = "linux")]
     if is_wayland_session() {
@@ -3100,8 +3136,6 @@ pub fn run() -> Result<(), String> {
             }
         }
     }
-    #[cfg(target_os = "linux")]
-    install_socket_cleanup_signal_handler();
     performance::initialize();
     // Recovery is optional: an unusable journal must not block dictation.
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
@@ -3323,6 +3357,8 @@ pub fn run() -> Result<(), String> {
             start_socket_listener(app_handle.clone());
             start_fix_socket_listener(app_handle.clone());
             sync_fix_shortcut(&app_handle, &hotkey);
+            #[cfg(target_os = "linux")]
+            kde_shortcut::start(&app_handle, &hotkey);
             if let Err(error) = activation::start(&app_handle) {
                 warn!("Launcher activation unavailable: {error}");
             }
@@ -3373,6 +3409,8 @@ pub fn run() -> Result<(), String> {
             if let tauri::RunEvent::Exit = event {
                 #[cfg(target_os = "linux")]
                 portal_keys::end();
+                #[cfg(target_os = "linux")]
+                kde_shortcut::end();
                 crash_recovery::clean_exit();
                 performance::shutdown();
                 native_capture_commands::shutdown();

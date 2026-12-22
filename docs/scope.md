@@ -138,8 +138,8 @@ on a processor without those features, and VOCO says so when it starts. Debian 1
 tested in virtual machines, not yet on physical computers.
 
 Other systems that meet the package dependencies may run VOCO, but no release is
-checked on them. On other Wayland desktops, such as KDE Plasma or Hyprland, you
-bind a key to `voco --toggle` yourself, and other GNOME versions use the tray
+checked on them. KDE Plasma holds VOCO's shortcuts for it; on other Wayland
+desktops, such as Hyprland, you bind a key to `voco --toggle` yourself, and other GNOME versions use the tray
 instead of the VOCO panel. The
 [platform notes](platform/README.md#other-desktops) list the desktops VOCO has
 been tried on.

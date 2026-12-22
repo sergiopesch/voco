@@ -148,7 +148,13 @@ class XTest:
         out = [ctypes.c_ulong(), ctypes.c_ulong()] + [ctypes.c_int() for _ in range(4)]
         mask = ctypes.c_uint()
         self.x.XQueryPointer(self.display, self.root, *map(ctypes.byref, out), ctypes.byref(mask))
+        self.mask = mask.value
         return bool(mask.value & 1)
+
+    def modifiers(self):
+        """Shift, Control, Alt and Super still down on this X server."""
+        self.typing()
+        return self.mask & 0b1001101
 
     def chord(self, modifier, letter, gap, hold):
         subprocess.run(['xdotool', 'keydown', modifier, 'sleep', str(gap), 'keydown', letter, 'sleep', str(hold), 'keyup', letter, 'keyup', modifier],
@@ -176,9 +182,12 @@ class Mutter:
         self.session('NotifyKeyboardKeycode', GLib.Variant('(ub)', (self.KEYS[name], pressed)))
 
     def typing(self):
+        return bool(self.modifiers() & 1)
+
+    def modifiers(self):
         state = self.bus.call_sync('org.gnome.Shell', '/org/voco/PrivateShellProbe', 'org.voco.PrivateShellProbe', 'GetInputState',
                                    None, None, Gio.DBusCallFlags.NONE, 3000, None).unpack()[0]
-        return bool(json.loads(state)['modifiers'] & 1)
+        return json.loads(state)['modifiers'] & 0b1001101
 
     def chord(self, modifier, letter, gap, hold):
         for name, pressed, wait in ((modifier, True, gap), (letter, True, hold), (letter, False, .002), (modifier, False, 0)):
@@ -361,6 +370,117 @@ def race(field, times):
     assert not lost and not typed, f'{len(lost)} of {times} presses were lost, {len(typed)} typed a letter'
 
 
+def soak(field, cycles):
+    """One session kept busy: each cycle dictates and then fixes in one of the ways a hand does, some of them wrong. Counts what went other than it should,
+    and follows VOCO's files, threads and memory."""
+    import random
+    chance = random.Random(int(os.environ.get('VOCO_FIX_SEED', '1')))
+    def twice(gap):
+        press('super+z'); time.sleep(gap); press('super+z')
+    def cancelled():
+        before, seen = counts(), len(notices)
+        will_say('elsewhere')
+        press('super+z')
+        listening(before)
+        press('super+z')
+        answer(field, 'cancelled', before, seen, 'Nothing changed', MEET % 'station', None)
+    def held():
+        before, seen = counts(), len(notices)
+        will_say('library')
+        press('super+z', hold=1.2)
+        listening(before)
+        answer(field, 'held', before, seen, 'Text fixed', MEET % 'library', say('library'))
+    def dictating():
+        before = counts()
+        will_say('dictation2')
+        press('super+x')
+        listening(before)
+        say('dictation2')
+        seen = len(notices)
+        will_say('final')
+        press('super+z', chance.choice((.003, .02, .05)))
+        listening(before, 2)
+        answer(field, 'while dictating', before, seen, 'Text fixed', MEET % 'station' + SEND % 'final', say('final'), recordings=2)
+    ways = dict(
+        pressed=lambda: fix(field, 'pressed', lambda: press('super+z'), 'library', 'Text fixed', MEET % 'library'),
+        fast=lambda: fix(field, 'fast', lambda: press('super+z', .002, .008), 'library', 'Text fixed', MEET % 'library'),
+        ended=lambda: fix(field, 'ended', lambda: press('super+z'), 'library', 'Text fixed', MEET % 'library', lambda: press('super+z')),
+        twice=lambda: fix(field, 'twice', lambda: twice(.06), 'library', 'Text fixed', MEET % 'library'),
+        nowhere=lambda: fix(field, 'nowhere', lambda: press('super+z'), 'elsewhere', 'Nothing changed', MEET % 'station'),
+        command=lambda: fix(field, 'command', bound, 'library', 'Text fixed', MEET % 'library'),
+        cancelled=cancelled, held=held, dictating=dictating)
+    tally, wrong, held_down, used = collections.Counter(), [], 0, [resources()]
+    order = [way for _ in range(cycles // len(ways) + 1) for way in chance.sample(list(ways), len(ways))][:cycles]
+    for at, way in enumerate(order, 1):
+        try:
+            field.ask('clear')
+            dictate(field, 'dictation', MEET % 'station')
+            ways[way]()
+            tally[way] += 1
+        except AssertionError as error:
+            wrong.append([at, way, str(error)[:300]])
+            print('soak:', *wrong[-1], flush=True)
+            idle()
+        held_down += bool(keyboard.modifiers())
+        if at % 20 == 0:
+            used.append(resources())
+            print('soak:', at, dict(tally), used[-1], flush=True)
+    result = dict(step='soak', cycles=cycles, right=dict(tally), wrong=wrong, modifiersLeftDown=held_down, resources=used)
+    steps.append(result)
+    print(json.dumps(result), flush=True)
+    assert not wrong and not held_down, f'{len(wrong)} of {cycles} cycles went wrong, {held_down} left a modifier down'
+
+
+def plasma():
+    """What System Settings and other programs do to the keys KWin holds for VOCO."""
+    global app
+    meta, letter = 0x10000000, ord
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    def call(method, signature, *values):
+        return bus.call_sync('org.kde.kglobalaccel', '/kglobalaccel', 'org.kde.KGlobalAccel', method, GLib.Variant(signature, values), None,
+                             Gio.DBusCallFlags.NONE, 3000, None).unpack()
+    def holder(key):
+        return call('actionList', '((ai))', ([meta | letter(key), 0, 0, 0],))[0][:1]
+    names = lambda action: ['voco', action, 'VOCO', action]
+    config = Path(os.environ['XDG_CONFIG_HOME']) / 'voco/config.json'
+    assert holder('X') == holder('Z') == ['voco'], 'KWin holds the shortcuts for something else'
+    # The person gives the dictation another key there: VOCO's own settings follow.
+    call('setForeignShortcutKeys', '(asa(ai))', names('dictation'), [([meta | letter('J'), 0, 0, 0],)])
+    wait_for(lambda: json.loads(config.read_text())['hotkey'] in ('Super+J', 'Meta+J'), "VOCO's settings to follow System Settings")
+    before = counts()
+    press('super+j')
+    listening(before)
+    press('super+j')
+    idle()
+    # VOCO quits and gives its keys back; another program takes one of them, once VOCO's entry is gone.
+    app.terminate()
+    assert app.wait(timeout=20) == 128 + 15, 'VOCO ended without cleaning up'
+    app = None
+    field = Field('gtk3')
+    press('super+z')
+    wait_for(lambda: field.text() == 'z', 'Super+Z to reach the app again')
+    field.close()
+    other = ['other', 'undo', 'Other', 'Undo']
+    call('unregister', '(ss)', 'voco', 'fix')
+    call('doRegister', '(as)', other)
+    call('setShortcutKeys', '(asa(ai)u)', other, [([meta | letter('Z'), 0, 0, 0],)], 6)
+    seen = len(notices)
+    app = start_voco()
+    wait_for(lambda: any(n['summary'] == 'Super+Z is already in use' for n in notices[seen:]), 'VOCO to say that something else has Super+Z')
+    assert holder('Z') == ['other'] and holder('J') == ['voco'], 'VOCO took keys from another program, or lost its own'
+    steps.append(dict(step="System Settings and another program's shortcut", passed=True))
+    print(json.dumps(steps[-1]), flush=True)
+
+
+def start_voco():
+    shim = {'LD_PRELOAD': str(root / 'uinput-shim.so')} if platform == 'kwin' else {}
+    before = counts()
+    started = launch('voco', [str(root / 'voco')], stdout=None, env={**os.environ, **shim, 'RUST_LOG': 'info', 'VOCO_HOTKEY_TRACE': '1'})
+    wait_for(lambda: counts()['frontend_hotkey_listener_registered'] > before['frontend_hotkey_listener_registered'], 'VOCO to start', timeout=60)
+    pump(8)  # The companion attaches, and the model loads.
+    return started
+
+
 app = None
 try:
     keyboard = Mutter() if os.environ['VOCO_DELIVERY_KEYBOARD_DISPLAY'] == 'mutter' else XTest()
@@ -378,26 +498,31 @@ try:
                            'source_properties="device.description=Fixture-microphone object.serial=1"'])
     wait_for((runtime / 'pulse.sock').exists, 'PulseAudio')
     subprocess.run(['pactl', 'set-default-source', 'voco_fixture'], check=True)
-    app = launch('voco', [str(root / 'voco')], stdout=None, env={**os.environ, 'RUST_LOG': 'info', 'VOCO_HOTKEY_TRACE': '1'})
-    wait_for(lambda: counts()['frontend_hotkey_listener_registered'], 'VOCO to start', timeout=60)
-    pump(8)  # The companion attaches, and the model loads.
+    app = start_voco()
     first = Field('gtk3'); first.kind = 'gtk3'
     before, seen = counts(), len(notices)
     press('super+z')
     answer(first, 'nothing dictated yet', before, seen, 'Nothing changed', '', None, recordings=0)
     first.close()
     failures = []
-    for kind in os.environ.get('VOCO_FIX_FIELDS', 'gtk3,gtk4,webkit').split(','):
+    for kind in filter(None, os.environ.get('VOCO_FIX_FIELDS', 'gtk3,gtk4,webkit').split(',')):
         try:
             if times := int(os.environ.get('VOCO_FIX_RACE', '0')):
                 field = Field(kind); field.kind = kind
                 race(field, times)
                 field.close()
                 continue
+            if cycles := int(os.environ.get('VOCO_FIX_SOAK', '0')):
+                field = Field(kind); field.kind = kind
+                soak(field, cycles)
+                field.close()
+                continue
             fixes(kind)
         except (AssertionError, subprocess.SubprocessError) as error:
             failures.append(f'{kind}: {error}; the last notification: {notices[-1:]}')
             print('FAILED', failures[-1], flush=True)
+    if platform == 'kwin' and not failures:
+        plasma()
     named = {'station', 'library', 'museum', 'thursday', 'martin', 'draft', 'kitchen'}
     for path in (out / 'voco.log', trace_path):
         assert not named & set(words(path.read_text())), f'{path.name} names dictated words'

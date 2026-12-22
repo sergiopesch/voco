@@ -107,8 +107,11 @@ it, before DNF started. After a manual install, the checks in
    dictation starts, the problem is the shortcut.
 3. Open **Help**, then **My shortcut is not working**. It says how the shortcut
    reaches VOCO and whether that works.
-4. On Wayland outside GNOME 46, 48, 50 and 51, bind a key to `voco --toggle`, as
-   described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts).
+4. On KDE Plasma, look for **VOCO** in System Settings → Keyboard → Shortcuts. A
+   shortcut you cleared there stays off until you choose one in VOCO.
+5. On other Wayland desktops outside GNOME 46, 48, 50 and 51, bind a key to
+   `voco --toggle`, as described in
+   [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts).
 
 If `voco --toggle` prints `Could not reach VOCO's private control socket`, VOCO
 isn't running in this desktop session. Open VOCO, then try again. To record key

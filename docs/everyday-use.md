@@ -268,6 +268,8 @@ To turn it on in Firefox alone, open `about:config` instead, set
   shortcut, from panel version 26. After an update, sign out and back in once.
   Until then Super+Z reaches your app instead, and some apps type a z.
 - **X11:** VOCO listens for Super+Z itself.
+- **KDE Plasma on Wayland:** Plasma holds Super+Z for VOCO. You can give it
+  another key under **VOCO** in System Settings → Keyboard → Shortcuts.
 - **Other Wayland desktops:** bind a key to `voco --fix` the way you bound
   `voco --toggle`. [Install VOCO](install.md#wayland-compositor-shortcuts) gives
   the lines.
@@ -314,6 +316,7 @@ their menu bar, which takes the pastes that follow. If you chose `Alt+D` or
 | --- | --- |
 | X11 | VOCO registers the shortcut with the desktop. |
 | GNOME 46, 48, 50 or 51 on Wayland | The [VOCO panel](install.md#gnome-panel) handles a `Super+X`, `Alt+D` or `Alt+Shift+D` shortcut and keeps it from the app you are typing in. |
+| KDE Plasma on Wayland, with the `.deb` or RPM | Plasma holds any shortcut for VOCO and keeps it from your apps. Change it in VOCO or in System Settings → Keyboard → Shortcuts, and the other follows. |
 | Other Wayland desktops | Bind a key to `voco --toggle`, as described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts). |
 
 On Wayland without the panel, VOCO can still watch for `Super+X`, `Alt+D` and

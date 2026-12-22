@@ -47,6 +47,8 @@ pub(crate) struct Snapshot<'a> {
     pub panel_reserved: bool,
     /// GNOME's keyboard shortcuts hold the snap's chord (gnome_shortcut.rs).
     pub gnome_bound: bool,
+    /// KDE Plasma holds the chord for VOCO (kde_shortcut.rs).
+    pub kde_bound: bool,
     /// None where a panel can take the chord. Elsewhere only the desktop's
     /// own binding of `voco --toggle` reaches VOCO: whether one has yet.
     pub desktop_binding: Option<bool>,
@@ -147,6 +149,13 @@ impl Observations {
                 "GNOME holds this shortcut for VOCO.",
             );
         }
+        if snapshot.kde_bound {
+            return status(
+                Some("kde-shortcut"),
+                "available",
+                "KDE Plasma holds this shortcut for VOCO. You can change it here or in System Settings.",
+            );
+        }
         if !snapshot.use_evdev && snapshot.plugin_hotkey == Some(snapshot.hotkey) {
             return status(
                 Some("global-shortcut"),
@@ -229,6 +238,7 @@ mod tests {
             bridge_available: false,
             panel_reserved: false,
             gnome_bound: false,
+            kde_bound: false,
             desktop_binding: None,
             compositor: None,
         }
@@ -277,6 +287,13 @@ mod tests {
             ..snapshot()
         });
         assert_eq!(readable.route, Some("evdev"));
+        // KDE Plasma holding the chord comes first: the keys are VOCO's own.
+        let plasma = o.status(Snapshot {
+            kde_bound: true,
+            desktop_binding: Some(true),
+            ..snapshot()
+        });
+        assert_eq!(plasma.route, Some("kde-shortcut"));
         // Where a panel can take the chord, a binding changes nothing.
         assert_eq!(o.status(snapshot()).route, None);
     }

@@ -1,6 +1,6 @@
 ---
 paths:
-  - "apps/desktop/src-tauri/src/{lib,shortcut_arbitration,shortcut_chord,shortcut_readiness,hotkey_state,hotkey_trace,trigger_socket,command_binding,ibus_shortcut}.rs"
+  - "apps/desktop/src-tauri/src/{lib,shortcut_arbitration,shortcut_chord,shortcut_readiness,hotkey_state,hotkey_trace,trigger_socket,command_binding,ibus_shortcut,kde_shortcut}.rs"
   - "apps/desktop/src-tauri/resources/voco_ibus_*.py"
   - "apps/desktop/src/lib/{shortcutPresentation,dictationTrigger}*.ts"
   - "apps/desktop/src/hooks/useGlobalShortcut.ts"
@@ -19,8 +19,8 @@ shortcuts is in [the snap's shortcut](snap-shortcut.md).
 - The fix shortcut, Super+Z (`FIX_HOTKEY`), has the dictation shortcut's routes
   but the IBus engine's, each its own: the X11 grab; the companion's grab, with
   a lease apart from the dictation shortcut's (`panel.rs`, `fixAccelerator`);
-  passive evdev in any Wayland session outside the snap, whatever the dictation
-  shortcut is, silent while the companion's lease is fresh; and `voco --fix` on
+  KWin on KDE Plasma; passive evdev in any Wayland session outside the snap, whatever the dictation
+  shortcut is, silent while the companion's lease is fresh or KWin has the keys; and `voco --fix` on
   its own socket, which a desktop binds as it binds `voco --toggle`.
   - A held key's repeats are told from presses as `voco --toggle`'s are, apart
     from them, and a `voco --fix` holds pastes back for its modifier as a toggle
@@ -103,6 +103,26 @@ shortcuts is in [the snap's shortcut](snap-shortcut.md).
     lands while VOCO holds Shift.
   - The installer names no shortcut there and no line, which its terminal would
     cut in two: it says to bind a key and that setup shows what to add.
+
+## KDE Plasma on Wayland
+
+- KWin holds both shortcuts for VOCO (`kde_shortcut.rs`, KGlobalAccel's D-Bus
+  service), any valid chord, and consumes them; evdev then ignores them. X11
+  sessions use VOCO's grab, and the snap can't reach the service.
+- Ask who has a chord before setting it, and never take one from anything:
+  KWin stores a refused chord as none, for good. So an action that comes back
+  without keys was cleared by the person in System Settings, and stays off
+  until they choose a shortcut in VOCO. Keys changed there become VOCO's
+  setting, as GNOME's do for the snap; Settings refuses keys something else has.
+- Each chord is held with Shift too, for VOCO's own Shift. Plasma returns an
+  action's keys in no particular order: `shown` tells the shortcut from its
+  Shift twin, or VOCO's setting would become the twin.
+- VOCO gives the keys back when it quits (`setInactive`). KWin doesn't notice a
+  VOCO that died, so its keys do nothing until VOCO runs again. VOCO's signal
+  handler is installed before any other thread starts, since a thread without
+  the blocked signals would take a SIGTERM and end VOCO with nothing cleaned up.
+- KWin's service can come after VOCO and come back after a crash: each time its
+  name appears VOCO asks again.
 
 ## X11
 

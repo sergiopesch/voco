@@ -90,7 +90,7 @@ export interface ShortcutDiagnostics {
   /** `desktop-binding`: no panel can take a chord here, so the shortcut is the
    * key the person binds to `voco --toggle` in their desktop. VOCO never
    * learns that key, and `hotkey` isn't it. */
-  route: "ibus" | "global-shortcut" | "evdev" | "gnome-panel" | "gnome-shortcut" | "desktop-binding" | null;
+  route: "ibus" | "global-shortcut" | "evdev" | "gnome-panel" | "gnome-shortcut" | "kde-shortcut" | "desktop-binding" | null;
   state: "available" | "focus-required" | "unavailable" | "unknown";
   detail: string;
   /** Sway or Hyprland, which have no keyboard settings: a key for

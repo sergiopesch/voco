@@ -310,8 +310,10 @@ only icon in the top bar unless you add such an extension. See the
 
 The compositor is the part of a Wayland desktop that draws windows and handles
 shortcuts. Without the [GNOME panel](#gnome-panel), VOCO can't reserve a
-global shortcut on Wayland. Instead, bind a key to `voco --toggle` in your
-desktop settings. The command asks the running VOCO to start or stop dictation.
+global shortcut on Wayland. KDE Plasma is the exception: with the `.deb` or RPM,
+Plasma holds VOCO's shortcut and `Super+Z` for it, under **VOCO** in System
+Settings → Keyboard → Shortcuts, and you need to bind nothing. Elsewhere, bind a
+key to `voco --toggle` in your desktop settings. The command asks the running VOCO to start or stop dictation.
 It never opens VOCO, so keep VOCO running. The panel handles only `Super+X`,
 `Alt+D` and `Alt+Shift+D`, and `Super+Z` for fixing by voice, so with the panel
 bind any other key the same way.
@@ -323,7 +325,7 @@ second binding for Shift+F8.
 | Desktop | Binding |
 | --- | --- |
 | GNOME | Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts. Add `voco --toggle` for F8, and a second entry for Shift+F8. |
-| KDE Plasma | System Settings → Keyboard → Shortcuts. Add the command `voco --toggle`, then assign F8 and Shift+F8. |
+| KDE Plasma | Not needed. To use another key all the same: System Settings → Keyboard → Shortcuts. Add the command `voco --toggle`, then assign F8 and Shift+F8. |
 | Sway (`~/.config/sway/config`) | `bindsym F8 exec voco --toggle` and `bindsym Shift+F8 exec voco --toggle`. Sway can't ignore modifiers, so it needs both lines. |
 | Hyprland (`hyprland.lua`) | `hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })` |
 | Hyprland (`hyprland.conf`, which a first start writes) | `bind = , F8, exec, voco --toggle` and `bind = SHIFT, F8, exec, voco --toggle` |

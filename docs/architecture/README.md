@@ -489,10 +489,11 @@ it is.
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
 | IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. |
 | GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that fails; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
+| KDE Plasma | Plasma on Wayland, outside the snap, any valid shortcut | KWin holds the chord for VOCO's entry in System Settings (`org.kde.kglobalaccel`, `kde_shortcut.rs`) and consumes it, and says when it is pressed and let go. |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. |
 
 The fix shortcut has routes of its own beside these: the companion's grab, with a
-lease apart from the dictation shortcut's, passive evdev, the X11 grab and
+lease apart from the dictation shortcut's, KWin's, passive evdev, the X11 grab and
 `voco --fix`, on a socket of its own. They end in `eval_fix`, which makes one fix
 of two routes that report one press within 300 ms. The IBus engine doesn't take
 it, and the snap has no route for it but the command, which answers why it can't.
@@ -503,7 +504,7 @@ chord. While the IBus engine holds its 1-second lease, evdev ignores the chord
 and VOCO releases its X11 grab so the engine receives it. The lease ends when
 VOCO closes its channel to the engine, which disarms the engine at once: the
 X11 grab is registered again before the close returns, and evdev takes the
-chord again. On Wayland, except for the snap's entry in GNOME's keyboard
+chord again. On Wayland, except on KDE Plasma and for the snap's entry in GNOME's keyboard
 shortcuts, a shortcut other than the three presets needs a desktop binding
 that runs `voco --toggle`.
 

@@ -16,7 +16,7 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
   export VOCO_DELIVERY_PLATFORM=${VOCO_DELIVERY_PLATFORM:-x11}
   case $VOCO_DELIVERY_PLATFORM in
     x11|gnome-wayland) ;;
-    sway) [[ ${VOCO_DELIVERY_SUITE:-} == fix ]] || { echo 'Sway runs only the fix suite' >&2; exit 1; } ;;
+    sway|hyprland|kwin) [[ ${VOCO_DELIVERY_SUITE:-} == fix ]] || { echo "$VOCO_DELIVERY_PLATFORM runs only the fix suite" >&2; exit 1; } ;;
     *) echo 'Unsupported delivery platform' >&2; exit 1 ;;
   esac
   fixture=$(mktemp -d -t voco-application-delivery-XXXXXX)
@@ -37,6 +37,13 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
     [[ $VOCO_DELIVERY_PLATFORM != gnome-wayland ]] || keys=companion
     production_paste=(--setenv VOCO_FIXTURE_PANEL 1 --dev-bind /dev/null /dev/uinput)
     cp --reflink=auto "$VOCO_NATIVE_APP_BINARY" "$fixture/voco"
+    if [[ $VOCO_DELIVERY_PLATFORM == kwin ]]; then
+      # KWin takes VOCO's keys from its uinput keyboard only; the shim carries them where the machine has none.
+      cc -shared -fPIC -o "$fixture/uinput-shim.so" "$ROOT_DIR/scripts/fixtures/uinput-shim.c" -ldl -lX11 -lXtst 2> /dev/null \
+        || cp "${VOCO_UINPUT_SHIM:?No C compiler here: name a built uinput-shim.so}" "$fixture/uinput-shim.so"
+      # A copy, since the installed one has a file capability that the sandbox may not grant.
+      cp "$(command -v kwin_wayland)" "$fixture/kwin_wayland"
+    fi
     if [[ ${VOCO_FIX_RECOGNIZER:-model} == scripted ]]; then
       mkdir "$fixture/speech"
       cp "$ROOT_DIR/scripts/fixtures/scripted-worker.py" "$fixture/speech/stream_worker.py"
@@ -226,6 +233,26 @@ if [[ ${1:-} == --session ]]; then
     export SWAYSOCK WAYLAND_DISPLAY GDK_BACKEND=wayland
     unset DISPLAY
     dbus-update-activation-environment WAYLAND_DISPLAY GDK_BACKEND SWAYSOCK XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+  fi
+  if [[ $VOCO_DELIVERY_PLATFORM == kwin ]]; then
+    # KWin with the keys as Plasma has them, on the private Xvfb, whose keyboard it takes as its own.
+    export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE LIBGL_ALWAYS_SOFTWARE=1
+    log=$fixture/evidence/kwin.log
+    "$fixture/kwin_wayland" --x11-display :0 --width 1200 --height 800 --socket voco-delivery --no-lockscreen --xwayland > "$log" 2>&1 &
+    for _ in {1..200}; do [[ -S $XDG_RUNTIME_DIR/voco-delivery ]] && gdbus introspect --session --dest org.kde.kglobalaccel --object-path /kglobalaccel > /dev/null 2>&1 && break; sleep .05; done
+    [[ -S $XDG_RUNTIME_DIR/voco-delivery ]] || { cat "$log" >&2; echo 'KWin was not ready' >&2; exit 1; }
+    for _ in {1..100}; do
+      window=$(xdotool search --onlyvisible --name '.*' | tail -n +2 | tail -1 || true)
+      [[ -n $window ]] && break
+      sleep .05
+    done
+    [[ -n $window ]] || { echo "KWin's window is unavailable" >&2; exit 1; }
+    xdotool windowfocus --sync "$window"
+    # The outer server repeats a held key as releases and presses, which no real keyboard sends KWin.
+    xset r off
+    export WAYLAND_DISPLAY=voco-delivery GDK_BACKEND=wayland VOCO_UINPUT_DISPLAY=:0
+    unset DISPLAY
+    dbus-update-activation-environment WAYLAND_DISPLAY GDK_BACKEND XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
   fi
   case ${VOCO_DELIVERY_SUITE:-applications} in
     applications) exec /usr/bin/python3 "$ROOT_DIR/scripts/test-application-delivery.py" "$fixture" ;;
