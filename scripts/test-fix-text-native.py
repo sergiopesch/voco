@@ -40,8 +40,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
-    DISPLAY, FIXED, HEARD, PASTED, GnomeWayland, copied, copy, focused_field, private, pump, run_fix,
-    text_of, type_text,
+    DISPLAY, FIXED, HEARD, PASTED, GnomeWayland, copied, copy, focused_field, private, probe, pump,
+    run_fix, text_of, type_text,
 )
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
@@ -73,6 +73,9 @@ class XKeyboard:
         if modifier:
             self.run("keyup", modifier)
 
+    def press(self, chord):
+        self.run("key", chord)
+
     def paste(self):
         self.run("keydown", "shift", "sleep", "0.012", "keydown", "Insert", "sleep", "0.012", "keyup", "Insert",
                  "sleep", "0.012", "keyup", "shift")
@@ -83,6 +86,27 @@ def dump(node, depth=0):
     print("  " * depth, node.get_role_name(), node.get_process_id(), states, file=sys.stderr)
     for index in range(min(node.get_child_count(), 20)):
         dump(node.get_child_at_index(index), depth + 1)
+
+
+def with_caret(node):
+    """The first text under `node`, itself included, that holds the caret."""
+    if "Text" in node.get_interfaces() and Atspi.Text.get_caret_offset(node) >= 0:
+        return node
+    return next(filter(None, (with_caret(node.get_child_at_index(i)) for i in range(node.get_child_count()))), None)
+
+
+def edited_page(pid):
+    """The text with the caret in a WebKitGTK page edited as a whole, whose
+    parts don't say they can be edited."""
+    def page(node):
+        if node.get_role() == Atspi.Role.DOCUMENT_WEB and node.get_state_set().contains(Atspi.StateType.FOCUSED):
+            return with_caret(node)
+        return next(filter(None, (page(node.get_child_at_index(i)) for i in range(node.get_child_count()))), None)
+    desktop = Atspi.get_desktop(0)
+    for index in range(desktop.get_child_count()):
+        if desktop.get_child_at_index(index).get_process_id() == pid:
+            return page(desktop.get_child_at_index(index))
+    return None
 
 
 TAIL = " Thanks"
@@ -131,11 +155,39 @@ CASES = {name: case for name, case in CASES_ALL.items()
 QT_PYTHON = {"qt5": "/usr/bin/python3.12", "qt6": "/usr/bin/python3.12", "qtnew": os.environ.get("VOCO_FIX_QT_PYTHON")}
 QT_FIELDS = {f"{qt}-{widget}": (qt, widget) for qt, python in QT_PYTHON.items() if python
              for widget in ("line", "plain", "rich", "password", "quick") if (qt, widget) != ("qt5", "quick")}
-OFFICE = {"writer": ("--writer", None), "writer-qt6": ("--writer", "qt6"), "calc": ("--calc", None)}
+OFFICE = {"writer": ("--writer", None), "writer-qt6": ("--writer", "qt6"), "calc": ("--calc", None),
+          "writer-comment": ("--writer", None), "writer-replace": ("--writer", None), "impress": ("--impress", None)}
+# Fields of other GTK apps, each app with a command and the seconds it needs:
+# {files} is a folder with a file in it. GNOME's own search has no command.
+SCREENS = {"files-rename": (["nautilus", "--new-window", "{files}"], 3),
+           "files-newfolder": (["nautilus", "--new-window", "{files}"], 3),
+           "shell-search": (None, 1),
+           "evolution": (["evolution", "mailto:ana@example.invalid?subject=Trip"], 9),
+           "evolution-subject": (["evolution", "mailto:ana@example.invalid?body=x"], 9),
+           "mousepad": (["mousepad"], 3), "pluma": (["pluma"], 3),
+           # Firefox's code, which shows its text only with IsEnabled on.
+           "thunderbird": ([os.environ.get("VOCO_FIX_THUNDERBIRD", "thunderbird"), "--no-remote", "--profile", "{files}"], 12)}
+# An account that reaches nothing: it takes one to write a mail.
+THUNDERBIRD_PREFS = "".join(f"user_pref({json.dumps(name)}, {json.dumps(value)});\n" for name, value in {
+    "mailnews.start_page.enabled": False, "datareporting.policy.dataSubmissionEnabled": False,
+    "mail.accountmanager.accounts": "account1", "mail.accountmanager.defaultaccount": "account1",
+    "mail.account.account1.identities": "id1", "mail.account.account1.server": "server1",
+    "mail.identity.id1.useremail": "me@example.invalid", "mail.identity.id1.fullName": "Me",
+    "mail.server.server1.type": "none", "mail.server.server1.hostname": "Local Folders",
+    "mail.server.server1.userName": "nobody"}.items())
+# The keys that lead from the app's window to an empty field, or one whose text
+# is selected; a number waits. GNOME's search takes the focus with its first
+# letter, and loses it with its last.
+KEYS = {"calc": "F2", "files-rename": "Down F2 1 ctrl+a", "files-newfolder": "ctrl+shift+n 1",
+        "shell-search": "x 1", "evolution-subject": "alt+u", "writer-comment": "ctrl+alt+c 1",
+        "writer-replace": "ctrl+h 2", "impress": "Escape 1 Tab 0.5 F2 0.5",
+        "thunderbird": "ctrl+n 6 Tab Tab 0.5"}
 EDITORS = ("kate", "kwrite", "featherpad")
 # In gnome-wayland, the ones that offer their text to every session.
-FIELDS = os.environ.get("VOCO_FIX_FIELDS", "writer calc").split()
-SINGLE_LINE = ("calc", "konsole", *(f"{qt}-{widget}" for qt in QT_PYTHON for widget in ("line", "password")))
+FIELDS = os.environ.get("VOCO_FIX_FIELDS", "writer calc impress writer-comment files-rename "
+                        "shell-search evolution evolution-subject").split()
+SINGLE_LINE = ("calc", "konsole", "files-rename", "files-newfolder", "shell-search", "evolution-subject", "writer-replace",
+               *(f"{qt}-{widget}" for qt in QT_PYTHON for widget in ("line", "password")))
 
 
 def native_parts(field):
@@ -180,7 +232,11 @@ def offers_text(app, platform, condition):
     """Whether the app offers its text under this condition, as measured, or
     None where it differs from one start to the next. The harness fails an app
     that does otherwise, so a change shows."""
-    if app in ("writer", "calc") and SESSION == "gnome-wayland":
+    if app == "thunderbird":
+        return condition == "status"
+    if app in SCREENS:
+        return True
+    if app in OFFICE and app != "writer-qt6" and SESSION == "gnome-wayland":
         # LibreOffice's GTK 3 interface, whose accessibility is always on.
         # Plasma gets the Qt 5 one, and writer-qt6 is the Qt 6 one.
         return True
@@ -192,7 +248,7 @@ def offers_text(app, platform, condition):
         return condition in ("status", "always-on")
     if condition == "bus-property":
         return platform == "x11"
-    if app == "featherpad" or app.startswith("qt5") or app == "writer":
+    if app == "featherpad" or app.startswith("qt5") or app in OFFICE:
         # Qt 5 told by IsEnabled makes its accessibility before it has the
         # bus, and never makes it again.
         return False
@@ -233,6 +289,13 @@ class Native:
             if plugin:
                 env["SAL_USE_VCLPLUGIN"] = plugin
             command = ["soffice", kind, "--norestore", "--nologo", "--nofirststartwizard"]
+        elif self.app in SCREENS:
+            files = os.path.join(self.folder, "files")
+            os.mkdir(files)
+            Path(files, "notes.txt").write_text("A note.\n")
+            if self.app == "thunderbird":
+                Path(files, "user.js").write_text(THUNDERBIRD_PREFS)
+            command = SCREENS[self.app][0] and [word.format(files=files) for word in SCREENS[self.app][0]]
         elif self.app == "konsole":
             command = ["konsole", "--separate", "--nofork", "-e", "sh", "-c",
                        f"stty -icanon -echo; exec cat > {self.state_file}"]
@@ -244,10 +307,14 @@ class Native:
             Path(note).touch()
             command = [self.app, *(["--new", "--block"] if self.app == "kate" else []), note]
         self.log = open(os.path.join(self.folder, "log"), "w")
-        self.process = subprocess.Popen(command, env=env, stdout=self.log, stderr=self.log, start_new_session=True)
+        # GNOME's search is a field of the Shell, which runs already.
+        self.process = command and subprocess.Popen(command, env=env, stdout=self.log, stderr=self.log,
+                                                    start_new_session=True)
 
     def pids(self):
         """The app's processes: a launcher script starts the real one."""
+        if not self.process:
+            return [self.session.shell.pid]
         found = []
         for name in os.listdir("/proc"):
             if name.isdigit():
@@ -269,17 +336,26 @@ class Native:
         """Waits for the field to have the keyboard, and returns it as the
         accessibility interface shows it, or None where the app hides it."""
         deadline = time.monotonic() + (60 if self.app in OFFICE else 20)
+        if not self.process:
+            probe("ShowOverview")
         while time.monotonic() < deadline:
-            if self.session.activate(self.pids()):
+            if not self.process or self.session.activate(self.pids()):
                 if self.app not in QT_FIELDS or self.state().get("active"):
                     break
             pump(0.2)
         else:
             raise RuntimeError("the app's window never became active")
-        pump(4 if self.app in OFFICE else 1.5 if self.app not in QT_FIELDS else 0.5)
-        if self.app == "calc":
-            self.keyboard.tap(self.keyboard.F2)
-            pump(0.5)
+        pump(4 if self.app in OFFICE else SCREENS[self.app][1] if self.app in SCREENS
+             else 1.5 if self.app not in QT_FIELDS else 0.5)
+        if self.app in SCREENS and self.process:
+            # The one of its windows that opened last.
+            self.session.activate(self.pids())
+        for key in KEYS.get(self.app, "").split():
+            if key.replace(".", "").isdigit():
+                pump(float(key))
+            else:
+                self.keyboard.press(key)
+                pump(0.5)
         if self.condition == "status-late":
             set_a11y_status(True)
             pump(2)
@@ -289,11 +365,21 @@ class Native:
         deadline = time.monotonic() + {True: 15, None: 3, False: 0}[expected]
         while True:
             for pid in self.pids():
-                field = focused_field(pid, timeout=0.3)
+                field = self.field(pid)
                 if field:
                     return field
             if time.monotonic() > deadline:
                 return None
+
+    def paste(self, text):
+        type_text(self.keyboard, self.x_env, text)
+
+    def field(self, pid):
+        field = focused_field(pid, timeout=0.3) or (edited_page(pid) if self.app == "evolution" else None)
+        if field and self.app == "thunderbird":
+            # An editor whose paragraphs have the text.
+            return with_caret(field.get_child_at_index(field.get_child_count() - 1)) or field
+        return field
 
     def exposed(self):
         """Whether the app is on the accessibility bus at all."""
@@ -321,6 +407,14 @@ class Native:
         return text and text.replace("\r\n", "\n").rstrip("\n")
 
     def close(self):
+        if not self.process:
+            probe("HideOverview")
+            pump(0.5)
+            return
+        if self.app.startswith("files"):
+            # GNOME Shell 46 crashes when an app dies with its popover open.
+            self.keyboard.press("Escape")
+            pump(0.5)
         for number in (signal.SIGTERM, signal.SIGKILL):
             try:
                 os.killpg(self.process.pid, number)
@@ -393,13 +487,15 @@ def attempt(app, result, case):
         result["skipped"] = "cat is sent Return and the arrow keys as text"
         return
     if before:
-        type_text(keyboard, x_env, before)
+        app.paste(before)
     markup = app.state().get("html") if app.app in QT_FIELDS else None
     pasted, after, kept = case["pasted"], case["after"], ""
     start_text = app.state().get("text", "") if case["html"] else before
+    if app.app == "shell-search":
+        start_text = "x" + start_text
     if after == "text-after":
         # The dictation went in front of text that was there.
-        type_text(keyboard, x_env, "Yours, Ana")
+        app.paste("Yours, Ana")
         keyboard.hold(None, [keyboard.LEFT] * len("Yours, Ana"))
         kept = "Yours, Ana"
     if after == "bold":
@@ -407,12 +503,12 @@ def attempt(app, result, case):
     if after == "line-inside":
         # A line the person broke while dictating.
         half = pasted.index("beach")
-        type_text(keyboard, x_env, pasted[:half])
+        app.paste(pasted[:half])
         keyboard.tap(keyboard.ENTER)
-        type_text(keyboard, x_env, pasted[half:])
+        app.paste(pasted[half:])
         start = start_text + pasted[:half] + ("" if app.app in SINGLE_LINE else "\n") + pasted[half:]
     else:
-        type_text(keyboard, x_env, pasted)
+        app.paste(pasted)
         start = start_text + pasted + kept
     wanted, fixed = case["wanted"], start_text + case["fixed"] + kept
     if app.app == "calc" and after == "line-inside":
@@ -425,17 +521,17 @@ def attempt(app, result, case):
     elif after == "caret":
         keyboard.hold(None, [keyboard.LEFT] * 3)
     elif after == "type":
-        type_text(keyboard, x_env, " ok")
+        app.paste(" ok")
         start += " ok"
     pump(0.3)
     state = app.state() if app.app in QT_FIELDS else {}
     if app.app in QT_FIELDS and state.get("text") != start:
         raise SetupFailed(f"the field held {state.get('text')!r:.200}")
-    if app.app in OFFICE:
-        # LibreOffice's field is one paragraph, the last one now, and its Qt
-        # interface calls none focused before the first key.
+    if app.app in (*OFFICE, *SCREENS):
+        # LibreOffice's field, like a mail's, is one paragraph, the last one
+        # now, and its Qt interface calls none focused before the first key.
         for pid in app.pids():
-            field = focused_field(pid, timeout=0.3) or field
+            field = app.field(pid) or field
         result["exposed"] = field is not None
     if app.app not in QT_FIELDS and field is not None:
         held = text_of(field)
@@ -485,7 +581,7 @@ def attempt(app, result, case):
                 got = "second " + str(second.get("outcome"))
         if after not in ("select", "caret"):
             # The next dictation lands where the last one ended.
-            type_text(keyboard, x_env, TAIL)
+            app.paste(TAIL)
             expected = expected[:len(expected) - len(kept)] + TAIL + kept
         end = app.text()
         if after == "bold" and got == "changed":

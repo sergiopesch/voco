@@ -75,6 +75,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const xml = `<node><interface name="org.vocofix.Probe">
 <method name="StartingUp"><arg type="b" direction="out"/></method>
 <method name="HideOverview"/>
+<method name="ShowOverview"/>
 <method name="ActivateWindow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
 <method name="ClientType"><arg type="i" direction="in"/><arg type="s" direction="out"/></method>
 </interface></node>`;
@@ -85,6 +86,7 @@ export default class Probe extends Extension {
     }
     StartingUp() { return Boolean(Main.layoutManager._startingUp); }
     HideOverview() { Main.overview.hide(); }
+    ShowOverview() { Main.overview.show(); }
     windowOf(pid) {
         return global.get_window_actors().map(actor => actor.meta_window).find(w => w.get_pid() === pid);
     }
@@ -147,6 +149,9 @@ class Keyboard:
     without one is never active."""
     SHIFT, INSERT, LEFT, CONTROL, A, BACKSPACE = 42, 110, 105, 29, 30, 14
     B, C, F, L, X, Z, END, ENTER, F2 = 48, 46, 33, 38, 45, 44, 107, 28, 60
+    # What press() takes, by xdotool's names.
+    NAMES = {"ctrl": 29, "shift": 42, "alt": 56, "u": 22, "Down": 108, "Tab": 15, "Escape": 1, "F2": 60, "a": 30, "c": 46, "h": 35,
+             "n": 49, "x": 45}
 
     def __init__(self):
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
@@ -176,6 +181,14 @@ class Keyboard:
             time.sleep(0.012)
         if modifier:
             self.key(modifier, False)
+
+    def press(self, chord):
+        """`ctrl+alt+c`, as xdotool names keys."""
+        codes = [self.NAMES[name] for name in chord.split("+")]
+        for code in codes:
+            self.key(code, True)
+        for code in reversed(codes):
+            self.key(code, False)
 
     def paste(self):
         # VOCO's gesture: Shift, Insert and their releases, 12 ms apart.
