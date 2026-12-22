@@ -505,6 +505,15 @@ fn only_place(window: &[String], run: &[String]) -> Option<usize> {
     found.next().is_none().then_some(first)
 }
 
+/// A letter the recognizer wrote for a word it only caught the start or end of:
+/// "H" for "huh". "I", "a" and "o" are words.
+fn cut_short(heard: &str, typed: &str) -> bool {
+    heard.chars().count() == 1
+        && typed.chars().count() > 1
+        && !heard.chars().all(|c| c.is_numeric())
+        && !["i", "a", "o"].contains(&heard)
+}
+
 /// The dictation's last or first words, said with the words that lead to them:
 /// its end is as sure an end as a typed word is. At least two typed words lead
 /// up to it, every one heard as typed and the two nearest typed together
@@ -532,6 +541,7 @@ fn at_edge(typed: &[String], window: &[String], heard: &[String]) -> Option<Poin
                     && heard[..said] == window[put - said..put]
                     && only_place(window, &heard[said - 2..said]).is_some()
                     && heard[said] != window[put]
+                    && !cut_short(&heard[said], &window[put])
                     && ((old, new) == (1, 1)
                         || alike(&whole(&window[put..]), &whole(&heard[said..])))
             })
@@ -1100,6 +1110,11 @@ mod tests {
         ] {
             assert_eq!(fixed(pasted, heard), wanted.map(String::from), "{heard}");
         }
+        // A clipped word heard as one letter is no word to write.
+        assert_eq!(
+            fixed("So he cares, huh?", "So he cares. H."),
+            Err(NoChange::NoPlace)
+        );
         // The two words that lead up to it are typed twice.
         assert_eq!(
             fixed("Go to the shop, then to the bank.", "to the bench"),

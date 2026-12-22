@@ -15,7 +15,8 @@ only (tests/fixtures/fix-speech). test-native-full-app.py's `fix` case covers X1
 and VOCO's own window.
 
 VOCO_FIX_FIELDS picks the fields, separated by commas: gtk3, gtk4 and webkit; `firefox`, a text area
-in the Firefox that VOCO_FIX_FIREFOX names, which shares no text, so VOCO asks it with keys; and
+in the Firefox that VOCO_FIX_FIREFOX names, which shares no text, so VOCO asks it with keys, or,
+with VOCO_FIX_CLIPBOARD=0, refuses and names the switch in Settings that lets it; and
 `foot`, a terminal whose program writes down every byte it gets, where every fix must refuse.
 """
 import collections
@@ -46,6 +47,8 @@ LETTERS = {'de': dict(z=21, x=45, j=36), 'fr': dict(z=17, x=45, j=36), 'us(dvora
     os.environ.get('VOCO_FIX_LAYOUT', 'us'), dict(z=44, x=45, j=36))
 trace_path = root / 'state/voco/hotkey-trace.jsonl'
 MEET, SEND = "Let's meet at the %s on Thursday afternoon. ", 'Please send the %s report to Martin. '
+# "Fix text with the clipboard" in Settings, off for a new user.
+with_clipboard = os.environ.get('VOCO_FIX_CLIPBOARD', '1') != '0'
 steps, processes, notices, kept = [], [], [], []
 report = {'steps': steps, 'passed': False}
 
@@ -338,7 +341,7 @@ def dictate(field, clip, wanted):
 def fixes(kind):
     field = {'firefox': Firefox, 'foot': Terminal}.get(kind, Field)(kind); field.kind = kind
     try:
-        (refuse_in if kind == 'foot' else fix_in)(field)
+        (refuse_in if kind == 'foot' or kind == 'firefox' and not with_clipboard else fix_in)(field)
     finally:
         # A field left open keeps the keyboard focus from the next one.
         field.close()
@@ -377,6 +380,9 @@ def refuse_in(field):
     dictate(field, 'dictation', MEET % 'station')
     fix(field, 'Super+Z', lambda: press('super+z'), 'library', 'Nothing changed', MEET % 'station')
     fix(field, 'voco --fix', bound, 'library', 'Nothing changed', MEET % 'station')
+    # Only where the switch would help is it named: never for a terminal.
+    named = ['Fix text with the clipboard' in n['body'] for n in notices[-2:]]
+    assert named == [field.kind != 'foot'] * 2, notices[-2:]
 
 
 def resources():

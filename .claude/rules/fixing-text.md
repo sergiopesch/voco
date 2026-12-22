@@ -68,9 +68,10 @@ with the harness that covers it ([proof](#proof)).
   the research's trials must not rise.
 - Two typed words anchor a change (`located`). Only where they find no place does
   `at_edge` look for the first or last word, beside two typed words heard as
-  typed and typed together nowhere else. A fix that ends with the new words is
-  never `settled`: "on the old" would otherwise change "on the beach" while the
-  person draws breath for "pier".
+  typed and typed together nowhere else. A clipped word, heard as one letter,
+  is never written there: that was a new collateral change on those trials. A
+  fix that ends with the new words is never `settled`: "on the old" would
+  otherwise change "on the beach" while the person draws breath for "pier".
 - One word alone never says its place by its sound: words that weren't about the
   text changed it in 6 of 100 trials. Nor does one side with two typed words,
   which changed 13 of the research's 1,480 collateral trials.

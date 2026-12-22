@@ -54,7 +54,10 @@ if [[ ${1:-} != --inside && ${1:-} != --session ]]; then
       voco_stage_test_speech "$fixture"
     fi
     mkdir -p "$fixture/config/voco"
-    printf '{"onboardingCompleted":true,"hotkey":"Super+X"}\n' > "$fixture/config/voco/config.json"
+    # Settings' "Fix text with the clipboard", off for a new user: VOCO_FIX_CLIPBOARD=0 leaves it so.
+    [[ ${VOCO_FIX_CLIPBOARD:-1} == 0 ]] && with_clipboard=false || with_clipboard=true
+    printf '{"onboardingCompleted":true,"hotkey":"Super+X","fixWithClipboard":%s}\n' "$with_clipboard" \
+      > "$fixture/config/voco/config.json"
   fi
   case $keys in
     uinput) ;;
