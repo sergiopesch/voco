@@ -25,7 +25,9 @@
 //! keyboards send no key but Shift and Insert. Password fields are refused.
 //! The interface's calls block, so this runs off the main thread.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use glib::variant::{ObjectPath, ToVariant};
@@ -42,6 +44,9 @@ const LOOK_DEADLINE: Duration = Duration::from_secs(6);
 /// How long a browser may take to build its page's tree once asked (at most
 /// 123 ms in the runs of `scripts/test-fix-text.py`; large pages take longer).
 const TREE_DEADLINE: Duration = Duration::from_millis(2500);
+/// How long it may take while its page still shows nothing at all: a page of a
+/// million characters, on a busy computer.
+const PAGE_DEADLINE: Duration = Duration::from_secs(8);
 /// How long an app may take to say which window is active, once a client
 /// listens (at most 11 ms measured).
 const ACTIVE_DEADLINE: Duration = Duration::from_millis(400);
@@ -68,9 +73,13 @@ const STEADY: Duration = Duration::from_millis(150);
 /// How long an editor that mirrors its text ignores a selection after it wrote
 /// that text itself: 100 ms in Monaco (`screenReaderContentSimple.ts`).
 const MIRROR_DEAF: Duration = Duration::from_millis(130);
-/// How often such an editor is asked again, and how long it may take to say.
-const MIRROR_TRIES: usize = 5;
+/// How often such an editor is asked again, and how long it may take to say, the
+/// first time: on a busy computer it took more than a second, and asking anew
+/// sets it back, so it gets twice as long each time.
+const MIRROR_TRIES: u32 = 4;
 const MIRROR_ANSWER: Duration = Duration::from_millis(400);
+/// Monaco's copy holds 500 characters on each side of the caret, and ten lines.
+const SLIVER_CHARS: usize = 500;
 const MAX_NODES: usize = 20_000;
 /// The most children asked of a list, a table or a Chromium object at once
 /// (`children_to_search`).
@@ -143,6 +152,9 @@ pub enum Refusal {
     Selection,
     /// The field is a page editor's hidden one, not the text a person sees.
     HiddenField,
+    /// So is this one, and it is VS Code's, which shows its text once the
+    /// person changes a setting of its own.
+    HiddenInVsCode,
     /// The text before the caret doesn't end with what VOCO pasted.
     Moved,
     /// The field's offsets couldn't be settled.
@@ -181,6 +193,7 @@ impl Refusal {
             Self::NotActiveWindow => "You moved to another window or field before VOCO could fix your text. Click at the end of your dictation and press the fix shortcut again.",
             Self::Selection => "Some text is selected. Click at the end of your dictation and press the fix shortcut again.",
             Self::HiddenField => "This editor doesn't share its text, so VOCO can't fix it here. Correct it by hand.",
+            Self::HiddenInVsCode => "VS Code's editor hides its text. Set Accessibility Support to on in VS Code's settings, and VOCO can fix your dictations there. Correct this one by hand.",
             Self::Moved => "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.",
             Self::OffsetsUnsure => "VOCO couldn't tell exactly where the words are in this app. Correct them by hand.",
             Self::NotPlaced => "This app didn't let VOCO select the words to change. Press the fix shortcut to try once more, or correct them by hand.",
@@ -272,6 +285,46 @@ impl Bus {
             .ok()
     }
 
+    /// One question to each of `objects`, all asked at once, and their answers
+    /// in the same order: a walk waits once for each level of a tree, not once
+    /// for each object in it.
+    fn ask_all(
+        &self,
+        objects: &[Obj],
+        interface: &str,
+        method: &str,
+        args: Option<Variant>,
+    ) -> Vec<Option<Variant>> {
+        let context = glib::MainContext::new();
+        let answers = Rc::new(RefCell::new(vec![None; objects.len()]));
+        let left = Rc::new(Cell::new(objects.len()));
+        let _ = context.with_thread_default(|| {
+            for (index, obj) in objects.iter().enumerate() {
+                let (answers, left) = (answers.clone(), left.clone());
+                self.connection.call(
+                    Some(&obj.0),
+                    obj.1.as_str(),
+                    interface,
+                    method,
+                    args.as_ref(),
+                    None,
+                    gio::DBusCallFlags::NO_AUTO_START,
+                    CALL_TIMEOUT_MS,
+                    gio::Cancellable::NONE,
+                    move |answer| {
+                        answers.borrow_mut()[index] = answer.ok();
+                        left.set(left.get() - 1);
+                    },
+                );
+            }
+            // Each call ends by itself, answered or not, in CALL_TIMEOUT_MS.
+            while left.get() > 0 {
+                context.iteration(true);
+            }
+        });
+        answers.take()
+    }
+
     fn property(&self, obj: &Obj, interface: &str, name: &str) -> Option<Variant> {
         let reply = self.call(
             obj,
@@ -323,6 +376,20 @@ impl Bus {
             .get::<(i32, i32)>()
     }
 
+    /// Where the object is in its window.
+    fn place(&self, obj: &Obj) -> Option<(i32, i32)> {
+        let (x, y, _, _) = self
+            .call(
+                obj,
+                "org.a11y.atspi.Component",
+                "GetExtents",
+                Some((1u32,).to_variant()),
+            )?
+            .child_value(0)
+            .get::<(i32, i32, i32, i32)>()?;
+        Some((x, y))
+    }
+
     fn has(&self, obj: &Obj, state: u32) -> bool {
         self.states(obj) & (1 << state) != 0
     }
@@ -337,16 +404,33 @@ impl Bus {
 
     /// None when the object didn't answer.
     fn children_told(&self, obj: &Obj) -> Option<Vec<Obj>> {
-        let children = self
-            .accessible(obj, "GetChildren")?
-            .child_value(0)
-            .get::<Vec<(String, ObjectPath)>>()?;
-        Some(
-            children
-                .into_iter()
-                .filter(|(name, path)| !name.is_empty() && path.as_str() != "/org/a11y/atspi/null")
-                .collect(),
-        )
+        children_of(self.accessible(obj, "GetChildren")?)
+    }
+
+    /// The children of all of `objects`, as `children_to_search` gives them.
+    fn children_of_all(&self, objects: Vec<Obj>) -> Vec<Obj> {
+        let few: Vec<Obj> = self
+            .ask_all(
+                &objects,
+                "org.freedesktop.DBus.Properties",
+                "Get",
+                Some(("org.a11y.atspi.Accessible", "ChildCount").to_variant()),
+            )
+            .into_iter()
+            .zip(objects)
+            .filter(|(count, _)| {
+                count
+                    .as_ref()
+                    .and_then(|count| count.child_value(0).as_variant()?.get::<i32>())
+                    .is_some_and(|count| (1..=MAX_CHILDREN).contains(&count))
+            })
+            .map(|(_, obj)| obj)
+            .collect();
+        self.ask_all(&few, "org.a11y.atspi.Accessible", "GetChildren", None)
+            .into_iter()
+            .filter_map(|reply| children_of(reply?))
+            .flatten()
+            .collect()
     }
 
     /// The children of an object in these states to look for a field in, none
@@ -360,13 +444,17 @@ impl Bus {
         let dear = toolkit == CHROMIUM || states & (1 << STATE_MANAGES_DESCENDANTS) != 0;
         if dear
             && !self
-                .property(obj, "org.a11y.atspi.Accessible", "ChildCount")
-                .and_then(|count| count.get::<i32>())
+                .child_count(obj)
                 .is_some_and(|count| (0..=MAX_CHILDREN).contains(&count))
         {
             return Vec::new();
         }
         self.children(obj)
+    }
+
+    fn child_count(&self, obj: &Obj) -> Option<i32> {
+        self.property(obj, "org.a11y.atspi.Accessible", "ChildCount")?
+            .get::<i32>()
     }
 
     /// The object embedded in `obj`'s text where its caret stands, as a page
@@ -411,15 +499,14 @@ impl Bus {
 
     /// None when the object didn't answer.
     fn states_told(&self, obj: &Obj) -> Option<u64> {
-        self.accessible(obj, "GetState")
-            .and_then(|reply| reply.child_value(0).get::<Vec<u32>>())
-            .map(|words| {
-                words
-                    .iter()
-                    .take(2)
-                    .enumerate()
-                    .fold(0, |all, (i, word)| all | (u64::from(*word) << (32 * i)))
-            })
+        states_of(self.accessible(obj, "GetState")?)
+    }
+
+    fn states_of_all(&self, objects: &[Obj]) -> Vec<Option<u64>> {
+        self.ask_all(objects, "org.a11y.atspi.Accessible", "GetState", None)
+            .into_iter()
+            .map(|reply| states_of(reply?))
+            .collect()
     }
 
     fn role(&self, obj: &Obj) -> Option<u32> {
@@ -540,6 +627,27 @@ impl Bus {
     }
 }
 
+fn states_of(reply: Variant) -> Option<u64> {
+    reply.child_value(0).get::<Vec<u32>>().map(|words| {
+        words
+            .iter()
+            .take(2)
+            .enumerate()
+            .fold(0, |all, (i, word)| all | (u64::from(*word) << (32 * i)))
+    })
+}
+
+fn children_of(reply: Variant) -> Option<Vec<Obj>> {
+    Some(
+        reply
+            .child_value(0)
+            .get::<Vec<(String, ObjectPath)>>()?
+            .into_iter()
+            .filter(|(name, path)| !name.is_empty() && path.as_str() != "/org/a11y/atspi/null")
+            .collect(),
+    )
+}
+
 /// A field's text and caret, read whole.
 struct Read {
     text: String,
@@ -548,16 +656,38 @@ struct Read {
 
 fn read(bus: &Bus, obj: &Obj) -> Option<Read> {
     let count = bus.character_count(obj)?;
+    let counted = bus.text(obj, 0, count);
+    let whole = counted.as_ref().is_some_and(|text| {
+        UNITS
+            .iter()
+            .any(|unit| text.chars().map(|c| unit.width(c)).sum::<i32>() == count)
+    });
     // VTE counts characters in bytes, and asking for the rest of the text
     // (-1) reads it whole there; GTK 4's entry reads nothing for -1. The
-    // longer of the two is the whole text.
-    let text = match (bus.text(obj, 0, count), bus.text(obj, 0, -1)) {
-        (Some(counted), Some(rest)) if rest.len() > counted.len() => rest,
-        (Some(counted), _) => counted,
-        (None, rest) => rest?,
+    // longer of the two is the whole text. A long text takes an app a while to
+    // tell, so one that is as long as its count isn't asked for twice.
+    let mut text = match counted {
+        Some(counted) if whole => counted,
+        counted => match (counted, bus.text(obj, 0, -1)) {
+            (Some(counted), Some(rest)) if rest.len() > counted.len() => rest,
+            (Some(counted), _) => counted,
+            (None, rest) => rest?,
+        },
     };
     let caret = bus.caret(obj)?;
+    // A page's paragraph ends in a line break of its own, never drawn, that
+    // the editor drops or adds as it likes.
+    if text.ends_with('\n') && !ends_at(&text, caret) {
+        text.pop();
+    }
     (caret >= 0).then_some(Read { text, caret })
+}
+
+/// Whether `caret` is the end of `text`, whatever its offsets count.
+fn ends_at(text: &str, caret: i32) -> bool {
+    UNITS
+        .iter()
+        .any(|unit| text.chars().map(|c| unit.width(c)).sum::<i32>() == caret)
 }
 
 /// Rich-text fields store a space at a paste's edge as a no-break space.
@@ -571,10 +701,11 @@ fn fold(text: &str) -> String {
 fn as_shown<'a>(toolkit: &str, now: &Read, pasted: &'a str) -> &'a str {
     let shown = pasted.trim_end_matches(' ');
     let text = fold(&now.text);
-    let at_end = UNITS
-        .iter()
-        .any(|unit| now.caret == now.text.chars().map(|c| unit.width(c)).sum::<i32>());
-    if toolkit == CHROMIUM && at_end && !text.ends_with(' ') && text.ends_with(&fold(shown)) {
+    if toolkit == CHROMIUM
+        && ends_at(&now.text, now.caret)
+        && !text.ends_with(' ')
+        && text.ends_with(&fold(shown))
+    {
         shown
     } else {
         pasted
@@ -634,23 +765,44 @@ struct Field {
     mirror: Option<Mirror>,
 }
 
-/// VS Code's editor, Monaco, keeps its text elsewhere. With its screen reader
-/// support on it shows a copy in the focused element and follows a selection
-/// made there, but passes over one made just after it wrote the copy itself,
-/// and the copy shows the selection either way: a paste would then go in at the
-/// editor's own caret. The status bar says where that is, "Ln 1, Col 36
-/// (5 selected)", in numbers whatever the language.
+/// Monaco, the editor of VS Code and of many web pages, keeps its text
+/// elsewhere. For a screen reader it shows a copy in the focused element and
+/// follows a selection made there, but passes over one made just after it wrote
+/// the copy itself, and the copy shows the selection either way: a paste would
+/// then go in at the editor's own caret. `says` tells where that is.
 #[derive(Clone)]
 struct Mirror {
-    status: Obj,
+    says: Says,
     /// The line of the pasted text, and what its columns are ahead of the
     /// field's char indices: the pasted text is one line of one-column
     /// characters.
     line: usize,
     ahead: isize,
+    /// When VOCO first saw the copy as it is now: the editor wrote it before.
+    written: Instant,
+}
+
+/// What shows where Monaco's own caret stands.
+#[derive(Clone)]
+enum Says {
+    /// VS Code's status bar, "Ln 1, Col 36 (5 selected)", in numbers whatever
+    /// the language.
+    Bar(Obj),
+    /// The copy itself, a sliver that Monaco draws at its caret, as before it
+    /// took to `EditContext`.
+    Place,
 }
 
 impl Mirror {
+    fn new(says: Says) -> Self {
+        Self {
+            says,
+            line: 0,
+            ahead: 0,
+            written: Instant::now(),
+        }
+    }
+
     /// The status bar's item in the page `obj` is in, without which VOCO can't
     /// tell what the editor heard. The bar is the last part of the window.
     fn of(bus: &Bus, obj: &Obj) -> Option<Self> {
@@ -671,24 +823,26 @@ impl Mirror {
             if bus.role(&node) == Some(ROLE_STATUS_BAR) {
                 return children
                     .into_iter()
-                    .find(|item| {
-                        bus.attribute(item, "id").as_deref() == Some("status.editor.selection")
-                    })
-                    .map(|status| Self {
-                        status,
-                        line: 0,
-                        ahead: 0,
-                    });
+                    .map(|status| Self::new(Says::Bar(status)))
+                    .find(|mirror| mirror.is_there(bus));
             }
             stack.extend(children);
         }
         None
     }
 
+    fn is_there(&self, bus: &Bus) -> bool {
+        matches!(&self.says, Says::Bar(status)
+            if bus.attribute(status, "id").as_deref() == Some("status.editor.selection"))
+    }
+
     /// Line, column and, where text is selected, how many characters.
     fn told(&self, bus: &Bus) -> Option<Vec<usize>> {
+        let Says::Bar(status) = &self.says else {
+            return None;
+        };
         let name = bus
-            .property(&self.status, "org.a11y.atspi.Accessible", "Name")?
+            .property(status, "org.a11y.atspi.Accessible", "Name")?
             .get::<String>()?;
         name.split(|c: char| !c.is_ascii_digit())
             .filter(|digits| !digits.is_empty())
@@ -696,8 +850,14 @@ impl Mirror {
             .collect()
     }
 
-    /// Takes the caret's place, char index `caret`, as the editor says it.
-    fn stand(&mut self, bus: &Bus, caret: usize) -> bool {
+    /// Takes the caret's place, char index `caret` of `chars`, as the editor
+    /// says it.
+    fn stand(&mut self, bus: &Bus, chars: &[char], caret: usize) -> bool {
+        self.written = Instant::now();
+        if matches!(self.says, Says::Place) {
+            // A longer copy starts and ends elsewhere once the caret moves.
+            return chars.len() < SLIVER_CHARS;
+        }
         match self.told(bus).as_deref() {
             Some([line, column]) => {
                 self.line = *line;
@@ -711,7 +871,8 @@ impl Mirror {
     /// Makes `from..to`, char indices of `chars`, the editor's own selection, or
     /// puts its caret there where they are the same: asks until the editor says
     /// so itself. It hears what it passed over once it is asked anew, for
-    /// which the copy must show another place first.
+    /// which the copy must show another place first. `written` is when the copy
+    /// was first seen as it is.
     fn select(
         &self,
         bus: &Bus,
@@ -719,7 +880,11 @@ impl Mirror {
         chars: &[char],
         (from, to): (usize, usize),
         unit: Unit,
+        written: Instant,
     ) -> bool {
+        if matches!(self.says, Says::Place) {
+            return self.follow(bus, obj, chars, (from, to), unit, written);
+        }
         let mut wanted = vec![self.line, (to as isize + self.ahead).max(0) as usize];
         if to > from {
             wanted.push(to - from);
@@ -730,9 +895,10 @@ impl Mirror {
             (to + 1).min(chars.len())
         };
         let [from, to, beside] = [from, to, beside].map(|index| to_unit(chars, index, unit));
+        std::thread::sleep(MIRROR_DEAF.saturating_sub(written.elapsed()));
         for attempt in 0..MIRROR_TRIES {
-            std::thread::sleep(MIRROR_DEAF);
             if attempt > 0 {
+                std::thread::sleep(MIRROR_DEAF);
                 bus.set_caret(obj, beside);
                 std::thread::sleep(MIRROR_DEAF);
             }
@@ -741,7 +907,7 @@ impl Mirror {
             } else {
                 bus.select(obj, from, to, CHROMIUM);
             }
-            let until = Instant::now() + MIRROR_ANSWER;
+            let until = Instant::now() + MIRROR_ANSWER * (1 << attempt);
             while Instant::now() < until {
                 if self.told(bus).as_ref() == Some(&wanted) {
                     return true;
@@ -753,17 +919,81 @@ impl Mirror {
     }
 }
 
+impl Mirror {
+    /// `select` where the copy's own place says what the editor heard. A place
+    /// alone names no character, so each has to be reached from another: the
+    /// caret at `from`, at `to` and at `from` again, and then the selection,
+    /// which takes it to `to`'s place once more.
+    fn follow(
+        &self,
+        bus: &Bus,
+        obj: &Obj,
+        chars: &[char],
+        (from, to): (usize, usize),
+        unit: Unit,
+        written: Instant,
+    ) -> bool {
+        let beside = if to > 0 { to - 1 } else { to + 1 };
+        if beside > chars.len() {
+            return false;
+        }
+        let [from, to, beside] = [from, to, beside].map(|index| to_unit(chars, index, unit));
+        // Asks, and answers where the copy stands once it left `place`, for
+        // `wanted` where that is known.
+        let go = |range: (i32, i32), place: (i32, i32), wanted: Option<(i32, i32)>| {
+            if range.0 == range.1 {
+                bus.set_caret(obj, range.0);
+            } else {
+                bus.select(obj, range.0, range.1, CHROMIUM);
+            }
+            let until = Instant::now() + MIRROR_ANSWER;
+            while Instant::now() < until {
+                let now = bus.place(obj)?;
+                if now != place && wanted.is_none_or(|wanted| now == wanted) {
+                    return Some(now);
+                }
+                std::thread::sleep(POLL);
+            }
+            None
+        };
+        std::thread::sleep(MIRROR_DEAF.saturating_sub(written.elapsed()));
+        for attempt in 0..MIRROR_TRIES {
+            if attempt > 0 {
+                // From a place the first step can leave.
+                bus.set_caret(obj, to);
+                std::thread::sleep(MIRROR_DEAF);
+            }
+            let heard = || {
+                let start = bus.place(obj)?;
+                if from == to {
+                    let beside = go((beside, beside), start, None)?;
+                    return go((to, to), beside, None);
+                }
+                let first = go((from, from), start, None)?;
+                let last = go((to, to), first, None)?;
+                go((from, from), last, Some(first))?;
+                go((from, to), first, Some(last))
+            };
+            if heard().is_some() {
+                return true;
+            }
+        }
+        false
+    }
+}
+
 /// The focused, editable object with a Text interface in an active window. A
 /// window can go on calling itself active after focus left it, so every
 /// active window is looked at, and two that hold a focused field refuse.
-fn find_field(bus: &Bus) -> Result<Field, Refusal> {
+/// `before` is what `prepare` saw: a field it found is looked at first, and
+/// every other active window still in full.
+fn find_field(bus: &Bus, before: &mut Seen) -> Result<Field, Refusal> {
     let root = (
         "org.a11y.atspi.Registry".to_string(),
         path("/org/a11y/atspi/accessible/root").ok_or(Refusal::Unreadable)?,
     );
     bus.listen();
-    let mut deadline = Instant::now() + ACTIVE_DEADLINE;
-    let mut woken: Vec<Obj> = Vec::new();
+    let begun = Instant::now();
     let mut looks = 0;
     loop {
         let started = Instant::now();
@@ -777,47 +1007,70 @@ fn find_field(bus: &Bus) -> Result<Field, Refusal> {
         }
         let mut found: Vec<Result<Field, Refusal>> = Vec::new();
         let (mut active, mut read_only, mut unanswered) = (false, false, false);
-        for app in &apps {
+        let mut deadline = begun + ACTIVE_DEADLINE;
+        // All asked at once, so an app that doesn't answer costs its time once.
+        let mut windows = Vec::new();
+        for reply in bus.ask_all(&apps, "org.a11y.atspi.Accessible", "GetChildren", None) {
+            match reply.and_then(children_of) {
+                Some(some) => windows.extend(some),
+                None => unanswered = true,
+            }
+        }
+        for (window, states) in windows.iter().zip(bus.states_of_all(&windows)) {
+            unanswered |= states.is_none();
+            if states.unwrap_or(0) & (1 << STATE_ACTIVE) == 0 {
+                continue;
+            }
             if started.elapsed() > LOOK_DEADLINE {
                 unanswered = true;
                 break;
             }
-            let Some(windows) = bus.children_told(app) else {
-                unanswered = true;
-                continue;
-            };
-            for window in windows {
-                let states = bus.states_told(&window);
-                unanswered |= states.is_none();
-                if states.unwrap_or(0) & (1 << STATE_ACTIVE) == 0 {
-                    continue;
-                }
-                active = true;
-                let toolkit = bus.toolkit(&window);
+            active = true;
+            let known = before
+                .field
+                .as_ref()
+                .filter(|field| field.window == *window);
+            let toolkit = known.map_or_else(|| bus.toolkit(window), |field| field.toolkit.clone());
+            let walk = |top: &Obj| {
                 let mut walk = Walk {
                     bus,
                     toolkit: &toolkit,
                     started: Instant::now(),
                     nodes: 0,
                     read_only: false,
+                    blank: false,
                 };
-                match walk.focused_field(window.clone()) {
-                    Ok(Some((focused, obj))) => found.push(Ok(Field {
-                        obj,
-                        focused,
-                        window,
-                        toolkit,
-                        mirror: None,
-                    })),
-                    Err(reason) => found.push(Err(reason)),
-                    Ok(None) => {
-                        read_only |= walk.read_only;
-                        if toolkit == CHROMIUM && !woken.contains(&window) {
-                            bus.wake(&window);
-                            woken.push(window);
-                            deadline = Instant::now() + TREE_DEADLINE;
-                        }
+                let field = walk.focused_field(top.clone());
+                (field, walk.read_only, walk.blank)
+            };
+            let (field, passed, blank) = match known.map(|field| walk(&field.focused)) {
+                Some(answer @ (Ok(Some(_)) | Err(Refusal::Password | Refusal::Terminal), _, _)) => {
+                    answer
+                }
+                _ => walk(window),
+            };
+            read_only |= passed;
+            match field {
+                Ok(Some((focused, obj))) => found.push(Ok(Field {
+                    obj,
+                    focused,
+                    window: window.clone(),
+                    toolkit,
+                    mirror: None,
+                })),
+                Err(reason) => found.push(Err(reason)),
+                Ok(None) => {
+                    if toolkit != CHROMIUM {
+                        continue;
                     }
+                    let asked = before.woken.iter().find(|(woken, _)| woken == window);
+                    let asked = asked.map(|(_, when)| *when).unwrap_or_else(|| {
+                        bus.wake(window);
+                        before.woken.push((window.clone(), Instant::now()));
+                        Instant::now()
+                    });
+                    let wait = if blank { PAGE_DEADLINE } else { TREE_DEADLINE };
+                    deadline = deadline.max(asked + wait);
                 }
             }
         }
@@ -848,12 +1101,49 @@ fn find_field(bus: &Bus) -> Result<Field, Refusal> {
     }
 }
 
-/// Asks the active window, when it is Chromium's, for its page before it is
-/// needed: a fix starts with the person speaking, and a long page takes
-/// seconds to answer. Reads no text and changes nothing. Blocks.
+/// What one look at the desktop leaves for the next.
+#[derive(Default)]
+struct Seen {
+    field: Option<Field>,
+    /// The Chromium windows asked for their pages, which need it once, and
+    /// when they were.
+    woken: Vec<(Obj, Instant)>,
+}
+
+/// What `prepare` found, with its connection, for the fix that follows. Held
+/// while it looks: a fix asked for meanwhile waits for it.
+static PREPARED: Mutex<Option<(Instant, Bus, Seen)>> = Mutex::new(None);
+/// How long it is kept for a fix that never comes. A client that listens has
+/// every app tell of its windows.
+const KEEP_PREPARED: Duration = Duration::from_secs(90);
+
+fn prepared() -> std::sync::MutexGuard<'static, Option<(Instant, Bus, Seen)>> {
+    PREPARED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Finds the field while the person speaks. A browser's page takes a moment to
+/// show its text, a long one seconds, and LibreOffice's window is half a second
+/// to search. Only where the field is gets kept, and all of it is checked again
+/// before a change. Reads no text and changes nothing. Blocks.
 pub fn prepare() {
-    if let Some(bus) = Bus::connect() {
-        let _ = find_field(&bus);
+    let started = Instant::now();
+    {
+        let mut kept = prepared();
+        *kept = None;
+        let Some(bus) = Bus::connect() else { return };
+        let mut seen = Seen::default();
+        if let Ok(mut field) = find_field(&bus, &mut seen) {
+            let _ = typed_in(&bus, &mut field, None);
+            seen.field = Some(field);
+        }
+        *kept = Some((started, bus, seen));
+    }
+    std::thread::sleep(KEEP_PREPARED);
+    let mut kept = prepared();
+    if kept.as_ref().is_some_and(|(when, _, _)| *when == started) {
+        *kept = None;
     }
 }
 
@@ -883,21 +1173,26 @@ fn focus_elsewhere(bus: &Bus, field: &Field) -> bool {
         node = parent;
     }
     let started = Instant::now();
-    let mut stack = vec![field.window.clone()];
-    while let Some(node) = stack.pop() {
-        if Some(&node) == page.as_ref() || node == field.focused {
-            continue;
-        }
-        let states = bus.states(&node);
-        if started.elapsed() > FIND_DEADLINE
-            || (states & (1 << STATE_FOCUSED) != 0
-                && (states & (1 << STATE_EDITABLE) != 0 || !bus.is_page_root(&node)))
-        {
+    let mut level = vec![field.window.clone()];
+    while !level.is_empty() {
+        level.retain(|node| Some(node) != page.as_ref() && *node != field.focused);
+        let states = bus.states_of_all(&level);
+        if started.elapsed() > FIND_DEADLINE {
             return true;
         }
-        if states & (1 << STATE_SHOWING) != 0 {
-            stack.extend(bus.children_to_search(&node, &field.toolkit, states));
+        let has = |states: &Option<u64>, state: u32| states.unwrap_or(0) & (1 << state) != 0;
+        if level.iter().zip(&states).any(|(node, states)| {
+            has(states, STATE_FOCUSED) && (has(states, STATE_EDITABLE) || !bus.is_page_root(node))
+        }) {
+            return true;
         }
+        let shown = level
+            .into_iter()
+            .zip(&states)
+            .filter(|(_, states)| has(states, STATE_SHOWING))
+            .map(|(node, _)| node)
+            .collect();
+        level = bus.children_of_all(shown);
     }
     false
 }
@@ -905,7 +1200,8 @@ fn focus_elsewhere(bus: &Bus, field: &Field) -> bool {
 /// Whether a page's field is the one a person sees and types in, or why not.
 /// Asks for the field's size and never for a character's place, which would
 /// put Electron apps in their screen reader mode.
-fn typed_in(bus: &Bus, field: &mut Field) -> Result<(), Refusal> {
+/// `known` is where the editor says its caret stands, as `prepare` found it.
+fn typed_in(bus: &Bus, field: &mut Field, known: Option<Mirror>) -> Result<(), Refusal> {
     if !matches!(field.toolkit.as_str(), CHROMIUM | GECKO) {
         return Ok(());
     }
@@ -913,6 +1209,11 @@ fn typed_in(bus: &Bus, field: &mut Field) -> Result<(), Refusal> {
     // xterm.js, the terminal of VS Code and of web consoles.
     if class.contains("xterm") {
         return Err(Refusal::Terminal);
+    }
+    // MarkText's editor takes its caret from the keys pressed in it and passes
+    // over a selection made for it, so a paste goes in at the old caret.
+    if bus.attribute(&field.focused, "id").as_deref() == Some("ag-editor-id") {
+        return Err(Refusal::HiddenField);
     }
     // Firefox answers a first question about size only once its page has.
     let mut size = None;
@@ -922,10 +1223,21 @@ fn typed_in(bus: &Bus, field: &mut Field) -> Result<(), Refusal> {
     });
     match size {
         Some((width, height)) if width >= MIN_PAGE_FIELD.0 && height >= MIN_PAGE_FIELD.1 => {}
+        // Monaco's copy, unless it wraps its lines: the copy then stays where
+        // it is, whatever the editor hears.
+        Some((width, height)) if class.contains("inputarea") && width <= 2 && height > 0 => {
+            field.mirror = Some(Mirror::new(Says::Place));
+        }
+        _ if class.contains("native-edit-context") && Mirror::of(bus, &field.focused).is_some() => {
+            return Err(Refusal::HiddenInVsCode)
+        }
         _ => return Err(Refusal::HiddenField),
     }
     if class.contains("native-edit-context") {
-        field.mirror = Some(Mirror::of(bus, &field.focused).ok_or(Refusal::HiddenField)?);
+        let mirror = known
+            .filter(|mirror| mirror.is_there(bus))
+            .or_else(|| Mirror::of(bus, &field.focused));
+        field.mirror = Some(mirror.ok_or(Refusal::HiddenField)?);
     }
     Ok(())
 }
@@ -968,6 +1280,8 @@ struct Walk<'a> {
     nodes: usize,
     /// A focused text that can't be edited was passed.
     read_only: bool,
+    /// So was a page that shows nothing, not yet or not at all.
+    blank: bool,
 }
 
 impl Walk<'_> {
@@ -1075,6 +1389,10 @@ impl Walk<'_> {
                 }
             }
             let children = bus.children_to_search(&node, self.toolkit, states);
+            self.blank |= web
+                && children.is_empty()
+                && bus.role(&node) == Some(ROLE_DOCUMENT_WEB)
+                && bus.child_count(&node) == Some(0);
             stack.extend(children.into_iter().rev());
         }
         // A page says it has the focus with a field of it, which comes first.
@@ -1278,34 +1596,54 @@ fn wait_for(
 
 /// Waits until the text reads as `expected`, then leaves nothing selected
 /// and the caret at the end of the change, as the next paste needs them, and
-/// checks that it stays so.
-fn settle(bus: &Bus, field: &Field, expected: &[char], caret: usize, unit: Unit) -> bool {
+/// checks that it stays so for STEADY from `since`, when it first read so.
+fn settle(
+    bus: &Bus,
+    field: &Field,
+    expected: &[char],
+    caret: usize,
+    unit: Unit,
+    since: Option<Instant>,
+) -> bool {
     let Some(obj) = wait_for(bus, field, SETTLE_DEADLINE, |now| reads_as(now, expected)) else {
         return false;
     };
+    let since = since.unwrap_or_else(Instant::now);
     let obj = &obj;
-    bus.remove_selections(obj);
-    let want = to_unit(expected, caret, unit);
-    if let Some(mirror) = &field.mirror {
-        if !mirror.select(bus, obj, expected, (caret, caret), unit) {
-            return false;
+    // Most fields already stand so, and a page of a million characters takes
+    // Chromium 150 ms for each question about its caret or its selection.
+    let mut stood = field.mirror.is_none() && stands(bus, obj, expected, caret, unit);
+    if !stood {
+        bus.remove_selections(obj);
+        let want = to_unit(expected, caret, unit);
+        if let Some(mirror) = &field.mirror {
+            if !mirror.select(bus, obj, expected, (caret, caret), unit, since) {
+                return false;
+            }
         }
-    }
-    if bus.caret(obj) != Some(want) {
-        bus.set_caret(obj, want);
+        if bus.caret(obj) != Some(want) {
+            bus.set_caret(obj, want);
+        }
     }
     let deadline = Instant::now() + SETTLE_DEADLINE;
     loop {
-        if stands(bus, obj, expected, caret, unit) {
-            std::thread::sleep(STEADY);
-            if stands(bus, obj, expected, caret, unit) {
-                return true;
-            }
+        let steady = since.elapsed() >= STEADY;
+        if !stands(bus, obj, expected, caret, unit) {
+            stood = false;
+        } else if stood && steady {
+            return true;
+        } else {
+            stood = true;
         }
         if Instant::now() >= deadline {
             return false;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        // Twice at least, however long ago the text came.
+        std::thread::sleep(if stood {
+            STEADY.saturating_sub(since.elapsed()).max(POLL)
+        } else {
+            Duration::from_millis(50)
+        });
     }
 }
 
@@ -1360,8 +1698,13 @@ pub fn change(
     allowed: &dyn Fn() -> bool,
     paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
-    match Bus::connect() {
-        Some(bus) => change_on(&bus, pasted, edit, allowed, paste),
+    let kept = prepared().take();
+    let (bus, seen) = match kept {
+        Some((_, bus, seen)) => (Some(bus), seen),
+        None => (Bus::connect(), Seen::default()),
+    };
+    match bus {
+        Some(bus) => change_on(&bus, seen, pasted, edit, allowed, paste),
         None => FieldOutcome::Refused {
             reason: Refusal::Unreadable,
         },
@@ -1370,6 +1713,7 @@ pub fn change(
 
 /// The field as VOCO found it, and the change asked for: char indices of
 /// `chars`, offsets in `unit`.
+#[derive(Clone)]
 struct Plan<'a> {
     chars: Vec<char>,
     /// The caret, after the pasted text.
@@ -1463,17 +1807,22 @@ fn changed_since(
 
 fn change_on(
     bus: &Bus,
+    mut seen: Seen,
     pasted: &str,
     edit: &crate::correction::Edit,
     allowed: &dyn Fn() -> bool,
     paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     let refused = |reason| FieldOutcome::Refused { reason };
-    let mut field = match find_field(bus) {
+    let mut field = match find_field(bus, &mut seen) {
         Ok(field) => field,
         Err(reason) => return refused(reason),
     };
-    if let Err(reason) = typed_in(bus, &mut field) {
+    let known = seen
+        .field
+        .filter(|known| known.focused == field.focused)
+        .and_then(|known| known.mirror);
+    if let Err(reason) = typed_in(bus, &mut field, known) {
         return refused(reason);
     }
     field.obj = caret_object(bus, &field.obj, pasted);
@@ -1514,7 +1863,7 @@ fn change_on(
         Err(reason) => return refused(reason),
     };
     if let Some(mirror) = &mut field.mirror {
-        if !mirror.stand(bus, located.caret) {
+        if !mirror.stand(bus, &chars, located.caret) {
             return refused(Refusal::HiddenField);
         }
     }
@@ -1529,7 +1878,14 @@ fn change_on(
         untold,
         removed: false,
     };
-    if let Some(reason) = changed_since(bus, &field, &plan, allowed) {
+    // A paste asks all of it again, once the clipboard holds the new words:
+    // reading the text twice within a moment says nothing more.
+    let elsewhere = if editable_text {
+        changed_since(bus, &field, &plan, allowed)
+    } else {
+        keyboard_elsewhere(bus, &field).or_else(|| (!allowed()).then_some(Refusal::Locked))
+    };
+    if let Some(reason) = elsewhere {
         return refused(reason);
     }
     let mut removed = None;
@@ -1570,7 +1926,7 @@ fn change_on(
         (FieldOutcome::Refused { reason }, Some(words)) => {
             insert(bus, &field, &plan, &words);
             let (chars, caret) = plan.with(&words);
-            if settle(bus, &field, &chars, caret, plan.unit) {
+            if settle(bus, &field, &chars, caret, plan.unit, None) {
                 refused(reason)
             } else {
                 uncertain("the old words couldn't be put back")
@@ -1632,7 +1988,7 @@ fn edit_text(bus: &Bus, field: &mut Field, plan: &Plan) -> Edited {
         insert(bus, field, plan, plan.replacement);
     }
     let (fixed, caret) = plan.fixed();
-    if settle(bus, field, &fixed, caret, plan.unit) {
+    if settle(bus, field, &fixed, caret, plan.unit, None) {
         return Edited::Done(FieldOutcome::Changed {
             method: Method::EditableText,
         });
@@ -1690,6 +2046,7 @@ fn select_and_paste(
     paste: impl FnOnce(&str, &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>,
 ) -> FieldOutcome {
     let refused = |reason| FieldOutcome::Refused { reason };
+    let words = (plan.from, plan.to);
     let (from, to) = (plan.at(plan.from), plan.at(plan.to));
     let mut placing = Placing::NotAsked;
     let mut place = || {
@@ -1702,14 +2059,14 @@ fn select_and_paste(
         let placed = if from == to {
             field.mirror.as_ref().map_or_else(
                 || bus.set_caret(obj, from),
-                |mirror| mirror.select(bus, obj, &plan.chars, (plan.from, plan.to), plan.unit),
+                |mirror| mirror.select(bus, obj, &plan.chars, words, plan.unit, mirror.written),
             ) && soon(|| bus.caret(obj) == Some(from) && unselected(bus, obj))
         } else {
             // KTextEditor, Kate's and KWrite's, selects and leaves the caret
             // where it was: put it at the words' end and select them again.
             let select = || match &field.mirror {
                 Some(mirror) => {
-                    mirror.select(bus, obj, &plan.chars, (plan.from, plan.to), plan.unit)
+                    mirror.select(bus, obj, &plan.chars, words, plan.unit, mirror.written)
                 }
                 None => bus.select(obj, from, to, &field.toolkit),
             };
@@ -1739,17 +2096,36 @@ fn select_and_paste(
     let sent = paste(&[plan.replacement, plan.untold].concat(), &mut place);
     // Puts back the selection and the caret this left, where the next paste
     // or the person's next key would land.
-    let put_back = || settle(bus, field, &plan.chars, plan.caret, plan.unit);
+    let put_back = || settle(bus, field, &plan.chars, plan.caret, plan.unit, None);
     let reason = match (sent, placing) {
         (Ok(()) | Err(PasteFailure::Unknown), Placing::Ready) => {
-            let (fixed, caret) = plan.fixed();
+            // An editor that dropped the space at the dictation's end has it
+            // now: the paste brought its own.
+            let spaced = [plan.replacement, plan.untold].concat();
+            let spaced = Plan {
+                replacement: &spaced,
+                untold: "",
+                ..plan.clone()
+            };
             let holder = wait_for(bus, field, SETTLE_DEADLINE, |now| {
-                reads_as(now, &fixed) || plan.typed_into(now).is_some()
+                [plan, &spaced]
+                    .iter()
+                    .any(|plan| reads_as(now, &plan.fixed().0))
+                    || plan.typed_into(now).is_some()
             });
+            let has_space =
+                |obj| read(bus, obj).is_some_and(|now| reads_as(&now, &spaced.fixed().0));
+            let plan = if holder.as_ref().is_some_and(has_space) {
+                &spaced
+            } else {
+                plan
+            };
+            let (fixed, caret) = plan.fixed();
+            let since = holder.is_some().then(Instant::now);
             if holder.is_some_and(|obj| keep_typing_apart(bus, &obj, plan)) {
                 return uncertain("something was typed as the paste went in");
             }
-            if settle(bus, field, &fixed, caret, plan.unit) {
+            if settle(bus, field, &fixed, caret, plan.unit, since) {
                 return FieldOutcome::Changed {
                     method: Method::SelectAndPaste,
                 };
@@ -1938,12 +2314,15 @@ mod tests {
             );
             return;
         }
+        let mut copying = Duration::ZERO;
         let outcome = change(&pasted, &edit, &|| true, |text, between| {
             asked = true;
+            let copied = Instant::now();
             put(dir, "copy", text);
             if wait(&dir.join("copied")).as_deref() != Some("ok") {
                 return Err(PasteFailure::NotSent);
             }
+            copying = copied.elapsed();
             if !between() {
                 put(dir, "keys", "no");
                 return Err(PasteFailure::NotSent);
@@ -1956,7 +2335,9 @@ mod tests {
         });
         println!(
             "VOCO_FIX_E2E {}",
-            serde_json::json!({"outcome": outcome, "pasteAsked": asked, "ms": started.elapsed().as_millis() as u64})
+            serde_json::json!({"outcome": outcome, "pasteAsked": asked, "ms": started.elapsed().as_millis() as u64,
+                // The harness's own, slower than the app's.
+                "copyMs": copying.as_millis() as u64})
         );
     }
 

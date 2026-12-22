@@ -248,6 +248,7 @@ so it can fix text only in apps that share their text there.
 | Firefox and Thunderbird | The switch below. |
 | Qt apps, KDE's among them | The switch below on Wayland, and for some on X11. Apps built on Qt 5 mostly keep their text to themselves on Wayland even then. |
 | VS Code's editor | Its own `editor.accessibilitySupport` setting set to `on`, and its status bar showing, where VOCO checks the cursor. That setting is VS Code's screen reader support, and also changes a few other things in the editor. |
+| Code editors on web pages | CodeMirror 6 works. Monaco does in its older form where long lines don't wrap; its newer one, Ace and CodeMirror 5 keep their text to themselves. |
 | Terminals, and editors that keep their text to themselves | VOCO can't fix text there. It says so and changes nothing. |
 
 The switch is **Fix text in more apps** in VOCO's settings. Turn it on, then

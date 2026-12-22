@@ -88,6 +88,15 @@ with the harness that covers it ([proof](#proof)).
   so on both rungs `changed_since` asks again whether the keys would still go
   there, whether the screen is unlocked and, last, whether the text, caret and
   selection are the same, and nothing comes between that and the change.
+- `fix::prepare` finds the field at the key press, while the person speaks, so a
+  fix needn't search for it after they stop. It keeps only where the field is,
+  for `KEEP_PREPARED` at most. `find_field` looks there first and still asks
+  every window which is active, and every check of the text and the focus is
+  made anew. Never keep text, a caret or an answer about a password from it.
+- A field's questions are what a fix takes its time for: an app answers each on
+  the thread that draws it, and Chromium answers one about the caret or the
+  selection in time that grows with the page. Ask independent ones at once
+  (`Bus::ask_all`), and none whose answer a later check asks for anyway.
 - Two active windows that each hold a focused field refuse. Look for the field
   twice, `ACTIVE_DEADLINE` apart: a window can go on calling itself active, with
   nothing focused in it, while the one that has the keys hasn't said so yet.
@@ -123,6 +132,9 @@ with the harness that covers it ([proof](#proof)).
   attributes, which makes it build its pages' trees and keep them until it
   closes. That starts at the key press (`fix::prepare`), since a long page takes
   seconds.
+- A page that has built nothing yet is `blank` and gets `PAGE_DEADLINE`, since a
+  long one takes seconds; a page that shows its parts and no field gets
+  `TREE_DEADLINE`.
 - That works only where the app started with `QT_ACCESSIBILITY=1`, which Debian
   and Ubuntu set in every login, or with `org.a11y.Status` IsEnabled on. Firefox
   needs IsEnabled, or its own `accessibility.force_disabled` at -1. Nothing else
@@ -158,8 +170,10 @@ with the harness that covers it ([proof](#proof)).
   editor (`as_shown`). It clamps every offset before that space, so the fix
   pastes the words through the end of the dictation with a space of its own: the
   caret then stands where the next dictation belongs, and the old space, unseen,
-  stays after it. Test with text as a dictation leaves it, in pieces and with
-  that space (the harnesses' `dictated` case).
+  stays after it. An editor may drop that space instead: the paste brings it
+  back, and the text counts as fixed with or without it. Test with text as a
+  dictation leaves it, in pieces and with that space (the harnesses' `dictated`
+  case).
 - Chromium reads a selection back wrong after an emoji, by a rule
   `names_selection` inverts with proof. Never accept another unit or a selection
   that is merely near: that pasted one character off in the research.
@@ -172,6 +186,17 @@ with the harness that covers it ([proof](#proof)).
   since it reads back empty. It asks for the size alone: asking for a
   character's place switches on more of Chromium's accessibility, which Electron
   apps react to.
+- Monaco before it used `EditContext`, still on many pages, draws its copy one
+  pixel wide at its own caret. The copy's place then says what the editor heard,
+  but not which character it is at: `Mirror::follow` makes the editor go to the
+  words' start, their end and back before it trusts the selection. An editor that
+  wraps its lines keeps the copy in one place and refuses, and so does a copy of
+  `SLIVER_CHARS`, which moves its text along with the caret.
+- MarkText takes its caret from the keys pressed in it, so a paste goes in at the
+  old caret whatever is selected: `typed_in` refuses it by its editor's id.
+- A page's paragraph may end in a line break that is never drawn and that the
+  editor drops or adds with a change: `read` leaves it out unless the caret is
+  after it.
 - VS Code's editor with `editor.accessibilitySupport` on, class
   `native-edit-context`, shows a copy of its text and follows a selection made
   there, but passes over one made within 100 ms of its own writing. The copy
