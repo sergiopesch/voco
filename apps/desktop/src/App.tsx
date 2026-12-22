@@ -518,10 +518,10 @@ export function App() {
     startRequestRef.current = request;
     try {
       if (state.captureBackendMode !== "webkit") await nativeMicrophone.ensureDefault();
-      if (request.cancelled || useStore.getState().surface !== "hidden") return "The fix was cancelled.";
-      return toggle(FIX_TRIGGER, "start") ? null : "Try again.";
+      if (request.cancelled || useStore.getState().surface !== "hidden") return "The fix was cancelled. Press the fix shortcut to start again.";
+      return toggle(FIX_TRIGGER, "start") ? null : "Press the fix shortcut to try again.";
     } catch (cause) {
-      return request.cancelled ? "The fix was cancelled." : errorMessage(cause);
+      return request.cancelled ? "The fix was cancelled. Press the fix shortcut to start again." : errorMessage(cause);
     } finally {
       startRequestRef.current = null;
     }

@@ -1167,7 +1167,7 @@ async fn fix_text(heard: String) -> fix::FixReport {
         .await
         .unwrap_or_else(|_| fix::FixReport {
             outcome: "uncertain",
-            message: "VOCO's fix was interrupted. Check the field.".into(),
+            message: "VOCO's fix was interrupted, so your text may have changed. Read it through, and correct it by hand if it's wrong.".into(),
         })
 }
 
@@ -2005,6 +2005,7 @@ pub(crate) fn eval_fix(app_handle: &tauri::AppHandle, backend_used: &str) {
         trace_hotkey_event("fix_dropped_renderer_not_ready", Some(backend_used));
         return;
     }
+    fix::note_press();
     if let Err(error) = app_handle.emit_to("main", FIX_TEXT_EVENT, ()) {
         error!("Failed to emit the fix event: {error}");
     } else {
@@ -3206,6 +3207,7 @@ pub fn run() -> Result<(), String> {
                 // dictation and ignores it otherwise, so a lock never starts one.
                 desktop_session::watch_lock(move |said| {
                     trace_hotkey_event("session_locked_stop", Some(said));
+                    fix::note_lock();
                     // GNOME doesn't end a remote desktop session at the lock.
                     portal_keys::end();
                     // A toggle still waiting for the renderer came before the lock.

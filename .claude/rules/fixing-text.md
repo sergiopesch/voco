@@ -22,6 +22,11 @@ with the harness that covers it.
   give the research harness's decision on every case of
   `tests/fixtures/correction/rule-cases.json`, generated only with
   `scripts/generate-correction-cases.py`.
+- `form` writes the decided words in the text's own form and never changes which
+  words they are: a word in another's place takes its punctuation, a sentence
+  keeps its capital and its stop when it gains or loses a word, a small word the
+  recognizer capitalized after a pause loses the capital, and quotation marks
+  stay in pairs.
 - The fix's recording is local-only, like Say it: never pasted, copied,
   journaled or traced with its words. Its session start asks Rust to lean toward
   the last dictation's words (`fix_check`); Rust names them from what it pasted,
@@ -38,7 +43,12 @@ with the harness that covers it.
   a second.
 - The dictation shortcut, the tray's Stop and a second fix press all end the
   listening, and what was heard is still fixed. The lock ends it too, and then
-  nothing changes. Each fix says one thing, in one notification.
+  nothing changes, logind's request to lock included, which leaves no state to
+  read: `fix::note_lock` remembers it until the next press of the fix shortcut.
+  Ask `fix::allowed` before listening, before looking for the field and last of
+  all before a change.
+- Each fix says one thing, in one notification: what happened, and what to do
+  next.
 - The record of pasted text follows `correlated_desktop_paste`, by its
   recognition session: another dictation's first paste starts a new record, a
   `no-mutation` or `rejected` paste typed nothing and adds nothing, and an

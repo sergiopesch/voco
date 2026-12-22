@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isDictationActive } from "@/lib/activityMode";
-import { FIX_TRIGGER, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { FIX_TRIGGER, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { fixListenEnded, fixTitle, heardForFix, FIX_LISTEN, type FixListening } from "@/lib/fixListen";
 import { fixProblem, fixReady, fixText, showNotification } from "@/lib/tauri";
 import { useStore } from "@/store/useStore";
@@ -129,7 +129,7 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
   }
   if (busy.current || env.startPending()) return;
   if (state.surface !== "hidden") {
-    notify("Close VOCO's window first", "A fix changes the text field you dictated into, so VOCO's window has to be closed.");
+    notify("Close VOCO's window first", "VOCO fixes the text you dictated into another app. Close VOCO's window, click at the end of your dictation and press the fix shortcut again.");
     return;
   }
   // Setup's test and Say it are recordings of their own.
@@ -141,7 +141,7 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
       if (state.status !== "processing") env.toggle();
       const ended = await until(() => !isDictationActive(useStore.getState().status) && !env.dictationInProgress(), DICTATION_END_MS);
       if (!ended) {
-        notify("Nothing changed", "Your dictation was still finishing. Press the fix shortcut again.");
+        notify("Nothing changed", "Your dictation was still finishing. Wait for its last words, then press the fix shortcut again.");
         return;
       }
       // The dictation has said what went wrong itself.
@@ -160,13 +160,15 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
     }
     const { heard, problem } = await followFix(env.dictationInProgress, () => { env.toggle(FIX_TRIGGER, "stop"); });
     if (!heard) {
-      notify("Nothing changed", problem ?? "VOCO didn't hear the words to fix. Press the fix shortcut and say them again.");
+      notify("Nothing changed", problem === null
+        ? "VOCO didn't hear any words. Press the fix shortcut and say the right words with a word or two on each side."
+        : problem === STOPPED_AT_LOCK ? `${problem} Press the fix shortcut to try again.` : problem);
       return;
     }
     const report = await fixText(heard);
     notify(fixTitle(report.outcome), report.message);
   } catch (cause) {
-    notify("Nothing changed", cause instanceof Error ? cause.message : "VOCO couldn't fix that. Try again.");
+    notify("Nothing changed", cause instanceof Error ? cause.message : "VOCO couldn't fix that. Press the fix shortcut to try again.");
   } finally {
     busy.current = false;
   }

@@ -149,7 +149,7 @@ describe("the fix shortcut", () => {
     await settle();
     finish("(no speech detected)");
     await fixing;
-    expect(rust.showNotification.mock.calls.map(([, body]) => body)).toEqual([STOPPED_AT_LOCK, expect.stringContaining("didn't hear")]);
+    expect(rust.showNotification.mock.calls.map(([, body]) => body)).toEqual([`${STOPPED_AT_LOCK} Press the fix shortcut to try again.`, expect.stringContaining("didn't hear")]);
     expect(rust.fixText).not.toHaveBeenCalled();
   });
 
