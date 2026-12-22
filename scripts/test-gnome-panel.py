@@ -633,9 +633,14 @@ try:
     assert press('alt+shift+d') == released, 'Super+X must return the Alt chord to the application'
     # The fix shortcut, a grab and a lease of its own beside any dictation shortcut.
     fixed = (False, [('fix', '')])
-    # This nested Shell keeps every Super chord from the field, grabbed or not, so
-    # only what VOCO hears tells a released fix shortcut.
-    assert press('super+z')[1] == [], 'without VOCO naming it, Super+Z must not be grabbed'
+    def ungrabbed_fix():
+        # What VOCO heard of a Super+Z nothing grabs. GNOME 46's nested Shell keeps
+        # every Super chord from the field; in 50 and 51 the field types a z.
+        heard = press('super+z')[1]
+        assert entry.get_text() in ('Keep my dictated words', 'Keep my dictated wordsz'), entry.get_text()
+        entry.set_text('Keep my dictated words'); entry.set_position(-1)
+        return heard
+    assert ungrabbed_fix() == [], 'without VOCO naming it, Super+Z must not be grabbed'
     for accelerator, combo in (('<Super>x', 'super+x'), ('<Alt>d', 'alt+d'), (None, None)):
         state['fixAccelerator'] = '<Super>z';shortcut_state('idle', accelerator);mark = len(reservations)
         assert press('super+z') == fixed, f'Super+Z beside {accelerator}'
@@ -646,7 +651,7 @@ try:
     keys('keydown','Super_L','keydown','z');pump(.9);keys('keyup','z','keyup','Super_L');pump(.2)
     assert not leaked and actions[before:] == [('fix', '')], actions[before:]
     state['fixAccelerator'] = None;shortcut_state('idle','<Super>x')
-    assert press('super+z')[1] == [], 'a fix shortcut VOCO no longer names must be released'
+    assert ungrabbed_fix() == [], 'a fix shortcut VOCO no longer names must be released'
     assert press('super+x') == consumed, 'releasing the fix shortcut must keep dictation\'s'
     # Taken by something else in GNOME: said until VOCO has told the person, and
     # held as soon as the keys are free again.
