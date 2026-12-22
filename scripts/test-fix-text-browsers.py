@@ -382,6 +382,7 @@ def vscode_case(field_name, name, case, keyboard, x_env):
 
 def vscode_once(field_name, name, case, keyboard, x_env):
     before, after, expected, outcome = case
+    pasted, fixed = (DICTATED, DICTATED_FIXED) if after == "dictated" else (PASTED, FIXED)
     result = {"field": field_name, "case": name}
     if program("vscode") is None:
         return {**result, "unavailable": "no vscode"}
@@ -425,7 +426,8 @@ def vscode_once(field_name, name, case, keyboard, x_env):
                 pump(0.1)
             if line:
                 type_text(keyboard, x_env, line)
-        type_text(keyboard, x_env, PASTED)
+        for piece in PIECES if after == "dictated" else (PASTED,):
+            type_text(keyboard, x_env, piece)
         if after == "select":
             keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
         elif after == "caret":
@@ -434,9 +436,9 @@ def vscode_once(field_name, name, case, keyboard, x_env):
             type_text(keyboard, x_env, " ok")
         pump(0.8)
         start = text()
-        if start != before + PASTED + {"inside": AFTER, "type": " ok"}.get(after, ""):
+        if start != before + pasted + {"inside": AFTER, "type": " ok"}.get(after, ""):
             return {**result, "setup": True, "error": f"the file isn't as set up: {start!r}"}
-        report, final = run_fix(keyboard, x_env), FIXED
+        report, final = run_fix(keyboard, x_env, pasted), fixed
         if after == "twice" and report.get("outcome", {}).get("outcome") == "changed":
             report, final = run_fix(keyboard, x_env, FIXED, HEARD_BACK), PASTED
         pump(0.6)
