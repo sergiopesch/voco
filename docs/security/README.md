@@ -77,7 +77,8 @@ saying so. Before changing anything it checks that nothing is selected and
 that the text before the cursor ends with what VOCO typed last; otherwise it
 leaves the field alone. Afterwards it checks that the whole text reads back as
 fixed, and tells you to check the field when it doesn't. A fix made with a
-paste leaves the new words on the clipboard, as dictation does. It never changes the accessibility setting of your session.
+paste leaves the new words on the clipboard, as dictation does. VOCO never
+changes the accessibility setting of your session.
 
 Chromium browsers and Electron apps share a page's text only once a program asks
 for it. When you press the fix shortcut in one, VOCO asks its active window, and
@@ -197,9 +198,10 @@ every keyboard, passwords included. Access to `/dev/uinput` lets a program
 create devices, not read other keyboards. To use another policy, see
 [Access to /dev/uinput](../platform/README.md#access-to-devuinput).
 
-Passive evdev reads keyboards under `/dev/input`, which usually takes the
+Passive evdev reads keyboards under `/dev/input` in every Wayland session with
+the `.deb` or RPM, whatever your shortcut, and that usually takes the
 `input` group. Membership lets every program you run read every keystroke,
-passwords included. VOCO uses those events only to detect its shortcut and to
+passwords included. VOCO uses those events only to detect its two shortcuts and to
 wait for modifier keys to be released, and ignores its own virtual keyboard, but
 the group grants the same access to everything else you run. The GNOME
 companion, the IBus input source and a `voco --toggle` binding need no such

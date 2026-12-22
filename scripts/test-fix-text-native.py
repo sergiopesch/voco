@@ -12,12 +12,15 @@ back. Exits non-zero when any case fails.
 
 VOCO_FIX_SESSION picks the session: gnome-wayland (default), a headless GNOME
 Shell; kwin-wayland, KWin on a private Xvfb; or x11, a private Xvfb with KWin
-or Openbox. VOCO_FIX_FIELDS and VOCO_FIX_CASES name fields and cases, and
-VOCO_FIX_REPEATS runs them again. VOCO_FIX_RESULTS writes every result as JSON
+or Openbox. In x11, VOCO_FIX_OWN_PASTE=1 leaves the copy and the paste keys to
+VOCO itself, through all of fix.rs, instead of the harness.
+VOCO_FIX_FIELDS and VOCO_FIX_CASES name fields and cases, and VOCO_FIX_REPEATS
+runs them again. VOCO_FIX_RESULTS writes every result as JSON
 lines. GTK's own fields are test-fix-text.py's.
 
 A field is `app[@platform][+condition]`. Without them the app starts as the
-session starts it. @wayland and @x11 name its platform, +status sets org.a11y.Status IsEnabled in this private session before the app starts,
+session starts it. @wayland and @x11 name its platform, +status sets
+org.a11y.Status IsEnabled in this private session before the app starts,
 +status-late sets it once the app is up, +always-on sets
 QT_LINUX_ACCESSIBILITY_ALWAYS_ON for the app and +bus-property puts the
 accessibility bus's address on XWayland's root window. Each is a condition of
@@ -46,6 +49,9 @@ from fix_text_session import (  # noqa: E402
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
 SESSION = os.environ.get("VOCO_FIX_SESSION", "gnome-wayland")
+OWN_PASTE = os.environ.get("VOCO_FIX_OWN_PASTE") == "1"
+if OWN_PASTE and SESSION != "x11":
+    sys.exit("VOCO's own paste needs VOCO_FIX_SESSION=x11: elsewhere it types into the login's seat")
 QT_FIELD = str(Path(__file__).resolve().parent / "fixtures" / "fix-text-qt.py")
 
 
@@ -118,6 +124,11 @@ FORMATTED = '<p>Plan: <b>bold words</b>, <i>soft words</i> and <a href="https://
 BOLD = '<p>Plan: <b>all of this is bold. </b></p>'
 
 
+# What a dictation leaves: one paste for each piece, and a space at Stop.
+PIECES = ("Meet me", " at the beach", " on Friday.", " ")
+DICTATED = "".join(PIECES)
+
+
 def native_case(before="Dear Sam, ", after=None, wanted="changed", pasted=PASTED, heard=HEARD, fixed=FIXED, html=None,
                 fields=None):
     return {"before": before, "after": after, "wanted": wanted, "pasted": pasted, "heard": heard, "fixed": fixed,
@@ -130,6 +141,7 @@ def native_case(before="Dear Sam, ", after=None, wanted="changed", pasted=PASTED
 RICH = ("rich",)
 CASES_ALL = {
     "fixes": native_case(),
+    "dictated": native_case(after="dictated", pasted=DICTATED, fixed=DICTATED.replace("beach", "pier")),
     "after-a-line": native_case("Hello Sam,\nI hope to "),
     "accented": native_case("Café rendez-vous: "),
     "emoji-before": native_case("Hi 🙂 👩‍👩‍👧 é "),
@@ -533,7 +545,8 @@ def attempt(app, result, case):
         app.paste(pasted[half:])
         start = start_text + pasted[:half] + ("" if app.app in SINGLE_LINE else "\n") + pasted[half:]
     else:
-        app.paste(pasted)
+        for piece in PIECES if after == "dictated" else (pasted,):
+            app.paste(piece)
         start = start_text + pasted + kept
     wanted, fixed = case["wanted"], start_text + case["fixed"] + kept
     if app.app == "calc" and after == "line-inside":

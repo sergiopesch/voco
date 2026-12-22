@@ -410,8 +410,11 @@ def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD, meanwhile=None):
     keyboard, and what it reported."""
     folder = tempfile.mkdtemp(prefix="voco-fix-paste-")
     output = tempfile.TemporaryFile(mode="w+")
+    # VOCO's own copy and paste keys, which test-fix-text-native.py allows on X11.
+    own = ({**x_env, "XDG_SESSION_TYPE": "x11", "VOCO_FIX_E2E_OWN_PASTE": "1"}
+           if os.environ.get("VOCO_FIX_OWN_PASTE") == "1" else {})
     child = subprocess.Popen([sys.argv[1], "--ignored", "--exact", "fix_field::tests::fix_in_a_real_field", "--nocapture"],
-                             env={**os.environ, "VOCO_FIX_E2E_PASTED": pasted, "VOCO_FIX_E2E_HEARD": heard,
+                             env={**os.environ, **own, "VOCO_FIX_E2E_PASTED": pasted, "VOCO_FIX_E2E_HEARD": heard,
                                   "VOCO_FIX_E2E_PASTE_DIR": folder},
                              stdout=output, stderr=subprocess.STDOUT, text=True)
     serve_pastes(child, folder, keyboard, x_env, meanwhile)

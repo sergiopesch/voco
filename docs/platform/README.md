@@ -247,6 +247,12 @@ bar and it takes the pastes that follow. A lone Super opens nothing in an app.
 | X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. |
 | Any session, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
 
+The [fix shortcut](../everyday-use.md#fix-what-voco-typed), Super+Z, takes the
+same routes but for two: the IBus engine doesn't take it, and other Wayland
+desktops bind `voco --fix`. The GNOME panel takes it from version 26. With passive
+evdev it also reaches the app, and GTK fields type its z, which leaves VOCO
+nothing it can fix: use the panel or a binding there.
+
 With passive evdev, few apps act on Super+X, but browsers move the cursor to
 the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
 shortcut also reached the app" once per launch, with the fix for your desktop.
@@ -291,7 +297,8 @@ VOCO's grab comes back at once. The engine never edits text.
 
 ### Keyboard access for evdev
 
-Passive evdev reads keyboards under `/dev/input`, which usually takes the
+Passive evdev, which runs in every Wayland session with the `.deb` or RPM,
+whatever your shortcut, reads keyboards under `/dev/input`, which usually takes the
 `input` group. That group lets every program you run read every keystroke,
 passwords included, so prefer the GNOME companion, a `voco --toggle` binding or
 the IBus input source. VOCO finds keyboards as they appear, through inotify or

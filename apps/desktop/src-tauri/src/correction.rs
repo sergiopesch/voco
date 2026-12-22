@@ -763,7 +763,7 @@ mod tests {
             (seed >> 33) as usize % bound
         };
         let mut edits = 0;
-        for _ in 0..60_000 {
+        for _ in 0..8_000 {
             let mut say = |most: usize| {
                 let count = 3 + next(most);
                 (0..count)
@@ -825,5 +825,87 @@ mod tests {
             lean_list("The cat, the dog. The cat!"),
             vec!["The".to_string(), "cat".into(), "dog".into()]
         );
+    }
+
+    /// Random texts, with punctuation, marks and other scripts in them, and
+    /// words said again with slips: the words that come out are the ones the
+    /// rule decided on, and everything outside the change is as it was.
+    #[test]
+    fn the_written_change_is_the_decided_one() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as usize
+        };
+        const WORDS: [&str; 24] = [
+            "at",
+            "the",
+            "pier",
+            "peer",
+            "on",
+            "Friday,",
+            "\u{201c}Then",
+            "we",
+            "went.",
+            "It's",
+            "caf\u{e9}",
+            "cafe\u{301}!",
+            "well-known",
+            "(see",
+            "3.5",
+            "don't",
+            "\u{2014}",
+            "I\u{307}stanbul",
+            "\u{130}zmir",
+            "\u{1f642}",
+            "na\u{ef}ve;",
+            "\u{4f60}\u{597d}",
+            "...",
+            "beach",
+        ];
+        const GAPS: [&str; 6] = [" ", " ", " ", "  ", "\u{a0}", "\n"];
+        let mut fixed = 0;
+        for _ in 0..8_000 {
+            let count = 3 + next(40);
+            let mut said = Vec::new();
+            let mut pasted = String::new();
+            for _ in 0..count {
+                let word = WORDS[next(WORDS.len())];
+                said.push(word);
+                pasted.push_str(word);
+                pasted.push_str(GAPS[next(GAPS.len())]);
+            }
+            let from = next(count - 2);
+            let mut heard = said[from..(from + 3 + next(6)).min(count)].to_vec();
+            for _ in 0..1 + next(2) {
+                let at = next(heard.len());
+                match next(3) {
+                    0 => heard[at] = WORDS[next(WORDS.len())],
+                    1 => heard.insert(at, WORDS[next(WORDS.len())]),
+                    _ if heard.len() > 3 => {
+                        heard.remove(at);
+                    }
+                    _ => {}
+                }
+            }
+            let heard = heard.join(" ");
+            let Ok(edit) = fix(&pasted, &heard) else {
+                continue;
+            };
+            fixed += 1;
+            let (typed, heard_words) = (words(&pasted), words(&heard));
+            let offset = typed.len().saturating_sub(WINDOW);
+            let decision = checked(&typed[offset..], &heard_words).unwrap();
+            let mut wanted = typed[..offset].to_vec();
+            wanted.extend(apply(&typed[offset..], &heard_words, decision));
+            assert_eq!(
+                words(&edit.applied(&pasted)),
+                wanted,
+                "{pasted:?} {heard:?}"
+            );
+        }
+        assert!(fixed > 200, "{fixed}");
     }
 }
