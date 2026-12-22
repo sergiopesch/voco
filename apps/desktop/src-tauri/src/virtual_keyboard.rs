@@ -43,9 +43,10 @@ fn slot() -> MutexGuard<'static, Option<Keyboard>> {
 
 fn create() -> std::io::Result<VirtualDevice> {
     let mut keys = AttributeSet::<KeyCode>::new();
-    // Shift and Insert only: the kernel drops any key a device didn't declare,
-    // so this keyboard can't press Enter, Space or anything else that acts.
-    for key in [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_INSERT] {
+    // The paste's Shift and Insert, and what a fix by keys asks with
+    // (chord_keys.rs): the kernel drops any key a device didn't declare, so
+    // this keyboard can't press Enter, Space or anything else that acts.
+    for key in crate::chord_keys::KEYS {
         keys.insert(key);
     }
     VirtualDevice::builder()?
@@ -184,6 +185,31 @@ pub fn paste(modifier_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteE
         *keyboard = None;
     }
     result
+}
+
+/// Sends the chords of a fix by keys. True when all went out.
+pub(crate) fn chords(
+    chords: &[crate::fix_keys::Chord],
+    other_held: impl Fn(&[KeyCode]) -> Option<bool>,
+) -> bool {
+    if ensure().is_err() || require_active_session().is_err() {
+        return false;
+    }
+    let mut keyboard = slot();
+    let Some(Keyboard { device, created }) = keyboard.as_mut() else {
+        return false;
+    };
+    std::thread::sleep(ADD_SETTLE.saturating_sub(created.elapsed()));
+    crate::chord_keys::send(
+        chords,
+        |key, value| {
+            device
+                .emit(&[InputEvent::new(EventType::KEY.0, key.0, value)])
+                .map_err(|error| error.to_string())
+        },
+        other_held,
+        || std::thread::sleep(crate::chord_keys::GAP),
+    )
 }
 
 #[cfg(test)]

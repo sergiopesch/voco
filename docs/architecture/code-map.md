@@ -19,10 +19,14 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `fix.rs` — The record of the last dictation's pasted text, the lean list a fix's recording starts with, and the `fix_text` command, which turns a fix into a report that names no words.
 - `fix_field.rs` — The focused field, read and changed over the accessibility bus: the active-window, selection and caret checks, waking the active Chromium window, the caret's path through a page, the units, EditableText first, then selection and one paste, and the read-back.
 - `fix_field_tests.rs` — `fix_field.rs` against a scripted accessible app that fails, lies, hangs, types or loses the focus at a chosen call.
+- `fix_keys.rs` — A fix in an app that shares no text: asks the field with Shift+Page Up and Ctrl+Insert whether the text before the caret ends with what VOCO pasted, selects the words, pastes over them and reads the text again.
+- `fix_keys_tests.rs` — `fix_keys.rs` against a scripted app: editors, password fields and terminals, with typing, a lock or another window at every step, and pastes that come late or never.
+- `chord_keys.rs` — The chords `fix_keys.rs` may ask for, as keys and as the companion's names, and one run of them through a keyboard that can say whether a modifier is held.
+- `focused_window.rs` — Which window has the keyboard, from the X server, the companion, KWin or Sway, and whether it is a terminal, by the pseudo-terminal its process holds, or another kind VOCO's keys must not ask.
 - `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced.
 - `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock: logind's `LockedHint` and `Active` and, outside the snap, logind's `Lock` signal, the Xfce, Cinnamon and MATE screensavers on the session bus and the lockers known by their process; bounded logind discovery supports user-manager app launches.
 - `locker_processes.rs` — The screen lockers that report to nobody, by the names of their processes, and the look through `/proc` for one that runs in this login.
-- `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift and Insert, 12 ms between key events.
+- `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift, Insert and the keys of `chord_keys.rs`; a paste leaves 12 ms between key events.
 - `hyprland_keys.rs` — Paste keys sent by Hyprland itself: `sendshortcut` over its command socket, in its hyprlang or Lua form.
 - `wayland_keyboard.rs` — VOCO's keyboard inside Sway, of the virtual keyboard protocol, with the seat's keymap and its own modifiers.
 - `kwin_keystate.rs` — The modifiers KWin says are held, from one object of `org_kde_kwin_keystate` and a thread that keeps its last state.
@@ -378,6 +382,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-chromium-exact-field.mjs`, `chromium-background.test.cjs`, `chromium-content-lifecycle.test.cjs` — Extension scripts.
 - `test-native-desktop.py`, `test-native-desktop.sh`, `test-native-full-app.py`, `test-native-atspi.py`, `test-native-recovery-controls.py` — GTK and WebKit fields in a private X11 session.
 - `test-native-wayland.py`, `test-native-wayland.sh` — Wayland toolkit and lifecycle checks.
+- `test-fix-text-terminals.py` — What a fix by keys does to terminals and the shells and editors in them, as VOCO knows them and passed off as an unknown app.
 - `test-fix-text.py`, `test-fix-text-native.py`, `test-fix-text-browsers.py`, `fix_text_session.py` — One checked fix in real fields of GTK, Qt, KDE, LibreOffice and browsers, in private headless sessions, and the session, keyboard, clipboard and reading the three share.
 - `test-text-sharing.sh` — Settings' **Fix text in more apps** switch against a private session's own accessibility service.
 - `test-fix-gnome.py`, `evaluate-fix-speech.py` — Fixing by voice whole through the companion, and the leaned recognition on synthetic speech.

@@ -256,6 +256,11 @@ VOCO nothing it can fix: use the panel or a binding there.
 [Everyday use](../everyday-use.md#apps-voco-can-fix-text-in) lists the apps that
 share their text with a fix.
 
+In an app that shares none, a fix needs to know which window has the keyboard and
+to send more keys than a paste. The GNOME panel from version 27, X11, KDE Plasma
+and Sway do both. On GNOME without the panel, on Hyprland and through GNOME's
+portal it refuses.
+
 With passive evdev, few apps act on Super+X, but browsers move the cursor to
 the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
 shortcut also reached the app" once per launch, with the fix for your desktop.

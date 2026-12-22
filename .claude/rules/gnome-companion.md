@@ -44,6 +44,8 @@ keys it types are in [paste keys](paste-keys.md), and its grab is in
   in-place upgrade can't report old code as current. The metadata has no
   `version`: extensions.gnome.org replaces it with its own upload number and
   keeps `version-name`.
+  - Version 27 added `window` and `chords`. An older companion answers neither,
+    so a fix that needs them refuses.
   - After an upgrade, users re-run panel setup and sign out and back in. A copy
     Shell marked out of date at login (after a distribution upgrade, for
     example) awaits that login: setup may enable it and reports `restart`, never

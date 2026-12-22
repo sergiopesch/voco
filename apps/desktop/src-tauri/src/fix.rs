@@ -276,31 +276,75 @@ pub fn fix_text(heard: &str) -> FixReport {
     change_field(&dictation, &pasted, &edit)
 }
 
+/// VOCO's paste, whose keys go out once `place` says the words are selected.
+#[cfg(target_os = "linux")]
+fn paste_when(text: &str, place: &mut dyn FnMut() -> bool) -> Result<(), PasteFailure> {
+    crate::insertion::desktop_paste_after(text, || {
+        if allowed().is_ok() && place() {
+            Ok(())
+        } else {
+            Err(crate::insertion::InsertionError::no_mutation(
+                "The field didn't select the words.",
+            ))
+        }
+    })
+    .map(|_| ())
+    .map_err(|error| match error.outcome {
+        DeliveryOutcome::Uncertain => PasteFailure::Unknown,
+        DeliveryOutcome::NoMutation | DeliveryOutcome::Rejected => PasteFailure::NotSent,
+    })
+}
+
 #[cfg(target_os = "linux")]
 fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixReport {
     let _typing = typing();
-    let paste = |text: &str, place: &mut dyn FnMut() -> bool| {
-        crate::insertion::desktop_paste_after(text, || {
-            if allowed().is_ok() && place() {
-                Ok(())
-            } else {
-                Err(crate::insertion::InsertionError::no_mutation(
-                    "The field didn't select the words.",
-                ))
-            }
-        })
-        .map(|_| ())
-        .map_err(|error| match error.outcome {
-            DeliveryOutcome::Uncertain => PasteFailure::Unknown,
-            DeliveryOutcome::NoMutation | DeliveryOutcome::Rejected => PasteFailure::NotSent,
-        })
-    };
-    report(
-        dictation,
-        pasted,
-        edit,
-        crate::fix_field::change(pasted, edit, &|| allowed().is_ok(), paste),
-    )
+    let mut outcome = crate::fix_field::change(pasted, edit, &|| allowed().is_ok(), paste_when);
+    if let FieldOutcome::Refused { reason } = outcome {
+        if reason.unread() {
+            outcome = crate::fix_keys::change(&KeysDesk, pasted, edit, reason);
+        }
+    }
+    report(dictation, pasted, edit, outcome)
+}
+
+/// The person's desktop, for a fix by keys.
+#[cfg(target_os = "linux")]
+struct KeysDesk;
+
+#[cfg(target_os = "linux")]
+impl crate::fix_keys::Desk for KeysDesk {
+    fn window(&self) -> Option<crate::focused_window::Window> {
+        crate::focused_window::now()
+    }
+
+    fn allowed(&self) -> bool {
+        allowed().is_ok()
+    }
+
+    fn send(&self, chords: &[crate::fix_keys::Chord]) -> bool {
+        crate::insertion::send_chords(chords)
+    }
+
+    fn put(&self, text: &str) -> bool {
+        crate::insertion::hold_selections(text)
+    }
+
+    fn get(&self) -> Option<String> {
+        crate::insertion::read_clipboard()
+    }
+
+    fn paste(&self, text: &str, last: &mut dyn FnMut() -> bool) -> Result<(), PasteFailure> {
+        paste_when(text, last)
+    }
+
+    fn clock(&self) -> std::time::Duration {
+        static START: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
+        START.elapsed()
+    }
+
+    fn sleep(&self, time: std::time::Duration) {
+        std::thread::sleep(time);
+    }
 }
 
 /// Keeps the record in step with what the field holds now, and says what
@@ -333,6 +377,7 @@ fn report(
                 match method {
                     Method::EditableText => "editable-text",
                     Method::SelectAndPaste => "select-and-paste",
+                    Method::Keys => "keys",
                 }
             );
             FixReport {

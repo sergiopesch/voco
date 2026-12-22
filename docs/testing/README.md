@@ -234,6 +234,7 @@ key to the field with `--fix-application` and the full-application `fix` case.
 | `test-fix-text.py` | GTK 3 and GTK 4 entries and text views, gedit, GNOME Text Editor and a WebKitGTK textarea. Password and read-only fields must refuse. Its cases include text before the dictation in other scripts, repeated or long, turning away, typing or stopping the app during the fix, and undo after it | GNOME on Wayland |
 | `test-fix-text-browsers.py` | Text areas, inputs, password inputs and editable elements in Chromium, Electron, Firefox and WebKitGTK, and VS Code's editor, with the keys moved to another window, the address bar or the find bar too. The page reports itself; VS Code's file on disk says what a fix did | GNOME on Wayland. `VOCO_FIX_SESSION` picks the session's accessibility: `ubuntu` (default), `bare`, `enabled`, `enabled-late` or `gsettings` |
 | `test-fix-text-native.py` | Qt 5, Qt 6 and Qt Quick fields, Kate, KWrite, FeatherPad, Konsole, LibreOffice Writer, Calc and Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files, GNOME's own search, Kate's and Okular's find bars and Dolphin's filter. It undoes the fixes, fixes twice and dictates into the fields again | `VOCO_FIX_SESSION` is `gnome-wayland` (default), `kwin-wayland` or `x11`. On X11, `VOCO_FIX_OWN_PASTE=1` leaves the copy and the keys to VOCO |
+| `test-fix-text-terminals.py` | xterm, Konsole, GNOME Terminal, a VTE window, kitty, foot and Alacritty, each running bash, zsh, fish, Python, `cat`, Vim, `less` and a program that writes down every byte it gets. Nothing may run or change; `TOLD` marks a terminal passed off as an unknown app that handed its program the keys | GNOME on Wayland |
 | `test-text-sharing.sh` | None: it moves **Fix text in more apps** on and off through VOCO's code and reads the desktop's setting back | A private session bus |
 
 Each takes the library's test binary, whose path `cargo test --locked --lib --no-run`
@@ -244,6 +245,12 @@ export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
 VOCO_FIX_FIELDS=4-textview VOCO_FIX_CASES="fixes undo" \
   dbus-run-session -- /usr/bin/python3 scripts/test-fix-text.py TEST_BINARY
 ```
+
+`VOCO_FIX_KEYS=1` lets a fix in an app that shares no text ask with keys, as the
+desktop app does; without it such an app refuses. The harness then sends the keys
+and answers which window has them, so VOCO's own keyboards and the companion need
+their own suites. `MOVED` marks a refusal that left the text alone but moved the
+caret or the selection.
 
 `VOCO_FIX_FIELDS` and `VOCO_FIX_CASES` narrow a run; the scripts define the names,
 and leave out a case name they don't know, so check the count at the end.
@@ -268,7 +275,8 @@ them to its focused window. Keyboards come and go with each VOCO process. Only
 Shift+Insert is accepted. Any other key, a dropped
 event, or a keyboard that leaves before its grab or in the middle of a paste is
 rejected; the bridge then replays nothing more and the suite fails. So is a
-keyboard that declares any key but Shift and Insert: the bridge reads each
+keyboard that declares other keys than Shift, Insert and those of a fix by keys
+(`chord_keys.rs`), which the bridge doesn't replay: it reads each
 device's key bitmap (`EVIOCGBIT`) as it grabs it, so an extra key fails the suite
 even if VOCO never sends it.
 

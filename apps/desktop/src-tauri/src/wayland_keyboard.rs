@@ -222,19 +222,23 @@ fn key(wire: &mut Wire, key: KeyCode, value: i32, time: u32) -> io::Result<()> {
     )?;
     if key == KeyCode::KEY_LEFTSHIFT {
         let depressed = if value == 1 { SHIFT_MASK } else { 0 };
-        // zwp_virtual_keyboard_v1.modifiers: depressed, latched, locked, group
-        wire.send(
-            KEYBOARD,
-            2,
-            &[
-                Arg::Uint(depressed),
-                Arg::Uint(0),
-                Arg::Uint(0),
-                Arg::Uint(0),
-            ],
-        )?;
+        modifiers(wire, depressed)?;
     }
     Ok(())
+}
+
+fn modifiers(wire: &mut Wire, depressed: u32) -> io::Result<()> {
+    // zwp_virtual_keyboard_v1.modifiers: depressed, latched, locked, group
+    wire.send(
+        KEYBOARD,
+        2,
+        &[
+            Arg::Uint(depressed),
+            Arg::Uint(0),
+            Arg::Uint(0),
+            Arg::Uint(0),
+        ],
+    )
 }
 
 /// Makes the keyboard if this process has none. A compositor without the
@@ -332,6 +336,57 @@ pub fn paste() -> Result<Instant, PasteError> {
         *keyboard = None;
     }
     result
+}
+
+/// Sends the chords of a fix by keys. True when all went out.
+pub(crate) fn chords(chords: &[crate::fix_keys::Chord]) -> bool {
+    /// Control in an xkb keymap's modifier mask.
+    const CONTROL_MASK: u32 = 4;
+    let mut keyboard = slot();
+    if !matches!(ensure(&mut keyboard), Ok(true)) {
+        return false;
+    }
+    let Some(Keyboard { wire, made }) = keyboard.as_mut() else {
+        return false;
+    };
+    let mut down = 0;
+    let sent = crate::chord_keys::send(
+        chords,
+        |code, value| {
+            let mask = match code {
+                KeyCode::KEY_LEFTSHIFT => SHIFT_MASK,
+                KeyCode::KEY_LEFTCTRL => CONTROL_MASK,
+                _ => 0,
+            };
+            let time = made.elapsed().as_millis() as u32;
+            let state = [
+                Arg::Uint(time),
+                Arg::Uint(u32::from(code.code())),
+                Arg::Uint(value as u32),
+            ];
+            wire.send(KEYBOARD, 1, &state)
+                .and_then(|()| {
+                    down = if value == 1 {
+                        down | mask
+                    } else {
+                        down & !mask
+                    };
+                    if mask == 0 {
+                        return Ok(());
+                    }
+                    modifiers(wire, down)
+                })
+                .map_err(|error| error.to_string())
+        },
+        // This keyboard has only its own modifiers.
+        |_| None,
+        || std::thread::sleep(crate::chord_keys::GAP),
+    ) && wire.settle().is_ok();
+    wire.drop_files();
+    if !sent {
+        *keyboard = None;
+    }
+    sent
 }
 
 #[cfg(test)]

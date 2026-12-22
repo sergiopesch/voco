@@ -46,11 +46,10 @@ appear where you are typing, while you speak.
   word to check it, and if VOCO hears it wrong, teach VOCO how you say it.
 - **Fixes a word when you say it again.** Press `Super+Z`, say the right words
   with a word or two either side, and VOCO changes only those in what it typed
-  last. It works in fields that share their text with your desktop's
-  accessibility service, never in terminals or password fields, and
-  [says so when it can't](docs/everyday-use.md#fix-what-voco-typed). Firefox and
-  some other apps share theirs once you turn on **Fix text in more apps** in
-  VOCO's settings. On GNOME's Wayland session it needs the VOCO panel; the snap
+  last. It works in most fields, never in terminals or password fields, and
+  [says so when it can't](docs/everyday-use.md#fix-what-voco-typed). In apps
+  that don't share their text with your desktop's accessibility service, such as
+  Firefox, it uses the keyboard and the clipboard. On GNOME's Wayland session it needs the VOCO panel; the snap
   can't do it yet.
 - **Stays out of the way** in the system tray, or in the GNOME top bar with live
   microphone bars. It starts when you sign in, unless you turn that off.

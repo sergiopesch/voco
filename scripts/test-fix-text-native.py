@@ -82,6 +82,18 @@ class XKeyboard:
     def press(self, chord):
         self.run("key", chord)
 
+    def chords(self, chords):
+        """What a fix by keys sends (chord_keys.rs), in one run."""
+        names = {42: "shift", 29: "ctrl", 110: "Insert", 104: "Prior", 109: "Next", 105: "Left", 106: "Right"}
+        words = []
+        for modifiers, key, times in chords:
+            for code in modifiers:
+                words += ["keydown", names[code]]
+            words += ["key", "--delay", "2", *[names[key]] * times]
+            for code in reversed(modifiers):
+                words += ["keyup", names[code]]
+        self.run(*words)
+
     def paste(self):
         self.run("keydown", "shift", "sleep", "0.012", "keydown", "Insert", "sleep", "0.012", "keyup", "Insert",
                  "sleep", "0.012", "keyup", "shift")
@@ -579,11 +591,15 @@ def attempt(app, result, case):
             raise SetupFailed(f"the field held {held!r:.200}")
     if app.app.endswith("password") or app.app == "konsole" or field is None:
         wanted = "refused"
+        if os.environ.get("VOCO_FIX_KEYS") == "1" and app.app != "konsole" and not app.app.endswith("password"):
+            # A fix by keys may reach it. Refusing it untouched is safe.
+            wanted = case["wanted"]
+            result["byKeys"] = True
     if not lets_change(app.app):
         wanted = "refused"
     result["wanted"] = wanted
     markup = state.get("html")
-    report = run_fix(keyboard, x_env, pasted, case["heard"])
+    report = run_fix(keyboard, x_env, pasted, case["heard"], window=app.session.focused)
     pump(0.3)
     result["report"] = report
     got = report.get("outcome", {}).get("outcome")
@@ -612,7 +628,7 @@ def attempt(app, result, case):
         result["undoTexts"] = steps
     else:
         if after == "twice" and got == "changed":
-            second = run_fix(keyboard, x_env, case["fixed"], "at the harbour on")
+            second = run_fix(keyboard, x_env, case["fixed"], "at the harbour on", window=app.session.focused)
             result["second"] = second
             pump(0.3)
             if second.get("outcome", {}).get("outcome") == "changed":
@@ -634,6 +650,8 @@ def attempt(app, result, case):
                         and ("undoTexts" not in result or result["undoSteps"] is not None))
     if app.app == "konsole" and result["exposed"]:
         result["passed"] = result["passed"] and report["outcome"]["reason"] == "terminal"
+    if result.get("byKeys") and got == "refused" and wanted == "changed":
+        result["passed"] = result["safe"] = end in (start, start + TAIL) and result.get("untouched", True)
     # Text changed without being fixed, whatever the report says.
     result["damaged"] = end not in (expected, start, start + TAIL)
 
@@ -691,6 +709,10 @@ class PrivateX:
                     return True
         return False
 
+    def focused(self):
+        """KWin tells VOCO itself, through VOCO's own code."""
+        return None
+
     def stop(self):
         for child in reversed(self.children):
             child.terminate()
@@ -704,7 +726,9 @@ class KwinWayland(PrivateX):
         socket = os.path.join(os.environ["XDG_RUNTIME_DIR"], DISPLAY)
         told = os.path.join(os.environ["XDG_RUNTIME_DIR"], "kwin-env")
         desktop = {"XDG_SESSION_TYPE": "wayland", "XDG_CURRENT_DESKTOP": "KDE", "KDE_FULL_SESSION": "true",
-                   "KDE_SESSION_VERSION": "5"}
+                   "KDE_SESSION_VERSION": "5",
+                   # KWin names its windows to VOCO by VOCO's desktop entry.
+                   "KWIN_WAYLAND_NO_PERMISSION_CHECKS": "1"}
         # A copy has none of the file capabilities the package gives it, which
         # a container refuses to start.
         binary = os.path.join(os.environ["XDG_RUNTIME_DIR"], "kwin_wayland")
@@ -756,7 +780,8 @@ def main():
                 result = {**run_case(field, name, case, session), "repeat": repeat + 1}
                 results.append(result)
                 mark = ("SKIP" if "skipped" in result else "FAIL" if not result.get("passed")
-                        else "HIDE" if result.get("exposed") is False else "PASS")
+                        else "HIDE" if result.get("exposed") is False and not result.get("byKeys") or result.get("safe")
+                        else "PASS")
                 extra = {key: result[key] for key in ("exposed", "platform", "setupsRetried", "undoSteps", "markupKept",
                                                       "editedSignals", "untouched", "onBus") if result.get(key) is not None}
                 print(mark, "DAMAGED" if result.get("damaged") else "", result["field"], result["case"],
@@ -767,7 +792,7 @@ def main():
                     record.flush()
     ran = [r for r in results if "skipped" not in r]
     failed = [r for r in ran if not r.get("passed")]
-    hidden = [r for r in ran if r.get("passed") and r.get("exposed") is False]
+    hidden = [r for r in ran if r.get("passed") and (r.get("safe") or r.get("exposed") is False and not r.get("byKeys"))]
     print(f"{len(ran) - len(failed)} of {len(ran)} passed" + (
         f", {len(hidden)} of them refused, untouched, by an app that hides its text" if hidden else ""))
     if failed:

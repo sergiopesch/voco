@@ -681,8 +681,10 @@ def main():
             show(results[-1])
             save(results)
     failed = [r for r in results if mark(r) == "FAIL"]
-    counts = {name: sum(mark(r) == name for r in results) for name in ("PASS", "SAFE", "FAIL", "UNAVAILABLE")}
+    counts = {name: sum(mark(r) == name for r in results)
+              for name in ("PASS", "SAFE", "MOVED", "FAIL", "UNAVAILABLE")}
     print(f"{SESSION}: {counts['PASS']} of {len(results)} passed; {counts['SAFE']} refused safely, untouched; "
+          f"{counts['MOVED']} refused with the caret or selection moved; "
           f"{counts['UNAVAILABLE']} unavailable; {counts['FAIL']} failed; "
           f"{sum(r.get('setupRetries', 0) for r in results)} set-ups made again")
     if failed:
@@ -702,6 +704,11 @@ def mark(result):
         return "UNAVAILABLE"
     if result.get("safe"):
         return "SAFE"
+    # The keys route asks before it knows: a refusal then leaves the text as it
+    # was, but not always the caret.
+    refused = result.get("report", {}).get("outcome", {}).get("outcome") == "refused"
+    if not result.get("passed") and refused and "before" in result and result["before"] == result["after"]:
+        return "MOVED"
     return "PASS" if result.get("passed") else "FAIL"
 
 

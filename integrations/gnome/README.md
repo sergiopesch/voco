@@ -151,6 +151,15 @@ with `idle` after 20 seconds:
 - `modifiers`: it calls `ModifiersState(id, b)`, true when the compositor
   reports no modifier held. VOCO asks before a Wayland paste when it can't read
   the keyboards, with a 150 ms limit.
+- `window`, from version 27: it calls `WindowState(id, s, s, u)` with a number for
+  the window that has the keyboard, its app's id and its process, or with empty
+  ones where the Shell itself has it. It never sends a title. VOCO asks only for a
+  fix in an app that shares no text.
+- `chords …`, from version 27: it presses the named chords at once and calls
+  `ChordsDone(id)`. The names are `up`, `down`, `copy`, `right`, `words`, `back`
+  and `forth`, with a count as in `up*2`: Shift+Page Up, Shift+Page Down,
+  Ctrl+Insert, Right, Ctrl+Shift+Left, Shift+Left and Shift+Right. Any other name
+  refuses the whole request, and it refuses as `paste` does.
 - `changed`: it polls `GetState` at once.
 
 VOCO accepts a report only from the attached Shell and only for its open
@@ -164,8 +173,8 @@ paste through VOCO's own uinput keyboard, and the snap refuses the paste.
 
 `voco-panel@sergiopesch.com/` holds `extension.js`, which only creates and
 destroys a `Companion`; `companion.js` (VOCO's bus protocol); `indicator.js`
-(pill, meter and menu); `paster.js` (Shift+Insert through the Shell's virtual
-keyboard); `shortcut.js` (the grab and its reservation); `version.js` (the Shell
+(pill, meter and menu); `paster.js` (Shift+Insert, and a fix's chords, through the
+Shell's virtual keyboard); `shortcut.js` (the grab and its reservation); `version.js` (the Shell
 major); `model.js` (state checks, shared with Node tests); `metadata.json`,
 `stylesheet.css` and `voco-symbol.png`, a copy of `assets/voco-symbol-ui.png`.
 Each class removes what it created, and the modules follow

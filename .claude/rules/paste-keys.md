@@ -1,6 +1,6 @@
 ---
 paths:
-  - "apps/desktop/src-tauri/src/{virtual_keyboard,hyprland_keys,wayland_keyboard,wayland_wire,kwin_keystate,x11_keyboard,portal_keys,portal_eis,portal_fixture,panel}.rs"
+  - "apps/desktop/src-tauri/src/{virtual_keyboard,hyprland_keys,wayland_keyboard,wayland_wire,kwin_keystate,chord_keys,x11_keyboard,portal_keys,portal_eis,portal_fixture,panel}.rs"
   - "integrations/gnome/*/paster.js"
   - "packaging/udev/**"
   - "scripts/test-gnome-{panel,portals}*"
@@ -9,8 +9,15 @@ paths:
 
 # Paste keys
 
-Each way VOCO sends Shift+Insert. All of them send only Shift, Insert and their
+Each way VOCO sends Shift+Insert. A paste sends only Shift, Insert and their
 releases. Clipboard, timing and failure rules are in [delivery](delivery.md).
+
+A fix in an app that shares no text also sends the chords of `chord_keys.rs`,
+which select and copy and can't type, submit or delete
+([fixing text](fixing-text.md#asking-with-keys)). The companion, X11's XTEST, the
+wlroots virtual keyboard and `/dev/uinput` send them; the RemoteDesktop portal
+and Hyprland's shortcut send none, and the fix refuses there. Each refuses while
+a modifier is held, and lets go of its own modifiers whatever happens.
 
 ## The GNOME companion
 
@@ -88,8 +95,8 @@ releases. Clipboard, timing and failure rules are in [delivery](delivery.md).
   created at startup and reused for the process lifetime, never one per paste:
   the compositor adds a new device late and could lose its first keys, so a
   device younger than 500 ms waits before its first key.
-  - It declares only Shift and Insert and sends each event in its own report,
-    12 ms apart.
+  - It declares only Shift, Insert and the keys of `chord_keys.rs`, and sends
+    each event in its own report, a paste's 12 ms apart.
   - It reads the physical keyboards' modifiers once more just before Insert, as
     the portal's keyboard and the companion do: one that went down under its
     Shift would make the paste another chord, so Shift comes back up alone and

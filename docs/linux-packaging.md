@@ -89,7 +89,9 @@ still take focus.
 The entry runs `/usr/bin/voco` by its full path and lists
 `org_kde_kwin_keystate` in `X-KDE-Wayland-Interfaces`: KDE Plasma 6.3 to 6.5
 tell a program which modifiers are held only when its entry names that
-interface and the program's own path. The snap's entry, which snapcraft writes,
+interface and the program's own path. It lists
+`org_kde_plasma_window_management` too, which says which window has the
+keyboard, for a fix in an app that shares no text. The snap's entry, which snapcraft writes,
 runs `voco`. `npm run verify:devops` checks these fields.
 
 ## Documentation and licenses

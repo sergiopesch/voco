@@ -1,6 +1,6 @@
 ---
 paths:
-  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,correction,text_sharing}.rs"
+  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,fix_keys,fix_keys_tests,chord_keys,focused_window,correction,text_sharing}.rs"
   - "apps/desktop/src/hooks/useFixText*.ts"
   - "apps/desktop/src/lib/fixListen*.ts"
   - "apps/desktop/src/components/TextSharing*.tsx"
@@ -115,6 +115,47 @@ with the harness that covers it ([proof](#proof)).
   never taken for one where the paste landed beside typing: "beaches" already
   holds a new "beach".
 
+## Asking with keys
+
+Where a refusal means the app shares nothing (`Refusal::unread`), `fix_keys.rs`
+asks the field itself, through the clipboard. Accessibility always comes first:
+it changes less and proves more.
+
+- Ask only with Shift+Page Up, Shift+Page Down and Ctrl+Insert until a copy has
+  ended with the pasted text. xterm.js keeps all three from its program; it
+  passes on Shift+Left, Ctrl+Shift+Left and Right, and a shell types a "D" for
+  the first. Ctrl+C interrupts a program, and Ctrl+Shift+C opens developer
+  tools.
+- A native terminal does pass them on, so know the window first
+  (`focused_window.rs`). A terminal is known by the pseudo-terminal
+  (`/dev/ptmx`) its process holds open, which needs no list; names and menu
+  categories only add to that. A window whose process can't be read refuses.
+- Never leave a page selected while VOCO waits: a key pressed then replaces it.
+  A page is selected, copied and let go of in one run of keys, 1 ms apart
+  (`chord_keys.rs`). Only the words about to be written again stay selected, and
+  the paste puts those back if a key took them.
+- Use the clipboard, never the primary selection. Chromium puts a password's own
+  letters there when keys select them, and Firefox puts nothing there for a
+  selection made with Page Up. Ctrl+Insert copies nothing from a password field
+  in either.
+- With nothing selected, most apps copy nothing, but Monaco, VS Code and
+  CodeMirror copy the whole line, and Quill an empty text. So a first copy that
+  holds the dictation is no selection of the person's.
+- Every question starts from a marker VOCO put on the clipboard, so an answer is
+  never what was there before. After the paste the marker is the old words: a
+  paste that arrives late then writes them back as they were.
+- Before the text counts as fixed, the old words must no longer copy, and the
+  text before the caret must end with the fixed text after the same beginning.
+- Quill in Chromium leaves a last space it doesn't draw out of a copy and stands
+  before it, so VOCO pastes the space again.
+- Each run asks first whether the same window still has the keys, the screen is
+  unlocked and no modifier is held, and the last two again before each chord
+  where the keyboard can say.
+- What a run leaves behind: where nothing answers, as in a password field, the
+  selection the person had is gone, and with text after the caret that text is
+  selected instead. Never "repair" that with Right: nothing says it isn't a
+  terminal.
+
 ## Whether an app shares its text
 
 - Browsers keep a page's text to themselves until a client asks. A fix listens
@@ -209,9 +250,11 @@ with the harness that covers it ([proof](#proof)).
 [Fix suites](../../docs/testing/README.md#fix-suites) says what each harness
 covers and needs, and how to run one field or case of it.
 
-- `fix_field_tests.rs` runs in every `cargo test`, against a scripted app that
-  fails, lies, hangs, types or loses the focus at a chosen call: add the moment
-  there first, then prove it in the real app.
+- `fix_field_tests.rs` and `fix_keys_tests.rs` run in every `cargo test`,
+  against a scripted app that fails, lies, hangs, types or loses the focus at a
+  chosen call: add the moment there first, then prove it in the real app.
+- `VOCO_FIX_KEYS=1` lets the browser and native harnesses ask with keys too, and
+  `test-fix-text-terminals.py` shows what that does to terminals.
 - Report each platform and accessibility condition apart: a pass under one, such
   as with IsEnabled on, is never a pass by default, and a safe refusal counts as
   a refusal, never a pass.

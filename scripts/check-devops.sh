@@ -114,7 +114,8 @@ expected_desktop_fields = {
     # only then tell it which modifiers are held (kwin_keystate.rs). The
     # snap's entry, which snapcraft writes, runs `voco`.
     "Exec": "/usr/bin/voco",
-    "X-KDE-Wayland-Interfaces": "org_kde_kwin_keystate",
+    # And which window has the keys (focused_window.rs).
+    "X-KDE-Wayland-Interfaces": "org_kde_kwin_keystate,org_kde_plasma_window_management",
     "Icon": "voco",
     "Terminal": "false",
     # Tray first: VOCO can't complete a launcher's startup sequence (AGENTS.md).

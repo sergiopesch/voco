@@ -238,21 +238,35 @@ changes only that.
 
 ### Apps VOCO can fix text in
 
-VOCO reads and changes the field through your desktop's accessibility service,
-so it can fix text only in apps that share their text there.
+VOCO reads and changes the field through your desktop's accessibility service
+where the app shares its text there, as most GNOME apps, LibreOffice, Evolution
+and, on Ubuntu and Debian, Chrome and Electron apps do.
 
-| App | What it needs |
+Firefox, VS Code and many other apps share nothing. There VOCO does what you
+would do by hand. It selects the text before the cursor and copies it, and only
+when that ends with exactly what it typed, it selects the wrong words and pastes
+over them. Then it copies the text once more to check.
+
+- Text before the cursor, sometimes a few pages of it, is on the clipboard for a
+  moment. If you use a clipboard history, it may keep that text. VOCO doesn't,
+  and leaves the fixed words on the clipboard.
+- You may see text selected for a moment. Don't type until the notification
+  comes.
+- When the field holds something else, VOCO changes no text, but the cursor may
+  have moved.
+- It works in GNOME's Wayland session with the VOCO panel from version 27, in
+  X11 sessions, KDE Plasma and Sway, and not in Hyprland.
+
+| Where | What VOCO does |
 | --- | --- |
-| Most GNOME apps, LibreOffice and Evolution | Nothing. |
-| Chrome, Chromium and Electron apps | Nothing on Ubuntu and Debian; elsewhere, the switch below. |
-| Firefox and Thunderbird | The switch below. |
-| Qt apps, KDE's among them | The switch below on Wayland, and for some on X11. Apps built on Qt 5 mostly keep their text to themselves on Wayland even then. |
-| VS Code's editor | Its own `editor.accessibilitySupport` setting set to `on`, and its status bar showing, where VOCO checks the cursor. That setting is VS Code's screen reader support, and also changes a few other things in the editor. |
-| Terminals, and editors that keep their text to themselves | VOCO can't fix text there. It says so and changes nothing. |
+| Terminals, also on a web page, and password fields | Refuses. |
+| Remote desktops, virtual machines, games, spreadsheets that share nothing, Emacs and Vim | Refuses. |
+| One-line fields in Chrome and Electron apps, and in some Qt apps, that share nothing | Refuses. The switch below helps. |
+| Text that runs from right to left, in an app that shares nothing | May refuse. |
 
-The switch is **Fix text in more apps** in VOCO's settings. Turn it on, then
-close those apps and open them again. It turns on your desktop's own
-accessibility support:
+**Fix text in more apps** in VOCO's settings makes more apps share their text,
+so that VOCO can fix it without the clipboard. Turn it on, then close those apps
+and open them again. It turns on your desktop's own accessibility support:
 
 - Every app that supports accessibility then shares its text with the programs
   you run, which costs it some processor time and memory.
@@ -403,8 +417,7 @@ rm -f ~/.config/autostart/voco-login.desktop
   above about 56 kHz.
 - When it pastes, VOCO can't tell a password field from other fields, so don't
   dictate into one. The Chromium extension refuses password fields.
-- VOCO fixes only its last dictation, and only in fields that share their text
-  with the desktop's accessibility service. See
+- VOCO fixes only its last dictation, and not in every app. See
   [Fix what VOCO typed](#fix-what-voco-typed).
 - The speech model usually writes a comma or full stop only once it hears the
   next word. Where you pause between sentences, the full stop often comes a word
