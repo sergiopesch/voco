@@ -24,8 +24,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
-    DISPLAY, FIXED, HEARD, PASTED, GnomeWayland, Unprepared, active, focused_field, gtk_field, ours,
-    private, probe, pump, run_fix, text_of, type_text,
+    DISPLAY, FIXED, GTK_FIELDS, HEARD, PASTED, GnomeWayland, Unprepared, active, chosen, focused_field, gtk_field,
+    ours, private, probe, pump, run_fix, text_of, type_text,
 )
 from gi.repository import Atspi, GLib  # noqa: E402
 
@@ -89,6 +89,9 @@ CASES_ALL = {
     # They turn to it, or type, between VOCO's copy and its keys.
     "turned-away": (SAM, "turn", "notActiveWindow"),
     "typed-meanwhile": (SAM, "type-meanwhile", "moved"),
+    # Or while they speak, after VOCO has found the field.
+    "turned-speaking": (SAM, "turn-speaking", "moved"),
+    "typed-speaking": (SAM, "type-speaking", "moved"),
     # They type on from some moment of the fix, another each time: any outcome,
     # but never a lost or misplaced word.
     "typing-through": (SAM, "keep-typing", None),
@@ -99,12 +102,11 @@ CASES_ALL = {
     "undone": (SAM, "undo", None),
     "emoji-before": ("Hi 🙂 ", None, None),
 }
-CASES = {name: case for name, case in CASES_ALL.items()
-         if name in os.environ.get("VOCO_FIX_CASES", " ".join(CASES_ALL)).split()}
-FIELDS = os.environ.get("VOCO_FIX_FIELDS",
-                        "3-entry 3-textview 4-entry 4-textview gedit gnome-text-editor webkit-textarea "
-                        "3-password 4-hidden 4-passwordentry webkit-password "
-                        "3-readonly 3-readonlyentry 4-readonly 4-readonlyentry 3-rewriting").split()
+CASES = {name: CASES_ALL[name] for name in chosen("VOCO_FIX_CASES", CASES_ALL)}
+FIELDS = chosen("VOCO_FIX_FIELDS", [*GTK_FIELDS, "gedit", "gnome-text-editor", "webkit-textarea", "webkit-password"],
+                "3-entry 3-textview 4-entry 4-textview gedit gnome-text-editor webkit-textarea "
+                "3-password 4-hidden 4-passwordentry webkit-password "
+                "3-readonly 3-readonlyentry 4-readonly 4-readonlyentry 3-rewriting".split())
 # Fields VOCO never changes take one case each: the refusal, or, where the app
 # rewrites the text, no claim that it is as asked.
 ALWAYS = {"password": "password", "passwordentry": "password", "readonly": "readOnly", "readonlyentry": "readOnly",
@@ -192,7 +194,7 @@ def attempt(apps, env, result, case, keyboard, x_env):
     always = ALWAYS.get(kind(name))
     read_only = always == "readOnly"
     other = other_field = None
-    if happens in ("other", "turn"):
+    if happens in ("other", "turn", "turn-speaking"):
         other, other_field = open_field("3-entry", apps, env)
         type_text(keyboard, x_env, "another window", other_field, "another window")
     app, field = open_field(name, apps, env, focusable=not read_only)
@@ -219,6 +221,10 @@ def attempt(apps, env, result, case, keyboard, x_env):
     meanwhile, typed = {}, [0]
     if happens == "turn":
         meanwhile["copied"] = lambda: activate(other)
+    elif happens == "turn-speaking":
+        meanwhile["speaking"] = lambda: activate(other)
+    elif happens == "type-speaking":
+        meanwhile["speaking"] = lambda: keyboard.tap(keyboard.X)
     elif happens == "type-meanwhile":
         meanwhile["copied"] = lambda: keyboard.tap(keyboard.X)
     elif happens == "keep-typing":
@@ -286,7 +292,7 @@ def attempt(apps, env, result, case, keyboard, x_env):
         # The text before the paste as the field shows it, whatever it made of it.
         result["passed"] = got == "changed" and end == start[:len(start) - len(pasted)] + fixed
     else:
-        after = start + "x" if happens == "type-meanwhile" else start
+        after = start + "x" if happens in ("type-meanwhile", "type-speaking") else start
         result["passed"] = (got, reason) == ("refused", outcome) and end == after
     return result
 
@@ -315,7 +321,13 @@ def main():
                               json.dumps(result.get("error") or result.get("report"), ensure_ascii=False),
                               *([f"undone to {result['undone']!r}"] if "undone" in result else []), flush=True)
     failed = [r for r in results if not r.get("passed")]
-    print(f"{len(results) - len(failed)} of {len(results)} passed; "
+    # A case without a wanted outcome passes by a change or by a refusal.
+    refused = [r for r in results if r.get("passed") and CASES[r["case"]][2] is None and kind(r["field"]) not in ALWAYS
+               and r["report"]["outcome"]["outcome"] != "changed"]
+    if not results:
+        sys.exit("None of these cases applies to these fields: nothing ran")
+    print(f"{len(results) - len(failed) - len(refused)} of {len(results)} passed; "
+          f"{len(refused)} changed nothing where a fix was possible, untouched; {len(failed)} failed; "
           f"{sum(r['unprepared'] for r in results)} setups were repeated")
     if failed:
         print(json.dumps(failed, indent=1, ensure_ascii=False))

@@ -310,7 +310,25 @@ def pump(seconds):
         time.sleep(0.01)
 
 
+def chosen(variable, names, default=None):
+    """The names a run is narrowed to by an environment variable, else the
+    default ones or all. A name nobody knows ends the run: left out silently, a
+    run of nothing would pass."""
+    wanted = os.environ.get(variable)
+    if wanted is None:
+        return list(default if default is not None else names)
+    unknown = [name for name in wanted.split() if name not in names]
+    if unknown or not wanted.split():
+        sys.exit(f"{variable}: {f'no {unknown}' if unknown else 'names nothing'}. It takes: {' '.join(names)}")
+    return wanted.split()
+
+
+GTK_FIELDS = [f"{major}-{widget}" for major in "34" for widget in
+              ("entry", "textview", "password", "hidden", "readonly", "readonlyentry", "rewriting")] + ["4-passwordentry"]
+
+
 def gtk_field(major, widget, env, text=""):
+    assert f"{major}-{widget}" in GTK_FIELDS, f"no GTK field {major}-{widget}"
     return subprocess.Popen(["/usr/bin/python3.12", "-c", FIELD, major, widget, text], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -369,10 +387,20 @@ def reply(folder, name, text):
     os.rename(os.path.join(folder, name + ".part"), os.path.join(folder, name))
 
 
+# How long the person speaks, in which the app gets the field ready; longer
+# where they do something meanwhile.
+SPEAK_MS, SPEAKING_MS = os.environ.get("VOCO_FIX_SPEAK_MS", "800"), 4000
+
+
 def serve_pastes(child, folder, keyboard, x_env, meanwhile=None, timeout=60):
     """Answers the test binary's paste, as desktop_paste_after does: copy,
     let it check the field, then the keys. `meanwhile` is what the person or
-    the app does: `copied` once, between the two, `always` over and over."""
+    the app does: `speaking` once, after VOCO got the field ready and before it
+    looks for it again, `copied` once, between the copy and the keys, and
+    `always` over and over."""
+    if "speaking" in (meanwhile or {}):
+        pump(SPEAKING_MS / 2000)
+        meanwhile["speaking"]()
     copier = None
     deadline = time.monotonic() + timeout
     served = False
@@ -413,9 +441,10 @@ def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD, meanwhile=None):
     # VOCO's own copy and paste keys, which test-fix-text-native.py allows on X11.
     own = ({**x_env, "XDG_SESSION_TYPE": "x11", "VOCO_FIX_E2E_OWN_PASTE": "1"}
            if os.environ.get("VOCO_FIX_OWN_PASTE") == "1" else {})
+    speak = str(SPEAKING_MS) if "speaking" in (meanwhile or {}) else SPEAK_MS
     child = subprocess.Popen([sys.argv[1], "--ignored", "--exact", "fix_field::tests::fix_in_a_real_field", "--nocapture"],
                              env={**os.environ, **own, "VOCO_FIX_E2E_PASTED": pasted, "VOCO_FIX_E2E_HEARD": heard,
-                                  "VOCO_FIX_E2E_PASTE_DIR": folder},
+                                  "VOCO_FIX_E2E_PASTE_DIR": folder, "VOCO_FIX_E2E_SPEAK_MS": speak},
                              stdout=output, stderr=subprocess.STDOUT, text=True)
     serve_pastes(child, folder, keyboard, x_env, meanwhile)
     shutil.rmtree(folder, ignore_errors=True)

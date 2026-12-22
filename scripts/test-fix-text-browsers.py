@@ -48,7 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
-    DISPLAY, FIXED, PASTED, GnomeWayland, active, focused_field, gtk_field, private, probe, pump, run_fix,
+    DISPLAY, FIXED, PASTED, GnomeWayland, active, chosen, focused_field, gtk_field, private, probe, pump, run_fix,
     text_of, type_text,
 )
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
@@ -265,16 +265,23 @@ CASES_ALL = {
     "find-bar": ("Dear Sam, ", "find-bar", "Dear Sam, " + PASTED, "refused"),
     "other-window": ("Dear Sam, ", "other-window", "Dear Sam, " + PASTED, "refused"),
     "unreadable-window": ("Dear Sam, ", "unreadable-window", "Dear Sam, " + PASTED, "refused"),
+    # They move there while they speak, after VOCO has found the field.
+    "address-bar-speaking": ("Dear Sam, ", "address-bar", "Dear Sam, " + PASTED, "refused"),
+    "find-bar-speaking": ("Dear Sam, ", "find-bar", "Dear Sam, " + PASTED, "refused"),
+    "other-window-speaking": ("Dear Sam, ", "other-window", "Dear Sam, " + PASTED, "refused"),
     "twice": ("Dear Sam, ", "twice", "Dear Sam, " + PASTED, "changed"),
     "text-after": ("Dear Sam, ", "inside", "Dear Sam, " + FIXED + " 🙂 Best, Al", "changed"),
 }
 AFTER = " 🙂 Best, Al"
-BROWSER_CASES = ("address-bar", "find-bar", "other-window", "unreadable-window")
-CASES = {name: case for name, case in CASES_ALL.items()
-         if name in os.environ.get("VOCO_FIX_CASES", " ".join(CASES_ALL)).split()}
-FIELDS = os.environ.get("VOCO_FIX_FIELDS",
-                        " ".join(f"{app}-{kind}" for app in ("chromium", "electron", "firefox", "webkit")
-                                 for kind in ("textarea", "input", "password", "contenteditable", "paragraphs"))).split()
+AWAY = ("address-bar", "find-bar", "other-window", "unreadable-window")
+BROWSER_CASES = (*AWAY, "address-bar-speaking", "find-bar-speaking", "other-window-speaking")
+CASES = {name: CASES_ALL[name] for name in chosen("VOCO_FIX_CASES", CASES_ALL)}
+GTK = "3-entry 3-textview 4-entry 4-textview 3-password gedit gnome-text-editor".split()
+FIELDS = chosen("VOCO_FIX_FIELDS",
+                [*(f"{app}-{kind}" for app in WEB_APPS for kind in WEB_FIELDS), *(f"vscode-{kind}" for kind in VSCODE_FIELDS),
+                 *GTK],
+                [f"{app}-{kind}" for app in ("chromium", "electron", "firefox", "webkit")
+                 for kind in ("textarea", "input", "password", "contenteditable", "paragraphs")])
 
 
 def flat(text):
@@ -360,13 +367,21 @@ def web_attempt(app, result, kind, case, keyboard, x_env, number):
         keyboard.hold(None, [keyboard.LEFT] * 3)
     elif after == "type":
         type_text(keyboard, x_env, " ok")
-    elif after in ("address-bar", "find-bar"):
-        keyboard.hold(keyboard.CONTROL, [keyboard.L if after == "address-bar" else keyboard.F])
-    other = open_other(after, x_env) if after in ("other-window", "unreadable-window") else None
+    others = []
+
+    def turn_away():
+        if after in ("address-bar", "find-bar"):
+            keyboard.hold(keyboard.CONTROL, [keyboard.L if after == "address-bar" else keyboard.F])
+        elif after in AWAY:
+            others.append(open_other(after, x_env))
+    speaking = result["case"].endswith("-speaking")
+    if not speaking:
+        turn_away()
     try:
-        return web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env)
+        return web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env,
+                       {"speaking": turn_away} if speaking else None)
     finally:
-        if other:
+        for other in others:
             other.terminate()
             other.wait()
 
@@ -485,9 +500,9 @@ def open_other(which, x_env):
     return other
 
 
-def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env):
+def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env, meanwhile=None):
     single = kind in ("input", "password")
-    pump(0.6 if after in BROWSER_CASES else 0.3)
+    pump(0.6 if after in AWAY else 0.3)
     start = state()
     pasted, final = (DICTATED, DICTATED_FIXED) if after == "dictated" else (PASTED, FIXED)
     want_start = before + pasted + {"inside": AFTER, "type": " ok"}.get(after, "")
@@ -498,13 +513,18 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
     # A password input moves by its own steps around an emoji; it only has to
     # hold the dictation.
     wrong = pasted not in start["text"] if kind == "password" else read(start["text"]) != read(want_start)
-    if wrong or start["focused"] == (after in BROWSER_CASES):
+    whole = read(start["text"])
+    if wrong and whole.replace(" ", "") == read(want_start).replace(" ", "") and whole.count(pasted) == 1:
+        # An editor that reads a paste as Markdown drops the space at the end of
+        # the person's own text; the dictation itself is whole.
+        wrong, expected = False, whole.replace(pasted, final)
+    if wrong or start["focused"] == (after in AWAY and not meanwhile):
         return {**result, "setup": True, "error": f"the field isn't as set up: {start}"}
     if SESSION == "enabled-late":
         accessibility(True)
         pump(float(os.environ.get("VOCO_FIX_LATE_WAIT", "0")))
     status = accessibility()
-    report = run_fix(keyboard, x_env, pasted)
+    report = run_fix(keyboard, x_env, pasted, meanwhile=meanwhile)
     if after == "twice" and report.get("outcome", {}).get("outcome") == "changed":
         # The second fix starts from the first one's text and caret.
         report, final = run_fix(keyboard, x_env, FIXED, HEARD_BACK), PASTED
@@ -518,9 +538,10 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
     if os.environ.get("VOCO_FIX_DEBUG"):
         print("START", start, "\nEND", end, file=sys.stderr)
     got = report.get("outcome", {})
-    untouched = end == start
+    # The page lost the focus as they turned away.
+    untouched = {**end, "focused": None} == {**start, "focused": None} if meanwhile else end == start
     kept = result.get("statusKept", True)
-    if kind == "password" and after not in BROWSER_CASES:
+    if kind == "password" and after not in AWAY:
         result["passed"] = got.get("outcome") == "refused" and untouched and kept
         result["safe"] = result["passed"] and got.get("reason") != "password"
     elif outcome == "changed":
@@ -533,8 +554,8 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
         result["passed"] = got.get("outcome") == "refused" and untouched and kept
         # Without the field's text a refusal shows nothing about this case,
         # except where the keys went elsewhere, which is what it is about.
-        result["safe"] = (result["passed"] and after not in BROWSER_CASES
-                          and got.get("reason") in ("noField", "notShared", "unreadable"))
+        result["safe"] = (result["passed"] and after not in AWAY
+                          and got.get("reason") in ("noField", "notShared", "unreadable", "hiddenField", "hiddenInVsCode"))
     if not (result["passed"] or result["safe"]):
         result["html"] = [start["html"], end["html"]]
     return result
@@ -648,11 +669,6 @@ def attempt(app, result, before, after, expected, outcome, keyboard, x_env):
 
 
 def main():
-    native = "3-entry 3-textview 4-entry 4-textview 3-password gedit gnome-text-editor".split()
-    for field in FIELDS:
-        app, _, kind = field.partition("-")
-        assert (field in native or app in WEB_APPS and kind in WEB_FIELDS
-                or app == "vscode" and kind in VSCODE_FIELDS), f"No field is named {field}"
     with private(GnomeWayland) as session:
         keyboard, x_env = session.keyboard, session.x_env
         pages = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages)
@@ -667,7 +683,7 @@ def main():
         for number, (field, (name, case)) in enumerate(itertools.product(FIELDS, CASES.items())):
             app, _, kind = field.partition("-")
             if name in BROWSER_CASES and (app not in ("chromium", "firefox", "electron")
-                                          or app == "electron" and name.endswith("-bar")):
+                                          or app == "electron" and "-bar" in name):
                 continue
             # A terminal sends the arrow keys to its program.
             if kind == "xterm" and name == "caret-moved":
@@ -679,6 +695,8 @@ def main():
             else:
                 results.append(run_case(field, name, case, session.keyboard, session.x_env))
             show(results[-1])
+    if not results:
+        sys.exit("None of these cases applies to these fields: nothing ran")
     failed = [r for r in results if mark(r) == "FAIL"]
     counts = {name: sum(mark(r) == name for r in results) for name in ("PASS", "SAFE", "FAIL", "UNAVAILABLE")}
     print(f"{SESSION}: {counts['PASS']} of {len(results)} passed; {counts['SAFE']} refused safely, untouched; "
