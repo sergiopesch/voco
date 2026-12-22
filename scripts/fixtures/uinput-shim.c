@@ -2,7 +2,8 @@
  * stand-in for /dev/uinput, and each key it writes goes to the private X server that VOCO_UINPUT_DISPLAY
  * names, as XTEST keys. A compositor nested there gets them beside the tester's keys on one keyboard, so
  * their modifiers add up, as KWin adds up all keyboards'. It shows nothing of the kernel's device, its
- * udev permission or the compositor finding it. Only Shift and Insert pass.
+ * udev permission or the compositor finding it. Only a paste's keys and those of a fix by
+ * keys (chord_keys.rs) pass.
  *
  *   cc -shared -fPIC -o uinput-shim.so uinput-shim.c -ldl -lX11 -lXtst
  */
@@ -22,6 +23,14 @@
 /* VOCO also opens the device to see whether it may, with its keyboard already open. */
 static char devices[4096];
 static Display *display;
+
+static int known(int code) {
+    static const int keys[] = {KEY_LEFTSHIFT, KEY_LEFTCTRL, KEY_INSERT, KEY_PAGEUP, KEY_PAGEDOWN, KEY_HOME, KEY_LEFT, KEY_RIGHT};
+    for (size_t at = 0; at < sizeof keys / sizeof *keys; at++)
+        if (keys[at] == code)
+            return 1;
+    return 0;
+}
 
 static int ours(int fd) {
     return fd >= 0 && fd < (int)sizeof devices && devices[fd];
@@ -85,7 +94,7 @@ ssize_t write(int fd, const void *data, size_t size) {
     for (const struct input_event *event = data; (const char *)(event + 1) <= (const char *)data + size; event++) {
         if (event->type != EV_KEY)
             continue;
-        if (event->code != KEY_LEFTSHIFT && event->code != KEY_INSERT) {
+        if (!known(event->code)) {
             errno = EINVAL;
             return -1;
         }
