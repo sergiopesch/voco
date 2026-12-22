@@ -36,13 +36,17 @@ export class Companion {
         this._cancellable = new Gio.Cancellable();
         this._indicator = new VocoIndicator(extensionPath, action => this._action(action));
         Main.panel.addToStatusArea(uuid, this._indicator, 0, 'right');
-        this._paster = new Paster((method, parameters) => this._call(method, parameters, () => {}, () => {}));
+        this._paster = new Paster((method, parameters) => this._call(method, parameters, () => {}, () => {}), () => {
+            this._shortcut.typing();
+            this._fixShortcut.typing();
+        });
         const shortcut = (action, onTaken) => new Shortcut({
             onPressed: () => this._call('Action', new GLib.Variant('(ss)', [action, '']), () => {}),
             reserve: (accelerator, done, failed) =>
                 this._call('ReserveShortcut', new GLib.Variant('(s)', [accelerator]), result => done(result.deep_unpack()[0] === true), failed),
             onLost: () => this._retry(),
             onTaken,
+            underOwnShift: () => this._paster?.holdsShift() ?? false,
         });
         // The consumed chord is the ordinary toggle; VOCO decides Start or Stop.
         this._shortcut = shortcut('shortcut');

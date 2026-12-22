@@ -200,6 +200,10 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         *server = None;
         return Err(PasteError::NoMutation(NO_XTEST.into()));
     };
+    // A shortcut pressed while VOCO's Shift is down is another chord to the
+    // server, whose letter would reach the app instead of VOCO.
+    #[cfg(target_os = "linux")]
+    global_hotkey::under_shift(true);
     let result = gesture(
         |key, value| {
             let keycode = if key == KeyCode::KEY_INSERT {
@@ -213,6 +217,8 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
         gap,
     );
+    #[cfg(target_os = "linux")]
+    global_hotkey::under_shift(false);
     match result {
         Ok(inserted) => Ok(inserted),
         Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),

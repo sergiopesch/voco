@@ -7,6 +7,7 @@ import {SHELL_MAJOR} from './version.js';
 const KEY_SHIFT = 42;
 const KEY_INSERT = 110;
 const PASTE_GAP_MS = 12;
+const SHIFT_ECHO_MS = 100;
 // What a held shortcut leaves pressed: Shift+Insert under it is another chord.
 const MODIFIERS = Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK |
     Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK |
@@ -24,11 +25,21 @@ export function modifiersClear(modifiers = MODIFIERS) {
 // device to settle, portal dialog or screen-sharing indicator. GNOME disables
 // the extension at the lock screen, so it can't type there.
 export class Paster {
-    // report(method, parameters) sends PasteDone or PasteRefused to VOCO.
-    constructor(report) {
+    // report(method, parameters) sends PasteDone or PasteRefused to VOCO;
+    // onTyping() runs just before the first key of a paste.
+    constructor(report, onTyping = () => {}) {
         this._report = report;
+        this._onTyping = onTyping;
+        this._shiftUpUs = 0;
         this._keyboard = null;
         this._paste = null;
+    }
+
+    // Whether this keyboard's Shift is down, or was so lately that a key pressed
+    // under it may only be arriving now.
+    holdsShift() {
+        return Boolean(this._paste?.held.has(KEY_SHIFT)) ||
+            GLib.get_monotonic_time() - this._shiftUpUs < SHIFT_ECHO_MS * 1000;
     }
 
     // Shift, Insert and their releases, PASTE_GAP_MS apart, then PasteDone with
@@ -58,6 +69,8 @@ export class Paster {
                 paste.held.add(code);
             else
                 paste.held.delete(code);
+            if (code === KEY_SHIFT)
+                this._shiftUpUs = GLib.get_monotonic_time();
         };
         const steps = [
             () => key(KEY_SHIFT, true),
@@ -76,6 +89,7 @@ export class Paster {
             () => key(KEY_INSERT, false),
             () => key(KEY_SHIFT, false),
         ];
+        this._onTyping();
         let next = 0;
         const run = () => {
             paste.sourceId = 0;

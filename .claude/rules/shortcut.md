@@ -54,6 +54,14 @@ shortcuts is in [the snap's shortcut](snap-shortcut.md).
   Super as held from that key's press to its release. A save the shortcut's
   route refuses says why and keeps the editor open.
 
+- VOCO's own paste keys hold Shift for 36 ms, and the desktop adds that Shift to
+  a chord pressed meanwhile: the grab then didn't match, the press was lost and
+  its letter typed into the app. So X11's actor (`under_shift` in
+  vendor/global-hotkey) and the companion (`typing()` in `shortcut.js`) hold the
+  chord with Shift too, only around a paste, and count it only under VOCO's own
+  Shift. `VOCO_FIX_RACE` in `test-fix-gnome.py` presses fast chords as VOCO's
+  Shift goes down.
+
 ## The companion's grab
 
 - The companion grabs the configured preset, Super+X, Alt+D or Alt+Shift+D, at
@@ -107,6 +115,10 @@ shortcuts is in [the snap's shortcut](snap-shortcut.md).
   grab decides whether a registration succeeded; the others' errors are ignored,
   and unregistering removes them all. The full-app `super-key` case covers it
   with a stand-in that keeps Super the same way.
+- The grab is on the key that types the letter in the layout in use, and moves
+  when the layout changes; without the letter in any layout, as a Russian one
+  alone, it is the key that has it on every other keyboard
+  (`Layout` in vendor/global-hotkey).
 
 ## IBus
 

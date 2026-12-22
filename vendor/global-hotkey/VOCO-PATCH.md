@@ -10,7 +10,7 @@ use the vendored examples or their development dependencies.
 
 Both VOCO and tauri-plugin-global-shortcut must resolve to this single patched
 copy; `scripts/verify-shortcut-backport.py` rejects a split graph. The crate's
-public API is upstream's.
+public API is upstream's and, on Linux, one function more, `under_shift`.
 
 The actor waits on the X11 connection fd and a nonblocking UnixStream command signal
 with `libc::poll`; idle operation has no periodic wakeup. Command senders queue
@@ -25,7 +25,8 @@ Event draining is bounded so a continuous backlog cannot starve command handling
 indefinitely. Registration/unregistration propagate actor send or reply-channel
 failure instead of reporting success after actor shutdown.
 
-Modified upstream files: `Cargo.toml` and `src/platform_impl/x11/mod.rs`. New
+Modified upstream files: `Cargo.toml`, `src/lib.rs`, which exports `under_shift`,
+and `src/platform_impl/x11/mod.rs`. New
 production module: `src/platform_impl/x11/wake.rs`. The X11 actor's
 bulk-registration response now sends one terminal result, avoiding a bounded
 reply-channel deadlock on a partial registration failure. Unregister checks all
@@ -43,6 +44,20 @@ whose own grab covers it. Only the root grab decides whether a registration
 succeeded; errors from the other windows are ignored, since a window can vanish
 and another client may hold the same grab on it. Unregistering removes the
 grabs from the root and from its children.
+
+`under_shift` is for a program that types with Shift itself, as VOCO's paste keys
+do. The X server adds that Shift to a shortcut pressed meanwhile, whose letter
+then reached the focused window. Between `under_shift(true)`, which returns once
+the server has the grabs, and `under_shift(false)`, each hotkey is also grabbed
+with Shift and that chord counts as the hotkey, unless it is a hotkey of its own.
+
+Each hotkey is grabbed on the key that types its letter in the layout in use,
+else in another of the keyboard's layouts, else where every keyboard has that
+key, as for a layout without Latin letters. Upstream takes the first key with the
+letter in any layout, once: with a German layout beside the active English one
+Super+Z was grabbed as Super+Y, and with a Russian one alone registration failed.
+The actor selects the XKB events for another keymap and another layout, and moves
+the grabs.
 
 Tests live beside the new module and in the X11 actor. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
