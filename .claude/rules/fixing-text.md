@@ -156,8 +156,12 @@ it changes less and proves more.
   Then look again (`still_there`) at the last word, its end and one character: a key
   pressed between the copy and the key that lets go replaces what is selected, and
   the copy still reads right. Each look puts less at stake than the one it checks.
-- Slate follows the page's selection a moment later, so wait (`FOLLOWS`) between
-  the Right that lets go and the next selection.
+- Slate and CKEditor follow the page's selection a moment later (`FOLLOWS`). A
+  copy in the same run as the keys that select may read an earlier selection, and
+  a paste then replaces more than was read: "the beach pier". So the words to
+  change are selected in one run, and copied in another after that wait. Only the
+  question, which must let go at once, copies in its own run, and it changes
+  nothing.
 - Quill in Chromium leaves a last space it doesn't draw out of a copy and stands
   before it, so VOCO pastes the space again.
 - Each run asks first whether the same window still has the keys, the screen is

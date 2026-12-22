@@ -91,9 +91,10 @@ const NO_ANSWER: Duration = Duration::from_millis(140);
 const ANSWER: Duration = Duration::from_millis(600);
 /// An answer that no longer changes for this long is the whole one.
 const CALM: Duration = Duration::from_millis(40);
-/// An editor that keeps a selection of its own, as Slate, takes this long to
-/// follow the page's after Right, and undoes what is selected before it has.
-const FOLLOWS: Duration = Duration::from_millis(60);
+/// An editor that keeps a selection of its own, as Slate and CKEditor, takes up
+/// to this long to follow the page's. Before it has, it may undo what is
+/// selected next, and a paste goes to where its own selection was.
+const FOLLOWS: Duration = Duration::from_millis(120);
 /// How often the paste is waited for, and the text read again after it.
 const PASTE_TRIES: usize = 8;
 const READ_TRIES: usize = 4;
@@ -226,6 +227,12 @@ impl Field<'_> {
         }
     }
 
+    fn follow(&self) {
+        if !self.qt {
+            self.desk.sleep(FOLLOWS);
+        }
+    }
+
     /// Lets go of a selection that ends at the caret, once the app has shown it
     /// selects text: a terminal would take Right for its program.
     fn let_go(&self, then: Refusal) -> FieldOutcome {
@@ -328,7 +335,13 @@ impl Field<'_> {
         if line.is_some_and(|line| !line.trim().is_empty() && !of_this(&line)) {
             return refused(Refusal::Selection);
         }
-        let (head, pages) = match self.ask(&self.pasted, BLANK, 1, false) {
+        // An editor busy following the page's selection may miss the first
+        // question. A second one does no more than the first where none answers.
+        let asked = match self.ask(&self.pasted, BLANK, 1, false) {
+            Asked::Silent => self.ask(&self.pasted, BLANK, 1, false),
+            asked => asked,
+        };
+        let (head, pages) = match asked {
             Asked::Holds { head, pages, .. } => (head, pages),
             Asked::Other if self.qt => return refused(Refusal::Moved),
             Asked::Other => {
@@ -354,7 +367,7 @@ impl Field<'_> {
             if let Err(reason) = self.send(&back_to_the_caret(pages)) {
                 return Err(self.let_go(reason));
             }
-            self.desk.sleep(FOLLOWS);
+            self.follow();
         }
         let mut chords = vec![Chord::Words(old.split_whitespace().count())];
         let mut last = whole.clone();
@@ -365,9 +378,16 @@ impl Field<'_> {
         }
         let mut held = BLANK.to_string();
         for _ in 0..PLACE_TRIES {
-            chords.push(Chord::Copy);
-            if let Err(reason) = self.send(&chords) {
-                return Err(self.let_go(reason));
+            // Never in one run with the copy: that may read the selection as it
+            // was before the last of these keys, and the paste would then
+            // replace more than was read.
+            for run in [&chords[..], &[Chord::Copy]] {
+                if let Err(reason) = self.send(run) {
+                    return Err(self.let_go(reason));
+                }
+                if run != [Chord::Copy] {
+                    self.follow();
+                }
             }
             let now = self
                 .read(&held, ANSWER, |now| is(now, old))
@@ -407,39 +427,42 @@ impl Field<'_> {
     /// pages selected for a moment, and a key pressed just then replaced them
     /// after they were copied, so the copy read right with the text gone. Each
     /// look here selects less than the one it checks: the last word, two
-    /// characters, and one, which after a dictation is its space. The text ends
-    /// in `spaces` spaces at most. By characters, since for some editors a last
-    /// space is a word.
-    fn still_there(&self, spaces: usize) -> bool {
+    /// characters, and one, which after a dictation is its space. By characters,
+    /// since for some editors a last space is a word.
+    fn still_there(&self, unspaced: bool) -> bool {
         // Never a text that ends the fixed one.
         let marker = format!("{}?", self.fixed);
         let word = self.fixed.split_whitespace().last().unwrap_or_default();
         let word = word.chars().count().clamp(2, MAX_STEPS);
-        [word + spaces, 1 + spaces, 1]
-            .map(Chord::Back)
+        [word + 1, 2, 1]
             .into_iter()
-            .all(|back| {
-                self.desk.sleep(FOLLOWS);
-                if !self.desk.put(&marker) {
-                    return false;
-                }
-                if self.send(&[back, Chord::Copy, Chord::Right]).is_err() {
-                    let _ = self.send(&[Chord::Right]);
-                    return false;
-                }
-                // Some editors copy no space that stands alone.
-                let space = back == Chord::Back(1) && self.fixed.ends_with(' ');
-                let limit = if space { NO_ANSWER } else { ANSWER };
-                let right = |end: &str| {
-                    !end.trim().is_empty()
-                        && self.fixed.trim_end().ends_with(end.trim_end())
-                        && (!space || end.ends_with(' '))
-                };
-                match self.read(&marker, limit, right) {
-                    Some(end) if !end.trim().is_empty() => right(&end),
-                    _ => space,
-                }
-            })
+            .all(|steps| (0..READ_TRIES).any(|_| self.ends_right(steps, unspaced, &marker)))
+    }
+
+    /// Whether the last `steps` characters copy as the fixed text's end.
+    fn ends_right(&self, steps: usize, unspaced: bool, marker: &str) -> bool {
+        self.follow();
+        if !self.desk.put(marker) {
+            return false;
+        }
+        let look = [Chord::Back(steps), Chord::Copy, Chord::Right];
+        if self.send(&look).is_err() {
+            let _ = self.send(&[Chord::Right]);
+            return false;
+        }
+        // Some editors copy no space that stands alone.
+        let space = steps == 1 && self.fixed.ends_with(' ');
+        let limit = if space { NO_ANSWER } else { ANSWER };
+        let right = |end: &str| {
+            !end.trim().is_empty()
+                && self.fixed.trim_end().ends_with(end.trim_end())
+                // One character of a text that shows its last space is that.
+                && (!space || unspaced || end.ends_with(' '))
+        };
+        match self.read(marker, limit, right) {
+            Some(end) if !end.trim().is_empty() => right(&end),
+            _ => space,
+        }
     }
 
     /// Pastes over the selected words and reads the text back.
@@ -481,17 +504,17 @@ impl Field<'_> {
                     if !now.ends_with(head) && !head.ends_with(&now) {
                         return uncertain("the text before the dictation");
                     }
+                    if !self.still_there(unspaced) {
+                        return uncertain("the text after it was read");
+                    }
                     // An editor that doesn't draw a last space, as Quill in
                     // Chromium, has the caret before it now, where the next
                     // dictation would join the last word.
                     if unspaced {
                         let _ = self.desk.paste(" ", &mut there);
                     }
-                    return match self.still_there(1 + usize::from(unspaced)) {
-                        true => FieldOutcome::Changed {
-                            method: Method::Keys,
-                        },
-                        false => uncertain("the text after it was read"),
+                    return FieldOutcome::Changed {
+                        method: Method::Keys,
                     };
                 }
                 Asked::Stopped(_) => return uncertain("the window after the paste"),
