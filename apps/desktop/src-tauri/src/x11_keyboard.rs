@@ -229,7 +229,9 @@ pub(crate) fn chords(
     chords: &[crate::fix_keys::Chord],
     also_held: impl Fn() -> Option<bool>,
 ) -> bool {
-    const KEYSYMS: [u32; 7] = [SHIFT_L, 0xffe3, INSERT, 0xff55, 0xff56, 0xff51, 0xff53];
+    const KEYSYMS: [u32; 8] = [
+        SHIFT_L, 0xffe3, INSERT, 0xff55, 0xff56, 0xff50, 0xff51, 0xff53,
+    ];
     let mut server = slot();
     if server.is_none() {
         *server = connect();

@@ -13,6 +13,7 @@ const KEY_CONTROL = 29;
 const CHORDS = {
     up: [[KEY_SHIFT], 104],
     down: [[KEY_SHIFT], 109],
+    home: [[KEY_SHIFT], 102],
     copy: [[KEY_CONTROL], KEY_INSERT],
     right: [[], 106],
     words: [[KEY_CONTROL, KEY_SHIFT], 105],

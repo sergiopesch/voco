@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A person presses x while VOCO fixes by keys, in a real browser field.
 
-    VOCO_FIX_FIELDS="firefox-textarea" dbus-run-session -- python3 typing.py TEST_BINARY
+    VOCO_FIX_FIELDS="firefox-textarea" dbus-run-session -- python3 keys-meanwhile.py TEST_BINARY
 
 Each try starts scripts/test-fix-text-browsers.py's field anew, with a dictation
 in it, and presses x once: `between` runs of keys at a random moment of the fix,

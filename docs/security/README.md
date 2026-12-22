@@ -84,8 +84,8 @@ and the clipboard:
 
 - It first finds out which window has the keyboard: its app's name and process,
   never its title. It refuses terminals, which it knows by the pseudo-terminal
-  their process holds in `/proc`, remote desktops, virtual machines, games, and
-  any window it can't place. It logs none of this.
+  their process holds in `/proc`, remote desktops, virtual machines, games, some
+  editors with keys of their own, and any window it can't place. It logs none of this.
 - It selects and copies the text before the cursor, up to 16 pages of it, so
   that text is on the clipboard for less than a second. Any program that reads
   the clipboard can see it, and a clipboard history may store it on disk. VOCO
@@ -135,8 +135,8 @@ devices, except on Hyprland, which sends them itself, and in Sway, where VOCO's
 keyboard is one of the Wayland virtual keyboard protocol
 ([Local interfaces](#local-interfaces)). The uinput keyboard is the only kernel
 device VOCO creates, and VOCO keeps it while it runs. It has only Shift, Insert
-and the keys a fix selects and copies with: Ctrl, Page Up, Page Down, Left and
-Right. No daemon, socket or service stands between VOCO and the kernel.
+and the keys a fix selects and copies with: Ctrl, Page Up, Page Down, Home, Left
+and Right. No daemon, socket or service stands between VOCO and the kernel.
 
 On GNOME with the companion attached, the companion presses VOCO's paste keys
 instead, from inside GNOME Shell. It asks the application attached as

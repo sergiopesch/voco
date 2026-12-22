@@ -156,9 +156,9 @@ with `idle` after 20 seconds:
   ones where the Shell itself has it. It never sends a title. VOCO asks only for a
   fix in an app that shares no text.
 - `chords …`, from version 27: it presses the named chords at once and calls
-  `ChordsDone(id)`. The names are `up`, `down`, `copy`, `right`, `words`, `back`
+  `ChordsDone(id)`. The names are `up`, `down`, `home`, `copy`, `right`, `words`, `back`
   and `forth`, with a count as in `up*2`: Shift+Page Up, Shift+Page Down,
-  Ctrl+Insert, Right, Ctrl+Shift+Left, Shift+Left and Shift+Right. Any other name
+  Shift+Home, Ctrl+Insert, Right, Ctrl+Shift+Left, Shift+Left and Shift+Right. Any other name
   refuses the whole request, and it refuses as `paste` does.
 - `changed`: it polls `GetState` at once.
 

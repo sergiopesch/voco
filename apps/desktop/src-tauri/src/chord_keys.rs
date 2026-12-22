@@ -18,12 +18,13 @@ pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(1);
 const AT_ONCE: usize = 16;
 
 /// Every key a chord may use, for a keyboard that declares its keys.
-pub(crate) const KEYS: [KeyCode; 7] = [
+pub(crate) const KEYS: [KeyCode; 8] = [
     KeyCode::KEY_LEFTSHIFT,
     KeyCode::KEY_LEFTCTRL,
     KeyCode::KEY_INSERT,
     KeyCode::KEY_PAGEUP,
     KeyCode::KEY_PAGEDOWN,
+    KeyCode::KEY_HOME,
     KeyCode::KEY_LEFT,
     KeyCode::KEY_RIGHT,
 ];
@@ -37,6 +38,7 @@ impl Chord {
         match self {
             Self::Up(times) => (SHIFT, KeyCode::KEY_PAGEUP, times),
             Self::Down(times) => (SHIFT, KeyCode::KEY_PAGEDOWN, times),
+            Self::Home => (SHIFT, KeyCode::KEY_HOME, 1),
             Self::Copy => (CONTROL, KeyCode::KEY_INSERT, 1),
             Self::Right => (&[], KeyCode::KEY_RIGHT, 1),
             Self::Words(times) => (BOTH, KeyCode::KEY_LEFT, times),
@@ -50,6 +52,7 @@ impl Chord {
         match self {
             Self::Up(times) => format!("up*{times}"),
             Self::Down(times) => format!("down*{times}"),
+            Self::Home => "home".into(),
             Self::Copy => "copy".into(),
             Self::Right => "right".into(),
             Self::Words(times) => format!("words*{times}"),
@@ -121,6 +124,7 @@ mod tests {
         for chord in [
             Chord::Up(2),
             Chord::Down(1),
+            Chord::Home,
             Chord::Copy,
             Chord::Right,
             Chord::Words(3),

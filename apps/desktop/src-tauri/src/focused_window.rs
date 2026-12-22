@@ -125,6 +125,32 @@ fn terminals(files: &Path) -> Terminals {
     Terminals::None
 }
 
+/// The libraries a window's process has loaded that change how VOCO asks it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Toolkit {
+    /// Qt's own fields, and no web page in the same process.
+    Qt,
+    /// KDE's text editor, in Kate and KWrite: it copies the line where nothing
+    /// is selected, and Right leaves the caret at the selection's start.
+    KTextEditor,
+    Other,
+}
+
+fn toolkit_of(maps: &str) -> Toolkit {
+    let has = |name: &str| maps.contains(name);
+    if has("KF5TextEditor") || has("KF6TextEditor") {
+        Toolkit::KTextEditor
+    } else if (has("libQt5Gui") || has("libQt6Gui"))
+        && !["WebEngine", "WebKit", "libxul", "libcef"]
+            .iter()
+            .any(|web| has(web))
+    {
+        Toolkit::Qt
+    } else {
+        Toolkit::Other
+    }
+}
+
 /// The menu categories of the app a window names, from its desktop entry.
 fn categories(class: &str, folders: &[PathBuf]) -> Vec<String> {
     if class.is_empty() || class.contains('/') {
@@ -162,6 +188,15 @@ fn application_folders() -> Vec<PathBuf> {
 }
 
 impl Window {
+    /// What this window's process is made with, as far as it can be read.
+    pub(crate) fn toolkit(&self) -> Toolkit {
+        self.process
+            .and_then(|process| std::fs::read(format!("/proc/{process}/maps")).ok())
+            .map_or(Toolkit::Other, |maps| {
+                toolkit_of(&String::from_utf8_lossy(&maps))
+            })
+    }
+
     /// Why no key may ask this window anything. A window VOCO can't place is
     /// refused too.
     pub(crate) fn refusal(&self) -> Option<Refusal> {
@@ -187,6 +222,9 @@ impl Window {
         match files.map_or(Terminals::Unreadable, terminals) {
             Terminals::Holds => Some(Refusal::Terminal),
             Terminals::Unreadable => Some(Refusal::UnknownWindow),
+            Terminals::None if self.toolkit() == Toolkit::KTextEditor => {
+                Some(Refusal::UnknownWindow)
+            }
             Terminals::None => None,
         }
     }
@@ -420,6 +458,18 @@ mod tests {
             "org.telegram.desktop",
         ] {
             assert_eq!(ask(class), None, "{class}");
+        }
+    }
+
+    #[test]
+    fn a_process_tells_its_toolkit() {
+        for (maps, toolkit) in [
+            ("libQt6Gui.so.6.4.2 libQt6Widgets.so.6", Toolkit::Qt),
+            ("libQt5Gui.so.5 libQt5WebEngineCore.so.5", Toolkit::Other),
+            ("libQt5Gui.so.5 libKF5TextEditor.so.5", Toolkit::KTextEditor),
+            ("libxul.so libgtk-3.so.0", Toolkit::Other),
+        ] {
+            assert_eq!(toolkit_of(maps), toolkit, "{maps}");
         }
     }
 

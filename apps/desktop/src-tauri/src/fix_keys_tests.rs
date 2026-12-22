@@ -23,6 +23,8 @@ enum Kind {
     Password,
     /// One line that Shift+Page Up doesn't select in.
     NoPages,
+    /// Qt's: Shift+Page Up stays in its column, here at the text's end.
+    Qt,
     /// A terminal in a page: these are the keys its program was sent.
     Terminal,
 }
@@ -147,7 +149,8 @@ impl App {
             return;
         }
         match chord {
-            Chord::Up(_) if self.kind == Kind::NoPages => {}
+            Chord::Up(_) if matches!(self.kind, Kind::NoPages | Kind::Qt) => {}
+            Chord::Home => self.caret = 0,
             Chord::Up(times) => self.caret = self.caret.saturating_sub(times * self.page),
             Chord::Down(times) => {
                 self.caret = (self.caret + times * self.page).min(self.text.len())
@@ -183,6 +186,13 @@ impl Desk for Stand {
             class: "app".into(),
             process: self.process,
         })
+    }
+
+    fn toolkit(&self, _: &Window) -> Toolkit {
+        match self.app.borrow().kind {
+            Kind::Qt => Toolkit::Qt,
+            _ => Toolkit::Other,
+        }
     }
 
     fn allowed(&self) -> bool {
@@ -246,7 +256,7 @@ impl Desk for Stand {
     }
 }
 
-const FIELDS: [Kind; 3] = [Kind::Copies, Kind::CopiesLine, Kind::HidesSpace];
+const FIELDS: [Kind; 4] = [Kind::Copies, Kind::CopiesLine, Kind::HidesSpace, Kind::Qt];
 
 #[test]
 fn a_field_that_shares_nothing_is_fixed_by_keys() {

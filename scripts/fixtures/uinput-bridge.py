@@ -39,7 +39,7 @@ EV_SYN, EV_KEY, SYN_DROPPED = 0, 1, 3
 # Kernel key codes and the X keysyms they replay as.
 KEYS = {42: ('Shift_L', 0xffe1), 110: ('Insert', 0xff63)}
 # A fix by keys sends more (chord_keys.rs), which this bridge doesn't replay.
-DECLARED = {*KEYS, 29, 104, 105, 106, 109}
+DECLARED = {*KEYS, 29, 102, 104, 105, 106, 109}
 PASTE = ((42, 1), (110, 1), (110, 0), (42, 0))
 # The only gesture VOCO's keyboard sends: Shift+Insert. Any other key is an error.
 GESTURES = {(42, 1): (PASTE, ['shift+Insert'])}

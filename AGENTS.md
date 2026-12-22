@@ -51,10 +51,11 @@ every change; the rules for one area are in the files listed under
   - Where the app shares none of its text there, and only there, VOCO asks the
     field with keys and the clipboard (`fix_keys.rs`).
     - It must first know which window has the keys, and that it is no terminal,
-      remote desktop, game or spreadsheet, nor Emacs or Vim (`focused_window.rs`). A
+      remote desktop, game or spreadsheet, nor Emacs, Vim or Kate (`focused_window.rs`). A
       window it can't place refuses.
     - It asks with Shift+Page Up, Shift+Page Down and Ctrl+Insert only, which a
-      terminal on a web page keeps from its program. Any other key goes out only
+      terminal on a web page keeps from its program, and in Qt's own fields,
+      which are no web page, Shift+Home and Right too. Any other key goes out only
       once a copy ends exactly with what VOCO pasted: to select the words to
       change, which are copied and compared before one paste over them. Nothing
       is ever cut, deleted or undone.

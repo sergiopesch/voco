@@ -488,7 +488,9 @@ fix_keys.rs         Shift+Page Up, Ctrl+Insert, Right: the copy must end with
 
 `chord_keys.rs` holds those chords, which the companion, XTEST, VOCO's keyboard
 in Sway and its uinput keyboard can send. Shift+Page Up and Ctrl+Insert are the
-two that a terminal in a web page doesn't pass to its program.
+two that a terminal in a web page doesn't pass to its program. In Qt's own fields,
+which `focused_window.rs` knows by the libraries their process has loaded, the
+question also takes Shift+Home.
 
 Some apps share their text only when the desktop's accessibility support is on.
 `text_sharing.rs` reads and sets that desktop setting for **Fix text in more

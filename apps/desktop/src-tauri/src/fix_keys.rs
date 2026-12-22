@@ -13,7 +13,9 @@
 //! back that ends with the pasted text, which no terminal and no password
 //! field can answer. An app with a terminal of its own gets not even those
 //! two: `window` names the window the keys go to, and focused_window.rs knows
-//! a terminal by the pseudo-terminal its process holds.
+//! a terminal by the pseudo-terminal its process holds. Qt's own fields aren't
+//! web pages and get Shift+Home and Right at once: there Shift+Page Up stays in
+//! its column, so in a short text it selects nothing.
 //!
 //! Then the words from the change to the caret are selected, read back, and
 //! pasted over; and the text before the caret is read once more before the fix
@@ -28,7 +30,7 @@ use std::time::Duration;
 
 use crate::correction::Edit;
 use crate::fix_field::{FieldOutcome, Method, PasteFailure, Refusal};
-use crate::focused_window::Window;
+use crate::focused_window::{Toolkit, Window};
 
 /// The keys this module may ask for. Nothing here can submit, delete or cut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +40,8 @@ pub(crate) enum Chord {
     /// Shift+Page Down, so many times: takes that back where VOCO doesn't know
     /// yet that it is a field.
     Down(usize),
+    /// Shift+Home, only for Qt: selects on, back to the line's start.
+    Home,
     /// Ctrl+Insert: copies the selection, and never interrupts a program.
     Copy,
     /// Right: puts the caret back at the selection's end.
@@ -54,6 +58,10 @@ pub(crate) enum Chord {
 pub(crate) trait Desk {
     /// The window the keys go to now.
     fn window(&self) -> Option<Window>;
+    /// What that window's process is made with.
+    fn toolkit(&self, window: &Window) -> Toolkit {
+        window.toolkit()
+    }
     /// Whether the fix may still act: no lock since it was asked for.
     fn allowed(&self) -> bool;
     /// Sends the chords in one run, once no modifier is held. False when they
@@ -155,6 +163,7 @@ pub(crate) fn change(desk: &dyn Desk, pasted: &str, edit: &Edit, unread: Refusal
     }
     let field = Field {
         desk,
+        qt: desk.toolkit(&window) == Toolkit::Qt,
         window,
         pasted: plain(pasted),
         fixed: plain(&fixed),
@@ -174,6 +183,8 @@ pub(crate) fn change(desk: &dyn Desk, pasted: &str, edit: &Edit, unread: Refusal
 struct Field<'a> {
     desk: &'a dyn Desk,
     window: Window,
+    /// One of Qt's own fields.
+    qt: bool,
     pasted: String,
     fixed: String,
     /// The text from here to the caret is written again.
@@ -250,19 +261,28 @@ impl Field<'_> {
 
     /// Whether the text before the caret ends with `text`, read from `pages`
     /// back and from further while the text began earlier. `marker` goes on the
-    /// clipboard first, and `after` lets go of the pages.
-    fn ask(&self, text: &str, marker: &str, mut pages: usize, after: fn(usize) -> Chord) -> Asked {
+    /// clipboard first. Right lets go of the pages where it can do no harm:
+    /// `proven` says a copy has shown a field here.
+    fn ask(&self, text: &str, marker: &str, mut pages: usize, proven: bool) -> Asked {
         let mut old = marker.to_string();
         if !self.desk.put(marker) {
             return Asked::Stopped(Refusal::PasteHeldBack);
         }
         let mut answered = false;
         while pages <= PAGES {
-            if let Err(reason) = self.send(&[Chord::Up(pages), Chord::Copy, after(pages)]) {
+            let let_go = match self.qt || proven {
+                true => Chord::Right,
+                false => Chord::Down(pages),
+            };
+            let mut chords = vec![Chord::Up(pages), Chord::Copy, let_go];
+            if self.qt {
+                chords.insert(1, Chord::Home);
+            }
+            if let Err(reason) = self.send(&chords) {
                 // A modifier may have stopped the run after the pages were
                 // selected: let go of them as soon as it is up.
                 if matches!(reason, Refusal::PasteHeldBack) {
-                    let _ = self.send(&[after(pages)]);
+                    let _ = self.send(&[let_go]);
                 }
                 return Asked::Stopped(reason);
             }
@@ -305,8 +325,9 @@ impl Field<'_> {
         if line.is_some_and(|line| !line.trim().is_empty() && !of_this(&line)) {
             return refused(Refusal::Selection);
         }
-        let (head, pages) = match self.ask(&self.pasted, BLANK, 1, Chord::Down) {
+        let (head, pages) = match self.ask(&self.pasted, BLANK, 1, false) {
             Asked::Holds { head, pages, .. } => (head, pages),
+            Asked::Other if self.qt => return refused(Refusal::Moved),
             Asked::Other => {
                 return match self.send(&back_to_the_caret(1)) {
                     Ok(()) => refused(Refusal::Moved),
@@ -326,7 +347,10 @@ impl Field<'_> {
     fn select(&self, head: &str, pages: usize) -> Result<(), FieldOutcome> {
         let old = &self.pasted[self.from..];
         let whole = format!("{head}{}", self.pasted);
-        let mut chords = back_to_the_caret(pages).to_vec();
+        let mut chords = match self.qt {
+            true => Vec::new(),
+            false => back_to_the_caret(pages).to_vec(),
+        };
         chords.push(Chord::Words(old.split_whitespace().count()));
         let mut last = whole.clone();
         // The first answer may be all of the text, which the clipboard holds
@@ -404,7 +428,7 @@ impl Field<'_> {
             return uncertain("the paste never came");
         }
         for _ in 0..READ_TRIES {
-            match self.ask(&self.fixed, old, pages, |_| Chord::Right) {
+            match self.ask(&self.fixed, old, pages, true) {
                 Asked::Holds {
                     head: now,
                     unspaced,

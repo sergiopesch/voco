@@ -84,7 +84,7 @@ class XKeyboard:
 
     def chords(self, chords):
         """What a fix by keys sends (chord_keys.rs), in one run."""
-        names = {42: "shift", 29: "ctrl", 110: "Insert", 104: "Prior", 109: "Next", 105: "Left", 106: "Right"}
+        names = {42: "shift", 29: "ctrl", 110: "Insert", 104: "Prior", 109: "Next", 102: "Home", 105: "Left", 106: "Right"}
         words = []
         for modifiers, key, times in chords:
             for code in modifiers:
@@ -566,6 +566,7 @@ def attempt(app, result, case):
         return
     if app.app in SINGLE_LINE and after == "line-inside":
         wanted = "changed"
+    shown = wanted
     if after == "select":
         keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
     elif after == "caret":
@@ -593,7 +594,7 @@ def attempt(app, result, case):
         wanted = "refused"
         if os.environ.get("VOCO_FIX_KEYS") == "1" and app.app != "konsole" and not app.app.endswith("password"):
             # A fix by keys may reach it. Refusing it untouched is safe.
-            wanted = case["wanted"]
+            wanted = shown
             result["byKeys"] = True
     if not lets_change(app.app):
         wanted = "refused"
@@ -651,7 +652,7 @@ def attempt(app, result, case):
     if app.app == "konsole" and result["exposed"]:
         result["passed"] = result["passed"] and report["outcome"]["reason"] == "terminal"
     if result.get("byKeys") and got == "refused" and wanted == "changed":
-        result["passed"] = result["safe"] = end in (start, start + TAIL) and result.get("untouched", True)
+        result["passed"] = result["safe"] = end in (start, expected) and result.get("untouched", True)
     # Text changed without being fixed, whatever the report says.
     result["damaged"] = end not in (expected, start, start + TAIL)
 

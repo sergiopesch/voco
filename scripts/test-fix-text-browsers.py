@@ -670,7 +670,7 @@ def main():
                                           or app == "electron" and name.endswith("-bar")):
                 continue
             # A terminal sends the arrow keys to its program.
-            if kind == "xterm" and name == "caret-moved":
+            if kind == "xterm" and name in ("caret-moved", "selection", "text-after"):
                 continue
             if app == "vscode":
                 results.append(vscode_case(field, name, case, keyboard, x_env))

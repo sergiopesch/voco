@@ -260,8 +260,8 @@ over them. Then it copies the text once more to check.
 | Where | What VOCO does |
 | --- | --- |
 | Terminals, also on a web page, and password fields | Refuses. |
-| Remote desktops, virtual machines, games, spreadsheets that share nothing, Emacs and Vim | Refuses. |
-| One-line fields in Chrome and Electron apps, and in some Qt apps, that share nothing | Refuses. The switch below helps. |
+| Remote desktops, virtual machines, games, spreadsheets that share nothing, Emacs, Vim and Kate | Refuses. The switch below helps with Kate. |
+| One-line fields in Chrome and Electron apps that share nothing | Refuses. The switch below helps. |
 | Text that runs from right to left, in an app that shares nothing | May refuse. |
 
 **Fix text in more apps** in VOCO's settings makes more apps share their text,
