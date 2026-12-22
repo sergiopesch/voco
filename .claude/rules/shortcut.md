@@ -119,7 +119,10 @@ shortcuts is in [the snap's shortcut](snap-shortcut.md).
   until they choose a shortcut in VOCO, the same one included (`choose_again`).
   Keys changed there become VOCO's setting, as GNOME's do for the snap; Settings
   refuses keys something else has.
-- That holds between VOCO's own two actions as well: keys chosen for dictation
+- VOCO's setting is also the action's default in KWin, which System Settings
+  doesn't change: where the two differ at a start, the setting moved in VOCO
+  where KWin couldn't hear of it, as in an X11 session, and wins (`moved_in_voco`).
+- KWin gives none of VOCO's two actions the other's keys either: keys chosen for dictation
   that the fix has, as its shortcut in System Settings or as its Shift twin,
   leave the fix first, which then takes Super+Z again without that twin.
 - Each chord is held with Shift too, for VOCO's own Shift. Plasma returns an

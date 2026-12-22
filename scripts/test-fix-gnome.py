@@ -530,6 +530,16 @@ def plasma():
     wait_for(lambda: holder('X') == ['voco', 'dictation'], 'the cleared shortcut to come back')
     call('setForeignShortcutKeys', '(asa(ai))', names('dictation'), [([meta | letter('J'), 0, 0, 0],)])
     follows()
+    # VOCO's own setting moved while KWin wasn't there to hear of it, as in an X11 session: that one is the newer.
+    app.terminate(); app.wait(timeout=20); app = None
+    config.write_text(json.dumps({**json.loads(config.read_text()), 'hotkey': 'Super+K'}))
+    app = start_voco()
+    assert holder('K') == ['voco', 'dictation'] and json.loads(config.read_text())['hotkey'] == 'Super+K', 'an older key of System Settings came back'
+    # One changed there while VOCO was away is newer than VOCO's.
+    app.terminate(); app.wait(timeout=20); app = None
+    call('setForeignShortcutKeys', '(asa(ai))', names('dictation'), [([meta | letter('J'), 0, 0, 0],)])
+    app = start_voco()
+    follows()
     # VOCO quits and gives its keys back; another program takes one of them, once VOCO's entry is gone.
     app.terminate()
     assert app.wait(timeout=20) == 128 + 15, 'VOCO ended without cleaning up'

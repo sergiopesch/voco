@@ -352,8 +352,14 @@ fn appeared() {
     let hotkey = lock(&WANTED).clone();
     let setup_done =
         crate::config::AppConfig::load().is_ok_and(|config| config.onboarding_completed);
-    // A new setup starts from VOCO's own shortcut.
-    match take(Action::Dictation, &hotkey, !setup_done) {
+    // A new setup starts from VOCO's own shortcut, and one changed in VOCO where
+    // KWin couldn't hear of it, as in an X11 session, is the person's last word.
+    let chosen = !setup_done || moved_in_voco(&hotkey);
+    let taken = match take(Action::Dictation, &hotkey, chosen) {
+        Err(Refused::Taken) if chosen && setup_done => take(Action::Dictation, &hotkey, false),
+        taken => taken,
+    };
+    match taken {
         Ok(Some(key)) => {
             log::info!("KDE Plasma holds the dictation shortcut for VOCO");
             follow(key, &hotkey);
@@ -365,6 +371,21 @@ fn appeared() {
     }
     take_fix(&hotkey, false);
     *asked = Some(hotkey);
+}
+
+/// Whether VOCO's setting changed since KWin last had it. KWin keeps it as the
+/// action's default, whatever the person sets in System Settings.
+fn moved_in_voco(hotkey: &str) -> bool {
+    let id = Action::Dictation.id();
+    let known = call("defaultShortcutKeys", (id,).to_variant(), Some("(a(ai))"))
+        .map(|keys| first_keys(&keys.child_value(0)))
+        .unwrap_or_default();
+    // Of two that differ by Shift alone, the one with it is the twin.
+    let bare = known
+        .iter()
+        .find(|key| *key & QT_SHIFT == 0)
+        .or(known.first());
+    bare.is_some_and(|known| qt_key(hotkey).is_some_and(|key| key != *known))
 }
 
 fn vanished() {
@@ -402,6 +423,13 @@ fn changed(action: Action, keys: &[i32]) {
             // KWin already holds them, so following takes nothing.
             *asked = Some(chosen.clone());
             *lock(&WANTED) = chosen.clone();
+            let keys: Vec<_> = chords(key).into_iter().map(sequence).collect();
+            let id = Action::Dictation.id();
+            call(
+                "setShortcutKeys",
+                (id, keys, IS_DEFAULT).to_variant(),
+                Some("(a(ai))"),
+            );
             drop(asked);
             if let Some(app) = APP.get() {
                 crate::follow_desktop_shortcut(app, chosen);
