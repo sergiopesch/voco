@@ -153,27 +153,26 @@ pub enum PasteFailure {
 }
 
 impl Refusal {
-    /// What the person reads, after "VOCO didn't change anything: ".
+    /// What the person reads under "Nothing changed": what happened, and what
+    /// to do next. Never a word of the text.
     pub fn message(self) -> &'static str {
         match self {
-            Self::Unreadable => "it couldn't read the field you're typing in",
-            Self::NoField => "it couldn't find the field you're typing in",
-            Self::Denied => "VOCO isn't allowed to read text in other apps here, as in its snap",
-            Self::NoAnswer => {
-                "it couldn't find the field you're typing in, and an app isn't answering"
-            }
-            Self::ReadOnly => "the text you're in is read-only",
-            Self::ManyFields => "more than one window says you're typing in it",
-            Self::Terminal => "it can't fix text in a terminal yet",
-            Self::Password => "it never changes a password field",
-            Self::NotActiveWindow => "you moved to another window or field",
-            Self::Selection => "text is selected in the field",
-            Self::HiddenField => "this editor doesn't share its text",
-            Self::Moved => "the text before the cursor isn't what VOCO typed",
-            Self::OffsetsUnsure => "it couldn't be sure where each character is",
-            Self::NotPlaced => "the field didn't select the words as asked",
-            Self::CantRemove => "this field can't remove words without typing over them",
-            Self::PasteHeldBack => "the paste couldn't go out",
+            Self::Unreadable => "This app didn't let VOCO read your text, so VOCO can't fix it here. Correct it by hand.",
+            Self::NoField => "VOCO couldn't find the text you dictated. Click at its end and press the fix shortcut again. If that doesn't help, this app doesn't share its text, so correct it by hand.",
+            Self::Denied => "The VOCO snap isn't allowed to read text in other apps, so it can't fix it. Correct it by hand. VOCO's .deb and RPM packages can fix text.",
+            Self::NoAnswer => "An app isn't answering, so VOCO couldn't look for your text. Press the fix shortcut again once it does.",
+            Self::ReadOnly => "The text you're in can't be edited. Click at the end of your dictation and press the fix shortcut again.",
+            Self::ManyFields => "VOCO couldn't tell which window you're typing in. Click at the end of your dictation and press the fix shortcut again.",
+            Self::Terminal => "VOCO can't fix text in a terminal yet. Correct it by hand.",
+            Self::Password => "VOCO never changes a password field. Correct it by hand.",
+            Self::NotActiveWindow => "You moved to another window or field before VOCO could fix your text. Click at the end of your dictation and press the fix shortcut again.",
+            Self::Selection => "Some text is selected. Click at the end of your dictation and press the fix shortcut again.",
+            Self::HiddenField => "This editor doesn't share its text, so VOCO can't fix it here. Correct it by hand.",
+            Self::Moved => "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.",
+            Self::OffsetsUnsure => "VOCO couldn't tell exactly where the words are in this app. Correct them by hand.",
+            Self::NotPlaced => "This app didn't let VOCO select the words to change. Press the fix shortcut to try once more, or correct them by hand.",
+            Self::CantRemove => "This app doesn't let VOCO take words out. Correct them by hand.",
+            Self::PasteHeldBack => "VOCO couldn't paste the change. Let go of every key and press the fix shortcut again.",
         }
     }
 }
