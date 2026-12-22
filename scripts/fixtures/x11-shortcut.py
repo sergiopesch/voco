@@ -17,7 +17,7 @@ import time
 CHORDS = {"Alt+D": (0xffe9, 0x64), "Super+X": (0xffeb, 0x78), "Super+Z": (0xffeb, 0x7a)}
 
 
-def send_chord(chord):
+def send_chord(chord, new_keymap=False):
     x11 = C.CDLL("libX11.so.6")
     xtest = C.CDLL("libXtst.so.6")
     display_type, window_type = C.c_void_p, C.c_ulong
@@ -31,6 +31,10 @@ def send_chord(chord):
     x11.XCloseDisplay.argtypes = [display_type]
     x11.XKeysymToKeycode.argtypes = [display_type, C.c_ulong]
     x11.XKeysymToKeycode.restype = C.c_ubyte
+    x11.XGetKeyboardMapping.argtypes = [display_type, C.c_ubyte, C.c_int, C.POINTER(C.c_int)]
+    x11.XGetKeyboardMapping.restype = C.POINTER(C.c_ulong)
+    x11.XChangeKeyboardMapping.argtypes = [display_type, C.c_int, C.c_int, C.POINTER(C.c_ulong), C.c_int]
+    x11.XFree.argtypes = [C.c_void_p]
     x11.XQueryPointer.argtypes = [display_type, window_type,
                                  C.POINTER(window_type), C.POINTER(window_type),
                                  C.POINTER(C.c_int), C.POINTER(C.c_int),
@@ -68,6 +72,18 @@ def send_chord(chord):
             if time.monotonic() >= deadline:
                 raise RuntimeError("The private keyboard did not return to neutral")
             time.sleep(.005)
+        if new_keymap:
+            # The same keymap set again, as when the person turns to another
+            # keyboard. An application that reads it on hearing so gets no answer
+            # until the server is free, and then the press comes with the answer.
+            count = C.c_int()
+            symbols = x11.XGetKeyboardMapping(display, letter, 1, C.byref(count))
+            if not symbols:
+                raise RuntimeError("The private keyboard's mapping could not be read")
+            x11.XChangeKeyboardMapping(display, letter, count, symbols, 1)
+            x11.XSync(display, False)
+            x11.XFree(symbols)
+            time.sleep(.1)
         for key, down in ((alt, True), (letter, True), (letter, False), (alt, False)):
             if not xtest.XTestFakeKeyEvent(display, key, down, 0):
                 raise RuntimeError("The private shortcut could not be injected")
@@ -95,4 +111,5 @@ if __name__ == "__main__":
     root = Path(os.environ["VOCO_NATIVE_TEST_ROOT"])
     assert os.environ["DISPLAY"] == ":0"
     assert os.environ["XDG_RUNTIME_DIR"] == str(root / "runtime")
-    print(json.dumps(send_chord(os.environ.get("VOCO_NATIVE_SHORTCUT", "Alt+D"))))
+    print(json.dumps(send_chord(os.environ.get("VOCO_NATIVE_SHORTCUT", "Alt+D"),
+                                os.environ.get("VOCO_NATIVE_NEW_KEYMAP") == "1")))

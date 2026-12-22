@@ -851,8 +851,9 @@ try:
     if case == 'fix':
         clips = repo / 'tests/fixtures/fix-speech'
         MEET, SEND = "Let's meet at the %s on Thursday afternoon. ", 'Please send the %s report to Martin. '
-        def press(chord):
-            subprocess.check_output(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-shortcut.py')], env={**os.environ, 'VOCO_NATIVE_SHORTCUT': chord})
+        def press(chord, new_keymap=False):
+            subprocess.check_output(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-shortcut.py')],
+                                    env={**os.environ, 'VOCO_NATIVE_SHORTCUT': chord, 'VOCO_NATIVE_NEW_KEYMAP': '1' if new_keymap else '0'})
         def say(clip):
             player = subprocess.Popen([os.environ['VOCO_NATIVE_PAPLAY'], '--device=fixture', str(clips / (clip + '.wav'))])
             wait_for(lambda: player.poll() is not None, 'the clip ' + clip)
@@ -905,7 +906,8 @@ try:
             assert counts()['recording_state_active'] == before['recording_state_active'] + 1, '%s listened more than once' % step
         logind.send_signal(signal.SIGUSR2)
         before, seen = counts(), len(notices)
-        press('Super+Z')
+        # With a keymap set just before: VOCO reads it, and must not lose the press behind it.
+        press('Super+Z', new_keymap=True)
         answer('nothing dictated yet', seen, 'Nothing changed', '')
         assert counts()['recording_state_active'] == before['recording_state_active'], 'VOCO listened with nothing to fix'
         dictate('dictation', MEET % 'station')
@@ -1267,6 +1269,9 @@ finally:
             (root / 'evidence' / name).write_text(json.dumps(evidence(), indent=2) + '\n')
         except Exception as error:
             diagnostic_errors.append('%s: %s' % (name, error))
+    # Before anything here can raise: it says what became of a press.
+    if trace_path.exists():
+        shutil.copyfile(trace_path, root / 'evidence/full-app-trace.jsonl')
     c = counts()
     capture = 'webkit-audio-worklet' if c['recording_worklet_connected'] else 'webkit-script-processor' if c['recording_script_processor_connected'] else 'native' if c['recording_state_active'] else None
     if case not in LAUNCH:
@@ -1300,8 +1305,6 @@ finally:
                   modelSha256=hashlib.sha256(model.read_bytes()).hexdigest(),
                   boundary=' / '.join(boundary))
     (root / 'evidence/full-app.json').write_text(json.dumps(report, indent=2) + '\n')
-    if trace_path.exists():
-        shutil.copyfile(trace_path, root / 'evidence/full-app-trace.jsonl')
     try:
         screenshot('full-app.png')
     except Exception as error:

@@ -57,7 +57,9 @@ key, as for a layout without Latin letters. Upstream takes the first key with th
 letter in any layout, once: with a German layout beside the active English one
 Super+Z was grabbed as Super+Y, and with a Russian one alone registration failed.
 The actor selects the XKB events for another keymap and another layout, and moves
-the grabs.
+the grabs. Reading the layout can buffer a press that came behind the change, so
+the actor polls again before it waits: waiting on the socket alone would keep that
+press until the next X event.
 
 Tests live beside the new module and in the X11 actor. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in

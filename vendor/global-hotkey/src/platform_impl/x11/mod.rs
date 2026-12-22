@@ -525,6 +525,9 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         if layout_changed {
             layout = Layout::read(&conn)?;
             follow_layout(&conn, root, &mut hotkeys, &layout);
+            // Reading it may have buffered the press that came with it, where the
+            // wait below would not see it.
+            events_drained = false;
         }
         // Every press the server sent under that Shift has been seen now.
         if unshifted && events_drained {

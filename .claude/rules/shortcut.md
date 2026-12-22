@@ -150,6 +150,10 @@ shortcuts is in [the snap's shortcut](snap-shortcut.md).
   when the layout changes; without the letter in any layout, as a Russian one
   alone, it is the key that has it on every other keyboard
   (`Layout` in vendor/global-hotkey).
+- The X11 actor polls for events again after any request it waits on: the answer
+  can bring a press into x11rb's buffer, and the wait sees only the socket. The
+  first press after a keyboard change was lost that way until the next X event.
+  The full-app `fix` case opens with one.
 
 ## IBus
 
