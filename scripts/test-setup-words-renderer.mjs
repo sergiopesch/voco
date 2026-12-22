@@ -146,7 +146,7 @@ try {
     await shot('setup-words-listening');
     await page.evaluate(() => window.say());
     await page.waitForFunction(() => window.store.getState().status === 'idle');
-    assert.deepEqual((await saves())[0], { myWords: ['Siobhán Kelly'], myWordsHeard: [], fixWithClipboard: false });
+    assert.deepEqual((await saves())[0], { myWords: ['Siobhán Kelly'], myWordsHeard: [] });
     await result().getByText('VOCO heard “Shivon Kelly”.').waitFor();
     assert.equal(await result().locator('mark').innerText(), 'Shivon');
     await result().getByText('Teach VOCO, and it writes “Siobhán” whenever it hears “Shivon”.').waitFor();
@@ -523,7 +523,7 @@ try {
     assert.equal(await page.getByText('From your account on this computer.', { exact: false }).count(), 0, 'An edited name is the person\'s own');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
-    assert.deepEqual(await saves(), [{ myWords: ['Siobhán Ní Kelly'], myWordsHeard: [], fixWithClipboard: false }]);
+    assert.deepEqual(await saves(), [{ myWords: ['Siobhán Ní Kelly'], myWordsHeard: [] }]);
     await page.getByText('You can always come back and personalise VOCO in Settings, under My words.').waitFor();
     results.push({ case: 'continue-keeps-the-name', passed: true, saves: await saves() });
 
