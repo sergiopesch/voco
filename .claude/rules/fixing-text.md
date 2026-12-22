@@ -91,6 +91,13 @@ with the harness that covers it.
 - Never ask Chromium for the children of an object with many: its answer takes
   quadratic time on the thread that draws its windows, even after VOCO's call
   has timed out. In a page, follow the caret (`at_caret`).
+- A dictation ends in a space, which Chromium leaves out of the text it tells
+  where a line's spaces are kept and the last isn't drawn, as in Quill, Slack's
+  editor (`as_shown`). It clamps every offset before that space, so the fix
+  pastes the words through the end of the dictation with a space of its own: the
+  caret then stands where the next dictation belongs, and the old space, unseen,
+  stays after it. Test with text as a dictation leaves it, in pieces and with
+  that space (the harnesses' `dictated` case).
 - Chromium reads a selection back wrong after an emoji, by a rule
   `names_selection` inverts with proof. Never accept another unit or a selection
   that is merely near: that pasted one character off in the research.
@@ -149,6 +156,7 @@ with the harness that covers it.
   fields, Kate, KWrite, FeatherPad, Konsole, and LibreOffice Writer and Calc, on
   GNOME Wayland, KWin's Wayland session or X11 (`VOCO_FIX_SESSION`), and undoes
   them, fixes twice and dictates into them again.
+  With `VOCO_FIX_OWN_PASTE=1` on X11, VOCO's own copy and keys make the paste.
 - Report each platform and accessibility condition apart: a pass under one is
   never a pass by default, and a safe refusal counts as a refusal, never a pass.
 - The whole path, from the key to the changed field with real recognition, is

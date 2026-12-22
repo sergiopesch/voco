@@ -520,6 +520,11 @@ FORMATTED = '<p>Plan: <b>bold words</b>, <i>soft words</i> and <a href="https://
 BOLD = '<p>Plan: <b>all of this is bold. </b></p>'
 
 
+# What a dictation leaves: one paste for each piece, and a space at Stop.
+PIECES = ("Meet me", " at the beach", " on Friday.", " ")
+DICTATED = "".join(PIECES)
+
+
 def native_case(before="Dear Sam, ", after=None, wanted="changed", pasted=PASTED, heard=HEARD, fixed=FIXED, html=None,
                 fields=None):
     return {"before": before, "after": after, "wanted": wanted, "pasted": pasted, "heard": heard, "fixed": fixed,
@@ -532,6 +537,7 @@ def native_case(before="Dear Sam, ", after=None, wanted="changed", pasted=PASTED
 RICH = ("rich",)
 NATIVE_CASES_ALL = {
     "fixes": native_case(),
+    "dictated": native_case(after="dictated", pasted=DICTATED, fixed=DICTATED.replace("beach", "pier")),
     "after-a-line": native_case("Hello Sam,\nI hope to "),
     "accented": native_case("Café rendez-vous: "),
     "emoji-before": native_case("Hi 🙂 👩‍👩‍👧 é "),
@@ -859,7 +865,8 @@ def native_attempt(app, result, case):
         type_text(keyboard, x_env, pasted[half:])
         start = start_text + pasted[:half] + ("" if app.app in SINGLE_LINE else "\n") + pasted[half:]
     else:
-        type_text(keyboard, x_env, pasted)
+        for piece in PIECES if after == "dictated" else (pasted,):
+            type_text(keyboard, x_env, piece)
         start = start_text + pasted + kept
     wanted, fixed = case["wanted"], start_text + case["fixed"] + kept
     if app.app == "calc" and after == "line-inside":

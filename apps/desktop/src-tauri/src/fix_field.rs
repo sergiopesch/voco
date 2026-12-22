@@ -542,6 +542,22 @@ fn fold(text: &str) -> String {
     text.replace('\u{a0}', " ")
 }
 
+/// `pasted` as the field shows it. A dictation ends in a space, and Chromium
+/// leaves the last space of a line that keeps its spaces, as Quill's do, out of
+/// the text it tells: it counts the caret after the space as the text's end.
+fn as_shown<'a>(toolkit: &str, now: &Read, pasted: &'a str) -> &'a str {
+    let shown = pasted.trim_end_matches(' ');
+    let text = fold(&now.text);
+    let at_end = UNITS
+        .iter()
+        .any(|unit| now.caret == now.text.chars().map(|c| unit.width(c)).sum::<i32>());
+    if toolkit == CHROMIUM && at_end && !text.ends_with(' ') && text.ends_with(&fold(shown)) {
+        shown
+    } else {
+        pasted
+    }
+}
+
 /// What an offset counts. The interface says nowhere: GTK, VTE, WebKitGTK and
 /// Chromium count code points, Qt and LibreOffice UTF-16 code units.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1163,6 +1179,9 @@ struct Plan<'a> {
     from: usize,
     to: usize,
     replacement: &'a str,
+    /// The spaces after the pasted text that the field has and doesn't tell
+    /// (`as_shown`). No offset leads past them, so a paste brings its own.
+    untold: &'a str,
     /// EditableText already removed the old words and added nothing.
     removed: bool,
 }
@@ -1246,6 +1265,10 @@ fn change_on(
         return refused(Refusal::Unreadable);
     };
     let chars: Vec<char> = now.text.chars().collect();
+    let (pasted, untold) = match as_shown(&field.toolkit, &now, pasted) {
+        shown if edit.end <= shown.len() => pasted.split_at(shown.len()),
+        _ => (pasted, ""),
+    };
     let pasted_chars: Vec<char> = pasted.chars().collect();
     // The edit's byte offsets in the pasted text, as char indices.
     let start = pasted[..edit.start].chars().count();
@@ -1269,6 +1292,7 @@ fn change_on(
         from: base + start,
         to: base + end,
         replacement: &edit.replacement,
+        untold,
         removed: false,
     };
     let mut removed = None;
@@ -1295,9 +1319,13 @@ fn change_on(
             }
         }
     }
-    let (kept, text) = paste_over(&plan.chars[base..plan.from], plan.replacement);
+    let (kept, mut text) = paste_over(&plan.chars[base..plan.from], plan.replacement);
     if text.is_empty() {
         return refused(Refusal::CantRemove);
+    }
+    if !untold.is_empty() {
+        text.extend(&plan.chars[plan.to..plan.caret]);
+        plan.to = plan.caret;
     }
     plan.from = base + kept;
     plan.replacement = &text;
@@ -1469,7 +1497,7 @@ fn select_and_paste(
         }
         placing == Placing::Ready
     };
-    let sent = paste(plan.replacement, &mut place);
+    let sent = paste(&[plan.replacement, plan.untold].concat(), &mut place);
     // Puts back the selection and the caret this left, where the next paste
     // or the person's next key would land.
     let put_back = || settle(bus, field, &plan.chars, plan.caret, plan.unit);
@@ -1511,6 +1539,23 @@ mod adversarial;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_chromium_at_the_texts_end_leaves_out_a_dictations_last_space() {
+        let shown = |toolkit, text: &str, caret| {
+            let now = Read {
+                text: text.into(),
+                caret,
+            };
+            as_shown(toolkit, &now, "Hi there. ").len()
+        };
+        assert_eq!(shown(CHROMIUM, "Sam, Hi\u{a0}there.", 14), 9);
+        assert_eq!(shown(CHROMIUM, "🙂 Hi there.", 11), 9);
+        assert_eq!(shown(CHROMIUM, "Hi there. ", 10), 10);
+        assert_eq!(shown(CHROMIUM, "Hi there.", 8), 10);
+        assert_eq!(shown(CHROMIUM, "Hi you.", 7), 10);
+        assert_eq!(shown(GECKO, "Hi there.", 9), 10);
+    }
 
     #[test]
     fn units_convert_both_ways() {

@@ -446,10 +446,15 @@ PASTED = "meet me at the beach on Friday"
 HEARD = "at the pier on"
 FIXED = "meet me at the pier on Friday"
 HEARD_BACK = "at the beach on"
+# What a dictation leaves: one paste for each piece, and a space at Stop.
+PIECES = ("Meet me", " at the beach", " on Friday.", " ")
+DICTATED = "".join(PIECES)
+DICTATED_FIXED = DICTATED.replace("beach", "pier")
 
 # name: (text before the paste, what to do after it, expected field text, expected outcome)
 CASES_ALL = {
     "fixes": ("Dear Sam, ", None, "Dear Sam, " + FIXED, "changed"),
+    "dictated": ("Dear Sam, ", "dictated", "Dear Sam, " + DICTATED_FIXED, "changed"),
     "after-a-line": ("Hello\n", None, "Hello\n" + FIXED, "changed"),
     "accented": ("Café rendez-vous: ", None, "Café rendez-vous: " + FIXED, "changed"),
     "selection": ("Dear Sam, ", "select", "Dear Sam, " + PASTED, "refused"),
@@ -624,7 +629,8 @@ def web_attempt(app, result, kind, case, keyboard, x_env, number):
             pump(0.1)
         if line:
             type_text(keyboard, x_env, line)
-    type_text(keyboard, x_env, PASTED)
+    for piece in PIECES if after == "dictated" else (PASTED,):
+        type_text(keyboard, x_env, piece)
     if after == "select":
         keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
     elif after == "caret":
@@ -659,20 +665,22 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
     single = kind in ("input", "password")
     pump(0.6 if after in BROWSER_CASES else 0.3)
     start = state()
-    want_start = before + PASTED + {"inside": AFTER, "type": " ok"}.get(after, "")
+    pasted, final = (DICTATED, DICTATED_FIXED) if after == "dictated" else (PASTED, FIXED)
+    want_start = before + pasted + {"inside": AFTER, "type": " ok"}.get(after, "")
     if single:
         want_start, expected = (text.replace("\n", "") for text in (want_start, expected))
+    # innerText leaves out a last space the page doesn't draw; `before` has it.
+    read = (lambda text: flat(text).rstrip(" ")) if after == "dictated" else flat
     # A password input moves by its own steps around an emoji; it only has to
     # hold the dictation.
-    wrong = PASTED not in start["text"] if kind == "password" else flat(start["text"]) != want_start
+    wrong = pasted not in start["text"] if kind == "password" else read(start["text"]) != read(want_start)
     if wrong or start["focused"] == (after in BROWSER_CASES):
         return {**result, "setup": True, "error": f"the field isn't as set up: {start}"}
     if SESSION == "enabled-late":
         accessibility(True)
         pump(float(os.environ.get("VOCO_FIX_LATE_WAIT", "0")))
     status = accessibility()
-    report = run_fix(keyboard, x_env)
-    final = FIXED
+    report = run_fix(keyboard, x_env, pasted)
     if after == "twice" and report.get("outcome", {}).get("outcome") == "changed":
         # The second fix starts from the first one's text and caret.
         report, final = run_fix(keyboard, x_env, FIXED, HEARD_BACK), PASTED
@@ -695,7 +703,7 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
         # The next dictation lands at the caret, so it must stand where the
         # paste ended, with nothing selected.
         caret = flat(end["before"]).endswith(final) and end["collapsed"]
-        result["passed"] = got.get("outcome") == "changed" and flat(end["text"]) == expected and caret and kept
+        result["passed"] = got.get("outcome") == "changed" and read(end["text"]) == read(expected) and caret and kept
         result["safe"] = got.get("outcome") == "refused" and untouched and kept
     else:
         result["passed"] = got.get("outcome") == "refused" and untouched and kept
@@ -773,7 +781,10 @@ def attempt(app, result, before, after, expected, outcome, keyboard, x_env):
     if after == "inside":
         type_text(keyboard, x_env, AFTER)
         keyboard.hold(None, [keyboard.LEFT] * len(AFTER))
-    type_text(keyboard, x_env, before + PASTED)
+    pasted = DICTATED if after == "dictated" else PASTED
+    type_text(keyboard, x_env, before)
+    for piece in PIECES if after == "dictated" else (PASTED,):
+        type_text(keyboard, x_env, piece)
     if after == "select":
         keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
     elif after == "caret":
@@ -783,7 +794,7 @@ def attempt(app, result, before, after, expected, outcome, keyboard, x_env):
     pump(0.3)
     start = text_of(field)
     if not result["field"].endswith("password") and \
-            start != before + PASTED + {"inside": AFTER, "type": " ok"}.get(after, ""):
+            start != before + pasted + {"inside": AFTER, "type": " ok"}.get(after, ""):
         return {**result, "setup": True, "error": f"the field isn't as set up: {start!r}"}
     if after == "twice":
         result["first"] = run_fix(keyboard, x_env)
@@ -796,7 +807,7 @@ def attempt(app, result, before, after, expected, outcome, keyboard, x_env):
                          f"{[st.value_nick for st in node.get_state_set().get_states() if st.value_nick in ('showing', 'focused', 'active', 'visible')]}")
             node = node.get_parent()
         print("CHAIN", chain, file=sys.stderr)
-    report = run_fix(keyboard, x_env, *((FIXED, HEARD_BACK) if after == "twice" else ()))
+    report = run_fix(keyboard, x_env, *((FIXED, HEARD_BACK) if after == "twice" else (pasted,)))
     pump(0.3)
     end = text_of(field)
     result.update(report=report, before=start, after=end)
