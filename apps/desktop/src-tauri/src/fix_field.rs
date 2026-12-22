@@ -171,7 +171,7 @@ impl Refusal {
         match self {
             Self::Unreadable => "This app didn't let VOCO read your text, so VOCO can't fix it here. Correct it by hand.",
             Self::NoField => "VOCO couldn't find the text you dictated. Click at its end and press the fix shortcut again. If that doesn't help, this app doesn't share its text, so correct it by hand.",
-            Self::NotShared => "This app doesn't share its text, so VOCO can't fix it here. Correct it by hand. VOCO's guide says what may help in this app.",
+            Self::NotShared => "This app doesn't share its text, so VOCO can't fix it here. Correct it by hand. If you just turned on Fix text in more apps in VOCO's settings, close the app and open it again.",
             Self::Denied => "The VOCO snap isn't allowed to read text in other apps, so it can't fix it. Correct it by hand. VOCO's .deb and RPM packages can fix text.",
             Self::NoAnswer => "An app isn't answering, so VOCO couldn't look for your text. Press the fix shortcut again once it does.",
             Self::ReadOnly => "The text you're in can't be edited. Click at the end of your dictation and press the fix shortcut again.",

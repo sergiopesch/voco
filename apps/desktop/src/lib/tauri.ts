@@ -45,6 +45,23 @@ export async function loginStartByHand(): Promise<LoginStartByHand | null> {
   return invoke<LoginStartByHand | null>("login_start_by_hand");
 }
 
+/** The desktop's accessibility support, which lets VOCO fix text in apps that
+ * otherwise keep theirs to themselves. The desktop's setting, not VOCO's. */
+export interface TextSharing {
+  on: boolean;
+  /** A screen reader needs it, so VOCO won't turn it off. */
+  screenReader: boolean;
+}
+
+/** Null where there is nothing to switch, as in the snap. */
+export async function textSharing(): Promise<TextSharing | null> {
+  return invoke<TextSharing | null>("text_sharing");
+}
+
+export async function setTextSharing(on: boolean): Promise<TextSharing> {
+  return invoke<TextSharing>("set_text_sharing", { on });
+}
+
 export interface MicrophoneAccess {
   allowed: boolean;
   /** What to do about it, when not allowed. */

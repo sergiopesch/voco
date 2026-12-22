@@ -1,0 +1,37 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { TextSharingSwitch } from "@/components/TextSharing";
+
+const render = (props: Partial<Parameters<typeof TextSharingSwitch>[0]>) => renderToStaticMarkup(
+  <TextSharingSwitch sharing={{ on: false, screenReader: false }} wanted={null} changed={false} error={null} onChoose={() => {}} {...props} />);
+const control = (markup: string) => /<input[^>]*>/.exec(markup)?.[0] ?? "";
+
+describe("Fix text in more apps", () => {
+  it("is off as the desktop is, and says what turning it on does", () => {
+    const markup = render({});
+    expect(control(markup)).toContain('role="switch"');
+    expect(control(markup)).not.toContain("checked");
+    expect(control(markup)).not.toContain("disabled");
+    expect(markup).toContain("This turns on your desktop&#x27;s accessibility support");
+    expect(markup).not.toContain("open them again");
+  });
+
+  it("asks for a restart of open apps once moved, and can be moved back", () => {
+    const markup = render({ sharing: { on: true, screenReader: false }, changed: true });
+    expect(control(markup)).toContain('checked=""');
+    expect(control(markup)).not.toContain("disabled");
+    expect(markup).toContain("Close your open apps and open them again");
+  });
+
+  it("waits for the desktop's answer", () => {
+    expect(control(render({ wanted: true }))).toContain('checked=""');
+    expect(control(render({ wanted: true }))).toContain('disabled=""');
+  });
+
+  it("can't be turned off under a screen reader, and can be turned on for one", () => {
+    const on = render({ sharing: { on: true, screenReader: true } });
+    expect(control(on)).toContain('disabled=""');
+    expect(on).toContain("your screen reader needs it");
+    expect(control(render({ sharing: { on: false, screenReader: true } }))).not.toContain("disabled");
+  });
+});

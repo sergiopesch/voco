@@ -14,7 +14,7 @@ use std::sync::{LazyLock, Mutex};
 
 use crate::correction::{self, NoChange};
 #[cfg(target_os = "linux")]
-use crate::fix_field::{FieldOutcome, Method, PasteFailure};
+use crate::fix_field::{FieldOutcome, Method, PasteFailure, Refusal};
 use crate::insertion::DeliveryOutcome;
 
 /// The most pasted text kept. The rule reads the last 30 words, and the field
@@ -159,6 +159,11 @@ pub fn allowed() -> Result<(), String> {
 pub fn problem() -> Option<&'static str> {
     if LOCKED_SINCE_PRESS.load(Ordering::SeqCst) {
         return Some(LOCKED);
+    }
+    // snapd lets the snap find other apps on the accessibility bus, not read
+    // or change their text.
+    if crate::confinement::is_snap() {
+        return Some("The VOCO snap isn't allowed to read text in other apps, so it can't fix it. VOCO's .deb and RPM can.");
     }
     pasted().err()
 }
@@ -340,6 +345,13 @@ fn report(
         }
         FieldOutcome::Refused { reason } => {
             log::info!("Fix refused: {reason:?}");
+            // The app may share it once the person turns this on.
+            if reason == Refusal::NotShared && crate::text_sharing::now().is_some_and(|now| !now.on)
+            {
+                return unchanged(
+                    "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.",
+                );
+            }
             unchanged(reason.message())
         }
         FieldOutcome::Uncertain { .. } => {
@@ -464,6 +476,29 @@ mod tests {
         }
         forget();
         assert!(problem().unwrap().contains("Dictate first"));
+    }
+
+    /// The snap is told by its environment, so it gets a process of its own.
+    #[test]
+    fn the_snap_takes_no_fix_and_no_keys_for_one() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "fix::tests::in_the_snap"])
+            .env("SNAP_NAME", "voco")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && said.contains("1 passed"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    #[ignore = "the_snap_takes_no_fix_and_no_keys_for_one runs it"]
+    fn in_the_snap() {
+        note_paste(Some("one"), "meet at the peer on Friday", Ok(()));
+        assert!(problem().unwrap().contains("snap"));
+        assert!(!crate::fix_has_its_keys("Super+X"));
     }
 
     /// For scripts/evaluate-fix-speech.py: the shipped list and rule, one JSON

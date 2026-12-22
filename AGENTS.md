@@ -49,6 +49,11 @@ every change; the rules for one area are in the files listed under
     can't be read back, says VOCO isn't sure: terminals and fields that say they
     hold a password always refuse.
   - Refusing is normal, and the notification says why without naming a word.
+  - Some apps share their text only when the desktop's accessibility support is
+    on. **Fix text in more apps** in Settings turns that on and off, only when
+    the person moves it, and never off under a screen reader
+    (`text_sharing.rs`). It is the desktop's setting: VOCO keeps no copy.
+  - The snap may not read other apps' text, so it takes no fix shortcut.
   - VOCO keeps the last dictation's pasted text, at most its last 4,000
     characters, in memory only, until another dictation is typed or VOCO quits;
     it never reaches disk, logs, metrics, the crash journal or Review, and
@@ -75,7 +80,8 @@ every change; the rules for one area are in the files listed under
   click on VOCO's launcher opens the popover whether or not VOCO was running; a
   start from a terminal or at login stays in the tray.
 - Settings are the microphone, the shortcut, English spelling, My words with its
-  taught versions, whether VOCO starts at login, the update channel and whether
+  taught versions, whether VOCO starts at login, the desktop's accessibility
+  support that lets it fix text in more apps, the update channel and whether
   VOCO checks for updates at startup. Onboarding state and the installation
   method are stored alongside them. The snap has no update settings.
 - VOCO starts at login unless the user turns it off, and only once setup is
@@ -141,7 +147,7 @@ A code comment that cites AGENTS.md and an area means that area's file.
 | [GNOME companion and tray](.claude/rules/gnome-companion.md) | the Shell extension, `panel.rs`, its setup, the tray icon |
 | [Window and start](.claude/rules/window.md) | the popover, Settings' window, focus, the launcher, start at login |
 | [Onboarding](.claude/rules/onboarding.md) | setup's steps and its voice test |
-| [Fixing text](.claude/rules/fixing-text.md) | `fix*.rs`, `correction.rs`, `useFixText.ts`, the worker's `lean`, the `test-fix-*` harnesses |
+| [Fixing text](.claude/rules/fixing-text.md) | `fix*.rs`, `correction.rs`, `text_sharing.rs`, `useFixText.ts`, the worker's `lean`, the `test-fix-*` harnesses |
 | [Settings, Review and logs](.claude/rules/settings-review-logs.md) | the config, the crash journal, Review, logs |
 | [Installer and packages](.claude/rules/packages.md) | the installer, Install update, the `.deb` and RPM, vendored crates, a release |
 | [The snap](.claude/rules/snap.md) | anything that behaves differently under strict confinement |

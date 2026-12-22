@@ -1,6 +1,6 @@
 ---
 paths:
-  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,correction}.rs"
+  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,correction,text_sharing}.rs"
   - "apps/desktop/src/hooks/useFixText*.ts"
   - "apps/desktop/src/lib/fixListen*.ts"
   - "scripts/test-fix-*.py"
@@ -107,9 +107,10 @@ with the harness that covers it.
 
 ## Browsers
 
-- Browsers keep a page's text to themselves until a client asks. VOCO never
-  changes the session's accessibility setting (`org.a11y.Status`) or an app's: a
-  fix listens for `window:activate`, without which Chromium and Electron don't
+- Browsers keep a page's text to themselves until a client asks. VOCO changes
+  the session's accessibility setting (`org.a11y.Status` IsEnabled) only when
+  the person moves the switch in Settings (`text_sharing.rs`), never on its own,
+  and never an app's: a fix listens for `window:activate`, without which Chromium and Electron don't
   say which window is active, and asks the active Chromium window, no other, for
   its attributes, which makes Chromium build its pages' trees. The app then
   keeps them until it closes. That starts at the key press (`fix::prepare`),
@@ -119,7 +120,9 @@ with the harness that covers it.
   `accessibility.force_disabled` at -1. Nothing else starts either's: both ask
   only an environment variable, IsEnabled and GNOME's toolkit-accessibility key.
   Elsewhere a fix refuses with `NotShared`, no window says it is active, and
-  points at the guide, whose `gsettings` command a person runs themselves.
+  names the switch while it is off. An app reads the setting when it starts.
+  at-spi2-core keeps IsEnabled in GNOME's `toolkit-accessibility` key, so it
+  lasts past the login (`scripts/test-text-sharing.sh`).
 - A focused field in a Chromium page is no proof that it has the keys: it says
   it is focused while another window, the address bar or the find bar has them.
   Keep both the active-window check and `focus_elsewhere`, before the change and

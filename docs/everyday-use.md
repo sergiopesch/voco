@@ -238,17 +238,13 @@ changes only that.
   On Ubuntu and Debian, Chrome, Chromium and Electron apps work as they are.
 - Firefox everywhere, Chrome, Chromium and Electron apps on other
   distributions, and most Qt apps on Wayland, KDE's among them, share their
-  text only when your desktop's accessibility support is on. VOCO doesn't turn
-  it on for you. To do it yourself, run this once in a terminal, then close
-  those apps and open them again:
-
-  ```bash
-  gsettings set org.gnome.desktop.interface toolkit-accessibility true
-  ```
-
-  It stays on until you run it with `false`. Every app that supports
+  text only when your desktop's accessibility support is on. To turn it on, open
+  VOCO's settings and choose **Fix text in more apps**, then close those apps
+  and open them again. It is your desktop's own setting, so it stays on, also if
+  you remove VOCO, until you turn it off there. Every app that supports
   accessibility then shares its text with the programs of your session, which
-  costs it some processor time and memory.
+  costs it some processor time and memory. While a screen reader is on, VOCO
+  leaves it on.
 - To turn it on in Firefox alone, open `about:config`, set
   `accessibility.force_disabled` to `-1` and restart Firefox.
 - VS Code's editor shares its text once you set `editor.accessibilitySupport`
@@ -258,10 +254,8 @@ changes only that.
 - Other editors that keep their text to themselves can't be fixed: VOCO says so
   and changes nothing.
 
-On GNOME with the snap, VOCO adds Super+Z to GNOME's keyboard shortcuts as
-"VOCO fix" when it starts after setup, unless something else already uses those
-keys. The snap isn't yet allowed to read other apps' text, though, so it says so
-and changes nothing; use the `.deb` or RPM to fix text. With those on GNOME,
+The snap isn't allowed to read other apps' text, so it can't fix any and leaves
+Super+Z to your apps; use the `.deb` or RPM to fix text. With those on GNOME,
 VOCO's panel takes Super+Z along with your dictation shortcut, from panel
 version 26: after an update, sign out and back in once. Until then Super+Z
 reaches your app instead, and some apps type a z. On X11, VOCO listens for

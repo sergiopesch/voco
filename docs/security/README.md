@@ -77,8 +77,11 @@ saying so. Before changing anything it checks that nothing is selected and
 that the text before the cursor ends with what VOCO typed last; otherwise it
 leaves the field alone. Afterwards it checks that the whole text reads back as
 fixed, and tells you to check the field when it doesn't. A fix made with a
-paste leaves the new words on the clipboard, as dictation does. VOCO never
-changes the accessibility setting of your session.
+paste leaves the new words on the clipboard, as dictation does. VOCO
+changes your desktop's accessibility setting only when you move **Fix text in
+more apps** in its settings. While that is on, every app that supports
+accessibility shares its text with any program of your session that asks,
+not only with VOCO.
 
 Chromium browsers and Electron apps share a page's text only once a program asks
 for it. When you press the fix shortcut in one, VOCO asks its active window, and

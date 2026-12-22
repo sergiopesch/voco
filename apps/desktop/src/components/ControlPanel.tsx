@@ -22,6 +22,7 @@ import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
 import { BIND_BY_HAND, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
+import { TextSharing } from "@/components/TextSharing";
 import { StartByHand } from "@/components/StartByHand";
 import { Onboarding } from "@/components/Onboarding";
 import { PanelSetup } from "@/components/PanelSetup";
@@ -981,6 +982,7 @@ export function ControlPanel({
                       {spellingSaveError ? <div className="voco-inline-note voco-inline-note--error" role="alert">{spellingSaveError}</div> : null}
                     </div>
                   </div>
+                  <TextSharing />
                   {/* No switch where the entry it keeps starts nothing. */}
                   {loginStartAvailable && loginStartByHand ? <>
                     <h3 className="voco-preferences__group-title">Startup</h3>

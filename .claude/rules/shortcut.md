@@ -24,10 +24,9 @@ VOCO tells a press from a repeat.
   - A held key's repeats are told from presses as `voco --toggle`'s are, apart
     from them, and a `voco --fix` holds pastes back for its modifier as a toggle
     does, since a fix pressed while dictating first types the last words.
-  - In the snap on GNOME Wayland the first start after setup is complete adds a
-    second custom shortcut, "VOCO fix", once, never over keys something else
-    uses, VOCO's own dictation shortcut included, and one removed in GNOME
-    Settings stays removed; Reset removes both entries.
+  - The snap takes no keys for it on any route, since its confinement refuses
+    every fix, and a `voco --fix` there says so without listening
+    ([fixing text](fixing-text.md#other-toolkits)).
   - A dictation shortcut on the same keys takes them, and gives them back when
     it moves (`fix_has_its_keys`).
   - Two routes that report one press within 300 ms (`FIX_DEBOUNCE_MS`) make one

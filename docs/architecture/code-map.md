@@ -33,6 +33,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
 - `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store; the plug checks through `snapctl`; and the clean exit that ends this run's xclip helpers.
+- `text_sharing.rs` — The desktop's accessibility support, which Settings' **Fix text in more apps** turns on and off so that more apps show a fix their text.
 - `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete. It also says where the entry starts nothing, in Sway and Hyprland, so Settings and setup give the line to add to their configuration.
 - `update_install.rs` — Install update's commands: where it's offered, the download, verification, `pkexec` helper run and restart, reported as `voco:update-install` events.
 - `update_download.rs` — Install update's download: release asset addresses, the redirect allowlist, size limits and cancelling, with libsoup.
@@ -111,6 +112,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `ConfigRecoveryPanel.tsx` — Shown when the settings file can't be read: Retry, Open and Reset.
 - `ConfigRecoveryPanel.test.tsx` — Recovery panel actions.
 - `PanelSetup.tsx` — GNOME companion status and setup button.
+- `TextSharing.tsx` — Settings' **Fix text in more apps** switch.
 - `StartByHand.tsx` — The line that starts VOCO at sign-in from Sway's or Hyprland's configuration, for setup and Settings.
 - `PortalSetup.tsx` — The snap's GNOME permissions in setup, Help and the shortcut page: Allow typing, then Add and the shortcut, such as Add Super+X.
 - `NativeMicrophoneSettings.tsx` — Microphone list for native capture.
@@ -377,6 +379,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-native-desktop.py`, `test-native-desktop.sh`, `test-native-full-app.py`, `test-native-atspi.py`, `test-native-recovery-controls.py` — GTK and WebKit fields in a private X11 session.
 - `test-native-wayland.py`, `test-native-wayland.sh` — Wayland toolkit and lifecycle checks.
 - `test-fix-text.py`, `test-fix-text-native.py`, `test-fix-text-browsers.py`, `fix_text_session.py` — One checked fix in real fields of GTK, Qt, KDE, LibreOffice and browsers, in private headless sessions, and the session, keyboard, clipboard and reading the three share.
+- `test-text-sharing.sh` — Settings' **Fix text in more apps** switch against a private session's own accessibility service.
 - `test-fix-gnome.py`, `evaluate-fix-speech.py` — Fixing by voice whole through the companion, and the leaned recognition on synthetic speech.
 - `test-sway-keyboard.sh` — VOCO's keyboard in a real headless Sway: Super held on another keyboard, and Shift+Insert received under Shift alone. CI's Rust job runs it.
 - `test-native-gnome.py`, `test-native-gnome.sh`, `test_native_crash_review.py`, `test_native_cursor_capture.py`, `test_native_onboarding_capture.py` — The packaged app in a private GNOME session.
