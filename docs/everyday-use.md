@@ -245,10 +245,8 @@ changes only that.
 - Editors that keep their text to themselves, such as the one in VS Code, can't
   be fixed: VOCO says so and changes nothing.
 
-On GNOME with the snap, VOCO adds Super+Z to GNOME's keyboard shortcuts as
-"VOCO fix" when it starts after setup, unless something else already uses those
-keys. The snap isn't yet allowed to read other apps' text, though, so it says so
-and changes nothing; use the `.deb` or RPM to fix text. With those on GNOME,
+The snap isn't allowed to read other apps' text, so it can't fix any and leaves
+Super+Z to your apps; use the `.deb` or RPM to fix text. With those on GNOME,
 VOCO's panel takes Super+Z along with your dictation shortcut, from panel
 version 26: after an update, sign out and back in once. Until then Super+Z
 reaches your app instead, and some apps type a z. On X11, VOCO listens for

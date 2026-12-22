@@ -14,9 +14,6 @@ const LIST: &str = "custom-keybindings";
 const VOCO_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voco/";
 const WINDOW_KEYBINDINGS: &str = "org.gnome.desktop.wm.keybindings";
 const NAME: &str = "VOCO";
-/// VOCO's second entry: the fix shortcut (fix.rs), beside the first.
-const FIX_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voco-fix/";
-const FIX_NAME: &str = "VOCO fix";
 
 fn schema(id: &str) -> Option<gio::SettingsSchema> {
     gio::SettingsSchemaSource::default()?.lookup(id, true)
@@ -81,13 +78,6 @@ pub fn update_command() {
     }
 }
 
-/// What the fix shortcut runs: this snap's `voco --fix`, which asks the
-/// running VOCO over its fix socket and never launches one.
-fn fix_command() -> String {
-    let instance = std::env::var("SNAP_INSTANCE_NAME").unwrap_or_else(|_| "voco".into());
-    format!("/snap/bin/{instance} --fix")
-}
-
 /// GTK accelerators compare without case or modifier order: "<Super>x" and
 /// "<super>X" are one chord.
 fn same_chord(first: &str, second: &str) -> bool {
@@ -118,10 +108,8 @@ fn custom_paths(media_keys: &gio::Settings) -> Vec<String> {
         .collect()
 }
 
-/// What already uses `accelerator`, by its name in GNOME, if anything but the
-/// entry at `own`. VOCO's other entry counts: GNOME gives keys two shortcuts
-/// ask for to one of them.
-fn conflict(accelerator: &str, own: &str, media_keys: &gio::Settings) -> Option<String> {
+/// What already uses `accelerator`, by its name in GNOME, if anything.
+fn conflict(accelerator: &str, media_keys: &gio::Settings) -> Option<String> {
     if let Some(window) = settings(WINDOW_KEYBINDINGS, None) {
         if let Some(schema) = schema(WINDOW_KEYBINDINGS) {
             for key in schema.list_keys() {
@@ -139,7 +127,7 @@ fn conflict(accelerator: &str, own: &str, media_keys: &gio::Settings) -> Option<
         }
     }
     for path in custom_paths(media_keys) {
-        if path == own {
+        if path == VOCO_PATH {
             continue;
         }
         let Some(custom) = settings(CUSTOM, Some(&path)) else {
@@ -214,7 +202,7 @@ pub fn watch(changed: impl Fn(&str) + 'static) -> Option<gio::Settings> {
 pub fn add(accelerator: &str, label: &str) -> Result<(), String> {
     let media_keys = settings(MEDIA_KEYS, None)
         .ok_or_else(|| "VOCO can't reach GNOME's keyboard shortcuts.".to_string())?;
-    if let Some(user) = conflict(accelerator, VOCO_PATH, &media_keys) {
+    if let Some(user) = conflict(accelerator, &media_keys) {
         return Err(format!(
             "{label} is already {user}. Choose another shortcut, or free {label} in GNOME Settings, under Keyboard."
         ));
@@ -239,62 +227,20 @@ pub fn add(accelerator: &str, label: &str) -> Result<(), String> {
         .map_err(|error| format!("GNOME didn't save VOCO's shortcut: {error}"))
 }
 
-/// GNOME lists VOCO's fix shortcut, whatever its keys.
-pub fn fix_listed() -> bool {
-    settings(MEDIA_KEYS, None).is_some_and(|media_keys| {
-        custom_paths(&media_keys)
-            .iter()
-            .any(|path| path == FIX_PATH)
-    })
-}
-
-/// Adds VOCO's fix shortcut for `accelerator` ("<Super>z"), or says what
-/// already uses it. Its keys and every other shortcut stay as they are.
-pub fn add_fix(accelerator: &str, label: &str) -> Result<(), String> {
-    let media_keys = settings(MEDIA_KEYS, None)
-        .ok_or_else(|| "VOCO can't reach GNOME's keyboard shortcuts.".to_string())?;
-    if let Some(user) = conflict(accelerator, FIX_PATH, &media_keys) {
-        return Err(format!(
-            "{label} is already {user}, so VOCO's fix shortcut isn't set. Add a custom shortcut for {} in GNOME Settings, under Keyboard.",
-            fix_command()
-        ));
-    }
-    let fix = settings(CUSTOM, Some(FIX_PATH))
-        .ok_or_else(|| "VOCO can't reach GNOME's keyboard shortcuts.".to_string())?;
-    let written = fix
-        .set_string("name", FIX_NAME)
-        .and_then(|()| fix.set_string("command", &fix_command()))
-        .and_then(|()| fix.set_string("binding", accelerator));
-    let mut paths = custom_paths(&media_keys);
-    let listed = if paths.iter().any(|path| path == FIX_PATH) {
-        Ok(())
-    } else {
-        paths.push(FIX_PATH.to_owned());
-        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-        media_keys.set_strv(LIST, refs.as_slice())
-    };
-    gio::Settings::sync();
-    written
-        .and(listed)
-        .map_err(|error| format!("GNOME didn't save VOCO's fix shortcut: {error}"))
-}
-
-/// For Reset: removes VOCO's custom shortcuts and only them.
+/// For Reset: removes VOCO's custom shortcut and only it.
 pub fn remove() {
     let Some(media_keys) = settings(MEDIA_KEYS, None) else {
         return;
     };
     let paths: Vec<String> = custom_paths(&media_keys)
         .into_iter()
-        .filter(|path| path != VOCO_PATH && path != FIX_PATH)
+        .filter(|path| path != VOCO_PATH)
         .collect();
     let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
     let _ = media_keys.set_strv(LIST, refs.as_slice());
-    for path in [VOCO_PATH, FIX_PATH] {
-        if let Some(entry) = settings(CUSTOM, Some(path)) {
-            for key in ["name", "command", "binding"] {
-                entry.reset(key);
-            }
+    if let Some(voco) = settings(CUSTOM, Some(VOCO_PATH)) {
+        for key in ["name", "command", "binding"] {
+            voco.reset(key);
         }
     }
     gio::Settings::sync();
@@ -325,78 +271,6 @@ mod tests {
             "{command}"
         );
         assert!(launch_command().ends_with(" --toggle"));
-        assert!(fix_command().ends_with(" --fix") && !fix_command().contains('%'));
-    }
-
-    /// The entries in GNOME's settings, with the snap's schemas and settings
-    /// kept in memory, both of which GLib reads once from the environment:
-    /// hence a process of its own.
-    #[test]
-    fn the_entries_never_share_keys_and_reset_removes_only_them() {
-        let folder =
-            std::env::temp_dir().join(format!("voco-shortcut-schemas-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let schemas = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../packaging/snap/schemas"
-        );
-        let compiled = std::process::Command::new("glib-compile-schemas")
-            .arg(format!("--targetdir={}", folder.display()))
-            .arg(schemas)
-            .status()
-            .unwrap();
-        assert!(compiled.success());
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--ignored", "--exact", "--nocapture"])
-            .arg("gnome_custom_shortcut::tests::entries_in_memory")
-            .env("GSETTINGS_BACKEND", "memory")
-            .env("GSETTINGS_SCHEMA_DIR", &folder)
-            .output()
-            .unwrap();
-        std::fs::remove_dir_all(&folder).unwrap();
-        let said = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && said.contains("1 passed"),
-            "{said}{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
-    #[test]
-    #[ignore = "the_entries_never_share_keys_and_reset_removes_only_them runs it"]
-    fn entries_in_memory() {
-        assert_eq!(std::env::var("GSETTINGS_BACKEND").as_deref(), Ok("memory"));
-        let media_keys = settings(MEDIA_KEYS, None).unwrap();
-        let theirs = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/";
-        let custom = settings(CUSTOM, Some(theirs)).unwrap();
-        custom.set_string("name", "Notes").unwrap();
-        custom.set_string("binding", "<Super>z").unwrap();
-        media_keys.set_strv(LIST, [theirs].as_slice()).unwrap();
-
-        // Someone else's keys are left alone.
-        let refused = add_fix("<Super>z", "Super+Z").unwrap_err();
-        assert!(refused.contains("Notes") && !fix_listed(), "{refused}");
-        custom.set_string("binding", "<Super>n").unwrap();
-        add("<Super>x", "Super+X").unwrap();
-        add_fix("<Super>z", "Super+Z").unwrap();
-        assert!(fix_listed() && present("<Super>x"));
-
-        // VOCO's two shortcuts never share keys, whichever comes second.
-        let refused = add("<Super>z", "Super+Z").unwrap_err();
-        assert!(refused.contains(FIX_NAME), "{refused}");
-        assert!(present("<Super>x"));
-        let refused = add_fix("<Super>x", "Super+X").unwrap_err();
-        assert!(refused.contains(NAME), "{refused}");
-        // Taking its own keys again is no conflict.
-        add("<Super>x", "Super+X").unwrap();
-        add_fix("<Super>z", "Super+Z").unwrap();
-
-        remove();
-        assert_eq!(custom_paths(&media_keys), [theirs]);
-        assert!(!listed() && !fix_listed());
-        let fix = settings(CUSTOM, Some(FIX_PATH)).unwrap();
-        assert!(fix.string("command").is_empty() && fix.string("binding").is_empty());
-        assert_eq!(custom.string("binding"), "<Super>n");
     }
 
     #[test]

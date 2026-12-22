@@ -1976,8 +1976,13 @@ static FIX_WATCHED: AtomicBool = AtomicBool::new(true);
 
 /// Whether the dictation shortcut leaves the fix shortcut its keys. A custom
 /// shortcut on the same keys wins: dictation is what the person chose there.
+/// Never in the snap, which can't read a field (fix.rs, `problem`): VOCO takes
+/// no keys there, by GNOME's shortcuts, the panel or an X11 grab.
 pub(crate) fn fix_has_its_keys(hotkey: &str) -> bool {
     use tauri_plugin_global_shortcut::Shortcut;
+    if confinement::is_snap() {
+        return false;
+    }
     let fix = FIX_HOTKEY.parse::<Shortcut>().ok();
     hotkey.parse::<Shortcut>().ok() != fix
 }
