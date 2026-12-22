@@ -1112,7 +1112,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   a second range, and a rich editor then replaces the wrong text.
 - A web editor may focus a hidden input a few pixels in size and draw its text
   elsewhere: Monaco, Ace, CodeMirror 5 and xterm.js do. `typed_in` refuses those,
-  xterm.js as a terminal. It asks for the size alone: asking for a character's
+  xterm.js as a terminal; CodeMirror 5's is wide in Chromium and refuses since it
+  reads back empty. `typed_in` asks for the size alone: asking for a character's
   place switches on more of Chromium's accessibility, which Electron apps react to.
 - A rich editor may replace the paragraph a paste lands in, so `settle` finds it
   again at the caret before it reads it back.
