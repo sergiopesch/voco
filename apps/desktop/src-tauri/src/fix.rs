@@ -47,6 +47,18 @@ fn last() -> std::sync::MutexGuard<'static, Option<Pasted>> {
     LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Held for a whole change to a field, and for each paste of a dictation. A
+/// change moves the caret to the words and back: a dictation started
+/// meanwhile would type its first words there.
+static TYPING: Mutex<()> = Mutex::new(());
+
+/// Waits for a change or a paste under way to end, and holds the next one off.
+pub fn typing() -> std::sync::MutexGuard<'static, ()> {
+    TYPING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The end of `text`, at most KEEP_CHARS characters.
 fn kept(text: &str) -> &str {
     let count = text.chars().count();
@@ -261,6 +273,7 @@ pub fn fix_text(heard: &str) -> FixReport {
 
 #[cfg(target_os = "linux")]
 fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixReport {
+    let _typing = typing();
     let paste = |text: &str, place: &mut dyn FnMut() -> bool| {
         crate::insertion::desktop_paste_after(text, || {
             if allowed().is_ok() && place() {
@@ -347,6 +360,18 @@ fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dictations_paste_waits_for_a_change_under_way() {
+        let change = typing();
+        // Nothing to paste, so nothing leaves the test.
+        let paste =
+            std::thread::spawn(|| crate::insertion::correlated_desktop_paste("", None).is_err());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!paste.is_finished());
+        drop(change);
+        assert!(paste.join().unwrap());
+    }
 
     // One test owns the shared record, so the steps run in order.
     #[test]

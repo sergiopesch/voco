@@ -1315,6 +1315,7 @@ fn append_browser_field(
     append_text: String,
 ) -> Result<browser_broker::BrowserStatus, String> {
     let field = browser.session(session_id).ok_or(NO_BROWSER_FIELD)?;
+    let _typing = fix::typing();
     let appended = field.append(session_id, &expected_committed_text, &append_text);
     fix::note_paste(
         Some(&format!("browser:{session_id}")),

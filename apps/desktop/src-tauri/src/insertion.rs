@@ -77,6 +77,7 @@ pub fn correlated_desktop_paste(
     text: &str,
     correlation: Option<&PasteCorrelation>,
 ) -> Result<InsertionResult, InsertionError> {
+    let _typing = crate::fix::typing();
     let started = Instant::now();
     let result = desktop_paste(text);
     crate::fix::note_paste(

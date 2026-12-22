@@ -59,6 +59,9 @@ with the harness that covers it.
   takes the keys from what holds them.
 - Each fix says one thing, in one notification: what happened, and what to do
   next.
+- A change and a dictation's paste never overlap (`fix::typing`): a change moves
+  the caret to the words and back, and a dictation started meanwhile would type
+  there.
 - The record of pasted text follows `correlated_desktop_paste`, by its
   recognition session: another dictation's first paste starts a new record, a
   `no-mutation` or `rejected` paste typed nothing and adds nothing, and an
