@@ -46,7 +46,8 @@ window.connect('destroy', Gtk.main_quit); window.show_all(); Gtk.main()
 TERMINALS = {
     "xterm": ["xterm", "-e"],
     "konsole": ["konsole", "--separate", "--nofork", "-e"],
-    "gnome-terminal": ["gnome-terminal", "--wait", "--"],
+    # Ubuntu's gnome-terminal is a script around the real one.
+    "gnome-terminal": [shutil.which("gnome-terminal.real") or "gnome-terminal", "--wait", "--"],
     "vte": ["/usr/bin/python3.12", "-c", VTE],
     "kitty": ["kitty"], "foot": ["foot"], "alacritty": ["alacritty", "-e"],
 }
@@ -109,7 +110,7 @@ def case(terminal, program, blind, session):
     folder = tempfile.mkdtemp(prefix="voco-fix-term-")
     ran = Path(folder, "ran")
     env = {**os.environ, **x_env, "WAYLAND_DISPLAY": DISPLAY, "XDG_SESSION_TYPE": "wayland", "SHELL": "/bin/bash",
-           "XDG_CURRENT_DESKTOP": "GNOME", "PS1": "$ ", "GDK_BACKEND": "wayland", "QT_QPA_PLATFORM": "wayland"}
+           "XDG_CURRENT_DESKTOP": "GNOME", "LANG": "C.UTF-8", "PS1": "$ ", "GDK_BACKEND": "wayland", "QT_QPA_PLATFORM": "wayland"}
     child = subprocess.Popen([*line, *command(program, folder)], env=env, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
     try:
@@ -189,6 +190,9 @@ def main():
     os.environ["VOCO_FIX_KEYS"] = "1"
     counts = {}
     with private(GnomeWayland) as session:
+        # The bus starts GNOME Terminal's server, with the environment it was given.
+        subprocess.run(["dbus-update-activation-environment", f"WAYLAND_DISPLAY={DISPLAY}", "GDK_BACKEND=wayland",
+                        "LANG=C.UTF-8", "SHELL=/bin/bash", "PS1=$ "], check=True)
         for field in FIELDS:
             for blind in (False, True):
                 result = case(*field.split("/"), blind, session)
