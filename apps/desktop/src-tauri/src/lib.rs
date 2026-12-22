@@ -3393,8 +3393,6 @@ pub fn run() -> Result<(), String> {
             start_socket_listener(app_handle.clone());
             start_fix_socket_listener(app_handle.clone());
             sync_fix_shortcut(&app_handle, &hotkey);
-            #[cfg(target_os = "linux")]
-            kde_shortcut::start(&app_handle, &hotkey);
             if let Err(error) = activation::start(&app_handle) {
                 warn!("Launcher activation unavailable: {error}");
             }
@@ -3417,9 +3415,10 @@ pub fn run() -> Result<(), String> {
             #[cfg(target_os = "linux")]
             {
                 panel::setup(app.handle());
-                // After the tray state: keys GNOME Settings changed while
-                // VOCO wasn't running are saved through it.
+                // After the tray state: keys changed in GNOME Settings or KDE's
+                // System Settings while VOCO wasn't running are saved through it.
                 gnome_shortcut::setup(app.handle(), &hotkey);
+                kde_shortcut::start(app.handle(), &hotkey);
             }
             if let Some((title, notice)) = configured_hotkey.notice {
                 warn!("{notice}");
