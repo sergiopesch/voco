@@ -249,7 +249,8 @@ VOCO_FIX_FIELDS=4-textview VOCO_FIX_CASES="fixes undo" \
 ```
 
 `VOCO_FIX_KEYS=1` lets a fix in an app that shares no text ask with keys, as the
-desktop app does; without it such an app refuses. The harness then sends the keys
+desktop app does with **Fix text with the clipboard** on; without it such an app
+refuses. The harness then sends the keys
 and answers which window has them, so VOCO's own keyboards and the companion need
 their own suites. `MOVED` marks a refusal that left the text alone but moved the
 caret or the selection.

@@ -16,7 +16,7 @@ and VOCO's own window.
 
 VOCO_FIX_FIELDS picks the fields, separated by commas: gtk3, gtk4 and webkit; `firefox`, a text area
 in the Firefox that VOCO_FIX_FIREFOX names, which shares no text, so VOCO asks it with keys, or,
-with VOCO_FIX_CLIPBOARD=0, refuses and names the switch in Settings that lets it; and
+with VOCO_FIX_CLIPBOARD=0, refuses and names the switch in Settings to try first; and
 `foot`, a terminal whose program writes down every byte it gets, where every fix must refuse.
 """
 import collections
@@ -380,8 +380,9 @@ def refuse_in(field):
     dictate(field, 'dictation', MEET % 'station')
     fix(field, 'Super+Z', lambda: press('super+z'), 'library', 'Nothing changed', MEET % 'station')
     fix(field, 'voco --fix', bound, 'library', 'Nothing changed', MEET % 'station')
-    # Only where the switch would help is it named: never for a terminal.
-    named = ['Fix text with the clipboard' in n['body'] for n in notices[-2:]]
+    # A switch is named only where it would help, never for a terminal; the
+    # clipboard's only once the other one is on, which this session leaves off.
+    named = ['Turn on Fix text in more apps' in n['body'] for n in notices[-2:]]
     assert named == [field.kind != 'foot'] * 2, notices[-2:]
 
 
