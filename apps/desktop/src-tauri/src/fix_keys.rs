@@ -617,8 +617,11 @@ impl Field<'_> {
                 false => refused(Refusal::Moved),
             });
         }
-        // Nothing at all may be a password.
+        // Nothing at all may be a password. The look at what follows selected its
+        // last character where nothing does: Right lets go of that in Qt, and
+        // one step back first keeps the caret where nothing was selected.
         if self.qt() && now.is_none() && again.is_none() {
+            let _ = self.send(&[Chord::Back(1), Chord::Right]);
             return Err(refused(self.why));
         }
         let twice = now == again;

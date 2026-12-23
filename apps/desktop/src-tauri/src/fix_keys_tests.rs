@@ -24,6 +24,8 @@ enum Kind {
     HidesSpace,
     /// Shows nothing, whatever is selected.
     Password,
+    /// The same in Qt.
+    QtPassword,
     /// One line that Shift+Page Up doesn't select in.
     NoPages,
     /// Qt's: Shift+Page Up stays in its column, here at the text's end.
@@ -240,13 +242,13 @@ impl App {
             return;
         }
         match chord {
-            Chord::Up(_) if matches!(self.kind, Kind::NoPages | Kind::Qt) => {}
+            Chord::Up(_) if matches!(self.kind, Kind::NoPages | Kind::Qt | Kind::QtPassword) => {}
             Chord::Home => self.caret = 0,
             Chord::Up(times) => self.caret = self.caret.saturating_sub(times * self.page),
             Chord::Down(times) => {
                 self.caret = (self.caret + times * self.page).min(self.text.len())
             }
-            Chord::Copy if self.kind == Kind::Password => {}
+            Chord::Copy if matches!(self.kind, Kind::Password | Kind::QtPassword) => {}
             Chord::Copy => {
                 if self.caret != self.anchor && self.halfway > 0 {
                     self.halfway -= 1;
@@ -296,7 +298,7 @@ impl Desk for Stand {
 
     fn toolkit(&self, _: &Window) -> Toolkit {
         match self.app.borrow().kind {
-            Kind::Qt => Toolkit::Qt,
+            Kind::Qt | Kind::QtPassword => Toolkit::Qt,
             Kind::LeavesCaret | Kind::Writer => Toolkit::LeavesCaret,
             _ => Toolkit::Other,
         }
@@ -442,13 +444,28 @@ fn a_terminal_or_a_password_gets_no_key_that_does_anything() {
     let shell = Stand::new(Kind::Terminal, &format!("$ echo {PASTED}"), "");
     assert_eq!(shell.fix(), refused(Refusal::NotShared));
     assert!(shell.app.borrow().program.is_empty());
-    for kind in [Kind::Password, Kind::NoPages] {
+    for kind in [Kind::Password, Kind::QtPassword, Kind::NoPages] {
         let field = Stand::new(kind, PASTED, "");
         assert_eq!(field.fix(), refused(Refusal::NotShared), "{kind:?}");
         assert_eq!(field.text(), PASTED);
         let app = field.app.borrow();
         assert_eq!(app.caret, app.anchor, "{kind:?} is left selected");
         assert_eq!(*field.clipboard.borrow(), PASTED);
+    }
+}
+
+/// Wherever the caret stands in it: what stays selected goes with the next key.
+#[test]
+fn a_password_is_left_with_nothing_selected() {
+    for at in 0..=PASTED.len() {
+        let (before, after) = PASTED.split_at(at);
+        let field = Stand::new(Kind::QtPassword, before, after);
+        assert_eq!(field.fix(), refused(Refusal::NotShared));
+        let app = field.app.borrow();
+        assert_eq!(app.caret, app.anchor, "{at}");
+        // At the very start the caret ends up behind the first character:
+        // nothing tells that from the end, where a dictation leaves it.
+        assert_eq!(app.caret, at.max(1), "{at}");
     }
 }
 
