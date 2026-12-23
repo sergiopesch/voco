@@ -421,7 +421,16 @@ impl Field<'_> {
             old = now;
             pages *= 2;
         }
+        if answered.is_none() {
+            self.missed();
+        }
         answered.map_or(Asked::Silent, Asked::Other)
+    }
+
+    /// Nothing copied: an editor may have followed the run too late, so the next
+    /// one gives it more time.
+    fn missed(&self) {
+        self.late.set(self.toolkit == Toolkit::Other);
     }
 
     /// The same question by single characters. What copies is as long as `text`,
@@ -605,7 +614,11 @@ impl Field<'_> {
     fn mend(&self, seen: &Seen, unsure: FieldOutcome) -> FieldOutcome {
         self.follow();
         // Nothing at all may also be an app that is slow to answer.
-        let Some((now, all)) = self.page(seen.pages) else {
+        let page = self.page(seen.pages).or_else(|| {
+            self.missed();
+            self.page(seen.pages)
+        });
+        let Some((now, all)) = page else {
             return unsure;
         };
         let soon = self.desk.clock() - self.proof.get() <= SOON;
@@ -757,7 +770,6 @@ impl Field<'_> {
             if !matches!(asked, Asked::Silent) {
                 break;
             }
-            self.late.set(self.toolkit == Toolkit::Other);
             asked = self.ask(&self.pasted, BLANK, 1, false);
         }
         let (head, pages) = match asked {
@@ -842,23 +854,27 @@ impl Field<'_> {
     /// question replaced the page it had selected, which is no refusal that
     /// left the text alone.
     fn moved(&self, held: &str) -> FieldOutcome {
-        if !self.desk.put(BLANK) {
-            return self.let_go_of_pages(uncertain(LEFT));
-        }
         let [up, right] = back_to_the_caret(1);
-        if self.send(&self.look(up, right)).is_err() {
-            let _ = self.send(&[Chord::Right]);
-            return uncertain(LEFT);
-        }
         let held = held.trim_end();
         let same = |now: &str| {
             let now = now.trim_end();
             !now.is_empty() && (now.ends_with(held) || held.ends_with(now))
         };
-        match self.read(BLANK, self.answer(), same) {
-            Some(now) if same(&now) => refused(Refusal::Moved),
-            _ => uncertain(LOST),
+        for _ in 0..QUESTIONS {
+            if !self.desk.put(BLANK) {
+                return self.let_go_of_pages(uncertain(LEFT));
+            }
+            if self.send(&self.look(up, right)).is_err() {
+                let _ = self.send(&[Chord::Right]);
+                return uncertain(LEFT);
+            }
+            match self.read(BLANK, self.answer(), same) {
+                Some(now) if same(&now) => return refused(Refusal::Moved),
+                Some(_) => break,
+                None => self.missed(),
+            }
         }
+        uncertain(LOST)
     }
 
     /// Selects the old words before the caret.
@@ -1084,7 +1100,10 @@ impl Field<'_> {
         }
         let right =
             |end: &str| !end.trim().is_empty() && self.fixed.trim_end().ends_with(end.trim_end());
-        let shown = self.read(marker, self.answer(), right)?;
+        let Some(shown) = self.read(marker, self.answer(), right) else {
+            self.missed();
+            return None;
+        };
         if right(&shown) {
             self.proof.set(self.desk.clock());
             return Some(true);

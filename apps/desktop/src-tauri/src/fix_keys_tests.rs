@@ -393,6 +393,28 @@ fn an_editor_that_follows_late_is_still_asked_and_fixed() {
     }
 }
 
+/// It may fall behind at any moment, and then nothing is unsure either.
+#[test]
+fn an_editor_that_falls_behind_midway_is_asked_again() {
+    for kind in [Kind::Copies, Kind::CopiesLine] {
+        for at in 0..12 {
+            for (typed, outcome) in [
+                (
+                    "",
+                    FieldOutcome::Changed {
+                        method: Method::Keys,
+                    },
+                ),
+                ("ok", refused(Refusal::Moved)),
+            ] {
+                let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}{typed}"), "");
+                stand.moment = Some((at, Box::new(|app, _, _| app.behind = 1)));
+                assert_eq!(stand.fix(), outcome, "{kind:?} {at} {typed}");
+            }
+        }
+    }
+}
+
 /// At every step the person presses a key, turns to another window or locks
 /// the screen. VOCO may refuse or be unsure. It never says a wrong text is
 /// right, and never loses a word outside the ones it had selected.
