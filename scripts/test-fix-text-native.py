@@ -292,7 +292,8 @@ def offers_text(app, platform, condition):
         return False
     if app in SCREENS and app not in KDE_FIELDS:
         return True
-    if app in OFFICE and app != "writer-qt6" and SESSION == "gnome-wayland":
+    plasma = SESSION not in ("gnome-wayland", "login") or "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "")
+    if app in OFFICE and app != "writer-qt6" and not plasma:
         # LibreOffice's GTK 3 interface, whose accessibility is always on.
         # Plasma gets the Qt 5 one, and writer-qt6 is the Qt 6 one.
         return True

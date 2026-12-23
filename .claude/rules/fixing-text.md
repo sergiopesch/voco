@@ -321,6 +321,12 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   The run that goes back to the caret has the same copies before Right: Slate
   takes Right itself, by its own selection, and with text after the caret went to
   that text's end in 11 of 36 tries without them and in none of 36 with four.
+- After a paste no key goes out until the app has taken its text (`Field::paste`,
+  `last_paste_taken`), for up to 5 s: GTK asks for the text and goes on, and keys
+  that come before the text are carried out first. In LibreOffice Writer the words
+  then went in elsewhere, or over what those keys had selected. An app that hasn't
+  asked by then gets no more keys, and the words stay on the clipboard for it.
+  With `wl-copy`, or Fedora's xclip, nothing tells, and 150 ms must do.
 - How long an answer may take follows the slowest one so far (`pace`), whatever
   it held, and how long VOCO's own copies take (`putting`), which says that the
   machine is slow before the app has answered at all: a fixed time long enough

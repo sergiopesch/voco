@@ -84,6 +84,11 @@ pub(crate) trait Desk {
     /// VOCO's own paste, whose keys go out only when `last` says so. Returns
     /// once the app has had time to read it.
     fn paste(&self, text: &str, last: &mut dyn FnMut() -> bool) -> Result<(), PasteFailure>;
+    /// Waits until the app has taken that paste's text, for `limit` at most:
+    /// whether it has, or None where nothing tells.
+    fn taken(&self, _limit: Duration) -> Option<bool> {
+        None
+    }
     /// Time since some moment, and waiting, so a test needn't wait.
     fn clock(&self) -> Duration;
     fn sleep(&self, time: Duration);
@@ -119,6 +124,8 @@ const FOLLOWS: Duration = Duration::from_millis(120);
 const PASTE_TRIES: usize = 8;
 const READ_TRIES: usize = 4;
 const TRY_AGAIN: Duration = Duration::from_millis(150);
+/// How long an app gets to take the text of a paste.
+const TAKES: Duration = Duration::from_secs(5);
 /// How many pages back the pasted text may reach.
 const PAGES: usize = 16;
 /// How often the selection is corrected before VOCO gives up.
@@ -221,8 +228,13 @@ pub(crate) fn change(desk: &dyn Desk, pasted: &str, edit: &Edit, unread: Refusal
         owed: Cell::default(),
         putting: Cell::default(),
         unread: Cell::default(),
+        untaken: Cell::default(),
     };
     let outcome = field.change(unread);
+    // The app may still come for the text of a paste: the words stay for it.
+    if field.untaken.get() {
+        return outcome;
+    }
     // The questions left a page of the person's text on the clipboard, or a
     // blank: what stays there is the dictation, as after any paste.
     let holds = match outcome {
@@ -253,6 +265,9 @@ struct Field<'a> {
     putting: Cell<Duration>,
     /// The clipboard still holds the paste, for an app that may read it late.
     unread: Cell<bool>,
+    /// The app hasn't asked for the text of the last paste, so keys sent now may
+    /// be carried out before it.
+    untaken: Cell<bool>,
     /// The app copied nothing in the run that selected, though it may be a field.
     late: Cell<bool>,
     /// How many questions by single characters went unanswered: each of their
@@ -848,7 +863,7 @@ impl Field<'_> {
             }
         }
         self.follow();
-        if self.desk.paste(&gone, &mut || self.here()).is_err() {
+        if self.paste(&gone).is_err() || self.untaken.get() {
             return unsure;
         }
         let whole = format!("{typed}{gone}");
@@ -1101,6 +1116,10 @@ impl Field<'_> {
 
     /// An outcome that isn't sure, after what a key replaced is put back.
     fn whole_again(&self, seen: &Seen, outcome: FieldOutcome) -> FieldOutcome {
+        // Any key now may be carried out before the paste.
+        if self.untaken.get() {
+            return outcome;
+        }
         match outcome {
             // Not where an app that must answer never did: it copied nothing yet.
             FieldOutcome::Uncertain { ref detail }
@@ -1383,8 +1402,11 @@ impl Field<'_> {
             let line = copied.ends_with('\n') && copied.chars().count() > MAX_END;
             return !line && failed();
         };
-        if self.desk.paste(&again, &mut || self.here()).is_err() {
+        if self.paste(&again).is_err() {
             return failed();
+        }
+        if self.untaken.get() {
+            return false;
         }
         // A copy with nothing selected would move the caret there. The fix's own
         // paste came, so this one does.
@@ -1461,10 +1483,19 @@ impl Field<'_> {
         (shown.chars().count() <= 2).then_some(false)
     }
 
+    /// VOCO's own paste, and the wait until the app has taken its text. GTK asks
+    /// for the text and goes on: keys that come before it is there are carried
+    /// out first, and the words went in where those had taken the caret.
+    fn paste(&self, text: &str) -> Result<(), PasteFailure> {
+        self.desk.paste(text, &mut || self.here())?;
+        self.untaken.set(self.desk.taken(TAKES) == Some(false));
+        Ok(())
+    }
+
     /// Pastes over the selected words and reads the text back.
     fn write(&self, head: &str, pages: usize) -> FieldOutcome {
         let (old, new) = (&self.pasted[self.from..], &self.fixed[self.from..]);
-        match self.desk.paste(new, &mut || self.here()) {
+        match self.paste(new) {
             Ok(()) => {}
             Err(PasteFailure::NotSent) => return self.let_go(Refusal::PasteHeldBack),
             Err(PasteFailure::Unknown) => return uncertain("the paste's keys"),
@@ -1473,12 +1504,18 @@ impl Field<'_> {
         // While the old words still copy, the paste hasn't come. They are also
         // what the question then leaves on the clipboard, so a paste that comes
         // later still writes them as they were.
+        if self.untaken.get() && self.by_one() {
+            return uncertain("the paste wasn't read");
+        }
         let mut landed = self.by_one();
         for _ in 0..if landed { 0 } else { PASTE_TRIES } {
             if self.send(&[Chord::Copy]).is_err() {
                 return uncertain("the window after the paste");
             }
             let copied = self.read(new, self.silence(), |now| is(now, old));
+            if copied.is_none() && self.untaken.get() {
+                return uncertain("the paste wasn't read");
+            }
             landed = !copied.is_some_and(|copied| is(&copied, old));
             if landed {
                 break;

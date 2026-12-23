@@ -378,6 +378,10 @@ impl crate::fix_keys::Desk for KeysDesk {
         paste_when(text, window.as_deref(), last)
     }
 
+    fn taken(&self, limit: std::time::Duration) -> Option<bool> {
+        crate::insertion::last_paste_taken(limit)
+    }
+
     fn clock(&self) -> std::time::Duration {
         static START: LazyLock<std::time::Instant> = LazyLock::new(std::time::Instant::now);
         START.elapsed()

@@ -152,15 +152,22 @@ impl Asked {
     }
 
     /// Waits until one has asked since `keys`, for `timeout` from then at most,
-    /// and only while VOCO would hear of it. Whether one has.
-    pub(crate) fn since(&self, keys: Instant, timeout: Duration) -> bool {
-        let asked = |reads: &Reads| reads.last.is_some_and(|last| last >= keys);
+    /// and only while VOCO would hear of it. When the last one did.
+    pub(crate) fn since(&self, keys: Instant, timeout: Duration) -> Option<Instant> {
+        let asked = |reads: &Reads| reads.last.filter(|last| *last >= keys);
         let left = (keys + timeout).saturating_duration_since(Instant::now());
         let (_, told) = &*self.0;
         let (reads, _) = told
-            .wait_timeout_while(self.reads(), left, |reads| !reads.lost && !asked(reads))
+            .wait_timeout_while(self.reads(), left, |reads| {
+                !reads.lost && asked(reads).is_none()
+            })
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         asked(&reads)
+    }
+
+    /// Whether another program holds the clipboard now.
+    pub(crate) fn is_lost(&self) -> bool {
+        self.reads().lost
     }
 }
 
@@ -493,12 +500,14 @@ mod tests {
         });
         wire.list_globals().unwrap();
         let (asked, began) = (Asked::default(), Instant::now());
-        assert!(!asked.since(began, Duration::from_millis(1)));
+        assert!(asked.since(began, Duration::from_millis(1)).is_none());
         let holder = hold_on(wire, &text, true, asked.clone()).unwrap();
         served.join().unwrap();
         // The next copy knows by that that the app has the text.
-        assert!(asked.since(began, Duration::ZERO));
-        assert!(!asked.since(Instant::now(), Duration::from_millis(1)));
+        assert!(asked.since(began, Duration::ZERO).is_some());
+        assert!(asked
+            .since(Instant::now(), Duration::from_millis(1))
+            .is_none());
         holder.join().unwrap();
         // Other copies have both selections: quitting leaves them alone.
         assert_eq!(*what_stays(), [None, None]);

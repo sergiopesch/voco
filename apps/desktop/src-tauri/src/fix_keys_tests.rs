@@ -72,6 +72,11 @@ struct App {
     /// paste, which reads the clipboard only then.
     slow: Duration,
     coming: VecDeque<(Duration, Option<Chord>)>,
+    /// GTK's: a paste asks for the clipboard and goes in once the text is there,
+    /// so much later. Keys that come meanwhile are carried out first.
+    apart: Duration,
+    reading: Option<Duration>,
+    pastes: usize,
 }
 
 type Moment = Box<dyn Fn(&mut App, &Cell<u32>, &Cell<bool>)>;
@@ -117,6 +122,9 @@ impl Stand {
                 copies_after: 0,
                 slow: Duration::ZERO,
                 coming: VecDeque::new(),
+                apart: Duration::ZERO,
+                reading: None,
+                pastes: 0,
             }),
             clipboard: RefCell::new("something else".into()),
             window: Cell::new(1),
@@ -382,17 +390,35 @@ impl Desk for Stand {
             app.put_in(&text);
         }
         self.clock.set(self.clock.get() + time);
-        while app
-            .coming
-            .front()
-            .is_some_and(|(due, _)| *due <= self.clock.get())
-        {
-            let clipboard = &mut self.clipboard.borrow_mut();
-            match app.coming.pop_front().unwrap().1 {
-                Some(chord) => app.key(chord, clipboard),
-                None => app.put_in(clipboard),
+        let clipboard = &mut self.clipboard.borrow_mut();
+        loop {
+            let next = app.coming.front().map(|(due, _)| *due);
+            let read = app.reading.filter(|at| next.is_none_or(|next| *at <= next));
+            if read.or(next).is_none_or(|due| due > self.clock.get()) {
+                break;
+            }
+            if read.is_some() {
+                app.reading = None;
+                app.pastes += 1;
+                app.put_in(clipboard);
+                continue;
+            }
+            match app.coming.pop_front().unwrap() {
+                (_, Some(chord)) => app.key(chord, clipboard),
+                (due, None) => app.reading = Some(due + app.apart),
             }
         }
+    }
+
+    fn taken(&self, limit: Duration) -> Option<bool> {
+        if self.app.borrow().apart.is_zero() {
+            return None;
+        }
+        let (asked, before) = (self.clock.get(), self.app.borrow().pastes);
+        while self.app.borrow().pastes == before && self.clock.get() - asked < limit {
+            self.sleep(POLL);
+        }
+        Some(self.app.borrow().pastes > before)
     }
 
     fn clock(&self) -> Duration {
@@ -908,6 +934,41 @@ fn a_caret_near_the_start_leaves_nothing_selected() {
                 let app = stand.app.borrow();
                 assert_eq!(app.caret, app.anchor, "{kind:?} {text:?} {at}");
                 assert_eq!(app.caret, at, "{kind:?} {text:?}");
+            }
+        }
+    }
+}
+
+/// A key that overtakes the paste moves the caret, and the words go in there, or
+/// over what it selected.
+#[test]
+fn no_key_overtakes_a_paste_the_app_still_reads() {
+    for kind in FIELDS {
+        for (slow, apart) in (70..9000)
+            .step_by(430)
+            .flat_map(|slow| [20, 200, 900, 7000].map(|apart| (slow, apart)))
+        {
+            // One that answers keys all the while takes no paste, it seems then.
+            if slow + apart > 5000 && !BY_ONE.contains(&kind) {
+                continue;
+            }
+            let before = format!("Dear Sam, {PASTED}");
+            let stand = Stand::new(kind, &before, " Best, Al");
+            {
+                let mut app = stand.app.borrow_mut();
+                app.slow = Duration::from_millis(slow);
+                app.apart = Duration::from_millis(apart);
+            }
+            let outcome = stand.fix();
+            stand.sleep(Duration::from_secs(30));
+            let what = format!("{kind:?} {slow} {apart} {outcome:?}");
+            let spaced = |text: String| text.replace("  ", " ");
+            let whole = spaced(format!("{before} Best, Al"));
+            let text = spaced(stand.text());
+            let right = text == whole.replacen("beach", "pier", 1);
+            assert!(right || text == whole, "{what} left {text:?}");
+            if let FieldOutcome::Changed { .. } = outcome {
+                assert!(right, "{what}");
             }
         }
     }
