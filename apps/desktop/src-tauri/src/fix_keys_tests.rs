@@ -43,6 +43,10 @@ struct App {
     late: usize,
     waiting: Vec<usize>,
     ignores_paste: bool,
+    /// The editor follows a selection only so many copies later, or once VOCO
+    /// waits: until then nothing copies.
+    behind: usize,
+    to_go: usize,
 }
 
 type Moment = Box<dyn Fn(&mut App, &Cell<u32>, &Cell<bool>)>;
@@ -82,6 +86,8 @@ impl Stand {
                 late: 0,
                 waiting: Vec::new(),
                 ignores_paste: false,
+                behind: 0,
+                to_go: 0,
             }),
             clipboard: RefCell::new("something else".into()),
             window: Cell::new(1),
@@ -154,6 +160,12 @@ impl App {
             if !matches!(chord, Chord::Up(_) | Chord::Down(_) | Chord::Copy) {
                 self.program.push(chord);
             }
+            return;
+        }
+        if chord != Chord::Copy {
+            self.to_go = self.behind;
+        } else if self.to_go > 0 {
+            self.to_go -= 1;
             return;
         }
         match chord {
@@ -263,6 +275,7 @@ impl Desk for Stand {
     fn sleep(&self, time: Duration) {
         // An app reads a paste once it gets to it, from the clipboard of then.
         let mut app = self.app.borrow_mut();
+        app.to_go = 0;
         let mut due = 0;
         app.waiting.retain_mut(|left| {
             *left -= 1;
@@ -355,6 +368,28 @@ fn a_caret_elsewhere_or_a_selection_refuses_and_changes_nothing() {
         selected.app.borrow_mut().caret -= 6;
         assert_eq!(selected.fix(), refused(Refusal::Selection), "{kind:?}");
         assert_eq!(selected.text(), PASTED);
+    }
+}
+
+/// On a busy machine an editor may follow the page's selection only after the
+/// question's copy.
+#[test]
+fn an_editor_that_follows_late_is_still_asked_and_fixed() {
+    for kind in [Kind::Copies, Kind::CopiesLine] {
+        for behind in 1..COPIES {
+            let stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), " Best, Al");
+            stand.app.borrow_mut().behind = behind;
+            let method = Method::Keys;
+            assert_eq!(stand.fix(), FieldOutcome::Changed { method }, "{behind}");
+            assert_eq!(stand.text(), format!("Dear Sam, {FIXED} Best, Al"));
+            // Typed after, or the caret elsewhere: nothing was lost.
+            for (before, after) in [(format!("{PASTED}ok"), ""), (PASTED[..27].into(), "day. ")] {
+                let stand = Stand::new(kind, &before, after);
+                stand.app.borrow_mut().behind = behind;
+                assert_eq!(stand.fix(), refused(Refusal::Moved), "{kind:?} {behind}");
+                assert_eq!(stand.text(), format!("{before}{after}"));
+            }
+        }
     }
 }
 

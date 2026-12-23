@@ -105,6 +105,11 @@ const ANSWER: Duration = Duration::from_millis(600);
 const QUICKEST: Duration = Duration::from_millis(300);
 const SLOWEST: Duration = Duration::from_millis(2500);
 const TIMES: u32 = 8;
+/// How often a question that copied nothing is asked.
+const QUESTIONS: usize = 3;
+/// How many copies give an editor time, within a run, to follow the page's
+/// selection: no key of the person's can come between them.
+const COPIES: usize = 3;
 /// An answer that no longer changes for this long is the whole one.
 const CALM: Duration = Duration::from_millis(40);
 /// An editor that keeps a selection of its own, as Slate and CKEditor, takes up
@@ -210,6 +215,7 @@ pub(crate) fn change(desk: &dyn Desk, pasted: &str, edit: &Edit, unread: Refusal
         from,
         proof: Cell::default(),
         pace: Cell::default(),
+        late: Cell::default(),
     };
     let outcome = field.change(unread);
     // The questions left a page of the person's text on the clipboard, or a
@@ -234,6 +240,8 @@ struct Field<'a> {
     proof: Cell<Duration>,
     /// The longest a copy that came took the app: more on a busy machine.
     pace: Cell<Option<Duration>>,
+    /// The app copied nothing in the run that selected, though it may be a field.
+    late: Cell<bool>,
 }
 
 /// What the first question showed.
@@ -312,6 +320,18 @@ impl Field<'_> {
         }
     }
 
+    /// The run that selects so and copies, and then lets go.
+    fn look(&self, up: Chord, let_go: Chord) -> Vec<Chord> {
+        let mut run = vec![up];
+        if self.qt() && matches!(up, Chord::Up(_)) {
+            run.push(Chord::Home);
+        }
+        let copies = if self.late.get() { COPIES } else { 1 };
+        run.extend([Chord::Copy].repeat(copies));
+        run.push(let_go);
+        run
+    }
+
     /// How long the app gets to copy what it has selected.
     fn answer(&self) -> Duration {
         self.pace
@@ -373,11 +393,7 @@ impl Field<'_> {
                 true => Chord::Right,
                 false => Chord::Down(pages),
             };
-            let mut chords = vec![Chord::Up(pages), Chord::Copy, let_go];
-            if self.qt() {
-                chords.insert(1, Chord::Home);
-            }
-            if let Err(reason) = self.send(&chords) {
+            if let Err(reason) = self.send(&self.look(Chord::Up(pages), let_go)) {
                 // A modifier may have stopped the run after the pages were
                 // selected: let go of them as soon as it is up.
                 if matches!(reason, Refusal::PasteHeldBack) {
@@ -538,11 +554,7 @@ impl Field<'_> {
             }
             return Some((now, had < LOOK_BACK));
         }
-        let mut chords = vec![Chord::Up(pages), Chord::Copy, Chord::Right];
-        if self.qt() {
-            chords.insert(1, Chord::Home);
-        }
-        self.send(&chords).ok()?;
+        self.send(&self.look(Chord::Up(pages), Chord::Right)).ok()?;
         self.read(BLANK, self.answer(), |_| false)
             .map(|now| (now.trim_end_matches('\n').to_string(), false))
     }
@@ -738,11 +750,16 @@ impl Field<'_> {
             return refused(Refusal::Selection);
         }
         // An editor busy following the page's selection may miss the first
-        // question. A second one does no more than the first where none answers.
-        let (asked, missed) = match self.ask(&self.pasted, BLANK, 1, false) {
-            Asked::Silent => (self.ask(&self.pasted, BLANK, 1, false), true),
-            asked => (asked, false),
-        };
+        // question. More of them do no more than the first where none answers.
+        let mut asked = self.ask(&self.pasted, BLANK, 1, false);
+        let missed = matches!(asked, Asked::Silent);
+        for _ in 1..QUESTIONS {
+            if !matches!(asked, Asked::Silent) {
+                break;
+            }
+            self.late.set(self.toolkit == Toolkit::Other);
+            asked = self.ask(&self.pasted, BLANK, 1, false);
+        }
         let (head, pages) = match asked {
             Asked::Holds {
                 head,
@@ -761,8 +778,11 @@ impl Field<'_> {
             // Both always answer: a key may have taken what was selected.
             Asked::Silent if self.by_one() => return uncertain(LOST),
             // A key pressed in the question that went unanswered may have taken
-            // the page: what copies now would then be all that is left.
-            Asked::Other(_) if missed => return self.let_go_of_pages(uncertain(LOST)),
+            // the page: what copies now would then be all that is left, unless
+            // the dictation, or a part of it, stands there.
+            Asked::Other(held) if missed && !self.stands_in(&held) => {
+                return self.let_go_of_pages(uncertain(LOST))
+            }
             Asked::Other(held) => {
                 // An editor that copied its line showed the dictation there a
                 // moment ago, and the text up to the caret begins as it did.
@@ -797,6 +817,15 @@ impl Field<'_> {
         }
     }
 
+    /// Whether what stands before the caret is the dictation with a little typed
+    /// after it, or a part of the dictation.
+    fn stands_in(&self, held: &str) -> bool {
+        let held = held.trim_end();
+        let end = held.char_indices().rev().nth(SHOWN - 1);
+        held.contains(self.pasted.trim_end())
+            || end.is_some_and(|(at, _)| self.pasted.contains(&held[at..]))
+    }
+
     /// Lets go of what the question may have left selected.
     fn let_go_of_pages(&self, then: FieldOutcome) -> FieldOutcome {
         if self.qt() {
@@ -817,11 +846,7 @@ impl Field<'_> {
             return self.let_go_of_pages(uncertain(LEFT));
         }
         let [up, right] = back_to_the_caret(1);
-        let mut look = vec![up, Chord::Copy, right];
-        if self.qt() {
-            look.insert(1, Chord::Home);
-        }
-        if self.send(&look).is_err() {
+        if self.send(&self.look(up, right)).is_err() {
             let _ = self.send(&[Chord::Right]);
             return uncertain(LEFT);
         }
@@ -851,7 +876,13 @@ impl Field<'_> {
         // replace: that goes in the same run.
         let mut chords = match self.qt() {
             true => first.clone(),
-            false => [&back_to_the_caret(pages), &first[..]].concat(),
+            false => {
+                // An editor that takes Right itself, as Slate, goes to the end
+                // of its own selection, still that text's for a moment. The
+                // copies give it time to follow while no key can come between.
+                let [up, right] = back_to_the_caret(pages);
+                [&[up], &[Chord::Copy; COPIES][..], &[right], &first[..]].concat()
+            }
         };
         let mut again = true;
         let mut last = whole.clone();
@@ -869,8 +900,13 @@ impl Field<'_> {
                 if let Err(reason) = self.send(run) {
                     return Err(self.let_go(reason));
                 }
-                if run != [Chord::Copy] {
-                    self.follow();
+                if run == [Chord::Copy] {
+                    continue;
+                }
+                self.follow();
+                // It holds the page those copies left.
+                if run.contains(&Chord::Copy) && !self.desk.put(BLANK) {
+                    return Err(self.let_go(Refusal::PasteHeldBack));
                 }
             }
             let copied = self.read(&held, self.answer(), |now| is(now, old));
@@ -1041,7 +1077,7 @@ impl Field<'_> {
         if !self.desk.put(marker) {
             return None;
         }
-        let look = [Chord::Back(steps), Chord::Copy, self.release(steps)];
+        let look = self.look(Chord::Back(steps), self.release(steps));
         if self.send(&look).is_err() {
             let _ = self.send(&[self.release(steps)]);
             return None;

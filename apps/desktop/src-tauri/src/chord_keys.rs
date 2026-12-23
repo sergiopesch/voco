@@ -81,11 +81,15 @@ impl Chord {
 }
 
 /// The chords as bursts that each start and end with every key up: as many
-/// chords as fit, and a chord with more presses in parts.
+/// chords as fit, and a chord with more presses in parts. The same one more than
+/// once in a row holds its modifiers down meanwhile.
 fn bursts(chords: &[Chord]) -> Vec<(&'static [KeyCode], Vec<Press>)> {
     let mut bursts: Vec<(&'static [KeyCode], Vec<Press>)> = Vec::new();
-    for chord in chords {
-        let (modifiers, key, mut left) = chord.keys();
+    for same in
+        chords.chunk_by(|one, next| one.keys().1 == next.keys().1 && one.keys().0 == next.keys().0)
+    {
+        let (modifiers, key, _) = same[0].keys();
+        let mut left: usize = same.iter().map(|chord| chord.keys().2).sum();
         let most = (BURST - 2 * modifiers.len()) / 2;
         while left > 0 {
             let times = left.min(most);
@@ -203,6 +207,11 @@ mod tests {
         ] {
             let (all, bursts) = sent(&[up, Chord::Copy, end], 0);
             assert!(all && bursts.len() == 1, "{up:?} {end:?}");
+        }
+        // As an editor that follows late is asked.
+        let copies = [Chord::Copy; 3];
+        for (up, end) in [(Chord::Up(4), Chord::Down(4)), (Chord::Up(9), Chord::Right)] {
+            assert_eq!(sent(&[&[up], &copies[..], &[end]].concat(), 0).1.len(), 1);
         }
         let qt = [Chord::Up(2), Chord::Home, Chord::Copy, Chord::Right];
         assert_eq!(sent(&qt, 0).1.len(), 1);
