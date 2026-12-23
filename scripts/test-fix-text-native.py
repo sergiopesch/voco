@@ -185,6 +185,8 @@ CASES_ALL = {
     "caret-third": native_case(after="caret-third", wanted="refused"),
     "typed-after": native_case(after="type", wanted="refused"),
     "line-inside": native_case(after="line-inside", wanted="refused"),
+    # No fix: a dictation in many pieces, one right after another, by VOCO's own copy and keys.
+    "pieces": native_case(after="pieces"),
 }
 CASES = {name: CASES_ALL[name] for name in chosen("VOCO_FIX_CASES", CASES_ALL)}
 # The system's Qt 5 and Qt 6, and with VOCO_FIX_QT_PYTHON, a Python with a
@@ -526,7 +528,46 @@ def case_once(field_name, name, case, session):
     return result
 
 
+MANY = [f"word{number} and " for number in range(12)]
+
+
+def pieces(app, result, case):
+    """Whether every piece of a dictation arrives once and in order, whether other
+    apps get the last one while VOCO runs, and what is left when it has quit."""
+    app.ready()
+    keyboard, x_env = app.keyboard, app.x_env
+    if app.app in EDITORS:
+        keyboard.hold(keyboard.CONTROL, [keyboard.A])
+        keyboard.tap(keyboard.BACKSPACE)
+    app.paste(case["before"])
+    stay = 6000
+    env = {**os.environ, **x_env, **app.session.app_env, "VOCO_FIXTURE_PASTE_PIECES": "|".join(MANY), "VOCO_FIXTURE_STAY_MS": str(stay)}
+    if os.environ.get("VOCO_UINPUT_SHIM"):
+        # Beside the nested KWin there is no kernel keyboard: this one types on the Xvfb KWin reads.
+        env.update(LD_PRELOAD=os.environ["VOCO_UINPUT_SHIM"], VOCO_UINPUT_DISPLAY=keyboard.env["DISPLAY"], XAUTHORITY=app.session.authority)
+    with stutters(app.pids()):
+        child = subprocess.Popen([sys.argv[1], "--ignored", "--exact", "insertion::tests::paste_pieces_into_the_focused_application",
+                                  "--nocapture"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        told = ""
+        for line in child.stdout:
+            told += line
+            if line.startswith("VOCO_PASTED "):
+                break
+        result["report"] = {"pasted": json.loads(line.split(" ", 1)[1])} if line.startswith("VOCO_PASTED ") else {"error": told[-1500:]}
+        pump(1)
+    result["served"] = copied(x_env)
+    child.wait(20)
+    pump(1)
+    result["left"] = copied(x_env)
+    result.update(expected=(case["before"] + "".join(MANY)).rstrip(), after=(app.text() or "").rstrip())
+    result["wanted"] = "changed"
+    result["passed"] = result["after"] == result["expected"] and result["served"] == MANY[-1]
+    result["damaged"] = result["after"] != result["expected"]
+
+
 def attempt(app, result, case):
+    if case["after"] == "pieces":
+        return pieces(app, result, case)
     keyboard, x_env = app.keyboard, app.x_env
     field = app.ready()
     result.update(platform=app.state().get("platform") if app.app in QT_FIELDS else None,
@@ -816,7 +857,7 @@ def main():
                 mark = ("SKIP" if "skipped" in result else "FAIL" if not result.get("passed")
                         else "SAFE" if safe(result) else "PASS")
                 extra = {key: result[key] for key in ("exposed", "platform", "setupsRetried", "undoSteps", "markupKept",
-                                                      "editedSignals", "untouched", "onBus") if result.get(key) is not None}
+                                                      "editedSignals", "untouched", "onBus", "left") if result.get(key) is not None}
                 print(mark, "DAMAGED" if result.get("damaged") else "", result["field"], result["case"],
                       json.dumps(result.get("report") or result.get("error") or result.get("skipped")),
                       json.dumps(extra), flush=True)

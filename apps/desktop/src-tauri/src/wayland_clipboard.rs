@@ -14,7 +14,7 @@
 
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::wayland_wire::{invalid, Arg, Event, Wire, FIRST_OBJECT};
@@ -104,17 +104,56 @@ fn connect() -> io::Result<Wire> {
     Ok(wire)
 }
 
-/// Puts `text` on the clipboard, and with `primary` in the primary selection
-/// too. Returns once the compositor has taken it.
-pub(crate) fn hold(text: &str, primary: bool) -> io::Result<()> {
-    hold_on(connect()?, text, primary).map(|_| ())
+/// When a program last asked for a text VOCO holds. A desktop's clipboard
+/// history asks too, and nothing says which one it was.
+#[derive(Clone, Default)]
+pub(crate) struct Asked(Arc<(Mutex<Option<Instant>>, Condvar)>);
+
+impl Asked {
+    pub(crate) fn note(&self) {
+        *self.last() = Some(Instant::now());
+        self.0 .1.notify_all();
+    }
+
+    fn last(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.0
+             .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Waits until one has asked since `keys`, for `timeout` from then at most.
+    pub(crate) fn since(&self, keys: Instant, timeout: Duration) -> bool {
+        let left = (keys + timeout).saturating_duration_since(Instant::now());
+        let not_yet = |last: &mut Option<Instant>| last.is_none_or(|last| last < keys);
+        let last = self
+            .0
+             .1
+            .wait_timeout_while(self.last(), left, not_yet)
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .0;
+        last.is_some_and(|last| last >= keys)
+    }
 }
 
-fn hold_on(mut wire: Wire, text: &str, primary: bool) -> io::Result<std::thread::JoinHandle<()>> {
+/// Puts `text` on the clipboard, and with `primary` in the primary selection
+/// too. Returns once the compositor has taken it.
+pub(crate) fn hold(text: &str, primary: bool) -> io::Result<Asked> {
+    let asked = Asked::default();
+    hold_on(connect()?, text, primary, asked.clone()).map(|_| asked)
+}
+
+fn hold_on(
+    mut wire: Wire,
+    text: &str,
+    primary: bool,
+    asked: Asked,
+) -> io::Result<std::thread::JoinHandle<()>> {
     open_device(&mut wire)?;
     let mut held = Held {
         text: Arc::from(text),
         sources: SOURCES[..1 + usize::from(primary)].to_vec(),
+        asked,
     };
     for (index, source) in held.sources.iter().enumerate() {
         wire.send(MANAGER_ID, CREATE_SOURCE, &[Arg::Uint(*source)])?;
@@ -139,6 +178,7 @@ struct Held {
     text: Arc<str>,
     /// The ones no later copy has replaced.
     sources: Vec<u32>,
+    asked: Asked,
 }
 
 impl Held {
@@ -150,6 +190,7 @@ impl Held {
                     let Some(file) = wire.take_file() else {
                         continue;
                     };
+                    self.asked.note();
                     let text = Arc::clone(&self.text);
                     // Each in a thread: one that never reads holds up no other.
                     let _ = std::thread::Builder::new()
@@ -386,8 +427,13 @@ mod tests {
             assert!(served.next_request().is_none());
         });
         wire.list_globals().unwrap();
-        let holder = hold_on(wire, &text, true).unwrap();
+        let (asked, began) = (Asked::default(), Instant::now());
+        assert!(!asked.since(began, Duration::from_millis(1)));
+        let holder = hold_on(wire, &text, true, asked.clone()).unwrap();
         served.join().unwrap();
+        // The next copy knows by that that the app has the text.
+        assert!(asked.since(began, Duration::ZERO));
+        assert!(!asked.since(Instant::now(), Duration::from_millis(1)));
         holder.join().unwrap();
     }
 
@@ -433,7 +479,7 @@ mod tests {
             assert!(served.next_request().is_none());
         });
         wire.list_globals().unwrap();
-        assert!(hold_on(wire, "text", true).is_err());
+        assert!(hold_on(wire, "text", true, Asked::default()).is_err());
         served.join().unwrap();
     }
 }
