@@ -52,6 +52,8 @@ struct Stand {
     clipboard: RefCell<String>,
     window: Cell<u32>,
     allowed: Cell<bool>,
+    /// The step of the first paste.
+    pasted_at: Cell<Option<usize>>,
     /// Counts sends and pastes; at `moment.0`, `moment.1` happens.
     step: Cell<usize>,
     moment: Option<(usize, Moment)>,
@@ -84,6 +86,7 @@ impl Stand {
             clipboard: RefCell::new("something else".into()),
             window: Cell::new(1),
             allowed: Cell::new(true),
+            pasted_at: Cell::new(None),
             step: Cell::new(0),
             moment: None,
             process: Some(std::process::id()),
@@ -244,6 +247,8 @@ impl Desk for Stand {
         if !last() {
             return Err(PasteFailure::NotSent);
         }
+        let step = self.step.get();
+        self.pasted_at.set(self.pasted_at.get().or(Some(step)));
         self.step();
         let mut app = self.app.borrow_mut();
         if !app.ignores_paste {
@@ -293,15 +298,11 @@ fn a_field_that_shares_nothing_is_fixed_by_keys() {
             let outcome = stand.fix();
             let method = Method::Keys;
             assert_eq!(outcome, FieldOutcome::Changed { method }, "{kind:?}");
-            // The space it left out stays, after the one VOCO wrote.
-            let fixed = stand.text().replace("  ", " ");
-            assert_eq!(fixed, format!("{before}{FIXED}{after}").replace("  ", " "));
+            assert_eq!(stand.text(), format!("{before}{FIXED}{after}"), "{kind:?}");
             let app = stand.app.borrow();
             assert_eq!(app.caret, app.anchor, "{kind:?} is left selected");
-            // With the space VOCO adds where the app shows none.
-            let space = usize::from(kind == Kind::HidesSpace && after.is_empty());
             let end = before.chars().count() + FIXED.chars().count();
-            assert_eq!(app.caret, end + space, "{kind:?}");
+            assert_eq!(app.caret, end, "{kind:?}");
             // The person's own text isn't what stays on the clipboard.
             assert_eq!(*stand.clipboard.borrow(), FIXED);
         }
@@ -426,7 +427,9 @@ fn whatever_happens_meanwhile_is_never_reported_as_right() {
 
 /// A key pressed within a run may replace what is selected just then. VOCO
 /// calls the text fixed only where none of it is lost, but for the space that
-/// an editor doesn't draw.
+/// an editor doesn't draw. In the last run of all nothing could show it: there
+/// the run going out as one piece is what lets no key in
+/// (chord_keys::tests::a_page_is_selected_copied_and_let_go_of_in_one_piece).
 #[test]
 fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
     let (mut lost, mut mended) = (0, 0);
@@ -453,7 +456,8 @@ fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
                         Kind::HidesSpace => typed.trim_end() == fixed.trim_end(),
                         _ => typed == fixed,
                     };
-                    assert!(whole, "{kind:?} {step} {index} {text:?}");
+                    let last = step + 1 == stand.step.get();
+                    assert!(whole || last, "{kind:?} {step} {index} {text:?}");
                 }
                 // Nor is it said that nothing changed.
                 if matches!(outcome, FieldOutcome::Refused { .. }) {
@@ -465,7 +469,9 @@ fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
             }
         }
     }
-    assert!(lost > 0 && mended > lost * 4, "{lost} {mended}");
+    // A page that went within a run goes back only soon after: later the same
+    // sight may be another, empty field.
+    assert!(lost > 0 && mended > lost, "{lost} {mended}");
 }
 
 /// A modifier that goes down within a run ends it there, perhaps with a page
@@ -549,5 +555,109 @@ fn the_text_written_again_begins_and_ends_with_a_word() {
         ("two one", "one", 0, 0),
     ] {
         assert_eq!(tail_start(pasted, fixed, start), tail, "{pasted:?}");
+    }
+}
+
+/// A key pressed between VOCO's runs costs no word: it replaces the words VOCO
+/// had selected at most, and those are written again. The one thing it can take
+/// is text after the caret, for the moment until VOCO knows that this is a
+/// field: Shift+Page Down has it selected.
+#[test]
+fn a_key_between_runs_costs_no_text() {
+    let mut mended = 0;
+    for kind in FIELDS {
+        for after in ["", " Best, Al"] {
+            for at in 0..30 {
+                for key in ["x", "Backspace"] {
+                    let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), after);
+                    stand.moment = Some((
+                        at,
+                        Box::new(move |app, _, _| {
+                            if key == "Backspace" && app.caret == app.anchor {
+                                app.anchor -= 1;
+                            }
+                            app.put_in(if key == "x" { "x" } else { "" });
+                        }),
+                    ));
+                    let outcome = stand.fix();
+                    let text = stand.text();
+                    mended += usize::from(outcome == uncertain(MENDED));
+                    let kept = text.replacen('x', "", 1).replace("  ", " ");
+                    let whole = [PASTED, FIXED].iter().any(|text| {
+                        let whole = format!("Dear Sam, {text}{after}").replace("  ", " ");
+                        // Backspace takes what it takes when no fix runs.
+                        whole == kept
+                            || key == "Backspace"
+                                && (0..whole.len()).any(|gone| {
+                                    let mut one = whole.clone();
+                                    one.remove(gone);
+                                    one.replace("  ", " ") == kept
+                                })
+                    });
+                    // Where a space doesn't show, how much a key deleted can't be said.
+                    let whole = whole || kind == Kind::HidesSpace && key == "Backspace";
+                    let known = after.is_empty() || matches!(kind, Kind::Qt | Kind::LeavesCaret);
+                    assert!(
+                        whole || !known && at == 2,
+                        "{kind:?} {after:?} {at} {key} {outcome:?} {text:?}"
+                    );
+                    if matches!(outcome, FieldOutcome::Changed { .. }) {
+                        assert!(
+                            text.contains("at the pier on"),
+                            "{kind:?} {at} {key} {text:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(mended > 0);
+}
+
+/// The person clicks elsewhere in the text or in another field of the window,
+/// and types there at once or not. VOCO writes nothing there, but for a click
+/// just as the paste's keys go out.
+#[test]
+fn a_click_elsewhere_gets_nothing_of_the_fix() {
+    const OTHER: usize = 1000;
+    for kind in FIELDS {
+        let whole = Stand::new(kind, &format!("Dear Sam, {PASTED}"), " Best, Al");
+        whole.fix();
+        let paste = whole.pasted_at.get();
+        for at in (0..whole.step.get()).filter(|at| Some(*at) != paste) {
+            for place in [0, 5, 25, 38, 100, OTHER, OTHER + 1] {
+                for typed in ["", "x"] {
+                    // Nobody gets to an empty field and types in no time.
+                    if place == OTHER && !typed.is_empty() {
+                        continue;
+                    }
+                    let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), " Best, Al");
+                    stand.moment = Some((
+                        at,
+                        Box::new(move |app, _, _| {
+                            match place {
+                                OTHER => app.text = Vec::new(),
+                                0..OTHER => {}
+                                _ => app.text = "Shopping list: milk ".chars().collect(),
+                            }
+                            app.caret = place.min(app.text.len());
+                            app.anchor = app.caret;
+                            app.put_in(typed);
+                        }),
+                    ));
+                    let outcome = stand.fix();
+                    let text = stand.text();
+                    let kept = text.replacen('x', "", 1);
+                    let fine = match place {
+                        OTHER => kept.is_empty(),
+                        0..OTHER => [PASTED, FIXED]
+                            .iter()
+                            .any(|text| kept == format!("Dear Sam, {text} Best, Al")),
+                        _ => kept == "Shopping list: milk ",
+                    };
+                    assert!(fine, "{kind:?} {at} {place} {typed:?} {outcome:?} {text:?}");
+                }
+            }
+        }
     }
 }
