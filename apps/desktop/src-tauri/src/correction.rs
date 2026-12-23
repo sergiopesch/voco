@@ -1094,9 +1094,10 @@ fn decided_as_heard(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange>
         {
             return Err(NoChange::AlreadySo);
         }
-        // Letters with a stop between them, as in "P.R.", are what the
-        // recognizer writes for part of a word.
-        if shown.iter().any(|word| word.contains('.')) && !pasted.contains(shown[0]) {
+        // Letters, as in "P.R." and "PAST. E.", are what the recognizer writes
+        // for part of a word.
+        let part = |word: &&str| word.contains('.') || cut_short(&norm(word), "letters");
+        if shown.iter().any(part) && !pasted.contains(shown[0]) {
             return Err(refused);
         }
         // Two words for one, of which the second began a sentence: a word cut off.
@@ -1777,6 +1778,12 @@ mod tests {
                 "I put the letter against the wall.",
                 "A said ladder.",
                 "I put the ladder against the wall.",
+            ),
+            // A small word, where the person says to change it.
+            (
+                "I can make the call at three.",
+                "Change can to can't.",
+                "I can't make the call at three.",
             ),
             // Letters.
             (

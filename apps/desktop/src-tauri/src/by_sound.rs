@@ -513,6 +513,9 @@ fn alone(window: &[String], heard: &[String]) -> Vec<Candidate> {
     found
 }
 
+/// What opens a fix that names both words.
+const VERBS: [&str; 5] = ["change", "changed", "replace", "swap", "switch"];
+
 /// What the recognizer writes for the "not" of "not beach, pier" when it
 /// mishears it.
 const NOT_MISHEARD: [&str; 8] = ["nut", "knot", "nor", "now", "no", "know", "note", "nah"];
@@ -547,14 +550,13 @@ fn names(heard: &[String]) -> Vec<Names> {
     };
     // The verb, or what sounds like it: "James Stewart to Susan", "we place
     // guide with guard".
-    let verbs = ["change", "changed", "replace", "swap", "switch"];
     let sounds = |words: usize, verb: &str, limit: f32| {
         heard
             .get(..words)
             .is_some_and(|said| unalike(&[verb.to_string()], said) <= limit)
     };
     let verb = match heard.first() {
-        Some(word) if verbs.contains(&word.as_str()) => Some((1, false)),
+        Some(word) if VERBS.contains(&word.as_str()) => Some((1, false)),
         _ if sounds(2, "replace", 0.3) => Some((2, true)),
         _ if sounds(1, "change", 0.35) => Some((1, true)),
         _ => None,
@@ -605,6 +607,10 @@ pub fn names_both(window: &[String], heard: &[String]) -> bool {
 /// Where a fix goes that names both words.
 fn named(window: &[String], heard: &[String]) -> Option<Change> {
     let mut found = Vec::new();
+    // "Change can to can't" says so; "I can not think" doesn't.
+    let changed = heard
+        .first()
+        .is_some_and(|word| VERBS.contains(&word.as_str()));
     for Names {
         old,
         new,
@@ -635,7 +641,7 @@ fn named(window: &[String], heard: &[String]) -> Option<Change> {
                 // be: "I do not think the" names nothing.
                 if typed == old {
                     let known = typed.iter().all(|word| number(word));
-                    let small = all_common(typed) && !known && !all_common(put);
+                    let small = !changed && all_common(typed) && !known && !all_common(put);
                     if small || heard_wrong && apart > NAMED_NEW {
                         continue;
                     }
