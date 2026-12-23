@@ -308,12 +308,12 @@ select the wrong words and paste over them. Then it copies the text again to che
 
 | Where, with the switch on | What VOCO does |
 | --- | --- |
-| Terminals, also on a web page, and password fields | Refuses. |
+| Terminals, also on a web page, and password fields | Refuses. In Chrome's Secure Shell a few stray characters may appear first. |
 | Remote desktops, virtual machines, games, spreadsheets, also on a web page, Emacs and Vim | Refuses. In a spreadsheet on a web page, another cell may be chosen afterwards. |
 | Kate, KWrite and LibreOffice Writer | Fixes, more slowly: allow about six seconds, or ten for a long dictation. Over 1,200 characters, or with an emoji in the dictation, it refuses. |
 | Impress and LibreOffice's other apps | Refuses on KDE. On GNOME and in X11 sessions LibreOffice shares its text, so it needs no switch. |
 | One-line fields in Chrome and Electron apps | Refuses. **Fix text in more apps** helps there. |
-| Pages where Shift+Page Up does something else than select, such as Discord, whose shortcut for the oldest unread message it is | Refuses. **Fix text in more apps** helps in those that share their text then. |
+| Apps and pages where Shift+Page Up doesn't select text. Discord is likely one: that is its shortcut for the oldest unread message. | Refuses. **Fix text in more apps** helps in those that share their text then. |
 | CodeMirror 6, the editor of Obsidian and of many pages, where your dictation's line is the whole text | Refuses: a terminal on a page can look the same. With another line in the text, it fixes. |
 | Text that runs from right to left | May refuse. |
 

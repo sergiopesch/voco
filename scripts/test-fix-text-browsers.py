@@ -588,9 +588,9 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
     elif outcome == "changed":
         # The next dictation lands at the caret, so it must stand where the
         # paste ended, with nothing selected.
-        # An editor that threw away the dictation's last space has none there.
-        spaced = after != "dictated" or flat(start["before"]).endswith(" ")
-        caret = flat(end["before"]).endswith(final if spaced else final.rstrip(" ")) and end["collapsed"]
+        # An editor that threw away the dictation's last space may get it back.
+        trim = str.rstrip if after == "dictated" and not flat(start["before"]).endswith(" ") else str
+        caret = trim(flat(end["before"])).endswith(trim(final)) and end["collapsed"]
         result["passed"] = got.get("outcome") == "changed" and read(end["text"]) == read(expected) and caret and kept
         result["safe"] = got.get("outcome") == "refused" and untouched and kept
     else:
