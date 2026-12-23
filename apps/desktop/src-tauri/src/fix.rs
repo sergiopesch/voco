@@ -325,7 +325,11 @@ fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixRe
         crate::fix_field::change(pasted, edit, &|| allowed().is_ok(), |text, place| {
             // To the window itself, since a launcher in front of it on Hyprland
             // has the keyboard while the field still says that it does.
+            // Where Hyprland names no window, nothing goes out.
             let window = crate::hyprland_keys::window().map(|window| window.id);
+            if window.is_none() && crate::hyprland_keys::here() {
+                return Err(PasteFailure::NotSent);
+            }
             paste_when(text, window.as_deref(), place)
         });
     if let FieldOutcome::Refused { reason } = outcome {

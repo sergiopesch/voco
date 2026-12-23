@@ -209,7 +209,8 @@ pub(crate) fn chords(
     };
     std::thread::sleep(ADD_SETTLE.saturating_sub(created.elapsed()));
     let sent = std::cell::Cell::new(0);
-    crate::chord_keys::send(
+    let mut failed = false;
+    let all = crate::chord_keys::send(
         chords,
         |burst| {
             sent.set(burst.len());
@@ -225,11 +226,19 @@ pub(crate) fn chords(
                     ]
                 })
                 .collect();
-            device.emit(&events).map_err(|error| error.to_string())
+            let result = device.emit(&events);
+            failed = result.is_err();
+            result.map_err(|error| error.to_string())
         },
         other_held,
         || std::thread::sleep(read_by_then(sent.get())),
-    )
+    );
+    if failed {
+        // Part of a burst may have gone out: the kernel lets go of what is down
+        // on a keyboard that goes, and the next one is new.
+        *keyboard = None;
+    }
+    all
 }
 
 #[cfg(test)]

@@ -166,21 +166,14 @@ impl Server {
     fn together(&self, keys: &[(u8, u8)]) -> Result<(), x11rb::errors::ReplyError> {
         let connection = &self.connection;
         connection.grab_server()?.ignore_error();
-        let mut sent = Vec::new();
-        for (kind, code) in keys {
-            sent.push(connection.xtest_fake_input(
-                *kind,
-                *code,
-                x11rb::CURRENT_TIME,
-                x11rb::NONE,
-                0,
-                0,
-                0,
-            )?);
-        }
-        // Its answer says the server has handled them all.
+        let press = |(kind, code): &(u8, u8)| {
+            connection.xtest_fake_input(*kind, *code, x11rb::CURRENT_TIME, x11rb::NONE, 0, 0, 0)
+        };
+        let sent: Result<Vec<_>, _> = keys.iter().map(press).collect();
+        // Whatever came of the keys: until then every other client waits. Its
+        // answer says the server has handled them all.
         connection.ungrab_server()?.check()?;
-        sent.into_iter().try_for_each(|key| key.check())
+        sent?.into_iter().try_for_each(|key| key.check())
     }
 }
 
