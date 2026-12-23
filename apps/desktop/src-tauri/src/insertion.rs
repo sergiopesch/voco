@@ -23,6 +23,9 @@ const LATE_READ: Duration = Duration::from_secs(1);
 // CLIPBOARD, which shows the X server has made the copy current.
 const MUTTER_READ_WAIT: Duration = Duration::from_millis(100);
 const HELPER_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long quitting waits for `wl-copy` to take each selection over.
+#[cfg(target_os = "linux")]
+const LEAVE_TIMEOUT: Duration = Duration::from_secs(1);
 const MODIFIER_RELEASE_TIMEOUT: Duration = Duration::from_millis(1500);
 const TEXT_MIME: &str = "text/plain;charset=utf-8";
 
@@ -315,7 +318,7 @@ struct Unread {
 enum Holder {
     /// X11's helpers.
     Helpers(SelectionOwners),
-    /// VOCO itself, on a compositor wl-copy may not know.
+    /// VOCO itself, on Wayland but for GNOME and Plasma before 6.4.
     #[cfg(target_os = "linux")]
     Own(crate::wayland_clipboard::Asked),
 }
@@ -572,14 +575,29 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
     copy_selections(&text, &mut clipboard, &mut primary)
 }
 
-/// Whether VOCO holds the clipboard itself, where wl-copy may not know the
-/// compositor's way (wayland_clipboard.rs).
+/// Whether VOCO holds the clipboard itself, where the compositor lets a program
+/// without a window (wayland_clipboard.rs).
 fn own_clipboard() -> bool {
     #[cfg(target_os = "linux")]
-    let own = crate::wayland_clipboard::needed();
+    let own = crate::wayland_clipboard::offered_here();
     #[cfg(not(target_os = "linux"))]
     let own = false;
     own
+}
+
+/// Leaves what VOCO holds itself to `wl-copy`, before VOCO quits: the words
+/// stay there to paste, as on every other desktop.
+#[cfg(target_os = "linux")]
+pub fn leave_the_clipboard() {
+    let stays = crate::wayland_clipboard::take_what_stays();
+    for (text, primary) in stays.into_iter().zip([false, true]) {
+        let Some(text) = text else { continue };
+        let mut command = process_runner::command("wl-copy");
+        command.args(copy_arguments("wl-copy", primary));
+        if let Err(error) = run_helper(&mut command, Some(text.as_bytes()), LEAVE_TIMEOUT) {
+            log::warn!("The clipboard was not kept: {error}");
+        }
+    }
 }
 
 /// Copies to both selections by VOCO's own connection to the compositor.
@@ -2761,6 +2779,13 @@ mod tests {
             "replaced before it was read"
         );
         app.join().unwrap();
+        // Nor for one that another program has taken the clipboard from: a
+        // clipboard manager then answers the app, and VOCO never hears.
+        let (asked, unread) = held();
+        asked.lost();
+        let began = Instant::now();
+        settle(unread.as_ref());
+        assert!(began.elapsed() < PASTE_SETTLE * 2);
         // A paste nobody takes holds up the next one no longer than that.
         settle(held().1.as_ref());
         assert!(keys_started.elapsed() < LATE_READ + Duration::from_secs(1));
@@ -2954,5 +2979,8 @@ mod tests {
         println!("VOCO_PASTED {}", serde_json::json!(took));
         std::io::Write::flush(&mut std::io::stdout()).unwrap();
         std::thread::sleep(Duration::from_millis(stay));
+        // As VOCO does when it quits.
+        #[cfg(target_os = "linux")]
+        leave_the_clipboard();
     }
 }

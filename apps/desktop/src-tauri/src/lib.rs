@@ -2421,6 +2421,7 @@ fn install_socket_cleanup_signal_handler() {
             native_capture_commands::shutdown();
             crash_recovery::clean_exit();
             cleanup_socket_files();
+            insertion::leave_the_clipboard();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
             kde_shortcut::end();
@@ -3463,6 +3464,8 @@ pub fn run() -> Result<(), String> {
                         IBUS_SHORTCUT_LEASE.channel_closed(shortcut_monotonic_ms());
                     });
                 cleanup_socket_files();
+                #[cfg(target_os = "linux")]
+                insertion::leave_the_clipboard();
                 #[cfg(target_os = "linux")]
                 confinement::end_clipboard_helpers();
             }

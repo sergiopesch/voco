@@ -1,16 +1,23 @@
-//! The clipboard on a compositor that wl-clipboard can't reach.
+//! The clipboard on Wayland, held and read by VOCO itself.
 //!
-//! VOCO copies through `wl-copy` on Wayland, which holds the text without a
-//! window where the compositor lets it: through wlroots' data-control
-//! protocol. KDE Plasma from 6.4 offers only that protocol's successor,
-//! `ext_data_control_v1`, which wl-clipboard knows from 2.3 on. An earlier
-//! one, as Ubuntu 26.04's, opens a window for every copy and every read, to
-//! have the keyboard focus for a moment: VOCO's keys then went to it, or the
-//! app's selection was gone. So there VOCO holds and reads the clipboard
-//! itself, with the few requests this takes.
+//! A program without a window reaches it through a data-control protocol:
+//! wlroots' first one, as in Sway, Hyprland and earlier KDE Plasma, or its
+//! successor `ext_data_control_v1`, the only one Plasma offers from 6.4. The
+//! requests VOCO needs are the same in both. GNOME has neither. Plasma before
+//! 6.4 keeps `wl-copy`: its KWin takes about 0.1 s over each new connection,
+//! and more the larger the program, where VOCO opens one for every copy.
 //!
-//! A thread serves the text for as long as it is the clipboard's, so it is
-//! gone when VOCO quits; Plasma's own clipboard keeps the last one.
+//! `wl-copy` would hold the text too, but it doesn't say when an app has read
+//! it: where the app was slow, the next piece took the last one's place before
+//! that, so one was lost and the other typed twice. And it knows the successor
+//! only from 2.3 on. An earlier one, as Ubuntu 26.04's, opens a window there
+//! for every copy and every read, to have the keyboard focus for a moment:
+//! VOCO's keys then went to it, or the app's selection was gone.
+//!
+//! A thread serves the text for as long as it is the clipboard's. When VOCO
+//! quits, `wl-copy` takes it over where it knows the protocol
+//! (`take_what_stays`); elsewhere it is gone, but for the desktop's own
+//! clipboard, which on Plasma keeps the last one.
 
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -21,6 +28,8 @@ use crate::wayland_wire::{invalid, Arg, Event, Wire, FIRST_OBJECT};
 
 const MANAGER: &str = "ext_data_control_manager_v1";
 const EARLIER_MANAGER: &str = "zwlr_data_control_manager_v1";
+/// Only KWin offers it.
+const PLASMA: &str = "org_kde_plasma_shell";
 const SEAT: &str = "wl_seat";
 
 const MANAGER_ID: u32 = FIRST_OBJECT;
@@ -58,10 +67,10 @@ const TYPES: [&str; 5] = [
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Whether this compositor's clipboard is VOCO's to hold and read itself.
-pub(crate) fn needed() -> bool {
-    static NEEDED: OnceLock<bool> = OnceLock::new();
-    if let Some(needed) = NEEDED.get() {
-        return *needed;
+pub(crate) fn offered_here() -> bool {
+    static OFFERED: OnceLock<bool> = OnceLock::new();
+    if let Some(offered) = OFFERED.get() {
+        return *offered;
     }
     // A strict snap asks no compositor but GNOME's.
     if crate::confinement::is_snap()
@@ -74,22 +83,30 @@ pub(crate) fn needed() -> bool {
     }
     let asked = Wire::connect().and_then(|mut wire| wire.list_globals().map(|()| wire));
     // One that doesn't answer now may the next time.
-    asked.is_ok_and(|wire| *NEEDED.get_or_init(|| offers_only_the_later(&wire)))
+    asked.is_ok_and(|wire| *OFFERED.get_or_init(|| manager(&wire).is_some()))
 }
 
-fn offers_only_the_later(wire: &Wire) -> bool {
-    wire.global(MANAGER).is_some() && wire.global(EARLIER_MANAGER).is_none()
+/// The protocol to use here, and its version. The successor, where there are
+/// both; of the earlier one, only a version that has the primary selection,
+/// and none on KWin.
+fn manager(wire: &Wire) -> Option<(u32, &'static str, u32)> {
+    [(MANAGER, 1), (EARLIER_MANAGER, 2)]
+        .into_iter()
+        .find_map(|(interface, version)| {
+            if interface == EARLIER_MANAGER && wire.global(PLASMA).is_some() {
+                return None;
+            }
+            let (name, offered) = wire.global(interface)?;
+            (offered >= version).then_some((name, interface, version))
+        })
 }
 
 /// VOCO's side of the seat's selections, on a connection of its own.
 fn open_device(wire: &mut Wire) -> io::Result<()> {
-    let name = |wire: &Wire, interface: &str| {
-        wire.global(interface)
-            .map(|(name, _)| name)
-            .ok_or_else(|| invalid("the compositor offers no clipboard"))
-    };
-    let (manager, seat) = (name(wire, MANAGER)?, name(wire, SEAT)?);
-    wire.bind(manager, MANAGER, 1, MANAGER_ID)?;
+    let none = || invalid("the compositor offers no clipboard");
+    let (manager, interface, version) = manager(wire).ok_or_else(none)?;
+    let (seat, _) = wire.global(SEAT).ok_or_else(none)?;
+    wire.bind(manager, interface, version, MANAGER_ID)?;
     wire.bind(seat, SEAT, 1, SEAT_ID)?;
     wire.send(
         MANAGER_ID,
@@ -107,32 +124,43 @@ fn connect() -> io::Result<Wire> {
 /// When a program last asked for a text VOCO holds. A desktop's clipboard
 /// history asks too, and nothing says which one it was.
 #[derive(Clone, Default)]
-pub(crate) struct Asked(Arc<(Mutex<Option<Instant>>, Condvar)>);
+pub(crate) struct Asked(Arc<(Mutex<Reads>, Condvar)>);
+
+#[derive(Default)]
+struct Reads {
+    last: Option<Instant>,
+    /// Another program holds the clipboard now, and answers the app itself.
+    lost: bool,
+}
 
 impl Asked {
     pub(crate) fn note(&self) {
-        *self.last() = Some(Instant::now());
+        self.reads().last = Some(Instant::now());
         self.0 .1.notify_all();
     }
 
-    fn last(&self) -> MutexGuard<'_, Option<Instant>> {
-        self.0
-             .0
+    pub(crate) fn lost(&self) {
+        self.reads().lost = true;
+        self.0 .1.notify_all();
+    }
+
+    fn reads(&self) -> MutexGuard<'_, Reads> {
+        let (reads, _) = &*self.0;
+        reads
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Waits until one has asked since `keys`, for `timeout` from then at most.
+    /// Waits until one has asked since `keys`, for `timeout` from then at most,
+    /// and only while VOCO would hear of it. Whether one has.
     pub(crate) fn since(&self, keys: Instant, timeout: Duration) -> bool {
+        let asked = |reads: &Reads| reads.last.is_some_and(|last| last >= keys);
         let left = (keys + timeout).saturating_duration_since(Instant::now());
-        let not_yet = |last: &mut Option<Instant>| last.is_none_or(|last| last < keys);
-        let last = self
-            .0
-             .1
-            .wait_timeout_while(self.last(), left, not_yet)
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .0;
-        last.is_some_and(|last| last >= keys)
+        let (_, told) = &*self.0;
+        let (reads, _) = told
+            .wait_timeout_while(self.reads(), left, |reads| !reads.lost && !asked(reads))
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        asked(&reads)
     }
 }
 
@@ -163,6 +191,9 @@ fn hold_on(
         wire.send(DEVICE, SET_SELECTION[index], &[Arg::Uint(*source)])?;
     }
     let events = wire.settle()?;
+    for source in &held.sources {
+        what_stays()[usize::from(*source == SOURCES[1])] = Some(Arc::clone(&held.text));
+    }
     let goes_on = held.serve(&mut wire, &events);
     std::thread::Builder::new()
         .name("voco-clipboard".into())
@@ -171,6 +202,25 @@ fn hold_on(
                 wire.listen(|wire, events| held.serve(wire, events));
             }
         })
+}
+
+/// What VOCO holds now in the clipboard and in the primary selection.
+fn what_stays() -> MutexGuard<'static, [Option<Arc<str>>; 2]> {
+    static STAYS: Mutex<[Option<Arc<str>>; 2]> = Mutex::new([None, None]);
+    STAYS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The same, once, when VOCO quits and `wl-copy` can hold it instead: nothing
+/// where only the successor is offered, which it may not know.
+pub(crate) fn take_what_stays() -> [Option<Arc<str>>; 2] {
+    let stays = std::mem::take(&mut *what_stays());
+    let known = || connect().is_ok_and(|wire| wire.global(EARLIER_MANAGER).is_some());
+    if stays.iter().any(Option::is_some) && known() {
+        return stays;
+    }
+    [None, None]
 }
 
 /// The text while it is the clipboard's.
@@ -199,6 +249,18 @@ impl Held {
                 }
                 (source, CANCELLED) if SOURCES.contains(&source) => {
                     self.sources.retain(|held| *held != source);
+                    if source == SOURCES[0] {
+                        self.asked.lost();
+                    }
+                    // Unless a later copy of VOCO's own is there.
+                    let mut stays = what_stays();
+                    let stays = &mut stays[usize::from(source == SOURCES[1])];
+                    if stays
+                        .as_ref()
+                        .is_some_and(|text| Arc::ptr_eq(text, &self.text))
+                    {
+                        *stays = None;
+                    }
                 }
                 // Every selection is offered to VOCO too, and VOCO takes none.
                 (DEVICE, DATA_OFFER) => {
@@ -367,20 +429,23 @@ mod tests {
     }
 
     #[test]
-    fn it_is_voco_s_only_where_the_earlier_protocol_is_gone() {
+    fn it_is_voco_s_where_a_protocol_offers_both_selections() {
         let later = (8, MANAGER, 1);
         let earlier = (9, EARLIER_MANAGER, 2);
         for (offered, ours) in [
-            (vec![later], true),
-            (vec![later, earlier], false),
-            (vec![earlier], false),
-            (vec![], false),
+            (vec![later], Some((8, MANAGER, 1))),
+            (vec![earlier, later], Some((8, MANAGER, 1))),
+            (vec![earlier], Some((9, EARLIER_MANAGER, 2))),
+            (vec![(9, EARLIER_MANAGER, 1)], None),
+            (vec![earlier, (4, PLASMA, 8)], None),
+            (vec![later, (4, PLASMA, 8)], Some((8, MANAGER, 1))),
+            (vec![], None),
         ] {
             let (mut wire, served) = stand_in::compositor(offered, |mut served| {
                 assert!(served.next_request().is_none());
             });
             wire.list_globals().unwrap();
-            assert_eq!(offers_only_the_later(&wire), ours);
+            assert_eq!(manager(&wire), ours);
             drop(wire);
             served.join().unwrap();
         }
@@ -435,6 +500,8 @@ mod tests {
         assert!(asked.since(began, Duration::ZERO));
         assert!(!asked.since(Instant::now(), Duration::from_millis(1)));
         holder.join().unwrap();
+        // Other copies have both selections: quitting leaves them alone.
+        assert_eq!(*what_stays(), [None, None]);
     }
 
     /// What VOCO reads where the clipboard offers `kinds`, or is empty.
