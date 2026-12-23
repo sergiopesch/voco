@@ -105,8 +105,6 @@ const ANSWER: Duration = Duration::from_millis(600);
 const QUICKEST: Duration = Duration::from_millis(300);
 const SLOWEST: Duration = Duration::from_millis(2500);
 const TIMES: u32 = 8;
-/// How often a question that copied nothing is asked.
-const QUESTIONS: usize = 3;
 /// How many copies give an editor time, within a run, to follow the page's
 /// selection: no key of the person's can come between them.
 const COPIES: usize = 3;
@@ -763,13 +761,15 @@ impl Field<'_> {
             return refused(Refusal::Selection);
         }
         // An editor busy following the page's selection may miss the first
-        // question. More of them do no more than the first where none answers.
+        // question. A second one does no more than the first where none answers.
         let mut asked = self.ask(&self.pasted, BLANK, 1, false);
         let missed = matches!(asked, Asked::Silent);
-        for _ in 1..QUESTIONS {
-            if !matches!(asked, Asked::Silent) {
-                break;
-            }
+        // A character may be all that such an editor had selected yet, or all
+        // that a key left there.
+        if missed
+            || !self.by_one() && matches!(&asked, Asked::Other(held) if held.chars().count() <= 2)
+        {
+            self.missed();
             asked = self.ask(&self.pasted, BLANK, 1, false);
         }
         let (head, pages) = match asked {
@@ -860,7 +860,7 @@ impl Field<'_> {
             let now = now.trim_end();
             !now.is_empty() && (now.ends_with(held) || held.ends_with(now))
         };
-        for _ in 0..QUESTIONS {
+        for _ in 0..READ_TRIES {
             if !self.desk.put(BLANK) {
                 return self.let_go_of_pages(uncertain(LEFT));
             }
@@ -1108,6 +1108,11 @@ impl Field<'_> {
             self.proof.set(self.desk.clock());
             return Some(true);
         }
+        // A little of the text's end is an editor still on its way back.
+        if self.fixed.ends_with(&shown) {
+            self.missed();
+            return None;
+        }
         (shown.chars().count() <= 2).then_some(false)
     }
 
@@ -1165,7 +1170,9 @@ impl Field<'_> {
                 }
                 Asked::Stopped(_) => return uncertain("the window after the paste"),
                 // A key took the page the question held: soon it can go back.
-                Asked::Other(now) if now.chars().count() <= 2 => break,
+                Asked::Other(now) if now.chars().count() <= 2 && !self.fixed.ends_with(&now) => {
+                    break
+                }
                 Asked::Other(_) | Asked::Silent => self.desk.sleep(TRY_AGAIN),
             }
         }

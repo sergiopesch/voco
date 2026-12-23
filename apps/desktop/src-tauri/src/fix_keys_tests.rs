@@ -47,6 +47,9 @@ struct App {
     /// waits: until then nothing copies.
     behind: usize,
     to_go: usize,
+    /// So many copies hold only the selection's last character: it has followed
+    /// only the first step back.
+    halfway: usize,
 }
 
 type Moment = Box<dyn Fn(&mut App, &Cell<u32>, &Cell<bool>)>;
@@ -88,6 +91,7 @@ impl Stand {
                 ignores_paste: false,
                 behind: 0,
                 to_go: 0,
+                halfway: 0,
             }),
             clipboard: RefCell::new("something else".into()),
             window: Cell::new(1),
@@ -177,7 +181,10 @@ impl App {
             }
             Chord::Copy if self.kind == Kind::Password => {}
             Chord::Copy => {
-                if self.caret != self.anchor {
+                if self.caret != self.anchor && self.halfway > 0 {
+                    self.halfway -= 1;
+                    *clipboard = self.selected().chars().last().into_iter().collect();
+                } else if self.caret != self.anchor {
                     *clipboard = self.selected();
                 } else if self.kind == Kind::LeavesCaret {
                     // KDE's text editor takes the caret to the line's start.
@@ -407,9 +414,18 @@ fn an_editor_that_falls_behind_midway_is_asked_again() {
                 ),
                 ("ok", refused(Refusal::Moved)),
             ] {
-                let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}{typed}"), "");
-                stand.moment = Some((at, Box::new(|app, _, _| app.behind = 1)));
-                assert_eq!(stand.fix(), outcome, "{kind:?} {at} {typed}");
+                for halfway in [0, 1] {
+                    let text = format!("Dear Sam, {PASTED}{typed}");
+                    let mut stand = Stand::new(kind, &text, "");
+                    stand.moment = Some((
+                        at,
+                        Box::new(move |app, _, _| match halfway {
+                            0 => app.behind = 1,
+                            _ => app.halfway = 1,
+                        }),
+                    ));
+                    assert_eq!(stand.fix(), outcome, "{kind:?} {at} {typed} {halfway}");
+                }
             }
         }
     }
