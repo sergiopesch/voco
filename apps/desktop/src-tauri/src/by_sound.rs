@@ -54,6 +54,37 @@ pub fn common(word: &str) -> bool {
     COMMON.contains(&format!(" {word} "))
 }
 
+/// Everyday words that carry a sentence more than they say something. Alone, a
+/// word that isn't about the text finds one of them more often than a fix does.
+const SELDOM_FIXED: &str =
+    " very please over until when where what who which how more most like last next \
+    then than also just only about after before today tell get got go let ";
+
+fn seldom_fixed(words: &[String]) -> bool {
+    let seldom = |word: &String| common(word) || SELDOM_FIXED.contains(&format!(" {word} "));
+    words.iter().all(seldom)
+}
+
+/// Whether two words begin with another sound and have another first vowel, as
+/// "leak" and "log" have not and "big" and "pair" have.
+fn begin_apart(typed: &str, heard: &str) -> bool {
+    let begins = |word: &str| -> Vec<(Option<char>, Option<char>)> {
+        said(word)
+            .map(|sounds| {
+                let mut sounds = sounds.chars();
+                let start = sounds.clone().next();
+                (start, sounds.find(char::is_ascii_uppercase))
+            })
+            .collect()
+    };
+    let (typed, heard) = (begins(typed), begins(heard));
+    !typed.is_empty()
+        && !heard.is_empty()
+        && !typed
+            .iter()
+            .any(|x| heard.iter().any(|y| x.0 == y.0 || x.1 == y.1))
+}
+
 /// Words that count, which are common and yet what a fix is often for.
 const NUMBERS: &str = " one two three four five six seven eight nine ten ";
 
@@ -132,6 +163,11 @@ pub fn known(word: &str) -> bool {
     said(word).next().is_some()
 }
 
+/// Whether two words sound the same.
+pub fn same_sound(typed: &str, heard: &str) -> bool {
+    unalike(&[typed.to_string()], &[heard.to_string()]) == 0.0
+}
+
 /// Whether a word heard further along in a fix that has its place is another
 /// word for the typed one there. One that only gained or lost its ending is
 /// not: that is how a word is misheard.
@@ -155,11 +191,11 @@ pub fn doubtful(typed: &[String], heard: &[String], beside: (&str, &str)) -> boo
         && !common(beside.0)
         && !common(beside.1)
         && passed < apart
-        && apart <= DOUBTFUL
+        && (apart <= DOUBTFUL || all_common(heard) && !all_common(typed))
 }
 
 /// How different two runs of words sound: 0 is the same, 1 nothing alike.
-fn unalike(typed: &[String], heard: &[String]) -> f32 {
+pub fn unalike(typed: &[String], heard: &[String]) -> f32 {
     // Every way to say all the words, but no more than 8.
     let ways = |words: &[String]| {
         words.iter().fold(vec![String::new()], |ways, word| {
@@ -229,6 +265,9 @@ const NAMED_TWICE: f32 = 0.25;
 const UNEVEN: f32 = 0.12;
 const UNEVEN_BESIDE: f32 = 0.15;
 const COMMON_INSTEAD: f32 = 0.15;
+/// What it costs, where nothing beside it says the place, that a word is seldom
+/// fixed or begins with other sounds than the heard one.
+const UNLIKELY: f32 = 0.15;
 /// What it costs that a word nobody would fix makes way for one that isn't: in
 /// text the words weren't about, "on" is what sounds most like "John".
 const COMMON_GOES: f32 = 0.15;
@@ -274,6 +313,12 @@ fn clipped(heard: &str, typed: &str) -> bool {
     }
     let (heard, typed) = (first(heard), first(typed));
     heard.len() * 10 < typed.len() * 6 && (typed.starts_with(&heard) || typed.ends_with(&heard))
+}
+
+/// Whether a word said alone may be only the start of the typed one.
+fn half_said(heard: &str, typed: &str) -> bool {
+    let short = first(heard).chars().count() <= 3;
+    clipped(heard, typed) || short && cut_off(heard, typed, false)
 }
 
 /// Whether the first or last word heard is the typed one without its start or
@@ -406,7 +451,7 @@ fn alone(window: &[String], heard: &[String]) -> Vec<Candidate> {
     let mut found = Vec::new();
     for old in 1..=2 {
         for (a, typed) in window.windows(old).enumerate() {
-            if typed == heard || heard.len() == 1 && clipped(&heard[0], &typed[0]) {
+            if typed == heard || heard.len() == 1 && half_said(&heard[0], &typed[0]) {
                 continue;
             }
             let uneven = if (heard.len(), old) == (1, 1) {
@@ -414,8 +459,15 @@ fn alone(window: &[String], heard: &[String]) -> Vec<Candidate> {
             } else {
                 UNEVEN
             };
+            let unlikely = if !all_common(typed) && seldom_fixed(typed) && !seldom_fixed(heard)
+                || begin_apart(&typed[0], &heard[0])
+            {
+                UNLIKELY
+            } else {
+                0.0
+            };
             found.push(Candidate {
-                unalike: unalike(typed, heard) + lost(typed, heard) + uneven,
+                unalike: unalike(typed, heard) + lost(typed, heard) + uneven + unlikely,
                 change: Change {
                     a,
                     b: a + old,

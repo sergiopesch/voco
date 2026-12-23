@@ -573,8 +573,8 @@ impl Both<'_> {
     /// heard word `from`, where the fix's own words begin.
     ///
     /// Between two typed words (`anchored`) the place is sure and the phrase may
-    /// hold a word misheard. Then such a word is neither the first one heard,
-    /// which is misheard most, nor one that sounds just the same.
+    /// hold a word misheard. The first one heard is misheard most: there such a
+    /// word must sound just the same, and further along it must not.
     fn further(
         &self,
         from: usize,
@@ -601,14 +601,16 @@ impl Both<'_> {
         let another = |old: usize, said: usize| {
             // Names are heard in too many spellings: "Barclay" for "Berkeley".
             let names = capital(self.typed_shown[old]) && capital(self.heard_shown[said]);
-            by_sound::another_word(&self.typed[old], &self.heard[said], !anchored)
-                && !(anchored && names)
+            by_sound::another_word(
+                &self.typed[old],
+                &self.heard[said],
+                !anchored || said == from,
+            ) && !(anchored
+                && (names
+                    || said == from && !by_sound::same_sound(&self.typed[old], &self.heard[said])))
         };
         let mut same = 0;
-        for (old, said) in (0..typed.0)
-            .rev()
-            .zip((from + usize::from(anchored)..heard.0).rev())
-        {
+        for (old, said) in (0..typed.0).rev().zip((from..heard.0).rev()) {
             if self.typed[old] == self.heard[said] {
                 same += 1;
             } else if same > 0 && another(old, said) {
@@ -969,8 +971,49 @@ pub fn settled(pasted: &str, heard: &str) -> bool {
     decided(pasted, heard).is_ok_and(|(_, open)| !open)
 }
 
-/// The change, and whether the words it writes were the last ones heard.
+/// The heard words with those that were spelled out put together: "it's p i e r"
+/// and "it's P.I.E.R." say "pier". Only words of three letters or more that the
+/// dictionary knows.
+fn spelled_out(heard: &str) -> Option<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut letters = String::new();
+    let mut found = false;
+    let mut end = |letters: &mut String, run: &mut Vec<String>, out: &mut Vec<String>| {
+        if letters.len() > 2 && by_sound::known(letters) {
+            out.push(format!("{letters}."));
+            found = true;
+        } else {
+            out.append(run);
+        }
+        letters.clear();
+        run.clear();
+    };
+    let mut run: Vec<String> = Vec::new();
+    for token in heard.split_whitespace() {
+        let spelled = token.split(|c: char| !c.is_alphanumeric());
+        let parts: Vec<&str> = spelled.filter(|part| !part.is_empty()).collect();
+        if !parts.is_empty() && parts.iter().all(|part| part.chars().count() == 1) {
+            letters.extend(parts.iter().map(|part| part.to_lowercase()));
+            run.push(token.to_string());
+        } else {
+            end(&mut letters, &mut run, &mut out);
+            out.push(token.to_string());
+        }
+    }
+    end(&mut letters, &mut run, &mut out);
+    found.then(|| out.join(" "))
+}
+
+/// The change, and whether the words it writes were the last ones heard. What
+/// was spelled counts as a word only where the letters as heard have no place.
 fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
+    decided_as_heard(pasted, heard).or_else(|refused| match spelled_out(heard) {
+        Some(heard) => decided_as_heard(pasted, &heard),
+        None => Err(refused),
+    })
+}
+
+fn decided_as_heard(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
     let typed = words(pasted);
     let offset = typed.len().saturating_sub(WINDOW);
     let window = &typed[offset..];
@@ -1022,7 +1065,15 @@ fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
         if shown.iter().any(|word| word.contains('.')) && !pasted.contains(shown[0]) {
             return Err(refused);
         }
+        // Two words for one, of which the second began a sentence: a word cut off.
         let (typed, heard) = ((change.a, change.b), (change.new.start, change.new.end));
+        if !change.named
+            && typed.1 - typed.0 < shown.len()
+            && began[heard.0 + 1..heard.1].contains(&true)
+            && by_sound::unalike(&window[typed.0..typed.1], &heard_words[heard.0..heard.1]) > 0.1
+        {
+            return Err(refused);
+        }
         let from = beginnings.into_iter().find(|&at| at <= heard.0);
         let written = match (change.named, from) {
             (false, Some(from)) => both.further(from, typed, heard, false),
