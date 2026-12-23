@@ -16,8 +16,8 @@ one, where Kate in Hyprland still often ended with "not sure".
 number. KWin 6.3.4, 6.4.5, 6.6.7 and 6.7.5 lack a `return` in that request's code
 that 5.27.11 has (read in their source): KWin makes two objects under one id, the
 events go to the wrong one, and VOCO saw no active window. So every fix with keys
-refused on Plasma 6. In one run KWin itself ended once the app closed; under a
-debugger it didn't, so that crash is seen once and not explained. VOCO asks by the
+refused on Plasma 6. In two runs KWin itself ended once an app closed, and VOCO
+with it; under a debugger it didn't, so that isn't explained. VOCO asks by the
 window's uuid now, which has its own request and code.
 
 **Plasma 6.4 and later offer the clipboard by a newer protocol only.**
