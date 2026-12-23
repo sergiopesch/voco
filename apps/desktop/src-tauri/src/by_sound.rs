@@ -633,6 +633,11 @@ fn named(window: &[String], heard: &[String]) -> Option<Change> {
                 if typed == put || typed != old && (heard_wrong || all_common(typed)) {
                     continue;
                 }
+                // "Change keyboard to keyboard" is one word heard twice, no wish
+                // to have the word beside it gone.
+                if typed != old && places(typed, put).next().is_some() {
+                    continue;
+                }
                 let uneven = if size == old.len() { 0.0 } else { UNEVEN };
                 let misheard = if typed == old { 0.0 } else { 0.01 };
                 let wrong = unalike(typed, old) + uneven + misheard;
@@ -759,6 +764,9 @@ pub fn after_misheard_opening(window: &[String], heard: &[String]) -> Option<usi
 /// the places the fix's own words may begin, after each opening the person
 /// said, the last one first, and 0.
 pub fn placed(window: &[String], heard: &[String], beginnings: &[usize]) -> Option<Sounded> {
+    if window.is_empty() || heard.is_empty() {
+        return None;
+    }
     let shifted = |change: Change, from: usize| {
         Sounded::Change(Change {
             new: change.new.start + from..change.new.end + from,
@@ -961,6 +969,50 @@ mod tests {
         assert_eq!(sounded(typed, "change elephant to pier", &[0]), None);
         assert_eq!(sounded(typed, "change at to in", &[0]), None);
         assert_eq!(sounded(typed, "at the beach on not friday", &[0]), None);
+    }
+
+    /// "Change keyboard to keypad" may be heard with one word twice. That names
+    /// nothing to write, and least of all is it a wish to have the word beside
+    /// it gone.
+    #[test]
+    fn one_word_named_twice_takes_no_other_word_away() {
+        for typed in [
+            "the keyboard a friend sent",
+            "a keyboard is here",
+            "sails in the wind",
+        ] {
+            for word in words(typed) {
+                for heard in [
+                    format!("change {word} to {word}"),
+                    format!("replace {word} with {word}"),
+                    format!("not {word} {word}"),
+                    format!("{word} not {word}"),
+                ] {
+                    let got = sounded(typed, &heard, &[0]);
+                    let kept = got
+                        .as_ref()
+                        .is_none_or(|got| got.starts_with("typed, twin"));
+                    assert!(kept, "{typed:?} {heard:?} {got:?}");
+                }
+            }
+        }
+        // Said to be one word more than it should, it may go.
+        assert_eq!(
+            sounded(
+                "the big keyboard is here",
+                "change big keyboard to keyboard",
+                &[0]
+            )
+            .as_deref(),
+            Some("the keyboard is here")
+        );
+    }
+
+    #[test]
+    fn nothing_heard_goes_nowhere() {
+        assert_eq!(placed(&words("the bill came"), &[], &[0]), None);
+        assert_eq!(placed(&[], &[], &[0]), None);
+        assert_eq!(placed(&[], &words("no pill"), &[1, 0]), None);
     }
 
     #[test]

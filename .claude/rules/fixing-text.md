@@ -120,7 +120,9 @@ with the harness that covers it ([proof](#proof)).
     (`Pasted::offered`), any other fix clears it, and only the same swap asked for
     next is made. Swapped at the first asking, it made 75 collateral changes. A
     fix that names one word twice, as "change sales to sails" is heard, is offered
-    the same way (`named_twice`).
+    the same way (`named_twice`). Never take the word beside it away for that:
+    "change keyboard to keyboard" once made "the keyboard a friend" "the keyboard
+    friend".
   - Generate both word lists only with `scripts/generate-word-sounds.py` from the
     pinned CMUdict, and keep their notices and those in
     `vendor/THIRD-PARTY-NOTICES.txt`.

@@ -293,8 +293,18 @@ fn capitalized(word: &str) -> String {
     with_first(word, |first| first.to_uppercase().collect())
 }
 
+/// A word without the capital it was given; the recognizer also writes one in
+/// capitals only, "AFFECT".
 fn uncapitalized(word: &str) -> String {
-    with_first(word, |first| first.to_lowercase().collect())
+    match in_capitals(word) {
+        true => word.to_lowercase(),
+        false => with_first(word, |first| first.to_lowercase().collect()),
+    }
+}
+
+/// Whether every letter is a capital, and there are several.
+fn in_capitals(word: &str) -> bool {
+    word.chars().filter(|c| c.is_uppercase()).count() > 1 && !word.chars().any(char::is_lowercase)
 }
 
 /// Small words that name nothing. The recognizer starts a sentence after a
@@ -446,6 +456,7 @@ fn form(text: &str, a: usize, b: usize, new: &[&str], next: Option<&str>) -> Opt
         capitalized(core)
     } else if began
         && !begins
+        && !in_capitals(core)
         && next.is_some_and(|word| !capital(word) && norm(word) == norm(core))
     {
         uncapitalized(core)
@@ -1254,6 +1265,24 @@ mod tests {
 
     const TYPED: &str = "let's meet at the peer on thursday afternoon";
     const FIXED: &str = "let's meet at the pier on thursday afternoon";
+
+    #[test]
+    fn a_word_heard_in_capitals_loses_them_all() {
+        let fixed = |typed: &str, heard: &str| fix(typed, heard).unwrap().applied(typed);
+        let typed = "Could you effect the change before the meeting starts?";
+        assert_eq!(
+            fixed(typed, "No, AFFECT."),
+            "Could you affect the change before the meeting starts?"
+        );
+        // One typed so keeps them.
+        assert_eq!(
+            fixed(
+                "We met there. NASA called us today",
+                "met there and nasa called"
+            ),
+            "We met there. And NASA called us today"
+        );
+    }
 
     #[test]
     fn the_research_cases_decide_as_recorded() {
