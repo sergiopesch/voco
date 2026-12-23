@@ -679,6 +679,18 @@ fn twin(window: &[String], run: &[String]) -> Option<(usize, &'static str)> {
     Some((from + only, twin))
 }
 
+/// The typed word that a fix naming both words named twice, as in "change sales
+/// to sails" when both sound the same and were heard as one.
+fn named_twice(window: &[String], heard: &[String]) -> Option<(usize, &'static str)> {
+    names(heard).into_iter().find_map(|Names { old, new, .. }| {
+        let ([old], [new]) = (&heard[old], &heard[new]) else {
+            return None;
+        };
+        let typed = [old, new].into_iter().find(|word| window.contains(word))?;
+        (same_sound(old, new) && !common(typed)).then(|| twin(window, std::slice::from_ref(typed)))?
+    })
+}
+
 /// Where the fix's own words begin after an opening the recognizer misheard, as
 /// in "I met pier" and "a said pier", none of it typed as heard.
 pub fn after_misheard_opening(window: &[String], heard: &[String]) -> Option<usize> {
@@ -714,6 +726,11 @@ pub fn placed(window: &[String], heard: &[String], beginnings: &[usize]) -> Opti
     for &from in beginnings {
         if let Some(change) = named(window, &heard[from..]) {
             return Some(shifted(change, from));
+        }
+    }
+    for &from in beginnings {
+        if let Some(twin) = named_twice(window, &heard[from..]) {
+            return Some(Sounded::Typed { twin: Some(twin) });
         }
     }
     for &from in beginnings {
