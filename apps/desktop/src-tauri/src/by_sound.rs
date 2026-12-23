@@ -560,11 +560,10 @@ fn names(heard: &[String]) -> Vec<Names> {
         _ => None,
     };
     if let Some((from, misheard)) = verb {
-        for at in from + 1..all.saturating_sub(1) {
-            if ["to", "with", "for", "by", "two", "into"].contains(&heard[at].as_str()) {
-                add(from..at, at + 1..all, misheard);
-            }
-        }
+        let between = ["to", "with", "for", "by", "two", "into"];
+        (from + 1..all.saturating_sub(1))
+            .filter(|&at| between.contains(&heard[at].as_str()))
+            .for_each(|at| add(from..at, at + 1..all, misheard));
         // The "to" can be lost: "change rest test".
         if all == from + 2 {
             add(from..from + 1, from + 1..all, true);
