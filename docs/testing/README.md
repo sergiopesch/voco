@@ -270,6 +270,12 @@ of it that is the harness's own clipboard, not VOCO's. In
 `test-fix-text-browsers.py`, `VOCO_FIX_PAGES` names a folder of further pages,
 such as editors' own builds, each a field by its file's name.
 
+`VOCO_FIX_BUSY=3` runs a session and its apps on one processor beside three
+programs that never rest, as on a busy machine. What the person does during a fix
+by keys, at random moments and right after each run of keys, is
+[`meanwhile.py`](../../research/fix-keys-robust-2026-12/meanwhile.py)'s: keys, and
+clicks elsewhere in the text. It prints how each try ended.
+
 ### The uinput bridge
 
 On Wayland VOCO pastes through its own uinput keyboard, which a compositor reads
