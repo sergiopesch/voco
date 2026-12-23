@@ -22,6 +22,8 @@ export interface FixTextEnv {
   /** The words said so far, last one included, once the speaker is quiet, or
    * null when they went on meanwhile. The recording goes on (dictationStream.ts). */
   peekWords: () => Promise<string | null>;
+  /** How much of what was said the recognizer hasn't got to yet. */
+  behindMs: () => number;
 }
 
 function notify(title: string, body: string) {
@@ -64,12 +66,12 @@ function until(done: () => boolean, timeoutMs: number): Promise<boolean> {
  * or why there are none. The words are taken in the store update that ends the
  * recording, so a dictation started right after never mixes with them.
  */
-export function followFix(inProgress: () => boolean, stop: () => void, peekWords: FixTextEnv["peekWords"]): Promise<{ heard: string | null; problem: string | null }> {
+export function followFix(inProgress: () => boolean, stop: () => void, { peekWords, behindMs }: Pick<FixTextEnv, "peekWords" | "behindMs">): Promise<{ heard: string | null; problem: string | null }> {
   return new Promise(resolve => {
     const noticeBefore = useStore.getState().captureNotice;
     let stopping = false, recordingAt: number | null = null, lastAt = performance.now();
     let live = "", peeked = false;
-    const listening: FixListening = { spokenMs: 0, quietSince: null, words: "", wordsAt: lastAt, ready: false, listenedMs: 0 };
+    const listening: FixListening = { spokenMs: 0, quietSince: null, words: "", wordsAt: lastAt, ready: false, listenedMs: 0, behindMs: 0 };
 
     const heard = (words: string) => {
       Object.assign(listening, { words, wordsAt: performance.now(), ready: false });
@@ -122,6 +124,7 @@ export function followFix(inProgress: () => boolean, stop: () => void, peekWords
           }
         }
         listening.listenedMs = now - recordingAt;
+        listening.behindMs = behindMs();
         if (!stopping && fixListenEnded(listening, now)) {
           stopping = true;
           // Not inside the update that ended it.
@@ -173,7 +176,7 @@ export async function pressFix(env: FixTextEnv, busy: { current: boolean }): Pro
       notify("VOCO couldn't listen for a fix", refused);
       return;
     }
-    const { heard, problem } = await followFix(env.dictationInProgress, () => { env.toggle(FIX_TRIGGER, "stop"); }, env.peekWords);
+    const { heard, problem } = await followFix(env.dictationInProgress, () => { env.toggle(FIX_TRIGGER, "stop"); }, env);
     if (!heard) {
       notify("Nothing changed", problem === null
         ? "VOCO didn't hear any words. Press the fix shortcut and say the right word with a word or two on each side: “at the pier on”, not only “pier”."

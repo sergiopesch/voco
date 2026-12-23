@@ -3,7 +3,7 @@ import { FIX_LISTEN, fixListenEnded, fixTitle, heardForFix, type FixListening } 
 import { FIX_TRIGGER, admitsDictationTrigger, isLocalTrigger } from "./dictationTrigger";
 
 const at = (state: Partial<FixListening>): FixListening =>
-  ({ spokenMs: 0, quietSince: null, words: "", wordsAt: 0, ready: false, listenedMs: 0, ...state });
+  ({ spokenMs: 0, quietSince: null, words: "", wordsAt: 0, ready: false, listenedMs: 0, behindMs: 0, ...state });
 
 describe("a fix's recording", () => {
   it("ends soon after words that fix something, and waits longer for any others", () => {
@@ -30,6 +30,15 @@ describe("a fix's recording", () => {
     expect(fixListenEnded(at({ spokenMs: 100, listenedMs: FIX_LISTEN.nothingSaidMs }), 0)).toBe(false);
     expect(fixListenEnded(at({ spokenMs: 100, listenedMs: FIX_LISTEN.noWordsMs }), 0)).toBe(true);
     expect(fixListenEnded(at({ spokenMs: 3000, words: "at", listenedMs: FIX_LISTEN.longestMs }), 0)).toBe(true);
+  });
+
+  it("doesn't take a recognizer that is behind for a speaker who is done", () => {
+    const behindMs = FIX_LISTEN.keepsUpMs + 1;
+    expect(fixListenEnded(at({ spokenMs: 3000, words: "at the", behindMs, listenedMs: 9000 }), 9000)).toBe(false);
+    expect(fixListenEnded(at({ spokenMs: 3000, behindMs, listenedMs: 9000 }), 9000)).toBe(false);
+    // Quiet is heard in the sound itself, however late the words are.
+    expect(fixListenEnded(at({ spokenMs: 3000, quietSince: 7000, behindMs, listenedMs: 9000 }), 9000)).toBe(true);
+    expect(fixListenEnded(at({ spokenMs: 3000, behindMs, listenedMs: FIX_LISTEN.longestMs }), 0)).toBe(true);
   });
 
   it("takes no words from a recording that heard none", () => {

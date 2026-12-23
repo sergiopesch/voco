@@ -32,7 +32,9 @@ with the harness that covers it ([proof](#proof)).
 - The recording ends by itself (`fixListen.ts`): after a short quiet once Rust
   says the words would change the text (`fix_ready`), and after a longer one
   otherwise, which is more likely a pause in a sentence. In a room that is never
-  quiet it ends once no new words arrive.
+  quiet it ends once no new words arrive, unless the recognizer is more than a
+  second behind: on a busy machine words come late, and ending then would cut the
+  person off (`behindMs`).
 - The short quiet is as short as it can be. People pause between two mistakes in
   one phrase, and after the first the words would already change the text: at
   0.3 s instead of 0.45 s, a pause of 0.4 s there left the second mistake.

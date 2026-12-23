@@ -20,6 +20,9 @@ export const FIX_LISTEN = {
   nothingSaidMs: 5000,
   noWordsMs: 7000,
   longestMs: 12000,
+  /** With more than this still to be recognized, words that don't come say
+   * nothing of the speaker: a busy machine is late. */
+  keepsUpMs: 1000,
 } as const;
 
 export interface FixListening {
@@ -34,16 +37,19 @@ export interface FixListening {
   ready: boolean;
   /** How long VOCO has been recording. */
   listenedMs: number;
+  /** How much of that the recognizer hasn't got to yet. */
+  behindMs: number;
 }
 
 export function fixListenEnded(state: FixListening, now: number): boolean {
   const quiet = state.spokenMs >= FIX_LISTEN.spokenMs && state.quietSince !== null &&
     now - state.quietSince >= (state.ready ? FIX_LISTEN.readyQuietMs : FIX_LISTEN.quietMs);
   // Speech brings new words well within these, however loud the room is.
-  const settled = state.words.trim() !== "" &&
+  const keepsUp = state.behindMs <= FIX_LISTEN.keepsUpMs;
+  const settled = keepsUp && state.words.trim() !== "" &&
     now - state.wordsAt >= (state.ready ? FIX_LISTEN.readySettledMs : FIX_LISTEN.settledMs);
   const silent = state.words.trim() === "" &&
-    state.listenedMs >= (state.spokenMs === 0 ? FIX_LISTEN.nothingSaidMs : FIX_LISTEN.noWordsMs);
+    (state.spokenMs === 0 ? state.listenedMs >= FIX_LISTEN.nothingSaidMs : keepsUp && state.listenedMs >= FIX_LISTEN.noWordsMs);
   return quiet || settled || silent || state.listenedMs >= FIX_LISTEN.longestMs;
 }
 

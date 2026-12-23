@@ -52,6 +52,13 @@ export function desktopChunk(suffix: string): string {
  * catches up on speech it hasn't recognized yet. */
 export const QUIET_RELEASE_S = 0.75;
 
+/** The most audio that may wait for the recognizer. A dictation further behind
+ * would go on typing words said long ago. A fix types nothing meanwhile and is
+ * never longer than FIX_LISTEN.longestMs, so on a busy machine it finishes late
+ * instead. */
+const BEHIND_S = 3;
+const FIX_BEHIND_S = FIX_LISTEN.longestMs / 1000 + BEHIND_S;
+
 /** The silence the worker feeds the recognizer for a `peek` (PEEK_S in
  * streaming.py). */
 const PEEKED_S = 0.56;
@@ -257,8 +264,9 @@ export class DictationStream {
     const peek = this.peek;
     const seconds = (audio?.length ?? 0) / rate;
     this.queuedSeconds += seconds;
-    if (this.queuedSeconds > 3) {
-      this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
+    const fix = this.check === "fix";
+    if (this.queuedSeconds > (fix ? FIX_BEHIND_S : BEHIND_S)) {
+      this.fail(new Error(`Recognition fell more than ${fix ? "fifteen" : "three"} seconds behind, so VOCO stopped transcribing.`), "backlog_limit");
       return;
     }
     const sampleStart = this.enqueuedSamples;
@@ -492,6 +500,11 @@ export class DictationStream {
       offset = end;
       if (this.filled === count) this.schedule("push", this.takePacket()!);
     }
+  }
+
+  /** How much audio still waits for the recognizer. */
+  behindMs(): number {
+    return this.queuedSeconds * 1000;
   }
 
   /** A fix's words so far, as finish would write them, asked for while the
