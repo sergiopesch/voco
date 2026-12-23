@@ -1016,6 +1016,22 @@ fn a_person_who_turns_away_or_types_as_voco_reads_changes_nothing() {
     untouched(&world, &format!("{PASTED} ok"));
 }
 
+/// On a busy machine an app answers late: VOCO goes on looking for a while.
+#[test]
+fn an_app_that_answers_late_is_still_fixed() {
+    let mut calls = 0;
+    let script: Script = Box::new(move |called, _| {
+        calls += usize::from(called == "GetState");
+        match called == "GetState" && calls <= 2 {
+            true => Act::Hang(900),
+            false => Act::Do,
+        }
+    });
+    let (bus, world) = serve(vec![Field::new(PASTED)], Some(script));
+    assert_eq!(fix(&bus, &world, HEARD), changed(Method::EditableText));
+    untouched(&world, FIXED);
+}
+
 #[test]
 fn a_password_field_is_never_missed_in_a_slow_app() {
     // The field that holds it answers first, and the look runs out of time
