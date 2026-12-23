@@ -145,6 +145,31 @@ impl Server {
     }
 }
 
+impl Server {
+    /// The keys of one burst, sent as one piece: the server takes all that has
+    /// come from a client before it turns to another.
+    fn burst(&self, burst: &[crate::chord_keys::Press], codes: &[u8; 8]) -> Result<(), String> {
+        let mut last = None;
+        for (key, value) in burst {
+            let index = crate::chord_keys::KEYS.iter().position(|own| own == key);
+            let code = index.map(|index| codes[index]).ok_or("no such key")?;
+            let kind = match value {
+                1 => KEY_PRESS_EVENT,
+                _ => KEY_RELEASE_EVENT,
+            };
+            last = Some(
+                self.connection
+                    .xtest_fake_input(kind, code, x11rb::CURRENT_TIME, x11rb::NONE, 0, 0, 0)
+                    .map_err(|error| error.to_string())?,
+            );
+        }
+        // Its answer says the server has handled them all.
+        last.map_or(Ok(()), |last| {
+            last.check().map_err(|error| error.to_string())
+        })
+    }
+}
+
 /// Whether Shift, Control, Alt, Super or AltGr is down on the X server. Unknown
 /// without a server to ask, which never blocks delivery.
 pub fn modifiers_held() -> Option<bool> {
@@ -262,11 +287,7 @@ pub(crate) fn chords(
     };
     crate::chord_keys::send(
         chords,
-        |key, value| {
-            let index = crate::chord_keys::KEYS.iter().position(|own| *own == key);
-            let code = index.map(|index| codes[index]).ok_or("no such key")?;
-            connected.key(code, value == 1)
-        },
+        |burst| connected.burst(burst, &codes),
         |own| crate::insertion::any_held(also_held(), held(own)),
         || std::thread::sleep(crate::chord_keys::GAP),
     )

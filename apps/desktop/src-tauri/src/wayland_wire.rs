@@ -197,6 +197,13 @@ impl Wire {
         self.sent(result)
     }
 
+    /// Messages made by `message`, in one write: a compositor reads them, and so
+    /// handles them, together.
+    pub(crate) fn send_together(&mut self, messages: &[u8]) -> io::Result<()> {
+        let result = self.stream.write_all(messages);
+        self.sent(result)
+    }
+
     /// A message that carries a file descriptor beside its bytes.
     pub(crate) fn send_with_file(
         &mut self,

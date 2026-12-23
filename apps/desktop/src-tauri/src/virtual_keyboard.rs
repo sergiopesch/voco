@@ -202,10 +202,20 @@ pub(crate) fn chords(
     std::thread::sleep(ADD_SETTLE.saturating_sub(created.elapsed()));
     crate::chord_keys::send(
         chords,
-        |key, value| {
-            device
-                .emit(&[InputEvent::new(EventType::KEY.0, key.0, value)])
-                .map_err(|error| error.to_string())
+        |burst| {
+            // One write for all of it, with an end of its own for each key: the
+            // kernel takes it whole, and a compositor reads one keyboard to its
+            // end before it turns to the next.
+            let events: Vec<InputEvent> = burst
+                .iter()
+                .flat_map(|(key, value)| {
+                    [
+                        InputEvent::new(EventType::KEY.0, key.0, *value),
+                        InputEvent::new(EventType::SYNCHRONIZATION.0, 0, 0),
+                    ]
+                })
+                .collect();
+            device.emit(&events).map_err(|error| error.to_string())
         },
         other_held,
         || std::thread::sleep(crate::chord_keys::GAP),
