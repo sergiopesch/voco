@@ -37,6 +37,7 @@ A browser field the session doesn't expose must refuse and stay untouched;
 that counts as SAFE, never as PASS. VOCO_FIX_CHROMIUM, VOCO_FIX_FIREFOX,
 VOCO_FIX_ELECTRON and VOCO_FIX_VSCODE name the programs; a missing one is UNAVAILABLE.
 """
+import contextlib
 import http.server
 import itertools
 import json
@@ -52,7 +53,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
-    DISPLAY, FIXED, PASTED, PYTHON, GnomeWayland, active, chosen, focused_field, gtk_field, private, probe, pump, run_fix,
+    DISPLAY, FIXED, PASTED, PYTHON, GnomeWayland, active, chosen, focused_field, gtk_field, private, probe, pump, run_fix, stutters,
     text_of, type_text,
 )
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
@@ -295,6 +296,7 @@ CASES_ALL = {
     "accented": ("Café rendez-vous: ", None, "Café rendez-vous: " + FIXED, "changed"),
     "selection": ("Dear Sam, ", "select", "Dear Sam, " + PASTED, "refused"),
     "caret-moved": ("Dear Sam, ", "caret", "Dear Sam, " + PASTED, "refused"),
+    "caret-first": ("Dear Sam, ", "caret-first", "Dear Sam, " + PASTED, "refused"),
     "typed-after": ("Dear Sam, ", "type", "Dear Sam, " + PASTED + " ok", "refused"),
     "emoji-before": ("Hi 🙂 ", None, "Hi 🙂 " + FIXED, "changed"),
     "many-emoji": ("🙂 👩‍👩‍👧 😀😀 ok ", None, "🙂 👩‍👩‍👧 😀😀 ok " + FIXED, "changed"),
@@ -372,6 +374,16 @@ def web_once(field_name, name, case, keyboard, x_env, number, port):
         pump(0.2)
 
 
+def processes(session):
+    """An app's processes: each web case starts one in a session of its own."""
+    found = []
+    for name in filter(str.isdigit, os.listdir("/proc")):
+        with contextlib.suppress(OSError):
+            if os.getsid(int(name)) == session:
+                found.append(int(name))
+    return found
+
+
 def web_attempt(app, result, kind, case, keyboard, x_env, number):
     before, after, expected, outcome = case
     single = kind in ("input", "password")
@@ -404,8 +416,8 @@ def web_attempt(app, result, kind, case, keyboard, x_env, number):
         type_text(keyboard, x_env, piece)
     if after == "select":
         keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
-    elif after == "caret":
-        keyboard.hold(None, [keyboard.LEFT] * 3)
+    elif after in ("caret", "caret-first"):
+        keyboard.hold(None, [keyboard.LEFT] * (3 if after == "caret" else len(before + PASTED)))
     elif after == "type":
         type_text(keyboard, x_env, " ok")
     others = []
@@ -420,7 +432,7 @@ def web_attempt(app, result, kind, case, keyboard, x_env, number):
         turn_away()
     try:
         return web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env,
-                       {"speaking": turn_away} if speaking else None)
+                       {"speaking": turn_away} if speaking else None, pids=processes(app.pid))
     finally:
         for other in others:
             other.terminate()
@@ -541,7 +553,7 @@ def open_other(which, x_env):
     return other
 
 
-def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env, meanwhile=None):
+def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_env, meanwhile=None, pids=()):
     single = kind in ("input", "password")
     pump(0.6 if after in AWAY else 0.3)
     start = state()
@@ -565,7 +577,8 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
         accessibility(True)
         pump(float(os.environ.get("VOCO_FIX_LATE_WAIT", "0")))
     status = accessibility()
-    report = run_fix(keyboard, x_env, pasted, meanwhile=meanwhile)
+    with stutters(pids):
+        report = run_fix(keyboard, x_env, pasted, meanwhile=meanwhile)
     if after == "twice" and report.get("outcome", {}).get("outcome") == "changed":
         # The second fix starts from the first one's text and caret.
         report, final = run_fix(keyboard, x_env, FIXED, HEARD_BACK), PASTED
@@ -736,7 +749,7 @@ def main():
             if name == "cell" and app not in WEB_APPS:
                 continue
             # A terminal sends the arrow keys to its program.
-            if kind == "xterm" and name in ("caret-moved", "selection", "text-after"):
+            if kind == "xterm" and name in ("caret-moved", "caret-first", "selection", "text-after"):
                 continue
             if app == "vscode":
                 results.append(vscode_case(field, name, case, keyboard, x_env))

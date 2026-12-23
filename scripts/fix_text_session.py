@@ -15,6 +15,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import gi
@@ -563,6 +564,39 @@ def serve_pastes(child, folder, keyboard, x_env, meanwhile=None, timeout=60, win
         child.kill()
     if copier and copier.poll() is None:
         copier.terminate()
+
+
+@contextlib.contextmanager
+def stutters(pids):
+    """While a fix runs, stops these processes for so long after each so long:
+    VOCO_FIX_STUTTER=100,1800 lets them run 0.1 s and stops them 1.8 s, as an app
+    on a machine far too busy answers."""
+    if not os.environ.get("VOCO_FIX_STUTTER"):
+        yield
+        return
+    runs, stops = (float(part) / 1000 for part in os.environ["VOCO_FIX_STUTTER"].split(","))
+    done = threading.Event()
+
+    def tell(number):
+        for pid in pids:
+            with contextlib.suppress(OSError):
+                os.kill(pid, number)
+
+    def go():
+        while not done.is_set():
+            tell(signal.SIGSTOP)
+            done.wait(stops)
+            tell(signal.SIGCONT)
+            done.wait(runs)
+    thread = threading.Thread(target=go)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+        # What VOCO asked for last is still to come.
+        pump(3)
 
 
 def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD, meanwhile=None, window=focused_window):

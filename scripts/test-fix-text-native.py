@@ -41,14 +41,13 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
     DISPLAY, FIXED, HEARD, PASTED, PYTHON, GnomeWayland, Login, chosen, copied, copy, focused_field, private, probe, pump,
-    run_fix, text_of, type_text,
+    run_fix, stutters, text_of, type_text,
 )
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
@@ -792,39 +791,6 @@ class KwinWayland(PrivateX):
         # KWin leaves what it started running.
         os.kill(self.held, signal.SIGTERM)
         super().stop()
-
-
-@contextlib.contextmanager
-def stutters(pids):
-    """While a fix runs, stops these processes for so long after each so long:
-    VOCO_FIX_STUTTER=100,1800 lets them run 0.1 s and stops them 1.8 s, as an app
-    on a machine far too busy answers."""
-    if not os.environ.get("VOCO_FIX_STUTTER"):
-        yield
-        return
-    runs, stops = (float(part) / 1000 for part in os.environ["VOCO_FIX_STUTTER"].split(","))
-    done = threading.Event()
-
-    def tell(number):
-        for pid in pids:
-            with contextlib.suppress(OSError):
-                os.kill(pid, number)
-
-    def go():
-        while not done.is_set():
-            tell(signal.SIGSTOP)
-            done.wait(stops)
-            tell(signal.SIGCONT)
-            done.wait(runs)
-    thread = threading.Thread(target=go)
-    thread.start()
-    try:
-        yield
-    finally:
-        done.set()
-        thread.join()
-        # What VOCO asked for last is still to come.
-        pump(3)
 
 
 def safe(result):
