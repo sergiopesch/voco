@@ -1,0 +1,18 @@
+<!-- STAND-IN for a spreadsheet page such as Google Sheets, not Google's code. A cell is selected, not edited: a paste fills it, keys move by cells. -->
+<table id=g border=1></table>
+<iframe id=ev style='position:absolute;left:-1000px;width:1px;height:1px;border:0' srcdoc="<!doctype html><div id=t contenteditable role=textbox></div>"></iframe>
+<script>
+const R=30,C=4,cells=Array.from({length:R},(_,r)=>Array.from({length:C},(_,c)=>r<5&&c<3?`r${r}c${c}`:'')); let r=5,c=1,ar=5,ac=1; window.vocoCells=cells;
+const box=()=>[Math.min(r,ar),Math.max(r,ar),Math.min(c,ac),Math.max(c,ac)];
+function draw(){const [t,b,l,m]=box();g.innerHTML=cells.map((row,i)=>'<tr>'+row.map((v,j)=>`<td style="min-width:60px;background:${i>=t&&i<=b&&j>=l&&j<=m?'#cdf':'#fff'}">${v}</td>`).join('')+'</tr>').join('');}
+draw(); const cl=(v,m)=>Math.max(0,Math.min(m-1,v)), fr=document.getElementById('ev');
+fr.onload=()=>{const d=fr.contentDocument,t=d.getElementById('t');fr.focus();t.focus();
+ d.addEventListener('keydown',e=>{const k=e.key,s=e.shiftKey,x=e.ctrlKey;let nr=r,nc=c;
+  if(k==='ArrowLeft')nc=x?0:c-1;else if(k==='ArrowRight')nc=x?C-1:c+1;else if(k==='ArrowUp')nr=x?0:r-1;else if(k==='ArrowDown')nr=x?R-1:r+1;
+  else if(k==='PageUp')nr=r-20;else if(k==='PageDown')nr=r+20;else if(k==='Home'){nc=0;if(x)nr=0;}else if(k==='Enter')nr=r+1;else return;
+  if(!s&&k.startsWith('Arrow')&&!x){nr=ar+(k==='ArrowDown')-(k==='ArrowUp');nc=ac+(k==='ArrowRight')-(k==='ArrowLeft');} // from the chosen cell, as in Sheets
+  e.preventDefault();r=cl(nr,R);c=cl(nc,C);if(!s){ar=r;ac=c;}draw();});
+ d.addEventListener('copy',e=>{e.preventDefault();const [a,b,l,m]=box();e.clipboardData.setData('text/plain',cells.slice(a,b+1).map(w=>w.slice(l,m+1).join('\t')).join('\n'));});
+ d.addEventListener('paste',e=>{e.preventDefault();const [a,,l]=box();e.clipboardData.getData('text/plain').split('\n').forEach((w,i)=>w.split('\t').forEach((v,j)=>{if(a+i<R&&l+j<C)cells[a+i][l+j]=v;}));draw();});
+ window.vocoState=()=>({text:cells[5][1],before:box().join(),collapsed:true,html:JSON.stringify(cells),focused:d.hasFocus()&&d.activeElement===t});};
+</script>

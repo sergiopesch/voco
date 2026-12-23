@@ -29,6 +29,10 @@ VS Code edits a file of its own, which the harness reads: `vscode-editor` with
 its setting `editor.accessibilitySupport` on, which makes it share its text,
 `vscode-default` without. What is typed after a fix must land at the caret.
 
+VOCO_FIX_URLS names real web apps that this machine serves, as NAME=ADDRESS, for
+fields `electron-NAME`; {n} in an address is a number of each case's own, and
+VOCO_FIX_FOCUS a script that gives the field the focus.
+
 A browser field the session doesn't expose must refuse and stay untouched;
 that counts as SAFE, never as PASS. VOCO_FIX_CHROMIUM, VOCO_FIX_FIREFOX,
 VOCO_FIX_ELECTRON and VOCO_FIX_VSCODE name the programs; a missing one is UNAVAILABLE.
@@ -81,6 +85,10 @@ document.getElementById('f').addEventListener('paste', event => {
   f.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText', data: text}));
 });
 </script>"""
+# Real web apps this machine serves, NAME=ADDRESS each: Electron opens them, and
+# its own process reads the field with the focus and reports it.
+URLS = dict(pair.split("=", 1) for pair in os.environ.get("VOCO_FIX_URLS", "").split())
+WEB_FIELDS.update(dict.fromkeys(URLS, ""))
 WEB_APPS = ("chromium", "firefox", "electron", "webkit")
 VSCODE_SETTINGS = {"files.autoSave": "afterDelay", "files.autoSaveDelay": 50, "workbench.startupEditor": "none",
                    "telemetry.telemetryLevel": "off", "update.mode": "none", "security.workspace.trust.enabled": False,
@@ -146,9 +154,34 @@ class Pages(http.server.BaseHTTPRequestHandler):
 
 ELECTRON_MAIN = r"""
 const { app, BrowserWindow } = require('electron');
+const read = `(() => {
+  let doc = document, field = doc.activeElement;
+  while (field?.tagName === 'IFRAME' && field.contentDocument) { doc = field.contentDocument; field = doc.activeElement; }
+  if (!field || !(field.isContentEditable || 'selectionEnd' in field)) return {};
+  const s = doc.getSelection(), all = doc.createRange();
+  const lines = part => { const box = doc.createElement('div'); box.append(part); return [...box.children].some(
+    c => /^(DIV|P)$/.test(c.tagName)) ? [...box.children].map(c => c.textContent).join('\\n') : box.textContent; };
+  let text, before, collapsed;
+  if (field.isContentEditable) {
+    if (!s.rangeCount) return {};
+    all.setStart(field, 0); all.setEnd(s.focusNode, s.focusOffset);
+    before = lines(all.cloneContents()); collapsed = s.isCollapsed;
+    all.selectNodeContents(field); text = lines(all.cloneContents());
+  } else {
+    text = field.value; before = text.slice(0, field.selectionEnd); collapsed = field.selectionStart === field.selectionEnd;
+  }
+  return { text, before, collapsed, html: '', focused: doc.hasFocus() };
+})()`;
 app.whenReady().then(() => {
   const window = new BrowserWindow({ width: 900, height: 600 });
   window.loadURL(process.env.VOCO_FIX_URL);
+  const to = process.env.VOCO_FIX_REPORT_TO;
+  if (to) {
+    const web = window.webContents;
+    web.on('did-finish-load', () => web.executeJavaScript(process.env.VOCO_FIX_FOCUS || '0', true).catch(() => {}));
+    setInterval(() => web.executeJavaScript(read).then(
+      state => fetch(to, { method: 'POST', body: JSON.stringify(state) })).catch(() => {}), 60);
+  }
 });
 app.on('window-all-closed', () => app.quit());
 """
@@ -180,6 +213,12 @@ def web_command(app, url, folder, env):
         with open(os.path.join(folder, "package.json"), "w") as file:
             json.dump({"name": "voco-fix-electron", "main": "main.js"}, file)
         env["VOCO_FIX_URL"] = url
+        name = url.rstrip("/").rsplit("/", 1)[1]
+        if name in URLS:
+            # Each case opens a document of its own, where the address has {n}.
+            number = url.split("/")[3]
+            env["VOCO_FIX_REPORT_TO"] = url + "state"
+            env["VOCO_FIX_URL"] = URLS[name].replace("{n}", number.replace(".", "-"))
         return [program(app), *unsandboxed, f"--user-data-dir={folder}/profile", folder]
     if app == "firefox":
         with open(os.path.join(folder, "user.js"), "w") as file:
@@ -271,6 +310,8 @@ CASES_ALL = {
     "other-window-speaking": ("Dear Sam, ", "other-window", "Dear Sam, " + PASTED, "refused"),
     "twice": ("Dear Sam, ", "twice", "Dear Sam, " + PASTED, "changed"),
     "text-after": ("Dear Sam, ", "inside", "Dear Sam, " + FIXED + " 🙂 Best, Al", "changed"),
+    # A page of cells: the dictation fills the chosen one, whose keys mean cells.
+    "cell": ("", None, PASTED, "refused"),
 }
 AFTER = " 🙂 Best, Al"
 AWAY = ("address-bar", "find-bar", "other-window", "unreadable-window")
@@ -514,10 +555,10 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
     # hold the dictation.
     wrong = pasted not in start["text"] if kind == "password" else read(start["text"]) != read(want_start)
     whole = read(start["text"])
-    if wrong and whole.replace(" ", "") == read(want_start).replace(" ", "") and whole.count(pasted) == 1:
+    if wrong and whole.replace(" ", "") == read(want_start).replace(" ", "") and whole.count(read(pasted)) == 1:
         # An editor that reads a paste as Markdown drops the space at the end of
         # the person's own text; the dictation itself is whole.
-        wrong, expected = False, whole.replace(pasted, final)
+        wrong, expected = False, whole.replace(read(pasted), read(final))
     if wrong or start["focused"] == (after in AWAY and not meanwhile):
         return {**result, "setup": True, "error": f"the field isn't as set up: {start}"}
     if SESSION == "enabled-late":
@@ -547,7 +588,9 @@ def web_fix(result, kind, state, before, after, expected, outcome, keyboard, x_e
     elif outcome == "changed":
         # The next dictation lands at the caret, so it must stand where the
         # paste ended, with nothing selected.
-        caret = flat(end["before"]).endswith(final) and end["collapsed"]
+        # An editor that threw away the dictation's last space has none there.
+        spaced = after != "dictated" or flat(start["before"]).endswith(" ")
+        caret = flat(end["before"]).endswith(final if spaced else final.rstrip(" ")) and end["collapsed"]
         result["passed"] = got.get("outcome") == "changed" and read(end["text"]) == read(expected) and caret and kept
         result["safe"] = got.get("outcome") == "refused" and untouched and kept
     else:
@@ -682,8 +725,15 @@ def main():
         results = []
         for number, (field, (name, case)) in enumerate(itertools.product(FIELDS, CASES.items())):
             app, _, kind = field.partition("-")
+            if kind in URLS and app != "electron":
+                sys.exit("VOCO_FIX_URLS are for electron-NAME fields")
             if name in BROWSER_CASES and (app not in ("chromium", "firefox", "electron")
                                           or app == "electron" and "-bar" in name):
+                continue
+            # A page of cells takes one paste for each cell, and is no text.
+            if (name == "cell") != kind.endswith("sheet") and app in WEB_APPS:
+                continue
+            if name == "cell" and app not in WEB_APPS:
                 continue
             # A terminal sends the arrow keys to its program.
             if kind == "xterm" and name in ("caret-moved", "selection", "text-after"):

@@ -12,4 +12,5 @@ now and links here for the evidence behind a choice.
 | [Ending sentences at pauses, October 2026](pause-sentence-ends-2026-10/README.md) | Can the worker end a sentence where you pause, without ending sentences where you pause to think? |
 | [Fixing text through GNOME's input method, December 2026](fix-through-input-method-2026-12/README.md) | Can VOCO fix a dictation in a browser without accessibility, through GNOME Shell's input method? |
 | [Fixing text with keys and the clipboard, December 2026](fix-through-keys-2026-12/README.md) | Can VOCO fix a dictation in an app that shares no text, with no setting changed, using only keys and the clipboard? |
+| [Fixing text in Slack, Discord, Google Docs and other everyday apps, December 2026](fix-more-apps-2026-12/README.md) | What stands in the way of a fix in apps that can't be run here, by stand-ins built from the same editors? |
 | [Placing a spoken fix by its sound, December 2026](fix-by-sound-2026-12/README.md) | Can how words sound say where a fix goes when its spelling can't? |

@@ -268,7 +268,11 @@ As in VOCO, each run looks for the field while the person would speak, for
 that time. A run's `ms` is how long the fix took after that and `copyMs` the part
 of it that is the harness's own clipboard, not VOCO's. In
 `test-fix-text-browsers.py`, `VOCO_FIX_PAGES` names a folder of further pages,
-such as editors' own builds, each a field by its file's name.
+such as editors' own builds, each a field by its file's name; the
+[stand-ins](../../research/fix-more-apps-2026-12/README.md) for Slack, Discord,
+Google Docs, Google Sheets and others are such pages. A page whose name ends in
+`sheet` holds cells and runs only the `cell` case. `VOCO_FIX_URLS` names real web
+apps this machine serves, for fields `electron-NAME`.
 
 ### The uinput bridge
 

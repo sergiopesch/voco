@@ -180,7 +180,8 @@ Accessibility always comes first: it changes less and proves more. `advice` in
 - Ask only with Shift+Page Up, Shift+Page Down and Ctrl+Insert until a copy has
   ended with the pasted text. xterm.js keeps all three from its program; it
   passes on Shift+Left, Ctrl+Shift+Left and Right, and a shell types a "D" for
-  the first. Ctrl+C interrupts a program, and Ctrl+Shift+C opens developer
+  the first. hterm, Chrome's Secure Shell, passes on Ctrl+Insert, as `ESC[2;5~`,
+  which nothing here can see beforehand. Ctrl+C interrupts a program, and Ctrl+Shift+C opens developer
   tools.
 - A native terminal does pass them on, so know the window first
   (`focused_window.rs`). A terminal is known by the pseudo-terminal
@@ -215,7 +216,22 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   in either.
 - With nothing selected, most apps copy nothing, but Monaco, VS Code and
   CodeMirror copy the whole line, and Quill an empty text. So a first copy that
-  holds the dictation is no selection of the person's.
+  holds the dictation may be no selection of the person's. Two other things look
+  the same:
+  - A terminal on a page where the person selected the dictation copies it again
+    and again. A question that copies exactly what copied before it therefore
+    proves nothing and refuses: before, the program inside got Right and
+    Ctrl+Shift+Left. CodeMirror 6 copies its line without the break, so a text of
+    that one line refuses with it.
+  - A spreadsheet on a page copies its chosen cell, and the column above it ends
+    with the dictation as a text would. One step back selects one character in a
+    text and another cell there (`moves_by_characters`).
+- In a one-line `<input>`, Chromium selects with seven chords, and xterm.js sends
+  each of them to its program ([every key tried](../../research/fix-more-apps-2026-12/README.md#one-line-fields)).
+  So no chord can ask that field, and it refuses.
+- Pages may give Shift+Page Up a meaning of their own: Discord does, and editors
+  that draw on a canvas mostly ignore it. Those refuse. Never add a chord for
+  them that a terminal on a page passes on.
 - Every question starts from a marker VOCO put on the clipboard, so an answer is
   never what was there before. After the paste the marker is the old words: a
   paste that arrives late then writes them back as they were.

@@ -240,7 +240,7 @@ it was.
 | **Your dictation was still finishing** | Wait for its last words, then try again. |
 | **VOCO couldn't paste the change** | Let go of every key and try again. |
 | **The screen locked before VOCO could fix your text** | Press the shortcut again. |
-| **VOCO can't fix text in a terminal yet**, or **VOCO never changes a password field** | Correct it by hand. |
+| **VOCO can't fix text in a terminal yet**, **VOCO can't fix text in a spreadsheet's cells**, or **VOCO never changes a password field** | Correct it by hand. |
 | **VOCO can't tell how much of your last dictation was typed**, or **VOCO couldn't confirm its last fix** | Correct this one by hand. VOCO can fix your next dictation. |
 | **The VOCO snap isn't allowed to read text in other apps** | The snap can't fix text. Install the `.deb` or RPM. |
 | **Close VOCO's window first** | VOCO fixes text in other apps. Close its window, click at the end of the dictation and try again. |

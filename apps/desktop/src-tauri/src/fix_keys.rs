@@ -218,6 +218,8 @@ enum Asked {
         pages: usize,
         /// The copy left out the space the text ends with.
         unspaced: bool,
+        /// The copy as it came.
+        copied: String,
     },
     /// It is a field, and holds something else there: what it copied.
     Other(String),
@@ -342,6 +344,7 @@ impl Field<'_> {
                     head: head.to_string(),
                     pages,
                     unspaced: text.ends_with(' ') && !now.trim_end_matches('\n').ends_with(' '),
+                    copied: now,
                 };
             }
             answered = Some(now.clone());
@@ -381,6 +384,7 @@ impl Field<'_> {
                 head: String::new(),
                 pages: 1,
                 unspaced: false,
+                copied: now,
             },
             Some(now) => Asked::Other(now),
             None => Asked::Silent,
@@ -593,6 +597,12 @@ impl Field<'_> {
             asked => (asked, false),
         };
         let (head, pages) = match asked {
+            // The question copied what copied before it, so its keys selected
+            // nothing that shows: a terminal on a web page answers so while the
+            // dictation is selected in it.
+            Asked::Holds { copied, .. } if line.as_ref() == Some(&copied) => {
+                return refused(unread);
+            }
             Asked::Holds { head, pages, .. } => (head, pages),
             Asked::Other(_) if missed && self.by_one() => return uncertain(LOST),
             Asked::Other(held) if self.by_one() => return self.moved_by_one(&held),
@@ -618,7 +628,7 @@ impl Field<'_> {
         };
         let selected = match self.by_one() {
             true => self.select_by_one(),
-            false => self.select(&head, pages),
+            false => self.select(&head, pages, line.as_deref()),
         };
         let outcome = match selected {
             Ok(()) => self.write(&head, pages),
@@ -671,8 +681,39 @@ impl Field<'_> {
         }
     }
 
-    /// Selects the old words before the caret.
-    fn select(&self, head: &str, pages: usize) -> Result<(), FieldOutcome> {
+    /// Refuses where the keys move by whole cells, as in a spreadsheet on a web
+    /// page. Its chosen cell copies with nothing selected, as `line` did, like
+    /// a line in an editor that copies the line. One step back selects another
+    /// cell there, and in a text its last character.
+    fn moves_by_characters(&self, line: &str) -> Result<(), FieldOutcome> {
+        if !self.desk.put(BLANK) {
+            return Err(uncertain(LEFT));
+        }
+        let copied = self.send(&[Chord::Back(1)]).and_then(|()| {
+            self.follow();
+            self.send(&[Chord::Copy])
+        });
+        let copied = copied.map(|()| self.read(BLANK, NO_ANSWER, |_| false));
+        if self.send(&[Chord::Forth(1)]).is_err() {
+            return Err(self.let_go(Refusal::NotActiveWindow));
+        }
+        let now = copied.map_err(refused)?.unwrap_or_default();
+        let (text, end) = (self.pasted.trim(), now.trim());
+        let cells = now.contains('\t') && !line.contains('\t');
+        if !cells && end.len() < text.len() && text.ends_with(end) {
+            self.follow();
+            return Ok(());
+        }
+        // A key that took the character leaves an editor's line to copy.
+        Err(match cells || now == line {
+            true => refused(Refusal::Cells),
+            false => uncertain(LOST),
+        })
+    }
+
+    /// Selects the old words before the caret. `line` is what
+    /// copied with nothing selected.
+    fn select(&self, head: &str, pages: usize, line: Option<&str>) -> Result<(), FieldOutcome> {
         let old = &self.pasted[self.from..];
         let whole = format!("{head}{}", self.pasted);
         if !self.qt() {
@@ -680,6 +721,9 @@ impl Field<'_> {
                 return Err(self.let_go(reason));
             }
             self.follow();
+            if let Some(line) = line {
+                self.moves_by_characters(line)?;
+            }
         }
         let mut chords = vec![Chord::Words(old.split_whitespace().count())];
         let mut last = whole.clone();
@@ -711,6 +755,11 @@ impl Field<'_> {
             held = now.clone();
             last = now;
             let now = last.trim_end_matches('\n');
+            // Nothing before the caret looks so: these are cells, whose first
+            // copy came too late to say so.
+            if now.contains('\t') && now.contains(self.pasted.trim_end()) && !whole.contains(now) {
+                return Err(self.let_go(Refusal::Cells));
+            }
             // A key pressed meanwhile replaced what was selected.
             if now.trim().is_empty()
                 || before(&whole, now).is_none() && !whole.trim_end().ends_with(now)

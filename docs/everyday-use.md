@@ -269,6 +269,7 @@ so it can fix text only in apps that share their text there, unless you let it
 | Firefox and Thunderbird | The switch below. |
 | Qt apps, KDE's among them | The switch below on Wayland, and for some on X11. Apps built on Qt 5 mostly keep their text to themselves on Wayland even then. |
 | VS Code's editor | Its own `editor.accessibilitySupport` setting set to `on`, and its status bar showing, where VOCO checks the cursor. That setting is VS Code's screen reader support, and also changes a few other things in the editor. |
+| Pages that draw their text themselves, such as Google Docs | They keep it to themselves. The clipboard below reaches some of them; VOCO wasn't tested in Google Docs itself. |
 | Code editors on web pages | CodeMirror 6 works. Monaco does in its older form where long lines don't wrap; its newer one, Ace and CodeMirror 5 keep their text to themselves. |
 | Java apps built on Swing | Java's bridge to the accessibility service, `libatk-wrapper-java-jni` on Ubuntu and Debian, turned on for the Java the app runs on. A field with an emoji in it can't be fixed. |
 | Terminals, and editors that keep their text to themselves | VOCO can't fix text there. It says so and changes nothing. |
@@ -308,10 +309,12 @@ select the wrong words and paste over them. Then it copies the text again to che
 | Where, with the switch on | What VOCO does |
 | --- | --- |
 | Terminals, also on a web page, and password fields | Refuses. |
-| Remote desktops, virtual machines, games, spreadsheets, Emacs and Vim | Refuses. |
+| Remote desktops, virtual machines, games, spreadsheets, also on a web page, Emacs and Vim | Refuses. In a spreadsheet on a web page, another cell may be chosen afterwards. |
 | Kate, KWrite and LibreOffice Writer | Fixes, more slowly: allow about six seconds, or ten for a long dictation. Over 1,200 characters, or with an emoji in the dictation, it refuses. |
 | Impress and LibreOffice's other apps | Refuses on KDE. On GNOME and in X11 sessions LibreOffice shares its text, so it needs no switch. |
-| One-line fields in Chrome and Electron apps | Refuses. |
+| One-line fields in Chrome and Electron apps | Refuses. **Fix text in more apps** helps there. |
+| Pages where Shift+Page Up does something else than select, such as Discord, whose shortcut for the oldest unread message it is | Refuses. **Fix text in more apps** helps in those that share their text then. |
+| CodeMirror 6, the editor of Obsidian and of many pages, where your dictation's line is the whole text | Refuses: a terminal on a page can look the same. With another line in the text, it fixes. |
 | Text that runs from right to left | May refuse. |
 
 ### The fix shortcut on your desktop
