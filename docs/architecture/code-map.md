@@ -391,7 +391,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-fix-text-terminals.py` — What a fix by keys does to terminals and the shells and editors in them, as VOCO knows them and passed off as an unknown app.
 - `test-fix-text.py`, `test-fix-text-native.py`, `test-fix-text-browsers.py`, `fix_text_session.py` — One checked fix in real fields of GTK, Qt, KDE, LibreOffice and browsers, in private headless sessions, and the session, keyboard, clipboard and reading the three share.
 - `test-text-sharing.sh` — Settings' **Fix text in more apps** switch against a private session's own accessibility service.
-- `test-fix-gnome.py`, `evaluate-fix-speech.py` — Fixing by voice whole through the companion, and the leaned recognition on synthetic speech.
+- `test-fix-gnome.py`, `test-fix-login.sh`, `evaluate-fix-speech.py` — Fixing by voice whole through the companion or a compositor, privately or in the login of a throwaway machine, and the leaned recognition on synthetic speech.
 - `test-sway-keyboard.sh` — VOCO's keyboard in a real headless Sway: Super held on another keyboard, and Shift+Insert received under Shift alone. CI's Rust job runs it.
 - `test-native-gnome.py`, `test-native-gnome.sh`, `test_native_crash_review.py`, `test_native_cursor_capture.py`, `test_native_onboarding_capture.py` — The packaged app in a private GNOME session.
 - `native_tray_app.py` — The tray app helpers the GNOME, KDE and Wayland suites share: readiness, the registered tray item and its menu.

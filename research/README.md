@@ -13,3 +13,4 @@ now and links here for the evidence behind a choice.
 | [Fixing text through GNOME's input method, December 2026](fix-through-input-method-2026-12/README.md) | Can VOCO fix a dictation in a browser without accessibility, through GNOME Shell's input method? |
 | [Fixing text with keys and the clipboard, December 2026](fix-through-keys-2026-12/README.md) | Can VOCO fix a dictation in an app that shares no text, with no setting changed, using only keys and the clipboard? |
 | [Placing a spoken fix by its sound, December 2026](fix-by-sound-2026-12/README.md) | Can how words sound say where a fix goes when its spelling can't? |
+| [Fixing text on Plasma 6, Hyprland and GNOME 50, December 2026](fix-new-desktops-2026-12/README.md) | Do pasting and fixing work on desktops VOCO had never fixed text on, and can a fix with the clipboard work in Hyprland? |

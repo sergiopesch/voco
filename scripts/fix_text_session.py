@@ -254,7 +254,7 @@ class Login:
         """Whether one of these processes has the active window, which a
         compositor makes a new one: a slow machine shows it seconds later."""
         for command in (["hyprctl", "-j", "activewindow"], ["swaymsg", "-t", "get_tree"]):
-            if ("HYPRLAND_INSTANCE_SIGNATURE" if command[0] == "hyprctl" else "SWAYSOCK") in os.environ:
+            if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE" if command[0] == "hyprctl" else "SWAYSOCK"):
                 open_nodes = [json.loads(subprocess.run(command, capture_output=True, timeout=10).stdout or "{}")]
                 while open_nodes:
                     node = open_nodes.pop()

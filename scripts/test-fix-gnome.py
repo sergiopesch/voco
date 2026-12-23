@@ -31,6 +31,7 @@ import subprocess
 import sys
 import threading
 import time
+import wave
 
 from gi.repository import Gio, GLib
 
@@ -300,12 +301,23 @@ def bound():
 def will_say(clip, sentence=None):
     """What the scripted recognizer hears next; the model hears the clip itself."""
     if scripted:
-        (root / 'speech/say.txt').write_text(sentence or SENTENCES.get(clip, ''))
+        sentence = sentence or SENTENCES.get(clip, '')
+        # A slow machine types slowly too: the words come in as many fewer pastes.
+        pace = '' if SLOWNESS == 1 or sentence.startswith('@') else f'@{.3 * SLOWNESS} '
+        (root / 'speech/say.txt').write_text(pace + sentence)
 
 
 def say(clip):
     """Plays a clip into the virtual microphone; the time it ended."""
-    player = subprocess.Popen(['paplay', '--device=fixture', str(clips / f'{clip}.wav')])
+    path = clips / f'{clip}.wav'
+    if scripted and SLOWNESS > 1:
+        # The script needs some sound, not the words, and a machine this slow may fall more than 3 s behind, where VOCO stops.
+        with wave.open(str(path)) as whole, wave.open(str(root / 'short.wav'), 'wb') as short:
+            short.setparams(whole.getparams())
+            whole.setpos(whole.getframerate() // 2)
+            short.writeframes(whole.readframes(whole.getframerate()))
+        path = root / 'short.wav'
+    player = subprocess.Popen(['paplay', '--device=fixture', str(path)])
     wait_for(lambda: player.poll() is not None, 'the clip ' + clip)
     assert player.returncode == 0, 'paplay failed'
     return time.monotonic()
@@ -436,7 +448,7 @@ def idle():
 def race(field, times):
     """A fast Super+Z at any moment of VOCO's typing, every other time as VOCO's own Shift is down: each must end the dictation and start a fix, and
     no letter of it may reach the field. A tone keeps the scripted recognizer talking."""
-    import random, wave
+    import random
     chance = random.Random(int(os.environ.get('VOCO_FIX_SEED', '1')))
     with wave.open(str(root / 'tone.wav'), 'wb') as tone:
         tone.setparams((1, 2, 16000, 0, 'NONE', None))

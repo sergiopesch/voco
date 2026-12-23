@@ -39,6 +39,8 @@ case ${XDG_CURRENT_DESKTOP:-} in
     done > "$fixture/evidence/binds.log"
     ;;
 esac
+# The suite's own PulseAudio, with its virtual microphone, takes the login's place for sound.
+systemctl --user stop pipewire-pulse.socket pipewire-pulse.service 2> /dev/null || true
 status=0
 HOME="$fixture/home" XDG_CONFIG_HOME="$fixture/config" XDG_CACHE_HOME="$fixture/cache" XDG_DATA_HOME="$fixture/data" \
   XDG_STATE_HOME="$fixture/state" VOCO_STREAM_WORKER="$fixture/speech/stream_worker.py" VOCO_FIX_RECOGNIZER=scripted \
