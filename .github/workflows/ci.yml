@@ -137,6 +137,11 @@ jobs:
           curl -fsSL --retry 6 --retry-delay 10 -o "$RUNNER_TEMP/2of12id.txt" https://raw.githubusercontent.com/en-wl/wordlist/rel-2020.12.07/alt12dicts/2of12id.txt
           python3 scripts/generate-everyday-words.py --check "$RUNNER_TEMP/2of12full.txt" "$RUNNER_TEMP/2of12id.txt"
 
+      - name: Word sounds match pinned CMUdict
+        run: |
+          curl -fsSL --retry 6 --retry-delay 10 -o "$RUNNER_TEMP/cmudict.whl" https://files.pythonhosted.org/packages/fe/1c/580ae2d5b3eef081305b4b8bd89f7e7945c4d6351c10069ecd2590da1310/cmudict-1.1.3-py3-none-any.whl
+          python3 scripts/generate-word-sounds.py --check "$RUNNER_TEMP/cmudict.whl"
+
       - name: Dependency security audit
         run: npm run verify:security
 

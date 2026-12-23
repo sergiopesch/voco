@@ -110,6 +110,30 @@ The one "not sure" in Qt left the text as it was, on a loaded machine; the same
 case then passed 12 times of 12. The whole app, by voice, passed every step in
 Firefox on GNOME, in Sway and in KWin.
 
+## Note, 23 December 2026: Kate and Writer by single steps, and words put back
+
+What stands above about Kate, KWrite, LibreOffice and a key pressed meanwhile is
+the study as it was. Since then:
+
+- **Kate, KWrite and Writer.** Right leaves their caret at the selection's start,
+  so VOCO asks them with Shift+Left, a copy and Shift+Right, one character a step,
+  and never copies with nothing selected. In KWin 5 all 27 cases passed, 9 in each
+  app: 24 fixed and 3 refused because something was selected. A dictation of 587
+  characters in Kate failed 2 of 4 tries with its text whole, because the last
+  copy came late; with a longer wait, and only the changed part read again, 5 of 5
+  passed. Impress, Calc and LibreOffice's other windows still refuse.
+- **Words a key replaced.** Where the text shows exactly what one to four typed
+  characters replaced, VOCO puts the words back after them and says so. Of 48 keys
+  pressed at random moments in a Firefox text area and a Chromium rich field, none
+  cost text. Of 32 pressed inside VOCO's own runs of keys, 6 did, mostly a
+  trailing space; VOCO said "not sure" each time and undo brought the text back.
+- **The web editors again.** With accessibility off, 14 editors and frames in each
+  browser: Firefox 78 of 83 passed and 5 refused, Chromium 76 of 83 passed, 6
+  refused and 1 said "not sure" where it should have refused. The refusals are
+  xterm.js, and CKEditor once; that and the "not sure", both in CKEditor on a busy
+  machine, passed when run alone. No text was wrong. Electron and VS Code passed
+  50 of 50.
+
 ## Method
 
 VOCO's own code (`fix_keys.rs`) runs in the harnesses of `scripts/`, with

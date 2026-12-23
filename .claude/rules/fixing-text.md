@@ -1,11 +1,12 @@
 ---
 paths:
-  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,fix_keys,fix_keys_tests,chord_keys,focused_window,correction,text_sharing}.rs"
+  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,fix_keys,fix_keys_tests,chord_keys,focused_window,correction,by_sound,text_sharing}.rs"
+  - "apps/desktop/src-tauri/src/{pronunciations,same-sounding}.txt"
   - "apps/desktop/src/hooks/useFixText*.ts"
   - "apps/desktop/src/lib/fixListen*.ts"
   - "apps/desktop/src/components/TextSharing*.tsx"
   - "scripts/{test-fix-*.py,test-text-sharing.sh,fix_text_session.py}"
-  - "scripts/{evaluate-fix-speech,generate-correction-cases}.py"
+  - "scripts/{evaluate-fix-speech,generate-correction-cases,generate-word-sounds}.py"
   - "tests/fixtures/correction/**"
   - "tests/fixtures/fix-speech/**"
 ---
@@ -72,9 +73,22 @@ with the harness that covers it ([proof](#proof)).
   is never written there: that was a new collateral change on those trials. A
   fix that ends with the new words is never `settled`: "on the old" would
   otherwise change "on the beach" while the person draws breath for "pier".
-- One word alone never says its place by its sound: words that weren't about the
-  text changed it in 6 of 100 trials. Nor does one side with two typed words,
-  which changed 13 of the research's 1,480 collateral trials.
+- Where all of that refuses, `by_sound.rs` asks how alike the words sound. It
+  only ever adds: never let it decide before the spelling has refused. Its limits
+  were measured ([study](../../research/fix-by-sound-2026-12/README.md)): on the
+  research's trials it makes 9 collateral changes of 1,480, up from 1, all
+  in text that was right already and misheard when said again. Looser limits
+  damage more than they fix, so run both sets of that study for a change here.
+  - One word said without an opening or a typed word beside it never says its
+    place: words that weren't about the text changed it in 6 of 100 trials.
+  - A fix placed by sound is never `settled`: the next word may show another place.
+  - A word that sounds like the typed one is heard as typed, so VOCO can't know
+    that the person wants the other. The record keeps the swap it offered
+    (`Pasted::offered`), any other fix clears it, and only the same swap asked for
+    next is made. Swapped at the first asking, it made 75 collateral changes.
+  - Generate both word lists only with `scripts/generate-word-sounds.py` from the
+    pinned CMUdict, and keep their notices and those in
+    `vendor/THIRD-PARTY-NOTICES.txt`.
 - `form` writes the decided words in the text's own form and never changes which
   words they are: punctuation, a sentence's capital and stop, and pairs of
   quotation marks survive a word gained or lost, and a small word the recognizer
@@ -175,17 +189,26 @@ Accessibility always comes first: it changes less and proves more. `advice` in
 - Qt's own fields (`Toolkit::Qt`, by the libraries the process has loaded, with no
   web engine among them) get Shift+Home and Right in the question. There
   Shift+Page Up keeps its column, so in a short text it selects nothing.
-- Kate, KWrite, KDE's other editors of that library and LibreOffice refuse
-  (`Toolkit::LeavesCaret`): Right leaves the caret at the selection's start
-  there, and in Kate a copy with nothing selected takes the line, which looks
-  like an answer.
+- Kate, KWrite, KDE's other editors of that library and LibreOffice Writer
+  (`Toolkit::LeavesCaret`) leave the caret at the selection's start on Right. They
+  are windows of their own, so VOCO selects back there by as many characters as it
+  pasted and comes back with as many the other way.
+  - Never copy there with nothing selected: Kate then copies the line and takes the
+    caret to its start.
+  - One step is one character only in plain text, so a combining mark or an emoji
+    in the dictation refuses.
+  - LibreOffice's windows share one process: a window that doesn't say it is
+    Writer's refuses, since it may be a spreadsheet.
 - Never leave a page selected while VOCO waits: a key pressed then replaces it.
   A page is selected, copied and let go of in one run of keys (`chord_keys.rs`).
   It goes out as one burst, because a key pressed while VOCO holds Control is a
   shortcut, such as Ctrl+W. Only the words about to be written again stay
   selected. A key that takes them after they were copied is put right by the
-  paste. Before that, in the wait of `FOLLOWS`, VOCO stops and says it isn't
-  sure, and undo brings them back.
+  paste. Before that, in the wait of `FOLLOWS`, they are gone, and `mend` writes
+  them again after what was typed: only where the text shows exactly what stood
+  before them, then at most four typed characters, and nothing of them after the
+  caret. It is never called fixed. Anything less clear stays, and undo brings the
+  words back.
 - Use the clipboard, never the primary selection. Chromium puts a password's own
   letters there when keys select them, and Firefox puts nothing there for a
   selection made with Page Up. Ctrl+Insert copies nothing from a password field

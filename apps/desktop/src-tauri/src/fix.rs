@@ -39,6 +39,8 @@ struct Pasted {
     dictation: String,
     text: String,
     standing: Standing,
+    /// The change to make if the next thing said is again what the text has.
+    offered: Option<correction::Edit>,
 }
 
 static LAST: LazyLock<Mutex<Option<Pasted>>> = LazyLock::new(|| Mutex::new(None));
@@ -199,6 +201,7 @@ fn pasted() -> Result<(String, String), &'static str> {
 pub fn prepare() {
     #[cfg(target_os = "linux")]
     if pasted().is_ok() {
+        std::thread::spawn(crate::by_sound::prepare);
         std::thread::spawn(|| {
             if allowed().is_ok() {
                 crate::fix_field::prepare();
@@ -250,11 +253,12 @@ pub fn fix_text(heard: &str) -> FixReport {
         Ok(pasted) => pasted,
         Err(problem) => return unchanged(problem),
     };
+    let offered = last().as_mut().and_then(|record| record.offered.take());
     let edit = match correction::fix(&pasted, heard) {
         Ok(edit) => edit,
         Err(NoChange::TooShort) => {
             return unchanged(
-                "VOCO heard too few words to know where they go. Press the fix shortcut and say the right word with a word or two on each side: “at the pier on”, not only “pier”.",
+                "VOCO heard too few words to know where they go. Press the fix shortcut and say the right word with a word or two on each side: “at the pier on”, or “No, the pier”.",
             )
         }
         Err(NoChange::NoPlace) => {
@@ -262,11 +266,21 @@ pub fn fix_text(heard: &str) -> FixReport {
                 "VOCO couldn't tell where that goes in your last dictation. Press the fix shortcut and say the right word with the words around it, as they are in your text.",
             )
         }
-        Err(NoChange::AlreadySo) => {
-            return unchanged(
-                "VOCO heard the words your text already has. It can't tell apart words that sound the same, so correct those by hand. If it misheard you, press the fix shortcut and say it again. A name it keeps mishearing can go in My words.",
-            )
-        }
+        // Words that sound the same are heard the same, so the person can only
+        // ask for the other one by saying it again.
+        Err(NoChange::AlreadySo) => match correction::swap(&pasted, heard) {
+            Some(edit) if offered.as_ref() == Some(&edit) => edit,
+            offer => {
+                let message = match offer {
+                    Some(_) => "Your text already has the words VOCO heard. If you meant a word that sounds the same, press the fix shortcut and say it once more, and VOCO will write the other one.",
+                    None => "Your text already has the words VOCO heard. If it misheard you, press the fix shortcut and say it again with the words around it. A name it keeps mishearing can go in My words.",
+                };
+                if let Some(record) = last().as_mut().filter(|record| record.text == pasted) {
+                    record.offered = offer;
+                }
+                return unchanged(message);
+            }
+        },
     };
     #[cfg(not(target_os = "linux"))]
     let _ = dictation;
@@ -425,16 +439,19 @@ fn report(
                 },
             ))
         }
-        FieldOutcome::Uncertain { .. } => {
+        FieldOutcome::Uncertain { detail } => {
             if let Some(record) = current {
                 record.standing = Standing::FixUnknown;
             }
             log::warn!("Fix uncertain: the field didn't read back as asked");
             FixReport {
                 outcome: "uncertain",
-                message:
+                message: if detail == crate::fix_keys::MENDED {
+                    "A key you pressed during the fix went into your text. VOCO put back the words it replaced. Read it through."
+                } else {
                     "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand."
-                        .into(),
+                }
+                .into(),
             }
         }
     }
@@ -573,6 +590,19 @@ mod tests {
             report("seven", pasted, &edit, unsure());
             assert_eq!(last().as_ref().unwrap().standing, Standing::Known);
         }
+        // Words the text has already, one of which another word sounds like: the
+        // second time in a row, and only then, VOCO tries the other one.
+        note_paste(Some("nine"), "the sales were torn", Ok(()));
+        let offered = || last().as_ref().unwrap().offered.is_some();
+        assert!(fix_text("the sales were").message.contains("once more"));
+        assert!(offered());
+        assert!(fix_text("nothing like it here")
+            .message
+            .contains("couldn't tell"));
+        assert!(!offered());
+        assert!(fix_text("the sales were").message.contains("once more"));
+        let again = fix_text("sales were torn");
+        assert!(!again.message.contains("once more"), "{}", again.message);
         forget();
         assert!(problem().unwrap().contains("Dictate first"));
     }

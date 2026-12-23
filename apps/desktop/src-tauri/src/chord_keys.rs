@@ -47,9 +47,23 @@ impl Chord {
         }
     }
 
-    /// Its name for the GNOME companion (paster.js).
+    /// Its name for the GNOME companion (paster.js), which presses no key more
+    /// than MOST_TIMES in one: more go as several.
     pub(crate) fn wire(self) -> String {
+        const MOST_TIMES: usize = 200;
         match self {
+            Self::Back(times) if times > MOST_TIMES => {
+                format!(
+                    "back*{MOST_TIMES} {}",
+                    Self::Back(times - MOST_TIMES).wire()
+                )
+            }
+            Self::Forth(times) if times > MOST_TIMES => {
+                format!(
+                    "forth*{MOST_TIMES} {}",
+                    Self::Forth(times - MOST_TIMES).wire()
+                )
+            }
             Self::Up(times) => format!("up*{times}"),
             Self::Down(times) => format!("down*{times}"),
             Self::Home => "home".into(),
@@ -158,6 +172,13 @@ mod tests {
         ] {
             assert!(!KEYS.contains(&key));
         }
+    }
+
+    #[test]
+    fn the_companion_is_asked_for_no_more_than_it_presses() {
+        assert_eq!(Chord::Back(200).wire(), "back*200");
+        assert_eq!(Chord::Back(450).wire(), "back*200 back*200 back*50");
+        assert_eq!(Chord::Forth(201).wire(), "forth*200 forth*1");
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod browser_broker;
 mod browser_event_delivery;
 mod browser_protocol;
 mod browser_socket;
+mod by_sound;
 #[cfg(target_os = "linux")]
 mod chord_keys;
 mod command_binding;

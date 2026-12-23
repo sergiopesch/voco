@@ -19,6 +19,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `fix.rs` — The record of the last dictation's pasted text, the lean list a fix's recording starts with, and the `fix_text` command, which turns a fix into a report that names no words.
 - `fix_field.rs` — The focused field, read and changed over the accessibility bus: the active-window, selection and caret checks, waking the active Chromium window, the caret's path through a page, the units, EditableText first, then selection and one paste, and the read-back.
 - `fix_field_tests.rs` — `fix_field.rs` against a scripted accessible app that fails, lies, hangs, types or loses the focus at a chosen call.
+- `by_sound.rs` — Where a fix goes by how its words sound, asked only after `correction.rs` refused: beside a typed word, after an opening, where both words are named, or the other of two words that sound the same.
+- `pronunciations.txt` — How words sound, one letter a phoneme, generated from CMUdict by `scripts/generate-word-sounds.py`, with its notice.
+- `same-sounding.txt` — Everyday words that sound the same, generated with it.
 - `fix_keys.rs` — A fix in an app that shares no text: asks the field with Shift+Page Up and Ctrl+Insert whether the text before the caret ends with what VOCO pasted, selects the words, pastes over them and reads the text again.
 - `fix_keys_tests.rs` — `fix_keys.rs` against a scripted app: editors, password fields and terminals, with typing, a lock or another window at every step, and pastes that come late or never.
 - `chord_keys.rs` — The chords `fix_keys.rs` may ask for, as keys and as the companion's names, and one run of them through a keyboard that can say whether a modifier is held.
@@ -324,6 +327,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `stage-speech-worker.py` — Copies the speech worker as packages ship it, from `package-nvidia.py`'s list, so CI runs the worker protocol test from that copy alone.
 - `graft-model-tokenizer.py` — Adds NVIDIA's SentencePiece tokenizer to NVIDIA's GGUF, giving the pinned model; `provision-ci-speech.sh` runs it.
 - `generate-spelling-table.py` — Generates, or with `--check` verifies, `runtime/speech/spelling-varcon.tsv` from the pinned VarCon file.
+- `generate-word-sounds.py` — Generates, or with `--check` verifies, `pronunciations.txt` and `same-sounding.txt` from the pinned CMUdict.
 - `generate-everyday-words.py` — Generates, or with `--check` verifies, `apps/desktop/src/lib/everyday-words.txt` from the pinned 12dicts files.
 - `debian_maintainer.py` — Generates and checks the maintainer script.
 - `sync-installer-ui.py`, `lib/install-ui.sh`, `lib/install-apt-ui.py`, `lib/install-brand.json` — Installer interface sources, and the script that embeds them and the install steps in `install`.

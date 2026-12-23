@@ -57,7 +57,7 @@ const TERMINALS: [&str; 23] = [
     "warp",
     "contour",
 ];
-const OTHERS: [&str; 27] = [
+const OTHERS: [&str; 26] = [
     "virtualbox",
     "vmware",
     "virt-manager",
@@ -82,7 +82,6 @@ const OTHERS: [&str; 27] = [
     "gvim",
     "nvim",
     "neovide",
-    "libreoffice",
     "gnumeric",
     "calligrasheets",
 ];
@@ -100,6 +99,12 @@ fn named(class: &str, names: &[&str]) -> bool {
             .any(|word| word == *name),
         _ => class.contains(name),
     })
+}
+
+/// LibreOffice's windows share a process, and one of them may be a spreadsheet,
+/// where the keys go to cells: only Writer's own is known to be text.
+fn office_but_writer(class: &str) -> bool {
+    named(class, &["libreoffice", "soffice"]) && !named(class, &["writer"])
 }
 
 /// What a process says of the terminals it holds.
@@ -218,6 +223,7 @@ impl Window {
         }
         if self.class.is_empty()
             || named(&self.class, &OTHERS)
+            || office_but_writer(&self.class)
             || OTHER_CATEGORIES.iter().any(|category| is(category))
         {
             return Some(Refusal::UnknownWindow);
@@ -225,9 +231,6 @@ impl Window {
         match files.map_or(Terminals::Unreadable, terminals) {
             Terminals::Holds => Some(Refusal::Terminal),
             Terminals::Unreadable => Some(Refusal::UnknownWindow),
-            Terminals::None if self.toolkit() == Toolkit::LeavesCaret => {
-                Some(Refusal::UnknownWindow)
-            }
             Terminals::None => None,
         }
     }
@@ -446,7 +449,8 @@ mod tests {
             "Emacs",
             "gvim",
             "libreoffice-calc",
-            "libreoffice-writer",
+            "libreoffice-startcenter",
+            "soffice",
             "",
         ] {
             assert_eq!(ask(class), Some(Refusal::UnknownWindow), "{class}");
@@ -459,6 +463,7 @@ mod tests {
             "discord",
             "obsidian",
             "org.kde.kate",
+            "libreoffice-writer",
             "org.telegram.desktop",
         ] {
             assert_eq!(ask(class), None, "{class}");

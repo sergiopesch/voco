@@ -8,6 +8,8 @@ made-up sentences. The `fix` case of `scripts/test-native-full-app.py` and
 | --- | --- |
 | `dictation.wav` | Let's meet at the station on Thursday afternoon. |
 | `library.wav` | at the library on Thursday |
+| `stadium.wav` | No, the stadium. |
+| `change.wav` | Change stadium to library. |
 | `museum.wav` | at the museum on Thursday |
 | `meant.wav` | No, I meant at the museum on Thursday. |
 | `evening.wav` | library on Thursday evening. |

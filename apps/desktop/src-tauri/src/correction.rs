@@ -8,7 +8,11 @@
 //! change into the pasted characters, keeping each replaced word's own
 //! punctuation, so the form of the text holds where the words are right.
 //!
+//! Where it finds no place, how the words sound may (`by_sound.rs`).
+//!
 //! The rule only ever refuses when unsure: no change is a normal answer.
+
+use crate::by_sound::{self, Sounded};
 
 /// The rule looks at the last WINDOW words typed.
 pub const WINDOW: usize = 30;
@@ -645,20 +649,29 @@ const OPENINGS: [&[&str]; 40] = [
     &["well"],
 ];
 
-/// Where the words of the fix may begin: after each of the openings heard one
-/// after another, as in "no, I meant", the last one first, and at the first
-/// word. Or only where the person began again with the same two words, "at the,
-/// at the pier on". Never where fewer than three words are left.
-fn beginnings(window: &[String], heard: &[String]) -> Vec<usize> {
+/// Where words may begin after each of the openings heard one after another,
+/// the last one first, and at the first word, with at least `left` of them.
+fn openings(heard: &[String], left: usize) -> Vec<usize> {
     let mut places = vec![0];
     while let Some(next) = OPENINGS.iter().find_map(|opening| {
         let from = places[places.len() - 1];
-        (heard.len() >= from + opening.len() + 3
+        (heard.len() >= from + opening.len() + left
             && opening.iter().zip(&heard[from..]).all(|(a, b)| a == b))
         .then_some(from + opening.len())
     }) {
         places.push(next);
     }
+    places.reverse();
+    places
+}
+
+/// Where the words of the fix may begin: after each of the openings heard one
+/// after another, as in "no, I meant", the last one first, and at the first
+/// word. Or only where the person began again with the same two words, "at the,
+/// at the pier on". Never where fewer than three words are left.
+fn beginnings(window: &[String], heard: &[String]) -> Vec<usize> {
+    let mut places = openings(heard, 3);
+    places.reverse();
     let typed_twice = |pair: &[String]| window.windows(2).filter(|run| *run == pair).count() > 1;
     let again = (1..heard.len().saturating_sub(2)).rfind(|&at| {
         let pair = &heard[at..at + 2];
@@ -776,6 +789,36 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
     decided(pasted, heard).map(|(edit, _)| edit)
 }
 
+/// The change to make when the person says again, at once, words the text
+/// already has: the one word of them that has a single other spelling of the
+/// same sound, as "sales" has "sails", gets it.
+pub fn swap(pasted: &str, heard: &str) -> Option<Edit> {
+    let typed = words(pasted);
+    let offset = typed.len().saturating_sub(WINDOW);
+    let window = &typed[offset..];
+    let heard: Vec<String> = words(heard)
+        .into_iter()
+        .filter(|word| !FILLERS.contains(&word.as_str()) || window.contains(word))
+        .collect();
+    let Some(Sounded::Typed {
+        twin: Some((at, twin)),
+    }) = by_sound::placed(window, &heard, &openings(&heard, 1))
+    else {
+        return None;
+    };
+    let shown = surface(pasted);
+    let twin = match capital(shown[offset + at]) {
+        true => capitalized(twin),
+        false => twin.to_string(),
+    };
+    let found = Pointed {
+        a: at,
+        b: at + 1,
+        new: 0..1,
+    };
+    pointed(pasted, offset, &found, &[&twin], false)
+}
+
 /// Whether what was `heard` so far fixes `pasted`, and nothing said next could
 /// belong to it. Without a typed word after the new ones, "on the old" would
 /// make "on the beach" "on the old" before the person says "pier".
@@ -790,19 +833,45 @@ fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
     let window = &typed[offset..];
     // Every token of `surface` holds exactly one normalized word.
     let (mut heard_shown, mut heard_words) = (Vec::new(), Vec::new());
-    // The heard words that a hesitation came before.
-    let mut hesitated = Vec::new();
-    for shown in surface(heard) {
+    // The heard words that a hesitation came before, and those that began a
+    // sentence.
+    let (mut hesitated, mut began) = (Vec::new(), Vec::new());
+    let mut ended = true;
+    for (from, to) in tokens(heard) {
+        let starts = std::mem::replace(&mut ended, ends_sentence(&heard[from..to]));
+        let shown = edge(&heard[from..to]).1;
         let word = norm(shown);
         if FILLERS.contains(&word.as_str()) && !window.contains(&word) {
             hesitated.push(heard_words.len());
         } else {
             heard_shown.push(shown);
             heard_words.push(word);
+            began.push(starts);
         }
     }
+    // Where the spelling finds no place, the sound may.
+    let by_sound = |refused: NoChange| {
+        let beginnings = openings(&heard_words, 1);
+        let from = beginnings[0];
+        let change = match by_sound::placed(window, &heard_words, &beginnings) {
+            Some(Sounded::Change(change)) => change,
+            Some(Sounded::Typed { .. }) => return Err(NoChange::AlreadySo),
+            None => return Err(refused),
+        };
+        let found = Pointed {
+            a: change.a,
+            b: change.b,
+            new: change.new,
+        };
+        let started = began[found.new.start] || found.new.start == from;
+        let shown = &heard_shown[found.new.clone()];
+        // Never sure yet: the next word may show another place.
+        pointed(pasted, offset, &found, shown, started)
+            .map(|edit| (edit, true))
+            .ok_or(refused)
+    };
     if heard_words.len() < 3 {
-        return Err(NoChange::TooShort);
+        return by_sound(NoChange::TooShort);
     }
     let Some(decision) = located(window, &heard_words) else {
         let openings = beginnings(window, &heard_words);
@@ -816,7 +885,9 @@ fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
         }
         let from = openings[0];
         let heard = &heard_words[from..];
-        let found = at_edge(&typed, window, heard).ok_or(NoChange::NoPlace)?;
+        let Some(found) = at_edge(&typed, window, heard) else {
+            return by_sound(NoChange::NoPlace);
+        };
         let shown = &heard_shown[from..];
         // A capital the recognizer only gave what follows a pause says nothing.
         let started = found.new.start == 0;
@@ -1318,8 +1389,49 @@ mod tests {
     }
 
     #[test]
+    fn the_sound_places_what_the_spelling_cannot() {
+        let pasted = "Please send the draft to Martin. He is on the beach.";
+        for heard in [
+            "No, the graph.",
+            "I meant graph.",
+            "Send the graph.",
+            "Change draft to graph.",
+        ] {
+            assert_eq!(
+                fixed(pasted, heard).as_deref(),
+                Ok("Please send the graph to Martin. He is on the beach."),
+                "{heard}"
+            );
+            // The next word may still show another place.
+            assert!(!settled(pasted, heard), "{heard}");
+        }
+        // The recognizer's capital after a pause is none of the word's.
+        assert_eq!(
+            fixed(pasted, "Change beach to. Pier.").as_deref(),
+            Ok("Please send the draft to Martin. He is on the pier.")
+        );
+    }
+
+    #[test]
+    fn a_word_that_sounds_the_same_is_offered() {
+        let pasted = "Sales of the ship were torn. The patients waited.";
+        assert_eq!(fix(pasted, "Sales of the ship"), Err(NoChange::AlreadySo));
+        let swapped = |heard| swap(pasted, heard).map(|edit| edit.applied(pasted));
+        assert_eq!(
+            swapped("sales of the ship").as_deref(),
+            Some("Sails of the ship were torn. The patients waited.")
+        );
+        assert_eq!(
+            swapped("No, the patients.").as_deref(),
+            Some("Sales of the ship were torn. The patience waited.")
+        );
+        assert_eq!(swapped("were torn"), None);
+        assert_eq!(swapped("the sails of"), None);
+    }
+
+    #[test]
     fn no_change_is_explained() {
-        assert_eq!(fix(TYPED, "the pier"), Err(NoChange::TooShort));
+        assert_eq!(fix(TYPED, "elephant"), Err(NoChange::TooShort));
         assert_eq!(
             fix(TYPED, "nothing here matches anything"),
             Err(NoChange::NoPlace)

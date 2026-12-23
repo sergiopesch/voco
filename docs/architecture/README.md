@@ -455,8 +455,10 @@ runtime/speech worker    hears the words, leaned toward the last dictation's
 fix.rs                   the record of what VOCO pasted, in memory only
    v
 correction.rs            takes away what only opens or closes the fix ("no, I
-   |                     meant"), then where the words belong, or a refusal;
-   |                     no model
+   |                     meant"), then where the words belong; no model
+   v
+by_sound.rs              only after a refusal: where a word that sounds like the
+   |                     new one stands, or the word named as wrong
    v
 fix_field.rs             finds the focused field of the active window over the
    |                     accessibility bus, checks it still ends with what VOCO
@@ -493,7 +495,8 @@ fix_keys.rs         Shift+Page Up, Ctrl+Insert, Right: the copy must end with
 in Sway and its uinput keyboard can send. Shift+Page Up and Ctrl+Insert are the
 two that a terminal in a web page doesn't pass to its program. In Qt's own fields,
 which `focused_window.rs` knows by the libraries their process has loaded, the
-question also takes Shift+Home.
+question also takes Shift+Home. In Kate, KWrite and LibreOffice Writer it takes
+Shift+Left and Shift+Right by single characters instead.
 
 Some apps share their text only when the desktop's accessibility support is on.
 `text_sharing.rs` reads and sets that desktop setting for **Fix text in more

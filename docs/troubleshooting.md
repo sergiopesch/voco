@@ -225,9 +225,9 @@ it was.
 | The notification | What to do |
 | --- | --- |
 | **VOCO hasn't typed anything yet**, or **Your last dictation typed nothing** | VOCO fixes only what it typed since it started. Dictate first. |
-| **VOCO didn't hear any words**, or **VOCO heard too few words to know where they go** | Say at least three words: the right one, with a word or two on each side. |
+| **VOCO didn't hear any words**, or **VOCO heard too few words to know where they go** | Say the right word with a word or two on each side, or start with "No": "No, the pier". |
 | **VOCO couldn't tell where that goes in your last dictation** | Say the words around the change as they stand in your text. |
-| **VOCO heard the words your text already has** | It can't tell apart words that sound the same, such as sales and sails: correct those by hand. If it misheard you, say the word again. Add a name VOCO keeps mishearing to [My words](everyday-use.md#my-words). |
+| **Your text already has the words VOCO heard** | If you meant a word that sounds the same, such as sails for sales, press the shortcut and say it once more. If VOCO misheard you, say it again with the words around it. Add a name VOCO keeps mishearing to [My words](everyday-use.md#my-words). |
 | **The cursor isn't at the end of what VOCO typed** | Click at the end of the dictation and press the shortcut again. If you changed those words since, correct them by hand. If a z stands there, your app took Super+Z: load the GNOME panel, or bind `voco --fix`. |
 | **Some text is selected**, **You moved to another window or field**, **VOCO couldn't tell which window you're typing in**, or **The text you're in can't be edited** | Click at the end of the dictation and press the shortcut again. |
 | **This app doesn't share its text** | Choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. [Fix what VOCO typed](everyday-use.md#fix-what-voco-typed) says which apps need it. If the notification names **Fix text with the clipboard**, that [other switch](everyday-use.md#fix-text-with-the-clipboard) lets VOCO fix text there anyway. |
@@ -247,7 +247,8 @@ it was.
 
 **Check your text** means that VOCO changed the field, or tried to, and couldn't
 confirm the result, as when you type while it works. Read the text before you go
-on.
+on. If it says **A key you pressed during the fix went into your text**, that key
+replaced some words and VOCO put them back after it.
 
 **Super+Z is already in use** means that something else on your desktop has
 those keys. VOCO says it once.

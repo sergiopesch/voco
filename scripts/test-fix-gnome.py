@@ -350,7 +350,11 @@ def fixes(kind):
 def fix_in(field):
     evening = MEET.replace('afternoon', 'evening')
     dictate(field, 'dictation', MEET % 'station')
-    fix(field, 'Super+Z', lambda: press('super+z'), 'library', 'Text fixed', MEET % 'library')
+    # No typed word is said here but "the": the sound places the first, and the word named as wrong the second.
+    fix(field, 'only the word, after "no"', lambda: press('super+z'), 'stadium', 'Text fixed', MEET % 'stadium')
+    fix(field, 'both words named', lambda: press('super+z'), 'change', 'Text fixed', MEET % 'library')
+    fix(field, 'Super+Z', lambda: press('super+z'), 'museum', 'Text fixed', MEET % 'museum')
+    fix(field, 'Super+Z again', lambda: press('super+z'), 'library', 'Text fixed', MEET % 'library')
     # The dictation's last word, said with the words before it.
     fix(field, 'the last word', lambda: press('super+z'), 'evening', 'Text fixed', evening % 'library')
     fix(field, 'a second fix, opened with "no, I meant" and ended by Super+Z', lambda: press('super+z'), 'meant', 'Text fixed', evening % 'museum', lambda: press('super+z'))

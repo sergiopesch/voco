@@ -220,25 +220,33 @@ belong in what it just typed and changes only that.
 - Press Super+Z while you're still dictating and VOCO finishes typing first,
   then listens for the fix. It stops listening when you stop speaking, or at
   once when you press Super+Z or your dictation shortcut.
-- Say at least three words: the words either side tell VOCO where the change
-  goes. When the words could fit in two places, VOCO doesn't guess. You can say
-  the whole sentence again.
+- The words either side tell VOCO where the change goes, so a fix with them
+  works most often. When the words could fit in two places, VOCO doesn't guess.
+  You can say the whole sentence again.
 - You can start the way you'd tell a person: "no, at the pier on", "I meant at
   the pier on", "it should be at the pier on", or end with "at the pier on
   Friday, not beach". VOCO types none of that. If you slip, begin again: "at
   the, at the pier on".
-- For the first or last word of a dictation, say at least two words beside it.
-  When your fix ends with the new word, VOCO waits two seconds for more; press
+- Less is enough when the wrong word sounds like the right one, which is mostly
+  why VOCO got it wrong. If it typed "send the draft" and you said graph, say
+  "send the graph" or "No, graph".
+- You can also name both words: "change beach to pier", or "pier, not beach".
+- When your fix ends with the new word, VOCO waits two seconds for more; press
   Super+Z again to go on at once.
-- VOCO can't tell apart words that sound the same, such as sales and sails.
-  Correct those by hand.
+- Words that sound the same, such as sales and sails, are heard the same. When
+  VOCO typed the wrong one, say it with the words around it. VOCO says that your
+  text already has those words. Press Super+Z and say it once more, and VOCO
+  writes the other one. It can do that only when the word has a single everyday
+  twin.
 - VOCO may mishear the fix as well. If the word still isn't right, press Super+Z
   and say it again.
 - VOCO fixes only its last dictation, in the field you dictated into, with the
   cursor still at the end of it and nothing selected. If you've clicked
   elsewhere, typed after it or selected text, it changes nothing and says why.
 - Wait a moment before you type on: when you type while VOCO is changing the
-  text, it can't be sure of the result and asks you to check it.
+  text, it can't be sure of the result and asks you to check it. If a key you
+  pressed replaced words, VOCO mostly puts them back and says so; otherwise
+  undo in the app does.
 - A notification says what happened, without repeating your words. VOCO
   doesn't speak. [Troubleshooting](troubleshooting.md#a-fix-changed-nothing)
   lists what each one means.
@@ -300,7 +308,9 @@ select the wrong words and paste over them. Then it copies the text again to che
 | Where, with the switch on | What VOCO does |
 | --- | --- |
 | Terminals, also on a web page, and password fields | Refuses. |
-| Remote desktops, virtual machines, games, spreadsheets, LibreOffice, Emacs, Vim, Kate and KWrite | Refuses. LibreOffice shares its text on GNOME and in X11 sessions, so there it needs no switch. |
+| Remote desktops, virtual machines, games, spreadsheets, Emacs and Vim | Refuses. |
+| Kate, KWrite and LibreOffice Writer | Fixes, more slowly: allow about six seconds, or ten for a long dictation. Over 1,200 characters, or with an emoji in the dictation, it refuses. |
+| Impress and LibreOffice's other apps | Refuses on KDE. On GNOME and in X11 sessions LibreOffice shares its text, so it needs no switch. |
 | One-line fields in Chrome and Electron apps | Refuses. |
 | Text that runs from right to left | May refuse. |
 

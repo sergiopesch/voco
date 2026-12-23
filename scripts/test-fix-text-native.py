@@ -161,6 +161,7 @@ CASES_ALL = {
     "removes": native_case(pasted="meet me at the the beach on Friday", heard="at the beach on", fixed=PASTED),
     "inserts": native_case(heard="at the north beach on", fixed="meet me at the north beach on Friday"),
     "long": native_case(pasted=LONG_PASTED, fixed=LONG_PASTED.replace(PASTED, FIXED)),
+    "longer": native_case(pasted=LONG[:560] + PASTED, fixed=LONG[:560] + FIXED),
     "text-after": native_case(after="text-after"),
     "twice": native_case(after="twice"),
     "undo": native_case(after="undo"),

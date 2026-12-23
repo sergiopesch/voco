@@ -25,6 +25,8 @@ enum Kind {
     NoPages,
     /// Qt's: Shift+Page Up stays in its column, here at the text's end.
     Qt,
+    /// KDE's text editor: Right leaves a selection at its start.
+    LeavesCaret,
     /// A terminal in a page: these are the keys its program was sent.
     Terminal,
 }
@@ -162,12 +164,20 @@ impl App {
             Chord::Copy => {
                 if self.caret != self.anchor {
                     *clipboard = self.selected();
+                } else if self.kind == Kind::LeavesCaret {
+                    // KDE's text editor takes the caret to the line's start.
+                    *clipboard = self.text.iter().collect::<String>() + "\n";
+                    self.caret = 0;
+                    self.anchor = 0;
                 } else if self.kind == Kind::CopiesLine {
                     *clipboard = self.text.iter().collect::<String>() + "\n";
                 }
             }
             Chord::Right => {
-                let end = self.caret.max(self.anchor);
+                let end = match self.kind {
+                    Kind::LeavesCaret => self.caret.min(self.anchor),
+                    _ => self.caret.max(self.anchor),
+                };
                 self.caret = if self.caret == self.anchor {
                     (end + 1).min(self.text.len())
                 } else {
@@ -194,6 +204,7 @@ impl Desk for Stand {
     fn toolkit(&self, _: &Window) -> Toolkit {
         match self.app.borrow().kind {
             Kind::Qt => Toolkit::Qt,
+            Kind::LeavesCaret => Toolkit::LeavesCaret,
             _ => Toolkit::Other,
         }
     }
@@ -266,7 +277,13 @@ impl Desk for Stand {
     }
 }
 
-const FIELDS: [Kind; 4] = [Kind::Copies, Kind::CopiesLine, Kind::HidesSpace, Kind::Qt];
+const FIELDS: [Kind; 5] = [
+    Kind::Copies,
+    Kind::CopiesLine,
+    Kind::HidesSpace,
+    Kind::Qt,
+    Kind::LeavesCaret,
+];
 
 #[test]
 fn a_field_that_shares_nothing_is_fixed_by_keys() {
@@ -345,7 +362,7 @@ fn a_caret_elsewhere_or_a_selection_refuses_and_changes_nothing() {
 /// right, and never loses a word outside the ones it had selected.
 #[test]
 fn whatever_happens_meanwhile_is_never_reported_as_right() {
-    let mut endings = [0; 3];
+    let (mut endings, mut mended) = ([0; 3], 0);
     for kind in FIELDS {
         for at in 0..30 {
             for what in 0..3 {
@@ -378,12 +395,33 @@ fn whatever_happens_meanwhile_is_never_reported_as_right() {
                             "{kind:?} {at} {what} {reason:?}"
                         );
                     }
-                    FieldOutcome::Uncertain { .. } => endings[2] += 1,
+                    FieldOutcome::Uncertain { detail } => {
+                        endings[2] += 1;
+                        if detail == MENDED {
+                            mended += 1;
+                            let kept = text.replacen('x', "", 1).replace("  ", " ");
+                            let whole = [PASTED, FIXED].map(|text| format!("Dear Sam, {text}"));
+                            let whole = whole.iter().any(|text| text.trim_end() == kept.trim_end());
+                            assert!(whole, "{kind:?} {at} {text:?}");
+                        } else if what == 0 {
+                            // Typed words stand somewhere among them, and none is gone.
+                            let kept = text.replace('x', "").replace("  ", " ");
+                            let whole = [PASTED, FIXED].map(|text| format!("Dear Sam, {text}"));
+                            let whole = whole.iter().any(|text| text.trim_end() == kept.trim_end());
+                            // Where a copy of nothing moves the caret, VOCO can't
+                            // look whether the words may go back.
+                            assert!(
+                                whole || kind == Kind::LeavesCaret,
+                                "{kind:?} {at} {detail} {text:?}"
+                            );
+                        }
+                    }
                 }
             }
         }
     }
     assert!(endings.iter().all(|count| *count > 0), "{endings:?}");
+    assert!(mended > 0);
 }
 
 /// A key pressed within a run may replace what is selected just then. VOCO
@@ -391,7 +429,7 @@ fn whatever_happens_meanwhile_is_never_reported_as_right() {
 /// an editor doesn't draw.
 #[test]
 fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
-    let mut lost = 0;
+    let (mut lost, mut mended) = (0, 0);
     for kind in FIELDS {
         for step in 0..30 {
             for index in 1..5 {
@@ -401,6 +439,13 @@ fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
                 let text = stand.text().replace("  ", " ");
                 let whole = text.contains("Dear Sam, Meet me at the");
                 lost += usize::from(!whole);
+                if outcome == uncertain(MENDED) {
+                    mended += 1;
+                    let kept = text.replacen('x', "", 1).replace("  ", " ");
+                    let whole = [PASTED, FIXED].map(|text| format!("Dear Sam, {text}"));
+                    let whole = whole.iter().any(|text| text.trim_end() == kept.trim_end());
+                    assert!(whole, "{kind:?} {step} {index} {text:?}");
+                }
                 if matches!(outcome, FieldOutcome::Changed { .. }) {
                     let fixed = format!("Dear Sam, {FIXED}");
                     let typed = text.replace('x', "").replace("  ", " ");
@@ -420,7 +465,7 @@ fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
             }
         }
     }
-    assert!(lost > 0);
+    assert!(lost > 0 && mended > lost * 4, "{lost} {mended}");
 }
 
 /// A modifier that goes down within a run ends it there, perhaps with a page

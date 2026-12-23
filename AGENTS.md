@@ -42,7 +42,14 @@ every change; the rules for one area are in the files listed under
     between them, rounded up, and refuses when another place fits as well.
     Where that finds no place, the dictation's first or last word changes when
     the two typed words beside it are heard as typed and stand together nowhere
-    else. Never one word by its sound alone.
+    else.
+  - Where that refuses, how words sound may place the fix (`by_sound.rs`,
+    research/fix-by-sound-2026-12): beside a typed word heard as typed, after an
+    opening such as "no" or "I meant", or where the person names both words, as in
+    "change beach to pier". The typed word must sound like the new one, or like
+    the one named as wrong, and nothing else nearly as much. Never one word said
+    alone. Words the text has already change nothing the first time; said again at
+    once, the one word of them that sounds like a single other becomes that one.
   - The field must be the focused, editable text of the active window, read
     through the accessibility bus (`fix_field.rs`), with nothing selected and
     the text before the caret ending exactly with what VOCO pasted; the change
@@ -55,18 +62,20 @@ every change; the rules for one area are in the files listed under
     turned on **Fix text with the clipboard** in Settings, off at first, VOCO
     asks the field with keys and the clipboard (`fix_keys.rs`).
     - It must first know which window has the keys, and that it is no terminal,
-      remote desktop, game or spreadsheet, nor Emacs, Vim or Kate (`focused_window.rs`). A
-      window it can't place refuses.
+      remote desktop, game or spreadsheet, nor Emacs or Vim (`focused_window.rs`).
+      A window it can't place refuses.
     - It asks with Shift+Page Up, Shift+Page Down and Ctrl+Insert only, which a
-      terminal on a web page keeps from its program, and in Qt's own fields,
-      which are no web page, Shift+Home and Right too. Any other key goes out only
+      terminal on a web page keeps from its program. Fields that are no web page
+      get other keys that only select: Qt's own Shift+Home and Right, and Kate,
+      KWrite and LibreOffice Writer Shift+Left and Shift+Right. Any other key goes out only
       once a copy ends exactly with what VOCO pasted: to select the words to
       change, which are copied and compared before one paste over them. Nothing
       is ever cut, deleted or undone.
     - It counts only when the text before the caret, copied again, ends with the
       fixed text, and the text's end is still there after that. A key the
       person presses meanwhile can replace what is selected then: VOCO never
-      calls that fixed, and undo brings the text back.
+      calls that fixed. Where the text shows just what went, VOCO pastes it back
+      after the typed key and says so; elsewhere undo brings it back.
     - So the text before the caret, up to 16 pages of it, is on the clipboard
       for a moment, where a clipboard history may keep it. VOCO keeps none of
       it and leaves the dictation there, as a paste does.
