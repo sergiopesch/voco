@@ -255,7 +255,11 @@ class Login:
         compositor makes a new one: a slow machine shows it seconds later."""
         for command in (["hyprctl", "-j", "activewindow"], ["swaymsg", "-t", "get_tree"]):
             if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE" if command[0] == "hyprctl" else "SWAYSOCK"):
-                open_nodes = [json.loads(subprocess.run(command, capture_output=True, timeout=10).stdout or "{}")]
+                try:
+                    open_nodes = [json.loads(subprocess.run(command, capture_output=True, timeout=10).stdout or "{}")]
+                except ValueError:
+                    # A compositor too busy to answer: hyprctl then prints words.
+                    return False
                 while open_nodes:
                     node = open_nodes.pop()
                     if node.get("pid") in pids and node.get("focused", True):

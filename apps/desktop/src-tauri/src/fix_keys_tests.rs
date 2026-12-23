@@ -3,6 +3,7 @@
 //! something at a chosen moment.
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use super::*;
@@ -27,8 +28,11 @@ enum Kind {
     NoPages,
     /// Qt's: Shift+Page Up stays in its column, here at the text's end.
     Qt,
-    /// KDE's text editor: Right leaves a selection at its start.
+    /// KDE's text editor: Right leaves a selection where the caret is.
     LeavesCaret,
+    /// LibreOffice Writer: Right goes one on from there, and nothing copies
+    /// where nothing is selected.
+    Writer,
     /// A terminal in a page: these are the keys its program was sent.
     Terminal,
     /// The same, with all of its text selected in it.
@@ -62,6 +66,9 @@ struct App {
     halfway: usize,
     /// Copies that never reach the clipboard first, as on a busy machine.
     copies_after: usize,
+    /// How long until a copy reaches the clipboard, and those on their way.
+    slow: Duration,
+    coming: VecDeque<(Duration, String)>,
 }
 
 type Moment = Box<dyn Fn(&mut App, &Cell<u32>, &Cell<bool>)>;
@@ -105,6 +112,8 @@ impl Stand {
                 to_go: 0,
                 halfway: 0,
                 copies_after: 0,
+                slow: Duration::ZERO,
+                coming: VecDeque::new(),
             }),
             clipboard: RefCell::new("something else".into()),
             window: Cell::new(1),
@@ -258,10 +267,10 @@ impl App {
             }
             Chord::Right => {
                 let end = match self.kind {
-                    Kind::LeavesCaret => self.caret.min(self.anchor),
+                    Kind::LeavesCaret | Kind::Writer => self.caret,
                     _ => self.caret.max(self.anchor),
                 };
-                self.caret = if self.caret == self.anchor {
+                self.caret = if self.caret == self.anchor || self.kind == Kind::Writer {
                     (end + 1).min(self.text.len())
                 } else {
                     end
@@ -287,7 +296,7 @@ impl Desk for Stand {
     fn toolkit(&self, _: &Window) -> Toolkit {
         match self.app.borrow().kind {
             Kind::Qt => Toolkit::Qt,
-            Kind::LeavesCaret => Toolkit::LeavesCaret,
+            Kind::LeavesCaret | Kind::Writer => Toolkit::LeavesCaret,
             _ => Toolkit::Other,
         }
     }
@@ -304,8 +313,18 @@ impl Desk for Stand {
             .iter()
             .enumerate()
         {
-            let clipboard = &mut self.clipboard.borrow_mut();
-            self.app.borrow_mut().key(*chord, clipboard);
+            let slow = self.app.borrow().slow;
+            if slow.is_zero() {
+                let clipboard = &mut self.clipboard.borrow_mut();
+                self.app.borrow_mut().key(*chord, clipboard);
+            } else {
+                let mut copied = "nothing".to_string();
+                let mut app = self.app.borrow_mut();
+                app.key(*chord, &mut copied);
+                if copied != "nothing" {
+                    app.coming.push_back((self.clock.get() + slow, copied));
+                }
+            }
             if self.typed_in == Some((step, index + 1)) {
                 self.app.borrow_mut().put_in("x");
             }
@@ -314,6 +333,11 @@ impl Desk for Stand {
     }
 
     fn put(&self, text: &str) -> bool {
+        // As slow as the machine is, in the measure VOCO's own copies are.
+        let slow = self.app.borrow().slow;
+        if !slow.is_zero() {
+            self.sleep(slow / 6);
+        }
         *self.clipboard.borrow_mut() = text.into();
         true
     }
@@ -354,8 +378,14 @@ impl Desk for Stand {
             let text = self.clipboard.borrow().clone();
             app.put_in(&text);
         }
-        drop(app);
         self.clock.set(self.clock.get() + time);
+        while app
+            .coming
+            .front()
+            .is_some_and(|(at, _)| *at <= self.clock.get())
+        {
+            *self.clipboard.borrow_mut() = app.coming.pop_front().unwrap().1;
+        }
     }
 
     fn clock(&self) -> Duration {
@@ -363,13 +393,15 @@ impl Desk for Stand {
     }
 }
 
-const FIELDS: [Kind; 5] = [
+const FIELDS: [Kind; 6] = [
     Kind::Copies,
     Kind::CopiesLine,
     Kind::HidesSpace,
     Kind::Qt,
     Kind::LeavesCaret,
+    Kind::Writer,
 ];
+const BY_ONE: [Kind; 2] = [Kind::LeavesCaret, Kind::Writer];
 
 #[test]
 fn a_field_that_shares_nothing_is_fixed_by_keys() {
@@ -586,7 +618,7 @@ fn whatever_happens_meanwhile_is_never_reported_as_right() {
                             // Where a copy of nothing moves the caret, VOCO can't
                             // look whether the words may go back.
                             assert!(
-                                whole || kind == Kind::LeavesCaret,
+                                whole || BY_ONE.contains(&kind),
                                 "{kind:?} {at} {detail} {text:?}"
                             );
                         }
@@ -770,7 +802,8 @@ fn a_key_between_runs_costs_no_text() {
                     });
                     // Where a space doesn't show, how much a key deleted can't be said.
                     let whole = whole || kind == Kind::HidesSpace && key == "Backspace";
-                    let known = after.is_empty() || matches!(kind, Kind::Qt | Kind::LeavesCaret);
+                    let known = after.is_empty()
+                        || matches!(kind, Kind::Qt | Kind::LeavesCaret | Kind::Writer);
                     assert!(
                         whole || !known && at == 2,
                         "{kind:?} {after:?} {at} {key} {outcome:?} {text:?}"
@@ -830,6 +863,80 @@ fn a_click_elsewhere_gets_nothing_of_the_fix() {
                         _ => kept == "Shopping list: milk ",
                     };
                     assert!(fine, "{kind:?} {at} {place} {typed:?} {outcome:?} {text:?}");
+                }
+            }
+        }
+    }
+}
+
+/// The caret stands before all of the text, or near its start: no step back
+/// goes there, so the way back from one selects what follows, which the next
+/// dictation would replace.
+#[test]
+fn a_caret_near_the_start_leaves_nothing_selected() {
+    for kind in FIELDS {
+        for text in [format!("Dear Sam, {PASTED}"), "ab".into(), "\nab".into()] {
+            for at in 0..4.min(text.chars().count()) {
+                let (before, after) = text.split_at(at);
+                let stand = Stand::new(kind, before, after);
+                let outcome = stand.fix();
+                if BY_ONE.contains(&kind) {
+                    assert_eq!(outcome, refused(Refusal::Moved), "{kind:?} {text:?} {at}");
+                }
+                let app = stand.app.borrow();
+                assert_eq!(app.caret, app.anchor, "{kind:?} {text:?} {at}");
+                // Nothing tells Qt's from a password there, and Right goes one on.
+                if kind != Kind::Qt || at > 0 {
+                    assert_eq!(app.caret, at, "{kind:?} {text:?}");
+                }
+            }
+        }
+    }
+}
+
+/// An app may take seconds to copy, and a copy VOCO no longer waited for comes
+/// as if it answered a later question. No text is lost and nothing stays
+/// selected, which the next dictation would replace. Up to 1.5 s, the text is
+/// fixed or VOCO knows why not.
+#[test]
+fn however_slow_an_app_is_nothing_stays_selected() {
+    for kind in FIELDS {
+        for slow in (0..12000).step_by(70) {
+            for (before, after) in [
+                (format!("Dear Sam, {PASTED}"), " Best, Al"),
+                (PASTED.into(), " Best, Al. More of it than VOCO steps back."),
+                (format!("{PASTED}ok"), " Best, Al"),
+                ("Meet me at the beach on Fri".into(), "day. "),
+                ("Me".into(), "et me at the beach on Friday. "),
+                (String::new(), PASTED),
+            ] {
+                let stand = Stand::new(kind, &before, after);
+                stand.app.borrow_mut().slow = Duration::from_millis(slow);
+                let outcome = stand.fix();
+                let what = format!("{kind:?} {slow} {before:?} {outcome:?}");
+                let spaced = |text: String| text.replace("  ", " ");
+                let whole = spaced(format!("{before}{after}"));
+                let right = whole.replacen("beach", "pier", 1);
+                let text = spaced(stand.text());
+                let there = before.ends_with(PASTED);
+                assert!(
+                    text == whole || there && text == right,
+                    "{what} left {text:?}"
+                );
+                // An app this slow is given up. Only by single characters does the
+                // caret come back all the same, but for the text's very start.
+                let by_one = BY_ONE.contains(&kind) && !before.is_empty();
+                if slow > 2400 && !by_one {
+                    continue;
+                }
+                let app = stand.app.borrow();
+                assert_eq!(app.caret, app.anchor, "{what} is left selected");
+                if slow <= 1500 && !before.is_empty() {
+                    let method = Method::Keys;
+                    match there {
+                        true => assert_eq!(outcome, FieldOutcome::Changed { method }, "{what}"),
+                        false => assert_eq!(outcome, refused(Refusal::Moved), "{what}"),
+                    }
                 }
             }
         }

@@ -17,7 +17,7 @@ machine with /dev/uinput. In x11, VOCO_FIX_OWN_PASTE=1 leaves the copy and the
 paste keys to VOCO itself, through all of fix.rs, instead of the harness; in
 login it is always so, and which window has the keys is VOCO's to find out too.
 VOCO_FIX_FIELDS and VOCO_FIX_CASES name fields and cases, and VOCO_FIX_REPEATS
-runs them again. VOCO_FIX_PATIENCE is the seconds more a window gets to open. VOCO_FIX_RESULTS writes every result as JSON
+runs them again. VOCO_FIX_STUTTER stops the app again and again. VOCO_FIX_PATIENCE is the seconds more a window gets to open. VOCO_FIX_RESULTS writes every result as JSON
 lines. GTK's own fields are test-fix-text.py's.
 
 A field is `app[@platform][+condition]`. Without them the app starts as the
@@ -41,6 +41,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -145,6 +146,8 @@ BOLD = '<p>Plan: <b>all of this is bold. </b></p>'
 
 
 # What a dictation leaves: one paste for each piece, and a space at Stop.
+# The text after the caret, where the person moved it.
+CARET = {"caret": lambda text: text[-3:], "caret-first": lambda text: text, "caret-third": lambda text: text[3:]}
 PIECES = ("Meet me", " at the beach", " on Friday.", " ")
 DICTATED = "".join(PIECES)
 
@@ -178,6 +181,9 @@ CASES_ALL = {
     "office-bold": native_case(after="bold", fields=("writer", "writer-qt6")),
     "selection": native_case(after="select", wanted="refused"),
     "caret-moved": native_case(after="caret", wanted="refused"),
+    # Before all of the text, and so near its start that no question fits before it.
+    "caret-first": native_case(after="caret-first", wanted="refused"),
+    "caret-third": native_case(after="caret-third", wanted="refused"),
     "typed-after": native_case(after="type", wanted="refused"),
     "line-inside": native_case(after="line-inside", wanted="refused"),
 }
@@ -544,7 +550,7 @@ def attempt(app, result, case):
         keyboard.hold(keyboard.CONTROL, [keyboard.A])
         keyboard.tap(keyboard.BACKSPACE)
         pump(0.2)
-    if app.app == "konsole" and case["after"] in ("line-inside", "text-after", "caret"):
+    if app.app == "konsole" and case["after"] in ("line-inside", "text-after", *CARET):
         result["skipped"] = "cat is sent Return and the arrow keys as text"
         return
     if app.app in NO_UNDO and case["after"] == "undo":
@@ -587,8 +593,9 @@ def attempt(app, result, case):
     shown = wanted
     if after == "select":
         keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
-    elif after == "caret":
-        keyboard.hold(None, [keyboard.LEFT] * 3)
+    elif after in CARET:
+        kept = CARET[after](start)
+        keyboard.hold(None, [keyboard.LEFT] * len(kept))
     elif after == "type":
         app.paste(" ok")
         start += " ok"
@@ -618,7 +625,8 @@ def attempt(app, result, case):
         wanted = "refused"
     result["wanted"] = wanted
     markup = state.get("html")
-    report = run_fix(keyboard, x_env, pasted, case["heard"], window=app.session.focused)
+    with stutters(app.pids()):
+        report = run_fix(keyboard, x_env, pasted, case["heard"], window=app.session.focused)
     pump(0.3)
     result["report"] = report
     got = report.get("outcome", {}).get("outcome")
@@ -654,7 +662,7 @@ def attempt(app, result, case):
                 expected = start_text + "meet me at the harbour on Friday" + kept
             else:
                 got = "second " + str(second.get("outcome"))
-        if after not in ("select", "caret"):
+        if after != "select":
             # The next dictation lands where the last one ended.
             app.paste(TAIL)
             expected = expected[:len(expected) - len(kept)] + TAIL + kept
@@ -784,6 +792,39 @@ class KwinWayland(PrivateX):
         # KWin leaves what it started running.
         os.kill(self.held, signal.SIGTERM)
         super().stop()
+
+
+@contextlib.contextmanager
+def stutters(pids):
+    """While a fix runs, stops these processes for so long after each so long:
+    VOCO_FIX_STUTTER=100,1800 lets them run 0.1 s and stops them 1.8 s, as an app
+    on a machine far too busy answers."""
+    if not os.environ.get("VOCO_FIX_STUTTER"):
+        yield
+        return
+    runs, stops = (float(part) / 1000 for part in os.environ["VOCO_FIX_STUTTER"].split(","))
+    done = threading.Event()
+
+    def tell(number):
+        for pid in pids:
+            with contextlib.suppress(OSError):
+                os.kill(pid, number)
+
+    def go():
+        while not done.is_set():
+            tell(signal.SIGSTOP)
+            done.wait(stops)
+            tell(signal.SIGCONT)
+            done.wait(runs)
+    thread = threading.Thread(target=go)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+        # What VOCO asked for last is still to come.
+        pump(3)
 
 
 def safe(result):
