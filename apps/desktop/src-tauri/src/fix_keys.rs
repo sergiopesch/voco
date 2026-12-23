@@ -209,6 +209,7 @@ pub(crate) fn change(desk: &dyn Desk, pasted: &str, edit: &Edit, unread: Refusal
     }
     let field = Field {
         desk,
+        why: unread,
         toolkit: desk.toolkit(&window),
         window,
         pasted: plain(pasted),
@@ -219,6 +220,7 @@ pub(crate) fn change(desk: &dyn Desk, pasted: &str, edit: &Edit, unread: Refusal
         late: Cell::default(),
         owed: Cell::default(),
         putting: Cell::default(),
+        unread: Cell::default(),
     };
     let outcome = field.change(unread);
     // The questions left a page of the person's text on the clipboard, or a
@@ -233,6 +235,9 @@ pub(crate) fn change(desk: &dyn Desk, pasted: &str, edit: &Edit, unread: Refusal
 
 struct Field<'a> {
     desk: &'a dyn Desk,
+    /// Why the accessibility bus couldn't read it, which stands where nothing
+    /// answers here either.
+    why: Refusal,
     window: Window,
     toolkit: Toolkit,
     pasted: String,
@@ -246,6 +251,8 @@ struct Field<'a> {
     /// The longest a copy of VOCO's own took: 8 ms on a machine at rest, 60 ms on
     /// a busy one, and its apps are then as late.
     putting: Cell<Duration>,
+    /// The clipboard still holds the paste, for an app that may read it late.
+    unread: Cell<bool>,
     /// The app copied nothing in the run that selected, though it may be a field.
     late: Cell<bool>,
     /// How many questions by single characters went unanswered: each of their
@@ -411,6 +418,12 @@ impl Field<'_> {
         there
     }
 
+    /// Puts a question's marker there, unless the paste VOCO just asked for is
+    /// to stay until the app has read it.
+    fn mark(&self, marker: &str) -> bool {
+        self.unread.take() || self.put(marker)
+    }
+
     /// Whether this machine or app is so slow that an answer may come once VOCO
     /// has stopped waiting for it.
     fn slow(&self) -> bool {
@@ -496,7 +509,7 @@ impl Field<'_> {
             return self.ask_by_one(text, marker);
         }
         let mut old = marker.to_string();
-        if !self.put(marker) {
+        if !self.mark(marker) {
             return Asked::Stopped(Refusal::PasteHeldBack);
         }
         let mut answered = None;
@@ -550,7 +563,7 @@ impl Field<'_> {
     /// or less where the field holds less.
     fn ask_by_one(&self, text: &str, marker: &str) -> Asked {
         let steps = text.chars().count();
-        if !self.put(marker) {
+        if !self.mark(marker) {
             return Asked::Stopped(Refusal::PasteHeldBack);
         }
         let run = [Chord::Back(steps), Chord::Copy, Chord::Forth(steps)];
@@ -599,16 +612,16 @@ impl Field<'_> {
             && self.at_the_start(again.as_deref(), 1)
         {
             // A key may have taken the character, and the copy the caret there.
-            let mut most = self.pasted.chars();
-            most.next_back();
-            let took = again.is_some_and(|line| {
-                line.contains(most.as_str()) && !line.contains(self.pasted.as_str())
-            });
-            return Err(match took {
+            return Err(match again.is_some_and(|line| self.lacks_the_last(&line)) {
                 true => uncertain(AT_THE_START),
                 false => refused(Refusal::Moved),
             });
         }
+        // Nothing at all may be a password.
+        if self.qt() && now.is_none() && again.is_none() {
+            return Err(refused(self.why));
+        }
+        let twice = now == again;
         let Some(now) = again.filter(|again| now.is_none() || now.as_ref() == Some(again)) else {
             return Err(uncertain(LOST));
         };
@@ -619,10 +632,22 @@ impl Field<'_> {
         if now.chars().count() > 1 {
             return Err(refused(Refusal::Selection));
         }
+        // The question by lines says more.
+        if self.qt() && twice {
+            return Ok(());
+        }
         match self.ask_by_one(&self.pasted, "??") {
             Asked::Other(held) => Err(self.moved_by_one(&held)),
             _ => Err(uncertain(LOST)),
         }
+    }
+
+    /// Whether a text holds all of the dictation but its last character: a key
+    /// pressed while that was selected took it.
+    fn lacks_the_last(&self, text: &str) -> bool {
+        let mut most = self.pasted.chars();
+        most.next_back();
+        text.contains(most.as_str()) && !text.contains(self.pasted.as_str())
     }
 
     /// Whether the caret stands before all of the text: `copied` is what a look
@@ -685,10 +710,7 @@ impl Field<'_> {
         let Some(held) = self.settled(held.to_string(), steps) else {
             return uncertain(LOST);
         };
-        // All but the last character is still there: a key took that.
-        let mut most = self.pasted.chars();
-        most.next_back();
-        if held.contains(most.as_str()) {
+        if self.lacks_the_last(&held) {
             return uncertain(LOST);
         }
         if held.chars().count() < steps {
@@ -927,13 +949,13 @@ impl Field<'_> {
         };
         // Something is selected already: that copies, and stays as it is. Some
         // editors copy the line where nothing is, which holds the dictation.
-        let mut line = match self.by_one() {
-            true => match self.starts_unselected() {
+        let mut line = match self.toolkit {
+            Toolkit::Qt | Toolkit::LeavesCaret => match self.starts_unselected() {
                 Ok(()) => None,
                 Err(outcome) => return self.whole_again(&seen, outcome),
             },
-            false if !self.put(BLANK) => return refused(Refusal::PasteHeldBack),
-            false => {
+            Toolkit::Other if !self.put(BLANK) => return refused(Refusal::PasteHeldBack),
+            Toolkit::Other => {
                 if let Err(reason) = self.send(&[Chord::Copy]) {
                     return refused(reason);
                 }
@@ -1001,6 +1023,9 @@ impl Field<'_> {
             }
             Asked::Other(_) if missed && self.by_one() => return uncertain(LOST),
             Asked::Other(held) if self.by_one() => return self.moved_by_one(&held),
+            Asked::Other(held) if self.qt() && self.lacks_the_last(&held) => {
+                return self.whole_again(&seen, uncertain(LOST))
+            }
             // Both always answer: a key may have taken what was selected.
             Asked::Silent if self.by_one() => return uncertain(LOST),
             // A key pressed in the question that went unanswered may have taken
@@ -1468,9 +1493,14 @@ impl Field<'_> {
             true => &self.fixed[near.map_or(0, |(at, _)| at)..],
             false => &self.fixed,
         };
+        // The app answers the first question after it has read the paste, which
+        // stays on the clipboard until then: taken away sooner, a slow app pasted
+        // the old words again.
         let mut shows = None;
-        for _ in 0..READ_TRIES {
-            match self.ask(shown, old, pages, true) {
+        for try_ in 0..READ_TRIES {
+            self.unread.set(try_ == 0);
+            let marker = if try_ == 0 { new } else { old };
+            match self.ask(shown, marker, pages, true) {
                 Asked::Holds {
                     head: now,
                     unspaced,

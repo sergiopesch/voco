@@ -66,9 +66,10 @@ struct App {
     halfway: usize,
     /// Copies that never reach the clipboard first, as on a busy machine.
     copies_after: usize,
-    /// How long until a copy reaches the clipboard, and those on their way.
+    /// How long until the app gets to a key, and the keys on their way: None is a
+    /// paste, which reads the clipboard only then.
     slow: Duration,
-    coming: VecDeque<(Duration, String)>,
+    coming: VecDeque<(Duration, Option<Chord>)>,
 }
 
 type Moment = Box<dyn Fn(&mut App, &Cell<u32>, &Cell<bool>)>;
@@ -313,18 +314,15 @@ impl Desk for Stand {
             .iter()
             .enumerate()
         {
-            let slow = self.app.borrow().slow;
-            if slow.is_zero() {
-                let clipboard = &mut self.clipboard.borrow_mut();
-                self.app.borrow_mut().key(*chord, clipboard);
-            } else {
-                let mut copied = "nothing".to_string();
-                let mut app = self.app.borrow_mut();
-                app.key(*chord, &mut copied);
-                if copied != "nothing" {
-                    app.coming.push_back((self.clock.get() + slow, copied));
+            let mut app = self.app.borrow_mut();
+            match app.slow.is_zero() {
+                true => app.key(*chord, &mut self.clipboard.borrow_mut()),
+                false => {
+                    let due = self.clock.get() + app.slow;
+                    app.coming.push_back((due, Some(*chord)));
                 }
             }
+            drop(app);
             if self.typed_in == Some((step, index + 1)) {
                 self.app.borrow_mut().put_in("x");
             }
@@ -355,7 +353,10 @@ impl Desk for Stand {
         self.pasted_at.set(self.pasted_at.get().or(Some(step)));
         self.step();
         let mut app = self.app.borrow_mut();
-        if !app.ignores_paste {
+        if !app.slow.is_zero() {
+            let due = self.clock.get() + app.slow;
+            app.coming.push_back((due, None));
+        } else if !app.ignores_paste {
             match app.late {
                 0 => app.put_in(text),
                 late => app.waiting.push(late),
@@ -382,9 +383,13 @@ impl Desk for Stand {
         while app
             .coming
             .front()
-            .is_some_and(|(at, _)| *at <= self.clock.get())
+            .is_some_and(|(due, _)| *due <= self.clock.get())
         {
-            *self.clipboard.borrow_mut() = app.coming.pop_front().unwrap().1;
+            let clipboard = &mut self.clipboard.borrow_mut();
+            match app.coming.pop_front().unwrap().1 {
+                Some(chord) => app.key(chord, clipboard),
+                None => app.put_in(clipboard),
+            }
         }
     }
 
@@ -885,10 +890,7 @@ fn a_caret_near_the_start_leaves_nothing_selected() {
                 }
                 let app = stand.app.borrow();
                 assert_eq!(app.caret, app.anchor, "{kind:?} {text:?} {at}");
-                // Nothing tells Qt's from a password there, and Right goes one on.
-                if kind != Kind::Qt || at > 0 {
-                    assert_eq!(app.caret, at, "{kind:?} {text:?}");
-                }
+                assert_eq!(app.caret, at, "{kind:?} {text:?}");
             }
         }
     }
@@ -913,6 +915,8 @@ fn however_slow_an_app_is_nothing_stays_selected() {
                 let stand = Stand::new(kind, &before, after);
                 stand.app.borrow_mut().slow = Duration::from_millis(slow);
                 let outcome = stand.fix();
+                // What VOCO sent last is still to come.
+                stand.sleep(Duration::from_secs(20));
                 let what = format!("{kind:?} {slow} {before:?} {outcome:?}");
                 let spaced = |text: String| text.replace("  ", " ");
                 let whole = spaced(format!("{before}{after}"));
