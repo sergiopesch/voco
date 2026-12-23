@@ -656,6 +656,12 @@ def attempt(app, result, case):
         held = text_of(field).replace("\ufeff", "").replace("\xa0", " ")
         if held.rstrip("\n") not in (start, start.rsplit("\n", 1)[-1]):
             raise SetupFailed(f"the field held {held!r:.200}")
+    if SESSION == "login" and field is None and app.app in OFFICE and after in (None, "twice") and "\n" not in start:
+        # On a slow machine it may not have taken all of that yet.
+        held = app.text()
+        keyboard.tap(keyboard.END)
+        if held != start:
+            raise SetupFailed(f"the document held {held!r:.200}")
     if app.app.endswith("password") or app.app == "konsole" or field is None:
         wanted = "refused"
         if os.environ.get("VOCO_FIX_KEYS") == "1" and app.app != "konsole" and not app.app.endswith("password"):
