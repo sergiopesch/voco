@@ -13,6 +13,9 @@ All audio is synthetic speech, and the figures compare two versions of the rule.
 They don't say how often a person's fix will work. Both sets of the first study
 were used to tune this one; only the fresh set below was not.
 
+**On a test the rule's author never saw, it got no more right, only did less harm:**
+see [the sealed test](#the-sealed-test).
+
 ## Why fixes failed
 
 Of the first study's 1,926 tries, 194 said only the word, or spelled it without
@@ -116,3 +119,28 @@ These need a change of the product contract. None is built in.
 - Synthetic voices, English only, one recognizer, and sentences written by the
   rule's author.
 - `results/` has every try with each rule's outcome.
+
+## The sealed test
+
+Another author wrote 144 errors in 136 sentences, most of them kept because the
+recognizer mishears them, with voices the rule wasn't tuned on and noise in 28% of
+the fixes. The frozen rule was scored on it once. It is harder than the sets above,
+so only compare rules on it.
+
+| | Rule before | Frozen rule | With one word said alone |
+| --- | --- | --- | --- |
+| Right, of 1,542 | 474 | 458 | 478 |
+| Partly right | 60 | 64 | 65 |
+| The same word still wrong | 115 | 111 | 115 |
+| Damaged | 55 | 53 | 53 |
+| Refused | 838 | 856 | 831 |
+| Text already right, changed, of 1,584 | 329 | 308 | 309 |
+| Other texts changed, of 6,168 | 92 | 57 | 61 |
+
+Of the 1,542, 832 were misheard, and 58 of those came out right; of the 710 heard as
+said, 400 did. The last column takes a word said without "no" where it sounds much
+alike. Its limit was chosen on the 68 such tries of the tuning sets.
+
+More look-ahead for the recognizer, 1.12 s instead of 0.56 s, which a fix could
+afford, didn't help: on the 634 tries of the first held-out set, 454 instead of 449
+words of 2,593 were wrong and 334 instead of 346 fixes right.
