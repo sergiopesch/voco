@@ -231,13 +231,17 @@ belong in what it just typed and changes only that.
   why VOCO got it wrong. If it typed "send the draft" and you said graph, say
   "send the graph" or "No, graph".
 - You can also name both words: "change beach to pier", or "pier, not beach".
+- If VOCO keeps mishearing an everyday word, spell it after such a start: "It's
+  P, I, E, R".
 - When your fix ends with the new word, VOCO waits two seconds for more; press
   Super+Z again to go on at once.
 - Words that sound the same, such as sales and sails, are heard the same. When
   VOCO typed the wrong one, say it with the words around it. VOCO says that your
   text already has those words. Press Super+Z and say it once more, and VOCO
-  writes the other one. It can do that only when the word has a single everyday
-  twin.
+  writes the other one. "Change sales to sails" works the same way. VOCO can do
+  that only when the word has a single everyday twin.
+  "A" and "the" are heard as each other too, so say a fix from one to the other
+  twice as well.
 - VOCO may mishear the fix as well. If the word still isn't right, press Super+Z
   and say it again.
 - VOCO fixes only its last dictation, in the field you dictated into, with the

@@ -936,8 +936,12 @@ pub fn fix(pasted: &str, heard: &str) -> Result<Edit, NoChange> {
 
 /// The change to make when the person says again, at once, words the text
 /// already has: the one word of them that has a single other spelling of the
-/// same sound, as "sales" has "sails", gets it.
+/// same sound, as "sales" has "sails", gets it. So does a small word that was
+/// heard as another, as "the" is as "a".
 pub fn swap(pasted: &str, heard: &str) -> Option<Edit> {
+    if let Ok((edit, _)) = decided_with_letters(pasted, heard) {
+        return only_article(pasted, &edit).then_some(edit);
+    }
     let typed = words(pasted);
     let offset = typed.len().saturating_sub(WINDOW);
     let window = &typed[offset..];
@@ -1007,6 +1011,26 @@ fn spelled_out(heard: &str) -> Option<String> {
 /// The change, and whether the words it writes were the last ones heard. What
 /// was spelled counts as a word only where the letters as heard have no place.
 fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
+    let decided = decided_with_letters(pasted, heard)?;
+    match only_article(pasted, &decided.0) {
+        true => Err(NoChange::AlreadySo),
+        false => Ok(decided),
+    }
+}
+
+/// Whether the change is only "a" for "the", which are heard as one another. Said
+/// again, the person means it (`swap`).
+fn only_article(pasted: &str, edit: &Edit) -> bool {
+    let (typed, written) = (words(pasted), words(&edit.applied(pasted)));
+    let mut changed = typed.iter().zip(&written).filter(|(a, b)| a != b);
+    typed.len() == written.len()
+        && changed
+            .next()
+            .is_some_and(|(a, b)| [a, b].iter().all(|word| WEAK[0].contains(&word.as_str())))
+        && changed.next().is_none()
+}
+
+fn decided_with_letters(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
     decided_as_heard(pasted, heard).or_else(|refused| match spelled_out(heard) {
         Some(heard) => decided_as_heard(pasted, &heard),
         None => Err(refused),
@@ -1147,7 +1171,10 @@ fn decided_as_heard(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange>
                 by_sound::doubtful(old, new, (word, &heard_words[said]))
             })
     });
-    if doubtful {
+    // "Market in, not marketing" names both words: "not" isn't one to type.
+    let names_both = heard_words[heard.0..heard.1].contains(&"not".to_string())
+        && by_sound::names_both(window, &heard_words);
+    if doubtful || names_both {
         return by_sound(NoChange::NoPlace);
     }
     // A hesitation where a typed word stood, as in "at the, um, on Friday", is
@@ -1704,6 +1731,16 @@ mod tests {
         );
         assert_eq!(swapped("were torn"), None);
         assert_eq!(swapped("the sails of"), None);
+        // Nobody means "inn", and "a" is how "the" is heard until it is said twice.
+        let pasted = "The cats are in the kitchen.";
+        assert_eq!(swap(pasted, "cats are in the"), None);
+        assert_eq!(fix(pasted, "are in a kitchen"), Err(NoChange::AlreadySo));
+        assert_eq!(
+            swap(pasted, "are in a kitchen")
+                .map(|edit| edit.applied(pasted))
+                .as_deref(),
+            Some("The cats are in a kitchen.")
+        );
     }
 
     #[test]
@@ -1724,6 +1761,11 @@ mod tests {
                 "Turn left at the church.",
                 "Nut church. Search.",
                 "Turn left at the search.",
+            ),
+            (
+                "My sister works in the marketing town.",
+                "Market in, not marketing.",
+                "My sister works in the market in town.",
             ),
             // The opening.
             (
@@ -1789,6 +1831,11 @@ mod tests {
             ("The office in Boston is closed.", "It's BOSTO. N."),
             // Part of a word, written as letters.
             ("Meet me at the beach on Friday.", "No, the PR."),
+            // The same said twice names no two words.
+            (
+                "Her sun will sale across the bay.",
+                "Not sun will sail, sun will sail.",
+            ),
             // Small words, which are heard as one another.
             ("He said it was late.", "He said is."),
             (

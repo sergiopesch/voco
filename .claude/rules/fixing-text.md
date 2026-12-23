@@ -2,6 +2,7 @@
 paths:
   - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,fix_keys,fix_keys_tests,chord_keys,focused_window,correction,by_sound,text_sharing}.rs"
   - "apps/desktop/src-tauri/src/{pronunciations,same-sounding}.txt"
+  - "apps/desktop/src/lib/everyday-words.txt"
   - "apps/desktop/src/hooks/useFixText*.ts"
   - "apps/desktop/src/lib/fixListen*.ts"
   - "apps/desktop/src/components/TextSharing*.tsx"
@@ -73,26 +74,57 @@ with the harness that covers it ([proof](#proof)).
   is never written there: that was a new collateral change on those trials. A
   fix that ends with the new words is never `settled`: "on the old" would
   otherwise change "on the beach" while the person draws breath for "pier".
+- Once a place is found, `Both` decides which of its words are written.
+  - A small word heard as another small one (`WEAK`: "a" for "the") stays as typed
+    where a word that says something changes. "A" for "the" and nothing else is
+    offered like a word that sounds the same, and written when said again
+    (`only_article`): at the first asking it was no fix in any set and 12 changes
+    to text that was right.
+  - A second mistake in the phrase is fixed too (`further`) while the words
+    between are heard as typed and the heard word sounds like the typed one.
+    Between two typed anchors that excludes names, words that only gained or
+    lost an ending, and twins past the first word: with those, collateral on
+    the research's trials rose from 5 to 11.
+- The spelling refuses where it dropped a heard word that fits its neighbour
+  better than the words it would change (`doubtful`): "please have the cereal"
+  is about "add the serial", not about "add".
+- Letters said one by one count as a word only where they have no place as heard,
+  and only as an everyday word (`spelled_out`): the recognizer drops letters, and
+  the pronunciation list knows "lader" and "shep".
 - Where all of that refuses, `by_sound.rs` asks how alike the words sound. It
   only ever adds: never let it decide before the spelling has refused. Its limits
-  were measured ([study](../../research/fix-by-sound-2026-12/README.md)): on the
-  research's trials it makes 9 collateral changes of 1,480, up from 1, all
-  in text that was right already and misheard when said again. Looser limits
-  damage more than they fix, so run both sets of that study for a change here.
+  were measured ([first study](../../research/fix-by-sound-2026-12/README.md),
+  [second](../../research/fix-placement-2026-12/README.md)): on the research's
+  trials it makes 5 collateral changes of 1,480, all in text that was right
+  already and misheard when said again. Looser limits damage more than they fix,
+  also when the same fix is said twice, so run every set of the second study for
+  a change here.
+  - Most harm is a word misheard, not misplaced, so a heard word that may only be
+    the typed one is never written: one cut off at the end of the hearing, one
+    without its last t, d, s or z, a small word for a small word, a name in
+    another spelling, and letters such as "P.R.".
+  - After an opening alone, nothing says the place but the sound. There a word
+    people seldom fix, a common word, or one that begins with other sounds costs
+    more (`UNLIKELY`, `COMMON_GOES`): "No, John" changed "on" in other texts.
+  - The recognizer mishears the words that open or name a fix as well: "I met
+    pier", "we place base with bass", "nut beach pier". Then the word named as
+    wrong must be heard just as it is typed.
   - One word said without an opening or a typed word beside it never says its
     place: words that weren't about the text changed it in 6 of 100 trials.
   - A fix placed by sound is never `settled`: the next word may show another place.
   - A word that sounds like the typed one is heard as typed, so VOCO can't know
     that the person wants the other. The record keeps the swap it offered
     (`Pasted::offered`), any other fix clears it, and only the same swap asked for
-    next is made. Swapped at the first asking, it made 75 collateral changes.
+    next is made. Swapped at the first asking, it made 75 collateral changes. A
+    fix that names one word twice, as "change sales to sails" is heard, is offered
+    the same way (`named_twice`).
   - Generate both word lists only with `scripts/generate-word-sounds.py` from the
     pinned CMUdict, and keep their notices and those in
     `vendor/THIRD-PARTY-NOTICES.txt`.
 - `form` writes the decided words in the text's own form and never changes which
   words they are: punctuation, a sentence's capital and stop, and pairs of
-  quotation marks survive a word gained or lost, and a small word the recognizer
-  capitalized after a pause loses the capital.
+  quotation marks survive a word gained or lost, and an everyday word the
+  recognizer capitalized after a pause loses the capital. A name keeps it.
 - The record of pasted text follows `correlated_desktop_paste`, by recognition
   session. Another dictation's first paste starts a new record; a `no-mutation`
   or `rejected` paste typed nothing and adds nothing; an uncertain paste, or a

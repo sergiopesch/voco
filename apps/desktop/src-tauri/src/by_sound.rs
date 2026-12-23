@@ -531,7 +531,12 @@ struct Names {
 fn names(heard: &[String]) -> Vec<Names> {
     let all = heard.len();
     let mut found = Vec::new();
-    let mut add = |old: Range<usize>, new: Range<usize>, heard_wrong: bool| {
+    let article = |at: usize| ["a", "an", "the"].contains(&heard[at].as_str());
+    let mut add = |mut old: Range<usize>, new: Range<usize>, heard_wrong: bool| {
+        // "The beach to pier" leaves the article where it is.
+        if old.len() > 1 && article(old.start) && !new.is_empty() && !article(new.start) {
+            old.start += 1;
+        }
         if !old.is_empty() && !new.is_empty() {
             found.push(Names {
                 old,
@@ -566,7 +571,11 @@ fn names(heard: &[String]) -> Vec<Names> {
         }
     }
     match heard.iter().position(|word| word == "not") {
-        Some(0) => (2..all).for_each(|at| add(1..at, at..all, false)),
+        // What is said to be wrong isn't among the new words: "not sun will
+        // sail, sun will sail" is said twice.
+        Some(0) => (2..all)
+            .filter(|&at| common(&heard[1]) || !heard[at..].contains(&heard[1]) || at + 1 == all)
+            .for_each(|at| add(1..at, at..all, false)),
         Some(at) => add(at + 1..all, 0..at, false),
         None if all == 3 => {
             let misheard = |word: &String| NOT_MISHEARD.contains(&word.as_str());
@@ -579,6 +588,19 @@ fn names(heard: &[String]) -> Vec<Names> {
         None => {}
     }
     found
+}
+
+/// Whether all that was heard is one word or two in place of typed ones that
+/// sound like them: "market in, not marketing".
+pub fn names_both(window: &[String], heard: &[String]) -> bool {
+    let Some(at) = heard.iter().position(|word| word == "not") else {
+        return false;
+    };
+    let (new, old) = (&heard[..at], &heard[at + 1..]);
+    (1..=2).contains(&new.len())
+        && !old.is_empty()
+        && places(window, old).next().is_some()
+        && unalike(old, new) <= NAMED_NEW
 }
 
 /// Where a fix goes that names both words.
@@ -676,15 +698,11 @@ fn twin(window: &[String], run: &[String]) -> Option<(usize, &'static str)> {
     let (from, None) = (at.next()?, at.next()) else {
         return None;
     };
+    // Nobody means "inn" or "eye" by "in" and "I".
     let having: Vec<usize> = (0..run.len())
-        .filter(|&at| !twins(&run[at]).is_empty())
+        .filter(|&at| !twins(&run[at]).is_empty() && !seldom_fixed(&run[at..=at]))
         .collect();
-    let rare: Vec<usize> = having
-        .iter()
-        .copied()
-        .filter(|&at| !common(&run[at]))
-        .collect();
-    let [only] = (if rare.is_empty() { having } else { rare })[..] else {
+    let [only] = having[..] else {
         return None;
     };
     let [twin] = twins(&run[only]) else {
