@@ -111,8 +111,9 @@ with the harness that covers it ([proof](#proof)).
   - The recognizer mishears the words that open or name a fix as well: "I met
     pier", "we place base with bass", "nut beach pier". Then the word named as
     wrong must be heard just as it is typed.
-  - One word said without an opening or a typed word beside it never says its
-    place: words that weren't about the text changed it in 6 of 100 trials.
+  - One word that is all the person said, without an opening, may be a stray one.
+    It must sound much more alike (`ALONE_UNOPENED`): at the limit for an opened
+    word, words that weren't about the text changed it ten times as often.
   - A fix placed by sound is never `settled`: the next word may show another place.
   - A word that sounds like the typed one is heard as typed, so VOCO can't know
     that the person wants the other. The record keeps the swap it offered

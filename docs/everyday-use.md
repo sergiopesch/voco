@@ -229,7 +229,8 @@ belong in what it just typed and changes only that.
   the, at the pier on".
 - Less is enough when the wrong word sounds like the right one, which is mostly
   why VOCO got it wrong. If it typed "send the draft" and you said graph, say
-  "send the graph" or "No, graph".
+  "send the graph" or "No, graph". The word alone, "graph", is enough when the two
+  sound very much alike.
 - You can also name both words: "change beach to pier", or "pier, not beach".
 - If VOCO keeps mishearing an everyday word, spell it after such a start: "It's
   P, I, E, R".

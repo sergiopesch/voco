@@ -275,13 +275,17 @@ struct Candidate {
 
 /// The limits, on `unalike`. With two or more typed words heard beside the new
 /// one, with a single one, with a single one after an opening such as "no",
-/// and with none, which needs an opening.
+/// and with none after an opening.
 const BESIDE_TWO: f32 = 0.4;
 const BESIDE_ONE: f32 = 0.2;
 const BESIDE_ONE_OPENED: f32 = 0.4;
 const ALONE: f32 = 0.4;
 /// A word that sounds no more unlike than this may only be the typed one misheard.
 const DOUBTFUL: f32 = 0.45;
+/// The same where one word is all that was said, without an opening: nothing
+/// says that it is about this text. At 0.4, 3 more of 68 such fixes were right,
+/// and 30 of 1,345 other texts changed instead of 3.
+const ALONE_UNOPENED: f32 = 0.25;
 /// Alone, a word of three phonemes or fewer sounds like many others.
 const ALONE_SHORT: f32 = 0.35;
 /// The next most alike place must be this much less alike.
@@ -773,9 +777,7 @@ pub fn placed(window: &[String], heard: &[String], beginnings: &[usize]) -> Opti
     }
     for &from in beginnings {
         let heard = &heard[from..];
-        if (heard.len() > 1 || from > 0 && !heard.is_empty())
-            && places(window, heard).next().is_some()
-        {
+        if !heard.is_empty() && places(window, heard).next().is_some() {
             return Some(Sounded::Typed {
                 twin: twin(window, heard),
             });
@@ -815,8 +817,9 @@ pub fn placed(window: &[String], heard: &[String], beginnings: &[usize]) -> Opti
             best(beside(window, heard), limit, MARGIN)
         };
         let word = || {
-            (opened && (1..=2).contains(&heard.len()))
-                .then(|| best(alone(window, heard), ALONE, MARGIN))
+            let limit = if opened { ALONE } else { ALONE_UNOPENED };
+            (heard.len() == 1 || opened && heard.len() == 2)
+                .then(|| best(alone(window, heard), limit, MARGIN))
                 .flatten()
                 .filter(|found| {
                     let short = heard.len() == 1 && first(&heard[0]).chars().count() <= 3;
@@ -917,6 +920,23 @@ mod tests {
         // Two places that sound as alike.
         let twice = "The draft is here and the raft is there.";
         assert_eq!(sounded(twice, "no graft", &[1, 0]), None);
+    }
+
+    #[test]
+    fn one_word_said_alone_goes_only_where_it_sounds_much_alike() {
+        let typed = "The bill should be taken with water";
+        assert_eq!(
+            sounded(typed, "pill", &[0]).as_deref(),
+            Some("the pill should be taken with water")
+        );
+        // After an opening more may differ.
+        let typed = "send the giraffe to the printer";
+        assert_eq!(sounded(typed, "graph", &[0]), None);
+        for stray in ["um", "yes", "okay", "hello"] {
+            assert_eq!(sounded(typed, stray, &[0]), None, "{stray}");
+        }
+        // Two words need one of them typed, or an opening.
+        assert_eq!(sounded("the bill came", "pill game", &[0]), None);
     }
 
     #[test]

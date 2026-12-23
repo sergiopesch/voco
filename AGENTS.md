@@ -47,8 +47,8 @@ every change; the rules for one area are in the files listed under
     research/fix-by-sound-2026-12): beside a typed word heard as typed, after an
     opening such as "no" or "I meant", or where the person names both words, as in
     "change beach to pier". The typed word must sound like the new one, or like
-    the one named as wrong, and nothing else nearly as much. Never one word said
-    alone. Words the text has already change nothing the first time; said again at
+    the one named as wrong, and nothing else nearly as much. One word said alone
+    must sound closer still. Words the text has already change nothing the first time; said again at
     once, the one word of them that sounds like a single other becomes that one.
   - The field must be the focused, editable text of the active window, read
     through the accessibility bus (`fix_field.rs`), with nothing selected and
