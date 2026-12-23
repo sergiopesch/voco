@@ -10,12 +10,13 @@ use crate::fix_keys::Chord;
 /// After a run, and within a long one. A key the person presses while VOCO
 /// holds Control would be a shortcut, such as Ctrl+W, and one pressed while a
 /// page is selected would replace the page, so a run goes out as one burst. A
-/// long one still needs pauses: the kernel keeps some 64 events for a
-/// compositor that hasn't read them, and drops them all when more come.
+/// long one still needs pauses, longer on the kernel's keyboard
+/// (virtual_keyboard.rs).
 pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(1);
 
-/// So many presses without a pause.
-const AT_ONCE: usize = 16;
+/// So many presses without a pause: half of what the kernel keeps for a
+/// compositor that hasn't read them.
+pub(crate) const AT_ONCE: usize = 8;
 
 /// Every key a chord may use, for a keyboard that declares its keys.
 pub(crate) const KEYS: [KeyCode; 8] = [

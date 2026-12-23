@@ -187,6 +187,12 @@ pub fn paste(modifier_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteE
     result
 }
 
+/// How long a compositor may take to read a burst of a run. The kernel keeps 64
+/// events for it, four for each press, and drops them all when more come. A
+/// millisecond lost up to 49 of 60 presses in a slow Plasma, and the fix then
+/// ended with half the text still selected.
+const READ_BY_THEN: Duration = Duration::from_millis(16);
+
 /// Sends the chords of a fix by keys. True when all went out.
 pub(crate) fn chords(
     chords: &[crate::fix_keys::Chord],
@@ -208,13 +214,19 @@ pub(crate) fn chords(
                 .map_err(|error| error.to_string())
         },
         other_held,
-        || std::thread::sleep(crate::chord_keys::GAP),
+        || std::thread::sleep(READ_BY_THEN),
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_of_chords_is_half_of_what_the_kernel_keeps() {
+        // A press is a key down and up, each with the event that ends it.
+        assert_eq!(crate::chord_keys::AT_ONCE * 4, 64 / 2);
+    }
 
     #[test]
     fn paste_is_shift_insert_and_nothing_else() {

@@ -106,6 +106,11 @@ a modifier is held, and lets go of its own modifiers whatever happens.
   - Ensure it exists before the clipboard copy, so a missing device is a
     `no-mutation` failure; after an emit error, release Shift and drop it so the
     next paste recreates it.
+- The kernel keeps 64 events for a compositor that hasn't read them, four for
+  each press, and drops them all when more come. So a fix's long run goes out 8
+  presses at a time, 16 ms apart (`READ_BY_THEN`). In bursts of 16, 1 ms apart, a
+  Plasma on a slow machine got 11 of 60 presses, and Kate kept half the text
+  selected.
 - `/dev/uinput` access comes only from the packaged `uaccess` udev rule: the
   user of the active local session, with no group, daemon, socket or service.
   Package hooks apply it only by loading `uinput` and reloading and
