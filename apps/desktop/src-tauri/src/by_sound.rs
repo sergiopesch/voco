@@ -128,19 +128,28 @@ fn first(word: &str) -> String {
 /// Sounds the recognizer takes for one another.
 const NEAR: &str = "pb td kg fv sz xZ cj ty mn nq lr wv xs cx tf dy ty jd ct bv hf";
 
+/// What each sound for each other costs. A fix that names both words compares
+/// thousands of pairs, so they are looked up.
+static UNLIKE: LazyLock<Vec<[f32; 128]>> = LazyLock::new(|| {
+    let mut costs = vec![[1.0; 128]; 128];
+    for a in b'A'..=b'Z' {
+        for b in b'A'..=b'Z' {
+            costs[a as usize][b as usize] = 0.5;
+        }
+    }
+    for pair in NEAR.split(' ').map(str::as_bytes) {
+        let (a, b) = (pair[0] as usize, pair[1] as usize);
+        costs[a][b] = 0.4;
+        costs[b][a] = 0.4;
+    }
+    (0..128).for_each(|same| costs[same][same] = 0.0);
+    costs
+});
+
 fn unlike(a: char, b: char) -> f32 {
-    let near = |x: char, y: char| {
-        NEAR.split(' ')
-            .any(|pair| pair.starts_with(x) && pair.ends_with(y))
-    };
-    if a == b {
-        0.0
-    } else if a.is_ascii_uppercase() && b.is_ascii_uppercase() {
-        0.5
-    } else if near(a, b) || near(b, a) {
-        0.4
-    } else {
-        1.0
+    match UNLIKE.get(a as usize).and_then(|row| row.get(b as usize)) {
+        Some(cost) => *cost,
+        None => f32::from(a != b),
     }
 }
 
@@ -593,6 +602,13 @@ fn named(window: &[String], heard: &[String]) -> Option<Change> {
                 if typed == put || typed != old && (heard_wrong || all_common(typed)) {
                     continue;
                 }
+                let uneven = if size == old.len() { 0.0 } else { UNEVEN };
+                let misheard = if typed == old { 0.0 } else { 0.01 };
+                let wrong = unalike(typed, old) + uneven + misheard;
+                // Too far off to go, or to be another place.
+                if wrong > NAMED + NAMED_MARGIN {
+                    continue;
+                }
                 let apart = unalike(typed, put);
                 // One heard as typed is only what the person means when it could
                 // be: "I do not think the" names nothing.
@@ -606,10 +622,8 @@ fn named(window: &[String], heard: &[String]) -> Option<Change> {
                     // Neither word is typed: both must sound like the one that is.
                     continue;
                 }
-                let uneven = if size == old.len() { 0.0 } else { UNEVEN };
-                let misheard = if typed == old { 0.0 } else { 0.01 };
                 found.push(Candidate {
-                    unalike: unalike(typed, old) + uneven + misheard,
+                    unalike: wrong,
                     change: Change {
                         a,
                         b: a + size,
