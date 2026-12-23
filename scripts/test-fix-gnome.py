@@ -5,7 +5,8 @@ microphone and fields of real toolkits in a nested GNOME Shell with VOCO's compa
       scripts/test-application-delivery.sh
 
 VOCO_DELIVERY_PLATFORM=sway runs it in Sway, whose own bindings run `voco --toggle` and `voco --fix`
-on the same keys, and where VOCO types with the keyboard it makes inside Sway.
+on the same keys, and where VOCO types with the keyboard it makes inside Sway. test-fix-login.sh
+runs it in the login of a throwaway machine, such as Hyprland's, which starts on nothing less.
 
 On GNOME the Shell takes Super+X and Super+Z as pressed on its keyboard, and the companion passes them on
 and types VOCO's pastes; the namespace has no /dev/input and a null /dev/uinput, so nothing else
@@ -37,8 +38,10 @@ root = Path(sys.argv[1]); out = root / 'evidence'
 repo = Path(__file__).resolve().parent.parent
 clips = repo / 'tests/fixtures/fix-speech'
 platform = os.environ['VOCO_DELIVERY_PLATFORM']
+# A whole login on a throwaway machine (test-fix-login.sh): its own compositor, keys, bars and notifications.
+login = platform == 'login'
 assert os.environ['HOME'] == str(root / 'home')
-assert not Path('/dev/input').exists() and os.path.samefile('/dev/uinput', '/dev/null')
+assert login or not Path('/dev/input').exists() and os.path.samefile('/dev/uinput', '/dev/null')
 scripted = os.environ.get('VOCO_FIX_RECOGNIZER') == 'scripted'
 SENTENCES = dict(re.findall(r'^\| `(\w+)\.wav` \| (.+?) \|$', (clips / 'README.md').read_text(), re.M))
 # The keys, by their kernel codes, that type the letters VOCO's shortcuts name in the layout under test. A Russian layout types none of them, and its
@@ -49,6 +52,8 @@ trace_path = root / 'state/voco/hotkey-trace.jsonl'
 MEET, SEND = "Let's meet at the %s on Thursday afternoon. ", 'Please send the %s report to Martin. '
 # "Fix text with the clipboard" in Settings, off for a new user.
 with_clipboard = os.environ.get('VOCO_FIX_CLIPBOARD', '1') != '0'
+# How many times as long an emulated machine may take.
+SLOWNESS = float(os.environ.get('VOCO_FIX_SLOWNESS', '1'))
 steps, processes, notices, kept = [], [], [], []
 report = {'steps': steps, 'passed': False}
 
@@ -69,7 +74,7 @@ def pump(seconds):
 
 
 def wait_for(done, what, timeout=20):
-    end = time.monotonic() + timeout
+    end = time.monotonic() + timeout * SLOWNESS
     while not done():
         assert time.monotonic() < end, 'Timed out waiting for ' + what
         assert app is None or app.poll() is None, 'VOCO exited'
@@ -133,7 +138,7 @@ class Field:
 
     def ask(self, command='read'):
         self.child.stdin.write(command.encode() + b'\n')
-        assert select.select([self.child.stdout], [], [], 5)[0], 'The field did not answer'
+        assert select.select([self.child.stdout], [], [], 5 * SLOWNESS)[0], 'The field did not answer'
         return {'focus': None, 'entry': None, **json.loads(self.child.stdout.readline())}
 
     def text(self):
@@ -266,6 +271,22 @@ class Mutter:
             time.sleep(wait)
 
 
+class Kernel:
+    """A keyboard of the kernel's own, which a login's compositor takes as it takes a person's."""
+    KEYS = dict(super=125, alt=56, shift=42)
+
+    def __init__(self):
+        sys.path.insert(0, str(repo / 'scripts'))
+        from fix_text_session import KernelKeyboard
+        self.device = KernelKeyboard()
+
+    def chord(self, modifier, letter, gap, hold):
+        for code, pressed, wait in ((self.KEYS[modifier], True, gap), (LETTERS[letter], True, hold),
+                                    (LETTERS[letter], False, .002), (self.KEYS[modifier], False, 0)):
+            self.device.key(code, pressed)
+            time.sleep(wait)
+
+
 def press(chord, gap=.05, hold=.02):
     """As a hand does it: the modifier goes down before the letter."""
     keyboard.chord(*chord.split('+'), gap, hold)
@@ -308,7 +329,7 @@ def fix(field, step, start, clip, title, wanted, stop=None):
 
 def answer(field, step, before, seen, title, wanted, ended, recordings=1):
     changed = None
-    end = time.monotonic() + 20
+    end = time.monotonic() + 20 * SLOWNESS
     while time.monotonic() < end and len(notices) == seen:
         if title == 'Text fixed' and changed is None and field.text() == wanted:
             changed = time.monotonic()
@@ -649,14 +670,14 @@ def start_voco():
     before = counts()
     started = launch('voco', [str(root / 'voco')], stdout=None, env={**os.environ, **shim, 'RUST_LOG': 'info', 'VOCO_HOTKEY_TRACE': '1'})
     wait_for(lambda: counts()['frontend_hotkey_listener_registered'] > before['frontend_hotkey_listener_registered'], 'VOCO to start', timeout=60)
-    pump(8)  # The companion attaches, and the model loads.
+    pump(8 * SLOWNESS)  # The companion attaches, and the model loads.
     return started
 
 
 
 app = None
 try:
-    keyboard = Mutter() if os.environ['VOCO_DELIVERY_KEYBOARD_DISPLAY'] == 'mutter' else XTest()
+    keyboard = Kernel() if login else Mutter() if os.environ['VOCO_DELIVERY_KEYBOARD_DISPLAY'] == 'mutter' else XTest()
     show_notifications()
     runtime = Path(os.environ['XDG_RUNTIME_DIR'])
     per_user = Path(f'/run/user/{os.getuid()}/pulse')

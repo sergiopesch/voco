@@ -283,7 +283,7 @@ if [[ ${1:-} == --session ]]; then
     # KWin names its windows only to a program whose installed entry asks for that.
     mkdir -p "${XDG_DATA_HOME:?}/applications"
     sed "s|^Exec=.*|Exec=$fixture/voco|" "$ROOT_DIR/packaging/tauri/VOCO.desktop" > "$XDG_DATA_HOME/applications/VOCO.desktop"
-    kbuildsycoca5 > "$fixture/evidence/sycoca.log" 2>&1
+    "$(command -v kbuildsycoca6 || echo kbuildsycoca5)" > "$fixture/evidence/sycoca.log" 2>&1
     log=$fixture/evidence/kwin.log
     "$fixture/kwin_wayland" --x11-display :0 --width 1200 --height 800 --socket voco-delivery --no-lockscreen --xwayland > "$log" 2>&1 &
     for _ in {1..200}; do [[ -S $XDG_RUNTIME_DIR/voco-delivery ]] && gdbus introspect --session --dest org.kde.kglobalaccel --object-path /kglobalaccel > /dev/null 2>&1 && break; sleep .05; done

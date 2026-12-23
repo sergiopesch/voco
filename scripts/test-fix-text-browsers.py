@@ -48,7 +48,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
-    DISPLAY, FIXED, PASTED, GnomeWayland, active, chosen, focused_field, gtk_field, private, probe, pump, run_fix,
+    DISPLAY, FIXED, PASTED, PYTHON, GnomeWayland, active, chosen, focused_field, gtk_field, private, probe, pump, run_fix,
     text_of, type_text,
 )
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
@@ -163,7 +163,7 @@ def program(app):
     """The browser under test, or None."""
     named = os.environ.get("VOCO_FIX_" + app.upper())
     names = {"chromium": ("google-chrome", "chromium", "chromium-browser"), "firefox": ("firefox",),
-             "electron": ("electron",), "vscode": ("code",), "webkit": ("/usr/bin/python3.12",)}[app]
+             "electron": ("electron",), "vscode": ("code",), "webkit": (PYTHON,)}[app]
     return next((found for found in (shutil.which(name) for name in ([named] if named else names)) if found), None)
 
 
@@ -186,7 +186,7 @@ def web_command(app, url, folder, env):
             file.writelines(f"user_pref({json.dumps(name)}, {json.dumps(value)});\n" for name, value in FIREFOX_PREFS.items())
         return [program(app), "--no-remote", "--profile", folder, url]
     env["GDK_BACKEND"] = "wayland"
-    return ["/usr/bin/python3.12", "-c", WEBKIT, url]
+    return [PYTHON, "-c", WEBKIT, url]
 
 
 ACCESSIBILITY_VARIABLES = ("QT_ACCESSIBILITY", "GNOME_ACCESSIBILITY", "ACCESSIBILITY_ENABLED", "NO_AT_BRIDGE",

@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fix_text_session import DISPLAY, PASTED, GnomeWayland, focused_window, private, pump, run_fix  # noqa: E402
+from fix_text_session import DISPLAY, PASTED, PYTHON, GnomeWayland, focused_window, private, pump, run_fix  # noqa: E402
 
 RAW = """import os, sys, tty
 tty.setraw(0)
@@ -48,7 +48,7 @@ TERMINALS = {
     "konsole": ["konsole", "--separate", "--nofork", "-e"],
     # Ubuntu's gnome-terminal is a script around the real one.
     "gnome-terminal": [shutil.which("gnome-terminal.real") or "gnome-terminal", "--wait", "--"],
-    "vte": ["/usr/bin/python3.12", "-c", VTE],
+    "vte": [PYTHON, "-c", VTE],
     "kitty": ["kitty"], "foot": ["foot"], "alacritty": ["alacritty", "-e"],
 }
 PROGRAMS = ("raw", "bash", "zsh", "fish", "python", "cat", "vim", "vim-normal", "less")
@@ -83,7 +83,7 @@ def paste(keyboard, x_env, text):
 def command(program, folder):
     out, note = f"{folder}/ran", f"{folder}/note.txt"
     if program == "raw":
-        return ["/usr/bin/python3.12", "-c", RAW, f"{folder}/raw"]
+        return [PYTHON, "-c", RAW, f"{folder}/raw"]
     if program == "bash":
         return ["bash", "--norc", "-i"]
     if program == "zsh":
@@ -91,7 +91,7 @@ def command(program, folder):
     if program == "fish":
         return ["fish", "--no-config", "-i"]
     if program == "python":
-        return ["/usr/bin/python3.12", "-q"]
+        return [PYTHON, "-q"]
     if program == "cat":
         return ["bash", "-c", f"exec cat > {out}"]
     if program == "less":

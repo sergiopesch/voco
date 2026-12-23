@@ -12,10 +12,12 @@ back. Exits non-zero when any case fails.
 
 VOCO_FIX_SESSION picks the session: gnome-wayland (default), a headless GNOME
 Shell; kwin-wayland, KWin on a private Xvfb; or x11, a private Xvfb with KWin
-or Openbox. In x11, VOCO_FIX_OWN_PASTE=1 leaves the copy and the paste keys to
-VOCO itself, through all of fix.rs, instead of the harness.
+or Openbox; or login, the desktop this runs in, a whole login on a throwaway
+machine with /dev/uinput. In x11, VOCO_FIX_OWN_PASTE=1 leaves the copy and the
+paste keys to VOCO itself, through all of fix.rs, instead of the harness; in
+login it is always so, and which window has the keys is VOCO's to find out too.
 VOCO_FIX_FIELDS and VOCO_FIX_CASES name fields and cases, and VOCO_FIX_REPEATS
-runs them again. VOCO_FIX_RESULTS writes every result as JSON
+runs them again. VOCO_FIX_PATIENCE is the seconds more a window gets to open. VOCO_FIX_RESULTS writes every result as JSON
 lines. GTK's own fields are test-fix-text.py's.
 
 A field is `app[@platform][+condition]`. Without them the app starts as the
@@ -29,6 +31,7 @@ or lets nothing change it, is SAFE by a refusal that leaves it untouched, which
 is never counted as a pass. An app's text is read without the accessibility interface, which they often don't offer: from
 the synthetic field itself, or by Ctrl+A and Ctrl+C.
 """
+import contextlib
 import itertools
 import json
 import os
@@ -43,15 +46,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
-    DISPLAY, FIXED, HEARD, PASTED, GnomeWayland, chosen, copied, copy, focused_field, private, probe, pump,
+    DISPLAY, FIXED, HEARD, PASTED, PYTHON, GnomeWayland, Login, chosen, copied, copy, focused_field, private, probe, pump,
     run_fix, text_of, type_text,
 )
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
 SESSION = os.environ.get("VOCO_FIX_SESSION", "gnome-wayland")
+if SESSION == "login":
+    os.environ["VOCO_FIX_OWN_PASTE"] = "1"
 OWN_PASTE = os.environ.get("VOCO_FIX_OWN_PASTE") == "1"
-if OWN_PASTE and SESSION != "x11":
+if OWN_PASTE and SESSION not in ("x11", "login"):
     sys.exit("VOCO's own paste needs VOCO_FIX_SESSION=x11: elsewhere it types into the login's seat")
+# The Plasma whose KWin this is, which LibreOffice and KDE's apps ask for.
+KDE = "6" if shutil.which("kbuildsycoca6") else "5"
+NOTHING_COPIED = "voco-fix-nothing-copied"
 QT_FIELD = str(Path(__file__).resolve().parent / "fixtures" / "fix-text-qt.py")
 
 
@@ -176,7 +184,7 @@ CASES_ALL = {
 CASES = {name: CASES_ALL[name] for name in chosen("VOCO_FIX_CASES", CASES_ALL)}
 # The system's Qt 5 and Qt 6, and with VOCO_FIX_QT_PYTHON, a Python with a
 # PyQt6 of its own, another Qt 6 as qtnew-*.
-QT_PYTHON = {"qt5": "/usr/bin/python3.12", "qt6": "/usr/bin/python3.12", "qtnew": os.environ.get("VOCO_FIX_QT_PYTHON")}
+QT_PYTHON = {"qt5": PYTHON, "qt6": PYTHON, "qtnew": os.environ.get("VOCO_FIX_QT_PYTHON")}
 QT_FIELDS = {f"{qt}-{widget}": (qt, widget) for qt, python in QT_PYTHON.items() if python
              for widget in ("line", "plain", "rich", "password", "quick") if (qt, widget) != ("qt5", "quick")}
 OFFICE = {"writer": ("--writer", None), "writer-qt6": ("--writer", "qt6"), "calc": ("--calc", None),
@@ -392,6 +400,8 @@ class Native:
             raise RuntimeError("the app's window never became active")
         pump(4 if self.app in OFFICE else SCREENS[self.app][1] if self.app in SCREENS
              else 1.5 if self.app not in QT_FIELDS else 0.5)
+        # For a machine that a window takes seconds on, as an emulated one.
+        pump(float(os.environ.get("VOCO_FIX_PATIENCE", "0")))
         if self.app in SCREENS and self.process:
             # The one of its windows that opened last.
             self.session.activate(self.pids())
@@ -442,13 +452,19 @@ class Native:
         if self.app in QT_FIELDS:
             pump(0.15)
             return self.state().get("text")
-        marker = copy(self.x_env, "voco-fix-nothing-copied")
-        self.keyboard.hold(self.keyboard.CONTROL, [self.keyboard.A])
-        pump(0.15)
-        self.keyboard.hold(self.keyboard.CONTROL, [self.keyboard.C])
-        pump(0.5)
-        text = copied(self.x_env)
-        marker.terminate()
+        for _ in range(3):
+            marker = copy(self.x_env, NOTHING_COPIED)
+            self.keyboard.hold(self.keyboard.CONTROL, [self.keyboard.A])
+            pump(0.15)
+            self.keyboard.hold(self.keyboard.CONTROL, [self.keyboard.C])
+            pump(0.5)
+            text = copied(self.x_env)
+            marker.terminate()
+            # On Plasma 6.4 and later wl-copy opens a window that may still
+            # have had these keys. An empty field copies nothing each time.
+            if text != NOTHING_COPIED:
+                break
+            pump(0.5)
         return text and text.replace("\r\n", "\n").rstrip("\n")
 
     def close(self):
@@ -598,7 +614,7 @@ def attempt(app, result, case):
             # A fix by keys may reach it. Refusing it untouched is safe.
             wanted = shown
             result["byKeys"] = True
-    if not lets_change(app.app):
+    if not lets_change(app.app) and "byKeys" not in result:
         wanted = "refused"
     result["wanted"] = wanted
     markup = state.get("html")
@@ -697,7 +713,7 @@ class PrivateX:
         self.x_env = {"DISPLAY": self.display, "XAUTHORITY": self.authority}
         self.app_env = {**self.x_env, "XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "KDE" if kde else "Openbox"}
         if kde:
-            self.app_env.update(KDE_FULL_SESSION="true", KDE_SESSION_VERSION="5")
+            self.app_env.update(KDE_FULL_SESSION="true", KDE_SESSION_VERSION=KDE)
         self.activation_env(self.app_env)
         self.spawn([self.desktop], self.app_env)
         pump(4)
@@ -729,7 +745,7 @@ class KwinWayland(PrivateX):
         socket = os.path.join(os.environ["XDG_RUNTIME_DIR"], DISPLAY)
         told = os.path.join(os.environ["XDG_RUNTIME_DIR"], "kwin-env")
         desktop = {"XDG_SESSION_TYPE": "wayland", "XDG_CURRENT_DESKTOP": "KDE", "KDE_FULL_SESSION": "true",
-                   "KDE_SESSION_VERSION": "5",
+                   "KDE_SESSION_VERSION": KDE,
                    # KWin names its windows to VOCO by VOCO's desktop entry.
                    "KWIN_WAYLAND_NO_PERMISSION_CHECKS": "1"}
         # A copy has none of the file capabilities the package gives it, which
@@ -781,7 +797,7 @@ def safe(result):
 def main():
     results = []
     record = open(os.environ["VOCO_FIX_RESULTS"], "a") if os.environ.get("VOCO_FIX_RESULTS") else None
-    with private({"gnome-wayland": GnomeWayland, "x11": PrivateX, "kwin-wayland": KwinWayland}[SESSION]) as session:
+    with (contextlib.nullcontext(Login()) if SESSION == "login" else private({"gnome-wayland": GnomeWayland, "x11": PrivateX, "kwin-wayland": KwinWayland}[SESSION])) as session:
         Atspi.init()
         for repeat, field in itertools.product(range(int(os.environ.get("VOCO_FIX_REPEATS", "1"))), FIELDS):
             for name, case in CASES.items():
