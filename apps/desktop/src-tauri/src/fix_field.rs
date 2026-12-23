@@ -171,6 +171,8 @@ pub enum Refusal {
     PasteHeldBack,
     /// The screen locked, or another login took the seat, during the fix.
     Locked,
+    /// The keys move by whole cells there, as in a spreadsheet on a web page.
+    Cells,
     /// The app shares nothing, and VOCO can't tell what it is or
     /// knows it as one its keys mustn't ask (focused_window.rs).
     UnknownWindow,
@@ -217,6 +219,7 @@ impl Refusal {
             Self::CantRemove => "This app doesn't let VOCO take words out. Correct them by hand.",
             Self::PasteHeldBack => "VOCO couldn't paste the change. Let go of every key and press the fix shortcut again.",
             Self::Locked => crate::fix::LOCKED,
+            Self::Cells => "VOCO can't fix text in a spreadsheet's cells. Correct it by hand.",
             Self::UnknownWindow => "This app doesn't share its text, so VOCO can't fix it here. Correct it by hand.",
         }
     }

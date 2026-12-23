@@ -17,6 +17,8 @@ enum Kind {
     Copies,
     /// Also copies the line where nothing is selected, as code editors do.
     CopiesLine,
+    /// The same without the line's break, as CodeMirror 6.
+    CopiesBareLine,
     /// Leaves the last space out of what it copies, as Quill does.
     HidesSpace,
     /// Shows nothing, whatever is selected.
@@ -29,7 +31,15 @@ enum Kind {
     LeavesCaret,
     /// A terminal in a page: these are the keys its program was sent.
     Terminal,
+    /// The same, with all of its text selected in it.
+    TerminalSelected,
+    /// A page of cells, three in a row, the dictation in the middle one of the
+    /// third row: caret and anchor count cells. It copies as slowly as
+    /// `copies_after`.
+    Cells,
 }
+
+const CELL: usize = 7;
 
 struct App {
     kind: Kind,
@@ -50,6 +60,8 @@ struct App {
     /// So many copies hold only the selection's last character: it has followed
     /// only the first step back.
     halfway: usize,
+    /// Copies that never reach the clipboard first, as on a busy machine.
+    copies_after: usize,
 }
 
 type Moment = Box<dyn Fn(&mut App, &Cell<u32>, &Cell<bool>)>;
@@ -92,6 +104,7 @@ impl Stand {
                 behind: 0,
                 to_go: 0,
                 halfway: 0,
+                copies_after: 0,
             }),
             clipboard: RefCell::new("something else".into()),
             window: Cell::new(1),
@@ -159,8 +172,52 @@ impl App {
         at
     }
 
+    fn cells(&self) -> String {
+        let (from, to) = (self.caret.min(self.anchor), self.caret.max(self.anchor));
+        let (left, right) = ((from % 3).min(to % 3), (from % 3).max(to % 3));
+        let row = |row: usize| {
+            let cell = |column| match row * 3 + column {
+                CELL => self.text.iter().collect(),
+                other if other < CELL => format!("cell {other}"),
+                _ => String::new(),
+            };
+            (left..=right).map(cell).collect::<Vec<_>>().join("\t")
+        };
+        (from / 3..=to / 3).map(row).collect::<Vec<_>>().join("\n")
+    }
+
+    fn cell_key(&mut self, chord: Chord, clipboard: &mut String) {
+        let column = self.caret % 3;
+        self.caret = match chord {
+            Chord::Copy if self.copies_after > 0 => {
+                self.copies_after -= 1;
+                return;
+            }
+            Chord::Copy => {
+                *clipboard = self.cells();
+                return;
+            }
+            Chord::Up(_) => column,
+            Chord::Down(_) => 27 + column,
+            Chord::Home | Chord::Words(_) => self.caret - column,
+            Chord::Back(times) => self.caret - column.min(times),
+            Chord::Forth(_) => self.caret + usize::from(column < 2),
+            // From the cell that was chosen, not the last of the range.
+            Chord::Right => self.anchor + usize::from(self.anchor % 3 < 2),
+        };
+        if chord == Chord::Right {
+            self.anchor = self.caret;
+        }
+    }
+
     fn key(&mut self, chord: Chord, clipboard: &mut String) {
-        if self.kind == Kind::Terminal {
+        if self.kind == Kind::Cells {
+            return self.cell_key(chord, clipboard);
+        }
+        if self.kind == Kind::TerminalSelected && chord == Chord::Copy {
+            *clipboard = self.text.iter().collect();
+        }
+        if matches!(self.kind, Kind::Terminal | Kind::TerminalSelected) {
             if !matches!(chord, Chord::Up(_) | Chord::Down(_) | Chord::Copy) {
                 self.program.push(chord);
             }
@@ -193,6 +250,10 @@ impl App {
                     self.anchor = 0;
                 } else if self.kind == Kind::CopiesLine {
                     *clipboard = self.text.iter().collect::<String>() + "\n";
+                } else if self.kind == Kind::CopiesBareLine {
+                    let text: String = self.text.iter().collect();
+                    let from = text[..].rfind('\n').map_or(0, |at| at + 1);
+                    *clipboard = text[from..].into();
                 }
             }
             Chord::Right => {
@@ -351,6 +412,46 @@ fn a_terminal_or_a_password_gets_no_key_that_does_anything() {
         let app = field.app.borrow();
         assert_eq!(app.caret, app.anchor, "{kind:?} is left selected");
         assert_eq!(*field.clipboard.borrow(), PASTED);
+    }
+}
+
+/// What the person selected in a terminal on a page copies again and again, and
+/// may be the dictation: nothing says then that it isn't a terminal.
+#[test]
+fn a_dictation_selected_in_a_terminal_gets_no_key_that_does_anything() {
+    for before in ["", "$ echo "] {
+        let shell = Stand::new(Kind::TerminalSelected, &format!("{before}{PASTED}"), "");
+        assert_eq!(shell.fix(), refused(Refusal::NotShared));
+        assert!(shell.app.borrow().program.is_empty());
+    }
+}
+
+/// CodeMirror's line without its break can't be told from that where the line
+/// is all of the text; with another line before it, it can.
+#[test]
+fn an_editor_that_copies_its_bare_line_is_fixed_where_it_shows_more() {
+    let method = Method::Keys;
+    let two = Stand::new(Kind::CopiesBareLine, &format!("One\nTwo {PASTED}"), "");
+    assert_eq!(two.fix(), FieldOutcome::Changed { method });
+    assert_eq!(two.text(), format!("One\nTwo {FIXED}"));
+    let one = Stand::new(Kind::CopiesBareLine, &format!("Two {PASTED}"), "");
+    assert_eq!(one.fix(), refused(Refusal::NotShared));
+    let app = one.app.borrow();
+    assert_eq!((app.caret, app.anchor), (app.text.len(), app.text.len()));
+}
+
+/// A cell's column ends with the dictation, as a text would.
+#[test]
+fn cells_on_a_page_refuse_and_keep_what_they_hold() {
+    // The first copy may come too late to say that something is chosen.
+    for copies_after in 0..2 {
+        let sheet = Stand::new(Kind::Cells, PASTED, "");
+        {
+            let mut app = sheet.app.borrow_mut();
+            (app.caret, app.anchor, app.copies_after) = (CELL, CELL, copies_after);
+        }
+        assert_eq!(sheet.fix(), refused(Refusal::Cells), "{copies_after}");
+        assert_eq!(sheet.text(), PASTED);
     }
 }
 

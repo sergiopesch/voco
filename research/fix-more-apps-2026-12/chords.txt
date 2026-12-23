@@ -1,0 +1,22 @@
+left the page: Home/1 Home/1
+3984 keys and modifiers tried
+input
+   {"key":"Home","mods":"Shift","selects":"some words meet me at the beach on Friday ","xterm":"\u001b[1;2H","hterm":""}
+   {"key":"Home","mods":"Ctrl+Shift","selects":"some words meet me at the beach on Friday ","xterm":"\u001b[1;6H","hterm":""}
+   {"key":"ArrowLeft","mods":"Shift","selects":" ","xterm":"\u001b[1;2D","hterm":"\u001b[1;2D"}
+   {"key":"ArrowLeft","mods":"Ctrl+Shift","selects":"Friday ","xterm":"\u001b[1;6D","hterm":"\u001b[1;6D"}
+   {"key":"ArrowUp","mods":"Shift","selects":"some words meet me at the beach on Friday ","xterm":"\u001b[1;2A","hterm":""}
+   {"key":"ArrowUp","mods":"Ctrl+Shift","selects":"some words meet me at the beach on Friday ","xterm":"\u001b[1;6A","hterm":""}
+   {"key":"a","mods":"Ctrl","selects":"some words meet me at the beach on Friday ","xterm":"\u0001","hterm":"\u0001"}
+textarea
+   {"key":"PageUp","mods":"Shift","selects":"some words\nmeet me at the beach on Friday ","xterm":"","hterm":""}
+   {"key":"Home","mods":"Shift","selects":"meet me at the beach on Friday ","xterm":"\u001b[1;2H","hterm":""}
+   {"key":"Home","mods":"Ctrl+Shift","selects":"some words\nmeet me at the beach on Friday ","xterm":"\u001b[1;6H","hterm":""}
+   {"key":"ArrowLeft","mods":"Shift","selects":" ","xterm":"\u001b[1;2D","hterm":"\u001b[1;2D"}
+   {"key":"ArrowLeft","mods":"Ctrl+Shift","selects":"Friday ","xterm":"\u001b[1;6D","hterm":"\u001b[1;6D"}
+   {"key":"ArrowUp","mods":"Shift","selects":"\nmeet me at the beach on Friday ","xterm":"\u001b[1;2A","hterm":""}
+   {"key":"ArrowUp","mods":"Ctrl+Shift","selects":"\nmeet me at the beach on Friday ","xterm":"\u001b[1;6A","hterm":""}
+   {"key":"a","mods":"Ctrl","selects":"some words\nmeet me at the beach on Friday ","xterm":"\u0001","hterm":"\u0001"}
+Shift+PageUp xterm "" hterm ""
+Shift+PageDown xterm "" hterm ""
+Ctrl+Insert xterm "" hterm "\u001b[2;5~"
