@@ -501,6 +501,148 @@ struct Pointed {
     new: std::ops::Range<usize>,
 }
 
+/// Small words the recognizer writes for one another wherever they are said
+/// quickly: "a graph" for "the graph".
+const WEAK: [&[&str]; 3] = [
+    &["a", "an", "the", "that"],
+    &["and", "in", "an"],
+    &["are", "were", "or", "our"],
+];
+
+/// One dictation's words and one hearing's, each as compared and as shown.
+struct Both<'a> {
+    typed: &'a [String],
+    typed_shown: &'a [&'a str],
+    heard: &'a [String],
+    heard_shown: &'a [&'a str],
+    /// Heard words that began a sentence, whose capital says nothing.
+    began: &'a [bool],
+}
+
+/// The typed words `a..b` become `new`, as shown.
+struct Written {
+    a: usize,
+    b: usize,
+    new: Vec<String>,
+}
+
+impl Both<'_> {
+    /// The change of the typed words `a..b` into the heard words `c..d`. A small
+    /// word heard as another stays as typed where a word that says something
+    /// changes, since it is that word the fix is for.
+    fn written(&self, (a, b): (usize, usize), (c, d): (usize, usize)) -> Written {
+        let pairs = aligned(&self.typed[a..b], &self.heard[c..d]);
+        let weak_pair = |typed: usize, said: usize| weak(&self.typed[typed], &self.heard[said]);
+        let says = pairs.iter().any(|&pair| match pair {
+            (Some(typed), Some(said)) => {
+                self.typed[a + typed] != self.heard[c + said] && !weak_pair(a + typed, c + said)
+            }
+            _ => false,
+        });
+        let new = pairs.iter().filter_map(|&(typed, said)| {
+            let shown = match (typed, said?) {
+                (Some(typed), said) if says && weak_pair(a + typed, c + said) => {
+                    self.typed_shown[a + typed]
+                }
+                (_, said) => self.heard_shown[c + said],
+            };
+            Some(shown.to_string())
+        });
+        let mut change = Written {
+            a,
+            b,
+            new: new.collect(),
+        };
+        let stays = |word: Option<&String>, at: usize| {
+            word.is_some_and(|word| norm(word) == self.typed[at])
+        };
+        while change.a < change.b && stays(change.new.first(), change.a) {
+            change.new.remove(0);
+            change.a += 1;
+        }
+        while change.a < change.b && stays(change.new.last(), change.b - 1) {
+            change.new.pop();
+            change.b -= 1;
+        }
+        change
+    }
+
+    /// The same, with the second of two mistakes in one phrase: the words heard
+    /// on beside the place, as far as they are the typed ones, may hold it, as
+    /// "bread and milk from" does for "bred and male from". None before the
+    /// heard word `from`, where the fix's own words begin.
+    ///
+    /// Between two typed words (`anchored`) the place is sure and the phrase may
+    /// hold a word misheard. Then such a word is neither the first one heard,
+    /// which is misheard most, nor one that sounds just the same.
+    fn further(
+        &self,
+        from: usize,
+        typed: (usize, usize),
+        heard: (usize, usize),
+        anchored: bool,
+    ) -> Written {
+        let mut change = self.written(typed, heard);
+        let word = |said: usize, old: usize| {
+            let shown = self.heard_shown[said];
+            if (self.began[said] || said == from)
+                && self.heard[said] != "i"
+                && !capital(self.typed_shown[old])
+            {
+                uncapitalized(shown)
+            } else {
+                shown.to_string()
+            }
+        };
+        let kept = |words: std::ops::Range<usize>| {
+            let shown = self.typed_shown[words].iter();
+            shown.map(|word| word.to_string()).collect::<Vec<_>>()
+        };
+        let another = |old: usize, said: usize| {
+            // Names are heard in too many spellings: "Barclay" for "Berkeley".
+            let names = capital(self.typed_shown[old]) && capital(self.heard_shown[said]);
+            by_sound::another_word(&self.typed[old], &self.heard[said], !anchored)
+                && !(anchored && names)
+        };
+        let mut same = 0;
+        for (old, said) in (0..typed.0)
+            .rev()
+            .zip((from + usize::from(anchored)..heard.0).rev())
+        {
+            if self.typed[old] == self.heard[said] {
+                same += 1;
+            } else if same > 0 && another(old, said) {
+                let mut new = vec![word(said, old)];
+                new.extend(kept(old + 1..change.a));
+                new.append(&mut change.new);
+                (change.a, change.new) = (old, new);
+            } else if !weak(&self.typed[old], &self.heard[said]) {
+                break;
+            }
+        }
+        let mut same = 0;
+        for (old, said) in (typed.1..self.typed.len()).zip(heard.1..self.heard.len()) {
+            if self.typed[old] == self.heard[said] {
+                same += 1;
+            } else if same > 0 && another(old, said) {
+                change.new.extend(kept(change.b..old));
+                change.new.push(word(said, old));
+                change.b = old + 1;
+            } else if !weak(&self.typed[old], &self.heard[said]) {
+                break;
+            }
+        }
+        change
+    }
+}
+
+fn weak(a: &str, b: &str) -> bool {
+    a != b
+        && WEAK
+            .iter()
+            .any(|same| same.contains(&a) && same.contains(&b))
+}
+
 /// Where the run of words is typed, when that is one place only.
 fn only_place(window: &[String], run: &[String]) -> Option<usize> {
     let mut found = (0..(window.len() + 1).saturating_sub(run.len()))
@@ -546,6 +688,7 @@ fn at_edge(typed: &[String], window: &[String], heard: &[String]) -> Option<Poin
                     && only_place(window, &heard[said - 2..said]).is_some()
                     && heard[said] != window[put]
                     && !cut_short(&heard[said], &window[put])
+                    && ((old, new) != (1, 1) || !by_sound::small(&window[put], &heard[said]))
                     && ((old, new) == (1, 1)
                         || alike(&whole(&window[put..]), &whole(&heard[said..])))
             })
@@ -811,12 +954,12 @@ pub fn swap(pasted: &str, heard: &str) -> Option<Edit> {
         true => capitalized(twin),
         false => twin.to_string(),
     };
-    let found = Pointed {
+    let written = Written {
         a: at,
         b: at + 1,
-        new: 0..1,
+        new: vec![twin],
     };
-    pointed(pasted, offset, &found, &[&twin], false)
+    pointed(pasted, offset, &written, false)
 }
 
 /// Whether what was `heard` so far fixes `pasted`, and nothing said next could
@@ -849,24 +992,44 @@ fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
             began.push(starts);
         }
     }
+    let typed_shown = surface(pasted).split_off(offset);
+    let both = Both {
+        typed: window,
+        typed_shown: &typed_shown,
+        heard: &heard_words,
+        heard_shown: &heard_shown,
+        began: &began,
+    };
     // Where the spelling finds no place, the sound may.
     let by_sound = |refused: NoChange| {
-        let beginnings = openings(&heard_words, 1);
+        let mut beginnings = openings(&heard_words, 1);
+        if let ([_], Some(from)) = (
+            &beginnings[..],
+            by_sound::after_misheard_opening(window, &heard_words),
+        ) {
+            beginnings.insert(0, from);
+        }
         let from = beginnings[0];
         let change = match by_sound::placed(window, &heard_words, &beginnings) {
             Some(Sounded::Change(change)) => change,
             Some(Sounded::Typed { .. }) => return Err(NoChange::AlreadySo),
             None => return Err(refused),
         };
-        let found = Pointed {
-            a: change.a,
-            b: change.b,
-            new: change.new,
+        let started = began[change.new.start] || change.new.start == from;
+        let shown = &heard_shown[change.new.clone()];
+        // Letters with a stop between them, as in "P.R.", are what the
+        // recognizer writes for part of a word.
+        if shown.iter().any(|word| word.contains('.')) && !pasted.contains(shown[0]) {
+            return Err(refused);
+        }
+        let (typed, heard) = ((change.a, change.b), (change.new.start, change.new.end));
+        let from = beginnings.into_iter().find(|&at| at <= heard.0);
+        let written = match (change.named, from) {
+            (false, Some(from)) => both.further(from, typed, heard, false),
+            _ => both.written(typed, heard),
         };
-        let started = began[found.new.start] || found.new.start == from;
-        let shown = &heard_shown[found.new.clone()];
         // Never sure yet: the next word may show another place.
-        pointed(pasted, offset, &found, shown, started)
+        pointed(pasted, offset, &written, started)
             .map(|edit| (edit, true))
             .ok_or(refused)
     };
@@ -888,11 +1051,12 @@ fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
         let Some(found) = at_edge(&typed, window, heard) else {
             return by_sound(NoChange::NoPlace);
         };
-        let shown = &heard_shown[from..];
         // A capital the recognizer only gave what follows a pause says nothing.
         let started = found.new.start == 0;
-        let open = found.new.end == shown.len();
-        return pointed(pasted, offset, &found, &shown[found.new.clone()], started)
+        let open = found.new.end == heard.len();
+        let new = (found.new.start + from, found.new.end + from);
+        let written = both.further(from, (found.a, found.b), new, false);
+        return pointed(pasted, offset, &written, started)
             .map(|edit| (edit, open))
             .ok_or(NoChange::NoPlace);
     };
@@ -903,31 +1067,56 @@ fn decided(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange> {
         &window[decision.p + 1..decision.q],
         &heard_words[ends.clone()],
     );
+    // A word dropped at an end of the heard words may be the one that was meant:
+    // "please have the cereal" where "add the serial" is typed.
+    let place = (decision.p + 1 + a, decision.p + 1 + b);
+    let heard = (ends.start + a, ends.start + c);
+    let passed = [
+        (decision.q + 1, heard_words.len() - 1, decision.j == 1),
+        (
+            decision.p.wrapping_sub(1),
+            decision.i.wrapping_sub(1),
+            decision.i > beginnings(window, &heard_words)[0],
+        ),
+    ];
+    let doubtful = passed.into_iter().any(|(typed, said, dropped)| {
+        dropped
+            && window.get(typed).is_some_and(|word| {
+                let (old, new) = (&window[place.0..place.1], &heard_words[heard.0..heard.1]);
+                by_sound::doubtful(old, new, (word, &heard_words[said]))
+            })
+    });
+    if doubtful {
+        return by_sound(NoChange::NoPlace);
+    }
     // A hesitation where a typed word stood, as in "at the, um, on Friday", is
     // the person looking for the word, not asking for none.
     if a == c && hesitated.contains(&(ends.start + a)) {
         return Err(NoChange::NoPlace);
     }
     let next = heard_shown.get(ends.start + c).copied();
-    let new_shown = &heard_shown[ends][a..c];
-    let (a, b) = (decision.p + 1 + a, decision.p + 1 + b);
-    form(pasted, offset + a, offset + b, new_shown, next)
-        .map(|edit| (edit, false))
-        .ok_or(NoChange::NoPlace)
+    let from = beginnings(window, &heard_words)[0].min(ends.start);
+    let written = both.further(from, place, heard, true);
+    let new: Vec<&str> = written.new.iter().map(String::as_str).collect();
+    // `next` is the word after only where that stayed the last one.
+    let next = next.filter(|_| written.b == place.1);
+    // A second word further along may have been the last one heard.
+    let open = written.b > place.1;
+    if written.b == window.len() {
+        pointed(pasted, offset, &written, false)
+    } else {
+        form(pasted, offset + written.a, offset + written.b, &new, next)
+    }
+    .map(|edit| (edit, open))
+    .ok_or(NoChange::NoPlace)
 }
 
 /// `form` for words that may be the text's first or last: it writes between two
 /// words, so it gets one of our own on each side.
-fn pointed(
-    pasted: &str,
-    offset: usize,
-    found: &Pointed,
-    new: &[&str],
-    started: bool,
-) -> Option<Edit> {
+fn pointed(pasted: &str, offset: usize, written: &Written, started: bool) -> Option<Edit> {
     const BEFORE: &str = "0. ";
-    let (a, b) = (offset + found.a, offset + found.b);
-    let mut new: Vec<String> = new.iter().map(|word| word.to_string()).collect();
+    let (a, b) = (offset + written.a, offset + written.b);
+    let mut new = written.new.clone();
     if started && norm(&new[0]) != "i" && !capital(edge(surface(pasted)[a]).1) {
         new[0] = uncapitalized(&new[0]);
     }

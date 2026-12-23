@@ -48,10 +48,27 @@ pub fn prepare() {
 const COMMON: &str = " a an the to of in on at by for and or but nor so as if is are was were be been am i you he \
     she it we they me him her us them my your his its our their this that these those there here not no do \
     does did have has had will would can could should with from up out all one two four oh eye won know new \
-    right some ";
+    right some you're they're we're it's i'm that's there's let's ";
 
-fn common(word: &str) -> bool {
+pub fn common(word: &str) -> bool {
     COMMON.contains(&format!(" {word} "))
+}
+
+/// Words that count, which are common and yet what a fix is often for.
+const NUMBERS: &str = " one two three four five six seven eight nine ten ";
+
+fn number(word: &str) -> bool {
+    NUMBERS.contains(&format!(" {word} "))
+}
+
+/// Whether both are small words, which are heard as one another wherever they
+/// are said quickly, and which a fix is seldom for.
+pub fn small(typed: &str, heard: &str) -> bool {
+    common(typed) && common(heard) && !(number(typed) && number(heard))
+}
+
+fn all_common(words: &[String]) -> bool {
+    words.iter().all(|word| common(word))
 }
 
 /// The ways to say a word, none for one the dictionary doesn't know.
@@ -110,6 +127,37 @@ fn sounds_apart(a: &str, b: &str) -> f32 {
     distance(a, b, 0.9, unlike)
 }
 
+/// Whether the dictionary knows the word.
+pub fn known(word: &str) -> bool {
+    said(word).next().is_some()
+}
+
+/// Whether a word heard further along in a fix that has its place is another
+/// word for the typed one there. One that only gained or lost its ending is
+/// not: that is how a word is misheard.
+pub fn another_word(typed: &str, heard: &str, or_twin: bool) -> bool {
+    let (long, short) = (first(typed), first(heard));
+    let known = known(heard);
+    !common(typed)
+        && !common(heard)
+        && !(long != short && (long.starts_with(&short) || short.starts_with(&long)))
+        && (or_twin || known && !twins(heard).contains(&typed) && long != short)
+        && unalike(&[typed.to_string()], &[heard.to_string()]) <= BESIDE_TWO
+}
+
+/// Whether the change of `typed` into `heard`, the only one the spelling made,
+/// is less sure than one it passed over: the words beside it sound more like
+/// each other than these do, so the word meant may be that one.
+pub fn doubtful(typed: &[String], heard: &[String], beside: (&str, &str)) -> bool {
+    let apart = unalike(typed, heard);
+    let passed = unalike(&[beside.0.to_string()], &[beside.1.to_string()]);
+    beside.0 != beside.1
+        && !common(beside.0)
+        && !common(beside.1)
+        && passed < apart
+        && apart <= DOUBTFUL
+}
+
 /// How different two runs of words sound: 0 is the same, 1 nothing alike.
 fn unalike(typed: &[String], heard: &[String]) -> f32 {
     // Every way to say all the words, but no more than 8.
@@ -145,6 +193,9 @@ pub struct Change {
     pub a: usize,
     pub b: usize,
     pub new: Range<usize>,
+    /// Whether the person named the typed words as wrong, so that no word
+    /// beside the new ones is one of the text's.
+    pub named: bool,
 }
 
 struct Candidate {
@@ -161,6 +212,8 @@ const BESIDE_TWO: f32 = 0.4;
 const BESIDE_ONE: f32 = 0.2;
 const BESIDE_ONE_OPENED: f32 = 0.4;
 const ALONE: f32 = 0.4;
+/// A word that sounds no more unlike than this may only be the typed one misheard.
+const DOUBTFUL: f32 = 0.45;
 /// Alone, a word of three phonemes or fewer sounds like many others.
 const ALONE_SHORT: f32 = 0.35;
 /// The next most alike place must be this much less alike.
@@ -168,10 +221,17 @@ const MARGIN: f32 = 0.17;
 /// The words named as wrong: "change beach to pier".
 const NAMED: f32 = 0.3;
 const NAMED_MARGIN: f32 = 0.1;
+/// The new word where the one named as wrong was itself misheard, and where the
+/// same word was heard for both.
+const NAMED_NEW: f32 = 0.4;
+const NAMED_TWICE: f32 = 0.25;
 /// What a word more or less costs a place.
 const UNEVEN: f32 = 0.12;
 const UNEVEN_BESIDE: f32 = 0.15;
 const COMMON_INSTEAD: f32 = 0.15;
+/// What it costs that a word nobody would fix makes way for one that isn't: in
+/// text the words weren't about, "on" is what sounds most like "John".
+const COMMON_GOES: f32 = 0.15;
 
 /// The most alike candidate, unless it is over the limit or another place is
 /// nearly as alike.
@@ -189,14 +249,13 @@ fn best(found: Vec<Candidate>, limit: f32, margin: f32) -> Option<Candidate> {
     (!contested).then(|| found.into_iter().nth(at)).flatten()
 }
 
-/// What it costs that a common word would take another's place: noise and a
-/// cut-off word are mostly heard as one.
+/// What it costs that a common word would take another's place, since noise and
+/// a cut-off word are mostly heard as one, or another word a common one's.
 fn lost(typed: &[String], heard: &[String]) -> f32 {
-    let commons = |words: &[String]| words.iter().all(|word| common(word));
-    if commons(heard) && !commons(typed) {
-        COMMON_INSTEAD
-    } else {
-        0.0
+    match (all_common(typed), all_common(heard)) {
+        (false, true) => COMMON_INSTEAD,
+        (true, false) => COMMON_GOES,
+        _ => 0.0,
     }
 }
 
@@ -217,6 +276,18 @@ fn clipped(heard: &str, typed: &str) -> bool {
     heard.len() * 10 < typed.len() * 6 && (typed.starts_with(&heard) || typed.ends_with(&heard))
 }
 
+/// Whether the first or last word heard is the typed one without its start or
+/// its end: the recognizer missed the rest, as "quality" for "equality".
+fn cut_off(heard: &str, typed: &str, starts: bool) -> bool {
+    let (heard, typed) = (first(heard), first(typed));
+    heard.len() < typed.len()
+        && if starts {
+            typed.ends_with(&heard)
+        } else {
+            typed.starts_with(&heard)
+        }
+}
+
 /// Whether a word heard at the end of a fix may be the typed one there, only
 /// half heard: it stays as typed.
 fn half_heard(heard: &str, typed: &str) -> bool {
@@ -225,6 +296,29 @@ fn half_heard(heard: &str, typed: &str) -> bool {
         || twins(heard).contains(&typed)
         || sounds_apart(&start(heard), &start(typed)) < 0.45
         || unalike(&[typed.to_string()], &[heard.to_string()]) <= 0.5
+}
+
+/// Whether the recognizer may just have written the typed word another way, so
+/// that the person said it as it stands: without its last sound, as a small word
+/// that sounds the same, or as a word the dictionary doesn't know, as it writes
+/// a name. Said alone after an opening such as "no", such a word is meant.
+fn same_word(heard: &str, typed: &str) -> bool {
+    let (part, all) = (first(heard), first(typed));
+    let ending = all
+        .strip_prefix(part.as_str())
+        .is_some_and(|rest| ["t", "d", "s", "z"].contains(&rest));
+    ending || small(typed, heard) || !known(heard) && words_unalike(typed, heard) <= 0.25
+}
+
+/// Two spellings of one long word: "skilful" and "skillful".
+fn respelled(a: &str, b: &str) -> bool {
+    a.len().min(b.len()) >= 7
+        && words_unalike(a, b) == 0.0
+        && distance(a, b, 1.0, |x, y| f32::from(x != y)) <= 1.0
+}
+
+fn words_unalike(typed: &str, heard: &str) -> f32 {
+    unalike(&[typed.to_string()], &[heard.to_string()])
 }
 
 /// Every place where the heard words begin or end with words typed there, and
@@ -254,6 +348,22 @@ fn beside(window: &[String], heard: &[String]) -> Vec<Candidate> {
                     if new == 1 && clipped(&new_words[0], &old_words[0]) {
                         return;
                     }
+                    let last = new == said.len() - known.len();
+                    if (old, new) == (1, 1) && last && cut_off(&new_words[0], &old_words[0], back) {
+                        return;
+                    }
+                    let (typed_word, word) = (&old_words[0], &new_words[0]);
+                    if (old, new) == (1, 1)
+                        && (same_word(word, typed_word) || respelled(word, typed_word))
+                    {
+                        return;
+                    }
+                    // A word more beside the typed one is no word for it.
+                    if old != new
+                        && (old_words[0] == new_words[0] || old_words.last() == new_words.last())
+                    {
+                        return;
+                    }
                     let place = |at: usize, len: usize, all: usize| match back {
                         true => all - at - len..all - at,
                         false => at..at + len,
@@ -267,6 +377,7 @@ fn beside(window: &[String], heard: &[String]) -> Vec<Candidate> {
                             a: span.start,
                             b: span.end,
                             new: place(known.len(), new, said.len()),
+                            named: false,
                         },
                         beside: known.len(),
                     });
@@ -309,6 +420,7 @@ fn alone(window: &[String], heard: &[String]) -> Vec<Candidate> {
                     a,
                     b: a + old,
                     new: 0..heard.len(),
+                    named: false,
                 },
                 beside: 0,
             });
@@ -317,28 +429,83 @@ fn alone(window: &[String], heard: &[String]) -> Vec<Candidate> {
     found
 }
 
-/// Where a fix goes that names both words: "change beach to pier", "pier, not
-/// beach" and "not beach, pier".
-fn named(window: &[String], heard: &[String]) -> Option<Change> {
-    let mut pairs: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+/// What the recognizer writes for the "not" of "not beach, pier" when it
+/// mishears it.
+const NOT_MISHEARD: [&str; 8] = ["nut", "knot", "nor", "now", "no", "know", "note", "nah"];
+
+/// The words of a fix that names both: those named as wrong, and the new ones.
+/// `heard_wrong` is whether the wrong one must be heard just as it is typed,
+/// since the words around it weren't heard as such a fix has them.
+struct Names {
+    old: Range<usize>,
+    new: Range<usize>,
+    heard_wrong: bool,
+}
+
+/// Every way the heard words can name both words: "change beach to pier",
+/// "pier, not beach" and "not beach, pier".
+fn names(heard: &[String]) -> Vec<Names> {
     let all = heard.len();
-    if heard
-        .first()
-        .is_some_and(|word| ["change", "replace", "swap", "switch"].contains(&word.as_str()))
-    {
-        pairs.extend(
-            (2..all.saturating_sub(1))
-                .filter(|&at| ["to", "with", "for", "by", "two"].contains(&heard[at].as_str()))
-                .map(|at| (1..at, at + 1..all)),
-        );
+    let mut found = Vec::new();
+    let mut add = |old: Range<usize>, new: Range<usize>, heard_wrong: bool| {
+        if !old.is_empty() && !new.is_empty() {
+            found.push(Names {
+                old,
+                new,
+                heard_wrong,
+            });
+        }
+    };
+    // The verb, or what sounds like it: "James Stewart to Susan", "we place
+    // guide with guard".
+    let verbs = ["change", "changed", "replace", "swap", "switch"];
+    let sounds = |words: usize, verb: &str, limit: f32| {
+        heard
+            .get(..words)
+            .is_some_and(|said| unalike(&[verb.to_string()], said) <= limit)
+    };
+    let verb = match heard.first() {
+        Some(word) if verbs.contains(&word.as_str()) => Some((1, false)),
+        _ if sounds(2, "replace", 0.3) => Some((2, true)),
+        _ if sounds(1, "change", 0.35) => Some((1, true)),
+        _ => None,
+    };
+    if let Some((from, misheard)) = verb {
+        for at in from + 1..all.saturating_sub(1) {
+            if ["to", "with", "for", "by", "two", "into"].contains(&heard[at].as_str()) {
+                add(from..at, at + 1..all, misheard);
+            }
+        }
+        // The "to" can be lost: "change rest test".
+        if all == from + 2 {
+            add(from..from + 1, from + 1..all, true);
+        }
     }
     match heard.iter().position(|word| word == "not") {
-        Some(0) => pairs.extend((2..all).map(|at| (1..at, at..all))),
-        Some(at) if at + 1 < all => pairs.push((at + 1..all, 0..at)),
-        _ => {}
+        Some(0) => (2..all).for_each(|at| add(1..at, at..all, false)),
+        Some(at) => add(at + 1..all, 0..at, false),
+        None if all == 3 => {
+            let misheard = |word: &String| NOT_MISHEARD.contains(&word.as_str());
+            if misheard(&heard[0]) {
+                add(1..2, 2..3, true);
+            } else if misheard(&heard[1]) {
+                add(2..3, 0..1, true);
+            }
+        }
+        None => {}
     }
+    found
+}
+
+/// Where a fix goes that names both words.
+fn named(window: &[String], heard: &[String]) -> Option<Change> {
     let mut found = Vec::new();
-    for (old, new) in pairs {
+    for Names {
+        old,
+        new,
+        heard_wrong,
+    } in names(heard)
+    {
         let (old, put) = (&heard[old], &heard[new.clone()]);
         let letter =
             |word: &String| word.chars().count() == 1 && !["a", "i", "o"].contains(&word.as_str());
@@ -348,7 +515,20 @@ fn named(window: &[String], heard: &[String]) -> Option<Change> {
         for size in old.len().saturating_sub(1).max(1)..=old.len() + 1 {
             for (a, typed) in window.windows(size).enumerate() {
                 // A common word names itself only when it is heard as typed.
-                if typed == put || typed != old && typed.iter().all(|word| common(word)) {
+                if typed == put || typed != old && (heard_wrong || all_common(typed)) {
+                    continue;
+                }
+                let apart = unalike(typed, put);
+                // One heard as typed is only what the person means when it could
+                // be: "I do not think the" names nothing.
+                if typed == old {
+                    let known = typed.iter().all(|word| number(word));
+                    let small = all_common(typed) && !known && !all_common(put);
+                    if small || heard_wrong && apart > NAMED_NEW {
+                        continue;
+                    }
+                } else if apart > if old == put { NAMED_TWICE } else { NAMED_NEW } {
+                    // Neither word is typed: both must sound like the one that is.
                     continue;
                 }
                 let uneven = if size == old.len() { 0.0 } else { UNEVEN };
@@ -359,6 +539,7 @@ fn named(window: &[String], heard: &[String]) -> Option<Change> {
                         a,
                         b: a + size,
                         new: new.clone(),
+                        named: true,
                     },
                     beside: 0,
                 });
@@ -371,7 +552,12 @@ fn named(window: &[String], heard: &[String]) -> Option<Change> {
 /// A named change without the words around it that the person said with the new
 /// ones: "change beach to the pier" where "the beach" stands.
 fn fitted(window: &[String], heard: &[String], change: Change) -> Option<Change> {
-    let Change { mut a, b, mut new } = change;
+    let Change {
+        mut a,
+        b,
+        mut new,
+        named,
+    } = change;
     let before = (1..new.len()).rfind(|&n| window[..a].ends_with(&heard[new.start..new.start + n]));
     new.start += before.unwrap_or(0);
     let after = (1..new.len()).rfind(|&n| window[b..].starts_with(&heard[new.end - n..new.end]));
@@ -382,7 +568,7 @@ fn fitted(window: &[String], heard: &[String], change: Change) -> Option<Change>
     }
     // Several words the text has already say where, not what.
     let known = new.len() > 1 && places(window, &heard[new.clone()]).next().is_some();
-    (!known && window[a..b] != heard[new.clone()]).then_some(Change { a, b, new })
+    (!known && window[a..b] != heard[new.clone()]).then_some(Change { a, b, new, named })
 }
 
 /// What the heard words are for, when the spelling found no place.
@@ -416,6 +602,28 @@ fn twin(window: &[String], run: &[String]) -> Option<(usize, &'static str)> {
         return None;
     };
     Some((from + only, twin))
+}
+
+/// Where the fix's own words begin after an opening the recognizer misheard, as
+/// in "I met pier" and "a said pier", none of it typed as heard.
+pub fn after_misheard_opening(window: &[String], heard: &[String]) -> Option<usize> {
+    let sounds = |words: usize, opening: &str, limit: f32| {
+        let said = heard.get(..words).filter(|_| heard.len() > words);
+        said.is_some_and(|said| {
+            unalike(&crate::correction::words(opening), said) <= limit
+                && places(window, said).next().is_none()
+        })
+    };
+    if sounds(2, "i meant", 0.3) || sounds(2, "i said", 0.3) {
+        Some(2)
+    } else if ["now", "know", "nah"].contains(&heard.first()?.as_str())
+        && heard.len() > 1
+        && !window.contains(&heard[0])
+    {
+        Some(1)
+    } else {
+        None
+    }
 }
 
 /// Where the heard words go in the typed ones by their sound. `beginnings` are
@@ -461,7 +669,7 @@ pub fn placed(window: &[String], heard: &[String], beginnings: &[usize]) -> Opti
             });
         }
     }
-    beginnings.iter().find_map(|&from| {
+    let whole = beginnings.iter().find_map(|&from| {
         let heard = &heard[from..];
         let opened = from > 0;
         let sure = || {
@@ -489,6 +697,45 @@ pub fn placed(window: &[String], heard: &[String], beginnings: &[usize]) -> Opti
             .or_else(one)
             .or_else(word)
             .map(|found| shifted(found.change, from))
+    });
+    // The first or the last word heard may be one misheard beside the rest.
+    whole.or_else(|| {
+        let from = beginnings.first().copied().unwrap_or(0);
+        let parts = [(from, heard.len() - 1), (from + 1, heard.len())];
+        let found = parts.into_iter().flat_map(|(from, to)| {
+            let part = heard.get(from..to).filter(|part| part.len() > 1);
+            let places = part.map(|part| beside(window, part)).unwrap_or_default();
+            places.into_iter().map(move |mut it| {
+                it.change.new = it.change.new.start + from..it.change.new.end + from;
+                it
+            })
+        });
+        let sure = |it: &Candidate| {
+            let (typed, new) = (
+                &window[it.change.a..it.change.b],
+                &heard[it.change.new.clone()],
+            );
+            (it.beside > 1 || it.unalike <= BESIDE_ONE) && !all_common(typed) && !all_common(new)
+        };
+        let found: Vec<Candidate> = found.filter(sure).collect();
+        // Two mistakes in one phrase are no two places for one: all the words
+        // stand where they are heard, and `Both::further` finds the other.
+        let least = found
+            .iter()
+            .min_by(|x, y| x.unalike.total_cmp(&y.unalike))?;
+        let kept = found
+            .iter()
+            .position(|it| std::ptr::eq(it, least))
+            .unwrap_or(0);
+        let shift = |it: &Candidate| it.change.a as isize - it.change.new.start as isize;
+        let at = shift(least);
+        let found: Vec<Candidate> = found
+            .into_iter()
+            .enumerate()
+            .filter(|(index, it)| *index == kept || shift(it) != at)
+            .map(|(_, it)| it)
+            .collect();
+        best(found, BESIDE_TWO, MARGIN).map(|found| Sounded::Change(found.change))
     })
 }
 
