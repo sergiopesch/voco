@@ -224,7 +224,8 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   ended with the pasted text. xterm.js keeps all three from its program; it
   passes on Shift+Left, Ctrl+Shift+Left and Right, and a shell types a "D" for
   the first. hterm, Chrome's Secure Shell, passes on Ctrl+Insert, as `ESC[2;5~`,
-  which nothing here can see beforehand. Ctrl+C interrupts a program, and Ctrl+Shift+C opens developer
+  which nothing here can see beforehand: about five of them for one fix, and
+  then it refuses. Ctrl+C interrupts a program, and Ctrl+Shift+C opens developer
   tools.
 - A native terminal does pass them on, so know the window first
   (`focused_window.rs`). A terminal is known by the pseudo-terminal
@@ -279,8 +280,10 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   - A terminal on a page where the person selected the dictation copies it again
     and again. A question that copies exactly what copied before it therefore
     proves nothing and refuses: before, the program inside got Right and
-    Ctrl+Shift+Left. CodeMirror 6 copies its line without the break, so a text of
-    that one line refuses with it.
+    Ctrl+Shift+Left. The first bare copy gets `FIRST_ANSWER` for this alone. A
+    page that takes longer than that to copy can't be told from a field.
+    CodeMirror 6 copies its line without the break, so a text of that one line
+    refuses with it.
   - A spreadsheet on a page copies its chosen cell, and the column above it ends
     with the dictation as a text would. One step back selects one character in a
     text and another cell there (`moves_by_characters`).
@@ -313,6 +316,24 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   The run that goes back to the caret has the same copies before Right: Slate
   takes Right itself, by its own selection, and with text after the caret went to
   that text's end in 11 of 36 tries without them and in none of 36 with four.
+- A slow app works through VOCO's keys in order but reads the clipboard only when
+  it gets to them, so an answer may belong to an earlier question. Every answer is
+  checked against what this question can show:
+  - The question copied its page several times. While those may still come
+    (`pages_due`), wait for the words' own copy and send neither keys nor another
+    copy: one that is answered after VOCO put the new words on the clipboard
+    would write over them, and the paste would never come.
+  - After a selection was corrected, the old words must copy twice: the first may
+    be a selection from before.
+  - A look at the end must show about as many characters as it selected.
+  - After a paste, until the text shows that it came, whatever VOCO puts on the
+    clipboard must do no harm when that paste reads it (`Field::pending`): the
+    old words, or the text's end with one space more. A fix that ends unsure
+    leaves that there, never the whole dictation, which would then be written a
+    second time inside the first.
+  - `an_app_that_answers_late_loses_no_text` runs through the delays. Its one
+    exception is an app that hides the last space and stops for 0.4 s just then:
+    the caret stays before that space.
 - How long an answer may take follows the slowest one so far (`pace`): a fixed
   time long enough for a busy machine would slow every refusal.
 - Select the words by characters where the text is plain, in the run that lets go

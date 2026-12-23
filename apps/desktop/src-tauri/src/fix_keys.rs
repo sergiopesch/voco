@@ -8,10 +8,11 @@
 //! Two chords carry the question, Shift+Page Up and Ctrl+Insert, because a
 //! terminal in a web page (xterm.js) keeps both to itself: the first scrolls it
 //! and the second copies its own selection, so neither reaches the program
-//! inside. Shift+Left, Shift+Home and the rest do reach it, and in a shell
+//! inside. hterm, Chrome's Secure Shell, does pass Ctrl+Insert on, which a shell
+//! shows as a few stray characters. Shift+Left, Shift+Home and the rest do reach it, and in a shell
 //! Shift+Left types a "D". So no other key goes out until a selection came
-//! back that ends with the pasted text, which no terminal and no password
-//! field can answer. An app with a terminal of its own gets not even those
+//! back that ends with the pasted text, which no password field can answer and a
+//! terminal only where the person selected that text in it. An app with a terminal of its own gets not even those
 //! two: `window` names the window the keys go to, and focused_window.rs knows
 //! a terminal by the pseudo-terminal its process holds. Qt's own fields aren't
 //! web pages and get Shift+Home and Right at once: there Shift+Page Up stays in
@@ -35,7 +36,7 @@
 //! Where a key took them all the same, VOCO knows what stood there and writes
 //! it again after what the person typed (`mend`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use crate::correction::Edit;
@@ -97,8 +98,11 @@ const LEFT: &str = "words may still be selected";
 const CHANGED: &str = "the text changed while it was selected";
 const LOST: &str = "a key may have replaced what the question selected";
 const POLL: Duration = Duration::from_millis(12);
-/// How long an app gets to copy with nothing selected, which most never do.
+/// How long an app gets to copy with nothing selected, which most never do. At
+/// first, longer: what the person had selected must show, since a terminal on a
+/// web page with the dictation selected looks like a field where it copies later.
 const NO_ANSWER: Duration = Duration::from_millis(140);
+const FIRST_ANSWER: Duration = Duration::from_millis(250);
 /// How long a copy may take, where VOCO doesn't know the app's pace yet, and at
 /// least and at most where it does: some times what the app took before.
 const ANSWER: Duration = Duration::from_millis(600);
@@ -214,15 +218,18 @@ pub(crate) fn change(desk: &dyn Desk, pasted: &str, edit: &Edit, unread: Refusal
         proof: Cell::default(),
         pace: Cell::default(),
         late: Cell::default(),
+        pending: RefCell::default(),
     };
     let outcome = field.change(unread);
     // The questions left a page of the person's text on the clipboard, or a
-    // blank: what stays there is the dictation, as after any paste.
-    let holds = match outcome {
-        FieldOutcome::Changed { .. } => &fixed,
-        _ => pasted,
+    // blank: what stays there is the dictation, as after any paste. But where the
+    // app may still read a paste, that finds what it may write.
+    let holds = match (field.pending.take(), &outcome) {
+        (Some(late), FieldOutcome::Uncertain { .. }) => late,
+        (_, FieldOutcome::Changed { .. }) => fixed,
+        _ => pasted.to_string(),
     };
-    desk.put(holds);
+    desk.put(&holds);
     outcome
 }
 
@@ -240,6 +247,9 @@ struct Field<'a> {
     pace: Cell<Option<Duration>>,
     /// The app copied nothing in the run that selected, though it may be a field.
     late: Cell<bool>,
+    /// Until the app shows that it read VOCO's last paste: what the clipboard
+    /// must hold, should it read it only now.
+    pending: RefCell<Option<String>>,
 }
 
 /// What the first question showed.
@@ -341,9 +351,11 @@ impl Field<'_> {
 
     /// How long until nothing copied means that nothing is selected.
     fn silence(&self) -> Duration {
-        self.pace
-            .get()
-            .map_or(NO_ANSWER, |pace| (pace * 3).clamp(NO_ANSWER, ANSWER))
+        match (self.pace.get(), self.toolkit) {
+            (Some(pace), _) => (pace * 3).clamp(NO_ANSWER, ANSWER),
+            (None, Toolkit::Other) => FIRST_ANSWER,
+            (None, _) => NO_ANSWER,
+        }
     }
 
     /// Waits for the clipboard to hold something other than `old`, and for that
@@ -551,14 +563,14 @@ impl Field<'_> {
 
     /// Reads the text before the caret, with what a key left there, and whether
     /// that is all of it. By single characters, no more than LOOK_BACK of it.
-    fn page(&self, pages: usize) -> Option<(String, bool)> {
-        if !self.desk.put(BLANK) {
+    fn page(&self, pages: usize, marker: &str) -> Option<(String, bool)> {
+        if !self.desk.put(marker) {
             return None;
         }
         if self.by_one() {
             let run = [Chord::Back(LOOK_BACK), Chord::Copy, Chord::Forth(LOOK_BACK)];
             self.send(&run).ok()?;
-            let now = self.read(BLANK, self.answer(), |_| false)?;
+            let now = self.read(marker, self.answer(), |_| false)?;
             let had = now.chars().count();
             if had < LOOK_BACK {
                 self.come_back(&now, LOOK_BACK);
@@ -566,7 +578,7 @@ impl Field<'_> {
             return Some((now, had < LOOK_BACK));
         }
         self.send(&self.look(Chord::Up(pages), Chord::Right)).ok()?;
-        self.read(BLANK, self.answer(), |_| false)
+        self.read(marker, self.answer(), |_| false)
             .map(|now| (now.trim_end_matches('\n').to_string(), false))
     }
 
@@ -616,9 +628,9 @@ impl Field<'_> {
     fn mend(&self, seen: &Seen, unsure: FieldOutcome) -> FieldOutcome {
         self.follow();
         // Nothing at all may also be an app that is slow to answer.
-        let page = self.page(seen.pages).or_else(|| {
+        let page = self.page(seen.pages, BLANK).or_else(|| {
             self.missed();
-            self.page(seen.pages)
+            self.page(seen.pages, BLANK)
         });
         let Some((now, all)) = page else {
             return unsure;
@@ -640,8 +652,18 @@ impl Field<'_> {
             }
         }
         self.follow();
-        if self.desk.paste(&gone, &mut || self.here()).is_err() {
-            return unsure;
+        // Never a text that ends the whole one, and one space more if the app
+        // reads it only now.
+        let late = format!("{gone} ");
+        *self.pending.borrow_mut() = Some(late.clone());
+        match self.desk.paste(&gone, &mut || self.here()) {
+            Ok(()) => {}
+            Err(failure) => {
+                if matches!(failure, PasteFailure::NotSent) {
+                    self.pending.take();
+                }
+                return unsure;
+            }
         }
         let whole = format!("{typed}{gone}");
         let end = whole.char_indices().rev().nth(LOOK_BACK - 1);
@@ -652,8 +674,11 @@ impl Field<'_> {
                 true => now.ends_with(end),
                 false => before(now, end).is_some(),
             };
-            match self.page(seen.pages) {
-                Some((now, _)) if there(&now) => return uncertain(MENDED),
+            match self.page(seen.pages, &late) {
+                Some((now, _)) if there(&now) => {
+                    self.pending.take();
+                    return uncertain(MENDED);
+                }
                 Some(_) => self.desk.sleep(TRY_AGAIN),
                 None => break,
             }
@@ -835,7 +860,10 @@ impl Field<'_> {
     /// An outcome that isn't sure, after what a key replaced is put back.
     fn whole_again(&self, seen: &Seen, outcome: FieldOutcome) -> FieldOutcome {
         match outcome {
-            FieldOutcome::Uncertain { .. } if self.here() => self.mend(seen, outcome),
+            // A paste still on its way would find what mending asks with.
+            FieldOutcome::Uncertain { .. } if self.pending.borrow().is_none() && self.here() => {
+                self.mend(seen, outcome)
+            }
             outcome => outcome,
         }
     }
@@ -893,14 +921,24 @@ impl Field<'_> {
     /// a line in an editor that copies the line. One step back selects another
     /// cell there, and in a text its last character.
     fn moves_by_characters(&self, line: &str) -> Result<(), FieldOutcome> {
-        if !self.desk.put(BLANK) {
-            return Err(uncertain(LEFT));
-        }
         let copied = self.send(&[Chord::Back(1)]).and_then(|()| {
             self.follow();
-            self.send(&[Chord::Copy])
+            let mut now = None;
+            for _ in 0..=COPIES {
+                if !self.desk.put(BLANK) {
+                    return Err(Refusal::PasteHeldBack);
+                }
+                self.send(&[Chord::Copy])?;
+                now = self.read(BLANK, self.silence(), |_| false);
+                // The run before copied its page as often, which a slow app may
+                // only get to now.
+                let page = |now: &str| before(now, &self.pasted).is_some() && !now.contains('\t');
+                if !now.as_deref().is_some_and(|now| now != line && page(now)) {
+                    break;
+                }
+            }
+            Ok(now)
         });
-        let copied = copied.map(|()| self.read(BLANK, self.silence(), |_| false));
         if self.send(&[Chord::Forth(1)]).is_err() {
             return Err(self.let_go(Refusal::NotActiveWindow));
         }
@@ -955,52 +993,70 @@ impl Field<'_> {
         };
         let mut again = true;
         let mut last = whole.clone();
-        // The first answer may be all of the text, which the clipboard holds
-        // already.
-        if !self.desk.put(BLANK) {
-            return Err(uncertain(LEFT));
-        }
-        let mut held = BLANK.to_string();
-        for _ in 0..PLACE_TRIES {
+        // How many of the pages may still come, that the questions and the way to
+        // the caret copied: a slow app gets to them only now.
+        let mut pages_due = 2 * COPIES + 1;
+        // Once a selection was corrected, an answer may be an earlier one, that
+        // came late: then only a second one like it counts.
+        let mut sure = true;
+        let mut on_its_way = false;
+        for _ in 0..PLACE_TRIES + pages_due {
             // Never in one run with the copy: that may read the selection as it
             // was before the last of these keys, and the paste would then
             // replace more than was read.
-            for run in [&chords[..], &[Chord::Copy]] {
-                if let Err(reason) = self.send(run) {
+            if !chords.is_empty() {
+                if let Err(reason) = self.send(&chords) {
                     return Err(self.let_go(reason));
                 }
-                if run == [Chord::Copy] {
-                    continue;
-                }
                 self.follow();
-                // It holds the page those copies left.
-                if run.contains(&Chord::Copy) && !self.desk.put(BLANK) {
-                    return Err(self.let_go(Refusal::PasteHeldBack));
+            }
+            if !self.desk.put(BLANK) {
+                return Err(self.let_go(Refusal::PasteHeldBack));
+            }
+            // Another copy, while the words' own is still to come, would answer once
+            // the clipboard holds the new ones.
+            if !on_its_way {
+                if let Err(reason) = self.send(&[Chord::Copy]) {
+                    return Err(self.let_go(reason));
                 }
             }
-            let copied = self.read(&held, self.answer(), |now| is(now, old));
             // Nothing is selected any more, or the app is slow. Where the text is
             // whole they are selected anew. Right would pass the caret on.
-            if copied.is_none() && held == BLANK {
+            let Some(now) = self.read(BLANK, self.answer(), |now| is(now, old)) else {
+                if std::mem::take(&mut on_its_way) {
+                    continue;
+                }
                 let whole = again
                     && matches!(
                         self.ask(&self.pasted, BLANK, pages, true),
                         Asked::Holds { .. }
                     );
                 again = false;
-                if !whole || !self.desk.put(BLANK) {
+                if !whole {
                     return Err(uncertain(CHANGED));
                 }
                 chords = first.clone();
                 continue;
-            }
-            let now = copied.unwrap_or_else(|| held.clone());
+            };
             if is(&now, old) {
                 self.proof.set(self.desk.clock());
-                return Ok(());
+                if sure {
+                    return Ok(());
+                }
+                sure = true;
+                on_its_way = false;
+                chords.clear();
+                continue;
             }
+            if pages_due > 0 && now == whole {
+                pages_due -= 1;
+                chords.clear();
+                on_its_way = true;
+                continue;
+            }
+            on_its_way = false;
+            sure = false;
             let stuck = now == last;
-            held = now.clone();
             last = now;
             let now = last.trim_end_matches('\n');
             // Nothing before the caret looks so: these are cells, whose first
@@ -1081,14 +1137,29 @@ impl Field<'_> {
         }
         // The caret may have stood after the space, or an emoji be one step: what
         // copied is written again.
-        let whole = |now: &str| {
-            let now = now.trim_matches('\n');
-            let some = !now.trim().is_empty() && now.chars().count() <= MAX_END;
-            (some && shown.ends_with(now)).then(|| format!("{now}{space}"))
-        };
         let last: String = shown.chars().rev().take(LAST).collect();
         let last: String = last.chars().rev().collect();
-        let copied = self.read(BLANK, self.answer(), |now| now == last);
+        let most = match last.chars().all(plain_step) {
+            true => LAST,
+            false => MAX_END,
+        };
+        let whole = |now: &str| {
+            let now = now.trim_matches('\n');
+            let some = !now.trim().is_empty() && now.chars().count() <= most;
+            (some && shown.ends_with(now)).then(|| format!("{now}{space}"))
+        };
+        let mut copied = self.read(BLANK, self.answer(), |now| now == last);
+        // More of the text's end is what a look before copied, that came late.
+        for _ in 0..COPIES * READ_TRIES {
+            let late = |now: &String| whole(now).is_none() && shown.ends_with(now.trim_end());
+            if !copied.as_ref().is_some_and(late) {
+                break;
+            }
+            if !self.desk.put(BLANK) || self.send(&[Chord::Copy]).is_err() {
+                return failed();
+            }
+            copied = self.read(BLANK, self.answer(), |now| now == last);
+        }
         let Some(copied) = copied else {
             // Nothing is selected, or nothing says what is.
             return false;
@@ -1099,7 +1170,13 @@ impl Field<'_> {
             let line = copied.ends_with('\n') && copied.chars().count() > MAX_END;
             return !line && failed();
         };
-        if self.desk.paste(&again, &mut || self.here()).is_err() {
+        // Should the paste come only later, it writes them and one space more.
+        let late = format!("{again} ");
+        *self.pending.borrow_mut() = Some(late.clone());
+        if let Err(failure) = self.desk.paste(&again, &mut || self.here()) {
+            if matches!(failure, PasteFailure::NotSent) {
+                self.pending.take();
+            }
             return failed();
         }
         // A copy with nothing selected would move the caret there. The fix's own
@@ -1108,15 +1185,16 @@ impl Field<'_> {
             self.desk.sleep(TRY_AGAIN);
             return true;
         }
-        // While they still copy, the paste hasn't come. Should it come only now,
-        // it writes them and one space more.
-        let late = format!("{again} ");
+        // While they still copy, the paste hasn't come.
         for _ in 0..PASTE_TRIES {
             if !self.desk.put(&late) || self.send(&[Chord::Copy]).is_err() {
                 return failed();
             }
-            let now = self.read(&late, self.silence(), |now| now == copied);
+            // As long as any answer takes: another look would leave the caret
+            // before that space again.
+            let now = self.read(&late, self.answer(), |now| now == copied);
             if now.is_none_or(|now| now != copied) {
+                self.pending.take();
                 return true;
             }
             self.desk.sleep(TRY_AGAIN);
@@ -1156,8 +1234,12 @@ impl Field<'_> {
             let _ = self.send(&[self.release(steps)]);
             return None;
         }
-        let right =
-            |end: &str| !end.trim().is_empty() && self.fixed.trim_end().ends_with(end.trim_end());
+        // Fewer characters than were selected may be what an earlier look copied,
+        // that came late. A space at the end may not show.
+        let right = |end: &str| {
+            let many = end.trim_end_matches('\n').chars().count() + 1 >= steps;
+            many && !end.trim().is_empty() && self.fixed.trim_end().ends_with(end.trim_end())
+        };
         let Some(shown) = self.read(marker, self.answer(), right) else {
             self.missed();
             return None;
@@ -1177,9 +1259,13 @@ impl Field<'_> {
     /// Pastes over the selected words and reads the text back.
     fn write(&self, head: &str, pages: usize) -> FieldOutcome {
         let (old, new) = (&self.pasted[self.from..], &self.fixed[self.from..]);
+        *self.pending.borrow_mut() = Some(old.to_string());
         match self.desk.paste(new, &mut || self.here()) {
             Ok(()) => {}
-            Err(PasteFailure::NotSent) => return self.let_go(Refusal::PasteHeldBack),
+            Err(PasteFailure::NotSent) => {
+                self.pending.take();
+                return self.let_go(Refusal::PasteHeldBack);
+            }
             Err(PasteFailure::Unknown) => return uncertain("the paste's keys"),
         }
         // The keys arrive in order, but an app may read the clipboard later.
@@ -1216,6 +1302,7 @@ impl Field<'_> {
                     unspaced,
                     ..
                 } => {
+                    self.pending.take();
                     if !now.ends_with(head) && !head.ends_with(&now) {
                         return uncertain("the text before the dictation");
                     }
@@ -1227,11 +1314,18 @@ impl Field<'_> {
                     };
                 }
                 Asked::Stopped(_) => return uncertain("the window after the paste"),
-                // A key took the page the question held: soon it can go back.
-                Asked::Other(now) if now.chars().count() <= 2 && !self.fixed.ends_with(&now) => {
-                    break
+                Asked::Other(now) => {
+                    // Without the old words before the caret, the paste came.
+                    if before(&now, &self.pasted).is_none() {
+                        self.pending.take();
+                    }
+                    // A key took the page the question held: soon it can go back.
+                    if now.chars().count() <= 2 && !self.fixed.ends_with(&now) {
+                        break;
+                    }
+                    self.desk.sleep(TRY_AGAIN);
                 }
-                Asked::Other(_) | Asked::Silent => self.desk.sleep(TRY_AGAIN),
+                Asked::Silent => self.desk.sleep(TRY_AGAIN),
             }
         }
         if self.by_one() {

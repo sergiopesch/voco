@@ -62,6 +62,21 @@ struct App {
     halfway: usize,
     /// Copies that never reach the clipboard first, as on a busy machine.
     copies_after: usize,
+    /// What the app has still to do: it does each only once it gets to it, and
+    /// reads and writes the clipboard then.
+    queue: std::collections::VecDeque<Queued>,
+    /// What it does now, done once it is no longer busy.
+    doing: Option<Queued>,
+    /// The app is busy until so long from now.
+    busy: Duration,
+    /// How long it takes for each step and for each copy.
+    takes: (Duration, Duration),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Queued {
+    Key(Chord),
+    Paste,
 }
 
 type Moment = Box<dyn Fn(&mut App, &Cell<u32>, &Cell<bool>)>;
@@ -105,6 +120,10 @@ impl Stand {
                 to_go: 0,
                 halfway: 0,
                 copies_after: 0,
+                queue: Default::default(),
+                doing: None,
+                busy: Duration::ZERO,
+                takes: Default::default(),
             }),
             clipboard: RefCell::new("something else".into()),
             window: Cell::new(1),
@@ -140,6 +159,34 @@ impl Stand {
 }
 
 impl App {
+    fn slow(&self) -> bool {
+        let free = self.busy.is_zero() && self.queue.is_empty() && self.doing.is_none();
+        !free || self.takes != Default::default()
+    }
+
+    /// So much time goes by.
+    fn work(&mut self, mut time: Duration, clipboard: &mut String) {
+        loop {
+            let spent = self.busy.min(time);
+            self.busy -= spent;
+            time -= spent;
+            if self.busy > Duration::ZERO {
+                return;
+            }
+            match self.doing.take() {
+                Some(Queued::Key(chord)) => self.key(chord, clipboard),
+                Some(Queued::Paste) => self.put_in(&clipboard.clone()),
+                None => {}
+            }
+            self.doing = self.queue.pop_front();
+            self.busy = match self.doing {
+                None => return,
+                Some(Queued::Key(Chord::Copy) | Queued::Paste) => self.takes.1,
+                Some(Queued::Key(chord)) => self.takes.0 * chord.keys().2 as u32,
+            };
+        }
+    }
+
     fn selected(&self) -> String {
         let (from, to) = (self.caret.min(self.anchor), self.caret.max(self.anchor));
         let mut text: String = self.text[from..to].iter().collect();
@@ -305,7 +352,13 @@ impl Desk for Stand {
             .enumerate()
         {
             let clipboard = &mut self.clipboard.borrow_mut();
-            self.app.borrow_mut().key(*chord, clipboard);
+            let mut app = self.app.borrow_mut();
+            if app.slow() {
+                app.queue.push_back(Queued::Key(*chord));
+                continue;
+            }
+            app.key(*chord, clipboard);
+            drop(app);
             if self.typed_in == Some((step, index + 1)) {
                 self.app.borrow_mut().put_in("x");
             }
@@ -331,6 +384,12 @@ impl Desk for Stand {
         self.pasted_at.set(self.pasted_at.get().or(Some(step)));
         self.step();
         let mut app = self.app.borrow_mut();
+        if app.slow() {
+            app.queue.push_back(Queued::Paste);
+            drop(app);
+            self.sleep(Duration::from_millis(100));
+            return Ok(());
+        }
         if !app.ignores_paste {
             match app.late {
                 0 => app.put_in(text),
@@ -343,6 +402,7 @@ impl Desk for Stand {
     fn sleep(&self, time: Duration) {
         // An app reads a paste once it gets to it, from the clipboard of then.
         let mut app = self.app.borrow_mut();
+        app.work(time, &mut self.clipboard.borrow_mut());
         app.to_go = 0;
         let mut due = 0;
         app.waiting.retain_mut(|left| {
@@ -630,7 +690,9 @@ fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
                         Kind::HidesSpace => typed.trim_end() == fixed.trim_end(),
                         _ => typed == fixed,
                     };
-                    let last = step + 1 == stand.step.get();
+                    // That run holds the last word at most.
+                    let last = step + 1 == stand.step.get()
+                        && typed.starts_with("Dear Sam, Meet me at the pier on");
                     assert!(whole || last, "{kind:?} {step} {index} {text:?}");
                 }
                 // Nor is it said that nothing changed.
@@ -645,6 +707,7 @@ fn a_key_within_a_run_is_never_called_right_with_the_text_gone() {
     }
     // A page that went within a run goes back only soon after: later the same
     // sight may be another, empty field.
+    println!("{lost} lost, {mended} put back");
     assert!(lost > 0 && mended > lost, "{lost} {mended}");
 }
 
@@ -832,6 +895,99 @@ fn a_click_elsewhere_gets_nothing_of_the_fix() {
                     assert!(fine, "{kind:?} {at} {place} {typed:?} {outcome:?} {text:?}");
                 }
             }
+        }
+    }
+}
+
+/// The app stops for a while at any moment, and takes its time for each step and
+/// copy after it, so its answers come late, one after another, some of them once
+/// VOCO asks something else. No text may be lost or written twice, and what VOCO
+/// says of it is true, but for one moment in an editor like Quill.
+#[test]
+fn an_app_that_answers_late_loses_no_text() {
+    let ms = Duration::from_millis;
+    let mut wrong = Vec::new();
+    let (mut fixed, mut unsure) = (0, 0);
+    for kind in FIELDS {
+        for after in ["", " Best, Al, who waits"] {
+            for at in 0..12 {
+                for stop in [0, 60, 100, 130, 180, 250, 400, 700, 1500, 4000] {
+                    for takes in [(0, 0), (1, 20), (2, 60), (5, 60), (10, 90)] {
+                        let mut stand = Stand::new(kind, &format!("Dear Sam, {PASTED}"), after);
+                        stand.moment = Some((
+                            at,
+                            Box::new(move |app, _, _| {
+                                app.busy = ms(stop);
+                                app.takes = (ms(takes.0), ms(takes.1));
+                            }),
+                        ));
+                        let outcome = stand.fix();
+                        // The app gets to the rest.
+                        stand.sleep(ms(60_000));
+                        let text = stand.text().replace("  ", " ");
+                        let is = |words: &str| {
+                            let whole = format!("Dear Sam, {words}{after}").replace("  ", " ");
+                            match kind {
+                                Kind::HidesSpace => text.trim_end() == whole.trim_end(),
+                                _ => text == whole,
+                            }
+                        };
+                        fixed += usize::from(is(FIXED));
+                        unsure += usize::from(matches!(outcome, FieldOutcome::Uncertain { .. }));
+                        let right = match outcome {
+                            FieldOutcome::Changed { .. } => is(FIXED),
+                            FieldOutcome::Refused { .. } => is(PASTED),
+                            FieldOutcome::Uncertain { .. } => is(FIXED) || is(PASTED),
+                        };
+                        // The last paste in an app that hides the space, stopped
+                        // just then: nothing copies either way, and a look would
+                        // leave the caret before the space.
+                        let last = kind == Kind::HidesSpace && at == 10 && stop >= 400;
+                        if !right && !last {
+                            wrong.push(format!(
+                                "{kind:?} {after:?} at {at} stop {stop} takes {takes:?}: {outcome:?} {text:?}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("{fixed} fixed, {unsure} unsure");
+    assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
+}
+
+/// Nor does a slow page make VOCO take a terminal with the dictation selected in
+/// it for a field, or a sheet's cells for text. One slower still can't be told
+/// from a field: asking again would leave text after the caret selected longer.
+#[test]
+fn a_page_that_answers_late_is_still_known_for_what_it_is() {
+    let ms = Duration::from_millis;
+    let slow = |kind, before: &str, stop, takes: u64| {
+        let stand = Stand::new(kind, &format!("{before}{PASTED}"), "");
+        {
+            let mut app = stand.app.borrow_mut();
+            if kind == Kind::Cells {
+                (app.caret, app.anchor) = (CELL, CELL);
+            }
+            (app.busy, app.takes) = (ms(stop), (ms(takes / 20), ms(takes)));
+        }
+        let outcome = stand.fix();
+        stand.sleep(ms(60_000));
+        (stand, outcome)
+    };
+    for takes in [0, 20, 60, 100, 130, 150, 200, 230] {
+        for before in ["", "$ echo "] {
+            let (shell, outcome) = slow(Kind::TerminalSelected, before, 0, takes);
+            assert_eq!(outcome, refused(Refusal::NotShared), "{takes}");
+            assert!(shell.app.borrow().program.is_empty(), "{takes}");
+        }
+        for stop in [0, 60, 100, 130, 180, 250, 400, 700, 1500, 4000] {
+            let (sheet, outcome) = slow(Kind::Cells, "", stop, takes);
+            assert_eq!(sheet.text(), PASTED, "{stop} {takes}");
+            // Where it also stopped, VOCO may not be sure.
+            let refused = matches!(outcome, FieldOutcome::Refused { .. });
+            assert!(refused || stop > 0, "{stop} {takes} {outcome:?}");
         }
     }
 }
