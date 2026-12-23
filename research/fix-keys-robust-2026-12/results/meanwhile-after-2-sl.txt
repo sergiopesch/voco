@@ -1,0 +1,33 @@
+TRY {"field": "chromium-slate", "x": "after", "at": 0, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 741, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 1, "events": [86, 16], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "ms": 1198, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 2, "events": [122, 70], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2220, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 3, "events": [132, 74], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2209, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 4, "events": [132, 78], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2234, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 5, "events": [132, 82], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2160, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 6, "events": [190, 92], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2180, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 7, "events": [114, 114], "verdict": "right", "reason": null, "ms": 1298, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 8, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1288, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 9, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1288, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 10, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1282, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "after", "at": 11, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1377, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.2458033897794039, "events": [190, 92], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2331, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.4835739785214588, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1267, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.5903871311313933, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1287, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.8849005675541006, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1297, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.4797971494798614, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1313, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.844649993330834, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1286, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 0.058010456567229474, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 698, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 0.9312453087562107, "events": [132, 82], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2232, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.8867134339966274, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1289, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.2979491062738484, "events": [114, 114], "verdict": "right", "reason": null, "ms": 1324, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 1.8018009835012454, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1222, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-slate", "x": "between", "at": 0.22641192930628873, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 735, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+COUNT after it never came 4
+COUNT after not sure, as it was 1
+COUNT after not sure, fixed 5
+COUNT after refused, as it was 1
+COUNT after right 1
+COUNT between it never came 7
+COUNT between not sure, fixed 2
+COUNT between refused, as it was 2
+COUNT between right 1

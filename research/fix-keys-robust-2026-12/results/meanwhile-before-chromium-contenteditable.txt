@@ -1,0 +1,44 @@
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 0, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 705, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 1, "events": [50, 16], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "ms": 1237, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 2, "events": [50, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "ms": 1210, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 3, "events": [78, 34], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2643, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 4, "events": [96, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2568, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 5, "events": [96, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2715, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 6, "events": [96, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2608, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 7, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2597, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 8, "events": [136, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2760, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 9, "events": [110, 90], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2339, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 10, "events": [106, 94], "verdict": "right", "reason": null, "ms": 2787, "text": "Dear Sam, meet me at the pier on Fridayx ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "after", "at": 11, "events": [106, 98], "verdict": "right", "reason": null, "ms": 2776, "text": "Dear Sam, meet me at the pier on Fridayx ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.26872848822480244, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 725, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.6948674738744653, "events": [136, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2767, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.527549237953228, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2531, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.5101380514788434, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 730, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.9908701741838819, "events": [96, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2599, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8989821295774763, "events": [78, 34], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2591, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.303185945445526, "events": [96, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2534, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.5774467022710263, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2620, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.1877191735484698, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 733, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.05669495304401262, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 764, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.6715302078397394, "events": [136, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2688, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8655341358101067, "events": [78, 34], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2641, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 1.524560164915884, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 5665, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 0.004212106702221385, "events": [106, 1], "verdict": "right", "reason": null, "ms": 2703, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 0.8907743881096029, "events": [106, 34], "verdict": "right", "reason": null, "ms": 2766, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 1.4430800646815651, "events": [106, 46], "verdict": "right", "reason": null, "ms": 2762, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 0.4575244425409053, "events": [106, 1], "verdict": "right", "reason": null, "ms": 2740, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 1.8905413911078446, "events": [106, 90], "verdict": "right", "reason": null, "ms": 2696, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 1.8028549152229671, "events": [106, 78], "verdict": "right", "reason": null, "ms": 2757, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 0.06117996606710707, "events": [106, 1], "verdict": "right", "reason": null, "ms": 2722, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 0.0508917219869216, "events": [106, 1], "verdict": "right", "reason": null, "ms": 2753, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 1.0828249455869932, "events": [106, 42], "verdict": "right", "reason": null, "ms": 2771, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 1.8782983255570211, "events": [106, 90], "verdict": "right", "reason": null, "ms": 2739, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "chromium-contenteditable", "x": "click", "at": 0.7624084753764249, "events": [106, 24], "verdict": "right", "reason": null, "ms": 2723, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+COUNT after not sure, as it was 2
+COUNT after not sure, fixed 7
+COUNT after refused, as it was 1
+COUNT after right 2
+COUNT between not sure, fixed 8
+COUNT between refused, as it was 4
+COUNT click not sure, fixed 1
+COUNT click right 11

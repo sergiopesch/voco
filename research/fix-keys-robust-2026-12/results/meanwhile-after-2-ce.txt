@@ -1,0 +1,55 @@
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 0, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 944, "text": "Dear Sam, meet me at the beach on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 1, "events": [86, 16], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "ms": 1206, "text": "Dear Sam, meet me at the beach on Friday x", "undone": 1}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 2, "events": [132, 70], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2148, "text": "Dear Sam, meet me at the xpier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 3, "events": [132, 74], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2334, "text": "Dear Sam, meet me at the xpier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 4, "events": [132, 78], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2321, "text": "Dear Sam, meet me at the pier on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 5, "events": [132, 82], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2473, "text": "Dear Sam, meet me at the pier on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 6, "events": [190, 92], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2495, "text": "Dear Sam, meet me at the pier on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 7, "events": [114, 114], "verdict": "right", "reason": null, "ms": 1508, "text": "Dear Sam, meet me at the pier on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 8, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1402, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 9, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1521, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 10, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1578, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 11, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1386, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 0, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 710, "text": "Dear Sam, meet me at the beach on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "after", "at": 1, "events": [86, 16], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "ms": 1381, "text": "Dear Sam, meet me at the beach on Friday x", "undone": 1}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 0.47592925418378274, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 827, "text": "Dear Sam, meet me at the beach on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 1.0884584505919037, "events": [132, 82], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2261, "text": "Dear Sam, meet me at the pier on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 0.7399103330961585, "events": [132, 70], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 1925, "text": "Dear Sam, meet me at the xpier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 1.207840077192389, "events": [132, 82], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2513, "text": "Dear Sam, meet me at the pier on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 1.251440608216108, "events": [190, 92], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2442, "text": "Dear Sam, meet me at the pier on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 0.13105771847962622, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 791, "text": "Dear Sam, meet me at the beach on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 0.026335983109748273, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 745, "text": "Dear Sam, meet me at the beach on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 1.67493816419292, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1585, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 0.5187080286560153, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 851, "text": "Dear Sam, meet me at the beach on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 0.46866192209339275, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 724, "text": "Dear Sam, meet me at the beach on Friday x Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 1.9912896710209256, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1401, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 0.9405270150448959, "events": [132, 70], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2171, "text": "Dear Sam, meet me at the xpier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 1.6729229025487775, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1469, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "between", "at": 0.9527064173986699, "events": [132, 70], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2142, "text": "Dear Sam, meet me at the xpier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.2781362810883239, "events": [182, 92], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 4282, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 0.30123284804704786, "events": [16, 1], "verdict": "refused, as it was", "reason": "notActiveWindow", "ms": 1555, "text": "Dear Sam, meet me at the beach on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.269721316570377, "events": [222, 92], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 3669, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.7360906142865935, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1309, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.0463624207666027, "events": [182, 82], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 3973, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.4825037124029805, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1439, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.3428229507391851, "events": [114, 114], "verdict": "right", "reason": null, "ms": 1403, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 0.1280628764539946, "events": [16, 1], "verdict": "refused, as it was", "reason": "notActiveWindow", "ms": 1278, "text": "Dear Sam, meet me at the beach on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.5164604925736347, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1277, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.1821991658626352, "events": [92, 82], "verdict": "not sure, fixed", "reason": "the window after the paste", "ms": 1830, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 0.6025353190314247, "events": [16, 4], "verdict": "refused, as it was", "reason": "notActiveWindow", "ms": 1444, "text": "Dear Sam, meet me at the beach on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 0.062023502939499986, "events": [36, 1], "verdict": "refused, as it was", "reason": "notShared", "ms": 2397, "text": "Dear Sam, meet me at the beach on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 1.7310544739578912, "events": [114, 0], "verdict": "it never came", "reason": null, "ms": 1374, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+TRY {"field": "firefox-contenteditable", "x": "click", "at": 0.9454981773309337, "events": [92, 78], "verdict": "not sure, fixed", "reason": "the window after the paste", "ms": 1914, "text": "Dear Sam, meet me at the pier on Friday  Best, Al", "undone": null}
+COUNT after it never came 4
+COUNT after not sure, fixed 5
+COUNT after not sure, text lost 2
+COUNT after refused, as it was 2
+COUNT after right 1
+COUNT between it never came 3
+COUNT between not sure, fixed 6
+COUNT between refused, as it was 5
+COUNT click it never came 4
+COUNT click not sure, fixed 5
+COUNT click refused, as it was 4
+COUNT click right 1
+COUNT undo after after not sure, text lost: whole again 2
