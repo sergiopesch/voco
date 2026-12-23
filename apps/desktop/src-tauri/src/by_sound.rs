@@ -14,7 +14,7 @@
 //! trials, and measured on sentences and voices kept apart from both
 //! (`research/fix-by-sound-2026-12`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::LazyLock;
 
@@ -31,6 +31,13 @@ static TWINS: LazyLock<HashMap<&str, Vec<&str>>> = LazyLock::new(|| {
         .collect()
 });
 
+/// The words VOCO's own list calls everyday.
+static EVERYDAY: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+    lines(include_str!("../../src/lib/everyday-words.txt"))
+        .into_iter()
+        .collect()
+});
+
 fn lines(table: &'static str) -> Vec<&'static str> {
     table
         .lines()
@@ -42,6 +49,7 @@ fn lines(table: &'static str) -> Vec<&'static str> {
 pub fn prepare() {
     LazyLock::force(&SOUNDS);
     LazyLock::force(&TWINS);
+    LazyLock::force(&EVERYDAY);
 }
 
 /// Words said all the time, which a fix seldom is for and noise often holds.
@@ -161,6 +169,21 @@ fn sounds_apart(a: &str, b: &str) -> f32 {
 /// Whether the dictionary knows the word.
 pub fn known(word: &str) -> bool {
     said(word).next().is_some()
+}
+
+pub fn everyday(word: &str) -> bool {
+    EVERYDAY.contains(word)
+}
+
+/// The word in one no list knows that a hesitation ran into: "boat" in
+/// "unboat".
+pub fn after_hesitation(word: &str) -> Option<&str> {
+    if known(word) || everyday(word) {
+        return None;
+    }
+    let rest = |hum: &&str| word.strip_prefix(hum);
+    let rest = ["um", "un", "am", "on", "uh"].iter().find_map(rest)?;
+    (rest.len() > 2 && everyday(rest)).then_some(rest)
 }
 
 /// Whether two words sound the same.

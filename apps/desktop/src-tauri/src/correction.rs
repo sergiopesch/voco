@@ -979,7 +979,7 @@ fn spelled_out(heard: &str) -> Option<String> {
     let mut letters = String::new();
     let mut found = false;
     let mut end = |letters: &mut String, run: &mut Vec<String>, out: &mut Vec<String>| {
-        if letters.len() > 2 && by_sound::known(letters) {
+        if letters.len() > 2 && by_sound::everyday(letters) {
             out.push(format!("{letters}."));
             found = true;
         } else {
@@ -1025,8 +1025,12 @@ fn decided_as_heard(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange>
     let mut ended = true;
     for (from, to) in tokens(heard) {
         let starts = std::mem::replace(&mut ended, ends_sentence(&heard[from..to]));
-        let shown = edge(&heard[from..to]).1;
-        let word = norm(shown);
+        let mut shown = edge(&heard[from..to]).1;
+        let mut word = norm(shown);
+        if let Some(meant) = by_sound::after_hesitation(&word).filter(|_| !window.contains(&word)) {
+            shown = shown.get(shown.len() - meant.len()..).unwrap_or(shown);
+            word = meant.to_string();
+        }
         if FILLERS.contains(&word.as_str()) && !window.contains(&word) {
             hesitated.push(heard_words.len());
         } else {
@@ -1168,7 +1172,8 @@ fn pointed(pasted: &str, offset: usize, written: &Written, started: bool) -> Opt
     const BEFORE: &str = "0. ";
     let (a, b) = (offset + written.a, offset + written.b);
     let mut new = written.new.clone();
-    if started && norm(&new[0]) != "i" && !capital(edge(surface(pasted)[a]).1) {
+    // A name keeps its own.
+    if started && by_sound::everyday(&norm(&new[0])) && norm(&new[0]) != "i" && !capital(edge(surface(pasted)[a]).1) {
         new[0] = uncapitalized(&new[0]);
     }
     let new: Vec<&str> = new.iter().map(String::as_str).collect();
