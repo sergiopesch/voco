@@ -314,8 +314,11 @@ struct Unread {
     sent: Instant,
     /// What holds its text and reports each read, though not whose, with the time
     /// its keys were started.
-    held: Option<(Holder, Instant)>,
+    held: Option<Held>,
 }
+
+/// What holds a paste's text, and when its keys were started.
+type Held = (Holder, Instant);
 
 /// Where VOCO can tell that something read a paste.
 enum Holder {
@@ -371,7 +374,7 @@ fn settle(last_paste: Option<&Unread>) -> u64 {
 /// When the app took the text of a paste, waiting up to `limit` from its keys:
 /// None within where it didn't, and None where nothing tells.
 #[cfg(target_os = "linux")]
-fn taken_at((holder, keys): &(Holder, Instant), limit: Duration) -> Option<Option<Instant>> {
+fn taken_at((holder, keys): &Held, limit: Duration) -> Option<Option<Instant>> {
     let taken = match holder {
         Holder::Helpers(owners) => owners
             .read_after(*keys, limit)
@@ -385,7 +388,7 @@ fn taken_at((holder, keys): &(Holder, Instant), limit: Duration) -> Option<Optio
 /// Waits as `taken_at`, and then twice as long as the app took to ask for the
 /// text, so that it has it: whether it took it.
 #[cfg(target_os = "linux")]
-fn wait_until_taken(held: &(Holder, Instant), limit: Duration) -> Option<bool> {
+fn wait_until_taken(held: &Held, limit: Duration) -> Option<bool> {
     let taken = taken_at(held, limit)?;
     if let Some(taken) = taken {
         let has_it = (taken - held.1) * 2;
@@ -500,10 +503,10 @@ pub fn desktop_paste_after(
         Reads::Told => observed_transaction(helper, payload, before_paste, || {
             send_paste_keys(keys, window)
         })
-        .map(|(clipboard_ms, keyboard_ms, read, owners)| {
-            late = owners.map(|(owners, inserted)| Unread {
-                sent: inserted,
-                held: Some((Holder::Helpers(owners), inserted)),
+        .map(|(clipboard_ms, keyboard_ms, read, held)| {
+            late = held.map(|held| Unread {
+                sent: held.1,
+                held: Some(held),
             });
             (clipboard_ms, keyboard_ms, read)
         }),
@@ -575,7 +578,7 @@ impl PasteRead {
 /// READ_TIMEOUT has passed since its Insert press, nothing is left to wait for;
 /// after a failure some keys may have been sent. `held` is an X11 paste's
 /// helpers with the time its keys were started.
-fn settle_from(read: Option<PasteRead>, held: Option<(Holder, Instant)>) -> Option<Unread> {
+fn settle_from(read: Option<PasteRead>, held: Option<Held>) -> Option<Unread> {
     match read {
         Some(PasteRead::Read(_) | PasteRead::None) => None,
         Some(PasteRead::Unobserved) | None => Some(Unread {
@@ -673,7 +676,7 @@ fn unseen_transaction(
     text: &str,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
     send_keys: impl FnOnce() -> Result<(), InsertionError>,
-) -> Result<(u64, u64, Option<(Holder, Instant)>), InsertionError> {
+) -> Result<(u64, u64, Option<Held>), InsertionError> {
     if own_clipboard() {
         let mut keys_started = Instant::now();
         let transaction = paste_transaction(
@@ -834,7 +837,7 @@ pub(crate) struct HarnessDesk {
     log: std::cell::RefCell<Vec<serde_json::Value>>,
     /// As VOCO's own last paste.
     read: std::cell::Cell<bool>,
-    held: std::cell::RefCell<Option<(Holder, Instant)>>,
+    held: std::cell::RefCell<Option<Held>>,
     started: Instant,
 }
 
@@ -962,7 +965,7 @@ impl crate::fix_keys::Desk for HarnessDesk {
         let result = if helper == "xclip" {
             observed_transaction(helper, text, place, keys).map(|(_, _, read, late)| {
                 self.read.set(matches!(read, PasteRead::Read(_)));
-                late.map(|(owners, inserted)| (Holder::Helpers(owners), inserted))
+                late
             })
         } else {
             unseen_transaction(text, place, || keys().map(|_| ())).map(|(_, _, held)| {
@@ -1769,7 +1772,7 @@ fn observed_transaction(
     text: &str,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
     send_keys: impl FnOnce() -> Result<Option<Instant>, InsertionError>,
-) -> Result<(u64, u64, PasteRead, Option<(SelectionOwners, Instant)>), InsertionError> {
+) -> Result<(u64, u64, PasteRead, Option<Held>), InsertionError> {
     let transaction = paste_transaction(
         || {
             let mut owners = SelectionOwners::new();
@@ -1813,7 +1816,7 @@ fn observed_transaction(
         transaction.clipboard_ms,
         transaction.keyboard_ms,
         read,
-        late.map(|inserted| (transaction.copied, inserted)),
+        late.map(|inserted| (Holder::Helpers(transaction.copied), inserted)),
     ))
 }
 

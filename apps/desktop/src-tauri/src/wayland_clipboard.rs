@@ -164,11 +164,6 @@ impl Asked {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         asked(&reads)
     }
-
-    /// Whether another program holds the clipboard now.
-    pub(crate) fn is_lost(&self) -> bool {
-        self.reads().lost
-    }
 }
 
 /// Puts `text` on the clipboard, and with `primary` in the primary selection
