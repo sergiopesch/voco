@@ -687,7 +687,8 @@ fn named_twice(window: &[String], heard: &[String]) -> Option<(usize, &'static s
             return None;
         };
         let typed = [old, new].into_iter().find(|word| window.contains(word))?;
-        (same_sound(old, new) && !common(typed)).then(|| twin(window, std::slice::from_ref(typed)))?
+        (same_sound(old, new) && !common(typed))
+            .then(|| twin(window, std::slice::from_ref(typed)))?
     })
 }
 

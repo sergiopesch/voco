@@ -972,35 +972,35 @@ pub fn settled(pasted: &str, heard: &str) -> bool {
 }
 
 /// The heard words with those that were spelled out put together: "it's p i e r"
-/// and "it's P.I.E.R." say "pier". Only words of three letters or more that the
-/// dictionary knows.
+/// and "it's P.I.E. R." say "pier". Only everyday words of three letters or
+/// more.
 fn spelled_out(heard: &str) -> Option<String> {
+    let letters = |token: &str| -> Option<(String, bool)> {
+        let parts = || token.split(|c: char| !c.is_alphanumeric());
+        let one = parts().all(|part| part.chars().count() < 2);
+        let joined: String = parts().collect();
+        // "BOSTO. N." holds more than one letter in a token.
+        let shown = one || joined.chars().all(char::is_uppercase);
+        (shown && !joined.is_empty()).then(|| (joined.to_lowercase(), one))
+    };
+    let tokens: Vec<&str> = heard.split_whitespace().collect();
     let mut out: Vec<String> = Vec::new();
-    let mut letters = String::new();
-    let mut found = false;
-    let mut end = |letters: &mut String, run: &mut Vec<String>, out: &mut Vec<String>| {
-        if letters.len() > 2 && by_sound::everyday(letters) {
-            out.push(format!("{letters}."));
+    let (mut at, mut found) = (0, false);
+    while at < tokens.len() {
+        let run: Vec<(String, bool)> = tokens[at..].iter().map_while(|t| letters(t)).collect();
+        let word: String = run.iter().map(|(letters, _)| letters.as_str()).collect();
+        if word.len() > 2 && run.iter().any(|(_, one)| *one) && by_sound::everyday(&word) {
+            out.push(format!("{word}."));
             found = true;
         } else {
-            out.append(run);
+            out.extend(
+                tokens[at..at + run.len().max(1)]
+                    .iter()
+                    .map(|t| t.to_string()),
+            );
         }
-        letters.clear();
-        run.clear();
-    };
-    let mut run: Vec<String> = Vec::new();
-    for token in heard.split_whitespace() {
-        let spelled = token.split(|c: char| !c.is_alphanumeric());
-        let parts: Vec<&str> = spelled.filter(|part| !part.is_empty()).collect();
-        if !parts.is_empty() && parts.iter().all(|part| part.chars().count() == 1) {
-            letters.extend(parts.iter().map(|part| part.to_lowercase()));
-            run.push(token.to_string());
-        } else {
-            end(&mut letters, &mut run, &mut out);
-            out.push(token.to_string());
-        }
+        at += run.len().max(1);
     }
-    end(&mut letters, &mut run, &mut out);
     found.then(|| out.join(" "))
 }
 
@@ -1064,6 +1064,12 @@ fn decided_as_heard(pasted: &str, heard: &str) -> Result<(Edit, bool), NoChange>
         };
         let started = began[change.new.start] || change.new.start == from;
         let shown = &heard_shown[change.new.clone()];
+        // The typed word spelled out, as in "BOSTO. N.".
+        if window[change.a..change.b].concat() == heard_words[change.new.clone()].concat()
+            && shown.iter().any(|word| word.chars().count() == 1)
+        {
+            return Err(NoChange::AlreadySo);
+        }
         // Letters with a stop between them, as in "P.R.", are what the
         // recognizer writes for part of a word.
         if shown.iter().any(|word| word.contains('.')) && !pasted.contains(shown[0]) {
@@ -1173,7 +1179,11 @@ fn pointed(pasted: &str, offset: usize, written: &Written, started: bool) -> Opt
     let (a, b) = (offset + written.a, offset + written.b);
     let mut new = written.new.clone();
     // A name keeps its own.
-    if started && by_sound::everyday(&norm(&new[0])) && norm(&new[0]) != "i" && !capital(edge(surface(pasted)[a]).1) {
+    if started
+        && by_sound::everyday(&norm(&new[0]))
+        && norm(&new[0]) != "i"
+        && !capital(edge(surface(pasted)[a]).1)
+    {
         new[0] = uncapitalized(&new[0]);
     }
     let new: Vec<&str> = new.iter().map(String::as_str).collect();
