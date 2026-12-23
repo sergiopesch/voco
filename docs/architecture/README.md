@@ -496,12 +496,12 @@ fix_keys.rs         Shift+Page Up, Ctrl+Insert, Right: the copy must end with
 `chord_keys.rs` holds those chords, which the companion, XTEST, Hyprland, VOCO's
 keyboard in Sway and its uinput keyboard can send. Hyprland sends them to the
 window `focused_window.rs` named, by its address. Shift+Page Up and Ctrl+Insert
-are the two that a terminal in a web page doesn't pass to its program. Each
-keyboard sends a run as one piece, so a key the person presses can't come within
-it. In Qt's own fields,
-which `focused_window.rs` knows by the libraries their process has loaded, the
-question also takes Shift+Home. In Kate, KWrite and LibreOffice Writer it takes
-Shift+Left and Shift+Right by single characters instead.
+are the two that most terminals in a web page don't pass to their program; hterm
+passes Ctrl+Insert on. Each keyboard sends a run as one piece, so a key the person
+presses can't come within it. In Qt's own fields, which `focused_window.rs` knows
+by the libraries their process has loaded, the question also takes Shift+Home. In
+Kate, KWrite and LibreOffice Writer it takes Shift+Left and Shift+Right by single
+characters instead.
 
 Some apps share their text only when the desktop's accessibility support is on.
 `text_sharing.rs` reads and sets that desktop setting for **Fix text in more

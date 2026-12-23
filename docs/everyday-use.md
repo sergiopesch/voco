@@ -302,7 +302,8 @@ select the wrong words and paste over them. Then it copies the text again to che
 
 - Text before the cursor, up to 16 pages of it, is on the clipboard for a
   moment. If you use a clipboard history, it may keep that text. VOCO doesn't,
-  and leaves your last dictation on the clipboard.
+  and leaves your last dictation on the clipboard, or, where it isn't sure of the
+  result, sometimes only the words it was changing.
 - You may see text selected for a moment. Don't type until the notification
   comes: a key you press can replace what is selected. VOCO then says it isn't
   sure, and undo brings the words back.

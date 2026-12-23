@@ -64,13 +64,14 @@ every change; the rules for one area are in the files listed under
     - It must first know which window has the keys, and that it is no terminal,
       remote desktop, game or spreadsheet, nor Emacs or Vim (`focused_window.rs`).
       A window it can't place refuses.
-    - It asks with Shift+Page Up, Shift+Page Down and Ctrl+Insert only, which a
-      terminal on a web page keeps from its program. Fields that are no web page
-      get other keys that only select: Qt's own Shift+Home and Right, and Kate,
-      KWrite and LibreOffice Writer Shift+Left and Shift+Right. Any other key goes out only
-      once a copy ends exactly with what VOCO pasted: to select the words to
-      change, which are copied and compared before one paste over them. Nothing
-      is ever cut, deleted or undone.
+    - It asks with Shift+Page Up, Shift+Page Down and Ctrl+Insert only. Most
+      terminals on a web page keep these from their program; Chrome's Secure
+      Shell passes Ctrl+Insert on, which a shell shows as a few stray characters.
+      Fields that are no web page get other keys that only select: Qt's own
+      Shift+Home and Right, and Kate, KWrite and LibreOffice Writer Shift+Left
+      and Shift+Right. Any other key goes out only once a copy ends exactly with
+      what VOCO pasted: to select the words to change, which are copied and
+      compared before one paste over them. Nothing is ever cut, deleted or undone.
     - It counts only when the text before the caret, copied again, ends with the
       fixed text, and the text's end is still there after that. A key the
       person presses meanwhile can replace what is selected then: VOCO never
@@ -78,7 +79,8 @@ every change; the rules for one area are in the files listed under
       after the typed key and says so; elsewhere undo brings it back.
     - So the text before the caret, up to 16 pages of it, is on the clipboard
       for a moment, where a clipboard history may keep it. VOCO keeps none of
-      it and leaves the dictation there, as a paste does.
+      it and leaves the dictation there, as a paste does, or, where it isn't sure
+      the app has read its paste, the words that a late reading may write again.
     - A field that turns out to hold something else keeps its text, but its
       caret or selection may have moved.
   - Refusing is normal, and the notification says why without naming a word.
