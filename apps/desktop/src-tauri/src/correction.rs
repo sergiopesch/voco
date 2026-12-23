@@ -1180,9 +1180,12 @@ fn pointed(pasted: &str, offset: usize, written: &Written, started: bool) -> Opt
     let mut new = written.new.clone();
     // A name keeps its own.
     if started
+        && !new.is_empty()
         && by_sound::everyday(&norm(&new[0]))
         && norm(&new[0]) != "i"
-        && !capital(edge(surface(pasted)[a]).1)
+        && !surface(pasted)
+            .get(a)
+            .is_some_and(|word| capital(edge(word).1))
     {
         new[0] = uncapitalized(&new[0]);
     }
@@ -1600,6 +1603,23 @@ mod tests {
         }
     }
 
+    /// Whether the words written are those the rule decided on, but for a small
+    /// word that stays as typed and a second mistake in the phrase, which is a
+    /// heard word that sounds like the one it takes the place of.
+    fn as_decided(
+        written: &[String],
+        decided: &[String],
+        typed: &[String],
+        heard: &[String],
+    ) -> bool {
+        written.len() == decided.len()
+            && written.iter().zip(decided).all(|(word, wanted)| {
+                word == wanted
+                    || weak(wanted, word) && typed.contains(word)
+                    || by_sound::another_word(wanted, word, true) && heard.contains(word)
+            })
+    }
+
     /// Every edit of short texts over few words, where words repeat most,
     /// says in the text exactly what the rule decided, and never panics.
     #[test]
@@ -1612,7 +1632,7 @@ mod tests {
                 .wrapping_add(1442695040888963407);
             (seed >> 33) as usize % bound
         };
-        let mut edits = 0;
+        let (mut edits, mut exact) = (0, 0);
         for _ in 0..8_000 {
             let mut say = |most: usize| {
                 let count = 3 + next(most);
@@ -1630,17 +1650,19 @@ mod tests {
                 continue;
             };
             let decided = apply(&window, &spoken, decision);
-            assert_eq!(
-                words(&edit.applied(&pasted)),
-                decided,
-                "{pasted:?} {heard:?}"
+            let written = words(&edit.applied(&pasted));
+            assert!(
+                as_decided(&written, &decided, &window, &spoken),
+                "{pasted:?} {heard:?} {written:?}"
             );
+            exact += usize::from(written == decided);
             let applied = edit.applied(&pasted);
             assert!(!applied.contains("  "), "{pasted:?} {heard:?} {applied:?}");
             assert_eq!(applied, applied.trim(), "{pasted:?} {heard:?}");
             edits += 1;
         }
         assert!(edits > 1_000, "{edits}");
+        assert!(exact * 10 > edits * 9, "{exact} of {edits}");
     }
 
     #[test]
@@ -1682,6 +1704,127 @@ mod tests {
         );
         assert_eq!(swapped("were torn"), None);
         assert_eq!(swapped("the sails of"), None);
+    }
+
+    #[test]
+    fn a_fix_the_recognizer_misheard_around_its_word_still_lands() {
+        for (pasted, heard, right) in [
+            // The verb that names both words, its "to", and "not".
+            (
+                "My brother plays the base in a band.",
+                "We place base with bass.",
+                "My brother plays the bass in a band.",
+            ),
+            (
+                "Please test the rest of the parts.",
+                "Change rest test.",
+                "Please test the test of the parts.",
+            ),
+            (
+                "Turn left at the church.",
+                "Nut church. Search.",
+                "Turn left at the search.",
+            ),
+            // The opening.
+            (
+                "I put the letter against the wall.",
+                "I met ladder.",
+                "I put the ladder against the wall.",
+            ),
+            (
+                "I put the letter against the wall.",
+                "A said ladder.",
+                "I put the ladder against the wall.",
+            ),
+            // Letters.
+            (
+                "I put the letter against the wall.",
+                "It's L A D D E R.",
+                "I put the ladder against the wall.",
+            ),
+            // A hesitation run into the word, and a small word beside it.
+            (
+                "She bought a new coat for the trip.",
+                "A new unboat for the.",
+                "She bought a new boat for the trip.",
+            ),
+            (
+                "Please send the draft to Martin.",
+                "Send a graph to Martin.",
+                "Please send the graph to Martin.",
+            ),
+        ] {
+            assert_eq!(fixed(pasted, heard).as_deref(), Ok(right), "{heard}");
+        }
+    }
+
+    #[test]
+    fn two_mistakes_in_one_phrase_are_both_fixed() {
+        for (pasted, heard, right) in [
+            (
+                "Fetch the bred and the male from the hall.",
+                "The bread and the mail from the.",
+                "Fetch the bread and the mail from the hall.",
+            ),
+            (
+                "The bored will meat again in June.",
+                "The board will meet again.",
+                "The board will meet again in June.",
+            ),
+        ] {
+            assert_eq!(fixed(pasted, heard).as_deref(), Ok(right), "{heard}");
+        }
+    }
+
+    #[test]
+    fn what_may_only_be_misheard_changes_nothing() {
+        for (pasted, heard) in [
+            // Another word fits what was heard better than the one that would go.
+            (
+                "Please add the serial to the list for tomorrow.",
+                "Please have the cereal.",
+            ),
+            // Letters that are no everyday word, or the word that is typed.
+            ("I put the letter against the wall.", "It's L A D E R."),
+            ("The office in Boston is closed.", "It's BOSTO. N."),
+            // Part of a word, written as letters.
+            ("Meet me at the beach on Friday.", "No, the PR."),
+            // Small words, which are heard as one another.
+            ("He said it was late.", "He said is."),
+            (
+                "They pass the library on the way.",
+                "At the library on the.",
+            ),
+        ] {
+            assert!(fix(pasted, heard).is_err(), "{heard}");
+        }
+    }
+
+    #[test]
+    fn a_name_keeps_its_capital() {
+        assert_eq!(
+            fixed("They met cloudy at the door.", "I said Chloe.").as_deref(),
+            Ok("They met Chloe at the door.")
+        );
+    }
+
+    #[test]
+    fn one_word_named_twice_is_offered_as_its_twin() {
+        let pasted = "The sales on the ship were torn.";
+        for heard in [
+            "Change sales to sales.",
+            "Replace sails with sales.",
+            "Sales, not sales.",
+        ] {
+            assert_eq!(fix(pasted, heard), Err(NoChange::AlreadySo), "{heard}");
+            assert_eq!(
+                swap(pasted, heard)
+                    .map(|edit| edit.applied(pasted))
+                    .as_deref(),
+                Some("The sails on the ship were torn."),
+                "{heard}"
+            );
+        }
     }
 
     #[test]
@@ -1760,7 +1903,7 @@ mod tests {
             "beach",
         ];
         const GAPS: [&str; 6] = [" ", " ", " ", "  ", "\u{a0}", "\n"];
-        let mut fixed = 0;
+        let (mut fixed, mut exact) = (0, 0);
         for _ in 0..8_000 {
             let count = 3 + next(40);
             let mut said = Vec::new();
@@ -1796,12 +1939,14 @@ mod tests {
             };
             let mut wanted = typed[..offset].to_vec();
             wanted.extend(apply(&typed[offset..], &heard_words, decision));
-            assert_eq!(
-                words(&edit.applied(&pasted)),
-                wanted,
-                "{pasted:?} {heard:?}"
+            let written = words(&edit.applied(&pasted));
+            assert!(
+                as_decided(&written, &wanted, &typed, &heard_words),
+                "{pasted:?} {heard:?} {written:?}"
             );
+            exact += usize::from(written == wanted);
         }
         assert!(fixed > 200, "{fixed}");
+        assert!(exact * 10 > fixed * 9, "{exact} of {fixed}");
     }
 }
