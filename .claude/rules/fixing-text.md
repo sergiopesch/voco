@@ -115,6 +115,9 @@ with the harness that covers it ([proof](#proof)).
     It must sound much more alike (`ALONE_UNOPENED`): at the limit for an opened
     word, words that weren't about the text changed it ten times as often.
   - A fix placed by sound is never `settled`: the next word may show another place.
+  - A single word said without an opening never goes in where it may be a stray
+    one (`stray`): a small word for a small one, a word the dictionary doesn't
+    know, the typed word without its start or end, or one word for two.
   - A word that sounds like the typed one is heard as typed, so VOCO can't know
     that the person wants the other. The record keeps the swap it offered
     (`Pasted::offered`), any other fix clears it, and only the same swap asked for

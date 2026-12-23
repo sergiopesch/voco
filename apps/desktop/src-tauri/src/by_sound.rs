@@ -517,6 +517,17 @@ fn alone(window: &[String], heard: &[String]) -> Vec<Candidate> {
     found
 }
 
+/// Whether a word that is all the person said, without an opening, may be a
+/// stray one all the same: a small word for a small one, one the dictionary
+/// doesn't know, as the recognizer writes what it can't make out, the typed one
+/// without its start or end, or one for two typed words.
+fn stray(window: &[String], heard: &[String], change: &Change) -> bool {
+    let ([typed], [word]) = (&window[change.a..change.b], heard) else {
+        return true;
+    };
+    small(typed, word) || !known(word) || [true, false].iter().any(|at| cut_off(word, typed, *at))
+}
+
 /// What opens a fix that names both words.
 const VERBS: [&str; 5] = ["change", "changed", "replace", "swap", "switch"];
 
@@ -837,6 +848,7 @@ pub fn placed(window: &[String], heard: &[String], beginnings: &[usize]) -> Opti
         sure()
             .or_else(one)
             .or_else(word)
+            .filter(|found| opened || found.beside > 0 || !stray(window, heard, &found.change))
             .map(|found| shifted(found.change, from))
     });
     // The first or the last word heard may be one misheard beside the rest.
@@ -1006,6 +1018,18 @@ mod tests {
             .as_deref(),
             Some("the keyboard is here")
         );
+    }
+
+    #[test]
+    fn a_word_said_alone_that_may_be_a_stray_one_changes_nothing() {
+        for (typed, heard) in [
+            ("she asked me to water the plants", "my"),
+            ("still no answer about the leak", "stilp"),
+            ("the train was late", "rain"),
+            ("she has worked for ten years", "fourteen"),
+        ] {
+            assert_eq!(sounded(typed, heard, &[0]), None, "{heard}");
+        }
     }
 
     #[test]
