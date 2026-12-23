@@ -290,7 +290,12 @@ Google Docs, Google Sheets and others are such pages. A page whose name ends in
 apps this machine serves, for fields `electron-NAME`.
 
 `VOCO_FIX_BUSY=3` runs a session and its apps on one processor beside three
-programs that never rest, as on a busy machine. What the person does during a fix
+programs that never rest, as on a busy machine. `VOCO_FIX_STUTTER=100,300` lets
+the app under test run for 100 ms and stops it for 300, again and again, as an app
+that hangs for moments. The case `pieces` in `test-fix-text-native.py` fixes
+nothing: it types a dictation of twelve pieces and wants each once, in order, the
+last one on the clipboard while VOCO runs, and says what the clipboard holds after
+it quit. What the person does during a fix
 by keys, at random moments and right after each run of keys, is
 [`meanwhile.py`](../../research/fix-keys-robust-2026-12/meanwhile.py)'s: keys, and
 clicks elsewhere in the text. It prints how each try ended.

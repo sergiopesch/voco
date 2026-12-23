@@ -241,13 +241,23 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   web engine among them) get Shift+Home and Right in the question. There
   Shift+Page Up keeps its column, so in a short text it selects nothing.
 - Kate, KWrite, KDE's other editors of that library and LibreOffice Writer
-  (`Toolkit::LeavesCaret`) leave the caret at the selection's start on Right. They
+  (`Toolkit::LeavesCaret`) don't come back to the selection's end on Right: Kate
+  leaves the caret where it is, Writer goes one beyond that. They
   are windows of their own, so VOCO selects back there by as many characters as it
   pasted and comes back with as many the other way.
   - Never copy there with nothing selected: Kate then copies the line and takes the
     caret to its start.
   - One step is one character only in plain text, so a combining mark or an emoji
     in the dictation refuses.
+  - Coming back that way selects text where the keys back had gone nowhere, or
+    fewer steps than the keys forth: at the text's very start, all that the
+    dictation is long, which the next dictation then replaced. So there, and in
+    Qt's own fields, VOCO asks for one character first (`starts_unselected`),
+    `at_the_start` lets go of what that selected, and a run comes back by as many
+    characters as it copied (`come_back`).
+  - A Qt password field answers neither: a step back and Right leave nothing
+    selected in it. With the caret before all of it, the caret ends up behind the
+    first character.
   - LibreOffice's windows share one process: a window that doesn't say it is
     Writer's refuses, since it may be a spreadsheet.
 - Never leave a page selected while VOCO waits: a key pressed then replaces it.
@@ -294,8 +304,11 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   that draw on a canvas mostly ignore it. Those refuse. Never add a chord for
   them that a terminal on a page passes on.
 - Every question starts from a marker VOCO put on the clipboard, so an answer is
-  never what was there before. After the paste the marker is the old words: a
-  paste that arrives late then writes them back as they were.
+  never what was there before.
+- After the paste the new words stay on the clipboard for the first look, unless
+  the app has asked for them: an app that reads its paste late got the old words
+  again when they were there already. From the second look on the marker is the
+  old words, so a paste later still writes them back as they were.
 - Before the text counts as fixed, the old words must no longer copy, and the
   text before the caret must end with the fixed text after the same beginning.
   Then look once more (`still_there`) at the last word: only a keyboard that lets
@@ -316,26 +329,53 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   The run that goes back to the caret has the same copies before Right: Slate
   takes Right itself, by its own selection, and with text after the caret went to
   that text's end in 11 of 36 tries without them and in none of 36 with four.
-- A slow app works through VOCO's keys in order but reads the clipboard only when
-  it gets to them, so an answer may belong to an earlier question. Every answer is
-  checked against what this question can show:
-  - The question copied its page several times. While those may still come
-    (`pages_due`), wait for the words' own copy and send neither keys nor another
-    copy: one that is answered after VOCO put the new words on the clipboard
-    would write over them, and the paste would never come.
-  - After a selection was corrected, the old words must copy twice: the first may
-    be a selection from before.
-  - A look at the end must show about as many characters as it selected.
-  - After a paste, until the text shows that it came, whatever VOCO puts on the
-    clipboard must do no harm when that paste reads it (`Field::pending`): the
-    old words, or the text's end with one space more. A fix that ends unsure
-    leaves that there, never the whole dictation, which would then be written a
-    second time inside the first.
-  - `an_app_that_answers_late_loses_no_text` runs through the delays. Its one
-    exception is an app that hides the last space and stops for 0.4 s just then:
-    the caret stays before that space.
-- How long an answer may take follows the slowest one so far (`pace`): a fixed
-  time long enough for a busy machine would slow every refusal.
+- An app works through VOCO's keys in order, but may do it late, and it reads the
+  clipboard only when it gets to a paste. So what copies now may answer an earlier
+  question, and a paste may read what VOCO put there since. No text may be lost or
+  written twice however late it is:
+  - Every answer is checked against what its question can show, by its length
+    where the question selected so many characters, and `read_past` passes over
+    what an earlier copy may still bring, such as the question's page. While such
+    an answer shows, the app is behind, and the wait starts again.
+  - The first answer that shows the dictation may be an editor's line, copied late,
+    or the text after the caret, which the question before left selected and
+    CKEditor still copies. Where a question went unanswered, the app is slow or a
+    line break ends the copy, VOCO copies again with no key between: what is
+    selected copies each time, and late copies run out.
+  - The words to change must copy as nothing else could. Where they are all of the
+    text, its page and an editor's line copy the same, so VOCO selects and copies
+    them without their first character before it takes that along.
+  - After a selection was corrected, or a copy went unanswered, the words must
+    copy twice: the first may be a selection from before.
+  - After a paste no key goes out until the app has asked for its text
+    (`Field::paste`, `last_paste_taken`), for up to 5 s: GTK asks and goes on,
+    and carries out keys that come before the text first. In LibreOffice Writer
+    the words then went in elsewhere, or over what those keys had selected. An app
+    that hasn't asked by then gets no more keys. With `wl-copy`, or Fedora's
+    xclip, nothing tells, and 150 ms must do.
+  - Until the text shows that a paste came, whatever VOCO puts on the clipboard
+    must do no harm when that paste reads it (`Field::pending`): the old words, or
+    the text's end with one space more. A fix that ends then leaves that there,
+    never the whole dictation, which would be written a second time inside the
+    first.
+  - Unanswered copies are counted (`owed`), and in Kate and Writer VOCO asks as
+    many times again before it believes an answer. Never undo a selection on one
+    that may be late, nor mend: Shift+Right there selected the text after the
+    caret, and the next dictation replaced it.
+  - A refusal says the text is as it was. A key the person presses while the app
+    is behind may replace a page a question had selected, so in a slow app VOCO
+    looks again, also at what follows the caret (`anything_follows`), and says it
+    isn't sure where that is gone. An app that empties the clipboard with nothing
+    selected (`empties`) answers always, so silence is no answer there. One that
+    answered nothing at all looks like a password field or a terminal and refuses:
+    what such a key took then can't be known.
+  - `whatever_comes_late_no_wrong_text_is_called_right` draws the app, the delays
+    of its keys, copies and pastes, the caret and a key's moment at random. When
+    you change this code, raise its count to a million and change its seed too.
+- How long an answer may take follows the slowest one so far (`pace`), whatever
+  it held, and how long VOCO's own copies take (`putting`), which says that the
+  machine is slow before the app has answered at all: a fixed time long enough
+  for a busy machine would slow every refusal.
 - Select the words by characters where the text is plain, in the run that lets go
   of what the question left selected: what a word is differs between browsers.
 - Quill in Chromium leaves a last space it doesn't draw out of a copy and stands
@@ -350,7 +390,8 @@ Accessibility always comes first: it changes less and proves more. `advice` in
 - What a run leaves behind: where nothing answers, as in a password field, the
   selection the person had is gone, and with text after the caret that text is
   selected instead. Never "repair" that with Right: nothing says it isn't a
-  terminal.
+  terminal. Where the field did copy what follows the caret, `unselect_what_follows`
+  lets go of it with the question's own keys.
 
 ## Whether an app shares its text
 

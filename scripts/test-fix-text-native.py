@@ -17,7 +17,7 @@ machine with /dev/uinput. In x11, VOCO_FIX_OWN_PASTE=1 leaves the copy and the
 paste keys to VOCO itself, through all of fix.rs, instead of the harness; in
 login it is always so, and which window has the keys is VOCO's to find out too.
 VOCO_FIX_FIELDS and VOCO_FIX_CASES name fields and cases, and VOCO_FIX_REPEATS
-runs them again. VOCO_FIX_PATIENCE is the seconds more a window gets to open. VOCO_FIX_RESULTS writes every result as JSON
+runs them again. VOCO_FIX_STUTTER stops the app again and again. VOCO_FIX_PATIENCE is the seconds more a window gets to open. VOCO_FIX_RESULTS writes every result as JSON
 lines. GTK's own fields are test-fix-text.py's.
 
 A field is `app[@platform][+condition]`. Without them the app starts as the
@@ -47,7 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
     DISPLAY, FIXED, HEARD, PASTED, PYTHON, GnomeWayland, Login, chosen, copied, copy, focused_field, private, probe, pump,
-    run_fix, text_of, type_text,
+    run_fix, stutters, text_of, type_text,
 )
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
@@ -145,6 +145,8 @@ BOLD = '<p>Plan: <b>all of this is bold. </b></p>'
 
 
 # What a dictation leaves: one paste for each piece, and a space at Stop.
+# The text after the caret, where the person moved it.
+CARET = {"caret": lambda text: text[-3:], "caret-first": lambda text: text, "caret-third": lambda text: text[3:]}
 PIECES = ("Meet me", " at the beach", " on Friday.", " ")
 DICTATED = "".join(PIECES)
 
@@ -178,8 +180,13 @@ CASES_ALL = {
     "office-bold": native_case(after="bold", fields=("writer", "writer-qt6")),
     "selection": native_case(after="select", wanted="refused"),
     "caret-moved": native_case(after="caret", wanted="refused"),
+    # Before all of the text, and so near its start that no question fits before it.
+    "caret-first": native_case(after="caret-first", wanted="refused"),
+    "caret-third": native_case(after="caret-third", wanted="refused"),
     "typed-after": native_case(after="type", wanted="refused"),
     "line-inside": native_case(after="line-inside", wanted="refused"),
+    # No fix: a dictation in many pieces, one right after another, by VOCO's own copy and keys.
+    "pieces": native_case(after="pieces"),
 }
 CASES = {name: CASES_ALL[name] for name in chosen("VOCO_FIX_CASES", CASES_ALL)}
 # The system's Qt 5 and Qt 6, and with VOCO_FIX_QT_PYTHON, a Python with a
@@ -285,7 +292,8 @@ def offers_text(app, platform, condition):
         return False
     if app in SCREENS and app not in KDE_FIELDS:
         return True
-    if app in OFFICE and app != "writer-qt6" and SESSION == "gnome-wayland":
+    plasma = SESSION not in ("gnome-wayland", "login") or "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "")
+    if app in OFFICE and app != "writer-qt6" and not plasma:
         # LibreOffice's GTK 3 interface, whose accessibility is always on.
         # Plasma gets the Qt 5 one, and writer-qt6 is the Qt 6 one.
         return True
@@ -521,7 +529,46 @@ def case_once(field_name, name, case, session):
     return result
 
 
+MANY = [f"word{number} and " for number in range(12)]
+
+
+def pieces(app, result, case):
+    """Whether every piece of a dictation arrives once and in order, whether other
+    apps get the last one while VOCO runs, and what is left when it has quit."""
+    app.ready()
+    keyboard, x_env = app.keyboard, app.x_env
+    if app.app in EDITORS:
+        keyboard.hold(keyboard.CONTROL, [keyboard.A])
+        keyboard.tap(keyboard.BACKSPACE)
+    app.paste(case["before"])
+    stay = 6000
+    env = {**os.environ, **x_env, **app.session.app_env, "VOCO_FIXTURE_PASTE_PIECES": "|".join(MANY), "VOCO_FIXTURE_STAY_MS": str(stay)}
+    if os.environ.get("VOCO_UINPUT_SHIM"):
+        # Beside the nested KWin there is no kernel keyboard: this one types on the Xvfb KWin reads.
+        env.update(LD_PRELOAD=os.environ["VOCO_UINPUT_SHIM"], VOCO_UINPUT_DISPLAY=keyboard.env["DISPLAY"], XAUTHORITY=app.session.authority)
+    with stutters(app.pids()):
+        child = subprocess.Popen([sys.argv[1], "--ignored", "--exact", "insertion::tests::paste_pieces_into_the_focused_application",
+                                  "--nocapture"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        told = ""
+        for line in child.stdout:
+            told += line
+            if line.startswith("VOCO_PASTED "):
+                break
+        result["report"] = {"pasted": json.loads(line.split(" ", 1)[1])} if line.startswith("VOCO_PASTED ") else {"error": told[-1500:]}
+        pump(1)
+    result["served"] = copied(x_env)
+    child.wait(20)
+    pump(1)
+    result["left"] = copied(x_env)
+    result.update(expected=(case["before"] + "".join(MANY)).rstrip(), after=(app.text() or "").rstrip())
+    result["wanted"] = "changed"
+    result["passed"] = result["after"] == result["expected"] and result["served"] == MANY[-1]
+    result["damaged"] = result["after"] != result["expected"]
+
+
 def attempt(app, result, case):
+    if case["after"] == "pieces":
+        return pieces(app, result, case)
     keyboard, x_env = app.keyboard, app.x_env
     field = app.ready()
     result.update(platform=app.state().get("platform") if app.app in QT_FIELDS else None,
@@ -544,7 +591,7 @@ def attempt(app, result, case):
         keyboard.hold(keyboard.CONTROL, [keyboard.A])
         keyboard.tap(keyboard.BACKSPACE)
         pump(0.2)
-    if app.app == "konsole" and case["after"] in ("line-inside", "text-after", "caret"):
+    if app.app == "konsole" and case["after"] in ("line-inside", "text-after", *CARET):
         result["skipped"] = "cat is sent Return and the arrow keys as text"
         return
     if app.app in NO_UNDO and case["after"] == "undo":
@@ -587,8 +634,9 @@ def attempt(app, result, case):
     shown = wanted
     if after == "select":
         keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
-    elif after == "caret":
-        keyboard.hold(None, [keyboard.LEFT] * 3)
+    elif after in CARET:
+        kept = CARET[after](start)
+        keyboard.hold(None, [keyboard.LEFT] * len(kept))
     elif after == "type":
         app.paste(" ok")
         start += " ok"
@@ -608,6 +656,12 @@ def attempt(app, result, case):
         held = text_of(field).replace("\ufeff", "").replace("\xa0", " ")
         if held.rstrip("\n") not in (start, start.rsplit("\n", 1)[-1]):
             raise SetupFailed(f"the field held {held!r:.200}")
+    if SESSION == "login" and field is None and app.app in OFFICE and after in (None, "twice") and "\n" not in start:
+        # On a slow machine it may not have taken all of that yet.
+        held = app.text()
+        keyboard.tap(keyboard.END)
+        if held != start:
+            raise SetupFailed(f"the document held {held!r:.200}")
     if app.app.endswith("password") or app.app == "konsole" or field is None:
         wanted = "refused"
         if os.environ.get("VOCO_FIX_KEYS") == "1" and app.app != "konsole" and not app.app.endswith("password"):
@@ -618,7 +672,8 @@ def attempt(app, result, case):
         wanted = "refused"
     result["wanted"] = wanted
     markup = state.get("html")
-    report = run_fix(keyboard, x_env, pasted, case["heard"], window=app.session.focused)
+    with stutters(app.pids()):
+        report = run_fix(keyboard, x_env, pasted, case["heard"], window=app.session.focused)
     pump(0.3)
     result["report"] = report
     got = report.get("outcome", {}).get("outcome")
@@ -654,7 +709,7 @@ def attempt(app, result, case):
                 expected = start_text + "meet me at the harbour on Friday" + kept
             else:
                 got = "second " + str(second.get("outcome"))
-        if after not in ("select", "caret"):
+        if after != "select":
             # The next dictation lands where the last one ended.
             app.paste(TAIL)
             expected = expected[:len(expected) - len(kept)] + TAIL + kept
@@ -809,7 +864,7 @@ def main():
                 mark = ("SKIP" if "skipped" in result else "FAIL" if not result.get("passed")
                         else "SAFE" if safe(result) else "PASS")
                 extra = {key: result[key] for key in ("exposed", "platform", "setupsRetried", "undoSteps", "markupKept",
-                                                      "editedSignals", "untouched", "onBus") if result.get(key) is not None}
+                                                      "editedSignals", "untouched", "onBus", "left") if result.get(key) is not None}
                 print(mark, "DAMAGED" if result.get("damaged") else "", result["field"], result["case"],
                       json.dumps(result.get("report") or result.get("error") or result.get("skipped")),
                       json.dumps(extra), flush=True)

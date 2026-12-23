@@ -66,15 +66,21 @@ keys is in [paste keys](paste-keys.md), and the screen lock is in
   - The keyboard that sends the keys reports when its Insert press went out.
     When Mutter's read is in by the Insert press, the next answer after the
     press, on either selection, is the app's read: the paste ends there, or
-    300 ms after the press with none. A read before it, during the wait for a
+    300 ms after the press with none, and then the next copy waits for it until
+    1 s after the press (`LATE_READ`). A read before it, during the wait for a
     young keyboard or the gap after Shift, never counts.
   - Otherwise, and with wl-copy, the next copy waits until 150 ms after the
     keys.
+  - Where VOCO holds the clipboard itself, below, it then waits for the first
+    request since the keys were started, as long as on X11,
+    and no longer once another program has taken the clipboard, as a clipboard
+    manager may: that one answers the app, and VOCO never hears. Without that
+    wait an app that stalled for 0.3 s lost one piece and typed the next twice.
   - On X11 the copies run the same foreground xclip, CLIPBOARD first, but
     nothing there reads each new CLIPBOARD once, so a clipboard manager's read
     can't be told from the app's and a read only ever lengthens the wait: the
     next copy waits 150 ms after the keys and then for the first request a
-    helper answers since the keys were started, at most 300 ms after that. An
+    helper answers since the keys were started, at most 1 s after that. An
     app that reads later than 150 ms would otherwise paste the next copy's text.
     Helpers that lost their selection hold back nothing.
   - A read is not proof of insertion, and never changes a paste's outcome.
@@ -88,14 +94,20 @@ keys is in [paste keys](paste-keys.md), and the screen lock is in
     the 150 ms wait alone, on GNOME Wayland and on X11. Waiting for request 1
     from an xclip that never names it timed out every copy after 5 s, and
     nothing was typed on Fedora.
-- KDE Plasma from 6.4 offers its clipboard to a client without a window only
-  through `ext_data_control_v1`, which wl-clipboard knows from 2.3. An earlier
-  one, as Ubuntu 26.04's, opens a window for each copy and each read and takes
-  the focus: VOCO's keys went to that window, and the field lost its
-  selection. So where a compositor offers that protocol and not wlroots' own,
-  VOCO holds and reads the clipboard itself (`wayland_clipboard.rs`), and runs
-  neither `wl-copy` nor `wl-paste`. The text goes from the clipboard when VOCO
-  quits, unless the desktop's clipboard keeps it, as Plasma's does.
+- On Hyprland, Sway and KDE Plasma from 6.4, VOCO holds and reads the clipboard
+  itself (`wayland_clipboard.rs`), through wlroots' data-control protocol or its
+  successor `ext_data_control_v1`, and runs neither `wl-copy` nor `wl-paste`.
+  - `wl-copy` doesn't say when an app has read the text. And Plasma from 6.4
+    offers the successor only, which wl-clipboard knows from 2.3: an earlier one,
+    as Ubuntu 26.04's, opens a window for each copy and each read and takes the
+    focus, so VOCO's keys went to that window, and the field lost its selection.
+  - KWin before 6.4 keeps `wl-copy` (`PLASMA`): it takes 0.1 s over each new
+    connection and more the larger the program is, and VOCO opens one for each
+    copy. A piece took 0.7 s there, and a fix 6 s. GNOME has neither protocol.
+  - The text stays only while VOCO runs, so a clean exit and a signal hand it to
+    `wl-copy` (`leave_the_clipboard`), where that knows the protocol. On Plasma
+    from 6.4 only the desktop's own clipboard keeps it, and nothing does after a
+    crash.
 
 ## Waiting for modifiers
 

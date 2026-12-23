@@ -14,12 +14,22 @@ use crate::selection_owner::{OwnerError, Selection, SelectionOwners};
 static DELIVERY: Mutex<Option<Unread>> = Mutex::new(None);
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
 // How long a GNOME paste waits after its keys for the app to read the
-// selection, and the longest an X11 copy waits for a read of the paste before it.
+// selection.
 const READ_TIMEOUT: Duration = Duration::from_millis(300);
+/// The longest the next copy waits for a read of the paste before it, where VOCO
+/// can tell: an app that stalled for longer pasted the next piece twice, and this
+/// one never.
+const LATE_READ: Duration = Duration::from_secs(1);
 // How long a GNOME paste waits before its keys for Mutter's read of the new
 // CLIPBOARD, which shows the X server has made the copy current.
 const MUTTER_READ_WAIT: Duration = Duration::from_millis(100);
 const HELPER_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long quitting waits for `wl-copy` to take each selection over.
+#[cfg(target_os = "linux")]
+const LEAVE_TIMEOUT: Duration = Duration::from_secs(1);
+/// The least an app gets from asking for a paste's text until it has it.
+#[cfg(target_os = "linux")]
+const TEXT_ARRIVES: Duration = Duration::from_millis(20);
 const MODIFIER_RELEASE_TIMEOUT: Duration = Duration::from_millis(1500);
 const TEXT_MIME: &str = "text/plain;charset=utf-8";
 
@@ -303,9 +313,21 @@ fn validate_text(text: &str) -> Result<(), InsertionError> {
 struct Unread {
     /// When its keys had been sent.
     sent: Instant,
-    /// On X11, the helpers that hold its text, with the time its keys were
-    /// started: they report each read, though not whose.
-    held: Option<(SelectionOwners, Instant)>,
+    /// What holds its text and reports each read, though not whose, with the time
+    /// its keys were started.
+    held: Option<Held>,
+}
+
+/// What holds a paste's text, and when its keys were started.
+type Held = (Holder, Instant);
+
+/// Where VOCO can tell that something read a paste.
+enum Holder {
+    /// X11's helpers.
+    Helpers(SelectionOwners),
+    /// VOCO itself, on Wayland but for GNOME and Plasma before 6.4.
+    #[cfg(target_os = "linux")]
+    Own(crate::wayland_clipboard::Asked),
 }
 
 fn delivery_slot() -> MutexGuard<'static, Option<Unread>> {
@@ -321,8 +343,8 @@ fn elapsed_ms(started: Instant) -> u64 {
 }
 
 /// Give the previous recipient time to read the clipboard before replacing it:
-/// PASTE_SETTLE after the keys, and on X11 until a helper has answered a
-/// request since those keys were started, at most READ_TIMEOUT after that. An
+/// PASTE_SETTLE after the keys, and where VOCO can tell until something has read
+/// it since those keys were started, at most LATE_READ after that. An
 /// app that reads later than PASTE_SETTLE would otherwise paste the next copy's
 /// text. A read only ever lengthens the wait: no compositor reads each new
 /// CLIPBOARD once there, so a clipboard manager's read can't be told from the
@@ -336,10 +358,57 @@ fn settle(last_paste: Option<&Unread>) -> u64 {
     if !wait.is_zero() {
         std::thread::sleep(wait);
     }
-    if let Some((owners, keys_started)) = &unread.held {
-        owners.read_after(*keys_started, READ_TIMEOUT);
+    match &unread.held {
+        Some((Holder::Helpers(owners), keys_started)) => {
+            owners.read_after(*keys_started, LATE_READ);
+        }
+        #[cfg(target_os = "linux")]
+        Some((Holder::Own(asked), keys_started)) => {
+            asked.since(*keys_started, LATE_READ);
+        }
+        None => {}
     }
     elapsed_ms(started)
+}
+
+/// When the app took the text of a paste, waiting up to `limit` from its keys:
+/// None within where it didn't, and None where nothing tells.
+#[cfg(target_os = "linux")]
+fn taken_at((holder, keys): &Held, limit: Duration) -> Option<Option<Instant>> {
+    let taken = match holder {
+        Holder::Helpers(owners) => owners
+            .read_after(*keys, limit)
+            .map(|read| *keys + read.after),
+        Holder::Own(asked) => asked.since(*keys, limit),
+    };
+    // Stopped before the time is up, it has nobody left to hear it from.
+    (taken.is_some() || keys.elapsed() >= limit).then_some(taken)
+}
+
+/// Waits as `taken_at`, and then twice as long as the app took to ask for the
+/// text, so that it has it: whether it took it.
+#[cfg(target_os = "linux")]
+fn wait_until_taken(held: &Held, limit: Duration) -> Option<bool> {
+    let taken = taken_at(held, limit)?;
+    if let Some(taken) = taken {
+        let has_it = (taken - held.1) * 2;
+        std::thread::sleep(has_it.clamp(TEXT_ARRIVES, LATE_READ));
+    }
+    Some(taken.is_some())
+}
+
+/// Whether the app has taken the text of the last paste, within `limit` of its
+/// keys; None where nothing tells. Until then a fix sends no key.
+#[cfg(target_os = "linux")]
+pub(crate) fn last_paste_taken(limit: Duration) -> Option<bool> {
+    let last_paste = delivery_slot();
+    // VOCO saw the app read it.
+    let Some(unread) = last_paste.as_ref() else {
+        std::thread::sleep(TEXT_ARRIVES);
+        return Some(true);
+    };
+    settle(Some(unread));
+    wait_until_taken(unread.held.as_ref()?, limit)
 }
 
 /// Paste into whichever application has keyboard focus. Shift+Insert is the
@@ -428,23 +497,35 @@ pub fn desktop_paste_after(
         between()
     };
     let mut held = None;
+    // The next copy waits no longer for it, but a fix does.
+    let mut late = None;
     let result = match reads_for(preflight.session, helper) {
         Reads::Told => observed_transaction(helper, payload, before_paste, || {
             send_paste_keys(keys, window)
+        })
+        .map(|(clipboard_ms, keyboard_ms, read, held)| {
+            late = held.map(|held| Unread {
+                sent: held.1,
+                held: Some(held),
+            });
+            (clipboard_ms, keyboard_ms, read)
         }),
         Reads::Seen => seen_transaction(helper, payload, before_paste, || {
             send_paste_keys(keys, window).map(|_| ())
         })
-        .map(|(clipboard_ms, keyboard_ms, helpers)| {
-            held = Some(helpers);
+        .map(|(clipboard_ms, keyboard_ms, (helpers, keys_started))| {
+            held = Some((Holder::Helpers(helpers), keys_started));
             (clipboard_ms, keyboard_ms, PasteRead::Unobserved)
         }),
         Reads::Unseen => unseen_transaction(payload, before_paste, || {
             send_paste_keys(keys, window).map(|_| ())
         })
-        .map(|(clipboard_ms, keyboard_ms)| (clipboard_ms, keyboard_ms, PasteRead::Unobserved)),
+        .map(|(clipboard_ms, keyboard_ms, asked)| {
+            held = asked;
+            (clipboard_ms, keyboard_ms, PasteRead::Unobserved)
+        }),
     };
-    *last_paste = settle_from(result.as_ref().ok().map(|(_, _, read)| *read), held);
+    *last_paste = settle_from(result.as_ref().ok().map(|(_, _, read)| *read), held).or(late);
     let (clipboard_ms, keyboard_ms, read) = result?;
     Ok(InsertionResult {
         paste_metrics: PasteMetrics {
@@ -493,14 +574,11 @@ impl PasteRead {
     }
 }
 
-/// What the next copy must wait for. Once the app has read the paste, or
-/// READ_TIMEOUT has passed since its Insert press, nothing is left to wait for;
-/// after a failure some keys may have been sent. `held` is an X11 paste's
+/// What the next copy must wait for. Once the app has read the paste nothing is
+/// left to wait for, and where it hasn't within READ_TIMEOUT its helpers tell
+/// (`observed_transaction`); after a failure some keys may have been sent. `held` is an X11 paste's
 /// helpers with the time its keys were started.
-fn settle_from(
-    read: Option<PasteRead>,
-    held: Option<(SelectionOwners, Instant)>,
-) -> Option<Unread> {
+fn settle_from(read: Option<PasteRead>, held: Option<Held>) -> Option<Unread> {
     match read {
         Some(PasteRead::Read(_) | PasteRead::None) => None,
         Some(PasteRead::Unobserved) | None => Some(Unread {
@@ -546,28 +624,45 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
     settle(last_paste.as_ref());
     let text = paste_text(text);
     if own_clipboard() {
-        return hold_both(&text);
+        return hold_both(&text).map(|_| ());
     }
     let (mut clipboard, mut primary) = copy_commands();
     copy_selections(&text, &mut clipboard, &mut primary)
 }
 
-/// Whether VOCO holds the clipboard itself, where wl-copy may not know the
-/// compositor's way (wayland_clipboard.rs).
+/// Whether VOCO holds the clipboard itself, where the compositor lets a program
+/// without a window (wayland_clipboard.rs).
 fn own_clipboard() -> bool {
     #[cfg(target_os = "linux")]
-    let own = crate::wayland_clipboard::needed();
+    let own = crate::wayland_clipboard::offered_here();
     #[cfg(not(target_os = "linux"))]
     let own = false;
     own
 }
 
+/// Leaves what VOCO holds itself to `wl-copy`, before VOCO quits: the words
+/// stay there to paste, as on every other desktop.
+#[cfg(target_os = "linux")]
+pub fn leave_the_clipboard() {
+    let stays = crate::wayland_clipboard::take_what_stays();
+    for (text, primary) in stays.into_iter().zip([false, true]) {
+        let Some(text) = text else { continue };
+        let mut command = process_runner::command("wl-copy");
+        command.args(copy_arguments("wl-copy", primary));
+        if let Err(error) = run_helper(&mut command, Some(text.as_bytes()), LEAVE_TIMEOUT) {
+            log::warn!("The clipboard was not kept: {error}");
+        }
+    }
+}
+
 /// Copies to both selections by VOCO's own connection to the compositor.
-fn hold_both(text: &str) -> Result<(), InsertionError> {
+fn hold_both(text: &str) -> Result<Holder, InsertionError> {
     #[cfg(target_os = "linux")]
-    return crate::wayland_clipboard::hold(text, true).map_err(|error| {
-        InsertionError::no_mutation(format!("The clipboard is unavailable: {error}."))
-    });
+    return crate::wayland_clipboard::hold(text, true)
+        .map(Holder::Own)
+        .map_err(|error| {
+            InsertionError::no_mutation(format!("The clipboard is unavailable: {error}."))
+        });
     #[cfg(not(target_os = "linux"))]
     {
         let _ = text;
@@ -575,22 +670,32 @@ fn hold_both(text: &str) -> Result<(), InsertionError> {
     }
 }
 
-/// A copy and its keys on Wayland, where VOCO can't tell when the app reads.
+/// A copy and its keys on Wayland, where VOCO can't tell when the app reads but
+/// for a clipboard it holds itself: then it returns what tells the next copy.
 fn unseen_transaction(
     text: &str,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
     send_keys: impl FnOnce() -> Result<(), InsertionError>,
-) -> Result<(u64, u64), InsertionError> {
+) -> Result<(u64, u64, Option<Held>), InsertionError> {
     if own_clipboard() {
-        return paste_transaction(
+        let mut keys_started = Instant::now();
+        let transaction = paste_transaction(
             || hold_both(text),
             before_paste,
-            || send_keys().map(|()| None),
-        )
-        .map(|transaction| (transaction.clipboard_ms, transaction.keyboard_ms));
+            || {
+                keys_started = Instant::now();
+                send_keys().map(|()| None)
+            },
+        )?;
+        return Ok((
+            transaction.clipboard_ms,
+            transaction.keyboard_ms,
+            Some((transaction.copied, keys_started)),
+        ));
     }
     let (mut clipboard, mut primary) = copy_commands();
     clipboard_transaction(text, &mut clipboard, &mut primary, before_paste, send_keys)
+        .map(|(clipboard_ms, keyboard_ms)| (clipboard_ms, keyboard_ms, None))
 }
 
 /// Puts `text` on the clipboard for a question a fix by keys asks
@@ -730,6 +835,9 @@ pub(crate) struct HarnessDesk {
     folder: std::path::PathBuf,
     requests: std::cell::Cell<u32>,
     log: std::cell::RefCell<Vec<serde_json::Value>>,
+    /// As VOCO's own last paste.
+    read: std::cell::Cell<bool>,
+    held: std::cell::RefCell<Option<Held>>,
     started: Instant,
 }
 
@@ -740,6 +848,8 @@ impl HarnessDesk {
             folder: folder.to_owned(),
             requests: std::cell::Cell::new(0),
             log: std::cell::RefCell::default(),
+            read: std::cell::Cell::new(false),
+            held: std::cell::RefCell::default(),
             started: Instant::now(),
         }
     }
@@ -853,15 +963,29 @@ impl crate::fix_keys::Desk for HarnessDesk {
                 .ok_or_else(|| InsertionError::uncertain("No answer."))
         };
         let result = if helper == "xclip" {
-            observed_transaction(helper, text, place, keys).map(|_| ())
+            observed_transaction(helper, text, place, keys).map(|(_, _, read, late)| {
+                self.read.set(matches!(read, PasteRead::Read(_)));
+                late
+            })
         } else {
-            unseen_transaction(text, place, || keys().map(|_| ()))
-                .map(|_| std::thread::sleep(PASTE_SETTLE))
+            unseen_transaction(text, place, || keys().map(|_| ())).map(|(_, _, held)| {
+                std::thread::sleep(PASTE_SETTLE);
+                held
+            })
         };
+        let result = result.map(|held| *self.held.borrow_mut() = held);
         result.map_err(|error| match error.outcome {
             DeliveryOutcome::Uncertain => PasteFailure::Unknown,
             _ => PasteFailure::NotSent,
         })
+    }
+
+    fn taken(&self, limit: Duration) -> Option<bool> {
+        if self.read.get() {
+            std::thread::sleep(TEXT_ARRIVES);
+            return Some(true);
+        }
+        wait_until_taken(self.held.borrow().as_ref()?, limit)
     }
 
     fn clock(&self) -> Duration {
@@ -1648,7 +1772,7 @@ fn observed_transaction(
     text: &str,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
     send_keys: impl FnOnce() -> Result<Option<Instant>, InsertionError>,
-) -> Result<(u64, u64, PasteRead), InsertionError> {
+) -> Result<(u64, u64, PasteRead, Option<Held>), InsertionError> {
     let transaction = paste_transaction(
         || {
             let mut owners = SelectionOwners::new();
@@ -1686,7 +1810,14 @@ fn observed_transaction(
             .map_or(PasteRead::None, PasteRead::Read),
         _ => PasteRead::Unobserved,
     };
-    Ok((transaction.clipboard_ms, transaction.keyboard_ms, read))
+    // An app that hasn't read it by then still may.
+    let late = transaction.inserted.filter(|_| read == PasteRead::None);
+    Ok((
+        transaction.clipboard_ms,
+        transaction.keyboard_ms,
+        read,
+        late.map(|inserted| (Holder::Helpers(transaction.copied), inserted)),
+    ))
 }
 
 /// The X11 paste: xclip helpers that keep both selections and report what they
@@ -2407,7 +2538,7 @@ mod tests {
     fn a_gnome_paste_ends_when_the_app_reads_it_not_after_a_fixed_settle() {
         let program = fake_xclip("observed-paste");
         let started = Instant::now();
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || {
@@ -2448,7 +2579,7 @@ mod tests {
     #[test]
     fn without_mutters_read_before_the_keys_the_next_copy_waits_the_settle() {
         let program = fake_xclip("unobserved-paste");
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || Ok(()),
@@ -2474,7 +2605,7 @@ mod tests {
         let program = later_xclip("later-xclip-paste");
         let _folder = Folder::of(&program);
         let started = Instant::now();
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || {
@@ -2509,7 +2640,7 @@ mod tests {
     fn a_gnome_paste_nobody_reads_ends_at_the_read_timeout() {
         let program = fake_xclip("unread-paste");
         let started = Instant::now();
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || {
@@ -2537,6 +2668,7 @@ mod tests {
             || panic!("no checks may follow a failed copy"),
             || panic!("no key may follow a failed copy"),
         )
+        .map(|_| ())
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
         assert!(error.clipboard_changed);
@@ -2546,6 +2678,7 @@ mod tests {
             || panic!("no checks may follow a failed copy"),
             || panic!("no key may follow a failed copy"),
         )
+        .map(|_| ())
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
         assert!(!error.clipboard_changed);
@@ -2555,7 +2688,7 @@ mod tests {
     #[test]
     fn a_read_before_the_insert_press_never_ends_the_paste() {
         let program = fake_xclip("pre-insert-read");
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || {
@@ -2580,7 +2713,7 @@ mod tests {
     #[test]
     fn keys_that_report_no_insert_press_leave_the_read_unobserved() {
         let program = fake_xclip("no-insert-instant");
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || {
@@ -2617,7 +2750,7 @@ mod tests {
             })
         };
         let app = std::sync::Mutex::new(None);
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || Ok(()),
@@ -2688,6 +2821,7 @@ mod tests {
             || panic!("no checks may follow a failed copy"),
             || panic!("no key may follow a failed copy"),
         )
+        .map(|_| ())
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
         assert!(error.clipboard_changed);
@@ -2706,9 +2840,44 @@ mod tests {
         assert_eq!(PasteRead::None.after_ms(), None);
     }
 
+    #[test]
+    fn the_next_copy_waits_until_a_slow_app_has_read_vocos_own_clipboard() {
+        let keys_started = Instant::now();
+        let held = || {
+            let asked = crate::wayland_clipboard::Asked::default();
+            let unread = settle_from(
+                Some(PasteRead::Unobserved),
+                Some((Holder::Own(asked.clone()), keys_started)),
+            );
+            (asked, unread)
+        };
+        let (asked, unread) = held();
+        let slow = PASTE_SETTLE + Duration::from_millis(200);
+        let app = std::thread::spawn(move || {
+            std::thread::sleep(slow);
+            asked.note();
+        });
+        settle(unread.as_ref());
+        assert!(
+            keys_started.elapsed() >= slow,
+            "replaced before it was read"
+        );
+        app.join().unwrap();
+        // Nor for one that another program has taken the clipboard from: a
+        // clipboard manager then answers the app, and VOCO never hears.
+        let (asked, unread) = held();
+        asked.lost();
+        let began = Instant::now();
+        settle(unread.as_ref());
+        assert!(began.elapsed() < PASTE_SETTLE * 2);
+        // A paste nobody takes holds up the next one no longer than that.
+        settle(held().1.as_ref());
+        assert!(keys_started.elapsed() < LATE_READ + Duration::from_secs(1));
+    }
+
     /// An X11 paste of `text` through the stand-in, whose keys do `keys`.
     fn x11_paste(program: &Path, keys: impl FnOnce()) -> Option<Unread> {
-        let (_, _, helpers) = seen_transaction(
+        let (_, _, (helpers, keys_started)) = seen_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || Ok(()),
@@ -2718,7 +2887,10 @@ mod tests {
             },
         )
         .unwrap();
-        settle_from(Some(PasteRead::Unobserved), Some(helpers))
+        settle_from(
+            Some(PasteRead::Unobserved),
+            Some((Holder::Helpers(helpers), keys_started)),
+        )
     }
 
     #[test]
@@ -2782,12 +2954,12 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_paste_nobody_reads_holds_the_next_copy_for_the_read_timeout() {
+    fn an_x11_paste_nobody_reads_holds_the_next_copy_for_a_late_read() {
         let program = fake_xclip("x11-unread");
         let _folder = Folder::of(&program);
         // A clipboard manager's read before the keys isn't the app's paste.
         let unread = {
-            let (_, _, helpers) = seen_transaction(
+            let (_, _, (helpers, keys_started)) = seen_transaction(
                 program.to_str().unwrap(),
                 "text",
                 || {
@@ -2797,15 +2969,18 @@ mod tests {
                 || Ok(()),
             )
             .unwrap();
-            settle_from(Some(PasteRead::Unobserved), Some(helpers))
+            settle_from(
+                Some(PasteRead::Unobserved),
+                Some((Holder::Helpers(helpers), keys_started)),
+            )
         };
         let (_, keys_started) = unread.as_ref().unwrap().held.as_ref().unwrap();
         let keys_started = *keys_started;
         settle(unread.as_ref());
         let since_keys = keys_started.elapsed();
-        assert!(since_keys >= READ_TIMEOUT, "{since_keys:?}");
+        assert!(since_keys >= LATE_READ, "{since_keys:?}");
         assert!(
-            since_keys < READ_TIMEOUT + Duration::from_millis(150),
+            since_keys < LATE_READ + Duration::from_millis(150),
             "{since_keys:?}"
         );
         release(&program);
@@ -2861,5 +3036,35 @@ mod tests {
         if companion {
             assert_eq!(result.paste_metrics.paste_keys, "companion");
         }
+    }
+
+    /// Pastes VOCO_FIXTURE_PASTE_PIECES, split at `|`, one right after another as
+    /// a fast speaker's words come, and then keeps VOCO running so many
+    /// milliseconds: what a clipboard VOCO holds itself serves until it quits.
+    #[test]
+    #[cfg(target_os = "linux")]
+    #[ignore = "Explicit fixture text and a private desktop session are required"]
+    fn paste_pieces_into_the_focused_application() {
+        let pieces = std::env::var("VOCO_FIXTURE_PASTE_PIECES").expect("explicit fixture text");
+        assert!(
+            !Path::new("/dev/input").exists() || std::env::var_os("VOCO_THROWAWAY_LOGIN").is_some(),
+            "Run only in a private desktop namespace or on a machine to throw away"
+        );
+        let stay = std::env::var("VOCO_FIXTURE_STAY_MS").map_or(0, |ms| ms.parse().unwrap());
+        let mut took = Vec::new();
+        for piece in pieces.split('|') {
+            let began = Instant::now();
+            let result = desktop_paste(piece).map(|result| result.outcome);
+            took.push(serde_json::json!([
+                elapsed_ms(began),
+                format!("{result:?}")
+            ]));
+        }
+        println!("VOCO_PASTED {}", serde_json::json!(took));
+        std::io::Write::flush(&mut std::io::stdout()).unwrap();
+        std::thread::sleep(Duration::from_millis(stay));
+        // As VOCO does when it quits.
+        #[cfg(target_os = "linux")]
+        leave_the_clipboard();
     }
 }
