@@ -224,6 +224,12 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   (`focused_window.rs`). A terminal is known by the pseudo-terminal
   (`/dev/ptmx`) its process holds open, which needs no list; names and menu
   categories only add to that. A window whose process can't be read refuses.
+- Hyprland names its active window over its command socket and Sway over its own,
+  and VOCO never reads the title that comes along. KWin lists its windows in
+  `org_kde_plasma_window_management`: ask for each by its uuid
+  (`get_window_by_uuid`, version 13), never by its number. KWin 6's answer to a
+  number makes two objects under one id, so that window's events never come and
+  no window ever counts as the active one; Plasma 5.27 answers both.
 - Qt's own fields (`Toolkit::Qt`, by the libraries the process has loaded, with no
   web engine among them) get Shift+Home and Right in the question. There
   Shift+Page Up keeps its column, so in a short text it selects nothing.

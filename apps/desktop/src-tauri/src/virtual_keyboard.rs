@@ -187,6 +187,14 @@ pub fn paste(modifier_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteE
     result
 }
 
+/// How long a compositor may take to read a burst of so many keys down and up.
+/// The kernel keeps 64 events for it, two for each, and drops them all when more
+/// come. A millisecond lost up to 49 of 60 presses in a slow Plasma, and the fix
+/// then ended with half the text still selected.
+fn read_by_then(presses: usize) -> Duration {
+    Duration::from_millis(16) * presses.div_ceil(16) as u32
+}
+
 /// Sends the chords of a fix by keys. True when all went out.
 pub(crate) fn chords(
     chords: &[crate::fix_keys::Chord],
@@ -200,9 +208,11 @@ pub(crate) fn chords(
         return false;
     };
     std::thread::sleep(ADD_SETTLE.saturating_sub(created.elapsed()));
+    let sent = std::cell::Cell::new(0);
     crate::chord_keys::send(
         chords,
         |burst| {
+            sent.set(burst.len());
             // One write for all of it, with an end of its own for each key: the
             // kernel takes it whole, and a compositor reads one keyboard to its
             // end before it turns to the next.
@@ -218,13 +228,22 @@ pub(crate) fn chords(
             device.emit(&events).map_err(|error| error.to_string())
         },
         other_held,
-        || std::thread::sleep(crate::chord_keys::GAP),
+        || std::thread::sleep(read_by_then(sent.get())),
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_fits_in_what_the_kernel_keeps_and_long_ones_wait_longer() {
+        // Each key down or up comes with the event that ends it.
+        const { assert!(crate::chord_keys::BURST * 2 <= 64) };
+        assert_eq!(read_by_then(1), Duration::from_millis(16));
+        assert_eq!(read_by_then(16), Duration::from_millis(16));
+        assert_eq!(read_by_then(30), Duration::from_millis(32));
+    }
 
     #[test]
     fn paste_is_shift_insert_and_nothing_else() {

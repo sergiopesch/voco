@@ -12,11 +12,12 @@ use crate::fix_keys::Chord;
 /// pressed while a page is selected would replace the page. So a keyboard gets a
 /// burst as one piece, which no other key can come between. A longer run needs
 /// pauses: the kernel keeps 64 events, two for each key that goes down or up, for
-/// a compositor that hasn't read them, and drops them all when more come.
+/// a compositor that hasn't read them, and drops them all when more come. Its
+/// keyboard waits longer (virtual_keyboard.rs).
 pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(1);
 
 /// The most keys going down or up in one burst.
-const BURST: usize = 30;
+pub(crate) const BURST: usize = 30;
 
 /// A key that goes down (1) or up (0).
 pub(crate) type Press = (KeyCode, i32);

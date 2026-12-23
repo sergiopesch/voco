@@ -308,7 +308,7 @@ select the wrong words and paste over them. Then it copies the text again to che
 - When the field holds something else, VOCO changes no text, but the cursor may
   have moved.
 - It works in GNOME's Wayland session with the VOCO panel from version 27, in
-  X11 sessions, KDE Plasma and Sway, and not in Hyprland. The snap can't do it.
+  X11 sessions, KDE Plasma, Sway and Hyprland. The snap can't do it.
 
 | Where, with the switch on | What VOCO does |
 | --- | --- |

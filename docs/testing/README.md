@@ -235,7 +235,8 @@ key to the field with `--fix-application`, `--fix-shortcuts` and the full-applic
 | `test-application-delivery.sh` with `VOCO_DELIVERY_SUITE=fix` | GTK 3, GTK 4 and WebKitGTK, by the app itself from the key to the changed text (`test-fix-gnome.py`) | `VOCO_DELIVERY_PLATFORM`: `gnome-wayland`, nested on GNOME 46 and 48 and headless from 49, or with `VOCO_DELIVERY_SHELL_MODE=headless`; `sway`; `labwc`; `kwin`, KWin alone in a private X server; or `x11`, a bare X server, or with `VOCO_DELIVERY_WM` Xfce's `xfwm4` or Cinnamon's `muffin` on it. In KWin and labwc, `fixtures/uinput-shim.c` stands in for the kernel's `/dev/uinput`, which shows nothing of its permission, and a last part changes VOCO's keys as System Settings does and gives Super+Z to another program. `VOCO_FIX_RECOGNIZER=scripted` puts `fixtures/scripted-worker.py` in the model's place, for a machine too busy to run it: that proves the keys and the change, not recognition. `VOCO_FIX_RACE` is how many fast Super+Z to press while VOCO types, and `VOCO_FIX_SOAK` how many mixed cycles of dictating and fixing to run in one session. `VOCO_FIX_LAYOUT` names the keyboard layout, such as `de` or `ru,us`; `VOCO_FIX_STALL` stops the app as VOCO goes to change its text; and `VOCO_FIX_OLD_PANEL` names an older panel's folder, which VOCO must tell the person about |
 | `test-fix-text.py` | GTK 3 and GTK 4 entries and text views, gedit, GNOME Text Editor and a WebKitGTK textarea. Password and read-only fields must refuse. Its cases include text before the dictation in other scripts, repeated or long, turning away, typing or stopping the app during the fix, and undo after it | GNOME on Wayland |
 | `test-fix-text-browsers.py` | Text areas, inputs, password inputs and editable elements in Chromium, Electron, Firefox and WebKitGTK, and VS Code's editor, with the keys moved to another window, the address bar or the find bar too. The page reports itself; VS Code's file on disk says what a fix did | GNOME on Wayland. `VOCO_FIX_SESSION` picks the session's accessibility: `ubuntu` (default), `bare`, `enabled`, `enabled-late` or `gsettings` |
-| `test-fix-text-native.py` | Qt 5, Qt 6 and Qt Quick fields, Kate, KWrite, FeatherPad, Konsole, LibreOffice Writer, Calc and Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files, GNOME's own search, Kate's and Okular's find bars and Dolphin's filter. It undoes the fixes, fixes twice and dictates into the fields again | `VOCO_FIX_SESSION` is `gnome-wayland` (default), `kwin-wayland` or `x11`. On X11, `VOCO_FIX_OWN_PASTE=1` leaves the copy and the keys to VOCO |
+| `test-fix-text-native.py` | Qt 5, Qt 6 and Qt Quick fields, Kate, KWrite, FeatherPad, Konsole, LibreOffice Writer, Calc and Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files, GNOME's own search, Kate's and Okular's find bars and Dolphin's filter. It undoes the fixes, fixes twice and dictates into the fields again | `VOCO_FIX_SESSION` is `gnome-wayland` (default), `kwin-wayland`, `x11` or `login` (below). On X11, `VOCO_FIX_OWN_PASTE=1` leaves the copy and the keys to VOCO. `VOCO_FIX_PATIENCE` gives each window more seconds to open |
+| `test-fix-login.sh` | The first row's suite, with a scripted recognizer | The Wayland login it runs in, below |
 | `test-fix-text-terminals.py` | xterm, Konsole, GNOME Terminal, a VTE window, kitty, foot and Alacritty, each running bash, zsh, fish, Python, `cat`, Vim, `less` and a program that writes down every byte it gets. Nothing may run or change; `TOLD` marks a terminal passed off as an unknown app that handed its program the keys | GNOME on Wayland |
 | `test-text-sharing.sh` | None: it moves **Fix text in more apps** on and off through VOCO's code and reads the desktop's setting back | A private session bus |
 
@@ -254,6 +255,20 @@ refuses. The harness then sends the keys
 and answers which window has them, so VOCO's own keyboards and the companion need
 their own suites. `MOVED` marks a refusal that left the text alone but moved the
 caret or the selection.
+
+`VOCO_FIX_SESSION=login` and `test-fix-login.sh` run in the desktop login they are
+started in, where VOCO copies, types and finds the window by itself, with its own
+`/dev/uinput` keyboard or the compositor's keys. They type into that login, so run
+them only on a machine you throw away, such as a virtual machine; an emulated one
+without KVM is enough. It is the only way to try Hyprland, which draws on a kernel
+display and never inside another desktop.
+
+- Start them from the login's own user manager (`systemd-run --user --pipe`).
+  VOCO refuses to type for a process of an SSH login.
+- `VOCO_FIX_SLOWNESS` lengthens every wait on a slow machine, and the scripted
+  recognizer then writes in fewer pastes.
+- On KDE Plasma from 6.4 give the harness wl-clipboard 2.3 or later: an earlier
+  one's window takes the focus from the field under test.
 
 `VOCO_FIX_FIELDS` and `VOCO_FIX_CASES` narrow a run. A name the script doesn't
 know ends it with the names it takes, and so does a run that tried nothing.

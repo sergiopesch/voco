@@ -6,10 +6,12 @@ field through the accessibility interface.
 import it; each holds only its own fields, cases and verdicts.
 """
 import contextlib
+import fcntl
 import json
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -20,6 +22,8 @@ import gi
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, Gio, GLib  # noqa: E402
 
+# The system's own Python, which has its GTK and Qt: 3.12 is Ubuntu 24.04's.
+PYTHON = next(path for path in ("/usr/bin/python3.12", "/usr/bin/python3") if os.path.exists(path))
 DISPLAY = os.environ.get("VOCO_FIX_DISPLAY", f"voco-fix-{os.getpid()}")
 PASTED = "meet me at the beach on Friday"
 HEARD = "at the pier on"
@@ -215,6 +219,57 @@ class Keyboard:
             time.sleep(0.012)
 
 
+class KernelKeyboard(Keyboard):
+    """A keyboard of the kernel's own, through /dev/uinput: only in a login that
+    is there to be typed into, on a machine that is thrown away."""
+
+    def __init__(self):
+        self.device = os.open("/dev/uinput", os.O_WRONLY)
+        set_event, set_key, setup, create = 0x40045564, 0x40045565, 0x405C5503, 0x5501
+        fcntl.ioctl(self.device, set_event, 1)
+        for code in range(1, 248):
+            fcntl.ioctl(self.device, set_key, code)
+        fcntl.ioctl(self.device, setup, struct.pack("HHHH80sI", 3, 0x1209, 0x7601, 1, b"Fix harness keyboard", 0))
+        fcntl.ioctl(self.device, create)
+        time.sleep(2)
+
+    def key(self, code, pressed):
+        for kind, number, value in ((1, code, int(pressed)), (0, 0, 0)):
+            os.write(self.device, struct.pack("llHHi", 0, 0, kind, number, value))
+
+
+class Login:
+    """The desktop this runs in: a whole login on a throwaway machine, where VOCO
+    copies, types and learns of windows by itself. Its settings must let it fix
+    text with the clipboard, and it may open /dev/uinput."""
+
+    def __init__(self):
+        self.keyboard = KernelKeyboard()
+        # GNOME gets VOCO's text through XWayland, the others through Wayland.
+        names = ("DISPLAY", "XAUTHORITY") if "GNOME" in os.environ.get("XDG_CURRENT_DESKTOP", "") else ("WAYLAND_DISPLAY",)
+        self.x_env = {name: os.environ[name] for name in names if name in os.environ}
+        self.app_env = {}
+
+    def activate(self, pids):
+        """Whether one of these processes has the active window, which a
+        compositor makes a new one: a slow machine shows it seconds later."""
+        for command in (["hyprctl", "-j", "activewindow"], ["swaymsg", "-t", "get_tree"]):
+            if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE" if command[0] == "hyprctl" else "SWAYSOCK"):
+                open_nodes = [json.loads(subprocess.run(command, capture_output=True, timeout=10).stdout or "{}")]
+                while open_nodes:
+                    node = open_nodes.pop()
+                    if node.get("pid") in pids and node.get("focused", True):
+                        return True
+                    open_nodes += node.get("nodes", []) + node.get("floating_nodes", [])
+                return False
+        # KWin and Mutter tell no program of a login which window that is.
+        pump(float(os.environ.get("VOCO_FIX_PATIENCE", "0")))
+        return bool(pids)
+
+    def focused(self):
+        return None
+
+
 class GnomeWayland:
     """A headless GNOME Shell. Its keys come from Mutter's RemoteDesktop."""
 
@@ -370,7 +425,7 @@ GTK_FIELDS = [f"{major}-{widget}" for major in "34" for widget in
 
 def gtk_field(major, widget, env, text=""):
     assert f"{major}-{widget}" in GTK_FIELDS, f"no GTK field {major}-{widget}"
-    return subprocess.Popen(["/usr/bin/python3.12", "-c", FIELD, major, widget, text], env=env,
+    return subprocess.Popen([PYTHON, "-c", FIELD, major, widget, text], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -511,8 +566,9 @@ def run_fix(keyboard, x_env, pasted=PASTED, heard=HEARD, meanwhile=None, window=
     keyboard, and what it reported."""
     folder = tempfile.mkdtemp(prefix="voco-fix-paste-")
     output = tempfile.TemporaryFile(mode="w+")
-    # VOCO's own copy and paste keys, which test-fix-text-native.py allows on X11.
-    own = ({**x_env, "XDG_SESSION_TYPE": "x11", "VOCO_FIX_E2E_OWN_PASTE": "1"}
+    # VOCO's own copy and paste keys, which test-fix-text-native.py allows on X11 and in a login.
+    login = os.environ.get("VOCO_FIX_SESSION") == "login"
+    own = ({**x_env, **({} if login else {"XDG_SESSION_TYPE": "x11"}), "VOCO_FIX_E2E_OWN_PASTE": "1"}
            if os.environ.get("VOCO_FIX_OWN_PASTE") == "1" else {})
     speak = str(SPEAKING_MS) if "speaking" in (meanwhile or {}) else SPEAK_MS
     # Where the accessibility bus shows no field, the fix by keys, off unless asked for.

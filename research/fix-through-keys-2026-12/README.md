@@ -251,6 +251,9 @@ recording ended; foot was refused.
   name, class or library, and so stay unfixed.
 - Hyprland, the RemoteDesktop portal, GNOME without VOCO's panel and the snap
   can't send these chords or can't tell the window, and refuse.
+
+  *Correction, 23 December 2026:* Hyprland can do both, and
+  [a later study](../fix-new-desktops-2026-12/README.md) measured it and Plasma 6.
 - The pages use local copies of each editor with synthetic English text, on a
   loaded four-core machine. Other versions and sites may answer differently.
 

@@ -143,12 +143,15 @@ fn listen(mut wire: Wire, name: u32) -> io::Result<Said> {
     std::thread::Builder::new()
         .name("voco-kwin-modifiers".into())
         .spawn(move || {
-            let ended = wire.listen(|events| {
+            let ended = wire.listen(|_, events| {
                 if let Some(modifiers) = &mut *lock(&kept) {
                     modifiers.note(events);
                 }
+                true
             });
-            log::warn!("KWin no longer tells VOCO which modifiers are held: {ended}");
+            if let Some(ended) = ended {
+                log::warn!("KWin no longer tells VOCO which modifiers are held: {ended}");
+            }
             *lock(&kept) = None;
         })?;
     Ok(said)

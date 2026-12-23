@@ -24,8 +24,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fix_text_session import (  # noqa: E402
-    DISPLAY, FIXED, GTK_FIELDS, HEARD, PASTED, GnomeWayland, Unprepared, active, chosen, focused_field, gtk_field,
-    ours, private, probe, pump, run_fix, text_of, type_text,
+    DISPLAY, FIXED, GTK_FIELDS, HEARD, PASTED, PYTHON, GnomeWayland, Unprepared, active, chosen, focused_field,
+    gtk_field, ours, private, probe, pump, run_fix, text_of, type_text,
 )
 from gi.repository import Atspi, GLib  # noqa: E402
 
@@ -50,7 +50,7 @@ window.show_all(); Gtk.main()
 def launch(field, env):
     """The field's window, which the probe activates by its process."""
     if field.startswith("webkit-"):
-        command = ["/usr/bin/python3.12", "-c", WEBKIT, field.split("-")[1]]
+        command = [PYTHON, "-c", WEBKIT, field.split("-")[1]]
     elif field in ("gedit", "gnome-text-editor"):
         command = [field, "--new-window"] if field == "gedit" else [field, "--standalone", "--new-window"]
     else:

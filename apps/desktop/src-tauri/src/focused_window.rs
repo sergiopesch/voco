@@ -2,8 +2,8 @@
 //!
 //! Only for a fix by keys (fix_keys.rs), which sends an app chords it must
 //! never send a terminal. Each desktop answers in its own way: the X server,
-//! the GNOME companion, KWin and Sway. Where none does, as on Hyprland, whose
-//! answer no test here has seen, there is no fix.
+//! the GNOME companion, KWin, Sway and Hyprland. Where none does, there is no
+//! fix.
 //!
 //! A terminal is known by what makes it one. The program that draws it holds
 //! the controlling end of a pseudo-terminal, `/dev/ptmx`, open: GNOME
@@ -252,6 +252,9 @@ pub(crate) fn now() -> Option<Window> {
     if crate::panel::companion_asks_for_work() {
         return crate::panel::companion_window();
     }
+    if crate::hyprland_keys::here() {
+        return crate::hyprland_keys::window();
+    }
     if let Some(path) = std::env::var_os("SWAYSOCK") {
         return of_sway(&sway_tree(Path::new(&path))?);
     }
@@ -306,6 +309,10 @@ fn of_sway(node: &serde_json::Value) -> Option<Window> {
 
 /// KWin's list of windows, which it gives a program whose desktop entry asks
 /// for it, as VOCO.desktop does with `X-KDE-Wayland-Interfaces`.
+///
+/// Only ever ask for a window by its uuid. KWin 6 answers the older request, by
+/// number, with two objects under one id, and is gone when VOCO's connection
+/// ends: the whole desktop with it.
 mod plasma {
     use std::sync::{Mutex, MutexGuard};
     use std::time::{Duration, Instant};
@@ -314,9 +321,11 @@ mod plasma {
     use crate::wayland_wire::{Arg, Event, Wire, FIRST_OBJECT};
 
     const INTERFACE: &str = "org_kde_plasma_window_management";
-    /// From here on a window names its process, and is still asked for by the
-    /// number the list gives it.
-    const VERSION: u32 = 11;
+    /// From here on the list gives each window's uuid. Plasma 5.24 has 14.
+    const VERSION: u32 = 13;
+    /// The list's request for a window by its uuid, and the event naming one.
+    const GET_WINDOW_BY_UUID: u16 = 2;
+    const WINDOW_WITH_UUID: u16 = 4;
     const ACTIVE: u32 = 1;
     /// More windows than this and VOCO asks no further.
     const LIMIT: usize = 500;
@@ -390,30 +399,32 @@ mod plasma {
         } = &mut kept;
         let list = *next;
         wire.bind(*name, INTERFACE, VERSION, list).ok()?;
-        // org_kde_plasma_window_management.window
-        let windows: Vec<u32> = wire
-            .settle()
-            .ok()?
-            .iter()
-            .filter(|event| (event.object, event.opcode) == (list, 1))
-            .filter_map(|event| event.uint(0))
-            .take(LIMIT)
-            .collect();
+        let windows = listed(&wire.settle().ok()?, list);
         for (index, window) in windows.iter().enumerate() {
-            // org_kde_plasma_window_management.get_window
             let object = Arg::Uint(list + 1 + index as u32);
-            wire.send(list, 1, &[object, Arg::Uint(*window)]).ok()?;
+            wire.send(list, GET_WINDOW_BY_UUID, &[object, Arg::Text(window)])
+                .ok()?;
         }
         let events = wire.settle().ok()?;
         *next = list + 1 + windows.len() as u32;
         kept.used = Instant::now();
         let active = active(&events, list).and_then(|mut active| {
-            // The list's own number for it, which stays the window's.
+            // Its uuid, which stays the window's.
             let object: u32 = active.id.parse().ok()?;
-            active.id = windows.get((object - list - 1) as usize)?.to_string();
+            active.id = windows.get((object - list - 1) as usize)?.clone();
             Some(active)
         });
         Some((kept, active))
+    }
+
+    /// The uuids of the windows KWin lists through `list`.
+    pub(super) fn listed(events: &[Event], list: u32) -> Vec<String> {
+        events
+            .iter()
+            .filter(|event| (event.object, event.opcode) == (list, WINDOW_WITH_UUID))
+            .filter_map(|event| Some(event.text(1)?.0))
+            .take(LIMIT)
+            .collect()
     }
 
     /// The one window that says it is active, by its object, among those asked for
@@ -591,6 +602,19 @@ mod tests {
             (found.id.as_str(), found.class.as_str(), found.process),
             ("9", "Slack", Some(77))
         );
+    }
+
+    #[test]
+    fn plasma_lists_its_windows_by_uuid() {
+        use crate::wayland_wire::Event;
+        // The number, then "{a}" as a string argument.
+        let window = [7, 4, u32::from_ne_bytes(*b"{a}\0")];
+        let events = [
+            Event::of(4, 1, &[7]),
+            Event::of(4, 4, &window),
+            Event::of(5, 4, &window),
+        ];
+        assert_eq!(plasma::listed(&events, 4), ["{a}"]);
     }
 
     #[test]

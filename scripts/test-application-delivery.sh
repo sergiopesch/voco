@@ -281,9 +281,11 @@ if [[ ${1:-} == --session ]]; then
     export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE LIBGL_ALWAYS_SOFTWARE=1
     printf '[Layout]\nLayoutList=%s\nVariantList=%s\nUse=true\n' "${layout%%(*}" "$(sed -n 's/.*(\(.*\))/\1/p' <<< "$layout")" > "$fixture/config/kxkbrc"
     # KWin names its windows only to a program whose installed entry asks for that.
+    # Plasma's session names the menu that lists those entries; without one KDE's libraries know no app.
+    [[ -e /etc/xdg/menus/applications.menu ]] || export XDG_MENU_PREFIX=plasma-
     mkdir -p "${XDG_DATA_HOME:?}/applications"
     sed "s|^Exec=.*|Exec=$fixture/voco|" "$ROOT_DIR/packaging/tauri/VOCO.desktop" > "$XDG_DATA_HOME/applications/VOCO.desktop"
-    kbuildsycoca5 > "$fixture/evidence/sycoca.log" 2>&1
+    "$(command -v kbuildsycoca6 || echo kbuildsycoca5)" > "$fixture/evidence/sycoca.log" 2>&1
     log=$fixture/evidence/kwin.log
     "$fixture/kwin_wayland" --x11-display :0 --width 1200 --height 800 --socket voco-delivery --no-lockscreen --xwayland > "$log" 2>&1 &
     for _ in {1..200}; do [[ -S $XDG_RUNTIME_DIR/voco-delivery ]] && gdbus introspect --session --dest org.kde.kglobalaccel --object-path /kglobalaccel > /dev/null 2>&1 && break; sleep .05; done
