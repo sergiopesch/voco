@@ -14,10 +14,11 @@ use crate::selection_owner::{OwnerError, Selection, SelectionOwners};
 static DELIVERY: Mutex<Option<Unread>> = Mutex::new(None);
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
 // How long a GNOME paste waits after its keys for the app to read the
-// selection, and the longest an X11 copy waits for a read of the paste before it.
+// selection.
 const READ_TIMEOUT: Duration = Duration::from_millis(300);
-/// The same where VOCO holds the clipboard itself and is asked for the text: an
-/// app that stalled for longer pasted the next piece twice, and this one never.
+/// The longest the next copy waits for a read of the paste before it, where VOCO
+/// can tell: an app that stalled for longer pasted the next piece twice, and this
+/// one never.
 const LATE_READ: Duration = Duration::from_secs(1);
 // How long a GNOME paste waits before its keys for Mutter's read of the new
 // CLIPBOARD, which shows the X server has made the copy current.
@@ -342,9 +343,8 @@ fn elapsed_ms(started: Instant) -> u64 {
 }
 
 /// Give the previous recipient time to read the clipboard before replacing it:
-/// PASTE_SETTLE after the keys, and on X11 until a helper has answered a
-/// request since those keys were started, at most READ_TIMEOUT after that; so
-/// too where VOCO holds the clipboard itself, for LATE_READ. An
+/// PASTE_SETTLE after the keys, and where VOCO can tell until something has read
+/// it since those keys were started, at most LATE_READ after that. An
 /// app that reads later than PASTE_SETTLE would otherwise paste the next copy's
 /// text. A read only ever lengthens the wait: no compositor reads each new
 /// CLIPBOARD once there, so a clipboard manager's read can't be told from the
@@ -360,7 +360,7 @@ fn settle(last_paste: Option<&Unread>) -> u64 {
     }
     match &unread.held {
         Some((Holder::Helpers(owners), keys_started)) => {
-            owners.read_after(*keys_started, READ_TIMEOUT);
+            owners.read_after(*keys_started, LATE_READ);
         }
         #[cfg(target_os = "linux")]
         Some((Holder::Own(asked), keys_started)) => {
@@ -574,9 +574,9 @@ impl PasteRead {
     }
 }
 
-/// What the next copy must wait for. Once the app has read the paste, or
-/// READ_TIMEOUT has passed since its Insert press, nothing is left to wait for;
-/// after a failure some keys may have been sent. `held` is an X11 paste's
+/// What the next copy must wait for. Once the app has read the paste nothing is
+/// left to wait for, and where it hasn't within READ_TIMEOUT its helpers tell
+/// (`observed_transaction`); after a failure some keys may have been sent. `held` is an X11 paste's
 /// helpers with the time its keys were started.
 fn settle_from(read: Option<PasteRead>, held: Option<Held>) -> Option<Unread> {
     match read {
@@ -2954,7 +2954,7 @@ mod tests {
     }
 
     #[test]
-    fn an_x11_paste_nobody_reads_holds_the_next_copy_for_the_read_timeout() {
+    fn an_x11_paste_nobody_reads_holds_the_next_copy_for_a_late_read() {
         let program = fake_xclip("x11-unread");
         let _folder = Folder::of(&program);
         // A clipboard manager's read before the keys isn't the app's paste.
@@ -2978,9 +2978,9 @@ mod tests {
         let keys_started = *keys_started;
         settle(unread.as_ref());
         let since_keys = keys_started.elapsed();
-        assert!(since_keys >= READ_TIMEOUT, "{since_keys:?}");
+        assert!(since_keys >= LATE_READ, "{since_keys:?}");
         assert!(
-            since_keys < READ_TIMEOUT + Duration::from_millis(150),
+            since_keys < LATE_READ + Duration::from_millis(150),
             "{since_keys:?}"
         );
         release(&program);

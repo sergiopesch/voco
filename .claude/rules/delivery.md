@@ -66,12 +66,13 @@ keys is in [paste keys](paste-keys.md), and the screen lock is in
   - The keyboard that sends the keys reports when its Insert press went out.
     When Mutter's read is in by the Insert press, the next answer after the
     press, on either selection, is the app's read: the paste ends there, or
-    300 ms after the press with none. A read before it, during the wait for a
+    300 ms after the press with none, and then the next copy waits for it until
+    1 s after the press (`LATE_READ`). A read before it, during the wait for a
     young keyboard or the gap after Shift, never counts.
   - Otherwise, and with wl-copy, the next copy waits until 150 ms after the
     keys.
   - Where VOCO holds the clipboard itself, below, it then waits for the first
-    request since the keys were started, at most 1 s after them (`LATE_READ`),
+    request since the keys were started, as long as on X11,
     and no longer once another program has taken the clipboard, as a clipboard
     manager may: that one answers the app, and VOCO never hears. Without that
     wait an app that stalled for 0.3 s lost one piece and typed the next twice.
@@ -79,7 +80,7 @@ keys is in [paste keys](paste-keys.md), and the screen lock is in
     nothing there reads each new CLIPBOARD once, so a clipboard manager's read
     can't be told from the app's and a read only ever lengthens the wait: the
     next copy waits 150 ms after the keys and then for the first request a
-    helper answers since the keys were started, at most 300 ms after that. An
+    helper answers since the keys were started, at most 1 s after that. An
     app that reads later than 150 ms would otherwise paste the next copy's text.
     Helpers that lost their selection hold back nothing.
   - A read is not proof of insertion, and never changes a paste's outcome.

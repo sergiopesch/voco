@@ -237,12 +237,11 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 3. Unless VOCO saw the app read the previous paste, it waits until 150 ms have
    passed after that paste's keys, so the app can read the clipboard first. On
    X11 it then waits for the first request the previous paste's helpers answer
-   since those keys were started, at most 300 ms after that: an app that reads
+   since those keys were started, at most 1 s after that: an app that reads
    later than 150 ms would otherwise paste this copy's text. No compositor
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
    told from the app's, and a read only lengthens the wait. Where VOCO holds the
-   clipboard itself (step 4), it waits for a read too, at most 1 s after the
-   keys. Where nothing tells of a read, as with Fedora's xclip or `wl-copy`, the
+   clipboard itself (step 4), and on GNOME, it waits for a read as long. Where nothing tells of a read, as with Fedora's xclip or `wl-copy`, the
    150 ms are the whole wait.
 4. Just before the copy it checks that the screen isn't locked and the session
    is still active, and again just before the keys. It copies the text to

@@ -156,15 +156,22 @@ the pieces. Set-up errors are counted apart.
 | Hyprland login, stalls of 0.7 s | 9 of 36 | 0 of 36 |
 | Hyprland login, no stalls | 0 of 36, 0.55 s each | 0 of 96, 0.25 s each |
 | Plasma 6.6 login, no stalls | not run | 0 of 60 |
+| X11, stalls of 0.7 s | 15 of 36 | 0 of 36 |
+| GNOME 50.1 login, no stalls | not run | 0 of 24 |
 
 Pieces typed before a window had opened aren't in the table: a first run in the
 Plasma login gave the harness no time for that, and 9 of its 20 results were its own
-faults.
+faults. One run in GNOME's login lost pieces too, beside another run of VOCO that
+was using the same clipboard. On X11 the next copy now also waits 1 s at most for
+the app's read, and no longer 0.3 s, and so it does on GNOME, where that wasn't
+tried with stalls.
 
 Whole app with the scripted recognizer: KWin 6.6.7 with GTK 3, GTK 4 and Firefox, 10
 of 10 steps each, and GNOME 50.1 with the panel the same; foot refused, 2 of 2 on
 each. Hyprland's and Plasma's logins: GTK 3 10 of 10, foot refused. GTK 4 in
-Hyprland's login 10 of 10. Firefox in Hyprland's login never got through: dictation
+Hyprland's login 10 of 10. GNOME's login: GTK 3 9 of 9 until its time was up, after
+four tries that never got to a fix, for a desktop that was still starting, the open
+overview, and dictation that fell behind in two fields. Firefox in Hyprland's login never got through: dictation
 fell behind in two tries, and in a third its fix ended "not sure" with the text as it
 was. In Plasma's login it got no dictation at all, in one try. Firefox's and Chromium's text areas with stalls of 0.5 s, in GNOME: 12 fixed or
 rightly refused and 4 refused untouched, of 16.
