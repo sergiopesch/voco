@@ -13,6 +13,11 @@ was changed. A key pressed meanwhile can still cost text.
 It isn't free of risk: [what remains](#what-remains) lists what can still go
 wrong. It widens the [product contract](../../AGENTS.md), so it is a proposal.
 
+**Note, 23 December 2026.** [A later study](../fix-keys-robust-2026-12/README.md)
+closed most of what a key pressed meanwhile could cost, found why web editors
+missed the question on a busy machine, and why `keys-meanwhile.py` never got past a
+rich field in Firefox. VOCO no longer writes the last character again.
+
 ## Two safe chords
 
 The obvious route selects back with Shift+Left. In a shell that types a "D"

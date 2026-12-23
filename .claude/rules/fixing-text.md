@@ -33,7 +33,9 @@ with the harness that covers it ([proof](#proof)).
 - The recording ends by itself (`fixListen.ts`): after a short quiet once Rust
   says the words would change the text (`fix_ready`), and after a longer one
   otherwise, which is more likely a pause in a sentence. In a room that is never
-  quiet it ends once no new words arrive.
+  quiet it ends once no new words arrive, unless the recognizer is more than a
+  second behind: on a busy machine words come late, and ending then would cut the
+  person off (`behindMs`).
 - The short quiet is as short as it can be. People pause between two mistakes in
   one phrase, and after the first the words would already change the text: at
   0.3 s instead of 0.45 s, a pause of 0.4 s there left the second mistake.
@@ -171,6 +173,9 @@ with the harness that covers it ([proof](#proof)).
   the thread that draws it, and Chromium answers one about the caret or the
   selection in time that grows with the page. Ask independent ones at once
   (`Bus::ask_all`), and none whose answer a later check asks for anyway.
+- An app that doesn't answer may only be late, on a busy machine: VOCO looks again
+  for `TREE_DEADLINE` before it says so, and a dictation's text found meanwhile is
+  fixed at once.
 - Two active windows that each hold a focused field refuse. Look for the field
   twice, `ACTIVE_DEADLINE` apart: a window can go on calling itself active, with
   nothing focused in it, while the one that has the keys hasn't said so yet.
@@ -232,15 +237,24 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   - LibreOffice's windows share one process: a window that doesn't say it is
     Writer's refuses, since it may be a spreadsheet.
 - Never leave a page selected while VOCO waits: a key pressed then replaces it.
-  A page is selected, copied and let go of in one run of keys (`chord_keys.rs`).
-  It goes out as one burst, because a key pressed while VOCO holds Control is a
-  shortcut, such as Ctrl+W. Only the words about to be written again stay
-  selected. A key that takes them after they were copied is put right by the
-  paste. Before that, in the wait of `FOLLOWS`, they are gone, and `mend` writes
-  them again after what was typed: only where the text shows exactly what stood
-  before them, then at most four typed characters, and nothing of them after the
-  caret. It is never called fixed. Anything less clear stays, and undo brings the
-  words back.
+  A page is selected, copied and let go of in one run of keys, and each keyboard
+  sends a run as one piece that no other key can come within (`chord_keys.rs`):
+  one write to uinput or the Wayland socket, or requests to an X server held
+  meanwhile. At most `BURST` keys go in one: the kernel drops every event of a
+  reader more than 64 behind.
+- Only the words about to be written again stay selected while VOCO waits. A key
+  that takes them after they were copied is put right by the paste. Before that,
+  in the wait of `FOLLOWS`, `mend` writes them again after what was typed, and
+  never calls that fixed. It writes only where the text says where they go, since
+  the person may have clicked elsewhere meanwhile:
+  - What stood before the words shows, at least `SHOWN` characters of it or all
+    there was, then at most four typed ones, and nothing of the words after the
+    caret.
+  - Words that would fit at two places stay out, and so does what VOCO can't have
+    had selected where nothing was typed: the person deleted that.
+  - A field with nothing but the typed characters may be another one, so it is
+    mended only within `SOON` of VOCO reading its words there.
+  - Anything less clear stays, and undo brings the words back.
 - Use the clipboard, never the primary selection. Chromium puts a password's own
   letters there when keys select them, and Firefox puts nothing there for a
   selection made with Page Up. Ctrl+Insert copies nothing from a password field
@@ -253,19 +267,34 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   paste that arrives late then writes them back as they were.
 - Before the text counts as fixed, the old words must no longer copy, and the
   text before the caret must end with the fixed text after the same beginning.
-  Then look again (`still_there`) at the last word and its last two characters: a
-  key pressed between the copy and the key that lets go replaces what is selected,
-  and the copy still reads right. Each look puts less at stake than the one it
-  checks. No look can check the last one, so that one (`write_the_end`) writes its
-  one character again: a key pressed meanwhile stands before it.
+  Then look once more (`still_there`) at the last word: only a keyboard that lets
+  a key into a run could have lost the page the question held. That look writes
+  nothing. A paste there, to restore one character, went to where the person had
+  clicked by then.
 - Slate and CKEditor follow the page's selection a moment later (`FOLLOWS`). A
   copy in the same run as the keys that select may read an earlier selection, and
   a paste then replaces more than was read: "the beach pier". So the words to
   change are selected in one run, and copied in another after that wait. Only the
   question, which must let go at once, copies in its own run, and it changes
   nothing.
+- On a busy machine such an editor may copy nothing in that run. Never hold the
+  page longer for it: VOCO asks again with `COPIES` copies in the run, which gives
+  the editor its time while no key can come between. Where one of those shows
+  something else than the dictation, a key may have taken the page the first one
+  held, so VOCO says it is moved only where a part of the dictation shows.
+  The run that goes back to the caret has the same copies before Right: Slate
+  takes Right itself, by its own selection, and with text after the caret went to
+  that text's end in 11 of 36 tries without them and in none of 36 with four.
+- How long an answer may take follows the slowest one so far (`pace`): a fixed
+  time long enough for a busy machine would slow every refusal.
+- Select the words by characters where the text is plain, in the run that lets go
+  of what the question left selected: what a word is differs between browsers.
 - Quill in Chromium leaves a last space it doesn't draw out of a copy and stands
-  before it, so VOCO pastes the space again.
+  before it, so VOCO pastes the space again (`write_the_end`), only where a copy
+  showed that the space was missing.
+- KWin takes up to 0.4 s to let each new Wayland client in, and a fix asks for its
+  window a dozen times, so `focused_window.rs` keeps one connection for a fix and
+  opens it at the key press (`fix::prepare`).
 - Each run asks first whether the same window still has the keys, the screen is
   unlocked and no modifier is held, and the last two again before each chord
   where the keyboard can say.

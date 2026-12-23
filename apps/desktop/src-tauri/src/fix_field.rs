@@ -1025,6 +1025,7 @@ fn find_field(bus: &Bus, before: &mut Seen) -> Result<Field, Refusal> {
         }
         let mut found: Vec<Result<Field, Refusal>> = Vec::new();
         let (mut active, mut read_only, mut unanswered) = (false, false, false);
+        let mut late = false;
         let mut deadline = begun + ACTIVE_DEADLINE;
         // All asked at once, so an app that doesn't answer costs its time once.
         let mut windows = Vec::new();
@@ -1049,7 +1050,7 @@ fn find_field(bus: &Bus, before: &mut Seen) -> Result<Field, Refusal> {
                 .as_ref()
                 .filter(|field| field.window == *window);
             let toolkit = known.map_or_else(|| bus.toolkit(window), |field| field.toolkit.clone());
-            let walk = |top: &Obj| {
+            let mut walk = |top: &Obj| {
                 let mut walk = Walk {
                     bus,
                     toolkit: &toolkit,
@@ -1057,8 +1058,10 @@ fn find_field(bus: &Bus, before: &mut Seen) -> Result<Field, Refusal> {
                     nodes: 0,
                     read_only: false,
                     blank: false,
+                    late: false,
                 };
                 let field = walk.focused_field(top.clone());
+                late |= walk.late;
                 (field, walk.read_only, walk.blank)
             };
             let (field, passed, blank) = match known.map(|field| walk(&field.focused)) {
@@ -1099,6 +1102,16 @@ fn find_field(bus: &Bus, before: &mut Seen) -> Result<Field, Refusal> {
         if let Some(found) = found.pop() {
             return found;
         }
+        // Nor did any say so all the while the person spoke: the app shares
+        // nothing, and waiting again would only hold up a fix by keys.
+        if before.none_active && !active && !unanswered && !bus.denied.get() {
+            return Err(Refusal::NotShared);
+        }
+        // On a busy machine an app may only be late: it gets as long as one that
+        // builds its page.
+        if unanswered || late {
+            deadline = deadline.max(begun + TREE_DEADLINE);
+        }
         // Chromium may not have said yet which of its windows is active, also
         // where another app's window goes on calling itself so. An app that
         // doesn't answer can use up a look, so there are always two.
@@ -1126,6 +1139,8 @@ struct Seen {
     /// The Chromium windows asked for their pages, which need it once, and
     /// when they were.
     woken: Vec<(Obj, Instant)>,
+    /// No window said it was active, however long it was asked.
+    none_active: bool,
 }
 
 /// What `prepare` found, with its connection, for the fix that follows. Held
@@ -1152,9 +1167,12 @@ pub fn prepare() {
         *kept = None;
         let Some(bus) = Bus::connect() else { return };
         let mut seen = Seen::default();
-        if let Ok(mut field) = find_field(&bus, &mut seen) {
-            let _ = typed_in(&bus, &mut field, None);
-            seen.field = Some(field);
+        match find_field(&bus, &mut seen) {
+            Ok(mut field) => {
+                let _ = typed_in(&bus, &mut field, None);
+                seen.field = Some(field);
+            }
+            Err(reason) => seen.none_active = reason == Refusal::NotShared,
         }
         *kept = Some((started, bus, seen));
     }
@@ -1300,6 +1318,8 @@ struct Walk<'a> {
     read_only: bool,
     /// So was a page that shows nothing, not yet or not at all.
     blank: bool,
+    /// Something didn't answer, which may have been the field.
+    late: bool,
 }
 
 impl Walk<'_> {
@@ -1352,7 +1372,10 @@ impl Walk<'_> {
             let states = match bus.states_told(&node) {
                 Some(states) => states,
                 None if found.is_some() => return Err(Refusal::NoAnswer),
-                None => 0,
+                None => {
+                    self.late = true;
+                    0
+                }
             };
             if states & (1 << STATE_FOCUSED) != 0
                 && bus
@@ -2323,6 +2346,9 @@ mod tests {
         // The app prepares the field while the person speaks.
         if let Ok(spoken) = std::env::var("VOCO_FIX_E2E_SPEAK_MS") {
             std::thread::spawn(prepare);
+            if std::env::var_os("VOCO_FIX_E2E_KEYS").is_some() {
+                std::thread::spawn(crate::focused_window::prepare);
+            }
             std::thread::sleep(Duration::from_millis(spoken.parse().unwrap()));
         }
         let started = Instant::now();

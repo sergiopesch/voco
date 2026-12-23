@@ -411,6 +411,19 @@ describe('append-only dictation stream',()=>{
   const {queue,failure}=make();queue.pushAudio(new Float32Array(16000*4),16000);
   await expect(queue.finish()).rejects.toThrow('three seconds');expect(failure).toHaveBeenCalledOnce();expect(transport).toHaveBeenCalledWith('speech_stream',{request:expect.objectContaining({op:'diagnostic',reason:'backlog_limit'})});
  });
+ it('lets a fix fall behind by all it may say, and finishes it late',async()=>{
+  let release!:()=>void;const busy=new Promise<void>(done=>{release=done;});
+  worker.mockImplementation(async(_c,{request:r})=>{if(r.op==='push')await busy;return {...r,mode:'append-only',text:r.op==='finish'?'at the pier on':null};});
+  const failure=vi.fn(),observed=vi.fn();
+  const queue=new DictationStream(vi.fn(),observed,failure,vi.fn(),undefined,true,'fix');
+  queue.pushAudio(new Float32Array(16000*12),16000);
+  expect(failure).not.toHaveBeenCalled();expect(queue.behindMs()).toBeCloseTo(12000);
+  queue.enqueue();release();
+  expect((await queue.finish()).text).toBe('at the pier on');expect(queue.behindMs()).toBeCloseTo(0);
+  const endless=new DictationStream(vi.fn(),vi.fn(),failure,vi.fn(),undefined,true,'fix');
+  endless.pushAudio(new Float32Array(16000*16),16000);
+  await expect(endless.finish()).rejects.toThrow('behind');
+ });
  it('ignores an in-flight response after cancellation',async()=>{
   let resolve!:(x:unknown)=>void;let inflight:Record<string,unknown>={};
   worker.mockImplementation(async(_c,{request:r})=>r.op==='push'?new Promise(done=>{resolve=done;inflight=r;}):({...r,mode:'append-only',text:null}));

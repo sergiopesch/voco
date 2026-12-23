@@ -145,6 +145,45 @@ impl Server {
     }
 }
 
+impl Server {
+    /// The keys of one burst, sent as one piece: the server takes them together,
+    /// and no other client's in between, which now and then came where it was the
+    /// next one's turn.
+    fn burst(&self, burst: &[crate::chord_keys::Press], codes: &[u8; 8]) -> Result<(), String> {
+        let mut keys = Vec::new();
+        for (key, value) in burst {
+            let index = crate::chord_keys::KEYS.iter().position(|own| own == key);
+            let code = index.map(|index| codes[index]).ok_or("no such key")?;
+            let kind = match value {
+                1 => KEY_PRESS_EVENT,
+                _ => KEY_RELEASE_EVENT,
+            };
+            keys.push((kind, code));
+        }
+        self.together(&keys).map_err(|error| error.to_string())
+    }
+
+    fn together(&self, keys: &[(u8, u8)]) -> Result<(), x11rb::errors::ReplyError> {
+        let connection = &self.connection;
+        connection.grab_server()?.ignore_error();
+        let mut sent = Vec::new();
+        for (kind, code) in keys {
+            sent.push(connection.xtest_fake_input(
+                *kind,
+                *code,
+                x11rb::CURRENT_TIME,
+                x11rb::NONE,
+                0,
+                0,
+                0,
+            )?);
+        }
+        // Its answer says the server has handled them all.
+        connection.ungrab_server()?.check()?;
+        sent.into_iter().try_for_each(|key| key.check())
+    }
+}
+
 /// Whether Shift, Control, Alt, Super or AltGr is down on the X server. Unknown
 /// without a server to ask, which never blocks delivery.
 pub fn modifiers_held() -> Option<bool> {
@@ -262,11 +301,7 @@ pub(crate) fn chords(
     };
     crate::chord_keys::send(
         chords,
-        |key, value| {
-            let index = crate::chord_keys::KEYS.iter().position(|own| *own == key);
-            let code = index.map(|index| codes[index]).ok_or("no such key")?;
-            connected.key(code, value == 1)
-        },
+        |burst| connected.burst(burst, &codes),
         |own| crate::insertion::any_held(also_held(), held(own)),
         || std::thread::sleep(crate::chord_keys::GAP),
     )
@@ -394,5 +429,110 @@ mod tests {
         );
         assert!(breaks_the_chord(down));
         assert_eq!(modifiers_held(), Some(false));
+    }
+
+    /// By hand, on a private X server (Xvfb): another client presses F9 over and
+    /// over while VOCO sends the runs of a fix, and a window counts how often
+    /// one came within a run, where it would replace what the run had selected.
+    /// Prints both counts, for keys in one piece and sent one by one.
+    #[test]
+    #[ignore = "needs a private X server"]
+    fn no_key_comes_within_a_run() {
+        use x11rb::protocol::xproto::{
+            CreateWindowAux, EventMask, InputFocus, WindowClass, KEY_PRESS_EVENT,
+        };
+        use x11rb::protocol::Event;
+        const F9: u8 = 75;
+        const RUNS: usize = 3000;
+        let (window_side, screen) = x11rb::connect(None).unwrap();
+        let screen = &window_side.setup().roots[screen];
+        let window = window_side.generate_id().unwrap();
+        window_side
+            .create_window(
+                x11rb::COPY_FROM_PARENT as u8,
+                window,
+                screen.root,
+                0,
+                0,
+                9,
+                9,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                0,
+                &CreateWindowAux::new()
+                    .event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE)
+                    .override_redirect(1),
+            )
+            .unwrap();
+        window_side.map_window(window).unwrap().check().unwrap();
+        window_side
+            .set_input_focus(InputFocus::PARENT, window, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        let run = [
+            crate::fix_keys::Chord::Up(1),
+            crate::fix_keys::Chord::Copy,
+            crate::fix_keys::Chord::Down(1),
+        ];
+        let mut within = Vec::new();
+        for whole in [false, true] {
+            let over = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let done = std::sync::Arc::clone(&over);
+            let person = std::thread::spawn(move || {
+                let other = connect().unwrap();
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    other.key(F9, true).unwrap();
+                    other.key(F9, false).unwrap();
+                    std::thread::sleep(std::time::Duration::from_micros(200));
+                }
+            });
+            let sender = std::thread::spawn(move || {
+                let server = connect().unwrap();
+                let codes = server
+                    .keycodes([
+                        SHIFT_L, 0xffe3, INSERT, 0xff55, 0xff56, 0xff50, 0xff51, 0xff53,
+                    ])
+                    .unwrap();
+                for _ in 0..RUNS {
+                    let send = |burst: &[crate::chord_keys::Press]| match whole {
+                        true => server.burst(burst, &codes),
+                        false => burst
+                            .iter()
+                            .try_for_each(|press| server.burst(&[*press], &codes)),
+                    };
+                    assert!(crate::chord_keys::send(
+                        &run,
+                        send,
+                        |_| None,
+                        || { std::thread::sleep(crate::chord_keys::GAP) }
+                    ));
+                }
+            });
+            // The run is six keys down: Shift, Page Up, Control, Insert, Shift,
+            // Page Down.
+            let (mut place, mut pressed, mut inside, mut runs) = (0, 0, 0, 0);
+            while runs < RUNS {
+                if let Event::KeyPress(key) = window_side.wait_for_event().unwrap() {
+                    assert_eq!(key.response_type & 0x7f, KEY_PRESS_EVENT);
+                    if key.detail == F9 {
+                        pressed += 1;
+                        inside += usize::from(place > 0);
+                    } else {
+                        place = (place + 1) % 6;
+                        runs += usize::from(place == 0);
+                    }
+                }
+            }
+            sender.join().unwrap();
+            over.store(true, std::sync::atomic::Ordering::Relaxed);
+            person.join().unwrap();
+            println!(
+                "in one piece: {whole}, keys pressed {pressed}, within one of {RUNS} runs {inside}"
+            );
+            within.push(inside);
+            while window_side.poll_for_event().unwrap().is_some() {}
+        }
+        assert!(within[0] > 0 && within[1] == 0, "{within:?}");
     }
 }

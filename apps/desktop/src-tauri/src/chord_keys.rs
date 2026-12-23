@@ -7,15 +7,19 @@ use evdev::KeyCode;
 
 use crate::fix_keys::Chord;
 
-/// After a run, and within a long one. A key the person presses while VOCO
-/// holds Control would be a shortcut, such as Ctrl+W, and one pressed while a
-/// page is selected would replace the page, so a run goes out as one burst. A
-/// long one still needs pauses: the kernel keeps some 64 events for a
-/// compositor that hasn't read them, and drops them all when more come.
+/// Between the bursts of a long run, and after each run. A key the person
+/// presses while VOCO holds Control would be a shortcut, such as Ctrl+W, and one
+/// pressed while a page is selected would replace the page. So a keyboard gets a
+/// burst as one piece, which no other key can come between. A longer run needs
+/// pauses: the kernel keeps 64 events, two for each key that goes down or up, for
+/// a compositor that hasn't read them, and drops them all when more come.
 pub(crate) const GAP: std::time::Duration = std::time::Duration::from_millis(1);
 
-/// So many presses without a pause.
-const AT_ONCE: usize = 16;
+/// The most keys going down or up in one burst.
+const BURST: usize = 30;
+
+/// A key that goes down (1) or up (0).
+pub(crate) type Press = (KeyCode, i32);
 
 /// Every key a chord may use, for a keyboard that declares its keys.
 pub(crate) const KEYS: [KeyCode; 8] = [
@@ -76,41 +80,51 @@ impl Chord {
     }
 }
 
-/// Sends the chords through `emit`, each modifier down only for its own chord.
-/// `other_held` says whether a modifier is down that isn't this chord's own;
-/// it is asked with the chord's modifiers down, just before its key, and then
-/// the rest isn't sent: Super would make Shift+Page Up move a window. True
-/// when every key went out.
+/// The chords as bursts that each start and end with every key up: as many
+/// chords as fit, and a chord with more presses in parts. The same one more than
+/// once in a row holds its modifiers down meanwhile.
+fn bursts(chords: &[Chord]) -> Vec<(&'static [KeyCode], Vec<Press>)> {
+    let mut bursts: Vec<(&'static [KeyCode], Vec<Press>)> = Vec::new();
+    for same in
+        chords.chunk_by(|one, next| one.keys().1 == next.keys().1 && one.keys().0 == next.keys().0)
+    {
+        let (modifiers, key, _) = same[0].keys();
+        let mut left: usize = same.iter().map(|chord| chord.keys().2).sum();
+        let most = (BURST - 2 * modifiers.len()) / 2;
+        while left > 0 {
+            let times = left.min(most);
+            left -= times;
+            let mut presses: Vec<Press> = modifiers.iter().map(|key| (*key, 1)).collect();
+            presses.extend((0..times).flat_map(|_| [(key, 1), (key, 0)]));
+            presses.extend(modifiers.iter().rev().map(|key| (*key, 0)));
+            match bursts.last_mut() {
+                Some((_, last)) if last.len() + presses.len() <= BURST => last.extend(presses),
+                _ => bursts.push((modifiers, presses)),
+            }
+        }
+    }
+    bursts
+}
+
+/// Sends the chords through `emit`, each burst as one piece. `other_held` says
+/// whether a modifier is down that isn't VOCO's; it is asked just before each
+/// burst, and then the rest isn't sent: Super would make Shift+Page Up move a
+/// window. It gets the modifiers of the burst before, which the desktop may not
+/// have seen go up yet. True when every key went out.
 pub(crate) fn send(
     chords: &[Chord],
-    mut emit: impl FnMut(KeyCode, i32) -> Result<(), String>,
+    mut emit: impl FnMut(&[Press]) -> Result<(), String>,
     other_held: impl Fn(&[KeyCode]) -> Option<bool>,
     gap: impl Fn(),
 ) -> bool {
-    let mut presses = 0;
-    for chord in chords {
-        let (modifiers, key, times) = chord.keys();
-        let mut sent = true;
-        for modifier in modifiers {
-            sent = sent && emit(*modifier, 1).is_ok();
-        }
-        sent = sent && other_held(modifiers) != Some(true);
-        for _ in 0..times {
-            sent = sent && emit(key, 1).is_ok() && emit(key, 0).is_ok();
-            presses += 1;
-            if sent && presses % AT_ONCE == 0 {
-                gap();
-            }
-        }
-        for modifier in modifiers.iter().rev() {
-            sent = emit(*modifier, 0).is_ok() && sent;
-        }
-        if !sent {
-            gap();
+    let mut before: &[KeyCode] = &[];
+    for (modifiers, burst) in bursts(chords) {
+        if other_held(before) == Some(true) || emit(&burst).is_err() {
             return false;
         }
+        before = modifiers;
+        gap();
     }
-    gap();
     true
 }
 
@@ -119,12 +133,12 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
 
-    fn sent(chords: &[Chord], held_at: usize) -> (bool, Vec<(KeyCode, i32)>) {
+    fn sent(chords: &[Chord], held_at: usize) -> (bool, Vec<Vec<Press>>) {
         let (keys, asked) = (RefCell::new(Vec::new()), Cell::new(0));
         let all = send(
             chords,
-            |key, value| {
-                keys.borrow_mut().push((key, value));
+            |burst| {
+                keys.borrow_mut().push(burst.to_vec());
                 Ok(())
             },
             |_| {
@@ -149,8 +163,9 @@ mod tests {
             Chord::Forth(1),
         ] {
             let (modifiers, key, times) = chord.keys();
-            let (all, keys) = sent(&[chord], 0);
-            assert!(all);
+            let (all, bursts) = sent(&[chord], 0);
+            assert!(all && bursts.len() == 1);
+            let keys = &bursts[0];
             assert_eq!(keys.len(), 2 * (modifiers.len() + times));
             for (index, (code, value)) in keys.iter().enumerate() {
                 assert!(KEYS.contains(code));
@@ -181,13 +196,57 @@ mod tests {
         assert_eq!(Chord::Forth(201).wire(), "forth*200 forth*1");
     }
 
+    /// What selects a page also lets go of it in one piece, so no key of the
+    /// person's can come between.
+    #[test]
+    fn a_page_is_selected_copied_and_let_go_of_in_one_piece() {
+        for (up, end) in [
+            (Chord::Up(1), Chord::Down(1)),
+            (Chord::Up(4), Chord::Down(4)),
+            (Chord::Up(8), Chord::Right),
+        ] {
+            let (all, bursts) = sent(&[up, Chord::Copy, end], 0);
+            assert!(all && bursts.len() == 1, "{up:?} {end:?}");
+        }
+        // As an editor that follows late is asked.
+        let copies = [Chord::Copy; 3];
+        for (up, end) in [(Chord::Up(4), Chord::Down(4)), (Chord::Up(9), Chord::Right)] {
+            assert_eq!(sent(&[&[up], &copies[..], &[end]].concat(), 0).1.len(), 1);
+        }
+        let qt = [Chord::Up(2), Chord::Home, Chord::Copy, Chord::Right];
+        assert_eq!(sent(&qt, 0).1.len(), 1);
+    }
+
+    #[test]
+    fn a_long_run_goes_out_in_bursts_the_kernel_keeps() {
+        for chord in [Chord::Back(300), Chord::Words(40), Chord::Up(16)] {
+            let (modifiers, key, times) = chord.keys();
+            let (all, bursts) = sent(&[chord, Chord::Copy], 0);
+            assert!(all);
+            let presses = bursts.iter().flatten().filter(|press| **press == (key, 1));
+            assert_eq!(presses.count(), times);
+            for burst in &bursts {
+                assert!(burst.len() <= BURST);
+                // Between bursts every key is up.
+                for modifier in modifiers {
+                    let sum = |value| {
+                        burst
+                            .iter()
+                            .filter(|press| **press == (*modifier, value))
+                            .count()
+                    };
+                    assert_eq!(sum(0), sum(1));
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_modifier_that_goes_down_stops_the_rest() {
-        let (all, keys) = sent(&[Chord::Up(1), Chord::Copy, Chord::Right], 2);
-        assert!(!all);
-        assert_eq!(
-            keys[4..],
-            [(KeyCode::KEY_LEFTCTRL, 1), (KeyCode::KEY_LEFTCTRL, 0)]
-        );
+        let run = [Chord::Back(20), Chord::Copy];
+        let (all, bursts) = sent(&run, 1);
+        assert!(!all && bursts.is_empty());
+        let (all, bursts) = sent(&run, 2);
+        assert!(!all && bursts.len() == 1);
     }
 }

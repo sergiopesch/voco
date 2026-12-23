@@ -482,18 +482,18 @@ focused_window.rs   which window has the keys; a terminal, a remote desktop or
    v                an unknown window refuses before any key
 fix_keys.rs         Shift+Page Up, Ctrl+Insert, Shift+Page Down in one run: the
    v                copy must end with what VOCO pasted
-                    Right, Ctrl+Shift+Left..., then Ctrl+Insert in a run of its
-   v                own: the words to change must copy exactly
+                    Shift+Page Up, Right, Shift+Left..., then Ctrl+Insert in a
+   v                run of its own: the words to change must copy exactly
 insertion.rs        one paste over them
    v
 fix_keys.rs         Shift+Page Up, Ctrl+Insert, Right: the copy must end with
-                    the fixed text; then the last word and two characters are
-                    copied again, and the last character is written again
+                    the fixed text; then the last word is copied again
 ```
 
 `chord_keys.rs` holds those chords, which the companion, XTEST, VOCO's keyboard
 in Sway and its uinput keyboard can send. Shift+Page Up and Ctrl+Insert are the
-two that a terminal in a web page doesn't pass to its program. In Qt's own fields,
+two that a terminal in a web page doesn't pass to its program. Each keyboard sends a
+run as one piece, so a key the person presses can't come within it. In Qt's own fields,
 which `focused_window.rs` knows by the libraries their process has loaded, the
 question also takes Shift+Home. In Kate, KWrite and LibreOffice Writer it takes
 Shift+Left and Shift+Right by single characters instead.

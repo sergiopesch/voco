@@ -1,0 +1,24 @@
+PASS chromium-ck dictated {"copyMs": 0, "ms": 5819, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+FAIL chromium-ck typed-after {"copyMs": 0, "ms": 1536, "outcome": {"detail": "a key may have replaced what the question selected", "outcome": "uncertain"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck dictated {"copyMs": 0, "ms": 5848, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck typed-after {"copyMs": 0, "ms": 1626, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate dictated {"copyMs": 0, "ms": 4106, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate typed-after {"copyMs": 0, "ms": 1220, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+FAIL chromium-ck dictated {"error": "\nrunning 1 test\ntest fix_field::tests::fix_in_a_real_field ... VOCO_FIX_E2E {\"copyMs\":0,\"ms\":1705,\"outcome\":{\"outcome\":\"refused\",\"reason\":\"noAnswer\"},\"pasteAsked\":false,\"unread\":null}\nok\n\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 713 filtered out; finished in 2.52s\n\n"}
+PASS chromium-ck typed-after {"copyMs": 0, "ms": 1084, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck dictated {"copyMs": 0, "ms": 4695, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck typed-after {"copyMs": 0, "ms": 1269, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate dictated {"copyMs": 0, "ms": 4228, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate typed-after {"copyMs": 0, "ms": 1131, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck dictated {"copyMs": 0, "ms": 4376, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+FAIL chromium-ck typed-after {"copyMs": 0, "ms": 1935, "outcome": {"detail": "a key may have replaced what the question selected", "outcome": "uncertain"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck dictated {"copyMs": 0, "ms": 5038, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck typed-after {"copyMs": 0, "ms": 1203, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate dictated {"copyMs": 0, "ms": 4629, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate typed-after {"copyMs": 0, "ms": 1331, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck dictated {"copyMs": 0, "ms": 4438, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+SAFE chromium-ck typed-after {"copyMs": 0, "ms": 2047, "outcome": {"outcome": "refused", "reason": "notShared"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck dictated {"copyMs": 0, "ms": 7211, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck typed-after {"copyMs": 0, "ms": 1576, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate dictated {"copyMs": 0, "ms": 4481, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate typed-after {"copyMs": 0, "ms": 1334, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}

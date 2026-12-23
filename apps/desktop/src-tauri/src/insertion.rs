@@ -670,8 +670,16 @@ impl HarnessDesk {
     }
 
     fn note(&self, what: serde_json::Value) {
-        let at = self.started.elapsed().as_millis() as u64;
-        self.log.borrow_mut().push(serde_json::json!([at, what]));
+        self.took(what, self.started.elapsed());
+    }
+
+    /// What was done since `began`, when, and how long that took.
+    fn took(&self, what: serde_json::Value, began: Duration) {
+        let whole = |time: Duration| time.as_millis() as u64;
+        let took = whole(self.started.elapsed() - began);
+        self.log
+            .borrow_mut()
+            .push(serde_json::json!([whole(began), what, took]));
     }
 
     fn ask(&self, request: serde_json::Value) -> Option<serde_json::Value> {
@@ -698,7 +706,10 @@ impl crate::fix_keys::Desk for HarnessDesk {
         let answer = self.ask(serde_json::json!({"window": true}))?;
         // KWin tells VOCO's own code.
         if answer.is_null() {
-            return crate::focused_window::now();
+            let began = self.started.elapsed();
+            let window = crate::focused_window::now();
+            self.took("window".into(), began);
+            return window;
         }
         Some(crate::focused_window::Window {
             id: answer["id"].as_str()?.into(),
@@ -720,16 +731,18 @@ impl crate::fix_keys::Desk for HarnessDesk {
                 (modifiers, key.0, times)
             })
             .collect();
-        self.note(serde_json::json!(chords
-            .iter()
-            .map(|chord| chord.wire())
-            .collect::<Vec<_>>()));
-        self.ask(serde_json::json!({"keys": keys})) == Some(serde_json::json!("ok"))
+        let names: Vec<_> = chords.iter().map(|chord| chord.wire()).collect();
+        let began = self.started.elapsed();
+        let sent = self.ask(serde_json::json!({"keys": keys})) == Some(serde_json::json!("ok"));
+        self.took(serde_json::json!(names), began);
+        sent
     }
 
     fn put(&self, text: &str) -> bool {
-        self.note("put".into());
-        hold_selections(text)
+        let began = self.started.elapsed();
+        let held = hold_selections(text);
+        self.took("put".into(), began);
+        held
     }
 
     fn get(&self) -> Option<String> {
@@ -755,8 +768,9 @@ impl crate::fix_keys::Desk for HarnessDesk {
         };
         // VOCO's own transaction, with the harness's keyboard for the keys.
         let keys = || {
+            let began = Instant::now();
             self.ask(serde_json::json!({"paste": true}))
-                .map(|_| Some(Instant::now()))
+                .map(|_| Some(began))
                 .ok_or_else(|| InsertionError::uncertain("No answer."))
         };
         let result = if helper == "xclip" {

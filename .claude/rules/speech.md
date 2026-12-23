@@ -39,7 +39,9 @@ in [fixing text](fixing-text.md), and the microphone is in
   replay a whole recording. Recreate a dead worker only at a session boundary.
 - Keep bounded queues, deadlines and sequence/sample accounting. Worker IPC
   groups 100 ms of audio and Stop flushes the partial packet. Keep the
-  three-second backlog bound and account for every sample.
+  three-second backlog bound and account for every sample. A fix may fall behind
+  by all it can say, 15 s: it types nothing meanwhile, so on a busy machine it
+  finishes late instead of failing.
   - A packet's samples travel as little-endian float32 in base64 (`audio_f32`),
     the same samples bit for bit as a JSON list of numbers in a quarter of the
     bytes; the worker still takes that list (`audio`) from fixtures and research

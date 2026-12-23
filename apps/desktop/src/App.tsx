@@ -238,6 +238,7 @@ export function App() {
     finishOnboardingTest,
     toggle,
     peekWords,
+    behindMs,
     onHotkeyPressed,
   } = useDictation({ getCaptureSelection });
   const [testPreparing, setTestPreparing] = useState(false);
@@ -572,6 +573,7 @@ export function App() {
     dictationInProgress,
     start: handleStartFix,
     peekWords,
+    behindMs,
   });
 
   useEffect(() => {

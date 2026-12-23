@@ -236,6 +236,11 @@ impl Window {
     }
 }
 
+/// Gets the desktop ready for that question, while the person speaks.
+pub(crate) fn prepare() {
+    let _ = now();
+}
+
 /// The window the keys go to, where this desktop says so.
 pub(crate) fn now() -> Option<Window> {
     if !matches!(
@@ -302,6 +307,9 @@ fn of_sway(node: &serde_json::Value) -> Option<Window> {
 /// KWin's list of windows, which it gives a program whose desktop entry asks
 /// for it, as VOCO.desktop does with `X-KDE-Wayland-Interfaces`.
 mod plasma {
+    use std::sync::{Mutex, MutexGuard};
+    use std::time::{Duration, Instant};
+
     use super::Window;
     use crate::wayland_wire::{Arg, Event, Wire, FIRST_OBJECT};
 
@@ -309,41 +317,108 @@ mod plasma {
     /// From here on a window names its process, and is still asked for by the
     /// number the list gives it.
     const VERSION: u32 = 11;
-    const LIST: u32 = FIRST_OBJECT;
     const ACTIVE: u32 = 1;
     /// More windows than this and VOCO asks no further.
     const LIMIT: usize = 500;
 
-    pub(super) fn now() -> Option<Window> {
+    /// A connection kept from one question to the next. KWin takes a third of a
+    /// second to let a new one in, and a fix asks a dozen times.
+    struct Kept {
+        wire: Wire,
+        /// The global's name, and the next id for an object of VOCO's.
+        name: u32,
+        next: u32,
+        used: Instant,
+    }
+
+    /// Each question leaves a few objects behind, so a connection ends once
+    /// nothing has been asked for this long.
+    const KEEP: Duration = Duration::from_secs(20);
+
+    fn kept() -> MutexGuard<'static, Option<Kept>> {
+        static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+        KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn connect() -> Option<Kept> {
         let mut wire = Wire::connect().ok()?;
         wire.list_globals().ok()?;
         let (name, _) = wire
             .global(INTERFACE)
             .filter(|(_, version)| *version >= VERSION)?;
-        wire.bind(name, INTERFACE, VERSION, LIST).ok()?;
+        Some(Kept {
+            wire,
+            name,
+            next: FIRST_OBJECT,
+            used: Instant::now(),
+        })
+    }
+
+    pub(super) fn now() -> Option<Window> {
+        let mut kept = kept();
+        let old = kept
+            .take()
+            .filter(|kept| kept.used.elapsed() < KEEP)
+            .and_then(asked);
+        // KWin may have started anew since.
+        let fresh = old.is_none();
+        let (connection, active) = match old {
+            Some(answered) => answered,
+            None => asked(connect()?)?,
+        };
+        if fresh {
+            // Nobody asks again after the last question of a fix.
+            std::thread::spawn(|| {
+                while self::kept()
+                    .as_ref()
+                    .is_some_and(|kept| kept.used.elapsed() < KEEP)
+                {
+                    std::thread::sleep(KEEP);
+                }
+                *self::kept() = None;
+            });
+        }
+        *kept = Some(connection);
+        active
+    }
+
+    /// The active window, asked anew over `kept`: the list is bound again, so
+    /// KWin tells every window as it is now. None where the connection failed.
+    fn asked(mut kept: Kept) -> Option<(Kept, Option<Window>)> {
+        let Kept {
+            wire, name, next, ..
+        } = &mut kept;
+        let list = *next;
+        wire.bind(*name, INTERFACE, VERSION, list).ok()?;
         // org_kde_plasma_window_management.window
         let windows: Vec<u32> = wire
             .settle()
             .ok()?
             .iter()
-            .filter(|event| (event.object, event.opcode) == (LIST, 1))
+            .filter(|event| (event.object, event.opcode) == (list, 1))
             .filter_map(|event| event.uint(0))
             .take(LIMIT)
             .collect();
         for (index, window) in windows.iter().enumerate() {
             // org_kde_plasma_window_management.get_window
-            let object = Arg::Uint(LIST + 1 + index as u32);
-            wire.send(LIST, 1, &[object, Arg::Uint(*window)]).ok()?;
+            let object = Arg::Uint(list + 1 + index as u32);
+            wire.send(list, 1, &[object, Arg::Uint(*window)]).ok()?;
         }
-        let mut active = active(&wire.settle().ok()?)?;
-        // The list's own number for it, which stays the window's.
-        let object: u32 = active.id.parse().ok()?;
-        active.id = windows.get((object - LIST - 1) as usize)?.to_string();
-        Some(active)
+        let events = wire.settle().ok()?;
+        *next = list + 1 + windows.len() as u32;
+        kept.used = Instant::now();
+        let active = active(&events, list).and_then(|mut active| {
+            // The list's own number for it, which stays the window's.
+            let object: u32 = active.id.parse().ok()?;
+            active.id = windows.get((object - list - 1) as usize)?.to_string();
+            Some(active)
+        });
+        Some((kept, active))
     }
 
-    /// The one window that says it is active, by its object.
-    pub(super) fn active(events: &[Event]) -> Option<Window> {
+    /// The one window that says it is active, by its object, among those asked for
+    /// through `list`: earlier questions' windows go on telling theirs.
+    pub(super) fn active(events: &[Event], list: u32) -> Option<Window> {
         // Its state_changed, app_id_changed and pid_changed.
         let last = |object: u32, opcode: u16| {
             events
@@ -353,7 +428,7 @@ mod plasma {
         };
         let mut active = events
             .iter()
-            .filter(|event| event.object > LIST && event.opcode == 2)
+            .filter(|event| event.object > list && event.opcode == 2)
             .map(|event| event.object)
             .filter(|object| {
                 last(*object, 2)
@@ -530,11 +605,11 @@ mod tests {
             Event::of(6, 2, &[1]),
             Event::of(6, 10, &[42]),
         ];
-        let found = plasma::active(&events).unwrap();
+        let found = plasma::active(&events, 4).unwrap();
         assert_eq!((found.class.as_str(), found.process), ("app", Some(42)));
         events.push(Event::of(5, 2, &[1]));
-        assert_eq!(plasma::active(&events), None);
+        assert_eq!(plasma::active(&events, 4), None);
         events.push(Event::of(6, 2, &[0]));
-        assert_eq!(plasma::active(&events).unwrap().id, "5");
+        assert_eq!(plasma::active(&events, 4).unwrap().id, "5");
     }
 }

@@ -39,7 +39,7 @@ use std::time::Instant;
 use evdev::KeyCode;
 
 use crate::virtual_keyboard::{self, gesture, KEY_GAP};
-use crate::wayland_wire::{invalid, Arg, Wire, FIRST_OBJECT};
+use crate::wayland_wire::{invalid, message, Arg, Wire, FIRST_OBJECT};
 
 /// `wl_keyboard`'s only keymap format, xkb's text.
 const XKB_V1: u32 = 1;
@@ -228,17 +228,17 @@ fn key(wire: &mut Wire, key: KeyCode, value: i32, time: u32) -> io::Result<()> {
 }
 
 fn modifiers(wire: &mut Wire, depressed: u32) -> io::Result<()> {
-    // zwp_virtual_keyboard_v1.modifiers: depressed, latched, locked, group
-    wire.send(
-        KEYBOARD,
-        2,
-        &[
-            Arg::Uint(depressed),
-            Arg::Uint(0),
-            Arg::Uint(0),
-            Arg::Uint(0),
-        ],
-    )
+    wire.send(KEYBOARD, 2, &modifiers_args(depressed))
+}
+
+/// zwp_virtual_keyboard_v1.modifiers: depressed, latched, locked, group.
+fn modifiers_args(depressed: u32) -> [Arg<'static>; 4] {
+    [
+        Arg::Uint(depressed),
+        Arg::Uint(0),
+        Arg::Uint(0),
+        Arg::Uint(0),
+    ]
 }
 
 /// Makes the keyboard if this process has none. A compositor without the
@@ -352,30 +352,29 @@ pub(crate) fn chords(chords: &[crate::fix_keys::Chord]) -> bool {
     let mut down = 0;
     let sent = crate::chord_keys::send(
         chords,
-        |code, value| {
-            let mask = match code {
-                KeyCode::KEY_LEFTSHIFT => SHIFT_MASK,
-                KeyCode::KEY_LEFTCTRL => CONTROL_MASK,
-                _ => 0,
-            };
+        |burst| {
             let time = made.elapsed().as_millis() as u32;
-            let state = [
-                Arg::Uint(time),
-                Arg::Uint(u32::from(code.code())),
-                Arg::Uint(value as u32),
-            ];
-            wire.send(KEYBOARD, 1, &state)
-                .and_then(|()| {
-                    down = if value == 1 {
-                        down | mask
-                    } else {
-                        down & !mask
-                    };
-                    if mask == 0 {
-                        return Ok(());
-                    }
-                    modifiers(wire, down)
-                })
+            let mut messages = Vec::new();
+            for (code, value) in burst {
+                let state = [
+                    Arg::Uint(time),
+                    Arg::Uint(u32::from(code.code())),
+                    Arg::Uint(*value as u32),
+                ];
+                messages.extend(message(KEYBOARD, 1, &state));
+                let mask = match *code {
+                    KeyCode::KEY_LEFTSHIFT => SHIFT_MASK,
+                    KeyCode::KEY_LEFTCTRL => CONTROL_MASK,
+                    _ => continue,
+                };
+                down = if *value == 1 {
+                    down | mask
+                } else {
+                    down & !mask
+                };
+                messages.extend(message(KEYBOARD, 2, &modifiers_args(down)));
+            }
+            wire.send_together(&messages)
                 .map_err(|error| error.to_string())
         },
         // This keyboard has only its own modifiers.

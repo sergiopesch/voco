@@ -263,6 +263,25 @@ class GnomeWayland:
 
 
 @contextlib.contextmanager
+def busy(loops):
+    """A busy machine for all that starts meanwhile: one processor, shared with so
+    many programs that never rest."""
+    if not loops:
+        yield
+        return
+    processors = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, {max(processors)})
+    spinning = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(loops)]
+    try:
+        yield
+    finally:
+        for spinner in spinning:
+            spinner.kill()
+            spinner.wait()
+        os.sched_setaffinity(0, processors)
+
+
+@contextlib.contextmanager
 def private(make_session):
     """The session `make_session` makes, started in a throwaway home with a
     system bus of its own, and all of it gone afterwards. It reads nothing
@@ -276,9 +295,10 @@ def private(make_session):
     os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = f"unix:path={system}"
     session = None
     try:
-        session = make_session()
-        session.start()
-        yield session
+        with busy(int(os.environ.get("VOCO_FIX_BUSY", "0"))):
+            session = make_session()
+            session.start()
+            yield session
     finally:
         if session:
             session.stop()

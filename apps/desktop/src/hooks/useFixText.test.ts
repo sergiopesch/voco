@@ -39,6 +39,7 @@ function recorder() {
       return null as string | null;
     }),
     peekWords: vi.fn(async () => null as string | null),
+    behindMs: () => 0,
   } satisfies FixTextEnv;
   return { env, finish, dictate: () => { inProgress = true; store().setDictationPurpose("cursor"); store().setStatus("recording"); } };
 }

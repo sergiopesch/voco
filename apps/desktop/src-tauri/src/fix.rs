@@ -207,6 +207,11 @@ pub fn prepare() {
                 crate::fix_field::prepare();
             }
         });
+        std::thread::spawn(|| {
+            if with_clipboard() {
+                crate::focused_window::prepare();
+            }
+        });
     }
 }
 
