@@ -166,6 +166,10 @@ a modifier is held, and lets go of its own modifiers whatever happens.
   - It answers the shortcut's modifier check where no keyboard is readable, and
     the read before Insert without Shift, which KWin counts for VOCO's own key.
     A connection that ends is opened again at most every 5 s.
+  - KWin's word comes a moment after VOCO's own keys. Within a fix's run of
+    chords, a modifier KWin still names counts only after 150 ms
+    (`OWN_RELEASE_SEEN`): VOCO took its own Control, let go just before, for the
+    person's, and stopped with the text still selected.
   - Where no keyboard is readable, GNOME without the companion, Plasma before
     6.3 and other compositors still lose the paste a modifier lands in.
 

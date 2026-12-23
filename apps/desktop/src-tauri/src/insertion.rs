@@ -680,8 +680,11 @@ pub(crate) fn send_chords(chords: &[crate::fix_keys::Chord], window: Option<&str
     // KWin counts them, so it is asked only where VOCO presses Shift alone.
     let other_held = |own: &[KeyCode]| {
         crate::evdev_modifiers_held().or_else(|| match own {
-            [] => crate::kwin_keystate::modifiers_held(),
-            [KeyCode::KEY_LEFTSHIFT] => crate::kwin_keystate::modifiers_held_besides_shift(),
+            [] => held_for(OWN_RELEASE_SEEN, crate::kwin_keystate::modifiers_held),
+            [KeyCode::KEY_LEFTSHIFT] => held_for(
+                OWN_RELEASE_SEEN,
+                crate::kwin_keystate::modifiers_held_besides_shift,
+            ),
             _ => None,
         })
     };
@@ -695,6 +698,27 @@ pub(crate) fn send_chords(chords: &[crate::fix_keys::Chord], window: Option<&str
         }
         // Never measured: the snap refuses every fix.
         PasteKeys::Portal => false,
+    }
+}
+
+/// How long KWin may take to say that VOCO let go of the last chord's
+/// modifiers. What it said before that would stop a run halfway, with the
+/// pages it asked about still selected.
+#[cfg(target_os = "linux")]
+const OWN_RELEASE_SEEN: Duration = Duration::from_millis(150);
+
+/// Whether a modifier stays held for `limit`: the last answer, and at once
+/// when none is.
+#[cfg(target_os = "linux")]
+fn held_for(limit: Duration, held: impl Fn() -> Option<bool>) -> Option<bool> {
+    let started = Instant::now();
+    loop {
+        match held() {
+            Some(true) if started.elapsed() < limit => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            answer => return answer,
+        }
     }
 }
 
@@ -1739,6 +1763,30 @@ mod tests {
         assert_eq!(snap_keys_ready(true, false, true), Ok(()));
         assert_eq!(snap_keys_ready(true, false, false), Err(SNAP_NEEDS_TYPING));
         assert!(SNAP_NEEDS_TYPING.contains("Allow typing"));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_modifier_counts_as_held_once_it_outlasts_voco_s_own_release() {
+        let limit = Duration::from_millis(20);
+        let asked = std::cell::Cell::new(0);
+        // KWin reports VOCO's own Control as down for three reads more.
+        let late = || {
+            asked.set(asked.get() + 1);
+            Some(asked.get() <= 3)
+        };
+        assert_eq!(held_for(Duration::from_secs(5), late), Some(false));
+        assert_eq!(asked.get(), 4);
+        // The person's stays down.
+        let started = Instant::now();
+        assert_eq!(held_for(limit, || Some(true)), Some(true));
+        assert!(started.elapsed() >= limit);
+        // Nothing to ask, or nothing held: no wait.
+        assert_eq!(held_for(Duration::from_secs(5), || None), None);
+        assert_eq!(
+            held_for(Duration::from_secs(5), || Some(false)),
+            Some(false)
+        );
     }
 
     #[test]
