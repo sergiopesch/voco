@@ -1,0 +1,163 @@
+## Plasma 6.6.7 login, before the paced keys; the harness with wl-clipboard 2.2.1
+FAIL DAMAGED kate dictated {"ms": 3681, "outcome": {"message": "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.", "outcome": "
+FAIL DAMAGED kate fixes {"ms": 5182, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL DAMAGED konsole dictated {"ms": 822, "outcome": {"message": "VOCO can't fix text in a terminal yet. Correct it by hand.", "outcome": "refused"}}
+PASS  qt6-line dictated {"ms": 8559, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-line fixes {"ms": 8395, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+SAFE  konsole fixes {"ms": 847, "outcome": {"message": "VOCO can't fix text in a terminal yet. Correct it by hand.", "outcome": "refused"}}
+SAFE  qt6-password dictated {"ms": 6096, "outcome": {"message": "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.", "outcome": 
+SAFE  qt6-password fixes {"ms": 5666, "outcome": {"message": "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.", "outcome": "re
+login: 2 of 8 passed; 3 refused safely, untouched; 3 failed; 0 left out
+
+## Plasma 6.6.7 login, before the paced keys
+FAIL  kate undo {"ms": 3179, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  kwrite undo {"ms": 3920, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  qt6-quick undo "SetupFailed: the field held 'meet me at the beach on Friday'"
+FAIL DAMAGED kate dictated {"ms": 4414, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL DAMAGED kwrite dictated {"ms": 4424, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+PASS  qt6-line dictated {"ms": 8307, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-line undo {"ms": 9339, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-quick dictated {"ms": 8818, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+SAFE  konsole dictated {"ms": 723, "outcome": {"message": "VOCO can't fix text in a terminal yet. Correct it by hand.", "outcome": "refused"}}
+SAFE  konsole undo {"ms": 720, "outcome": {"message": "VOCO can't fix text in a terminal yet. Correct it by hand.", "outcome": "refused"}}
+login: 3 of 10 passed; 2 refused safely, untouched; 5 failed; 0 left out
+
+## Plasma 6.6.7 login, KWin's modifiers waited for, before the paced keys
+FAIL  kate dictated {"ms": 3757, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  kate fixes {"ms": 3858, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL DAMAGED kate undo {"ms": 2915, "outcome": {"message": "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.", "outcome": "refu
+FAIL DAMAGED kwrite dictated {"ms": 4162, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL DAMAGED kwrite fixes {"ms": 4075, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL DAMAGED kwrite undo {"ms": 3558, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+login: 0 of 6 passed; 0 refused safely, untouched; 6 failed; 0 left out
+
+## Plasma 6.6.7 login, paced keys
+PASS  kate dictated {"ms": 7790, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kate fixes {"ms": 6511, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kate undo {"ms": 7535, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite dictated {"ms": 7319, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite fixes {"ms": 9218, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite undo {"ms": 8217, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+login: 6 of 6 passed; 0 refused safely, untouched; 0 failed; 0 left out
+
+## Plasma 6.6.7 login, paced keys
+PASS  kate caret-moved {"ms": 5557, "outcome": {"message": "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.", "outcome": "refu
+PASS  kate selection {"ms": 2491, "outcome": {"message": "Some text is selected. Click at the end of your dictation and press the fix shortcut again.", "outcome": "refused"}}
+PASS  kate text-after {"ms": 8879, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite caret-moved {"ms": 5874, "outcome": {"message": "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.", "outcome": "re
+PASS  kwrite selection {"ms": 2467, "outcome": {"message": "Some text is selected. Click at the end of your dictation and press the fix shortcut again.", "outcome": "refused"}}
+PASS  kwrite text-after {"ms": 8317, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+login: 6 of 6 passed; 0 refused safely, untouched; 0 failed; 0 left out
+
+## Hyprland 0.53.3 login; windows took longer to open than the harness waited
+FAIL DAMAGED kate dictated {"ms": 717, "outcome": {"message": "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.", "outcome": "r
+FAIL DAMAGED kate undo {"ms": 709, "outcome": {"message": "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.", "outcome": "refus
+FAIL DAMAGED konsole dictated {"ms": 550, "outcome": {"message": "VOCO can't fix text in a terminal yet. Correct it by hand.", "outcome": "refused"}}
+FAIL DAMAGED konsole undo {"ms": 1174, "outcome": {"message": "VOCO can't fix text in a terminal yet. Correct it by hand.", "outcome": "refused"}}
+FAIL DAMAGED kwrite dictated {"ms": 5866, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+FAIL DAMAGED kwrite undo {"ms": 1734, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+PASS  qt6-line dictated {"ms": 6885, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-line undo {"ms": 6423, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-plain dictated {"ms": 6984, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-plain undo {"ms": 6017, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+SAFE  qt6-password dictated {"ms": 3339, "outcome": {"message": "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.", "outcome": 
+SAFE  qt6-password undo {"ms": 3073, "outcome": {"message": "This app doesn't share its text, so VOCO can't fix it here yet. Turn on Fix text in more apps in VOCO's settings, then close the app and open it again.", "outcome": "ref
+login: 4 of 12 passed; 2 refused safely, untouched; 6 failed; 0 left out
+
+## Hyprland 0.53.3 login
+FAIL  kwrite undo {"ms": 3716, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+PASS  kate dictated {"ms": 6762, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kate undo {"ms": 6985, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite dictated {"ms": 5990, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-line dictated {"ms": 5775, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-line undo {"ms": 8929, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-quick dictated {"ms": 7392, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-quick undo {"ms": 8062, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+SAFE  konsole dictated {"ms": 594, "outcome": {"message": "VOCO can't fix text in a terminal yet. Correct it by hand.", "outcome": "refused"}}
+SAFE  konsole undo {"ms": 583, "outcome": {"message": "VOCO can't fix text in a terminal yet. Correct it by hand.", "outcome": "refused"}}
+login: 7 of 10 passed; 2 refused safely, untouched; 1 failed; 0 left out
+
+## Hyprland 0.53.3 login
+FAIL DAMAGED kate undo {"ms": 8843, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+PASS  kate undo {"ms": 7203, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kate undo {"ms": 8379, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite undo {"ms": 10023, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite undo {"ms": 7002, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite undo {"ms": 8013, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+login: 5 of 6 passed; 0 refused safely, untouched; 1 failed; 0 left out
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 724 filtered out; finished in 10.89s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 724 filtered out; finished in 7.82s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 724 filtered out; finished in 8.07s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 724 filtered out; finished in 8.83s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 724 filtered out; finished in 9.20s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 724 filtered out; finished in 9.65s
+
+## Hyprland 0.53.3 login; cut short
+FAIL  kate caret-moved {"ms": 4043, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  kate fixes {"ms": 4116, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  kate text-after {"ms": 3318, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  kwrite caret-moved {"ms": 3439, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+PASS  kate selection {"ms": 1780, "outcome": {"message": "Some text is selected. Click at the end of your dictation and press the fix shortcut again.", "outcome": "refused"}}
+PASS  kwrite fixes {"ms": 11066, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite selection {"ms": 1781, "outcome": {"message": "Some text is selected. Click at the end of your dictation and press the fix shortcut again.", "outcome": "refused"}}
+PASS  kwrite text-after {"ms": 7934, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-line caret-moved {"ms": 1843, "outcome": {"message": "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.", "outcome": "
+PASS  qt6-line fixes {"ms": 6929, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-line selection {"ms": 1194, "outcome": {"message": "Some text is selected. Click at the end of your dictation and press the fix shortcut again.", "outcome": "refused"}}
+PASS  qt6-line text-after {"ms": 5053, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-quick caret-moved {"ms": 2640, "outcome": {"message": "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.", "outcome": 
+PASS  qt6-quick fixes {"ms": 6038, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  qt6-quick selection {"ms": 1269, "outcome": {"message": "Some text is selected. Click at the end of your dictation and press the fix shortcut again.", "outcome": "refused"}}
+PASS  qt6-quick text-after {"ms": 7183, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+login: 12 of 16 passed; 0 refused safely, untouched; 4 failed; 0 left out
+
+## Presses that reached KWrite in the Plasma login
+presses at once, seconds between
+16 0.001 selected 11 of 60
+8 0.004 selected 44 of 60
+4 0.004 selected 60 of 60
+8 0.012 selected 60 of 60
+1 0.002 selected 60 of 60
+16 0.001 selected 16 of 60
+8 0.004 selected 36 of 60
+4 0.004 selected 60 of 60
+8 0.012 selected 60 of 60
+1 0.002 selected 60 of 60
+16 0.001 selected 34 of 60
+8 0.004 selected 24 of 60
+4 0.004 selected 60 of 60
+8 0.012 selected 60 of 60
+1 0.002 selected 60 of 60
+8 0.016 selected 60 of 60
+16 0.001 selected 12 of 60
+8 0.016 selected 60 of 60
+16 0.001 selected 24 of 60
+8 0.016 selected 60 of 60
+16 0.001 selected 19 of 60
+8 0.016 selected 60 of 60
+16 0.001 selected 26 of 60
+8 0.016 selected 60 of 60
+16 0.001 selected 28 of 60
+
+## Hyprland 0.53.3 login, after the paced keys
+FAIL  kate caret-moved {"ms": 4084, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  kate dictated "JSONDecodeError: Expecting value: line 1 column 1 (char 0)" {}
+FAIL  kate fixes {"ms": 3649, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  kate text-after {"ms": 3870, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL  kwrite undo {"ms": 3936, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"}}
+FAIL DAMAGED kwrite text-after {"ms": 9411, "outcome": {"message": "VOCO tried to change your text but couldn't confirm the result. Read it through. If it's wrong, undo it in the app or correct it by hand.", "outcome": "uncertain"
+PASS  kate undo {"ms": 10834, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite caret-moved {"ms": 4547, "outcome": {"message": "The cursor isn't at the end of what VOCO typed. Click there and press the fix shortcut again. If you've edited those words since, correct them by hand.", "outcome": "re
+PASS  kwrite dictated {"ms": 5748, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+PASS  kwrite fixes {"ms": 6720, "outcome": {"message": "Fixed 1 word. If it still isn't right, press the fix shortcut and say it again.", "outcome": "changed"}}
+login: 4 of 10 passed; 0 refused safely, untouched; 6 failed; 0 left out
+
+## 32 characters selected, copied and let go of in KWrite, asked of Hyprland directly (seconds)
+sent 0.24 copied 32 of 32 after 1.86
+sent 0.37 copied 32 of 32 after 1.93
+sent 0.34 copied 32 of 32 after 1.56
+sent 0.39 copied 32 of 32 after 1.97
+sent 0.36 copied 32 of 32 after 1.77
+sent 0.3 copied 32 of 32 after 1.82
+sent 0.43 copied 32 of 32 after 2.02
+sent 0.22 copied 32 of 32 after 1.52

@@ -607,7 +607,7 @@ mod tests {
         for times in 1..=KEYS_AT_ONCE {
             for steps in [Chord::Back(times), Chord::Words(times)] {
                 let batch = batch(Form::Words, &presses(&[steps]), to);
-                assert!(batch.len() % READ_AT_ONCE != 0 && batch.len() < 32 << 10);
+                assert!(!batch.len().is_multiple_of(READ_AT_ONCE) && batch.len() < 32 << 10);
                 padded += usize::from(batch.ends_with(' '));
             }
         }

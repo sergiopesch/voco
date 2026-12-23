@@ -1,0 +1,222 @@
+## KWin 6.6.7, before
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+gtk3 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 1.94
+gtk3 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.91
+gtk3 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 0.54
+gtk3 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 0.55
+gtk3 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.95
+gtk3 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.17
+gtk3 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 0.56
+gtk3 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk3 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.78
+gtk3 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 0.52
+None | System Settings and another program's shortcut | [] | None | True
+
+## KWin 6.6.7
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+gtk3 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 1.97
+gtk3 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.9
+gtk3 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 0.56
+gtk3 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 0.57
+gtk3 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.97
+gtk3 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.17
+gtk3 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 0.56
+gtk3 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk3 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.55
+gtk3 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 0.56
+gtk4 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 1.95
+gtk4 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.93
+gtk4 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 0.57
+gtk4 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 0.57
+gtk4 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.95
+gtk4 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.17
+gtk4 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 0.54
+gtk4 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk4 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.54
+gtk4 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 0.56
+None | System Settings and another program's shortcut | [] | None | True
+
+## KWin 6.6.7, before; KWin ended as Firefox closed
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+firefox | only the word, after "no" | ["Nothing changed: This app doesn't share its text, so VOCO can't fix it here yet. Turn o"] | Let's meet at the station on Thursday afternoon.  | None
+FAILED firefox: only the word, after "no": 
+FAILED foot: VOCO exited; the last notification: 
+
+## KWin 6.6.7, before KWin's modifiers were waited for
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+firefox | only the word, after "no" | ["Nothing changed: VOCO couldn't paste the change. Let go of every key and press the fix "] | Let's meet at the station on Thursday afternoon.  | None
+FAILED firefox: only the word, after "no": 
+
+## KWin 6.6.7
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+firefox | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 2.82
+firefox | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 2.83
+firefox | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 1.43
+firefox | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.44
+firefox | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 2.83
+firefox | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.0
+firefox | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.45
+firefox | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+firefox | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.48
+firefox | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 1.53
+foot | Super+Z | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+foot | voco --fix | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+None | System Settings and another program's shortcut | [] | None | True
+
+## KWin 6.6.7
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+firefox | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 2.84
+firefox | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 2.82
+firefox | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 1.45
+firefox | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.46
+firefox | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 2.87
+firefox | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.02
+firefox | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.48
+firefox | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+firefox | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.43
+firefox | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 1.47
+foot | Super+Z | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+foot | voco --fix | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+None | System Settings and another program's shortcut | [] | None | True
+
+## KWin 6.6.7
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+firefox | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 2.84
+firefox | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 2.8
+firefox | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 1.43
+firefox | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.47
+firefox | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 2.89
+firefox | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.05
+firefox | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.43
+firefox | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+firefox | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.48
+firefox | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 1.46
+foot | Super+Z | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+foot | voco --fix | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+None | System Settings and another program's shortcut | [] | None | True
+
+## GNOME Shell 50.1, headless
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+gtk3 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 1.96
+gtk3 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.89
+gtk3 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 0.52
+gtk3 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 0.55
+gtk3 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.95
+gtk3 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.1
+gtk3 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 0.56
+gtk3 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk3 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.55
+gtk3 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 0.58
+gtk4 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 1.94
+gtk4 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.93
+gtk4 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 0.57
+gtk4 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 0.58
+gtk4 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.95
+gtk4 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.13
+gtk4 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 0.57
+gtk4 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk4 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.58
+gtk4 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 0.58
+
+## Hyprland 0.53.3 login
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+gtk3 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 3.25
+gtk3 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 3.29
+gtk3 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 1.57
+gtk3 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 3.35
+gtk3 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 3.37
+gtk3 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 3.91
+gtk3 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.97
+gtk3 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk3 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 2.16
+gtk3 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 2.08
+foot | Super+Z | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+foot | voco --fix | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+
+## GNOME 50.1 login, whole clips
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+FAILED gtk3: Timed out waiting for the dictation to end; the last notification: 
+FAILED foot: Timed out waiting for the dictation to end; the last notification: 
+
+## GNOME 50.1 login
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+gtk3 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 5.28
+gtk3 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 6.16
+gtk3 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 8.21
+gtk3 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 6.71
+gtk3 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 5.21
+gtk3 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 3.99
+gtk3 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 4.73
+gtk3 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk3 | a held Super+Z | ['Nothing changed: Recognition fell more than three seconds behind, so VOCO stopped trans'] | Let's meet at the library on Thursday evening.  | None
+FAILED gtk3: a held Super+Z: 
+foot | Super+Z | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+foot | voco --fix | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+
+## Plasma 6.6.7 login
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+gtk3 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 6.57
+gtk3 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 7.85
+gtk3 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 6.24
+gtk3 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 6.01
+gtk3 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 5.65
+gtk3 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 4.96
+gtk3 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 4.98
+gtk3 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk3 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 5.37
+gtk3 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 7.09
+foot | Super+Z | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+foot | voco --fix | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+
+## Plasma 6.6.7 login, Firefox
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+FAILED firefox: Timed out waiting for the dictation to end; the last notification: 
+
+## KWin 6.6.7, final build
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+gtk3 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 1.98
+gtk3 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.94
+gtk3 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 0.57
+gtk3 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 0.54
+gtk3 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.98
+gtk3 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.17
+gtk3 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 0.57
+gtk3 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk3 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.56
+gtk3 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 0.58
+firefox | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 2.9
+firefox | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 2.88
+firefox | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 1.46
+firefox | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.52
+firefox | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 2.88
+firefox | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.07
+firefox | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.53
+firefox | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+firefox | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.51
+firefox | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 1.49
+None | System Settings and another program's shortcut | [] | None | True
+
+## Sway, final build
+gtk3 | nothing dictated yet | ["Nothing changed: VOCO hasn't typed anything yet. Dictate first, then press the fix shor"] |  | None
+gtk3 | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 2.0
+gtk3 | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.91
+gtk3 | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 0.57
+gtk3 | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 0.55
+gtk3 | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.95
+gtk3 | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.17
+gtk3 | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 0.55
+gtk3 | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+gtk3 | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 0.55
+gtk3 | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 0.56
+firefox | only the word, after "no" | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the stadium on Thursday afternoon.  | 2.89
+firefox | both words named | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 2.9
+firefox | Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday afternoon.  | 1.48
+firefox | Super+Z again | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday afternoon.  | 1.5
+firefox | the last word | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 2.89
+firefox | a second fix, opened with "no, I meant" and ended by Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.11
+firefox | voco --fix | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the library on Thursday evening.  | 1.46
+firefox | words that belong nowhere | ["Nothing changed: VOCO couldn't tell where that goes in your last dictation. Press the f"] | Let's meet at the library on Thursday evening.  | None
+firefox | a held Super+Z | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening.  | 1.48
+firefox | a fix while still dictating | ["Text fixed: Fixed 1 word. If it still isn't right, press the fix shortcut and say "] | Let's meet at the museum on Thursday evening. Please send the final report to Martin.  | 1.46
+foot | Super+Z | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
+foot | voco --fix | ["Nothing changed: VOCO can't fix text in a terminal yet. Correct it by hand."] | Let's meet at the station on Thursday afternoon.  | None
