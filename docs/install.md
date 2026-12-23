@@ -265,7 +265,7 @@ compositor sends the keys for VOCO:
 | Session | Keys | Clipboard | Setup |
 | --- | --- | --- | --- |
 | X11 | VOCO, through the X server's XTEST extension | `xclip` | None; the package depends on `xclip` |
-| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | `wl-copy`, or `xclip` on GNOME | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
+| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | `wl-copy`, `xclip` on GNOME, or VOCO itself on Hyprland, Sway and Plasma from 6.4 | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
 
 To check, run `voco --check-desktop-input`. It doesn't record, copy or type
 anything.

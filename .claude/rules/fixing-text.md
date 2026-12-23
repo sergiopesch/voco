@@ -235,13 +235,23 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   web engine among them) get Shift+Home and Right in the question. There
   Shift+Page Up keeps its column, so in a short text it selects nothing.
 - Kate, KWrite, KDE's other editors of that library and LibreOffice Writer
-  (`Toolkit::LeavesCaret`) leave the caret at the selection's start on Right. They
+  (`Toolkit::LeavesCaret`) don't come back to the selection's end on Right: Kate
+  leaves the caret where it is, Writer goes one beyond that. They
   are windows of their own, so VOCO selects back there by as many characters as it
   pasted and comes back with as many the other way.
   - Never copy there with nothing selected: Kate then copies the line and takes the
     caret to its start.
   - One step is one character only in plain text, so a combining mark or an emoji
     in the dictation refuses.
+  - Coming back that way selects text where the keys back had gone nowhere, or
+    fewer steps than the keys forth: at the text's very start, all that the
+    dictation is long, which the next dictation then replaced. So there, and in
+    Qt's own fields, VOCO asks for one character first (`starts_unselected`),
+    `at_the_start` lets go of what that selected, and a run comes back by as many
+    characters as it copied (`come_back`).
+  - A Qt password field answers neither: a step back and Right leave nothing
+    selected in it. With the caret before all of it, the caret ends up behind the
+    first character.
   - LibreOffice's windows share one process: a window that doesn't say it is
     Writer's refuses, since it may be a spreadsheet.
 - Never leave a page selected while VOCO waits: a key pressed then replaces it.
@@ -286,8 +296,11 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   that draw on a canvas mostly ignore it. Those refuse. Never add a chord for
   them that a terminal on a page passes on.
 - Every question starts from a marker VOCO put on the clipboard, so an answer is
-  never what was there before. After the paste the marker is the old words: a
-  paste that arrives late then writes them back as they were.
+  never what was there before.
+- After the paste the new words stay on the clipboard for the first look
+  (`unread`): an app that reads its paste late got the old words again when they
+  were there already. From the second look on the marker is the old words, so a
+  paste later still writes them back as they were.
 - Before the text counts as fixed, the old words must no longer copy, and the
   text before the caret must end with the fixed text after the same beginning.
   Then look once more (`still_there`) at the last word: only a keyboard that lets
@@ -308,8 +321,17 @@ Accessibility always comes first: it changes less and proves more. `advice` in
   The run that goes back to the caret has the same copies before Right: Slate
   takes Right itself, by its own selection, and with text after the caret went to
   that text's end in 11 of 36 tries without them and in none of 36 with four.
-- How long an answer may take follows the slowest one so far (`pace`): a fixed
-  time long enough for a busy machine would slow every refusal.
+- How long an answer may take follows the slowest one so far (`pace`), whatever
+  it held, and how long VOCO's own copies take (`putting`), which says that the
+  machine is slow before the app has answered at all: a fixed time long enough
+  for a busy machine would slow every refusal.
+- An answer that comes after VOCO stopped waiting reads as the answer to the next
+  question. `owed` counts those, and in Kate and Writer VOCO asks as many times
+  again before it believes one. Never undo a selection on such an answer, nor
+  after a paste unless the old words still show: Shift+Right there selected the
+  text after the caret, and the next dictation replaced it. No text may be lost
+  however slow the app is; a unit test tries up to 12 s
+  (`however_slow_an_app_is_nothing_stays_selected`).
 - Select the words by characters where the text is plain, in the run that lets go
   of what the question left selected: what a word is differs between browsers.
 - Quill in Chromium leaves a last space it doesn't draw out of a copy and stands
@@ -324,7 +346,8 @@ Accessibility always comes first: it changes less and proves more. `advice` in
 - What a run leaves behind: where nothing answers, as in a password field, the
   selection the person had is gone, and with text after the caret that text is
   selected instead. Never "repair" that with Right: nothing says it isn't a
-  terminal.
+  terminal. Where the field did copy what follows the caret, `unselect_what_follows`
+  lets go of it with the question's own keys.
 
 ## Whether an app shares its text
 

@@ -27,6 +27,7 @@ build of `app` or the test binary adds one to two minutes.
 | The GNOME companion | `scripts/test-gnome-panel.sh` and `node --test scripts/test-panel-model.mjs` | 2 min | GNOME Shell |
 | The snap's typing or shortcut | `scripts/test-gnome-portals.sh` | not timed | GNOME Shell 50, test binary |
 | Anything on Hyprland, or in a whole login of another desktop | `scripts/test-fix-login.sh` in a virtual machine's login ([fix suites](../../../docs/testing/README.md#fix-suites)) | 3 to 6 min a field without KVM | app, a throwaway machine |
+| The clipboard on Plasma, Hyprland or Sway | `scripts/test-fix-text-native.py` with `VOCO_FIX_CASES=pieces`, also with `VOCO_FIX_STUTTER=400,300` | 1 min a field | test binary, `VOCO_UINPUT_SHIM` or a throwaway machine |
 | Sway's keyboard | `scripts/test-sway-keyboard.sh` | not timed | sway, wev, xkbcli |
 | The worker, My words, spelling | `scripts/check-speech.sh`, with `--against` a release's tag to compare. Recognition is deterministic there, so any changed word is real | 6 min, about twice with `--against` | speech |
 | Network, update check, worker sandbox | `scripts/check-privacy.sh`; [Security](../../../docs/security/README.md#release-check) says what it must show | 6 min | podman or docker, a release build, speech |

@@ -240,15 +240,18 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    since those keys were started, at most 300 ms after that: an app that reads
    later than 150 ms would otherwise paste this copy's text. No compositor
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
-   told from the app's, and a read only lengthens the wait. Where xclip can't
-   tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
+   told from the app's, and a read only lengthens the wait. Where VOCO holds the
+   clipboard itself (step 4), it waits for a read too, at most 1 s after the
+   keys. Where nothing tells of a read, as with Fedora's xclip or `wl-copy`, the
+   150 ms are the whole wait.
 4. Just before the copy it checks that the screen isn't locked and the session
    is still active, and again just before the keys. It copies the text to
    CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
-   failure there only logs a warning. Where the compositor offers its clipboard
-   only through `ext_data_control_v1`, as KDE Plasma does from 6.4, VOCO holds
-   the text itself (`wayland_clipboard.rs`), because an earlier wl-clipboard
-   than 2.3 opens a window there that takes the focus from the app. On GNOME Wayland and on X11 the helpers
+   failure there only logs a warning. On Hyprland, Sway and KDE Plasma from 6.4
+   VOCO holds the text itself (`wayland_clipboard.rs`): `wl-copy` doesn't say when
+   an app has read it, and before 2.3 opens a window on such a Plasma that takes
+   the focus from the app. When VOCO quits it leaves the text to `wl-copy` on the
+   first two; on Plasma the desktop's own clipboard keeps it. On GNOME Wayland and on X11 the helpers
    are xclip in the foreground (`selection_owner.rs`), which report each request
    they answer and keep their selection until the next copy. On GNOME Wayland
    PRIMARY goes first, then
