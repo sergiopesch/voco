@@ -103,7 +103,7 @@ it never touches a service that someone else set up.
 | | Wayland | X11 |
 | --- | --- | --- |
 | Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
-| Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME | `xclip` |
+| Clipboard | `wl-copy`, `xclip` through XWayland on GNOME, or VOCO itself where the compositor offers only `ext_data_control_v1`, as KDE Plasma does from 6.4 | `xclip` |
 | Paste keys | The GNOME companion while it's attached (version 17 and later); on Hyprland, Hyprland itself; in Sway, a keyboard VOCO makes in Sway; otherwise VOCO's virtual keyboard through `/dev/uinput`. The snap uses GNOME's RemoteDesktop portal | VOCO's own connection to the X server, through XTEST |
 | Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
 

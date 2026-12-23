@@ -346,7 +346,7 @@ fn settle(last_paste: Option<&Unread>) -> u64 {
 /// paste key shared by GTK, Qt, Chromium, Firefox, Electron and terminal
 /// emulators. Terminals paste PRIMARY, so both selections get the same text.
 pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
-    desktop_paste_after(text, || Ok(()))
+    desktop_paste_after(text, None, || Ok(()))
 }
 
 /// A desktop paste whose keys go out only after `between` succeeds, run once
@@ -354,8 +354,11 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
 /// text by voice selects the words to replace there, after the copy, as the
 /// research's field ladder did: the selection then owns PRIMARY, and toolkits
 /// paste CLIPBOARD. A `between` that fails sends no keys (`no-mutation`).
+/// `window` is the window a fix is for, as `send_chords` takes it; without one
+/// the keys go to whatever has the keyboard.
 pub fn desktop_paste_after(
     text: &str,
+    window: Option<&str>,
     between: impl FnOnce() -> Result<(), InsertionError>,
 ) -> Result<InsertionResult, InsertionError> {
     validate_text(text)?;
@@ -426,23 +429,20 @@ pub fn desktop_paste_after(
     };
     let mut held = None;
     let result = match reads_for(preflight.session, helper) {
-        Reads::Told => {
-            observed_transaction(helper, payload, before_paste, || send_paste_keys(keys))
-        }
+        Reads::Told => observed_transaction(helper, payload, before_paste, || {
+            send_paste_keys(keys, window)
+        }),
         Reads::Seen => seen_transaction(helper, payload, before_paste, || {
-            send_paste_keys(keys).map(|_| ())
+            send_paste_keys(keys, window).map(|_| ())
         })
         .map(|(clipboard_ms, keyboard_ms, helpers)| {
             held = Some(helpers);
             (clipboard_ms, keyboard_ms, PasteRead::Unobserved)
         }),
-        Reads::Unseen => {
-            let (mut clipboard, mut primary) = copy_commands();
-            clipboard_transaction(payload, &mut clipboard, &mut primary, before_paste, || {
-                send_paste_keys(keys).map(|_| ())
-            })
-            .map(|(clipboard_ms, keyboard_ms)| (clipboard_ms, keyboard_ms, PasteRead::Unobserved))
-        }
+        Reads::Unseen => unseen_transaction(payload, before_paste, || {
+            send_paste_keys(keys, window).map(|_| ())
+        })
+        .map(|(clipboard_ms, keyboard_ms)| (clipboard_ms, keyboard_ms, PasteRead::Unobserved)),
     };
     *last_paste = settle_from(result.as_ref().ok().map(|(_, _, read)| *read), held);
     let (clipboard_ms, keyboard_ms, read) = result?;
@@ -544,8 +544,53 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
     }
     let last_paste = delivery_slot();
     settle(last_paste.as_ref());
+    let text = paste_text(text);
+    if own_clipboard() {
+        return hold_both(&text);
+    }
     let (mut clipboard, mut primary) = copy_commands();
-    copy_selections(&paste_text(text), &mut clipboard, &mut primary)
+    copy_selections(&text, &mut clipboard, &mut primary)
+}
+
+/// Whether VOCO holds the clipboard itself, where wl-copy may not know the
+/// compositor's way (wayland_clipboard.rs).
+fn own_clipboard() -> bool {
+    #[cfg(target_os = "linux")]
+    let own = crate::wayland_clipboard::needed();
+    #[cfg(not(target_os = "linux"))]
+    let own = false;
+    own
+}
+
+/// Copies to both selections by VOCO's own connection to the compositor.
+fn hold_both(text: &str) -> Result<(), InsertionError> {
+    #[cfg(target_os = "linux")]
+    return crate::wayland_clipboard::hold(text, true).map_err(|error| {
+        InsertionError::no_mutation(format!("The clipboard is unavailable: {error}."))
+    });
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = text;
+        Err(InsertionError::no_mutation("The clipboard needs Linux."))
+    }
+}
+
+/// A copy and its keys on Wayland, where VOCO can't tell when the app reads.
+fn unseen_transaction(
+    text: &str,
+    before_paste: impl FnOnce() -> Result<(), InsertionError>,
+    send_keys: impl FnOnce() -> Result<(), InsertionError>,
+) -> Result<(u64, u64), InsertionError> {
+    if own_clipboard() {
+        return paste_transaction(
+            || hold_both(text),
+            before_paste,
+            || send_keys().map(|()| None),
+        )
+        .map(|transaction| (transaction.clipboard_ms, transaction.keyboard_ms));
+    }
+    let (mut clipboard, mut primary) = copy_commands();
+    clipboard_transaction(text, &mut clipboard, &mut primary, before_paste, send_keys)
 }
 
 /// Puts `text` on the clipboard for a question a fix by keys asks
@@ -560,8 +605,11 @@ pub(crate) fn hold_selections(text: &str) -> bool {
     if reads == Reads::Unseen {
         // Only the clipboard: a fix asks several times, and each wl-copy takes
         // a while. The primary selection stays as the last paste left it.
-        let (mut clipboard, _) = copy_commands();
         let text = paste_text(text);
+        if own_clipboard() {
+            return crate::wayland_clipboard::hold(&text, false).is_ok();
+        }
+        let (mut clipboard, _) = copy_commands();
         return run_helper(&mut clipboard, Some(text.as_bytes()), HELPER_TIMEOUT).is_ok();
     }
     let mut owners = SelectionOwners::new();
@@ -579,6 +627,10 @@ pub(crate) fn hold_selections(text: &str) -> bool {
 /// The clipboard's text.
 #[cfg(target_os = "linux")]
 pub(crate) fn read_clipboard() -> Option<String> {
+    const LIMIT: usize = 1 << 20;
+    if own_clipboard() {
+        return crate::wayland_clipboard::read(LIMIT);
+    }
     let helper = desktop_clipboard_helper();
     let mut command = if helper == "wl-copy" {
         let mut command = process_runner::command("wl-paste");
@@ -594,7 +646,7 @@ pub(crate) fn read_clipboard() -> Option<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     let child = command.spawn().ok()?;
-    let output = process_runner::wait_with_output(child, READ_TIMEOUT, 1 << 20).ok()?;
+    let output = process_runner::wait_with_output(child, READ_TIMEOUT, LIMIT).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -602,9 +654,10 @@ pub(crate) fn read_clipboard() -> Option<String> {
 }
 
 /// Sends the chords of a fix by keys, with the checks of a paste's keys. True
-/// when all went out.
+/// when all went out. `window` is the window they are for, by the desktop's own
+/// name for it: only Hyprland can be told.
 #[cfg(target_os = "linux")]
-pub(crate) fn send_chords(chords: &[crate::fix_keys::Chord]) -> bool {
+pub(crate) fn send_chords(chords: &[crate::fix_keys::Chord], window: Option<&str>) -> bool {
     use evdev::KeyCode;
     let wayland = matches!(session_kind(), SessionKind::Wayland);
     let keys = paste_keys(
@@ -614,7 +667,7 @@ pub(crate) fn send_chords(chords: &[crate::fix_keys::Chord]) -> bool {
         compositor_keys,
     );
     let held: fn() -> Option<bool> = match keys {
-        PasteKeys::Sway => crate::evdev_modifiers_held,
+        PasteKeys::Sway | PasteKeys::Hyprland => crate::evdev_modifiers_held,
         PasteKeys::Xtest => x11_keys_held,
         _ => shortcut_modifiers_held,
     };
@@ -637,9 +690,11 @@ pub(crate) fn send_chords(chords: &[crate::fix_keys::Chord]) -> bool {
         PasteKeys::Uinput => crate::virtual_keyboard::chords(chords, other_held),
         PasteKeys::Xtest => crate::x11_keyboard::chords(chords, x11_shortcut_held),
         PasteKeys::Sway => crate::wayland_keyboard::chords(chords),
-        // Neither was measured: the snap refuses every fix, and VOCO doesn't
-        // ask Hyprland which window has the keys.
-        PasteKeys::Hyprland | PasteKeys::Portal => false,
+        PasteKeys::Hyprland => {
+            window.is_some_and(|window| crate::hyprland_keys::chords(chords, window))
+        }
+        // Never measured: the snap refuses every fix.
+        PasteKeys::Portal => false,
     }
 }
 
@@ -762,11 +817,8 @@ impl crate::fix_keys::Desk for HarnessDesk {
         let result = if helper == "xclip" {
             observed_transaction(helper, text, place, keys).map(|_| ())
         } else {
-            let (mut clipboard, mut primary) = copy_commands();
-            clipboard_transaction(text, &mut clipboard, &mut primary, place, || {
-                keys().map(|_| ())
-            })
-            .map(|_| std::thread::sleep(PASTE_SETTLE))
+            unseen_transaction(text, place, || keys().map(|_| ()))
+                .map(|_| std::thread::sleep(PASTE_SETTLE))
         };
         result.map_err(|error| match error.outcome {
             DeliveryOutcome::Uncertain => PasteFailure::Unknown,
@@ -1107,9 +1159,12 @@ fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionErr
 }
 
 /// Shift+Insert through the companion, VOCO's virtual keyboard or the portal
-/// on Wayland, or VOCO's X connection on X11. Returns when the Insert press
-/// went out.
-fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
+/// on Wayland, or VOCO's X connection on X11, and through Hyprland to `window`
+/// where one is named. Returns when the Insert press went out.
+fn send_paste_keys(
+    keys: PasteKeys,
+    window: Option<&str>,
+) -> Result<Option<Instant>, InsertionError> {
     match keys {
         #[cfg(target_os = "linux")]
         PasteKeys::Companion => crate::panel::companion_paste()
@@ -1130,18 +1185,16 @@ fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
             }),
         #[cfg(target_os = "linux")]
         // No modifier to read: Hyprland sends the keys under Shift alone.
-        PasteKeys::Hyprland => {
-            crate::hyprland_keys::paste()
-                .map(Some)
-                .map_err(|failure| match failure {
-                    crate::hyprland_keys::PasteError::NoMutation(message) => {
-                        InsertionError::no_mutation(message)
-                    }
-                    crate::hyprland_keys::PasteError::Uncertain(message) => {
-                        InsertionError::uncertain(message)
-                    }
-                })
-        }
+        PasteKeys::Hyprland => crate::hyprland_keys::paste(window)
+            .map(Some)
+            .map_err(|failure| match failure {
+                crate::hyprland_keys::PasteError::NoMutation(message) => {
+                    InsertionError::no_mutation(message)
+                }
+                crate::hyprland_keys::PasteError::Uncertain(message) => {
+                    InsertionError::uncertain(message)
+                }
+            }),
         #[cfg(target_os = "linux")]
         // No modifier to read here either: this keyboard has only its own.
         PasteKeys::Sway => crate::wayland_keyboard::paste()

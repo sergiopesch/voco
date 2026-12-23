@@ -25,12 +25,13 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `fix_keys.rs` — A fix in an app that shares no text: asks the field with Shift+Page Up and Ctrl+Insert whether the text before the caret ends with what VOCO pasted, selects the words, pastes over them and reads the text again.
 - `fix_keys_tests.rs` — `fix_keys.rs` against a scripted app: editors, password fields and terminals, with typing, a lock or another window at every step, and pastes that come late or never.
 - `chord_keys.rs` — The chords `fix_keys.rs` may ask for, as keys and as the companion's names, and one run of them through a keyboard that can say whether a modifier is held.
-- `focused_window.rs` — Which window has the keyboard, from the X server, the companion, KWin or Sway, and whether it is a terminal, by the pseudo-terminal its process holds, or another kind VOCO's keys must not ask.
+- `focused_window.rs` — Which window has the keyboard, from the X server, the companion, KWin, Hyprland or Sway, and whether it is a terminal, by the pseudo-terminal its process holds, or another kind VOCO's keys must not ask.
 - `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced.
 - `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock: logind's `LockedHint` and `Active` and, outside the snap, logind's `Lock` signal, the Xfce, Cinnamon and MATE screensavers on the session bus and the lockers known by their process; bounded logind discovery supports user-manager app launches.
 - `locker_processes.rs` — The screen lockers that report to nobody, by the names of their processes, and the look through `/proc` for one that runs in this login.
 - `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift, Insert and the keys of `chord_keys.rs`; a paste leaves 12 ms between key events.
-- `hyprland_keys.rs` — Paste keys sent by Hyprland itself: `sendshortcut` over its command socket, in its hyprlang or Lua form.
+- `hyprland_keys.rs` — The keys Hyprland itself sends, a paste's and a fix's chords: `sendshortcut` over its command socket, in its hyprlang or Lua form, and the active window a fix asks about.
+- `wayland_clipboard.rs` — The clipboard held and read by VOCO itself where the compositor offers only `ext_data_control_v1`, as KDE Plasma from 6.4, which an earlier wl-clipboard reaches only with a window that takes the focus.
 - `wayland_keyboard.rs` — VOCO's keyboard inside Sway, of the virtual keyboard protocol, with the seat's keymap and its own modifiers.
 - `kwin_keystate.rs` — The modifiers KWin says are held, from one object of `org_kde_kwin_keystate` and a thread that keeps its last state.
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.

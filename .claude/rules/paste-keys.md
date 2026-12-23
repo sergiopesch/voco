@@ -14,9 +14,9 @@ releases. Clipboard, timing and failure rules are in [delivery](delivery.md).
 
 A fix in an app that shares no text also sends the chords of `chord_keys.rs`,
 which select and copy and can't type, submit or delete
-([fixing text](fixing-text.md#asking-with-keys)). The companion, X11's XTEST, the
-wlroots virtual keyboard and `/dev/uinput` send them; the RemoteDesktop portal
-and Hyprland's shortcut send none, and the fix refuses there. Each refuses while
+([fixing text](fixing-text.md#asking-with-keys)). The companion, X11's XTEST,
+Hyprland, the wlroots virtual keyboard and `/dev/uinput` send them; the
+RemoteDesktop portal sends none, and the fix refuses there. Each refuses while
 a modifier is held, and lets go of its own modifiers whatever happens.
 
 ## The GNOME companion
@@ -125,6 +125,17 @@ a modifier is held, and lets go of its own modifiers whatever happens.
     in the form that worked last, the words first; one refused in both typed
     nothing, and that process pastes through uinput from then on. Without an
     answer the paste is uncertain.
+  - A fix's chords go the same way, but to the window the fix looked at, by its
+    address (`address:0x...`), and so does the fix's paste. Hyprland's active
+    window stays the one behind a launcher that holds the keyboard, and keys
+    for "the focused window" would go to the launcher. An addressed key goes to
+    that window or nowhere.
+    - One `[[BATCH]]` request holds a whole run of chords: Hyprland carries one
+      out before it reads the next key from any keyboard, so no key lands
+      between a selection and its copy. It reads a request in pieces of 1,023
+      bytes and takes a full piece for more to come, so none is a multiple of
+      that long; a longer run than 200 keys goes in several.
+    - A run Hyprland refused in part is never sent again in the other form.
   - In Sway VOCO makes a `zwp_virtual_keyboard_v1` keyboard on the seat
     (`wayland_keyboard.rs`), which Sway never groups with another keyboard, so
     the window is told that keyboard's modifiers alone. It takes the seat's

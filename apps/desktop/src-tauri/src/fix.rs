@@ -292,8 +292,12 @@ pub fn fix_text(heard: &str) -> FixReport {
 
 /// VOCO's paste, whose keys go out once `place` says the words are selected.
 #[cfg(target_os = "linux")]
-fn paste_when(text: &str, place: &mut dyn FnMut() -> bool) -> Result<(), PasteFailure> {
-    crate::insertion::desktop_paste_after(text, || {
+fn paste_when(
+    text: &str,
+    window: Option<&str>,
+    place: &mut dyn FnMut() -> bool,
+) -> Result<(), PasteFailure> {
+    crate::insertion::desktop_paste_after(text, window, || {
         if allowed().is_ok() && place() {
             Ok(())
         } else {
@@ -312,10 +316,16 @@ fn paste_when(text: &str, place: &mut dyn FnMut() -> bool) -> Result<(), PasteFa
 #[cfg(target_os = "linux")]
 fn change_field(dictation: &str, pasted: &str, edit: &correction::Edit) -> FixReport {
     let _typing = typing();
-    let mut outcome = crate::fix_field::change(pasted, edit, &|| allowed().is_ok(), paste_when);
+    let mut outcome =
+        crate::fix_field::change(pasted, edit, &|| allowed().is_ok(), |text, place| {
+            // To the window itself, since a launcher in front of it on Hyprland
+            // has the keyboard while the field still says that it does.
+            let window = crate::hyprland_keys::window().map(|window| window.id);
+            paste_when(text, window.as_deref(), place)
+        });
     if let FieldOutcome::Refused { reason } = outcome {
         if reason.unread() && with_clipboard() {
-            outcome = crate::fix_keys::change(&KeysDesk, pasted, edit, reason);
+            outcome = crate::fix_keys::change(&KeysDesk::default(), pasted, edit, reason);
         }
     }
     report(dictation, pasted, edit, outcome)
@@ -328,14 +338,18 @@ fn with_clipboard() -> bool {
     crate::config::AppConfig::load().is_ok_and(|config| config.fix_with_clipboard)
 }
 
-/// The person's desktop, for a fix by keys.
+/// The person's desktop, for a fix by keys, with the window it last saw with the
+/// keyboard: the one that fix_keys.rs compared just before it sends any.
 #[cfg(target_os = "linux")]
-struct KeysDesk;
+#[derive(Default)]
+struct KeysDesk(std::cell::RefCell<Option<String>>);
 
 #[cfg(target_os = "linux")]
 impl crate::fix_keys::Desk for KeysDesk {
     fn window(&self) -> Option<crate::focused_window::Window> {
-        crate::focused_window::now()
+        let window = crate::focused_window::now();
+        *self.0.borrow_mut() = window.as_ref().map(|window| window.id.clone());
+        window
     }
 
     fn allowed(&self) -> bool {
@@ -343,7 +357,7 @@ impl crate::fix_keys::Desk for KeysDesk {
     }
 
     fn send(&self, chords: &[crate::fix_keys::Chord]) -> bool {
-        crate::insertion::send_chords(chords)
+        crate::insertion::send_chords(chords, self.0.borrow().as_deref())
     }
 
     fn put(&self, text: &str) -> bool {
@@ -355,7 +369,8 @@ impl crate::fix_keys::Desk for KeysDesk {
     }
 
     fn paste(&self, text: &str, last: &mut dyn FnMut() -> bool) -> Result<(), PasteFailure> {
-        paste_when(text, last)
+        let window = self.0.borrow().clone();
+        paste_when(text, window.as_deref(), last)
     }
 
     fn clock(&self) -> std::time::Duration {

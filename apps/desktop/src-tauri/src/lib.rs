@@ -64,6 +64,8 @@ mod update_verify;
 #[cfg(target_os = "linux")]
 mod virtual_keyboard;
 #[cfg(target_os = "linux")]
+mod wayland_clipboard;
+#[cfg(target_os = "linux")]
 mod wayland_keyboard;
 #[cfg(target_os = "linux")]
 mod wayland_wire;

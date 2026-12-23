@@ -1,6 +1,6 @@
 ---
 paths:
-  - "apps/desktop/src-tauri/src/{insertion,selection_owner}.rs"
+  - "apps/desktop/src-tauri/src/{insertion,selection_owner,wayland_clipboard}.rs"
   - "apps/desktop/src-tauri/src/browser_*.rs"
   - "apps/desktop/src-tauri/src/bin/voco-browser-host.rs"
   - "apps/desktop/src/lib/{dictationStream,dictationRecording,dictationSession,browserStreamDelivery}*.ts"
@@ -88,6 +88,14 @@ keys is in [paste keys](paste-keys.md), and the screen lock is in
     the 150 ms wait alone, on GNOME Wayland and on X11. Waiting for request 1
     from an xclip that never names it timed out every copy after 5 s, and
     nothing was typed on Fedora.
+- KDE Plasma from 6.4 offers its clipboard to a client without a window only
+  through `ext_data_control_v1`, which wl-clipboard knows from 2.3. An earlier
+  one, as Ubuntu 26.04's, opens a window for each copy and each read and takes
+  the focus: VOCO's keys went to that window, and the field lost its
+  selection. So where a compositor offers that protocol and not wlroots' own,
+  VOCO holds and reads the clipboard itself (`wayland_clipboard.rs`), and runs
+  neither `wl-copy` nor `wl-paste`. The text goes from the clipboard when VOCO
+  quits, unless the desktop's clipboard keeps it, as Plasma's does.
 
 ## Waiting for modifiers
 
