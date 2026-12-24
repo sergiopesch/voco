@@ -109,7 +109,7 @@ step "Prerequisites"
 if $INSTALL_MODE; then
   # The package must carry the pinned runtime; never download a replacement.
   for runtime_path in runtime/speech/models/nemotron-speech-streaming-en-0.6b.q8_0.gguf \
-    runtime/speech/libbench_nemo_pool.so runtime/speech/lib; do
+    runtime/speech/libbench_nemo_pool.so runtime/speech/libvoco_fix.so runtime/speech/lib; do
     if [[ ! -e "$runtime_path" ]]; then
       err "Missing pinned runtime ${runtime_path}; see docs/linux-packaging.md#runtime-provisioning"
       exit 1

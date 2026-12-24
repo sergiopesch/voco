@@ -30,6 +30,7 @@ class SpeechPackageTests(unittest.TestCase):
         (self.speech / "models").mkdir(parents=True)
         for name in ("stream_worker.py", "worker_main.py", "streaming.py", "adapters.py", "spelling.py",
                      "spelling-varcon.tsv", "mywords.py", "libbench_nemo_pool.so",
+                     "fix_graph.py", "fix_search.py", "libvoco_fix.so",
                      "models/nemotron-speech-streaming-en-0.6b.q8_0.gguf"):
             (self.speech / name).write_bytes(b"fixture")
         (self.speech / "MODEL-IDENTITY.json").write_text(json.dumps({"model_sha256":
@@ -41,12 +42,19 @@ class SpeechPackageTests(unittest.TestCase):
         for name, target in validator.NATIVE_LINKS.items():
             (self.speech / name).symlink_to(target)
         (self.speech / "NATIVE-BUILD.json").write_text(json.dumps({
+            "revision": "nemo", "ggmlRevision": "ggml",
             "files": {name: package.digest(self.speech / name)
                       for name in validator.NATIVE_FILES | {"libbench_nemo_pool.so"}},
             "symlinks": validator.NATIVE_LINKS,
         }))
+        self.save_fix_receipt()
         self.save_manifest()
         package.normalize_payload_modes(self.speech)
+
+    def save_fix_receipt(self, **changes):
+        (self.speech / "FIX-BUILD.json").write_text(json.dumps({
+            "revision": "nemo", "ggmlRevision": "ggml",
+            "sha256": package.digest(self.speech / "libvoco_fix.so"), **changes}))
 
     def save_manifest(self):
         (self.speech / "MANIFEST.json").write_text(json.dumps(
@@ -174,6 +182,14 @@ class SpeechPackageTests(unittest.TestCase):
         self.save_manifest()
         with self.assertRaisesRegex(ValueError, "Native build identity"):
             self.verify()
+
+    def test_the_fix_search_is_the_one_its_receipt_names_and_for_this_runtime(self):
+        for changes, problem in (({"sha256": "other"}, "Fix search differs"),
+                                 ({"revision": "other"}, "another runtime")):
+            self.save_fix_receipt(**changes)
+            self.save_manifest()
+            with self.subTest(problem), self.assertRaisesRegex(ValueError, problem):
+                self.verify()
 
     def test_native_identity_is_required(self):
         (self.speech / "NATIVE-BUILD.json").unlink()
