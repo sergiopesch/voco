@@ -187,6 +187,9 @@ Still open: KWin before 6.4 takes 0.1 s and more over each new connection, so th
 VOCO keeps `wl-copy`, which doesn't tell of a read, and an app that stalls for longer
 than 0.15 s can still lose a piece.
 
+How a fix waits for a slow app has since been joined with another change to the same
+code: [24 December's note](../fix-keys-robust-2026-12/README.md#note-24-december-2026-apps-that-answer-late).
+
 ## Running it
 
 ```bash

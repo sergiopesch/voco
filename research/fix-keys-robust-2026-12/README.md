@@ -148,6 +148,43 @@ So that wait stays.
 - Not measured: a real uinput keyboard, Hyprland, Plasma 6, and GNOME's companion
   with a key within its run.
 
+## Note, 24 December 2026: apps that answer late
+
+Two changes had since made these fixes bear a slow app, one checking what each
+answer can show, the other waiting for the app to take a paste. They are one
+mechanism now, described in [the rules](../../.claude/rules/fixing-text.md#asking-with-keys).
+A scripted app late in every way, with a random caret and a key pressed at a random
+moment in half of the runs, `whatever_comes_late_no_wrong_text_is_called_right`:
+
+| 200,000 runs each, the same delays | Called fixed, and wasn't | Damaged by VOCO, no key pressed |
+| --- | --- | --- |
+| Answers checked only | 45 | about 1,940 |
+| Paste waited for only | 57 | 70 |
+| Both, as one | 0 | 0 |
+
+With an app that also stops again and again, 2 million more runs had none of either,
+and 972 where VOCO said the text was unchanged though a key had replaced some of it.
+Delays in these runs go up to 5 s. Not counted there are apps that answered nothing at
+all while VOCO asked: they look like a password field.
+
+In real fields on a busy four-core machine, with keys only:
+
+| | Right | A fix took |
+| --- | --- | --- |
+| Textarea, editable field, Quill, Slate, CKEditor in Chromium and Firefox | 70 of 70 | 0.96–1.81 s, Quill in Chromium up to 2.45 s |
+| Pages that copy up to 0.15 s late | 16 of 16 | 1.8–3.4 s |
+| Kate, KWrite, Writer, Qt 6 fields, KWin 5.27 | 20 of 20, and 60 of 60 one build earlier | 1.1–1.7 s |
+| Kate, KWrite, Writer and Kate's find bar, KWin 6.6.7 | 19 of 19 before time ran out | 0.75–0.87 s |
+| Kate, Writer and a Qt 6 field stopped for 0.3 s after each 0.1 s, both KWins | 24 of 24, 12 of them one build earlier | 1.8–2.7 s |
+
+- An earlier build called 9 of 40 refusals "not sure" on a busier machine, with the
+  text whole. The rows above are after that was corrected.
+- With stops of 1 s, Kate wrote the new words twice in 3 of 42 tries. VOCO had sent
+  one paste, and said it wasn't sure. Probably Kate was stopped between Insert's
+  press and release and repeated the key itself; that isn't shown.
+- With three programs that never rest, 10 of 12 were right. One refusal was "not
+  sure" with the text whole, and one field was never set up.
+
 ## Running it
 
 ```bash

@@ -363,12 +363,14 @@ Accessibility always comes first: it changes less and proves more. `advice` in
     that may be late, nor mend: Shift+Right there selected the text after the
     caret, and the next dictation replaced it.
   - A refusal says the text is as it was. A key the person presses while the app
-    is behind may replace a page a question had selected, so in a slow app VOCO
-    looks again, also at what follows the caret (`anything_follows`), and says it
-    isn't sure where that is gone. An app that empties the clipboard with nothing
-    selected (`empties`) answers always, so silence is no answer there. One that
-    answered nothing at all looks like a password field or a terminal and refuses:
-    what such a key took then can't be known.
+    is behind may replace a page a question had selected, so in a slow app that
+    left a question unanswered VOCO looks again, also at what follows the caret
+    (`anything_follows`), and says it isn't sure where that is gone. Where the
+    text shows whole, say what it is: "not sure" on every busy machine is wrong.
+    An app that empties the clipboard with nothing selected (`empties`) answers
+    always, so silence is no answer there. One that answered nothing at all looks
+    like a password field or a terminal and refuses: what such a key took then
+    can't be known.
   - `whatever_comes_late_no_wrong_text_is_called_right` draws the app, the delays
     of its keys, copies and pastes, the caret and a key's moment at random. When
     you change this code, raise its count to a million and change its seed too.
