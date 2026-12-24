@@ -108,6 +108,80 @@ describe('append-only dictation stream',()=>{
   // Nothing extends the final text, so it goes out whole, its trailing space too.
   expect(paste.mock.calls.map(c=>c[0])).toEqual(['Hell','o ']);
  });
+ describe("a fix's words, asked for while the speaker is quiet",()=>{
+  const ops=()=>worker.mock.calls.map(c=>c[1].request.op);
+  const samples=()=>worker.mock.calls.filter(c=>c[1].request.op==='push').reduce((sum,c)=>sum+atob(c[1].request.audio_f32).length/4,0);
+  const speech=(ms:number)=>new Float32Array(16*ms).map((_,i)=>i%2?.3:-.3);
+  const quiet=(ms:number)=>new Float32Array(16*ms);
+  const listen=()=>{const observed=vi.fn();return{observed,queue:new DictationStream(vi.fn(async()=>{}),observed,vi.fn(),vi.fn(),undefined,false,'fix')};};
+  beforeEach(()=>{worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'at the pier':r.op==='peek'?'at the pier on':r.op==='finish'?'at the pier on Thursday':null}));});
+  it('are what Stop hears when nothing was said since, without waiting for the worker',async()=>{
+   const {queue,observed}=listen();
+   queue.pushAudio(speech(350),16000);
+   await expect(queue.peekWords()).resolves.toBe('at the pier on');
+   expect(ops()).toEqual(['start','push','push','push','push','peek']);
+   queue.pushAudio(quiet(300),16000);
+   queue.enqueue();await queue.finish();
+   expect(ops()).toEqual(['start','push','push','push','push','peek','cancel']);
+   expect(observed).toHaveBeenLastCalledWith('at the pier on');
+   expect(samples()).toBe(16*350);
+  });
+  it('are asked for once, and a Stop right after waits for them',async()=>{
+   const {queue,observed}=listen();
+   queue.pushAudio(speech(100),16000);
+   const words=queue.peekWords();
+   await expect(queue.peekWords()).resolves.toBeNull();
+   queue.enqueue();await queue.finish();
+   await expect(words).resolves.toBe('at the pier on');
+   expect(ops()).toEqual(['start','push','peek','cancel']);
+   expect(observed).toHaveBeenLastCalledWith('at the pier on');
+  });
+  it('are forgotten when the speaker goes on, and the recognizer hears their pause as long as it was',async()=>{
+   const {queue,observed}=listen();
+   queue.pushAudio(speech(100),16000);
+   await queue.peekWords();
+   for(let i=0;i<15;i++)queue.pushAudio(quiet(100),16000);
+   expect(samples()).toBe(1600);
+   queue.pushAudio(speech(100),16000);
+   queue.enqueue();await queue.finish();
+   // 1500 ms of quiet, of which the worker made 1120 itself.
+   expect(samples()).toBe(16*(100+1500-1120+100));
+   expect(ops().slice(-1)).toEqual(['finish']);
+   expect(observed).toHaveBeenLastCalledWith('at the pier on Thursday');
+  });
+  it('may be other words at the end than the pushes showed, in a fix alone',async()=>{
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'at the beer':r.op==='finish'?'at the pier on':null}));
+   const {queue,observed}=listen();
+   queue.pushAudio(speech(100),16000);
+   queue.enqueue();await expect(queue.finish()).resolves.toMatchObject({text:'at the pier on',complete:true});
+   expect(observed).toHaveBeenLastCalledWith('at the pier on');
+   // The words asked for in the quiet too.
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'at the beer':r.op==='peek'?'at the pier on':null}));
+   const quietly=listen();
+   quietly.queue.pushAudio(speech(100),16000);
+   await quietly.queue.peekWords();
+   quietly.queue.enqueue();await expect(quietly.queue.finish()).resolves.toMatchObject({text:'at the pier on',complete:true});
+   expect(quietly.observed).toHaveBeenLastCalledWith('at the pier on');
+   // Two pushes of a fix still only extend.
+   let pushed=0;
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?['at the beer','at the pier'][pushed++]:null}));
+   const fix=listen().queue;
+   fix.pushAudio(speech(200),16000);
+   fix.enqueue();await expect(fix.finish()).rejects.toThrow('revised earlier words');
+   // Nor may a dictation's last words differ from those it typed.
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'at the beer':r.op==='finish'?'at the pier on':null}));
+   const dictation=new DictationStream(vi.fn(async()=>{}),vi.fn(),vi.fn(),vi.fn());
+   dictation.pushAudio(speech(100),16000);
+   dictation.enqueue();await expect(dictation.finish()).rejects.toThrow('revised earlier words');
+  });
+  it('belong to a fix alone',async()=>{
+   const queue=new DictationStream(vi.fn(async()=>{}),vi.fn(),vi.fn(),vi.fn());
+   queue.pushAudio(speech(100),16000);
+   await expect(queue.peekWords()).resolves.toBeNull();
+   queue.enqueue();await queue.finish();
+   expect(ops()).not.toContain('peek');
+  });
+ });
  describe('quiet release',()=>{
   // The worker's text for each push packet (100 ms of audio); other packets bring no new words.
   const timeline=(byPacket:Record<number,string>,final:string)=>{let n=0;worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='start'?null:r.op==='finish'?final:r.op==='push'?(byPacket[n++]??null):null}));};
@@ -361,6 +435,19 @@ describe('append-only dictation stream',()=>{
  it('bounds queued audio and retains recovery without sending a partial backlog',async()=>{
   const {queue,failure}=make();queue.pushAudio(new Float32Array(16000*4),16000);
   await expect(queue.finish()).rejects.toThrow('three seconds');expect(failure).toHaveBeenCalledOnce();expect(transport).toHaveBeenCalledWith('speech_stream',{request:expect.objectContaining({op:'diagnostic',reason:'backlog_limit'})});
+ });
+ it('lets a fix fall behind by all it may say, and finishes it late',async()=>{
+  let release!:()=>void;const busy=new Promise<void>(done=>{release=done;});
+  worker.mockImplementation(async(_c,{request:r})=>{if(r.op==='push')await busy;return {...r,mode:'append-only',text:r.op==='finish'?'at the pier on':null};});
+  const failure=vi.fn(),observed=vi.fn();
+  const queue=new DictationStream(vi.fn(),observed,failure,vi.fn(),undefined,true,'fix');
+  queue.pushAudio(new Float32Array(16000*12),16000);
+  expect(failure).not.toHaveBeenCalled();expect(queue.behindMs()).toBeCloseTo(12000);
+  queue.enqueue();release();
+  expect((await queue.finish()).text).toBe('at the pier on');expect(queue.behindMs()).toBeCloseTo(0);
+  const endless=new DictationStream(vi.fn(),vi.fn(),failure,vi.fn(),undefined,true,'fix');
+  endless.pushAudio(new Float32Array(16000*16),16000);
+  await expect(endless.finish()).rejects.toThrow('behind');
  });
  it('ignores an in-flight response after cancellation',async()=>{
   let resolve!:(x:unknown)=>void;let inflight:Record<string,unknown>={};

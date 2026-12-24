@@ -23,6 +23,8 @@ const XML: &str = r#"<node><interface name="com.sergiopesch.voco.Panel1">
 <method name="NextRequest"><arg type="s" direction="out"/><arg type="u" direction="out"/></method>
 <method name="PasteDone"><arg type="u" direction="in"/><arg type="t" direction="in"/></method>
 <method name="PasteRefused"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
+<method name="ChordsDone"><arg type="u" direction="in"/></method>
+<method name="WindowState"><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="u" direction="in"/></method>
 <method name="ModifiersState"><arg type="u" direction="in"/><arg type="b" direction="in"/></method>
 <method name="CompanionAsking"><arg type="b" direction="out"/></method>
 <method name="Toggle"/>
@@ -38,6 +40,11 @@ static OWNER: Mutex<Option<String>> = Mutex::new(None);
 static LEVEL: Mutex<Option<(u64, f64, Instant)>> = Mutex::new(None);
 // The attached Shell's latest proven grab: a ReserveShortcut accelerator.
 static SHORTCUT_UNTIL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// The same for its grab of the fix shortcut, a lease of its own: either grab
+/// can fail, taken by something else in GNOME, while the other holds.
+static FIX_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
+/// The GTK accelerator of `crate::FIX_HOTKEY`.
+pub(crate) const FIX_ACCELERATOR: &str = "<Super>z";
 // The attached Shell once its companion asks for work with NextRequest: it
 // takes the paste keys. Until its first call, VOCO pastes through uinput.
 static ASKING: Mutex<Option<String>> = Mutex::new(None);
@@ -49,6 +56,9 @@ static SERVE_CONTEXT: Mutex<Option<glib::MainContext>> = Mutex::new(None);
 // The companion reports a paste once its 36 ms gesture is out; longer means the
 // Shell is stuck, and its keys may or may not have gone.
 const PASTE_TIMEOUT: Duration = Duration::from_millis(1000);
+/// A run of chords is at most a few hundred key events, 4 ms apart.
+const CHORDS_TIMEOUT: Duration = Duration::from_secs(4);
+const WINDOW_TIMEOUT: Duration = Duration::from_millis(500);
 // A modifier check waits at most this long; the companion reads its state at once.
 const MODIFIERS_TIMEOUT: Duration = Duration::from_millis(150);
 // How long withdrawing a request waits for the serving thread.
@@ -65,6 +75,19 @@ pub(crate) fn reserves_current_shortcut(app: &tauri::AppHandle) -> bool {
 
 fn reserves(state: &serde_json::Value) -> bool {
     is_attached() && holds_shortcut(state)
+}
+
+/// Whether the companion takes the fix shortcut, so passive evdev leaves it.
+pub(crate) fn reserves_fix_shortcut() -> bool {
+    is_attached() && holds_fix()
+}
+
+fn holds_fix() -> bool {
+    FIX_UNTIL
+        .lock()
+        .ok()
+        .and_then(|until| *until)
+        .is_some_and(|until| Instant::now() < until)
 }
 
 /// One fresh reservation decides both routes: while it suppresses passive evdev,
@@ -102,6 +125,13 @@ fn is_preset_accelerator(value: &str) -> bool {
 }
 
 fn reserve_shortcut(state: &serde_json::Value, accelerator: &str) -> bool {
+    // The dictation shortcut never has these keys: VOCO then names no fix's.
+    if state["fixAccelerator"] == FIX_ACCELERATOR && accelerator == FIX_ACCELERATOR {
+        if let Ok(mut until) = FIX_UNTIL.lock() {
+            *until = Some(Instant::now() + SHORTCUT_LEASE);
+        }
+        return true;
+    }
     let accepted = shortcut_accelerator(state) == Some(accelerator);
     if accepted {
         reserve(accelerator, SHORTCUT_LEASE);
@@ -181,19 +211,25 @@ pub(crate) fn ask_running_voco() -> Option<bool> {
 
 /// Work for the companion. A confined VOCO can answer the Shell but not call
 /// it, so the companion keeps one NextRequest call pending (AGENTS.md).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Request {
     Paste(u32),
     Modifiers(u32),
+    /// A fix by keys (fix_keys.rs): the chords' names, and which window has
+    /// the keyboard. A companion before version 27 answers neither.
+    Chords(u32, String),
+    Window(u32),
     Changed,
 }
 
 impl Request {
-    fn wire(self) -> (&'static str, u32) {
+    fn wire(&self) -> (String, u32) {
         match self {
-            Self::Paste(id) => ("paste", id),
-            Self::Modifiers(id) => ("modifiers", id),
-            Self::Changed => ("changed", 0),
+            Self::Paste(id) => ("paste".into(), *id),
+            Self::Modifiers(id) => ("modifiers".into(), *id),
+            Self::Chords(id, chords) => (format!("chords {chords}"), *id),
+            Self::Window(id) => ("window".into(), *id),
+            Self::Changed => ("changed".into(), 0),
         }
     }
 }
@@ -204,6 +240,8 @@ enum Report {
     Pasted(u64),
     Refused(String),
     Modifiers(bool),
+    Chords,
+    Window(crate::focused_window::Window),
 }
 
 /// The one request VOCO waits on, and where its report goes: pastes are
@@ -317,6 +355,7 @@ enum Unanswered {
 /// Ask the companion and wait for its report on this request.
 fn ask(request: Request, id: u32, timeout: Duration) -> Result<Report, Unanswered> {
     let (report, reports) = mpsc::channel();
+    let asked = request.clone();
     if let Ok(mut open) = OPEN.lock() {
         *open = Some(Open { id, report });
     }
@@ -327,7 +366,7 @@ fn ask(request: Request, id: u32, timeout: Duration) -> Result<Report, Unanswere
         // Withdrawn on the serving thread, where calls take work, no call can
         // take it afterwards.
         .map_err(
-            |_| match on_serving_thread(move || withdraw(request), WITHDRAW_TIMEOUT) {
+            |_| match on_serving_thread(move || withdraw(asked), WITHDRAW_TIMEOUT) {
                 Some(true) => Unanswered::NeverTaken,
                 _ => Unanswered::NoReport,
             },
@@ -378,12 +417,29 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
     match reply {
         Ok(Report::Pasted(insert_us)) => Ok(instant_at(insert_us, now, now_us)),
         Ok(Report::Refused(reason)) => Err(refusal(&reason)),
-        Ok(Report::Modifiers(_)) | Err(Unanswered::NoReport) => Err(
-            CompanionPasteError::Uncertain("The GNOME panel's paste may not have finished.".into()),
-        ),
+        Ok(_) | Err(Unanswered::NoReport) => Err(CompanionPasteError::Uncertain(
+            "The GNOME panel's paste may not have finished.".into(),
+        )),
         Err(Unanswered::NeverTaken) => Err(CompanionPasteError::NoMutation(
             "The GNOME panel didn't take the paste; no paste keys were sent.".into(),
         )),
+    }
+}
+
+/// The chords of a fix by keys, typed by the companion. True when all went out.
+pub(crate) fn companion_chords(chords: &[crate::fix_keys::Chord]) -> bool {
+    let names: Vec<String> = chords.iter().map(|chord| chord.wire()).collect();
+    let id = next_request_id();
+    let reply = ask(Request::Chords(id, names.join(" ")), id, CHORDS_TIMEOUT);
+    reply == Ok(Report::Chords)
+}
+
+/// The window GNOME gives the keyboard, as the companion sees it.
+pub(crate) fn companion_window() -> Option<crate::focused_window::Window> {
+    let id = next_request_id();
+    match ask(Request::Window(id), id, WINDOW_TIMEOUT) {
+        Ok(Report::Window(window)) => Some(window),
+        _ => None,
     }
 }
 
@@ -417,6 +473,9 @@ fn instant_at(at_us: u64, now: Instant, now_us: i64) -> Instant {
 }
 
 pub fn clear_shortcut() {
+    if let Ok(mut until) = FIX_UNTIL.lock() {
+        *until = None;
+    }
     if let Ok(mut until) = SHORTCUT_UNTIL.lock() {
         *until = None;
     }
@@ -486,9 +545,42 @@ struct Lease {
     sender: String,
     seen: Option<Instant>,
     last_stop: String,
+    fix: FixGrab,
 }
 
+/// What this companion made of the fix shortcut VOCO offers it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum FixGrab {
+    #[default]
+    NotOffered,
+    Offered(Instant),
+    /// It holds the grab, or said that something else has the keys, or the
+    /// person was told that it knows of no fix.
+    Settled,
+}
+
+/// A companion that knows the fix takes it or says why not at its first look
+/// at VOCO's state; the ones before version 26 never do.
+const FIX_ANSWER: Duration = Duration::from_secs(10);
+
 impl Lease {
+    /// At each look at `state`: whether this companion is one from before the
+    /// fix, which GNOME keeps running until the next sign-in. Super+Z reaches
+    /// the app until then. True once.
+    fn leaves_the_fix(&mut self, state: &serde_json::Value, now: Instant) -> bool {
+        match self.fix {
+            FixGrab::NotOffered if state["fixAccelerator"] == FIX_ACCELERATOR => {
+                self.fix = FixGrab::Offered(now);
+            }
+            FixGrab::Offered(since) if now.saturating_duration_since(since) >= FIX_ANSWER => {
+                self.fix = FixGrab::Settled;
+                return state["fixAccelerator"] == FIX_ACCELERATOR;
+            }
+            _ => {}
+        }
+        false
+    }
+
     fn admits(&self, sender: &str) -> bool {
         self.seen.is_some() && self.sender == sender
     }
@@ -502,6 +594,12 @@ trait Host {
     fn shortcut_press(&self);
     /// The ordinary shortcut toggle, with native debounce and arbitration.
     fn toggle(&self);
+    /// The fix shortcut.
+    fn fix(&self);
+    /// GNOME refused the companion the fix shortcut. True once the person knows.
+    fn fix_taken(&self) -> bool;
+    /// The attached companion is an older one, which leaves the fix shortcut.
+    fn fix_waits_for_sign_in(&self) {}
     fn action(&self, action: &str, token: &str) -> bool;
     fn show_tray(&self, visible: bool);
 }
@@ -522,6 +620,18 @@ impl Host for tauri::AppHandle {
 
     fn toggle(&self) {
         crate::eval_toggle_with_backend(self, "gnome_panel");
+    }
+
+    fn fix(&self) {
+        crate::eval_fix(self, "gnome_panel");
+    }
+
+    fn fix_taken(&self) -> bool {
+        crate::command_binding::fix_taken()
+    }
+
+    fn fix_waits_for_sign_in(&self) {
+        crate::command_binding::fix_waits_for_sign_in();
     }
 
     fn action(&self, action: &str, token: &str) -> bool {
@@ -583,6 +693,9 @@ fn handle(
     let accepted = match method {
         "ReserveShortcut" => {
             let (accelerator,) = parameters.get::<(String,)>().unwrap_or_default();
+            if accelerator == FIX_ACCELERATOR {
+                lease.fix = FixGrab::Settled;
+            }
             host.snapshot()
                 .is_some_and(|state| reserve_shortcut(&state, &accelerator))
         }
@@ -595,6 +708,19 @@ fn handle(
                     host.toggle();
                 }
                 accepted
+            } else if action == "fix" {
+                let accepted = holds_fix();
+                if accepted {
+                    host.fix();
+                }
+                accepted
+            } else if action == "fix-taken" {
+                lease.fix = FixGrab::Settled;
+                // Only where VOCO asks for the grab, and has none.
+                let named = host
+                    .snapshot()
+                    .is_some_and(|state| state["fixAccelerator"] == FIX_ACCELERATOR);
+                named && !holds_fix() && host.fix_taken()
             } else {
                 let repeated = action == "stop" && lease.last_stop == token;
                 let accepted = !repeated && host.action(&action, &token);
@@ -613,6 +739,9 @@ fn handle(
         "GetState" => {
             lease.seen = Some(Instant::now());
             let state = host.snapshot().unwrap_or(serde_json::Value::Null);
+            if lease.leaves_the_fix(&state, Instant::now()) {
+                host.fix_waits_for_sign_in();
+            }
             return Ok(Some((state.to_string(),).to_variant()));
         }
         "Detach" => {
@@ -626,6 +755,21 @@ fn handle(
         "PasteRefused" => {
             let (id, reason) = parameters.get::<(u32, String)>().unwrap_or_default();
             return report_for(id, Report::Refused(reason));
+        }
+        "ChordsDone" => {
+            let (id,) = parameters.get::<(u32,)>().unwrap_or_default();
+            return report_for(id, Report::Chords);
+        }
+        "WindowState" => {
+            let (id, window, class, process) = parameters
+                .get::<(u32, String, String, u32)>()
+                .unwrap_or_default();
+            let window = crate::focused_window::Window {
+                id: window,
+                class,
+                process: Some(process),
+            };
+            return report_for(id, Report::Window(window));
         }
         "ModifiersState" => {
             let (id, clear) = parameters.get::<(u32, bool)>().unwrap_or_default();
@@ -757,6 +901,10 @@ pub(crate) fn serve_for_fixture(timeout: Duration) -> Result<(), String> {
         }
         fn shortcut_press(&self) {}
         fn toggle(&self) {}
+        fn fix(&self) {}
+        fn fix_taken(&self) -> bool {
+            false
+        }
         fn action(&self, _action: &str, _token: &str) -> bool {
             false
         }
@@ -797,6 +945,10 @@ pub(crate) fn serve_shortcut_for_fixture(pressed: fn(), timeout: Duration) -> Re
             (self.0)();
         }
         fn toggle(&self) {}
+        fn fix(&self) {}
+        fn fix_taken(&self) -> bool {
+            false
+        }
         fn action(&self, _action: &str, _token: &str) -> bool {
             false
         }
@@ -858,6 +1010,8 @@ mod tests {
         state: Option<serde_json::Value>,
         presses: Cell<usize>,
         toggles: Cell<usize>,
+        fixes: Cell<usize>,
+        fixes_taken: Cell<usize>,
         actions: RefCell<Vec<(String, String)>>,
         tray: Cell<Option<bool>>,
     }
@@ -873,6 +1027,15 @@ mod tests {
 
         fn toggle(&self) {
             self.toggles.set(self.toggles.get() + 1);
+        }
+
+        fn fix(&self) {
+            self.fixes.set(self.fixes.get() + 1);
+        }
+
+        fn fix_taken(&self) -> bool {
+            self.fixes_taken.set(self.fixes_taken.get() + 1);
+            true
         }
 
         fn action(&self, action: &str, token: &str) -> bool {
@@ -1119,6 +1282,108 @@ mod tests {
     }
 
     #[test]
+    fn a_companion_from_before_the_fix_is_told_from_one_that_answers() {
+        let offers = serde_json::json!({ "fixAccelerator": FIX_ACCELERATOR });
+        let start = Instant::now();
+        let mut old = Lease::default();
+        assert!(!old.leaves_the_fix(&offers, start));
+        assert!(!old.leaves_the_fix(&offers, start + Duration::from_secs(9)));
+        assert!(old.leaves_the_fix(&offers, start + FIX_ANSWER));
+        assert!(!old.leaves_the_fix(&offers, start + FIX_ANSWER * 2), "once");
+        // Dictation has the keys: there is no fix for a companion to take.
+        let mut none = Lease::default();
+        assert!(!none.leaves_the_fix(&serde_json::json!({}), start));
+        assert!(!none.leaves_the_fix(&serde_json::json!({}), start + FIX_ANSWER));
+
+        let _serial = serial();
+        clear_shortcut();
+        let mut state = idle(Some("<Super>x"));
+        state["fixAccelerator"] = serde_json::json!(FIX_ACCELERATOR);
+        let host = fake(state);
+        for answer in [
+            ("ReserveShortcut", reserve_call(FIX_ACCELERATOR)),
+            ("Action", ("fix-taken", "").to_variant()),
+        ] {
+            let mut lease = attach(":1.5");
+            assert!(call(&host, &mut lease, ":1.5", answer.0, answer.1).is_ok());
+            assert!(!lease.leaves_the_fix(&offers, start));
+            assert!(!lease.leaves_the_fix(&offers, start + FIX_ANSWER * 2));
+        }
+        clear_shortcut();
+        set_owner(None);
+    }
+
+    #[test]
+    fn a_consumed_fix_shortcut_needs_its_own_reservation() {
+        let _serial = serial();
+        clear_shortcut();
+        let mut state = idle(Some("<Super>x"));
+        state["fixAccelerator"] = serde_json::json!(FIX_ACCELERATOR);
+        let host = fake(state);
+        let mut lease = attach(":1.5");
+        let press = || ("fix", "").to_variant();
+        // The dictation shortcut's grab says nothing about the fix's.
+        assert_eq!(
+            call(
+                &host,
+                &mut lease,
+                ":1.5",
+                "ReserveShortcut",
+                reserve_call("<Super>x")
+            ),
+            Ok(true)
+        );
+        assert_eq!(
+            call(&host, &mut lease, ":1.5", "Action", press()),
+            Ok(false)
+        );
+        assert!(!reserves_fix_shortcut());
+        // GNOME refusing that grab is told; a companion that holds it is not believed.
+        let refused = || ("fix-taken", "").to_variant();
+        assert_eq!(
+            call(&host, &mut lease, ":1.5", "Action", refused()),
+            Ok(true)
+        );
+        assert_eq!(
+            call(
+                &host,
+                &mut lease,
+                ":1.5",
+                "ReserveShortcut",
+                reserve_call(FIX_ACCELERATOR)
+            ),
+            Ok(true)
+        );
+        assert!(reserves_fix_shortcut());
+        assert_eq!(call(&host, &mut lease, ":1.5", "Action", press()), Ok(true));
+        assert_eq!((host.fixes.get(), host.toggles.get()), (1, 0));
+        assert_eq!(
+            call(&host, &mut lease, ":1.5", "Action", refused()),
+            Ok(false)
+        );
+        assert_eq!(host.fixes_taken.get(), 1);
+        // A shortcut dictation has taken over is never leased to the fix.
+        let taken = fake(idle(Some("<Super>x")));
+        assert_eq!(
+            call(
+                &taken,
+                &mut lease,
+                ":1.5",
+                "ReserveShortcut",
+                reserve_call(FIX_ACCELERATOR)
+            ),
+            Ok(false)
+        );
+        clear_shortcut();
+        assert!(!reserves_fix_shortcut());
+        assert_eq!(
+            call(&host, &mut lease, ":1.5", "Action", press()),
+            Ok(false)
+        );
+        set_owner(None);
+    }
+
+    #[test]
     fn released_or_expired_reservation_does_not_suppress_passive_start() {
         let _serial = serial();
         *SHORTCUT_UNTIL.lock().unwrap() =
@@ -1157,9 +1422,9 @@ mod tests {
 
     #[test]
     fn each_request_has_its_wire_name() {
-        assert_eq!(Request::Paste(4).wire(), ("paste", 4));
-        assert_eq!(Request::Modifiers(5).wire(), ("modifiers", 5));
-        assert_eq!(Request::Changed.wire(), ("changed", 0));
+        assert_eq!(Request::Paste(4).wire(), ("paste".to_string(), 4));
+        assert_eq!(Request::Modifiers(5).wire(), ("modifiers".to_string(), 5));
+        assert_eq!(Request::Changed.wire(), ("changed".to_string(), 0));
     }
 
     #[test]

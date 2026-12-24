@@ -265,7 +265,7 @@ compositor sends the keys for VOCO:
 | Session | Keys | Clipboard | Setup |
 | --- | --- | --- | --- |
 | X11 | VOCO, through the X server's XTEST extension | `xclip` | None; the package depends on `xclip` |
-| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | `wl-copy`, or `xclip` on GNOME | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
+| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | `wl-copy`, `xclip` on GNOME, or VOCO itself on Hyprland, Sway and Plasma from 6.4 | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
 
 To check, run `voco --check-desktop-input`. It doesn't record, copy or type
 anything.
@@ -310,10 +310,13 @@ only icon in the top bar unless you add such an extension. See the
 
 The compositor is the part of a Wayland desktop that draws windows and handles
 shortcuts. Without the [GNOME panel](#gnome-panel), VOCO can't reserve a
-global shortcut on Wayland. Instead, bind a key to `voco --toggle` in your
-desktop settings. The command asks the running VOCO to start or stop dictation.
+global shortcut on Wayland. KDE Plasma is the exception: with the `.deb` or RPM,
+Plasma holds VOCO's shortcut and `Super+Z` for it, under **VOCO** in System
+Settings → Keyboard → Shortcuts, and you need to bind nothing. Elsewhere, bind a
+key to `voco --toggle` in your desktop settings. The command asks the running VOCO to start or stop dictation.
 It never opens VOCO, so keep VOCO running. The panel handles only `Super+X`,
-`Alt+D` and `Alt+Shift+D`, so with the panel bind any other key the same way.
+`Alt+D` and `Alt+Shift+D`, and `Super+Z` for fixing by voice, so with the panel
+bind any other key the same way.
 
 Pick an unused key such as F8. VOCO briefly holds Shift while it pastes, so the
 binding must also work with Shift held. Either let it ignore modifiers or add a
@@ -322,7 +325,7 @@ second binding for Shift+F8.
 | Desktop | Binding |
 | --- | --- |
 | GNOME | Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts. Add `voco --toggle` for F8, and a second entry for Shift+F8. |
-| KDE Plasma | System Settings → Keyboard → Shortcuts. Add the command `voco --toggle`, then assign F8 and Shift+F8. |
+| KDE Plasma | Not needed. To use another key all the same: System Settings → Keyboard → Shortcuts. Add the command `voco --toggle`, then assign F8 and Shift+F8. |
 | Sway (`~/.config/sway/config`) | `bindsym F8 exec voco --toggle` and `bindsym Shift+F8 exec voco --toggle`. Sway can't ignore modifiers, so it needs both lines. |
 | Hyprland (`hyprland.lua`) | `hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })` |
 | Hyprland (`hyprland.conf`, which a first start writes) | `bind = , F8, exec, voco --toggle` and `bind = SHIFT, F8, exec, voco --toggle` |
@@ -340,6 +343,11 @@ own bar shows VOCO's icon and its meter while you dictate, but no menu.
 
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those.
+
+[Fixing by voice](everyday-use.md#fix-what-voco-typed) is a shortcut of its own
+on these desktops: bind another key to `voco --fix` the same way, once more with
+Shift held. In Sway, for example, that is `bindsym F9 exec voco --fix` and
+`bindsym Shift+F9 exec voco --fix`. The snap can't fix text, so it needs none.
 
 A key bound with Super or Alt works too. On Hyprland and Sway the compositor
 sends VOCO's paste keys, which a modifier you still hold can't change. On other
@@ -429,6 +437,10 @@ for about 31 days. To remove the data at once, run
 On GNOME, also turn off the VOCO panel in the Extensions app, or run
 `gnome-extensions disable voco-panel@sergiopesch.com`. Remove the
 **VOCO Dictation** input source and the Chromium extension if you added them.
+
+On KDE Plasma, VOCO gives its shortcuts back when it quits. After a crash they do
+nothing until VOCO runs again or you sign out. System Settings → Keyboard →
+Shortcuts still lists **VOCO** once it is gone; you can remove it there.
 
 Removing the package keeps your settings and any text saved for Review. See
 [What VOCO keeps](everyday-use.md#what-voco-keeps) for the folders to delete if

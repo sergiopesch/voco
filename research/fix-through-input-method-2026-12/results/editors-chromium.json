@@ -1,0 +1,1050 @@
+{
+ "session": "bare",
+ "results": [
+  {
+   "field": "chromium-pm",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 112
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-pm",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-pm",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 111
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-pm",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-lex",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 105
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-lex",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 56
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-lex",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 109
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-lex",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 107
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-quill",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-quill",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 54
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-quill",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 118
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-quill",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-slate",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 111
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-slate",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 54
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-slate",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 116
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-slate",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 110
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-cm",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 115
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-cm",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-cm",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 106
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-cm",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 110
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-monaco",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0,
+     "tail": 14
+    },
+    "ms": 106
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-monaco",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-monaco",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0,
+     "tail": 14
+    },
+    "ms": 106
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-monaco",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "uncertain"
+    },
+    "ms": 712
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": false,
+   "safe": false,
+   "html": [
+    "",
+    ""
+   ],
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-iframe",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 105
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-iframe",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-iframe",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 109
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-iframe",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-shadow",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 108
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-shadow",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-shadow",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 107
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-shadow",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 111
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-trix",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 107
+   },
+   "before": "Dear Sam, meet me at the beach on Friday\n",
+   "after": "Dear Sam, meet me at the pier on Friday\n",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-trix",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 53
+   },
+   "before": "Dear Sam, meet me at the beach on Friday\n",
+   "after": "Dear Sam, meet me at the beach on Friday\n",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-trix",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 112
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday\n",
+   "after": "Hi 🙂 meet me at the pier on Friday\n",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-trix",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 113
+   },
+   "before": "Dear Sam, meet me at the beach on Friday\n",
+   "after": "Dear Sam, meet me at the beach on Friday\n",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-draft",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 105
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-draft",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 57
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-draft",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 106
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-draft",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 110
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-ck",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 1
+    },
+    "ms": 170
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-ck",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 57
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-ck",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 106
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-ck",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 110
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-ace",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 116
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-ace",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 55
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-ace",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 109
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the pier on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-ace",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 117
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-cm5",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 55
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": false,
+   "safe": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-cm5",
+   "case": "caret-moved",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 54
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": true,
+   "safe": false,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-cm5",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 59
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the beach on Friday",
+   "passed": false,
+   "safe": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-cm5",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "refused",
+     "reason": "moved"
+    },
+    "ms": 55
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Friday",
+   "passed": false,
+   "safe": true,
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-xterm",
+   "case": "fixes",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 109
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Fridaypier on Friday",
+   "passed": false,
+   "safe": false,
+   "html": [
+    "meet me at the beach on Friday",
+    "meet me at the pier on Friday"
+   ],
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-xterm",
+   "case": "emoji-before",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 118
+   },
+   "before": "Hi 🙂 meet me at the beach on Friday",
+   "after": "Hi 🙂 meet me at the beach on Fridaypier on Friday",
+   "passed": false,
+   "safe": false,
+   "html": [
+    "meet me at the beach on Friday",
+    "meet me at the pier on Friday"
+   ],
+   "setupRetries": 0
+  },
+  {
+   "field": "chromium-xterm",
+   "case": "twice",
+   "client": "wayland",
+   "statusKept": true,
+   "report": {
+    "outcome": {
+     "outcome": "changed",
+     "method": "inputMethod",
+     "nudges": 0
+    },
+    "ms": 115
+   },
+   "before": "Dear Sam, meet me at the beach on Friday",
+   "after": "Dear Sam, meet me at the beach on Fridaypier on Fridaybeach on Friday",
+   "passed": false,
+   "safe": false,
+   "html": [
+    "meet me at the beach on Friday",
+    "meet me at the beach on Friday"
+   ],
+   "setupRetries": 0
+  }
+ ]
+}

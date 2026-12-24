@@ -43,6 +43,7 @@ import { DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, DiagnosticsRequestGate, sameJso
 import { UpdateCheckCoordinator } from "@/lib/updateCheckCoordinator";
 import { createPanelLevelSender } from "@/lib/audioLevel";
 import { useGlobalShortcut } from "@/hooks/useGlobalShortcut";
+import { useFixText } from "@/hooks/useFixText";
 import { useDictation } from "@/hooks/useDictation";
 import { useNativeCaptureSettings } from "@/hooks/useNativeCaptureSettings";
 import { ControlPanel, type PanelSection } from "@/components/ControlPanel";
@@ -58,7 +59,7 @@ import {
   deriveStatusLabel,
 } from "@/lib/dictationPresentation";
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
-import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { canStopOnboardingTest, cancelsPendingStart, FIX_TRIGGER, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
 import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
@@ -188,6 +189,7 @@ export const POPOVER_FOCUS_SETTLE_MS = 600;
 export function App() {
   const nativeMicrophone = useNativeCaptureSettings();
   const status = useStore((state) => state.status);
+  const fixing = useStore((state) => state.dictationPurpose === "fix" && isDictationActive(state.status));
   const error = useStore((state) => state.error);
   const captureNotice = useStore((state) => state.captureNotice);
   const surface = useStore((state) => state.surface);
@@ -235,6 +237,8 @@ export function App() {
     discardRecovery,
     finishOnboardingTest,
     toggle,
+    peekWords,
+    behindMs,
     onHotkeyPressed,
   } = useDictation({ getCaptureSelection });
   const [testPreparing, setTestPreparing] = useState(false);
@@ -323,7 +327,7 @@ export function App() {
     const state = useStore.getState();
     const currentSurface = state.surface;
     // The voice test and a Say it check finish before their window hides.
-    if ((currentSurface === "onboarding" || state.dictationPurpose === "words") &&
+    if ((currentSurface === "onboarding" || state.dictationPurpose === "words" || state.dictationPurpose === "fix") &&
         (startRequestRef.current || isDictationActive(state.status))) return false;
     if (draftsDirtyRef.current && (currentSurface === "settings" || currentSurface === "onboarding")) {
       setCloseRequestId((request) => request + 1);
@@ -463,7 +467,8 @@ export function App() {
       return true;
     }
     const stopped = toggle(triggerId, action);
-    if (triggerId === "session:locked" && stopped) {
+    // A fix cut short says so itself.
+    if (triggerId === "session:locked" && stopped && useStore.getState().dictationPurpose !== "fix") {
       await showNotification("Dictation stopped", STOPPED_AT_LOCK).catch(() => {});
     }
     return true;
@@ -507,6 +512,23 @@ export function App() {
       startRequestRef.current = null;
     }
   }, [nativeMicrophone.ensureDefault, toggle]);
+  // A fix's start (useFixText.ts), which the lock and Super+X can cancel while
+  // it waits, like any other.
+  const handleStartFix = useCallback(async (): Promise<string | null> => {
+    const state = useStore.getState();
+    if (startRequestRef.current || isDictationActive(state.status)) return "VOCO is already listening.";
+    const request = { cancelled: false, triggerId: FIX_TRIGGER };
+    startRequestRef.current = request;
+    try {
+      if (state.captureBackendMode !== "webkit") await nativeMicrophone.ensureDefault();
+      if (request.cancelled || useStore.getState().surface !== "hidden") return "The fix was cancelled. Press the fix shortcut to start again.";
+      return toggle(FIX_TRIGGER, "start") ? null : "Press the fix shortcut to try again.";
+    } catch (cause) {
+      return request.cancelled ? "The fix was cancelled. Press the fix shortcut to start again." : errorMessage(cause);
+    } finally {
+      startRequestRef.current = null;
+    }
+  }, [nativeMicrophone.ensureDefault, toggle]);
   const handleStopWordsCheck = useCallback(() => { toggle("words:check", "stop"); }, [toggle]);
   // Setup offers the account's name as the first word VOCO should know.
   const [accountName, setAccountName] = useState<string | null>(null);
@@ -543,6 +565,16 @@ export function App() {
     appStartMsRef.current,
     onHotkeyPressed,
   );
+
+  useFixText({
+    toggle,
+    canHandle: () => canHandleHotkey,
+    startPending: () => startRequestRef.current !== null,
+    dictationInProgress,
+    start: handleStartFix,
+    peekWords,
+    behindMs,
+  });
 
   useEffect(() => {
     if (appMountedLoggedRef.current) {
@@ -976,6 +1008,7 @@ export function App() {
       nativeMicrophoneReady,
       dictationStatus: status,
       dictationSessionId,
+      fixing,
       cursorDelivery: cursorDeliveryState,
       cursorRequired,
       cursorSetupState,
@@ -984,6 +1017,7 @@ export function App() {
     });
   }, [
     dictationSessionId,
+    fixing,
     cursorRequired,
     cursorDeliveryState,
     cursorSetupState,

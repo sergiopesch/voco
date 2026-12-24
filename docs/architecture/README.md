@@ -237,15 +237,20 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 3. Unless VOCO saw the app read the previous paste, it waits until 150 ms have
    passed after that paste's keys, so the app can read the clipboard first. On
    X11 it then waits for the first request the previous paste's helpers answer
-   since those keys were started, at most 300 ms after that: an app that reads
+   since those keys were started, at most 1 s after that: an app that reads
    later than 150 ms would otherwise paste this copy's text. No compositor
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
-   told from the app's, and a read only lengthens the wait. Where xclip can't
-   tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
+   told from the app's, and a read only lengthens the wait. Where VOCO holds the
+   clipboard itself (step 4), and on GNOME, it waits for a read as long. Where nothing tells of a read, as with Fedora's xclip or `wl-copy`, the
+   150 ms are the whole wait.
 4. Just before the copy it checks that the screen isn't locked and the session
    is still active, and again just before the keys. It copies the text to
    CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
-   failure there only logs a warning. On GNOME Wayland and on X11 the helpers
+   failure there only logs a warning. On Hyprland, Sway and KDE Plasma from 6.4
+   VOCO holds the text itself (`wayland_clipboard.rs`): `wl-copy` doesn't say when
+   an app has read it, and before 2.3 opens a window on such a Plasma that takes
+   the focus from the app. When VOCO quits it leaves the text to `wl-copy` on the
+   first two; on Plasma the desktop's own clipboard keeps it. On GNOME Wayland and on X11 the helpers
    are xclip in the foreground (`selection_owner.rs`), which report each request
    they answer and keep their selection until the next copy. On GNOME Wayland
    PRIMARY goes first, then
@@ -338,8 +343,8 @@ clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
-keyboard", with only Shift and Insert. VOCO creates it at startup in a
-Wayland session: the compositor sees a new device only after udev and libinput
+keyboard", with only Shift, Insert and the keys of `chord_keys.rs`. VOCO creates it at
+startup in a Wayland session: the compositor sees a new device only after udev and libinput
 add it, so a device made for each paste could lose its first keys. A keyboard
 created later waits until it is 500 ms old before its first key. Each key event
 goes out in its own report, 12 ms after the one before. Just before Insert VOCO
@@ -437,9 +442,87 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - A capture interruption copies nothing. VOCO notifies "Dictation interrupted"
   and asks you to check the text field.
 
+## Fixing text
+
+The fix shortcut, Super+Z, changes words of the last dictation in the field they
+were pasted into ([Everyday use](../everyday-use.md#fix-what-voco-typed)). The
+rules behind each step are in [Fixing text](../../.claude/rules/fixing-text.md).
+
+```text
+Super+Z, or voco --fix
+   v
+useFixText.ts            ends a running dictation, asks Rust whether there is
+   |                     anything to fix, records, and stops when the words are in
+   |                     (fixListen.ts); the window stays hidden
+   v
+runtime/speech worker    hears the words, leaned toward the last dictation's, and
+   |                     searches their sound for what a fix of it may say
+   v
+fix_hearing.rs           picks the hearing whose change is the likeliest
+   v
+fix.rs                   the record of what VOCO pasted, in memory only
+   v
+correction.rs            takes away what only opens or closes the fix ("no, I
+   |                     meant"), then where the words belong; no model
+   v
+by_sound.rs              only after a refusal: where a word that sounds like the
+   |                     new one stands, or the word named as wrong
+   v
+fix_field.rs             finds the focused field of the active window over the
+   |                     accessibility bus, checks it still ends with what VOCO
+   |                     pasted, changes it and reads the whole text back
+   v
+one notification         fixed, unchanged and why, or not sure
+```
+
+For that search Rust names the last 30 words of the dictation, each with the
+everyday words that sound like it. `fix_graph.py` makes them a graph of phrases
+such as "no, I meant at the pier" and "change beach to pier", in which any other
+word may stand too, at a cost. `fix_search.cpp` keeps the encoder's output of the
+same single pass, and searches it over the graph with the model's own decoder.
+
+`fix_field.rs` changes a field in one of two ways. Where the field's
+EditableText interface works, as in GTK and LibreOffice, it removes and inserts
+the words through it. In Qt and Firefox, and wherever that does nothing, it
+selects the words through the interface and sends one paste over them, through
+the same `insertion.rs` checks as a dictation. A change and a dictation's paste
+never overlap (`fix::typing`).
+
+Where the app shares no text at all, and `fixWithClipboard` is on, `fix_keys.rs`
+asks the field with keys and the clipboard:
+
+```text
+focused_window.rs   which window has the keys; a terminal, a remote desktop or
+   v                an unknown window refuses before any key
+fix_keys.rs         Shift+Page Up, Ctrl+Insert, Shift+Page Down in one run: the
+   v                copy must end with what VOCO pasted
+                    Shift+Page Up, Right, Shift+Left..., then Ctrl+Insert in a
+   v                run of its own: the words to change must copy exactly
+insertion.rs        one paste over them
+   v
+fix_keys.rs         Shift+Page Up, Ctrl+Insert, Right: the copy must end with
+                    the fixed text; then the last word is copied again
+```
+
+`chord_keys.rs` holds those chords, which the companion, XTEST, Hyprland, VOCO's
+keyboard in Sway and its uinput keyboard can send. Hyprland sends them to the
+window `focused_window.rs` named, by its address. Shift+Page Up and Ctrl+Insert
+are the two that most terminals in a web page don't pass to their program; hterm
+passes Ctrl+Insert on. Each keyboard sends a run as one piece, so a key the person
+presses can't come within it. In Qt's own fields, which `focused_window.rs` knows
+by the libraries their process has loaded, the question also takes Shift+Home. In
+Kate, KWrite and LibreOffice Writer it takes Shift+Left and Shift+Right by single
+characters instead.
+
+Some apps share their text only when the desktop's accessibility support is on.
+`text_sharing.rs` reads and sets that desktop setting for **Fix text in more
+apps** in Settings (`TextSharing.tsx`); VOCO keeps no copy of it. The snap can't
+read other apps' text, so it takes no fix shortcut and shows no switch.
+
 ## Shortcuts
 
-Every route ends in `admit_toggle`, which ignores a second toggle within 120 ms.
+Every dictation route ends in `admit_toggle`, which ignores a second toggle
+within 120 ms.
 One toggle that arrives before the renderer is ready is kept and applied once
 it is.
 
@@ -450,7 +533,14 @@ it is.
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
 | IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. |
 | GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that fails; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
+| KDE Plasma | Plasma on Wayland, outside the snap, any valid shortcut | KWin holds the chord for VOCO's entry in System Settings (`org.kde.kglobalaccel`, `kde_shortcut.rs`) and consumes it, and says when it is pressed and let go. |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. |
+
+The fix shortcut has routes of its own beside these: the companion's grab, with a
+lease apart from the dictation shortcut's, KWin's, passive evdev, the X11 grab and
+`voco --fix`, on a socket of its own. They end in `eval_fix`, which makes one fix
+of two routes that report one press within 300 ms. The IBus engine doesn't take
+it, and the snap has no route for it but the command, which answers why it can't.
 
 The companion holds a 2.5-second lease on the exact configured accelerator and
 renews it about once a second. While the lease is fresh, evdev ignores the
@@ -458,7 +548,7 @@ chord. While the IBus engine holds its 1-second lease, evdev ignores the chord
 and VOCO releases its X11 grab so the engine receives it. The lease ends when
 VOCO closes its channel to the engine, which disarms the engine at once: the
 X11 grab is registered again before the close returns, and evdev takes the
-chord again. On Wayland, except for the snap's entry in GNOME's keyboard
+chord again. On Wayland, except on KDE Plasma and for the snap's entry in GNOME's keyboard
 shortcuts, a shortcut other than the three presets needs a desktop binding
 that runs `voco --toggle`.
 
@@ -543,14 +633,15 @@ that itself, and asks you to quit and open VOCO again.
 
 ## Configuration
 
-Settings live in `$XDG_CONFIG_HOME/voco/config.json` with ten fields:
+Settings live in `$XDG_CONFIG_HOME/voco/config.json` with eleven fields:
 `hotkey` (default `Super+X`), `selectedMic`, `onboardingCompleted`,
 `startAtLogin` (on until the user turns it off), `updateChannel` (`stable` or
 `beta`), `automaticUpdateChecks`, `installChannel`,
 `englishSpelling` (`british`, `american` or `as-recognised`, and `null`
 until someone chooses, which spells British), `myWords`, the My words list,
-empty until the user adds one, and `myWordsHeard`, its taught versions, each a
-`heard` version and the entry or word it `writes`. A save checks the list
+empty until the user adds one, `myWordsHeard`, its taught versions, each a
+`heard` version and the entry or word it `writes`, and `fixWithClipboard`, off
+until the user lets a fix use the clipboard. A save checks the list
 against the worker's rules: at most 100 entries of at most four words and 40
 characters, letters and digits, each with up to three combining marks, with
 single spaces, hyphens, apostrophes and full stops, and no two that match

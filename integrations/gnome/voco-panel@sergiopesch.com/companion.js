@@ -20,7 +20,7 @@ const REQUEST_TIMEOUT_MS = 30000;
 const isWayland = () => SHELL_MAJOR >= 50 || Meta.is_wayland_compositor();
 
 // Speaks VOCO's panel protocol while VOCO owns its name: shows its state in the
-// pill, holds its shortcut and types the pastes it asks for.
+// pill, holds its shortcuts and types the pastes it asks for.
 export class Companion {
     constructor(extensionPath, uuid) {
         this._owner = null;
@@ -36,13 +36,28 @@ export class Companion {
         this._cancellable = new Gio.Cancellable();
         this._indicator = new VocoIndicator(extensionPath, action => this._action(action));
         Main.panel.addToStatusArea(uuid, this._indicator, 0, 'right');
-        this._paster = new Paster((method, parameters) => this._call(method, parameters, () => {}, () => {}));
-        // The consumed chord is the ordinary toggle; VOCO decides Start or Stop.
-        this._shortcut = new Shortcut({
-            onPressed: () => this._call('Action', new GLib.Variant('(ss)', ['shortcut', '']), () => {}),
+        this._paster = new Paster((method, parameters) => this._call(method, parameters, () => {}, () => {}), () => {
+            this._shortcut.typing();
+            this._fixShortcut.typing();
+        });
+        const shortcut = (action, onTaken) => new Shortcut({
+            onPressed: () => this._call('Action', new GLib.Variant('(ss)', [action, '']), () => {}),
             reserve: (accelerator, done, failed) =>
                 this._call('ReserveShortcut', new GLib.Variant('(s)', [accelerator]), result => done(result.deep_unpack()[0] === true), failed),
             onLost: () => this._retry(),
+            onTaken,
+            underOwnShift: () => this._paster?.holdsShift() ?? false,
+        });
+        // The consumed chord is the ordinary toggle; VOCO decides Start or Stop.
+        this._shortcut = shortcut('shortcut');
+        // Fix the last dictation by voice. Grabbed and leased apart from the other.
+        // Refused, VOCO tells the person, once setup is done: ask until it has.
+        this._fixTakenTold = false;
+        this._fixShortcut = shortcut('fix', () => {
+            if (!this._fixTakenTold) {
+                this._call('Action', new GLib.Variant('(ss)', ['fix-taken', '']),
+                    result => { this._fixTakenTold = result.deep_unpack()[0] === true; });
+            }
         });
         this._watchId = Gio.bus_watch_name(Gio.BusType.SESSION, NAME, Gio.BusNameWatcherFlags.NONE,
             (_connection, _name, owner) => {
@@ -68,6 +83,8 @@ export class Companion {
         this._owner = null;
         this._shortcut.destroy();
         this._shortcut = null;
+        this._fixShortcut.destroy();
+        this._fixShortcut = null;
         this._paster.destroy();
         this._paster = null;
         this._indicator.destroy();
@@ -138,11 +155,27 @@ export class Companion {
                 const [kind, id] = request;
                 if (kind === 'paste')
                     this._paster.paste(id);
+                else if (kind.startsWith('chords '))
+                    this._paster.chords(id, kind.slice('chords '.length));
+                else if (kind === 'window')
+                    this._window(id);
                 else if (kind === 'modifiers')
                     this._call('ModifiersState', new GLib.Variant('(ub)', [id, modifiersClear()]), () => {}, () => {});
                 else if (kind === 'changed')
                     this._poll();
             });
+    }
+
+    // The window with the keyboard, for a fix by keys: a number of its own, its
+    // app and its process. Never its title.
+    _window(id) {
+        const window = global.display.focus_window;
+        const app = window?.get_gtk_application_id() ?? window?.get_wm_class() ?? '';
+        const inShell = global.stage.key_focus !== null && global.stage.key_focus !== undefined;
+        const known = window && !inShell;
+        this._call('WindowState', new GLib.Variant('(ussu)', [id,
+            known ? `${window.get_stable_sequence()}` : '', known ? app : '', known ? Math.max(0, window.get_pid()) : 0]),
+        () => {}, () => {});
     }
 
     _poll() {
@@ -170,6 +203,7 @@ export class Companion {
             // Consumed whenever attached, idle included, so the focused app never
             // also acts on it. X11 keeps VOCO's own exclusive global shortcut.
             this._shortcut.hold(isWayland() ? state.shortcutAccelerator : null);
+            this._fixShortcut.hold(isWayland() ? state.fixAccelerator : null);
             this._indicator.update(state);
             // Only recording streams levels; statuses arrive as 'changed' work.
             const delay = this._refreshQueued ? 1 : state.status === 'recording' ? 50 : 1500;
@@ -212,6 +246,7 @@ export class Companion {
 
     _disconnect() {
         this._shortcut.release();
+        this._fixShortcut.release();
         this._cancellable.cancel();
         this._cancellable = new Gio.Cancellable();
         this._attached = false;

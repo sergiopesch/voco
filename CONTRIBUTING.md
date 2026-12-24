@@ -16,8 +16,10 @@ report: triage, reproduction, the cause, then one pull request for one issue.
 ## Before you start
 
 - Read [AGENTS.md](AGENTS.md). It sets the product contract, such as local
-  recognition, one output path and a short list of settings, and the rules each
-  change must keep. [What VOCO doesn't do](docs/scope.md) describes the product
+  recognition, one output path and a short list of settings, and the working
+  practices for every change. Its [area rules](AGENTS.md#area-rules) list a file
+  for each part of VOCO, in `.claude/rules/`: read the one for the code you
+  change. They are for people and coding agents alike. [What VOCO doesn't do](docs/scope.md) describes the product
   choices behind it.
 - The [architecture overview](docs/architecture/README.md) follows one recording
   from the microphone to the paste. The [code map](docs/architecture/code-map.md)
@@ -32,7 +34,7 @@ VOCO builds on x86-64 Linux. Ubuntu 24.04 is the reference system, and CI runs o
 it.
 
 - Node.js 24, as `.nvmrc` pins. `package.json` requires 24 or later.
-- Rust 1.99.0 through [rustup](https://rustup.rs), with clippy and rustfmt. It
+- Rust 1.100.1 through [rustup](https://rustup.rs), with clippy and rustfmt. It
   matches `rust-version` in `apps/desktop/src-tauri/Cargo.toml` and the CI
   toolchain.
 - Tauri CLI 2.12.1, which `npm run dev` and packaging use:
@@ -113,7 +115,8 @@ The renderer, desktop and speech-model suites run separately. The desktop suites
 need Linux, and several need Bubblewrap, Xvfb, GNOME Shell or the provisioned
 runtime.
 [Testing](docs/testing/README.md) lists each suite, what it needs and which CI job
-runs it.
+runs it, and [Verify](.claude/skills/verify/SKILL.md) says which of them prove a
+change to each part of VOCO, and how long they take.
 
 Two commands measure VOCO end to end on Linux, and each writes an evidence folder
 to keep out of the repository:
@@ -148,7 +151,8 @@ pull request as the behaviour:
   [Everyday use](docs/everyday-use.md), [What VOCO doesn't do](docs/scope.md)
   and [Troubleshooting](docs/troubleshooting.md);
 - setup: [Install](docs/install.md) and [Platform support](docs/platform/README.md);
-- internals: [Architecture](docs/architecture/README.md) and the code map;
+- internals: [Architecture](docs/architecture/README.md), the code map, and the
+  [area's rules](AGENTS.md#area-rules) when an invariant changes;
 - security: [Security](docs/security/README.md);
 - packaging and releases: [Linux packaging](docs/linux-packaging.md) and the
   [release process](docs/release-process.md).

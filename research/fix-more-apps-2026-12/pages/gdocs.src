@@ -1,0 +1,23 @@
+<!-- STAND-IN for Google Docs, not Google's code: text only on a canvas, a hidden iframe takes the keys and the clipboard. -->
+<canvas id=c width=800 height=300 style='border:1px solid'></canvas>
+<iframe id=ev title='' style='position:absolute;left:-1000px;top:0;width:1px;height:1px;border:0' srcdoc="<!doctype html><div id=t contenteditable role=textbox aria-label='Document content'></div>"></iframe>
+<script>
+const PAGE=PAGEKEYS; let text='',a=0,h=0; const fr=document.getElementById('ev'), ctx=document.getElementById('c').getContext('2d');
+const from=()=>Math.min(a,h), to=()=>Math.max(a,h);
+function draw(){ctx.clearRect(0,0,800,300);ctx.font='16px sans-serif';text.split('\n').forEach((l,i)=>ctx.fillText(l,10,24+i*22));}
+function put(s){text=text.slice(0,from())+s+text.slice(to());a=h=from()+s.length;draw();}
+function left(p,w){ if(!w) {const s=[...new Intl.Segmenter().segment(text.slice(0,p))]; return s.length?s.at(-1).index:0;} let q=p; while(q&&/\s/.test(text[q-1]))q--; while(q&&/\S/.test(text[q-1]))q--; return q;}
+function right(p,w){ if(!w){const s=[...new Intl.Segmenter().segment(text.slice(p))]; return s.length?p+s[0].segment.length:p;} let q=p; while(q<text.length&&/\S/.test(text[q]))q++; while(q<text.length&&/\s/.test(text[q]))q++; return q;}
+fr.onload=()=>{const d=fr.contentDocument,t=d.getElementById('t');fr.focus();t.focus();
+ d.addEventListener('keydown',e=>{ let to_=null; const k=e.key,c=e.ctrlKey,s=e.shiftKey;
+  if(k==='ArrowLeft') to_=!s&&a!==h?from():left(h,c); else if(k==='ArrowRight') to_=!s&&a!==h?to():right(h,c);
+  else if(k==='Home') to_=c?0:text.lastIndexOf('\n',h-1)+1; else if(k==='End'){const n=text.indexOf('\n',h); to_=c||n<0?text.length:n;}
+  else if(k==='PageUp'||k==='PageDown'){ if(PAGE) to_=k==='PageUp'?0:text.length; }
+  else if(k==='Enter'){put('\n');e.preventDefault();return;} else if(k==='Backspace'){ if(a===h) a=left(h,c); put('');e.preventDefault();return;}
+  else if(k==='Insert'||c||e.metaKey||e.altKey) return;
+  else if(k.length===1){put(k);e.preventDefault();return;} else return;
+  e.preventDefault(); if(to_!==null){h=to_; if(!s)a=h; draw();}});
+ d.addEventListener('copy',e=>{e.preventDefault(); if(a===h) return; const s=text.slice(from(),to()); e.clipboardData.setData('text/plain',s); e.clipboardData.setData('text/html','<meta charset=utf-8><span>'+s+'</span>');});
+ d.addEventListener('paste',e=>{e.preventDefault(); put(e.clipboardData.getData('text/plain'));});
+ window.vocoState=()=>({text,before:text.slice(0,h),collapsed:a===h,html:'',focused:d.hasFocus()&&d.activeElement===t});};
+</script>

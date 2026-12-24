@@ -132,6 +132,13 @@ impl GlobalHotKeyEvent {
     }
 }
 
+/// VOCO: tells the X11 actor that this process holds Shift down with keys of its
+/// own, before it does and after (platform_impl/x11/mod.rs).
+#[cfg(target_os = "linux")]
+pub fn under_shift(held: bool) {
+    platform_impl::under_shift(held)
+}
+
 pub struct GlobalHotKeyManager {
     platform_impl: platform_impl::GlobalHotKeyManager,
 }

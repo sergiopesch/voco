@@ -209,6 +209,140 @@ is typed or copied, and your spelling choice doesn't apply.
   word's version.
 - The versions VOCO learns stay in your settings file with the list.
 
+## Fix what VOCO typed
+
+When VOCO gets a word wrong, press **Super+Z** and say the right words with a
+word or two either side, the way you said them the first time. If VOCO typed
+"meet me at the beach on Friday" and you said pier, press Super+Z, wait until
+VOCO shows **Listening**, and say "at the pier on". VOCO finds where those words
+belong in what it just typed and changes only that.
+
+- Press Super+Z while you're still dictating and VOCO finishes typing first,
+  then listens for the fix. It stops listening when you stop speaking, or at
+  once when you press Super+Z or your dictation shortcut.
+- The words either side tell VOCO where the change goes, so a fix with them
+  works most often. When the words could fit in two places, VOCO doesn't guess.
+  You can say the whole sentence again.
+- You can start the way you'd tell a person: "no, at the pier on", "I meant at
+  the pier on", "it should be at the pier on", or end with "at the pier on
+  Friday, not beach". VOCO types none of that. If you slip, begin again: "at
+  the, at the pier on".
+- Less is enough when the wrong word sounds like the right one, which is mostly
+  why VOCO got it wrong. If it typed "send the draft" and you said graph, say
+  "send the graph" or "No, graph". The word alone, "graph", is enough when the two
+  sound very much alike.
+- You can also name both words: "change beach to pier", or "pier, not beach".
+- If VOCO keeps mishearing an everyday word, spell it after such a start: "It's
+  P, I, E, R".
+- When your fix ends with the new word, VOCO waits two seconds for more; press
+  Super+Z again to go on at once.
+- Words that sound the same, such as sales and sails, are heard the same. When
+  VOCO typed the wrong one, say it with the words around it. VOCO says that your
+  text already has those words. Press Super+Z and say it once more, and VOCO
+  writes the other one. "Change sales to sails" works the same way. VOCO can do
+  that only when the word has a single everyday twin.
+  "A" and "the" are heard as each other too, so say a fix from one to the other
+  twice as well.
+- VOCO may mishear the fix as well. If the word still isn't right, press Super+Z
+  and say it again.
+- VOCO fixes only its last dictation, in the field you dictated into, with the
+  cursor still at the end of it and nothing selected. If you've clicked
+  elsewhere, typed after it or selected text, it changes nothing and says why.
+- Wait a moment before you type on: when you type while VOCO is changing the
+  text, it can't be sure of the result and asks you to check it. If a key you
+  pressed replaced words, VOCO mostly puts them back and says so; otherwise
+  undo in the app does.
+- A notification says what happened, without repeating your words. VOCO
+  doesn't speak. [Troubleshooting](troubleshooting.md#a-fix-changed-nothing)
+  lists what each one means.
+- VOCO can't fix text in a terminal, also one on a web page, and never changes a
+  field that says it holds a password.
+- To take a fix back, use the app's own undo. It may take two steps: one for the
+  new word and one for the old. GNOME's search has no undo, and in the box where
+  GNOME Files renames a file, undo can't take a fix back.
+
+### Apps VOCO can fix text in
+
+VOCO reads and changes the field through your desktop's accessibility service,
+so it can fix text only in apps that share their text there, unless you let it
+[use the clipboard](#fix-text-with-the-clipboard).
+
+| App | What it needs |
+| --- | --- |
+| Most GNOME apps, LibreOffice and Evolution | Nothing. |
+| Chrome, Chromium and Electron apps | Nothing on Ubuntu and Debian; elsewhere, the switch below. |
+| Firefox and Thunderbird | The switch below. |
+| Qt apps, KDE's among them | The switch below on Wayland, and for some on X11. Apps built on Qt 5 mostly keep their text to themselves on Wayland even then. |
+| VS Code's editor | Its own `editor.accessibilitySupport` setting set to `on`, and its status bar showing, where VOCO checks the cursor. That setting is VS Code's screen reader support, and also changes a few other things in the editor. |
+| Pages that draw their text themselves, such as Google Docs | They keep it to themselves. The clipboard below reaches some of them; VOCO wasn't tested in Google Docs itself. |
+| Code editors on web pages | CodeMirror 6 works. Monaco does in its older form where long lines don't wrap; its newer one, Ace and CodeMirror 5 keep their text to themselves. |
+| Java apps built on Swing | Java's bridge to the accessibility service, `libatk-wrapper-java-jni` on Ubuntu and Debian, turned on for the Java the app runs on. A field with an emoji in it can't be fixed. |
+| Terminals, and editors that keep their text to themselves | VOCO can't fix text there. It says so and changes nothing. |
+
+The switch here is **Fix text in more apps** in VOCO's settings. Turn it on.
+Some apps, Firefox among them, notice when you come back to them; close the
+others, such as Chrome, and open them again. The switch turns on your desktop's own
+accessibility support:
+
+- Every app that supports accessibility then shares its text with the programs
+  you run, which costs it some processor time and memory.
+- It stays on, also if you remove VOCO, until you turn it off there.
+- While a screen reader is on, VOCO leaves it on.
+
+To turn it on in Firefox alone, open `about:config` instead, set
+`accessibility.force_disabled` to `-1` and restart Firefox.
+
+### Fix text with the clipboard
+
+Where an app shares nothing even so, VOCO can do what you would do by hand.
+**Fix text with the clipboard** in VOCO's settings allows that; it is off until
+you turn it on. In an app that hides its text, VOCO then selects the text before
+the cursor and copies it. Only when that ends with exactly what it typed does it
+select the wrong words and paste over them. Then it copies the text again to check.
+
+- Text before the cursor, up to 16 pages of it, is on the clipboard for a
+  moment. If you use a clipboard history, it may keep that text. VOCO doesn't,
+  and leaves your last dictation on the clipboard, or, where it isn't sure of the
+  result, sometimes only the words it was changing.
+- You may see text selected for a moment. Don't type until the notification
+  comes: a key you press can replace what is selected. VOCO then says it isn't
+  sure, and undo brings the words back.
+- When the field holds something else, VOCO changes no text, but the cursor may
+  have moved.
+- It works in GNOME's Wayland session with the VOCO panel from version 27, in
+  X11 sessions, KDE Plasma, Sway and Hyprland. The snap can't do it.
+
+| Where, with the switch on | What VOCO does |
+| --- | --- |
+| Terminals, also on a web page, and password fields | Refuses. In Chrome's Secure Shell a few stray characters may appear first. |
+| Remote desktops, virtual machines, games, spreadsheets, also on a web page, Emacs and Vim | Refuses. In a spreadsheet on a web page, another cell may be chosen afterwards. |
+| Kate, KWrite and LibreOffice Writer | Fixes, more slowly: allow about six seconds, or ten for a long dictation. Over 1,200 characters, or with an emoji in the dictation, it refuses. |
+| Impress and LibreOffice's other apps | Refuses on KDE. On GNOME and in X11 sessions LibreOffice shares its text, so it needs no switch. |
+| One-line fields in Chrome and Electron apps | Refuses. **Fix text in more apps** helps there. |
+| Apps and pages where Shift+Page Up doesn't select text. Discord is likely one: that is its shortcut for the oldest unread message. | Refuses. **Fix text in more apps** helps in those that share their text then. |
+| CodeMirror 6, the editor of Obsidian and of many pages, where your dictation's line is the whole text | Refuses: a terminal on a page can look the same. With another line in the text, it fixes. |
+| Text that runs from right to left | May refuse. |
+
+### The fix shortcut on your desktop
+
+- **GNOME on Wayland:** VOCO's panel takes Super+Z along with your dictation
+  shortcut, from panel version 26. After an update, sign out and back in once.
+  Until then VOCO says so once each time it starts, and Super+Z reaches your app
+  instead, where some apps type a z.
+- **X11:** VOCO listens for Super+Z itself.
+- **KDE Plasma on Wayland:** Plasma holds Super+Z for VOCO. You can give it
+  another key under **VOCO** in System Settings → Keyboard → Shortcuts.
+- **Other Wayland desktops:** bind a key to `voco --fix` the way you bound
+  `voco --toggle`. [Install VOCO](install.md#wayland-compositor-shortcuts) gives
+  the lines.
+- **The snap:** it isn't allowed to read other apps' text, so it can't fix any
+  and leaves Super+Z to your apps. Use the `.deb` or RPM to fix text.
+
+When something else on your desktop already uses Super+Z, such as the Forge
+tiling extension for GNOME, VOCO tells you once: bind another key to
+`voco --fix`, one no app acts on. If your dictation shortcut is Super+Z, it stays
+that, and fixing needs a key bound to `voco --fix`.
+
 ## Shortcut
 
 To change the shortcut, choose **Change shortcut** in the tray menu, then
@@ -244,6 +378,7 @@ their menu bar, which takes the pastes that follow. If you chose `Alt+D` or
 | --- | --- |
 | X11 | VOCO registers the shortcut with the desktop. |
 | GNOME 46, 48, 50 or 51 on Wayland | The [VOCO panel](install.md#gnome-panel) handles a `Super+X`, `Alt+D` or `Alt+Shift+D` shortcut and keeps it from the app you are typing in. |
+| KDE Plasma on Wayland, with the `.deb` or RPM | Plasma holds any shortcut for VOCO and keeps it from your apps. Change it in VOCO or in System Settings → Keyboard → Shortcuts, and the other follows. |
 | Other Wayland desktops | Bind a key to `voco --toggle`, as described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts). |
 
 On Wayland without the panel, VOCO can still watch for `Super+X`, `Alt+D` and
@@ -333,7 +468,8 @@ rm -f ~/.config/autostart/voco-login.desktop
   above about 56 kHz.
 - When it pastes, VOCO can't tell a password field from other fields, so don't
   dictate into one. The Chromium extension refuses password fields.
-- VOCO only adds text. It can't correct words after it pastes them.
+- VOCO fixes only its last dictation, and not in every app. See
+  [Fix what VOCO typed](#fix-what-voco-typed).
 - The speech model usually writes a comma or full stop only once it hears the
   next word. Where you pause between sentences, the full stop often comes a word
   late or not at all, with no capital after it; in public test speech, about 6

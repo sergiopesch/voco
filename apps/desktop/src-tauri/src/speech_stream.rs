@@ -150,7 +150,7 @@ fn request_metadata(request: &Value) -> Value {
     // packet. Keep this projection finite even for an invalid IPC request.
     serde_json::json!({
         "op": request["op"].as_str().filter(|op|
-            matches!(*op, "warmup" | "start" | "push" | "finish" | "cancel")
+            matches!(*op, "warmup" | "start" | "push" | "peek" | "finish" | "cancel")
         ).unwrap_or("invalid"),
         "session": request["session"].as_str().filter(|session| session.len() <= 80),
         "seq": request["seq"].as_u64(),
@@ -170,12 +170,29 @@ fn with_configured_settings(
     if request["op"] == "start" {
         if let Some(fields) = request.as_object_mut() {
             let check = fields.remove("words_check") == Some(Value::Bool(true));
+            // A fix leans toward the words VOCO typed last (fix.rs), named by
+            // Rust from what it pasted, never by the webview.
+            let fix = fields.remove("fix_check") == Some(Value::Bool(true));
             let spelling = if check {
                 crate::config::EnglishSpelling::AsRecognised
             } else {
                 spelling()
             };
             let (words, heard) = words();
+            let lean = if fix && !check {
+                crate::fix::lean_words()
+            } else {
+                Vec::new()
+            };
+            // Only a fix is listened to for its text; no start names it here.
+            fields.remove("fix");
+            if fix && !check {
+                let listened_for = crate::fix::listened_for();
+                if !listened_for.is_null() {
+                    fields.insert("fix".into(), listened_for);
+                }
+            }
+            fields.insert("lean".into(), lean.into());
             fields.insert("spelling".into(), spelling.protocol_name().into());
             fields.insert("words".into(), words.into());
             fields.insert(
@@ -185,6 +202,27 @@ fn with_configured_settings(
         }
     }
     request
+}
+
+/// A fix's answer may hold other hearings of the same words. The likeliest that
+/// fits the text takes the place of `text`, and the rest go no further.
+fn with_chosen_hearing(
+    mut response: Value,
+    choose: impl FnOnce(&str, &[crate::fix_hearing::Hearing]) -> String,
+) -> Value {
+    let Some(hearings) = response
+        .as_object_mut()
+        .and_then(|fields| fields.remove("hearings"))
+    else {
+        return response;
+    };
+    if let (Some(text), Ok(hearings)) = (
+        response["text"].as_str(),
+        serde_json::from_value::<Vec<crate::fix_hearing::Hearing>>(hearings),
+    ) {
+        response["text"] = choose(text, &hearings).into();
+    }
+    response
 }
 
 fn exchange(request: Value) -> Result<Value, String> {
@@ -283,6 +321,9 @@ pub async fn speech_stream(request: Value) -> Result<Value, String> {
     let op = request["op"].as_str().unwrap_or_default().to_string();
     if op == "start" {
         crate::update_install::session_starting(&session)?;
+        if request["fix_check"] == true {
+            crate::fix::prepare();
+        }
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
         let request = with_configured_settings(
@@ -294,7 +335,7 @@ pub async fn speech_stream(request: Value) -> Result<Value, String> {
         let started = Instant::now();
         let result = exchange(request);
         crate::performance::speech_exchange(&metadata, &result, started.elapsed());
-        result
+        result.map(|response| with_chosen_hearing(response, crate::fix::heard_as))
     })
     .await
     .map_err(|_| "worker task failed".to_string())
@@ -420,6 +461,19 @@ mod tests {
             saved,
         );
         assert_eq!(not_a_check["spelling"], "american");
+        assert_eq!(not_a_check["lean"], serde_json::json!([]));
+        // A fix keeps the spelling and the list, and leans toward what VOCO
+        // typed last: words Rust adds, which the webview can't name.
+        let fix = with_configured_settings(
+            serde_json::json!({"op":"start", "session":"fixture", "seq":0, "fix_check": true,
+                "words": ["named"], "lean": ["named"]}),
+            || EnglishSpelling::American,
+            saved,
+        );
+        assert_eq!(fix["spelling"], "american");
+        assert!(fix.get("fix_check").is_none());
+        assert_eq!(fix["words"], serde_json::json!(["GitHub", "New Zealand"]));
+        assert!(!fix["lean"].as_array().unwrap().contains(&"named".into()));
         for op in ["push", "finish", "cancel", "warmup"] {
             let request = with_configured_settings(
                 serde_json::json!({"op":op, "session":"fixture", "seq":1}),

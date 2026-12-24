@@ -149,7 +149,7 @@ try {
 
     // Say it in Settings: VOCO shows what it heard, learns the version it's taught,
     // shows it under the entry, and forgets it when asked.
-    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub'], myWordsHeard: [] });
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub'], myWordsHeard: [], fixWithClipboard: false });
     const siobhan = page.getByRole('list', { name: 'My words' }).getByRole('listitem').filter({ hasText: 'Siobhán' });
     await page.evaluate(() => { window.heardNext = 'Shivon.'; });
     await page.getByRole('button', { name: 'Say it: Siobhán' }).click();

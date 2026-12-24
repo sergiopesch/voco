@@ -21,6 +21,8 @@ export function presentation(state) {
         // Grabbed at every status; only chords passive evdev also observes.
         shortcutAccelerator: ['<Super>x', '<Alt>d', '<Alt><Shift>d'].includes(state.shortcutAccelerator)
             ? state.shortcutAccelerator : null,
+        // A VOCO from before the fix shortcut names none, so nothing is grabbed for it.
+        fixAccelerator: state.fixAccelerator === '<Super>z' ? '<Super>z' : null,
     };
 }
 export function barScales(level) {

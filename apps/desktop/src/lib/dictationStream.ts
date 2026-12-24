@@ -1,6 +1,8 @@
 // Speech worker stream: serializes bounded audio IPC and append-only delivery.
 // dictationRecording.ts owns capture and recovery; each paste goes to whatever has focus.
 import { invoke } from "@tauri-apps/api/core";
+import { calculateVisualAudioLevelFromSamples } from "./audioLevel";
+import { FIX_LISTEN } from "./fixListen";
 import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
@@ -49,6 +51,17 @@ export function desktopChunk(suffix: string): string {
  * cadence of recognition. Counted in audio, so it can't fire while the worker
  * catches up on speech it hasn't recognized yet. */
 export const QUIET_RELEASE_S = 0.75;
+
+/** The most audio that may wait for the recognizer. A dictation further behind
+ * would go on typing words said long ago. A fix types nothing meanwhile and is
+ * never longer than FIX_LISTEN.longestMs, so on a busy machine it finishes late
+ * instead. */
+const BEHIND_S = 3;
+const FIX_BEHIND_S = FIX_LISTEN.longestMs / 1000 + BEHIND_S;
+
+/** The silence the worker feeds the recognizer for a `peek` (PEEK_S in
+ * streaming.py). */
+const PEEKED_S = 1.12;
 
 /** Whether text ends a sentence: its last character is . ? ! or …, perhaps
  * followed by closing quotes or brackets. Stop leaves a space after one; a text
@@ -157,6 +170,9 @@ export class DictationStream {
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
   private revised = false;
+  // A fix's words, asked for once the speaker went quiet. Until they speak
+  // again the quiet is held here, and Stop then has nothing left to ask.
+  private peek: { text: string | null; held: Float32Array[] } | null = null;
   private signalFailure: () => void = () => {};
   private readonly failed = new Promise<void>((resolve) => { this.signalFailure = resolve; });
 
@@ -200,8 +216,9 @@ export class DictationStream {
     private onPreview: (event: DesktopStreamEvent, durationMs?: number) => void,
     private dictationSessionId?: number,
     private recordDeliveryQuality = true,
-    /** A Say it check, which Rust starts as recognized, without spelling. */
-    private wordsCheck = false,
+    /** A Say it check, which Rust starts as recognized, without spelling,
+     * or a fix, which Rust starts leaning toward the words VOCO typed last. */
+    private check: "words" | "fix" | false = false,
     /** For desktop paste, which ends each live chunk inside the words
      * (`desktopChunk`); a browser field appends exactly instead. */
     private spacesInsidePastes = false,
@@ -244,10 +261,12 @@ export class DictationStream {
     const rate = this.rate;
     const seq = this.seq++;
     const queuedAt = performance.now();
+    const peek = this.peek;
     const seconds = (audio?.length ?? 0) / rate;
     this.queuedSeconds += seconds;
-    if (this.queuedSeconds > 3) {
-      this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
+    const fix = this.check === "fix";
+    if (this.queuedSeconds > (fix ? FIX_BEHIND_S : BEHIND_S)) {
+      this.fail(new Error(`Recognition fell more than ${fix ? "fifteen" : "three"} seconds behind, so VOCO stopped transcribing.`), "backlog_limit");
       return;
     }
     const sampleStart = this.enqueuedSamples;
@@ -257,11 +276,22 @@ export class DictationStream {
       let phase = "transport_failed";
       try {
         if (this.cancelled || this.failure) return;
+        if (op === "finish" && peek && peek.text !== null) {
+          this.finishResponded = true;
+          this.latestSeq = seq;
+          this.latest = peek.text;
+          this.observed(peek.text);
+          this.deliver();
+          // Only the worker's session is left, and nothing waits for its end.
+          void invoke("speech_stream", { request: { op: "cancel", session: this.session, seq, dictation_session_id: this.dictationSessionId } }).catch(() => {});
+          return;
+        }
         const queueAgeMs = performance.now() - queuedAt;
         this.maxQueueAgeMs = Math.max(this.maxQueueAgeMs, queueAgeMs);
         const response = await invoke<{ text: string | null; mode: string; session: string; seq: number }>("speech_stream", {
           request: { op, audio_f32: audio && packSamples(audio), rate, session: this.session, seq, dictation_session_id: this.dictationSessionId, queue_age_ms: queueAgeMs, sample_start: sampleStart, sample_end: sampleEnd,
-            ...(op === "start" && this.wordsCheck ? { words_check: true } : {}) },
+            ...(op === "start" && this.check === "words" ? { words_check: true } : {}),
+            ...(op === "start" && this.check === "fix" ? { fix_check: true } : {}) },
         });
         // A stream that failed takes no late answer: finish() doesn't wait for
         // one, and its words would go out after the dictation had ended.
@@ -271,6 +301,11 @@ export class DictationStream {
           throw new Error("Unexpected recognizer response");
         }
         this.respondedSamples += audio?.length ?? 0;
+        if (op === "peek") {
+          if (typeof response.text !== "string" || !peek) throw new Error("Invalid recognizer text");
+          peek.text = response.text;
+          return;
+        }
         if (op === "finish") this.finishResponded = true;
         if (op === "push" && (response.text === null || response.text === this.latest)) this.quiet(audio?.length ?? 0);
         if (response.text === null) return;
@@ -289,7 +324,9 @@ export class DictationStream {
           }));
         }
         phase = "prefix_revision";
-        appendOnlySuffix(this.latest, text);
+        // At its end Rust may choose another hearing of a fix than the pushes
+        // showed (fix_hearing.rs).
+        if (!(fix && op === "finish")) appendOnlySuffix(this.latest, text);
         if (text !== this.latest) {
           this.hypothesisCount++;
           this.latestAt = performance.now();
@@ -317,6 +354,8 @@ export class DictationStream {
 
   private deliver() {
     if (this.delivering || this.halted()) return;
+    // A fix's words go out whole or not at all: the last ones may replace them.
+    if (this.check === "fix" && !this.finishResponded) return;
     this.delivering = true;
     this.delivery = (async () => {
       let pendingSince: number | null = null;
@@ -429,6 +468,27 @@ export class DictationStream {
     this.capturedSamples += audio.length;
     this.captureRate = rate;
     this.rate = rate;
+    if (this.peek) {
+      if (calculateVisualAudioLevelFromSamples(audio) < FIX_LISTEN.quietLevel) {
+        this.peek.held.push(audio.slice());
+        return;
+      }
+      // The speaker goes on: the recognizer hears the pause they made, less
+      // the silence it was fed already.
+      const { held } = this.peek;
+      this.peek = null;
+      let fed = Math.round(rate * PEEKED_S);
+      for (const quiet of held) {
+        const skipped = Math.min(fed, quiet.length);
+        fed -= skipped;
+        this.packetize(quiet.subarray(skipped));
+      }
+    }
+    this.packetize(audio);
+  }
+
+  private packetize(audio: Float32Array) {
+    const rate = this.rate;
     // Ten bounded requests per second amortize JSON/IPC work on busy desktops.
     // This adds at most 100 ms of packet collection; Stop flushes the tail below.
     // The independent three-second backlog limit and sample accounting remain.
@@ -444,6 +504,24 @@ export class DictationStream {
       offset = end;
       if (this.filled === count) this.schedule("push", this.takePacket()!);
     }
+  }
+
+  /** How much audio still waits for the recognizer. */
+  behindMs(): number {
+    return this.queuedSeconds * 1000;
+  }
+
+  /** A fix's words so far, as finish would write them, asked for while the
+   * speaker is quiet. The session stays open for whatever they say next. Null
+   * when they spoke again first, or the recording ended. */
+  async peekWords(): Promise<string | null> {
+    if (this.check !== "fix" || this.ending || this.cancelled || this.failure || this.peek) return null;
+    const tail = this.takePacket();
+    if (tail) this.schedule("push", tail);
+    const peek = this.peek = { text: null, held: [] };
+    this.schedule("peek");
+    await Promise.race([this.pending, this.failed]);
+    return this.peek === peek ? peek.text : null;
   }
 
   enqueue() {

@@ -234,6 +234,16 @@ try {
     await page.locator('.voco-setup__handoff').getByText(startsAtLogin, { exact: true }).waitFor();
     assert.doesNotMatch(await handoffCopy(), /from your app launcher/);
     assert.deepEqual(await saves(), []);
+    // The fix shortcut is named only once a press of it reaches VOCO.
+    assert.doesNotMatch(await handoffCopy(), /gets a word wrong/);
+    await page.evaluate(() => {
+        const base = window.nativeHandlers.getRuntimeDiagnostics;
+        window.nativeHandlers.getRuntimeDiagnostics = (args) => ({ ...(base ? base(args) : { sessionType: 'x11-or-other',
+            typeSimulation: { available: true, missingCommands: [] }, clipboard: { available: true, missingCommands: [] },
+            ibusShortcut: { setupState: 'not-installed', available: false }, desktopInput: { available: true, detail: '' },
+            shortcut: { hotkey: 'Super+X', route: 'global-shortcut', state: 'available', detail: '' } }), fixShortcut: 'Super+Z' });
+    });
+    await page.getByText('If VOCO gets a word wrong, press', { exact: false }).waitFor({ timeout: 5000 });
     await shot('setup-ready-starts-at-login');
     await load({ login: true, config: { startAtLogin: false } });
     await page.getByRole('button', { name: 'Skip for now', exact: true }).click();

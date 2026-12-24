@@ -45,6 +45,23 @@ export async function loginStartByHand(): Promise<LoginStartByHand | null> {
   return invoke<LoginStartByHand | null>("login_start_by_hand");
 }
 
+/** The desktop's accessibility support, which lets VOCO fix text in apps that
+ * otherwise keep theirs to themselves. The desktop's setting, not VOCO's. */
+export interface TextSharing {
+  on: boolean;
+  /** A screen reader needs it, so VOCO won't turn it off. */
+  screenReader: boolean;
+}
+
+/** Null where there is nothing to switch, as in the snap. */
+export async function textSharing(): Promise<TextSharing | null> {
+  return invoke<TextSharing | null>("text_sharing");
+}
+
+export async function setTextSharing(on: boolean): Promise<TextSharing> {
+  return invoke<TextSharing>("set_text_sharing", { on });
+}
+
 export interface MicrophoneAccess {
   allowed: boolean;
   /** What to do about it, when not allowed. */
@@ -316,4 +333,26 @@ export async function getRuntimeDiagnostics(): Promise<RuntimeDiagnostics> {
 
 export async function syncPanelLevel(epoch: number, level: number): Promise<void> {
   return invoke("sync_panel_level", { epoch, level });
+}
+
+/** What a fix did: Rust places the words said again in what VOCO typed last
+ * and changes the field only where it is sure (fix.rs). The message names no
+ * words. */
+export interface FixReport {
+  outcome: "fixed" | "unchanged" | "uncertain";
+  message: string;
+}
+
+/** Why a fix has nothing to work on, or null. */
+export async function fixProblem(): Promise<string | null> {
+  return invoke<string | null>("fix_problem");
+}
+
+/** Whether these words, heard so far, would change the text. */
+export async function fixReady(heard: string): Promise<boolean> {
+  return invoke<boolean>("fix_ready", { heard });
+}
+
+export async function fixText(heard: string): Promise<FixReport> {
+  return invoke<FixReport>("fix_text", { heard });
 }

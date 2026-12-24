@@ -59,7 +59,7 @@ Both packages install these paths:
 | Path | Contents |
 | --- | --- |
 | `/usr/bin/voco` | The app |
-| `/usr/lib/voco/speech/` | The worker (`stream_worker.py` and its modules), the model in `models/`, the native libraries in `lib/`, `libbench_nemo_pool.so`, the two identity receipts and `MANIFEST.json` |
+| `/usr/lib/voco/speech/` | The worker (`stream_worker.py` and its modules), the model in `models/`, the native libraries in `lib/`, `libbench_nemo_pool.so`, `libvoco_fix.so`, the receipts and `MANIFEST.json` |
 | `/usr/lib/udev/rules.d/70-voco-uinput.rules` | The [`/dev/uinput` rule](#wayland-paste-keys) for the active local session |
 | `/usr/lib/modules-load.d/voco-uinput.conf` | Loads the `uinput` module at boot |
 | `/usr/libexec/voco-browser-host` | The native messaging host for the [Chromium extension](../integrations/chromium/README.md) |
@@ -89,7 +89,9 @@ still take focus.
 The entry runs `/usr/bin/voco` by its full path and lists
 `org_kde_kwin_keystate` in `X-KDE-Wayland-Interfaces`: KDE Plasma 6.3 to 6.5
 tell a program which modifiers are held only when its entry names that
-interface and the program's own path. The snap's entry, which snapcraft writes,
+interface and the program's own path. It lists
+`org_kde_plasma_window_management` too, which says which window has the
+keyboard, for a fix in an app that shares no text. The snap's entry, which snapcraft writes,
 runs `voco`. `npm run verify:devops` checks these fields.
 
 ## Documentation and licenses
@@ -106,6 +108,7 @@ runs `voco`. `npm run verify:devops` checks these fields.
   `runtime/notices/`.
 - `vendor/`: the license, patch and upstream record of each vendored crate.
 - `README.md`, `AGENTS.md` and `docs/`, without `docs/guide/` and `docs/testing/`.
+  The area rules `AGENTS.md` links to, in `.claude/rules/`, are only in the source.
 - `report-performance.py` and `report-speech-performance.py`, which summarize
   the opt-in [performance logs](troubleshooting.md#performance-logs).
 
@@ -333,6 +336,7 @@ them. A complete package needs these in `runtime/speech/`:
 - `models/nemotron-speech-streaming-en-0.6b.q8_0.gguf`
 - `libbench_nemo_pool.so`
 - `lib/`, the native libraries with their relative version links
+- `libvoco_fix.so`, the search that hears a fix, and its receipt `FIX-BUILD.json`
 
 `setup.sh --install` and `assemble-release.sh` stop when one is missing. The
 worker's Python files, `MODEL-IDENTITY.json` and `NATIVE-BUILD.json` are tracked,
@@ -347,8 +351,11 @@ against the SHA-256 written in the script and extracts it with `dpkg-deb`. It
 verifies the speech payload with `scripts/verify-speech-payload.py`, checks that
 the package's `NATIVE-BUILD.json` equals the checkout's, and copies `models/`,
 `lib/` and `libbench_nemo_pool.so` into `runtime/speech/`. Any mismatch stops
-it; it never falls back to another download. It needs curl, dpkg-deb, python3
-and network access. CI runs it in the Rust Check & Test and Application jobs
+it; it never falls back to another download. Then it fetches the NeMo-Speech.cpp
+and ggml commits that `NATIVE-BUILD.json` names from GitHub, and builds
+`libvoco_fix.so` with `runtime/native/build_fix.py` against the copied
+libraries. It needs curl, dpkg-deb, python3, git, a C++ compiler and network
+access. CI runs it in the Rust Check & Test and Application jobs
 and in the Debian 13 and Fedora 44 runtime jobs.
 
 The model VOCO ships is NVIDIA's GGUF with one metadata entry added:
@@ -380,7 +387,8 @@ copy of the tokenizer instead, which must have the pinned SHA-256 too.
 
 To rebuild the native libraries instead, follow
 [Native runtime](../runtime/native/README.md). A rebuild replaces `lib/`,
-`libbench_nemo_pool.so` and `NATIVE-BUILD.json` together. The recipe doesn't
+`libbench_nemo_pool.so` and `NATIVE-BUILD.json` together, and then needs
+`libvoco_fix.so` built again. The recipe doesn't
 convert the model, so the model always comes from a published package, with the
 tokenizer added as above.
 

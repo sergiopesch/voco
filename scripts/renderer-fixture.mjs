@@ -227,6 +227,7 @@ export const installRendererMocks = (page, { worklet = false } = {}) => page.add
         englishSpelling: 'british',
         myWords: [],
         myWordsHeard: [],
+        fixWithClipboard: false,
     };
     window.nativeHandlers = {};
     window.nativeCall = async (name, args) => {

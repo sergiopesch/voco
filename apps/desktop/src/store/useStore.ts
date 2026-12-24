@@ -10,7 +10,7 @@ import type {
   UpdateCheckState,
 } from "@/types";
 
-export type DictationPurpose = "cursor" | "onboarding" | "words";
+export type DictationPurpose = "cursor" | "onboarding" | "words" | "fix";
 
 export function deriveSurfaceForConfig(
   currentSurface: AppSurface,

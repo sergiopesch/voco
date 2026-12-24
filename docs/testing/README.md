@@ -68,9 +68,9 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
 | `node --test scripts/test-panel-model.mjs` | The GNOME companion's presentation model, in Node |
 
-`VOCO_RENDERER_EVIDENCE_DIR` receives screenshots and results. The microphone,
-native-capture and brand-motion suites require it and create it, so name a new
-directory whose parent exists.
+`VOCO_RENDERER_EVIDENCE_DIR` receives screenshots and results. Every suite here
+but the dictation, exact-field and panel ones requires it and creates it, so name
+a new directory whose parent exists.
 
 ## Isolated desktop suites
 
@@ -93,6 +93,8 @@ Suites that type through VOCO's virtual keyboard also need the
 | `--native-wayland` | `test-native-wayland.sh` | Real Wayland surfaces in headless Weston; with `VOCO_WAYLAND_APP_BINARY`, the app starting, opening and quitting from its tray. A run whose Weston died by a signal is run again, five times at most, and keeps that attempt's evidence in `compositor-crash-N/` |
 | `--native-pulse-latency` | `test-native-capture-pulse-latency.py` | VOCO's C capture from a private PulseAudio whose fixture source carries the `object.serial` PipeWire would set: a short clip, a long clip, and a starved run that must fail with `capture-duration-deficit` |
 | `--application-delivery`, `--browser-delivery` | `test-application-delivery.sh` | Paste into desktop programs and into Chromium, below |
+| `--fix-shortcuts` | `test-application-delivery.sh` with `VOCO_NATIVE_APP_BINARY` | With a scripted recognizer: the same fixes in KDE's KWin, whose own shortcut service holds VOCO's keys, with System Settings' changes to them, and fast Super+Z presses while VOCO types on X11, none of which may be lost or reach the field |
+| `--fix-application` | `test-application-delivery.sh` with `VOCO_NATIVE_APP_BINARY` | The app fixing its last dictation by voice in a nested GNOME Wayland session: Super+X and Super+Z through the companion, `voco --fix`, a held key, and a fix that ends a running dictation, in GTK 3, GTK 4 and WebKitGTK fields (`test-fix-gnome.py`). `VOCO_FIX_FIELDS` adds `firefox`, in the browser `VOCO_FIX_FIREFOX` names, which VOCO asks with keys, and `foot`, a terminal it must refuse. `VOCO_DELIVERY_PLATFORM=sway` runs the same steps in Sway, whose own bindings run `voco --toggle` and `voco --fix` |
 | `--full-application` | `test-native-desktop.sh` with `VOCO_NATIVE_APP_BINARY` | The app capturing a clip from a private PulseAudio and pasting into GTK fields |
 | `--browser-application`, `--browser-toolbar` | `test-browser-full-app.sh`, `test-browser-toolbar-app.sh` | The app, extension and host dictating into an exact Chromium field, started with Alt+Shift+V or the toolbar button |
 
@@ -108,7 +110,7 @@ against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application`
 runs in a private X11 session with a PulseAudio fixture. The fixture's source
 carries a PipeWire serial, as every source of PipeWire's PulseAudio service
 does, so VOCO's own recorder captures, and each case fails if another did. It
-has fifteen cases:
+has sixteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -167,6 +169,15 @@ has fifteen cases:
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
   apart must start and stop a dictation.
+- **`fix`:** synthetic speech from `tests/fixtures/fix-speech` dictates a
+  sentence, then says parts of it again after Super+Z. The field must hold
+  exactly the fixed text, and each fix must say so in one notification that
+  names none of its words. It covers a fix that ends by itself and one ended by
+  a second press or by the dictation shortcut, silence, words that belong
+  nowhere or change nothing, a held Super+Z and held `voco --fix` runs at two
+  repeat delays, a new dictation right after a fix, a fix that ends a running
+  dictation, VOCO's own window open, the screen lock while a fix listens and
+  before one, and a press with nothing to fix, which must not listen.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
   itself once it's ready, with no second launch. The harness then tells the
@@ -213,6 +224,82 @@ VOCO's own keyboard couldn't create it, and no bridge runs. CI runs
 release build of the test executable. `VOCO_DELIVERY_EVIDENCE_DIR` receives `results.json`,
 the bridge's `uinput-bridge.jsonl` and failure screenshots.
 
+### Fix suites
+
+These make real fixes in real fields, in private headless sessions on a throwaway
+home, with synthetic text. CI doesn't run them; it runs the whole path from the
+key to the field with `--fix-application`, `--fix-shortcuts` and the full-application `fix` case.
+
+| Script | Fields | Sessions |
+| --- | --- | --- |
+| `test-application-delivery.sh` with `VOCO_DELIVERY_SUITE=fix` | GTK 3, GTK 4 and WebKitGTK, by the app itself from the key to the changed text (`test-fix-gnome.py`) | `VOCO_DELIVERY_PLATFORM`: `gnome-wayland`, nested on GNOME 46 and 48 and headless from 49, or with `VOCO_DELIVERY_SHELL_MODE=headless`; `sway`; `labwc`; `kwin`, KWin alone in a private X server; or `x11`, a bare X server, or with `VOCO_DELIVERY_WM` Xfce's `xfwm4` or Cinnamon's `muffin` on it. In KWin and labwc, `fixtures/uinput-shim.c` stands in for the kernel's `/dev/uinput`, which shows nothing of its permission, and a last part changes VOCO's keys as System Settings does and gives Super+Z to another program. `VOCO_FIX_RECOGNIZER=scripted` puts `fixtures/scripted-worker.py` in the model's place, for a machine too busy to run it: that proves the keys and the change, not recognition. `VOCO_FIX_RACE` is how many fast Super+Z to press while VOCO types, and `VOCO_FIX_SOAK` how many mixed cycles of dictating and fixing to run in one session. `VOCO_FIX_LAYOUT` names the keyboard layout, such as `de` or `ru,us`; `VOCO_FIX_STALL` stops the app as VOCO goes to change its text; and `VOCO_FIX_OLD_PANEL` names an older panel's folder, which VOCO must tell the person about |
+| `test-fix-text.py` | GTK 3 and GTK 4 entries and text views, gedit, GNOME Text Editor and a WebKitGTK textarea. Password and read-only fields must refuse. Its cases include text before the dictation in other scripts, repeated or long, turning away, typing or stopping the app during the fix, and undo after it | GNOME on Wayland |
+| `test-fix-text-browsers.py` | Text areas, inputs, password inputs and editable elements in Chromium, Electron, Firefox and WebKitGTK, and VS Code's editor, with the keys moved to another window, the address bar or the find bar too. The page reports itself; VS Code's file on disk says what a fix did | GNOME on Wayland. `VOCO_FIX_SESSION` picks the session's accessibility: `ubuntu` (default), `bare`, `enabled`, `enabled-late` or `gsettings` |
+| `test-fix-text-native.py` | Qt 5, Qt 6 and Qt Quick fields, Kate, KWrite, FeatherPad, Konsole, LibreOffice Writer, Calc and Impress, a Writer comment, Evolution, Thunderbird, renaming in GNOME Files, GNOME's own search, Kate's and Okular's find bars and Dolphin's filter. It undoes the fixes, fixes twice and dictates into the fields again | `VOCO_FIX_SESSION` is `gnome-wayland` (default), `kwin-wayland`, `x11` or `login` (below). On X11, `VOCO_FIX_OWN_PASTE=1` leaves the copy and the keys to VOCO. `VOCO_FIX_PATIENCE` gives each window more seconds to open |
+| `test-fix-login.sh` | The first row's suite, with a scripted recognizer | The Wayland login it runs in, below |
+| `test-fix-text-terminals.py` | xterm, Konsole, GNOME Terminal, a VTE window, kitty, foot and Alacritty, each running bash, zsh, fish, Python, `cat`, Vim, `less` and a program that writes down every byte it gets. Nothing may run or change; `TOLD` marks a terminal passed off as an unknown app that handed its program the keys | GNOME on Wayland |
+| `test-text-sharing.sh` | None: it moves **Fix text in more apps** on and off through VOCO's code and reads the desktop's setting back | A private session bus |
+
+Each takes the library's test binary, whose path `cargo test --locked --lib --no-run`
+prints, and the Python scripts a session of their own:
+
+```bash
+export XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
+VOCO_FIX_FIELDS=4-textview VOCO_FIX_CASES="fixes undo" \
+  dbus-run-session -- /usr/bin/python3 scripts/test-fix-text.py TEST_BINARY
+```
+
+`VOCO_FIX_KEYS=1` lets a fix in an app that shares no text ask with keys, as the
+desktop app does with **Fix text with the clipboard** on; without it such an app
+refuses. The harness then sends the keys
+and answers which window has them, so VOCO's own keyboards and the companion need
+their own suites. `MOVED` marks a refusal that left the text alone but moved the
+caret or the selection.
+
+`VOCO_FIX_SESSION=login` and `test-fix-login.sh` run in the desktop login they are
+started in, where VOCO copies, types and finds the window by itself, with its own
+`/dev/uinput` keyboard or the compositor's keys. They type into that login, so run
+them only on a machine you throw away, such as a virtual machine; an emulated one
+without KVM is enough. It is the only way to try Hyprland, which draws on a kernel
+display and never inside another desktop.
+
+- Start them from the login's own user manager (`systemd-run --user --pipe`).
+  VOCO refuses to type for a process of an SSH login.
+- `VOCO_FIX_SLOWNESS` lengthens every wait on a slow machine, and the scripted
+  recognizer then writes in fewer pastes.
+- On KDE Plasma from 6.4 give the harness wl-clipboard 2.3 or later: an earlier
+  one's window takes the focus from the field under test.
+
+`VOCO_FIX_FIELDS` and `VOCO_FIX_CASES` narrow a run. A name the script doesn't
+know ends it with the names it takes, and so does a run that tried nothing.
+`VOCO_FIX_REPEATS` repeats them in `test-fix-text.py` and
+`test-fix-text-native.py`. A refusal where a fix was possible, by an app that
+hides its text, is counted apart and never as passed. Report each platform and
+accessibility condition apart. `/usr/bin/python3` needs python3-gi and
+gir1.2-atspi-2.0.
+
+As in VOCO, each run looks for the field while the person would speak, for
+`VOCO_FIX_SPEAK_MS`, 800 by default; the `-speaking` cases turn away or type in
+that time. A run's `ms` is how long the fix took after that and `copyMs` the part
+of it that is the harness's own clipboard, not VOCO's. In
+`test-fix-text-browsers.py`, `VOCO_FIX_PAGES` names a folder of further pages,
+such as editors' own builds, each a field by its file's name; the
+[stand-ins](../../research/fix-more-apps-2026-12/README.md) for Slack, Discord,
+Google Docs, Google Sheets and others are such pages. A page whose name ends in
+`sheet` holds cells and runs only the `cell` case. `VOCO_FIX_URLS` names real web
+apps this machine serves, for fields `electron-NAME`.
+
+`VOCO_FIX_BUSY=3` runs a session and its apps on one processor beside three
+programs that never rest, as on a busy machine. `VOCO_FIX_STUTTER=100,300` lets
+the app under test run for 100 ms and stops it for 300, again and again, as an app
+that hangs for moments. The case `pieces` in `test-fix-text-native.py` fixes
+nothing: it types a dictation of twelve pieces and wants each once, in order, the
+last one on the clipboard while VOCO runs, and says what the clipboard holds after
+it quit. What the person does during a fix
+by keys, at random moments and right after each run of keys, is
+[`meanwhile.py`](../../research/fix-keys-robust-2026-12/meanwhile.py)'s: keys, and
+clicks elsewhere in the text. It prints how each try ended.
+
 ### The uinput bridge
 
 On Wayland VOCO pastes through its own uinput keyboard, which a compositor reads
@@ -228,7 +315,8 @@ them to its focused window. Keyboards come and go with each VOCO process. Only
 Shift+Insert is accepted. Any other key, a dropped
 event, or a keyboard that leaves before its grab or in the middle of a paste is
 rejected; the bridge then replays nothing more and the suite fails. So is a
-keyboard that declares any key but Shift and Insert: the bridge reads each
+keyboard that declares other keys than Shift, Insert and those of a fix by keys
+(`chord_keys.rs`), which the bridge doesn't replay: it reads each
 device's key bitmap (`EVIOCGBIT`) as it grabs it, so an extra key fails the suite
 even if VOCO never sends it.
 
@@ -251,8 +339,10 @@ which sets each selection through the private Shell probe.
 ### The portal suite
 
 `test-gnome-portals.sh` proves the snap's typing through GNOME's portal and
-its shortcut through GNOME's keyboard shortcuts (AGENTS.md, Delivery and
-Shortcut). It needs GNOME Shell 50 and a lib test binary:
+its shortcut through GNOME's keyboard shortcuts
+([paste keys](../../.claude/rules/paste-keys.md) and
+[the snap's shortcut](../../.claude/rules/snap-shortcut.md)). It needs GNOME
+Shell 50 and a lib test binary:
 `cargo test --locked --lib --no-run` prints its path. In the namespace it
 starts PipeWire, a headless Shell with XWayland and the `gnome-portal-probe`
 extension, xdg-desktop-portal with its GNOME backend, and GNOME's media keys
@@ -335,6 +425,15 @@ into the worker to compare changes, as [TypeSafe evaluation](typesafe-evaluation
 describes. `--words FILE` sends a My words list, and optionally taught versions,
 with every session start. Neither `npm test` nor CI runs it.
 
+`scripts/evaluate-fix-speech.py` measures fixing by voice through the real
+worker and the shipped word list and rule: it dictates made-up sentences with
+flite's voices, plants a wrong word, says the phrase again and counts right
+fixes, refusals and changes anywhere else. `--says 'No, {}'` says words around the
+phrase, and `--everyday tests/fixtures/fix-speech/everyday.json` says everyday
+fixes in fifteen ways and counts what each does. Synthetic voices compare one version
+with another; they don't say how well VOCO hears people. Neither `npm test` nor
+CI runs it.
+
 `scripts/check-speech.sh` runs the speech evidence in one command, after
 `scripts/provision-ci-speech.sh`, with Python's psutil and Node:
 
@@ -391,7 +490,7 @@ requests into it, on Ubuntu 24.04 unless the table says otherwise. Evidence arti
 | Job | Runs | Artifact |
 | --- | --- | --- |
 | Code Guide | The [Inside VOCO](../guide/README.md) guide's server, catalog and lesson tests | None |
-| RustSec Audit | `cargo audit` with cargo-audit 0.22.2 | None |
+| RustSec Audit | `cargo audit` with cargo-audit 0.23.0 | None |
 | Frontend Checks | `verify:devops`, `verify:security`, `check`, `lint` and `npm test`; the installer suites again in a German locale, where Bash writes times with a decimal comma; the spelling table against the pinned VarCon file and the everyday words against the pinned 12dicts files; the renderer suites, the panel model and the exact-field suite; the GNOME companion; both delivery suites on `x11`; the IBus engine, native desktop and native Wayland suites; the frontend build, and desktop entry and AppStream validation | `native-desktop-evidence` |
 | Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, VOCO's keyboard typing in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
 | Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites on `gnome-wayland` through the release build's production paste and the uinput bridge, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
@@ -444,5 +543,11 @@ runtime report holds local paths; remove them before you share it.
   model, program or dependency is never a pass.
 - Keep failures and the number of attempted trials, not only the successes, and
   give each run a new evidence directory.
+- Keep diagnostic DOM logging out of latency measurements in browser tests:
+  repeatedly copying a growing transcript can stall the page it measures.
+- In optimization work, keep deterministic timing and accuracy apart from
+  semantic judgments, and keep baseline and candidate identities, missing
+  measurements and rejected experiments
+  ([TypeSafe evaluation](typesafe-evaluation.md)).
 - Hosted CI never assembles the NVIDIA package or signs anything. The maintainer
   does both locally, as the [release process](../release-process.md) describes.

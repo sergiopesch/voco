@@ -1,0 +1,46 @@
+TRY {"field": "firefox-textarea", "x": "after", "at": 0, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 762, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 1, "events": [106, 16], "verdict": "right", "reason": null, "ms": 2820, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 2, "events": [50, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "ms": 1188, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 3, "events": [78, 34], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2697, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 4, "events": [96, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2685, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 5, "events": [96, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2664, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 6, "events": [96, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2683, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 7, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2653, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 8, "events": [136, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2812, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 9, "events": [110, 90], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2390, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 10, "events": [106, 94], "verdict": "right", "reason": null, "ms": 2788, "text": "Dear Sam, meet me at the pier on Fridayx ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "after", "at": 11, "events": [106, 98], "verdict": "right", "reason": null, "ms": 2814, "text": "Dear Sam, meet me at the pier on Fridayx ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 0.26872848822480244, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 755, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 1.6948674738744653, "events": [136, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2784, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 1.527549237953228, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2587, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 0.5101380514788434, "events": [28, 4], "verdict": "refused, as it was", "reason": "moved", "ms": 701, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 0.9908701741838819, "events": [96, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2625, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 0.8989821295774763, "events": [78, 34], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2612, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 1.303185945445526, "events": [96, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 2666, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 1.5774467022710263, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2696, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 0.1877191735484698, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 730, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 0.05669495304401262, "events": [28, 1], "verdict": "refused, as it was", "reason": "moved", "ms": 723, "text": "Dear Sam, meet me at the beach on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 1.6715302078397394, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 2866, "text": "Dear Sam, meet me at the pier on Friday x", "undone": null}
+TRY {"field": "firefox-textarea", "x": "between", "at": 0.8655341358101067, "events": [78, 34], "verdict": "not sure, fixed", "reason": "a key replaced words, which were put back", "ms": 2612, "text": "Dear Sam, meet me at the xpier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 1.524560164915884, "events": [154, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 6066, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 0.004212106702221385, "events": [16, 1], "verdict": "refused, as it was", "reason": "notActiveWindow", "ms": 1566, "text": "Dear Sam, meet me at the beach on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 0.8907743881096029, "events": [50, 34], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "ms": 2541, "text": "Dear Sam, meet me at the beach on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 1.4430800646815651, "events": [96, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "ms": 5477, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 0.4575244425409053, "events": [16, 1], "verdict": "refused, as it was", "reason": "notActiveWindow", "ms": 1474, "text": "Dear Sam, meet me at the beach on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 1.8905413911078446, "events": [136, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 6290, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 1.8028549152229671, "events": [136, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "ms": 5821, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 0.06117996606710707, "events": [16, 1], "verdict": "refused, as it was", "reason": "notActiveWindow", "ms": 1243, "text": "Dear Sam, meet me at the beach on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 0.0508917219869216, "events": [28, 1], "verdict": "refused, as it was", "reason": "notShared", "ms": 2347, "text": "Dear Sam, meet me at the beach on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 1.0828249455869932, "events": [56, 42], "verdict": "not sure, fixed", "reason": "the window after the paste", "ms": 2475, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 1.8782983255570211, "events": [106, 90], "verdict": "right", "reason": null, "ms": 2866, "text": "Dear Sam, meet me at the pier on Friday ", "undone": null}
+TRY {"field": "firefox-textarea", "x": "click", "at": 0.7624084753764249, "events": [50, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "ms": 2435, "text": "Dear Sam, meet me at the beach on Friday ", "undone": null}
+COUNT after not sure, as it was 1
+COUNT after not sure, fixed 7
+COUNT after refused, as it was 1
+COUNT after right 3
+COUNT between not sure, fixed 8
+COUNT between refused, as it was 4
+COUNT click not sure, as it was 2
+COUNT click not sure, fixed 5
+COUNT click refused, as it was 4
+COUNT click right 1

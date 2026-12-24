@@ -35,6 +35,12 @@ test('the shortcut stays grabbable at every status and unsupported chords fail c
     for (const shortcutAccelerator of [undefined, null, '', '<Control>v', '<alt>d', '<Super>d', '<Alt>x', '<super>x', ['<Alt>d'], 1])
         assert.equal(presentation({...state, shortcutAccelerator}).shortcutAccelerator, null);
 });
+test('the fix shortcut is Super+Z or nothing, whatever dictation has', () => {
+    for (const status of ['idle', 'recording', 'processing'])
+        assert.equal(presentation({...state, status, fixAccelerator: '<Super>z'}).fixAccelerator, '<Super>z');
+    for (const fixAccelerator of [undefined, null, '', '<super>z', '<Super>x', '<Super>l', ['<Super>z'], 1])
+        assert.equal(presentation({...state, fixAccelerator}).fixAccelerator, null);
+});
 test('unknown protocol fails closed and recovery never adds panel text', () => {
     assert.throws(() => presentation({...state, version: 2}));
     assert.throws(() => presentation({...state, status: 'unknown'}));

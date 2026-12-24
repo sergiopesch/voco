@@ -1,6 +1,7 @@
 //! A VOCO shortcut in the spelling GNOME's keyboard shortcuts take
 //! (AGENTS.md, Shortcut): a GTK accelerator ("<Control><Alt>d"), and back
 //! from one to VOCO's own "Ctrl+Alt+D". Both name the key by its X keysym.
+//! KDE's take Qt's number for the same chord.
 
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
@@ -106,6 +107,107 @@ impl Chord {
     }
 }
 
+// Qt's modifier bits, as KDE's shortcuts take them.
+pub(crate) const QT_SHIFT: i32 = 0x0200_0000;
+const QT_CONTROL: i32 = 0x0400_0000;
+const QT_ALT: i32 = 0x0800_0000;
+const QT_META: i32 = 0x1000_0000;
+
+/// Qt's codes for the keys that aren't characters, by their keysyms.
+const QT_KEYS: [(&str, i32); 18] = [
+    ("Tab", 0x0100_0001),
+    ("BackSpace", 0x0100_0003),
+    ("Return", 0x0100_0004),
+    ("Insert", 0x0100_0006),
+    ("Delete", 0x0100_0007),
+    ("Pause", 0x0100_0008),
+    ("Print", 0x0100_0009),
+    ("Home", 0x0100_0010),
+    ("End", 0x0100_0011),
+    ("Left", 0x0100_0012),
+    ("Up", 0x0100_0013),
+    ("Right", 0x0100_0014),
+    ("Down", 0x0100_0015),
+    ("Page_Up", 0x0100_0016),
+    ("Page_Down", 0x0100_0017),
+    ("Caps_Lock", 0x0100_0024),
+    ("Num_Lock", 0x0100_0025),
+    ("Scroll_Lock", 0x0100_0026),
+];
+const QT_F1: i32 = 0x0100_0030;
+
+/// The characters Qt names a key by, for the keysyms of more than one letter.
+const QT_CHARACTERS: [(&str, char); 12] = [
+    ("space", ' '),
+    ("comma", ','),
+    ("period", '.'),
+    ("slash", '/'),
+    ("semicolon", ';'),
+    ("apostrophe", '\''),
+    ("bracketleft", '['),
+    ("bracketright", ']'),
+    ("backslash", '\\'),
+    ("minus", '-'),
+    ("equal", '='),
+    ("grave", '`'),
+];
+
+/// The chord as Qt writes one: the modifiers' bits and the key's code.
+pub(crate) fn qt_key(hotkey: &str) -> Option<i32> {
+    let chord = Chord::of(hotkey)?;
+    let key = if let Some((_, code)) = QT_KEYS.iter().find(|(name, _)| *name == chord.keysym) {
+        *code
+    } else if is_function_key(&chord.keysym) {
+        QT_F1 + chord.keysym[1..].parse::<i32>().ok()? - 1
+    } else {
+        let character = QT_CHARACTERS
+            .iter()
+            .find(|(name, _)| *name == chord.keysym)
+            .map(|(_, character)| *character)
+            .or_else(|| chord.keysym.chars().next())?;
+        u32::from(character.to_ascii_uppercase()) as i32
+    };
+    let bits = [
+        (chord.shift, QT_SHIFT),
+        (chord.control, QT_CONTROL),
+        (chord.alt, QT_ALT),
+        (chord.logo, QT_META),
+    ];
+    Some(
+        bits.into_iter()
+            .filter(|(held, _)| *held)
+            .fold(key, |key, (_, bit)| key | bit),
+    )
+}
+
+/// VOCO's spelling of a chord KDE holds, as `hotkey_from_accelerator`.
+pub(crate) fn hotkey_from_qt(key: i32) -> Option<String> {
+    let code = key & 0x01ff_ffff;
+    let keysym = if let Some((name, _)) = QT_KEYS.iter().find(|(_, known)| *known == code) {
+        (*name).to_owned()
+    } else if (QT_F1..QT_F1 + 24).contains(&code) {
+        format!("F{}", code - QT_F1 + 1)
+    } else {
+        let character = char::from_u32(code as u32)?;
+        QT_CHARACTERS
+            .iter()
+            .find(|(_, known)| *known == character)
+            .map_or_else(|| character.to_string(), |(name, _)| (*name).to_owned())
+    };
+    let mut accelerator = String::new();
+    for (bit, name) in [
+        (QT_CONTROL, "<Control>"),
+        (QT_ALT, "<Alt>"),
+        (QT_SHIFT, "<Shift>"),
+        (QT_META, "<Super>"),
+    ] {
+        if key & bit != 0 {
+            accelerator.push_str(name);
+        }
+    }
+    hotkey_from_accelerator(&(accelerator + &keysym))
+}
+
 /// VOCO's name for the key GNOME names by `keysym`: "D", "F8", "Space".
 fn key_label(keysym: &str) -> Option<String> {
     let mut letters = keysym.chars();
@@ -183,6 +285,24 @@ mod tests {
             assert_eq!(chord.gtk_accelerator(), accelerator, "{hotkey}");
         }
         assert_eq!(Chord::of("not a shortcut"), None);
+    }
+
+    #[test]
+    fn a_shortcut_is_spelled_for_qt_and_back() {
+        for (hotkey, key) in [
+            ("Super+X", 0x1000_0058),
+            ("Alt+D", 0x0800_0044),
+            ("Alt+Shift+D", 0x0a00_0044),
+            ("Ctrl+Alt+1", 0x0c00_0031),
+            ("Super+F8", 0x1100_0037),
+            ("Super+Space", 0x1000_0020),
+            ("Ctrl+ArrowUp", 0x0500_0013),
+            ("Ctrl+Quote", 0x0400_0027),
+        ] {
+            assert_eq!(qt_key(hotkey), Some(key), "{hotkey}");
+            assert_eq!(hotkey_from_qt(key).as_deref(), Some(hotkey));
+        }
+        assert_eq!(hotkey_from_qt(0x0100_0037), None, "a bare key");
     }
 
     #[test]

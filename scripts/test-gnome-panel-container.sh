@@ -19,11 +19,14 @@ tag=localhost/voco-gnome-panel:$$
 context=$(mktemp -d)
 trap 'podman rmi --force "$tag" >/dev/null 2>&1 || true; rm -rf "$context"' EXIT
 # Package scripts in a privileged container can reach the host's udev; build
-# unprivileged, where they can't.
+# unprivileged, where they can't. A slow mirror is dropped for another, and an
+# install that stalls starts again with what it had: one once took the whole job.
 podman build --quiet --tag "$tag" --file - "$context" <<EOF >/dev/null
 FROM $VOCO_PANEL_IMAGE
-RUN dnf install -y -q --setopt=install_weak_deps=False gnome-shell bubblewrap \
-      dbus-daemon dbus-tools glib2 python3 python3-gobject gtk3 xorg-x11-server-Xwayland && dnf clean all
+RUN install() { timeout 200 dnf install -y -q --setopt=install_weak_deps=False \
+      --setopt=timeout=15 --setopt=minrate=200k gnome-shell bubblewrap \
+      dbus-daemon dbus-tools glib2 python3 python3-gobject gtk3 xorg-x11-server-Xwayland; }; \
+    { install || install || install; } && dnf clean all
 EOF
 # The suite's sandbox mounts tmpfs on /run/dbus and /run/user, which a fresh
 # container lacks.

@@ -1,0 +1,90 @@
+PASS firefox-textarea dictated {"copyMs": 0, "ms": 854, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-textarea text-after {"copyMs": 0, "ms": 829, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-textarea typed-after {"copyMs": 0, "ms": 344, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck dictated {"copyMs": 0, "ms": 963, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck text-after {"copyMs": 0, "ms": 890, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck typed-after {"copyMs": 0, "ms": 290, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate dictated {"copyMs": 0, "ms": 798, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate text-after {"copyMs": 0, "ms": 837, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate typed-after {"copyMs": 0, "ms": 280, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate dictated {"copyMs": 0, "ms": 929, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate text-after {"copyMs": 0, "ms": 902, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate typed-after {"copyMs": 0, "ms": 306, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill dictated {"copyMs": 0, "ms": 1554, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill text-after {"copyMs": 0, "ms": 829, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill typed-after {"copyMs": 0, "ms": 297, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck dictated {"copyMs": 0, "ms": 946, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck text-after {"copyMs": 0, "ms": 952, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck typed-after {"copyMs": 0, "ms": 928, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-textarea dictated {"copyMs": 0, "ms": 965, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-textarea text-after {"copyMs": 0, "ms": 980, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-textarea typed-after {"copyMs": 0, "ms": 321, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck dictated {"copyMs": 0, "ms": 1152, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck text-after {"copyMs": 0, "ms": 837, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck typed-after {"copyMs": 0, "ms": 309, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate dictated {"copyMs": 0, "ms": 897, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate text-after {"copyMs": 0, "ms": 870, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate typed-after {"copyMs": 0, "ms": 329, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate dictated {"copyMs": 0, "ms": 943, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate text-after {"copyMs": 0, "ms": 896, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate typed-after {"copyMs": 0, "ms": 376, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill dictated {"copyMs": 0, "ms": 1774, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill text-after {"copyMs": 0, "ms": 877, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill typed-after {"copyMs": 0, "ms": 305, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck dictated {"copyMs": 0, "ms": 1449, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck text-after {"copyMs": 0, "ms": 1445, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck typed-after {"copyMs": 0, "ms": 990, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-textarea dictated {"copyMs": 0, "ms": 844, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-textarea text-after {"copyMs": 0, "ms": 1034, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-textarea typed-after {"copyMs": 0, "ms": 301, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck dictated {"copyMs": 0, "ms": 1270, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck text-after {"copyMs": 0, "ms": 978, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-ck typed-after {"copyMs": 0, "ms": 364, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate dictated {"copyMs": 0, "ms": 850, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate text-after {"copyMs": 0, "ms": 879, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-slate typed-after {"copyMs": 0, "ms": 312, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate dictated {"copyMs": 0, "ms": 900, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate text-after {"copyMs": 0, "ms": 882, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS firefox-slate typed-after {"copyMs": 0, "ms": 304, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill dictated {"copyMs": 0, "ms": 1601, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill text-after {"copyMs": 0, "ms": 910, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-quill typed-after {"copyMs": 0, "ms": 295, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck dictated {"copyMs": 0, "ms": 905, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck text-after {"copyMs": 0, "ms": 1645, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"}
+PASS chromium-ck typed-after {"copyMs": 0, "ms": 301, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"}
+PASS  qt6-plain fixes {"copyMs": 0, "ms": 596, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "platform": "wayland", "onBus": false}
+PASS  qt6-plain dictated {"copyMs": 0, "ms": 589, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "platform": "wayland", "onBus": false}
+PASS  qtnew-line fixes {"copyMs": 0, "ms": 595, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "platform": "wayland", "editedSignals": 1, "onBus": true}
+PASS  qtnew-line dictated {"copyMs": 0, "ms": 612, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "platform": "wayland", "editedSignals": 1, "onBus": true}
+PASS  kate fixes {"copyMs": 0, "ms": 580, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "onBus": false}
+PASS  kate dictated {"copyMs": 0, "ms": 598, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "onBus": false}
+PASS  writer-qt6 fixes {"copyMs": 0, "ms": 376, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "onBus": false}
+PASS  writer-qt6 dictated {"copyMs": 0, "ms": 448, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "onBus": false}
+SAFE  qt6-plain fixes {"copyMs": 0, "ms": 5, "outcome": {"outcome": "refused", "reason": "unreadable"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "platform": "xcb", "untouched": true, "onBus": false}
+SAFE  qt6-plain dictated {"copyMs": 0, "ms": 5, "outcome": {"outcome": "refused", "reason": "unreadable"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "platform": "xcb", "untouched": true, "onBus": false}
+PASS  qtnew-line fixes {"copyMs": 436, "ms": 768, "outcome": {"method": "selectAndPaste", "outcome": "changed"}, "pasteAsked": true, "unread": null} {"exposed": true, "platform": "xcb", "editedSignals": 1, "onBus": true}
+PASS  qtnew-line dictated {"copyMs": 425, "ms": 752, "outcome": {"method": "selectAndPaste", "outcome": "changed"}, "pasteAsked": true, "unread": null} {"exposed": true, "platform": "xcb", "editedSignals": 1, "onBus": true}
+PASS  kate fixes {"copyMs": 435, "ms": 787, "outcome": {"method": "selectAndPaste", "outcome": "changed"}, "pasteAsked": true, "unread": null} {"exposed": true, "onBus": true}
+PASS  kate dictated {"copyMs": 425, "ms": 775, "outcome": {"method": "selectAndPaste", "outcome": "changed"}, "pasteAsked": true, "unread": null} {"exposed": true, "onBus": true}
+PASS  writer fixes {"copyMs": 438, "ms": 782, "outcome": {"method": "selectAndPaste", "outcome": "changed"}, "pasteAsked": true, "unread": null} {"exposed": true, "onBus": true}
+PASS  writer dictated {"copyMs": 436, "ms": 778, "outcome": {"method": "selectAndPaste", "outcome": "changed"}, "pasteAsked": true, "unread": null} {"exposed": true, "onBus": true}
+PASS  kate fixes {"copyMs": 0, "ms": 805, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  kate dictated {"copyMs": 0, "ms": 782, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  kate typed-after {"copyMs": 0, "ms": 685, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  kate text-after {"copyMs": 0, "ms": 793, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  kwrite fixes {"copyMs": 0, "ms": 772, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  kwrite dictated {"copyMs": 0, "ms": 802, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  kwrite typed-after {"copyMs": 0, "ms": 663, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  kwrite text-after {"copyMs": 0, "ms": 801, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  writer fixes {"copyMs": 0, "ms": 802, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  writer dictated {"copyMs": 0, "ms": 804, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  writer typed-after {"copyMs": 0, "ms": 657, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  writer text-after {"copyMs": 0, "ms": 779, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "onBus": false}
+PASS  qt6-plain fixes {"copyMs": 0, "ms": 1059, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "platform": "wayland", "onBus": false}
+PASS  qt6-plain dictated {"copyMs": 0, "ms": 1012, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "platform": "wayland", "onBus": false}
+PASS  qt6-plain typed-after {"copyMs": 0, "ms": 475, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "platform": "wayland", "untouched": true, "onBus": false}
+PASS  qt6-plain text-after {"copyMs": 0, "ms": 1006, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "unreadable"} {"exposed": false, "platform": "wayland", "onBus": false}
+PASS  qtnew-line fixes {"copyMs": 0, "ms": 983, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "platform": "wayland", "editedSignals": 1, "onBus": false}
+PASS  qtnew-line dictated {"copyMs": 0, "ms": 1040, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "platform": "wayland", "editedSignals": 1, "onBus": false}
+PASS  qtnew-line typed-after {"copyMs": 0, "ms": 462, "outcome": {"outcome": "refused", "reason": "moved"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "platform": "wayland", "untouched": true, "onBus": false}
+PASS  qtnew-line text-after {"copyMs": 0, "ms": 1007, "outcome": {"method": "keys", "outcome": "changed"}, "pasteAsked": false, "unread": "notShared"} {"exposed": false, "platform": "wayland", "editedSignals": 1, "onBus": false}

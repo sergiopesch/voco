@@ -31,7 +31,7 @@ def error_code(error):
         'Model integrity mismatch': 'model_integrity', 'unsupported context': 'invalid_context',
         'unsupported backend': 'invalid_backend', 'Model path must be absolute': 'invalid_model_path',
         'gate mode': 'invalid_gate', 'spelling': 'invalid_spelling', 'spelling table': 'invalid_spelling_table',
-        'words': 'invalid_words', 'speech context layout': 'invalid_speech_context_layout',
+        'words': 'invalid_words', 'fix': 'invalid_fix', 'speech context layout': 'invalid_speech_context_layout',
     }
     if str(error) in known:
         return known[str(error)]
@@ -86,10 +86,28 @@ def push_audio(request):
     return np.frombuffer(data, dtype='<f4')
 
 
+def text_to_fix(request):
+    """The words a fix is for, and for each the everyday words that sound like it
+    with how different they are, as Rust lists them (fix_hearing.rs); None in a
+    dictation."""
+    fix = request.get('fix')
+    if fix is None:
+        return None
+    words, near = (fix.get('words'), fix.get('near')) if isinstance(fix, dict) else (None, None)
+    if not (isinstance(words, list) and isinstance(near, list) and len(words) == len(near) <= 30
+            and all(isinstance(word, str) and 0 < len(word) <= 80 and not set(word) & set(' \n\0') for word in words)
+            and all(isinstance(each, list) and len(each) <= 1000 for each in near)
+            and all(isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str)
+                    and 0 < len(pair[0]) <= 80 and not set(pair[0]) & set(' \n\0') and type(pair[1]) in (int, float)
+                    and 0 <= pair[1] <= 1 for each in near for pair in each)):
+        raise ValueError('fix')
+    return (words, near) if words else None
+
+
 def serve(protocol, source, model, metrics, spellings=None):
     # Text goes out with My words as listed and in the session's spelling, so
     # the desktop, its quality reports and the crash journal all see the same words.
-    from mywords import BOOST, Words
+    from mywords import BOOST, Words, accepted
     if spellings is None:
         from spelling import Spelling
         spellings = Spelling()
@@ -100,6 +118,10 @@ def serve(protocol, source, model, metrics, spellings=None):
     emitted_text = None
     first_text = False
     session_started = None
+
+    def written(heard):
+        restored, listed, _ = words.restore(heard, final=True)
+        return spelling.final(restored, listed)
     print(json.dumps({'ready': True, 'worker_run_id': metrics.run_id}), file=protocol, flush=True)
     while True:
         line = source.readline(4 * 1024 * 1024 + 1)
@@ -118,7 +140,7 @@ def serve(protocol, source, model, metrics, spellings=None):
             request = decoded
             session, seq = identity(request)
             op = request.get('op')
-            if op not in ('start', 'push', 'finish', 'cancel'):
+            if op not in ('start', 'push', 'peek', 'finish', 'cancel'):
                 op = 'invalid'
                 raise ValueError('operation')
             if op == 'cancel' and session != active:
@@ -130,7 +152,13 @@ def serve(protocol, source, model, metrics, spellings=None):
                 # clients and fixtures.
                 spelling = spellings.converter(request.get('spelling', 'as-recognised'))
                 words = Words(request.get('words', []), request.get('heard', []))
-                model.start(words.phrases(), BOOST)
+                # A fix also leans toward the words VOCO typed last. They are heard, not
+                # listed: one typed at a sentence's start must not capitalise the others.
+                lean = accepted(request.get('lean', []))
+                listed = {term.casefold() for term in words.phrases()}
+                phrases = words.phrases() + [term for term in lean if term.casefold() not in listed]
+                fix = text_to_fix(request)
+                model.start(phrases, BOOST, fix) if fix else model.start(phrases, BOOST)
                 active, last_request, emitted_text = session, seq, None
                 text = None
                 first_text = False
@@ -144,18 +172,23 @@ def serve(protocol, source, model, metrics, spellings=None):
                     if text is not None:
                         restored, listed, settled = words.restore(text, final=False)
                         text = spelling.stable(restored[:settled], listed)
+                elif op == 'peek':
+                    # Written as finish writes it, open last word and all, and an
+                    # answer on its own: later pushes extend the last push, not this.
+                    text = written(model.peek())
                 elif op == 'finish':
                     text = model.finish()
                     if text is not None:
-                        restored, listed, _ = words.restore(text, final=True)
-                        text = spelling.final(restored, listed)
+                        text = written(text)
                     active = None
                 else:
                     model.cancel()
                     active = None
                     text = None
             fresh = text is not None and text != emitted_text
-            if text is not None and (fresh or op == 'finish'):
+            if op == 'peek':
+                fresh = False
+            elif text is not None and (fresh or op == 'finish'):
                 emitted_text = text
             elif op == 'push':
                 text = None
@@ -168,7 +201,11 @@ def serve(protocol, source, model, metrics, spellings=None):
                          processed_audio_s=model.gate.processed_s, skipped_audio_s=model.gate.skipped_s,
                          buffered_audio_s=model.gate.pending_n / (model.rate or 16000),
                          has_text=bool(text), fresh_hypothesis=fresh, spelling=spelling.mode, **fields, **model.metrics)
-            print(json.dumps({'session': session, 'seq': seq, 'text': text, 'mode': 'append-only'}), file=protocol, flush=True)
+            answer = {'session': session, 'seq': seq, 'text': text, 'mode': 'append-only'}
+            # What else a fix may have been: Rust chooses, and takes it out again.
+            if op in ('peek', 'finish') and getattr(model, 'hearings', None):
+                answer['hearings'] = [[written(heard), score, beside] for heard, score, beside in model.hearings]
+            print(json.dumps(answer), file=protocol, flush=True)
         except Exception as error:
             # No arbitrary exception message, request data or transcript in diagnostics.
             metrics.emit('request_failed', op=op, error_type=type(error).__name__, error_code=error_code(error), **metadata(request))

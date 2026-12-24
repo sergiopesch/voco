@@ -32,6 +32,7 @@ const config: AppConfig = {
   englishSpelling: "british",
   myWords: [],
   myWordsHeard: [],
+  fixWithClipboard: false,
 };
 
 // Setup's spelling question has its own tests; the rest start at the voice test.
@@ -290,7 +291,6 @@ describe("Crystal Sidebar settings", () => {
     for (const requestedSection of ["General"] as const) {
       const markup = renderPanel({ surface: "settings", requestedSection });
       expect(markup).not.toContain("data-visual-effects");
-      expect(markup).not.toContain('role="switch"');
       expect(markup).not.toContain("Glass effects");
       expect(markup).not.toContain("Reduce motion");
     }
@@ -473,12 +473,19 @@ describe("English spelling", () => {
 });
 
 describe("Start at login", () => {
-  const loginSwitch = (markup: string) => /<input type="checkbox" role="switch"[^>]*>/.exec(markup)?.[0] ?? null;
+  const loginSwitch = (markup: string) => /<input type="checkbox" role="switch"[^>]*voco-login-start-helper[^>]*>/.exec(markup)?.[0] ?? null;
 
   it("has no switch where VOCO can't start at login, as in a source build", () => {
     const markup = renderPanel({ surface: "settings" });
     expect(markup).not.toContain("Start VOCO when you sign in");
     expect(loginSwitch(markup)).toBeNull();
+  });
+
+  it("offers fixing with the clipboard, off at first, and never in the snap", () => {
+    const fixSwitch = (markup: string) => /<input type="checkbox" role="switch"[^>]*voco-clipboard-fix-helper[^>]*>/.exec(markup)?.[0] ?? null;
+    expect(fixSwitch(renderPanel({ surface: "settings" }))).not.toContain("checked");
+    expect(fixSwitch(renderPanel({ surface: "settings", config: { ...config, fixWithClipboard: true } }))).toContain('checked=""');
+    expect(fixSwitch(renderPanel({ surface: "settings", updatesByStore: true }))).toBeNull();
   });
 
   it("shows the setting as a switch on the main settings page", () => {

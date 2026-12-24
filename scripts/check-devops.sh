@@ -114,7 +114,8 @@ expected_desktop_fields = {
     # only then tell it which modifiers are held (kwin_keystate.rs). The
     # snap's entry, which snapcraft writes, runs `voco`.
     "Exec": "/usr/bin/voco",
-    "X-KDE-Wayland-Interfaces": "org_kde_kwin_keystate",
+    # And which window has the keys (focused_window.rs).
+    "X-KDE-Wayland-Interfaces": "org_kde_kwin_keystate,org_kde_plasma_window_management",
     "Icon": "voco",
     "Terminal": "false",
     # Tray first: VOCO can't complete a launcher's startup sequence (AGENTS.md).
@@ -289,6 +290,8 @@ if 'python3 scripts/generate-spelling-table.py --check "$RUNNER_TEMP/varcon.txt"
     raise SystemExit(f"{workflow_path} must check the spelling table against the pinned VarCon file")
 if 'python3 scripts/generate-everyday-words.py --check "$RUNNER_TEMP/2of12full.txt" "$RUNNER_TEMP/2of12id.txt"' not in commands:
     raise SystemExit(f"{workflow_path} must check the everyday words against the pinned 12dicts files")
+if 'python3 scripts/generate-word-sounds.py --check "$RUNNER_TEMP/cmudict.whl"' not in commands:
+    raise SystemExit(f"{workflow_path} must check how words sound against the pinned CMUdict")
 if commands.count('python3 scripts/stage-speech-worker.py "$RUNNER_TEMP/packaged-speech"') != 1:
     raise SystemExit(f"{workflow_path} must run the speech worker from the files a package ships, once")
 if commands.count("run: bash scripts/test-sway-keyboard.sh") != 1:
@@ -327,7 +330,7 @@ if "run: npm run test:private-ibus" in workflow:
     raise SystemExit(f"{workflow_path} bypasses the hosted IBus namespace wrapper")
 if "rustsec/audit-check@" in workflow:
     raise SystemExit(f"{workflow_path} uses the non-reproducible Node audit action")
-if workflow.count('cargo install cargo-audit --version "0.22.2" --locked') != 1:
+if workflow.count('cargo install cargo-audit --version "0.23.0" --locked') != 1:
     raise SystemExit(f"{workflow_path} must install one lockfile-pinned cargo-audit tool")
 if workflow.count("\n          cargo audit\n") != 1:
     raise SystemExit(f"{workflow_path} must run one Rust dependency audit")

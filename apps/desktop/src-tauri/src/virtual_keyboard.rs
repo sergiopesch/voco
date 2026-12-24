@@ -43,9 +43,10 @@ fn slot() -> MutexGuard<'static, Option<Keyboard>> {
 
 fn create() -> std::io::Result<VirtualDevice> {
     let mut keys = AttributeSet::<KeyCode>::new();
-    // Shift and Insert only: the kernel drops any key a device didn't declare,
-    // so this keyboard can't press Enter, Space or anything else that acts.
-    for key in [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_INSERT] {
+    // The paste's Shift and Insert, and what a fix by keys asks with
+    // (chord_keys.rs): the kernel drops any key a device didn't declare, so
+    // this keyboard can't press Enter, Space or anything else that acts.
+    for key in crate::chord_keys::KEYS {
         keys.insert(key);
     }
     VirtualDevice::builder()?
@@ -186,9 +187,72 @@ pub fn paste(modifier_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteE
     result
 }
 
+/// How long a compositor may take to read a burst of so many keys down and up.
+/// The kernel keeps 64 events for it, two for each, and drops them all when more
+/// come. A millisecond lost up to 49 of 60 presses in a slow Plasma, and the fix
+/// then ended with half the text still selected.
+fn read_by_then(presses: usize) -> Duration {
+    Duration::from_millis(16) * presses.div_ceil(16) as u32
+}
+
+/// Sends the chords of a fix by keys. True when all went out.
+pub(crate) fn chords(
+    chords: &[crate::fix_keys::Chord],
+    other_held: impl Fn(&[KeyCode]) -> Option<bool>,
+) -> bool {
+    if ensure().is_err() || require_active_session().is_err() {
+        return false;
+    }
+    let mut keyboard = slot();
+    let Some(Keyboard { device, created }) = keyboard.as_mut() else {
+        return false;
+    };
+    std::thread::sleep(ADD_SETTLE.saturating_sub(created.elapsed()));
+    let sent = std::cell::Cell::new(0);
+    let mut failed = false;
+    let all = crate::chord_keys::send(
+        chords,
+        |burst| {
+            sent.set(burst.len());
+            // One write for all of it, with an end of its own for each key: the
+            // kernel takes it whole, and a compositor reads one keyboard to its
+            // end before it turns to the next.
+            let events: Vec<InputEvent> = burst
+                .iter()
+                .flat_map(|(key, value)| {
+                    [
+                        InputEvent::new(EventType::KEY.0, key.0, *value),
+                        InputEvent::new(EventType::SYNCHRONIZATION.0, 0, 0),
+                    ]
+                })
+                .collect();
+            let result = device.emit(&events);
+            failed = result.is_err();
+            result.map_err(|error| error.to_string())
+        },
+        other_held,
+        || std::thread::sleep(read_by_then(sent.get())),
+    );
+    if failed {
+        // Part of a burst may have gone out: the kernel lets go of what is down
+        // on a keyboard that goes, and the next one is new.
+        *keyboard = None;
+    }
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_fits_in_what_the_kernel_keeps_and_long_ones_wait_longer() {
+        // Each key down or up comes with the event that ends it.
+        const { assert!(crate::chord_keys::BURST * 2 <= 64) };
+        assert_eq!(read_by_then(1), Duration::from_millis(16));
+        assert_eq!(read_by_then(16), Duration::from_millis(16));
+        assert_eq!(read_by_then(30), Duration::from_millis(32));
+    }
 
     #[test]
     fn paste_is_shift_insert_and_nothing_else() {

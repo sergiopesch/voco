@@ -577,6 +577,10 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     return useStore.getState().status === "idle" && useStore.getState().onboardingTestPassed;
   }, []);
 
+  const peekWords = useCallback(async () => await dictationStreamRef.current?.peekWords() ?? null, []);
+
+  const behindMs = useCallback(() => dictationStreamRef.current?.behindMs() ?? 0, []);
+
   const onHotkeyPressed = useCallback(() => {
     if (initialHotkeyPressLoggedRef.current) {
       return;
@@ -596,6 +600,8 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     discardRecovery,
     finishOnboardingTest,
     toggle,
+    peekWords,
+    behindMs,
     onHotkeyPressed,
   };
 }

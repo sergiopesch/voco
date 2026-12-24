@@ -49,9 +49,9 @@ aren't part of a release's checks.
 | Cinnamon 6.0, X11 | Ubuntu 24.04, `.deb` | Super+X | The same, and a word or two said as the lock screen appears can land in it. |
 | MATE 1.26, X11 | Ubuntu 24.04, `.deb` | Not tried | Only setup and the lock were tried; locking stops a dictation. |
 | KDE Plasma 5.27, X11 | Ubuntu 24.04, `.deb` | Super+X | Locking stops a dictation. |
-| KDE Plasma 6.8, Wayland | Fedora 44, RPM | A key you [bind](../install.md#wayland-compositor-shortcuts) to `voco --toggle` | Where VOCO can't read the keyboard, KWin tells it which modifiers are held, from Plasma 6.3. |
+| KDE Plasma 6.8, Wayland | Fedora 44, RPM | Super+X, which Plasma holds for VOCO. This was tried in KWin alone, 5.27, 6.3, 6.6 and 6.7, not in the full desktop. Fixing text was tried in KWin 6.6 and in Plasma 6.6's own login on Ubuntu 26.04 | Change it in VOCO or in System Settings. Where VOCO can't read the keyboard, KWin tells it which modifiers are held, from Plasma 6.3. |
 | Sway 1.10 and 1.11 | Debian 13, `.deb`; Fedora 44, RPM | A key you bind | Start VOCO from Sway's configuration. Locking with swaylock stops a dictation in about a second. Sway's own bar shows VOCO's icon but no tray menu; waybar shows both. VOCO types with its own keyboard in Sway, which a held modifier can't change. |
-| Hyprland 0.55 | Debian 13, `.deb` | A key you bind | The same, with hyprlock. Hyprland sends VOCO's paste keys itself, which a held modifier can't change. |
+| Hyprland 0.55 | Debian 13, `.deb` | A key you bind | The same, with hyprlock. Hyprland sends VOCO's paste keys itself, which a held modifier can't change. Fixing text, with the clipboard too, was tried in Hyprland 0.53's own login on Ubuntu 26.04. |
 
 On Xfce, opening VOCO from the app menu while it isn't running starts it in
 the tray without a window; open it again for the popover.
@@ -103,7 +103,7 @@ it never touches a service that someone else set up.
 | | Wayland | X11 |
 | --- | --- | --- |
 | Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
-| Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME | `xclip` |
+| Clipboard | `wl-copy`, `xclip` through XWayland on GNOME, or VOCO itself where the compositor offers only `ext_data_control_v1`, as KDE Plasma does from 6.4 | `xclip` |
 | Paste keys | The GNOME companion while it's attached (version 17 and later); on Hyprland, Hyprland itself; in Sway, a keyboard VOCO makes in Sway; otherwise VOCO's virtual keyboard through `/dev/uinput`. The snap uses GNOME's RemoteDesktop portal | VOCO's own connection to the X server, through XTEST |
 | Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
 
@@ -247,6 +247,21 @@ bar and it takes the pastes that follow. A lone Super opens nothing in an app.
 | X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. |
 | Any session, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
 
+The [fix shortcut](../everyday-use.md#the-fix-shortcut-on-your-desktop), Super+Z,
+takes the same routes but for these: the IBus engine doesn't take it, other
+Wayland desktops bind `voco --fix`, and the snap takes no fix shortcut, because
+it can't read other apps' text. The GNOME panel takes it from version 26. With
+passive evdev it also reaches the app, and GTK fields type its z, which leaves
+VOCO nothing it can fix: use the panel or a binding there.
+[Everyday use](../everyday-use.md#apps-voco-can-fix-text-in) lists the apps that
+share their text with a fix.
+
+In an app that shares none, and with **Fix text with the clipboard** on, a fix
+needs to know which window has the keyboard and
+to send more keys than a paste. The GNOME panel from version 27, X11, KDE Plasma
+and Sway do both. On GNOME without the panel, on Hyprland and through GNOME's
+portal it refuses.
+
 With passive evdev, few apps act on Super+X, but browsers move the cursor to
 the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
 shortcut also reached the app" once per launch, with the fix for your desktop.
@@ -291,7 +306,8 @@ VOCO's grab comes back at once. The engine never edits text.
 
 ### Keyboard access for evdev
 
-Passive evdev reads keyboards under `/dev/input`, which usually takes the
+Passive evdev, which runs in every Wayland session with the `.deb` or RPM,
+whatever your shortcut, reads keyboards under `/dev/input`, which usually takes the
 `input` group. That group lets every program you run read every keystroke,
 passwords included, so prefer the GNOME companion, a `voco --toggle` binding or
 the IBus input source. VOCO finds keyboards as they appear, through inotify or

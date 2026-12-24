@@ -15,11 +15,24 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `processor.rs` — Whether the processor has the AVX2, FMA and F16C the speech runtime needs, read once from `/proc/cpuinfo`, and the message that names what's missing.
 - `worker_sandbox.rs` — Confines the speech worker before its Python starts: only the variables it reads, close-on-exec descriptors, no-new-privileges and a seccomp filter that refuses network sockets and io_uring.
 - `insertion.rs` — Desktop paste and copy: the paste checks, the clipboard transaction, which keyboard sends Shift+Insert (`PasteKeys`: the companion, VOCO's uinput device, Hyprland, VOCO's keyboard in Sway, GNOME's portal or XTEST), the modifier waits and the three failure outcomes.
+- `correction.rs` — The fix rule, ported from the research's checked rule: where the words said again belong in the last dictation's text, or why it refuses. Around that rule it puts spelled letters together, leaves small misheard words as typed and fixes a second mistake in the same phrase. Pure; its fixture holds the research harness's decisions.
+- `fix.rs` — The record of the last dictation's pasted text, the lean list a fix's recording starts with, and the `fix_text` command, which turns a fix into a report that names no words.
+- `fix_field.rs` — The focused field, read and changed over the accessibility bus: the active-window, selection and caret checks, waking the active Chromium window, the caret's path through a page, the units, EditableText first, then selection and one paste, and the read-back.
+- `fix_field_tests.rs` — `fix_field.rs` against a scripted accessible app that fails, lies, hangs, types or loses the focus at a chosen call.
+- `fix_hearing.rs` — The text a fix's recording is listened to for, each word with the everyday words that sound like it, and the choice among the worker's hearings by what each would change.
+- `by_sound.rs` — Where a fix goes by how its words sound, asked only after `correction.rs` refused: beside a typed word, after an opening, where both words are named, or the other of two words that sound the same. Also says when a word heard is more likely the typed one misheard.
+- `pronunciations.txt` — How words sound, one letter a phoneme, generated from CMUdict by `scripts/generate-word-sounds.py`, with its notice.
+- `same-sounding.txt` — Everyday words that sound the same, generated with it.
+- `fix_keys.rs` — A fix in an app that shares no text: asks the field with Shift+Page Up and Ctrl+Insert whether the text before the caret ends with what VOCO pasted, selects the words, pastes over them and reads the text again; words a key replaced meanwhile are put back where the text shows which.
+- `fix_keys_tests.rs` — `fix_keys.rs` against a scripted app: editors, password fields and terminals, with typing, a lock or another window at every step, and pastes that come late or never.
+- `chord_keys.rs` — The chords `fix_keys.rs` may ask for, as keys and as the companion's names, and one run of them, in pieces no other key can come within, through a keyboard that can say whether a modifier is held.
+- `focused_window.rs` — Which window has the keyboard, from the X server, the companion, KWin, Hyprland or Sway, and whether it is a terminal, by the pseudo-terminal its process holds, or another kind VOCO's keys must not ask.
 - `selection_owner.rs` — The paste helpers on GNOME Wayland and X11: foreground xclip owners that keep their selection, report each request they answer, and are reaped when replaced.
 - `desktop_session.rs` — Retains the originating graphical login and checks its active seat before Wayland paste, and follows its screen lock: logind's `LockedHint` and `Active` and, outside the snap, logind's `Lock` signal, the Xfce, Cinnamon and MATE screensavers on the session bus and the lockers known by their process; bounded logind discovery supports user-manager app launches.
 - `locker_processes.rs` — The screen lockers that report to nobody, by the names of their processes, and the look through `/proc` for one that runs in this login.
-- `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift and Insert, 12 ms between key events.
-- `hyprland_keys.rs` — Paste keys sent by Hyprland itself: `sendshortcut` over its command socket, in its hyprlang or Lua form.
+- `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift, Insert and the keys of `chord_keys.rs`; a paste leaves 12 ms between key events.
+- `hyprland_keys.rs` — The keys Hyprland itself sends, a paste's and a fix's chords: `sendshortcut` over its command socket, in its hyprlang or Lua form, and the active window a fix asks about.
+- `wayland_clipboard.rs` — The clipboard held and read by VOCO itself on Hyprland, Sway and KDE Plasma from 6.4, which tells it when an app has read a paste, and what `wl-copy` takes over when VOCO quits.
 - `wayland_keyboard.rs` — VOCO's keyboard inside Sway, of the virtual keyboard protocol, with the seat's keymap and its own modifiers.
 - `kwin_keystate.rs` — The modifiers KWin says are held, from one object of `org_kde_kwin_keystate` and a thread that keeps its last state.
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.
@@ -29,6 +42,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
 - `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store; the plug checks through `snapctl`; and the clean exit that ends this run's xclip helpers.
+- `text_sharing.rs` — The desktop's accessibility support, which Settings' **Fix text in more apps** turns on and off so that more apps show a fix their text.
 - `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete. It also says where the entry starts nothing, in Sway and Hyprland, so Settings and setup give the line to add to their configuration.
 - `update_install.rs` — Install update's commands: where it's offered, the download, verification, `pkexec` helper run and restart, reported as `voco:update-install` events.
 - `update_download.rs` — Install update's download: release asset addresses, the redirect allowlist, size limits and cancelling, with libsoup.
@@ -43,8 +57,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `portal_keys.rs` — The snap's paste keys through GNOME's RemoteDesktop portal: the saved permission, a session per desktop dictation and Shift+Insert.
 - `portal_eis.rs` — That session's keyboard connection to GNOME (libei's protocol): the paste keys, and the modifiers GNOME reports down.
 - `gnome_shortcut.rs` — The snap's shortcut on GNOME Wayland: keeping VOCO's entry in GNOME's keyboard shortcuts in step with the saved chord, telling its presses from a held chord's repeats, and its paste wait.
+- `kde_shortcut.rs` — The dictation and fix shortcuts on KDE Plasma's Wayland session, held by KWin through KGlobalAccel's D-Bus service, and kept in step with System Settings.
 - `gnome_custom_shortcut.rs` — VOCO's entry in GNOME's custom keyboard shortcuts for the snap, read and written through GSettings; added or moved only when no GNOME window shortcut or other custom shortcut uses the chord.
-- `shortcut_chord.rs` — A shortcut in GNOME's spelling: a GTK accelerator, and back from one.
+- `shortcut_chord.rs` — A shortcut in GNOME's spelling, a GTK accelerator, or as Qt's number for KDE, and back from either.
 - `portal_fixture.rs` — Test-only: the portal suite's VOCO, an ignored test that runs the portal code and production paste one command at a time.
 - `ibus_shortcut.rs` — Client for the optional IBus engine's private socket (protocol 6).
 - `shortcut_arbitration.rs` — Tells confirmed IBus authority apart from an unanswered poll, and guards evdev and X11 toggles; tells a held desktop shortcut's `voco --toggle` repeats from presses (`CommandCalls`), and how long its modifier counts as held.
@@ -107,6 +122,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `ConfigRecoveryPanel.tsx` — Shown when the settings file can't be read: Retry, Open and Reset.
 - `ConfigRecoveryPanel.test.tsx` — Recovery panel actions.
 - `PanelSetup.tsx` — GNOME companion status and setup button.
+- `TextSharing.tsx` — Settings' switches for fixing text: **Fix text in more apps** and **Fix text with the clipboard**.
 - `StartByHand.tsx` — The line that starts VOCO at sign-in from Sway's or Hyprland's configuration, for setup and Settings.
 - `PortalSetup.tsx` — The snap's GNOME permissions in setup, Help and the shortcut page: Allow typing, then Add and the shortcut, such as Add Super+X.
 - `NativeMicrophoneSettings.tsx` — Microphone list for native capture.
@@ -123,6 +139,8 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `useDictation.desktopLifecycle.test.ts` — Start, Stop and cancel against a delayed paste.
 - `useDictation.desktopTail.test.ts` — Stop tail accounting with deterministic capture and worker IPC.
 - `useGlobalShortcut.ts` — Receives toggles and browser triggers from Rust and reports renderer readiness.
+- `useFixText.ts` — The fix shortcut: ends a running dictation, listens for the words said again, asks Rust to fix them and notifies.
+- `useFixText.test.ts` — How a fix's recording ends: heard, failed or never started.
 - `useWordCheck.ts` — One Say it check: starts it, ends it when the person stops speaking, and returns what VOCO heard.
 - `useNativeCaptureSettings.ts` — Native microphone list and selection.
 - `useGlassPointer.ts` — Pointer highlight on buttons.
@@ -236,6 +254,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `spelling-varcon.tsv` — The spelling table, generated from VarCon 2020.12.07 by `scripts/generate-spelling-table.py`, with VarCon's notices.
 - `adapters.py` — Loads the native library and the model, checks the model's SHA-256, and starts a stream with My words' phrases through the C API's options.
 - `nemo_bridge.cpp` — C++ bridge between the worker and NeMo-Speech.cpp.
+- `fix_graph.py` — What a person may say to fix one text, as a graph of the recognizer's tokens with costs.
+- `fix_search.cpp` — `libvoco_fix.so`: a fix's stream, which keeps the encoder's output and beam-searches it over that graph.
+- `fix_search.py` — Loads `libvoco_fix.so` at the first fix, starts a fix's stream and reads its hearings.
 - `MODEL-IDENTITY.json` — Model source, revision, hash and CPU requirement, and the NVIDIA GGUF and tokenizer the model is built from.
 - `NATIVE-BUILD.json` — Build receipt for the pinned native library.
 - `test_cpu_threads.py` — Default thread count.
@@ -247,12 +268,15 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test_timing.py` — Timing instrumentation keeps sample order and transcripts.
 - `test_worker_audio.py` — A push's samples from base64 float32 and from a JSON list, bit for bit, and malformed audio rejected.
 - `test_worker_protocol.py` — Protocol and lifecycle checks against the real model.
+- `test_fix_graph.py` — Which phrases the graph holds, and what each costs.
+- `test_worker_fix.py` — A fix's session in the protocol loop, content-free diagnostics, and the search on the real model where it is provisioned.
 - `test_worker_mywords.py` — Each session's My words in the protocol loop: the boosted phrases, listed spellings and content-free diagnostics.
 - `test_worker_spelling.py` — Each session's spelling in the protocol loop, and a missing table failing startup.
 
 ## Native runtime and notices: `runtime/`
 
 - `native/build.py` — Builds the pinned, patched NeMo-Speech.cpp libraries and the bridge.
+- `native/build_fix.py` — Builds `libvoco_fix.so` against the libraries in `runtime/speech/`, from the headers of the commits they were built from.
 - `native/README.md` — [Native runtime guide](../../runtime/native/README.md): what ships, the patches and how to rebuild.
 - `native/first-chunk.patch`, `native/thread-pool.patch` — Patches applied to the pinned upstream source.
 - `notices/*` — Licences and notices for the model, ggml and third-party code.
@@ -306,11 +330,12 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `rpm_package.py` — Renders the RPM spec for the staged tree and runs rpmbuild, and holds the RPM checks: scriptlets, folder ownership, requirements, and file and dependency parity with the Debian package.
 - `snap_package.py` — Copies the staged tree's snap payload, renders the snap recipe with the store listing from the metainfo and runs snapcraft, and holds the snap checks: the recipe's reviewed lines, the built metadata, the wrappers, library resolution and file parity with the Debian package.
 - `package-gnome-panel.py` — Builds a reproducible companion zip.
-- `provision-ci-speech.sh` — Copies the speech payload of a checksum-pinned published package into `runtime/speech/` for CI.
+- `provision-ci-speech.sh` — Copies the speech payload of a checksum-pinned published package into `runtime/speech/` for CI, and builds the fix search beside it.
 - `check-privacy.sh` and `privacy/` — Run a release build in a pinned container, offline and online, trace its network calls and DNS, and judge them (`privacy/analyze.py`, tested by `test-check-privacy.py`).
 - `stage-speech-worker.py` — Copies the speech worker as packages ship it, from `package-nvidia.py`'s list, so CI runs the worker protocol test from that copy alone.
 - `graft-model-tokenizer.py` — Adds NVIDIA's SentencePiece tokenizer to NVIDIA's GGUF, giving the pinned model; `provision-ci-speech.sh` runs it.
 - `generate-spelling-table.py` — Generates, or with `--check` verifies, `runtime/speech/spelling-varcon.tsv` from the pinned VarCon file.
+- `generate-word-sounds.py` — Generates, or with `--check` verifies, `pronunciations.txt` and `same-sounding.txt` from the pinned CMUdict.
 - `generate-everyday-words.py` — Generates, or with `--check` verifies, `apps/desktop/src/lib/everyday-words.txt` from the pinned 12dicts files.
 - `debian_maintainer.py` — Generates and checks the maintainer script.
 - `sync-installer-ui.py`, `lib/install-ui.sh`, `lib/install-apt-ui.py`, `lib/install-brand.json` — Installer interface sources, and the script that embeds them and the install steps in `install`.
@@ -345,7 +370,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 
 - `test-speech-baseline.mjs` — Accuracy and continuity gate on the public corpus.
 - `evaluate-dictation-worker.py` — Replays the public fixtures through the worker with chosen settings; `--words` sends a My words list and taught versions with every start (tested by `test-evaluate-dictation-worker.py`).
-- `check-speech.sh` and `speech-check-summary.mjs` — One command for the speech evidence: the gate, word error rate and latency unpaced and in real time, and My words in six conditions from `tests/fixtures/mywords/benchmark.json`, judged by AGENTS.md's My words gates against its pinned bar, optionally beside another commit's worker (`--against`). The summary is tested by `speech-check-summary.test.mjs`.
+- `check-speech.sh` and `speech-check-summary.mjs` — One command for the speech evidence: the gate, word error rate and latency unpaced and in real time, and My words in six conditions from `tests/fixtures/mywords/benchmark.json`, judged by the [My words gates](../../.claude/rules/speech.md#my-words) against its pinned bar, optionally beside another commit's worker (`--against`). The summary is tested by `speech-check-summary.test.mjs`.
 - `speech-score.mjs`, `speech-integrity.mjs`, `score-dictation-worker.mjs` — Word error rate and integrity scoring.
 - `dictation-quality.mjs`, `dictation-quality-cli.mjs`, `comparative-dictation.mjs` — Extra quality metrics and comparisons.
 - `test-speech-continuity.mjs`, `audio_continuity.py` — Continuity checks for lost audio.
@@ -370,6 +395,10 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-chromium-exact-field.mjs`, `chromium-background.test.cjs`, `chromium-content-lifecycle.test.cjs` — Extension scripts.
 - `test-native-desktop.py`, `test-native-desktop.sh`, `test-native-full-app.py`, `test-native-atspi.py`, `test-native-recovery-controls.py` — GTK and WebKit fields in a private X11 session.
 - `test-native-wayland.py`, `test-native-wayland.sh` — Wayland toolkit and lifecycle checks.
+- `test-fix-text-terminals.py` — What a fix by keys does to terminals and the shells and editors in them, as VOCO knows them and passed off as an unknown app.
+- `test-fix-text.py`, `test-fix-text-native.py`, `test-fix-text-browsers.py`, `fix_text_session.py` — One checked fix in real fields of GTK, Qt, KDE, LibreOffice and browsers, in private headless sessions, and the session, keyboard, clipboard and reading the three share.
+- `test-text-sharing.sh` — Settings' **Fix text in more apps** switch against a private session's own accessibility service.
+- `test-fix-gnome.py`, `test-fix-login.sh`, `evaluate-fix-speech.py` — Fixing by voice whole through the companion or a compositor, privately or in the login of a throwaway machine, and how fixes are heard and placed on synthetic speech, with and without the search.
 - `test-sway-keyboard.sh` — VOCO's keyboard in a real headless Sway: Super held on another keyboard, and Shift+Insert received under Shift alone. CI's Rust job runs it.
 - `test-native-gnome.py`, `test-native-gnome.sh`, `test_native_crash_review.py`, `test_native_cursor_capture.py`, `test_native_onboarding_capture.py` — The packaged app in a private GNOME session.
 - `native_tray_app.py` — The tray app helpers the GNOME, KDE and Wayland suites share: readiness, the registered tray item and its menu.
@@ -384,7 +413,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-install-apt.py`, `test-install-common.sh`, `test-install-journey.py`, `test-install-launch.py`, `test-install-performance.py`, `test-install-presentation.py` — Installer.
 - `test-install-update-app.sh`, `test-install-update-app.py` — Install update in the real app, from a build one version below a published release to that release, on a disposable machine.
 - `test-glib-variant.py`, `test-debian-maintainer.py`, `test-check-shell-syntax.py`, `test-report-dictation-quality-events.py`, `test-report-performance.py`, `test-report-speech-timing.py`, `test-typesafe-evaluation.py` — Other checks.
-- `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, a fake logind whose session the full-application suite locks, asks to lock and takes out of the foreground, and a stand-in for the Xfce screensaver that it activates. None is installed.
+- `fixtures/*` — Test-only helpers: synthetic fields, probe extensions, a `wl-copy` and an input-state relay through the private Shell probe, the [uinput bridge](../testing/README.md#the-uinput-bridge) that replays VOCO's virtual keyboard on a private Xvfb, a stand-in for `/dev/uinput` where the machine has none (`uinput-shim.c`), a scripted recognizer (`scripted-worker.py`), a fake logind whose session the full-application suite locks, asks to lock and takes out of the foreground, and a stand-in for the Xfce screensaver that it activates. None is installed.
 
 ### Brand
 
@@ -426,6 +455,11 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 ## Repository root
 
 - `README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE` — Overview, agent and contributor guides, security policy, code of conduct and licence.
+- `CLAUDE.md`, `docs/guide/CLAUDE.md` — Import the `AGENTS.md` beside them, for Claude Code.
+- `.claude/rules/*.md` — The rules of each area, listed in `AGENTS.md`; the paths at the top of each say which files it covers.
+- `.claude/skills/verify/SKILL.md` — How to prove a change to each area in the running app, what it needs and how long it takes; `/verify` in Claude Code.
+- `.claude/commands/*.md` — The issue routines, `/triage` and `/fix-issue`.
+- `REVIEW.md` — What a review of a pull request reports, and what it leaves to CI.
 - `install` — Guided installer for the signed release: the Debian package with APT, or the RPM with DNF.
 - `KEYS` — Release signing key.
 - `package.json` — Root npm scripts, including `npm test`, `test:ibus`, `test:speech-baseline`, `verify:security` and `verify:devops`.
@@ -445,6 +479,7 @@ can't take its single-instance lock or reach the running instance, it prints
 | Option | Behaviour | Exit status |
 | --- | --- | --- |
 | `--toggle` | Asks the VOCO running in this session to start or stop. It doesn't launch VOCO, change focus or confirm the recording state. | 1 if VOCO's socket can't be reached |
+| `--fix` | Asks the VOCO running in this session to fix its last dictation by voice, as the fix shortcut does. | 1 if VOCO's fix socket can't be reached |
 | `--check-desktop-input` | Checks the paste prerequisites: the clipboard helper, plus an X server that takes XTEST keys on X11 or access to `/dev/uinput` on Wayland. In the snap on GNOME Wayland, it passes when the running VOCO says the companion asks it for work or GNOME has let VOCO type; on other Wayland desktops the snap can't type. It doesn't launch VOCO, create a keyboard or send keys. | 1 on failure |
 | `--check-panel` | Checks the GNOME companion without changing settings. | 2 unless the companion is active, the desktop isn't GNOME, GNOME isn't 46, 48, 50 or 51, or, in the snap, it is optional; 1 on error |
 | `--setup-panel` | Enables the packaged GNOME companion for this user, on GNOME 46, 48, 50 or 51. It may need a sign-out and never restarts Shell. | As for `--check-panel` |

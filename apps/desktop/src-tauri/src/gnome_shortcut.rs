@@ -280,6 +280,9 @@ const COMMAND_GRACE: Duration = Duration::from_millis(400);
 const COMMAND_LAUNCH_MARGIN: Duration = Duration::from_millis(400);
 /// The last `voco --toggle`, a held chord's repeats included.
 static COMMAND_PRESS: Mutex<Option<Instant>> = Mutex::new(None);
+/// The last `voco --fix`, likewise: its own, so that either shortcut pressed
+/// right after the other is a press.
+static FIX_PRESS: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// How long after one `voco --toggle` the next is a repeat, and a paste waits
 /// for the keys to come up: the repeat delay and the launch margin.
@@ -302,11 +305,18 @@ fn within_repeat(last: Option<Instant>, now: Instant, window: Option<Duration>) 
 /// A `voco --toggle` reached the snap. False for a held chord's repeat, which
 /// GNOME's shortcut runs too: it doesn't toggle.
 pub fn note_command_press() -> bool {
+    note_press(&COMMAND_PRESS, repeat_delay())
+}
+
+/// A `voco --fix` reached the snap. False for a held chord's repeat.
+pub fn note_fix_press() -> bool {
+    note_press(&FIX_PRESS, repeat_delay())
+}
+
+fn note_press(last: &Mutex<Option<Instant>>, delay: Option<Duration>) -> bool {
     let now = Instant::now();
-    let mut last = COMMAND_PRESS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let repeat = within_repeat(*last, now, command_window(repeat_delay()));
+    let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let repeat = within_repeat(*last, now, command_window(delay));
     *last = Some(now);
     !repeat
 }
@@ -318,9 +328,14 @@ pub fn note_command_press() -> bool {
 /// another chord, which pastes nothing, so a paste that outwaits its bound
 /// sends none. Unknown without a press, or once its grace has passed.
 pub fn keys_held() -> Option<bool> {
-    let command = *COMMAND_PRESS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let command = [&COMMAND_PRESS, &FIX_PRESS]
+        .into_iter()
+        .filter_map(|press| {
+            *press
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        })
+        .max();
     if command.is_some_and(|at| at.elapsed() < command_grace(repeat_delay())) {
         return Some(true);
     }
@@ -475,7 +490,7 @@ fn follow(binding: &str) {
         return;
     };
     if let Some(app) = APP.get() {
-        crate::follow_gnome_shortcut(app, hotkey);
+        crate::follow_desktop_shortcut(app, hotkey);
     }
 }
 
@@ -530,6 +545,18 @@ mod tests {
         assert_eq!(bus_held(Some(pressed), at(399), None), Some(true));
         assert_eq!(bus_held(Some(pressed), at(400), None), None);
         assert_eq!(bus_held(None, at(0), delay), None);
+    }
+
+    #[test]
+    fn a_fix_right_after_a_toggle_is_a_press_and_holds_back_pastes() {
+        let (toggle, fix) = (Mutex::new(None), Mutex::new(None));
+        let delay = Some(Duration::from_millis(500));
+        assert!(note_press(&toggle, delay));
+        assert!(note_press(&fix, delay), "another shortcut");
+        assert!(!note_press(&fix, delay), "its repeat");
+        // The fix ends a dictation, whose last words must wait for Super.
+        assert!(note_fix_press());
+        assert_eq!(keys_held(), Some(true));
     }
 
     #[test]

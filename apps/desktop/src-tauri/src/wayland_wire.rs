@@ -1,10 +1,10 @@
 //! VOCO's side of a connection to the Wayland compositor.
 //!
-//! VOCO's window speaks to the compositor through GTK. The two things VOCO
-//! asks a compositor for itself, a keyboard of its own in Sway
-//! (wayland_keyboard.rs) and the modifiers held on KDE Plasma
-//! (kwin_keystate.rs), are a handful of requests each, on connections of
-//! their own. So this speaks the wire protocol directly: an object is a
+//! VOCO's window speaks to the compositor through GTK. What VOCO asks a
+//! compositor for itself, a keyboard of its own in Sway (wayland_keyboard.rs),
+//! the modifiers held on KDE Plasma (kwin_keystate.rs), its active window
+//! (focused_window.rs) and its clipboard (wayland_clipboard.rs), are a handful
+//! of requests each, on connections of their own. So this speaks the wire protocol directly: an object is a
 //! number, a message is its object, its opcode and size, then its arguments
 //! in 32-bit words of the machine's byte order, and a file descriptor
 //! travels beside the bytes. Every exchange ends with `wl_display.sync`,
@@ -197,6 +197,13 @@ impl Wire {
         self.sent(result)
     }
 
+    /// Messages made by `message`, in one write: a compositor reads them, and so
+    /// handles them, together.
+    pub(crate) fn send_together(&mut self, messages: &[u8]) -> io::Result<()> {
+        let result = self.stream.write_all(messages);
+        self.sent(result)
+    }
+
     /// A message that carries a file descriptor beside its bytes.
     pub(crate) fn send_with_file(
         &mut self,
@@ -365,26 +372,34 @@ impl Wire {
 
     /// Reads what the compositor sends for as long as the connection lasts,
     /// however long it sends nothing, and gives `each` the events of the
-    /// caller's objects as they arrive. Returns why the connection ended.
-    pub(crate) fn listen(mut self, mut each: impl FnMut(&[Event])) -> io::Error {
+    /// caller's objects as they arrive, with the connection to answer them on.
+    /// Returns why the connection ended, or nothing once `each` says no.
+    pub(crate) fn listen(
+        mut self,
+        mut each: impl FnMut(&mut Self, &[Event]) -> bool,
+    ) -> Option<io::Error> {
         if let Err(error) = self.stream.set_read_timeout(None) {
-            return error;
+            return Some(error);
         }
         let mut events = Vec::new();
         loop {
             if let Err(error) = self.take_messages(&mut events, &mut Answer::default()) {
-                return error;
+                return Some(error);
             }
             if !events.is_empty() {
-                each(&events);
+                if !each(&mut self, &events) {
+                    return None;
+                }
                 events.clear();
             }
-            // No event of these objects comes with a file.
-            self.drop_files();
+            // What nothing took, unless its event is still on its way.
+            if self.incoming.is_empty() {
+                self.drop_files();
+            }
             match self.receive() {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return error,
+                Err(error) => return Some(error),
             }
         }
     }
@@ -649,10 +664,11 @@ mod tests {
         });
         let (seen, arrived) = std::sync::mpsc::channel();
         let listener = std::thread::spawn(move || {
-            wire.listen(|events| {
+            wire.listen(|_, events| {
                 for event in events {
                     seen.send((event.object, event.uint(0))).unwrap();
                 }
+                true
             })
         });
         let patience = std::time::Duration::from_secs(5);
@@ -667,7 +683,7 @@ mod tests {
         go.send(()).unwrap();
         served.join().unwrap();
         assert_eq!(
-            listener.join().unwrap().kind(),
+            listener.join().unwrap().unwrap().kind(),
             io::ErrorKind::UnexpectedEof
         );
     }

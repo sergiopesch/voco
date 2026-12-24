@@ -1,0 +1,708 @@
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.21498279057984196, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.3558939790995723, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.2220393903625826, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.4081104411830747, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.7926961393471056, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.7191857036619811, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.0425487563564209, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.2619573618168212, "events": [56, 56], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.15017533883877585, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.0453559624352101, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.3372241662717916, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.6924273086480854, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.2196481319327073, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.0033696853617771086, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.7126195104876824, "events": [56, 16], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.1544640517452522, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.36601955403272424, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.5124331128862758, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.4422839321783738, "events": [56, 56], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.04894397285368566, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.04071337758953728, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.8662599564695945, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 1.502638660445617, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.6099267803011399, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.3465590354089814, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.6753865209323477, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.046465260119788715, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.3547066660368561, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.7006201498409154, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "between", "at": 0.7932995862109611, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 29, "events": [56, 30], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 44, "events": [56, 45], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 29, "events": [56, 30], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 28, "events": [56, 29], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 58, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 37, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 2, "events": [56, 3], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 53, "events": [56, 54], "verdict": "WRONG, reported as right", "reason": null, "text": "x"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 71, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 12, "events": [40, 13], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "X"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 23, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 37, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 15, "events": [56, 16], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 42, "events": [56, 43], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 54, "events": [56, 55], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 24, "events": [56, 25], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 38, "events": [86, 39], "verdict": "not sure, text lost", "reason": "the text after the paste", "text": "Dear Sam, meet me at the Xpier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 36, "events": [56, 37], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 63, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 50, "events": [56, 51], "verdict": "WRONG, reported as right", "reason": null, "text": ""}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 4, "events": [24, 5], "verdict": "refused, text lost", "reason": "moved", "text": "Dear Sam, meet me at the beach on FridayX"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 61, "events": [56, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 31, "events": [56, 32], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 51, "events": [56, 52], "verdict": "WRONG, reported as right", "reason": null, "text": ""}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 53, "events": [56, 54], "verdict": "WRONG, reported as right", "reason": null, "text": "x"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 22, "events": [40, 23], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+first TRY {"field": "firefox-textarea", "x": "within", "at": 46, "events": [86, 47], "verdict": "not sure, text lost", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+first COUNT between not sure, fixed 9
+first COUNT between refused, as it was 3
+first COUNT between right 3
+first COUNT between x never came 15
+first COUNT within WRONG, reported as right 4
+first COUNT within not sure, as it was 2
+first COUNT within not sure, fixed 2
+first COUNT within not sure, text lost 3
+first COUNT within refused, text lost 1
+first COUNT within right 11
+first COUNT within x never came 7
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.21498279057984196, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.3558939790995723, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.2220393903625826, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.4081104411830747, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.7926961393471056, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.7191857036619811, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.0425487563564209, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.2619573618168212, "events": [68, 68], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.15017533883877585, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.0453559624352101, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.3372241662717916, "events": [68, 68], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.6924273086480854, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.2196481319327073, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.0033696853617771086, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.7126195104876824, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.1544640517452522, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.36601955403272424, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.5124331128862758, "events": [68, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.4422839321783738, "events": [68, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.04894397285368566, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.04071337758953728, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.8662599564695945, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.502638660445617, "events": [68, 68], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.6099267803011399, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.3465590354089814, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.6753865209323477, "events": [68, 16], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.046465260119788715, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.3547066660368561, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.7006201498409154, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.7932995862109611, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.37293512041211624, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.3693864664655749, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.3500496597403018, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.7353655451803738, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.46365058334477693, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.0343835284254542, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.3401247610601166, "events": [68, 68], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.8903269162438936, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 1.0276709806919129, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "between", "at": 0.29745002543154836, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 37, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 15, "events": [68, 16], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 42, "events": [68, 43], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [68, 65], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on "}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 54, "events": [68, 55], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [68, 65], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on "}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 24, "events": [68, 25], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 38, "events": [86, 39], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the Xpier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 36, "events": [68, 37], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 63, "events": [68, 64], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on "}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [68, 65], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on "}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 50, "events": [68, 51], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": ""}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 4, "events": [24, 5], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on FridayX"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 61, "events": [68, 62], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on x"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 31, "events": [68, 32], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 51, "events": [68, 52], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": ""}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 53, "events": [68, 54], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "x"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 22, "events": [40, 23], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 46, "events": [86, 47], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 70, "events": [68, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 47, "events": [86, 48], "verdict": "not sure, text lost", "reason": "the text after the paste", "text": "X"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 11, "events": [40, 12], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "x"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 56, "events": [68, 57], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 65, "events": [68, 66], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on x"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 13, "events": [68, 14], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 20, "events": [40, 21], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "X"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 66, "events": [68, 67], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 50, "events": [68, 51], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": ""}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 47, "events": [86, 48], "verdict": "not sure, text lost", "reason": "the text after the paste", "text": "X"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 62, "events": [68, 63], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on "}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 3, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 60, "events": [68, 61], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on "}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 5, "events": [16, 6], "verdict": "refused, text lost", "reason": "notShared", "text": "X"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 39, "events": [86, 40], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 74, "events": [68, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 50, "events": [68, 51], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": ""}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 21, "events": [40, 22], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "x"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 21, "events": [40, 22], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "x"}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [68, 65], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on "}
+one-look TRY {"field": "firefox-textarea", "x": "within", "at": 29, "events": [68, 30], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+one-look COUNT between not sure, fixed 15
+one-look COUNT between refused, as it was 2
+one-look COUNT between right 5
+one-look COUNT between x never came 18
+one-look COUNT within WRONG, reported as right 8
+one-look COUNT within not sure, as it was 1
+one-look COUNT within not sure, fixed 5
+one-look COUNT within not sure, text lost 12
+one-look COUNT within refused, as it was 2
+one-look COUNT within refused, text lost 1
+one-look COUNT within right 9
+one-look COUNT within x never came 2
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.21498279057984196, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.3558939790995723, "events": [80, 68], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.2220393903625826, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.4081104411830747, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.7926961393471056, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.7191857036619811, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.0425487563564209, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.2619573618168212, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.15017533883877585, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.0453559624352101, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.3372241662717916, "events": [80, 68], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.6924273086480854, "events": [90, 16], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.2196481319327073, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.0033696853617771086, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.7126195104876824, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.1544640517452522, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.36601955403272424, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.5124331128862758, "events": [90, 90], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.4422839321783738, "events": [90, 80], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.04894397285368566, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.04071337758953728, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.8662599564695945, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.502638660445617, "events": [80, 68], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.6099267803011399, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.3465590354089814, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.6753865209323477, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.046465260119788715, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.3547066660368561, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.7006201498409154, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.7932995862109611, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.37293512041211624, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.3693864664655749, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.3500496597403018, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.7353655451803738, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.46365058334477693, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.0343835284254542, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.3401247610601166, "events": [90, 80], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.8903269162438936, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 1.0276709806919129, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "between", "at": 0.29745002543154836, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 92, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 37, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 15, "events": [90, 16], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 95, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 42, "events": [90, 43], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 92, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 91, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [80, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on "}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 54, "events": [68, 55], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [80, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on "}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 85, "events": [90, 86], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 24, "events": [90, 25], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 38, "events": [86, 39], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the Xpier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 36, "events": [90, 37], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 75, "events": [90, 76], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 63, "events": [80, 64], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on "}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [80, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on "}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 50, "events": [68, 51], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": ""}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 75, "events": [90, 76], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 4, "events": [24, 5], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on FridayX"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 61, "events": [68, 62], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on x"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 31, "events": [90, 32], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 95, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 51, "events": [68, 52], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": ""}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 53, "events": [68, 54], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "x"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 85, "events": [90, 86], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 22, "events": [40, 23], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 46, "events": [86, 47], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 70, "events": [80, 71], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 89, "events": [90, 90], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 99, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 86, "events": [90, 87], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 94, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 47, "events": [86, 48], "verdict": "not sure, text lost", "reason": "the text after the paste", "text": "X"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 11, "events": [40, 12], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "x"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 56, "events": [90, 57], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 84, "events": [90, 85], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 65, "events": [80, 66], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on x"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 13, "events": [90, 14], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "firefox-textarea", "x": "within", "at": 99, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks COUNT between not sure, fixed 20
+three-looks COUNT between refused, as it was 1
+three-looks COUNT between right 2
+three-looks COUNT between x never came 17
+three-looks COUNT within WRONG, reported as right 4
+three-looks COUNT within not sure, as it was 1
+three-looks COUNT within not sure, fixed 4
+three-looks COUNT within not sure, text lost 14
+three-looks COUNT within refused, as it was 1
+three-looks COUNT within right 8
+three-looks COUNT within x never came 8
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.5296548350227992, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.5165239792949592, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.0904821883628939, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.1357951922542746, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.3367982050071194, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.1775519825096372, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.0715686423043536, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.49301833214263074, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.96951066508554, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.9708827738253407, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.929926427379205, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.25341259240768893, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.6890714244660299, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.6296509123285943, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.1568193299799454, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.5917113007195884, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.5190327569491897, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.8706832758869134, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.7117667019613658, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.42918518663892496, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.057478927028572185, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.043911771345310414, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.7438301793556994, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.5095442045658839, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.6080238750411386, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.42686313252526, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.8412044306336454, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.8968165776423982, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.37779745138409937, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.03817292662525151, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.5202286860178561, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.21871582877834667, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.8163581533395219, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.5978937091080834, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.0791675157533922, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 0.29094959491703104, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.4297144585327817, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.2748158742746234, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.1750427070303644, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "between", "at": 1.4505498398360976, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 97, "events": [100, 98], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridax"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 46, "events": [86, 47], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 75, "events": [126, 76], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier onx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 45, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 46, "events": [86, 47], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 57, "events": [144, 58], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 20, "events": [40, 21], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "X"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 96, "events": [100, 97], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 51, "events": [144, 52], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": ""}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 91, "events": [130, 92], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 94, "events": [100, 95], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 59, "events": [144, 60], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 83, "events": [126, 84], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 67, "events": [144, 68], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on X"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 31, "events": [100, 32], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 62, "events": [144, 63], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FriX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 35, "events": [100, 36], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 63, "events": [144, 64], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FrX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [144, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FrX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 65, "events": [144, 66], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 45, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 84, "events": [130, 85], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 58, "events": [144, 59], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 59, "events": [144, 60], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 44, "events": [100, 45], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 72, "events": [126, 73], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 92, "events": [130, 93], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 71, "events": [144, 72], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier onx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 92, "events": [130, 93], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 58, "events": [144, 59], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 62, "events": [144, 63], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FriX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 84, "events": [130, 85], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 28, "events": [100, 29], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 41, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 89, "events": [130, 90], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 21, "events": [40, 22], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "x"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 78, "events": [126, 79], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridayX"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 34, "events": [100, 35], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 98, "events": [100, 99], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "firefox-textarea", "x": "within", "at": 61, "events": [144, 62], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FriX"}
+final-seed-2 COUNT between not sure, as it was 3
+final-seed-2 COUNT between not sure, fixed 17
+final-seed-2 COUNT between not sure, text lost 5
+final-seed-2 COUNT between refused, as it was 5
+final-seed-2 COUNT between x never came 10
+final-seed-2 COUNT within WRONG, reported as right 3
+final-seed-2 COUNT within not sure, fixed 7
+final-seed-2 COUNT within not sure, text lost 24
+final-seed-2 COUNT within right 6
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.3807434033470262, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.870766760473523, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.5919282664769269, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.9662720617539112, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.0011524865728865, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.10484617478370098, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.02106878648779862, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.339950531354336, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.41496642292481223, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.3749295376747142, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.5930317368167406, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.7524216120359167, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.3383383220390221, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.7621651339189359, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.0225090248706592, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.2409862784376383, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.0157770532563015, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.388872491429275, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.8370899366132822, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.1860029699223844, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.074258360591348, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.1024503011631957, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.2131683940589078, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.9457593326901081, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.48202825522513976, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.04961880235159999, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.3848435791663132, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.756398541864747, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.150118278505285, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.406100480408771, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.1426071737779242, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.4737578681341992, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.6319414464011903, "events": [100, 16], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.2814540335763653, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.7113936896812171, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.4969387547272337, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 1.4061866565408667, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.15592689556940353, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.21755017632107024, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "between", "at": 0.34717910597301976, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 86, "events": [130, 87], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 55, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 99, "events": [100, 100], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 80, "events": [126, 81], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 38, "events": [86, 39], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the Xpier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 53, "events": [144, 54], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "x", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 64, "events": [144, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FrX", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 49, "events": [86, 50], "verdict": "not sure, text lost", "reason": "the text after the paste", "text": "x", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 73, "events": [126, 74], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 44, "events": [100, 45], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 68, "events": [144, 69], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on X", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 74, "events": [126, 75], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 52, "events": [144, 53], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 74, "events": [126, 75], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 29, "events": [100, 30], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 43, "events": [100, 44], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 87, "events": [130, 88], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridx", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 3, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 35, "events": [100, 36], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 77, "events": [126, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 85, "events": [130, 86], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 89, "events": [130, 90], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 20, "events": [40, 21], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "X", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 89, "events": [130, 90], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 41, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 69, "events": [144, 70], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier onX", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 73, "events": [126, 74], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 72, "events": [126, 73], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 13, "events": [100, 14], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 91, "events": [130, 92], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 83, "events": [126, 84], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridx", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 27, "events": [100, 28], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 81, "events": [126, 82], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridX", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 73, "events": [126, 74], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 34, "events": [100, 35], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 36, "events": [100, 37], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 15, "events": [100, 16], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 8, "events": [40, 9], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 61, "events": [144, 62], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FriX", "undone": 1}
+final-seed-3 TRY {"field": "firefox-textarea", "x": "within", "at": 81, "events": [126, 82], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridX", "undone": 1}
+final-seed-3 COUNT between not sure, as it was 4
+final-seed-3 COUNT between not sure, fixed 20
+final-seed-3 COUNT between not sure, text lost 2
+final-seed-3 COUNT between refused, as it was 2
+final-seed-3 COUNT between right 1
+final-seed-3 COUNT between x never came 11
+final-seed-3 COUNT undo after between not sure, text lost: whole again 2
+final-seed-3 COUNT undo after within not sure, text lost: whole again 23
+final-seed-3 COUNT within not sure, fixed 6
+final-seed-3 COUNT within not sure, text lost 23
+final-seed-3 COUNT within refused, as it was 1
+final-seed-3 COUNT within right 10
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.21498279057984196, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.3558939790995723, "events": [90, 80], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.2220393903625826, "events": [80, 68], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.4081104411830747, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7926961393471056, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7191857036619811, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.0425487563564209, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.2619573618168212, "events": [68, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.15017533883877585, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.0453559624352101, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.3372241662717916, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.6924273086480854, "events": [40, 16], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.2196481319327073, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.0033696853617771086, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7126195104876824, "events": [40, 16], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.1544640517452522, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.36601955403272424, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.5124331128862758, "events": [90, 80], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.4422839321783738, "events": [90, 80], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.04894397285368566, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.04071337758953728, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8662599564695945, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.502638660445617, "events": [90, 90], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.6099267803011399, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.3465590354089814, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.6753865209323477, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.046465260119788715, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.3547066660368561, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7006201498409154, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7932995862109611, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.37293512041211624, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.3693864664655749, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.3500496597403018, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7353655451803738, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.46365058334477693, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.0343835284254542, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.3401247610601166, "events": [80, 68], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8903269162438936, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.0276709806919129, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.29745002543154836, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 92, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 37, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 15, "events": [40, 16], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 95, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 42, "events": [90, 43], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 92, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 91, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 64, "events": [80, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on "}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 54, "events": [68, 55], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 64, "events": [80, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on "}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 85, "events": [90, 86], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 24, "events": [90, 25], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 38, "events": [86, 39], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the Xpier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 36, "events": [90, 37], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 75, "events": [90, 76], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 63, "events": [80, 64], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on "}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 64, "events": [80, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on "}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 50, "events": [68, 51], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "\n"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 75, "events": [90, 76], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 4, "events": [24, 5], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on FridayX"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 61, "events": [68, 62], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on x"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 31, "events": [90, 32], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 95, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 51, "events": [68, 52], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "\n"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 53, "events": [68, 54], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "x"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 85, "events": [90, 86], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 22, "events": [40, 23], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 46, "events": [86, 47], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 70, "events": [80, 71], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 89, "events": [90, 90], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 99, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 86, "events": [90, 87], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 94, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 47, "events": [86, 48], "verdict": "not sure, text lost", "reason": "the text after the paste", "text": "X"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 11, "events": [40, 12], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "x"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 56, "events": [90, 57], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 84, "events": [90, 85], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 65, "events": [80, 66], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on x"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 13, "events": [40, 14], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on FridayX"}
+three-looks TRY {"field": "chromium-contenteditable", "x": "within", "at": 99, "events": [90, 0], "verdict": "x never came", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+three-looks COUNT between not sure, as it was 2
+three-looks COUNT between not sure, fixed 18
+three-looks COUNT between refused, as it was 2
+three-looks COUNT between right 1
+three-looks COUNT between x never came 17
+three-looks COUNT within WRONG, reported as right 4
+three-looks COUNT within not sure, as it was 3
+three-looks COUNT within not sure, fixed 4
+three-looks COUNT within not sure, text lost 14
+three-looks COUNT within refused, as it was 1
+three-looks COUNT within right 6
+three-looks COUNT within x never came 8
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.5296548350227992, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.5165239792949592, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.0904821883628939, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.1357951922542746, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.3367982050071194, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.1775519825096372, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.0715686423043536, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.49301833214263074, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.96951066508554, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.9708827738253407, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.929926427379205, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.25341259240768893, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.6890714244660299, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.6296509123285943, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.1568193299799454, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.5917113007195884, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.5190327569491897, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8706832758869134, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7117667019613658, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.42918518663892496, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.057478927028572185, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.043911771345310414, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7438301793556994, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.5095442045658839, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.6080238750411386, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.42686313252526, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8412044306336454, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8968165776423982, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.37779745138409937, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.03817292662525151, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.5202286860178561, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.21871582877834667, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8163581533395219, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.5978937091080834, "events": [126, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.0791675157533922, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.29094959491703104, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.4297144585327817, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.2748158742746234, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.1750427070303644, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.4505498398360976, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 97, "events": [100, 98], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridax"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 46, "events": [86, 47], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 75, "events": [126, 76], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier onx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 45, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 46, "events": [86, 47], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on FridayX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 57, "events": [144, 58], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 20, "events": [40, 21], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "X"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 96, "events": [100, 97], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 51, "events": [144, 52], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "\n"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 91, "events": [130, 92], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 94, "events": [100, 95], "verdict": "WRONG, reported as right", "reason": null, "text": "Dear Sam, meet me at the pier on Frida"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 59, "events": [144, 60], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 83, "events": [126, 84], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 67, "events": [144, 68], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on X"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 31, "events": [100, 32], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 62, "events": [144, 63], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FriX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 35, "events": [100, 36], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 63, "events": [144, 64], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FrX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 64, "events": [144, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FrX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 65, "events": [144, 66], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 45, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 84, "events": [130, 85], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 58, "events": [144, 59], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 59, "events": [144, 60], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 44, "events": [100, 45], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 72, "events": [126, 73], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 92, "events": [130, 93], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 71, "events": [144, 72], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier onx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 92, "events": [130, 93], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 58, "events": [144, 59], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 62, "events": [144, 63], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FriX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 84, "events": [130, 85], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 28, "events": [100, 29], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 41, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 89, "events": [130, 90], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 21, "events": [40, 22], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "x"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 78, "events": [126, 79], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridayX"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 34, "events": [100, 35], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 98, "events": [100, 99], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx"}
+final-seed-2 TRY {"field": "chromium-contenteditable", "x": "within", "at": 61, "events": [144, 62], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FriX"}
+final-seed-2 COUNT between not sure, as it was 3
+final-seed-2 COUNT between not sure, fixed 17
+final-seed-2 COUNT between not sure, text lost 5
+final-seed-2 COUNT between refused, as it was 5
+final-seed-2 COUNT between x never came 10
+final-seed-2 COUNT within WRONG, reported as right 3
+final-seed-2 COUNT within not sure, fixed 7
+final-seed-2 COUNT within not sure, text lost 24
+final-seed-2 COUNT within right 6
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.3807434033470262, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.870766760473523, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.5919282664769269, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.9662720617539112, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.0011524865728865, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.10484617478370098, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.02106878648779862, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.339950531354336, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.41496642292481223, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.3749295376747142, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.5930317368167406, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7524216120359167, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.3383383220390221, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7621651339189359, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.0225090248706592, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.2409862784376383, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.0157770532563015, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.388872491429275, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.8370899366132822, "events": [40, 34], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the x", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.1860029699223844, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.074258360591348, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.1024503011631957, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.2131683940589078, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.9457593326901081, "events": [86, 38], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the xpier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.48202825522513976, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.04961880235159999, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.3848435791663132, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.756398541864747, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.150118278505285, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.406100480408771, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.1426071737779242, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.4737578681341992, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.6319414464011903, "events": [40, 16], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.2814540335763653, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.7113936896812171, "events": [40, 24], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.4969387547272337, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 1.4061866565408667, "events": [86, 46], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.15592689556940353, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.21755017632107024, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "between", "at": 0.34717910597301976, "events": [24, 0], "verdict": "x never came", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 86, "events": [130, 87], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 55, "events": [144, 56], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 99, "events": [100, 100], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 80, "events": [126, 81], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 38, "events": [86, 39], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the Xpier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 53, "events": [144, 54], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "x", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 64, "events": [144, 65], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FrX", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 49, "events": [86, 50], "verdict": "not sure, text lost", "reason": "the text after the paste", "text": "x", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 73, "events": [126, 74], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 44, "events": [100, 45], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 68, "events": [144, 69], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on X", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 74, "events": [126, 75], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 52, "events": [144, 53], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "\n", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 74, "events": [126, 75], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 29, "events": [100, 30], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 43, "events": [100, 44], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 87, "events": [130, 88], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridx", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 3, "events": [24, 4], "verdict": "refused, as it was", "reason": "moved", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 35, "events": [100, 36], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 77, "events": [126, 78], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 85, "events": [130, 86], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Frid", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 89, "events": [130, 90], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 20, "events": [40, 21], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "X", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 89, "events": [130, 90], "verdict": "not sure, fixed", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 41, "events": [86, 42], "verdict": "not sure, fixed", "reason": "the text after the paste", "text": "Dear Sam, meet me at the pier on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 69, "events": [144, 70], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier onX", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 73, "events": [126, 74], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 72, "events": [126, 73], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 13, "events": [40, 14], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on FridayX", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 91, "events": [130, 92], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridaX", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 83, "events": [126, 84], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on Fridx", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 27, "events": [100, 28], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 81, "events": [126, 82], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridX", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 73, "events": [126, 74], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 34, "events": [100, 35], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 36, "events": [100, 37], "verdict": "right", "reason": null, "text": "Dear Sam, meet me at the pier on Friday", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 15, "events": [40, 16], "verdict": "not sure, as it was", "reason": "the text changed while it was selected", "text": "Dear Sam, meet me at the beach on Fridayx", "undone": null}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 8, "events": [40, 9], "verdict": "not sure, text lost", "reason": "the text changed while it was selected", "text": "\n", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 61, "events": [144, 62], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FriX", "undone": 1}
+final-seed-3 TRY {"field": "chromium-contenteditable", "x": "within", "at": 81, "events": [126, 82], "verdict": "not sure, text lost", "reason": "the text after it was read", "text": "Dear Sam, meet me at the pier on FridX", "undone": 1}
+final-seed-3 COUNT between not sure, as it was 5
+final-seed-3 COUNT between not sure, fixed 20
+final-seed-3 COUNT between not sure, text lost 2
+final-seed-3 COUNT between refused, as it was 2
+final-seed-3 COUNT between x never came 11
+final-seed-3 COUNT undo after between not sure, text lost: whole again 2
+final-seed-3 COUNT undo after within not sure, text lost: whole again 23
+final-seed-3 COUNT within not sure, as it was 2
+final-seed-3 COUNT within not sure, fixed 6
+final-seed-3 COUNT within not sure, text lost 23
+final-seed-3 COUNT within refused, as it was 1
+final-seed-3 COUNT within right 8

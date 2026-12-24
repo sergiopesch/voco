@@ -21,6 +21,8 @@ export interface AppConfig {
   myWords: string[];
   /** The versions of entries the user taught VOCO, the way it heard them. */
   myWordsHeard: HeardVersion[];
+  /** Fix text with keys and the clipboard in apps that share none of it. */
+  fixWithClipboard: boolean;
 }
 
 /** What the recognizer wrote when the user said an entry, and the entry, or
@@ -90,7 +92,7 @@ export interface ShortcutDiagnostics {
   /** `desktop-binding`: no panel can take a chord here, so the shortcut is the
    * key the person binds to `voco --toggle` in their desktop. VOCO never
    * learns that key, and `hotkey` isn't it. */
-  route: "ibus" | "global-shortcut" | "evdev" | "gnome-panel" | "gnome-shortcut" | "desktop-binding" | null;
+  route: "ibus" | "global-shortcut" | "evdev" | "gnome-panel" | "gnome-shortcut" | "kde-shortcut" | "desktop-binding" | null;
   state: "available" | "focus-required" | "unavailable" | "unknown";
   detail: string;
   /** Sway or Hyprland, which have no keyboard settings: a key for
@@ -122,6 +124,9 @@ export interface RuntimeDiagnostics {
   desktopInput?: DesktopInputStatus;
   desktopPaste?: { enabled: boolean; available: boolean; detail: string };
   shortcut: ShortcutDiagnostics;
+  /** The keys that fix the last dictation, while a press of them reaches VOCO.
+   * Null where only a key the person bound to `voco --fix` does, and in the snap. */
+  fixShortcut?: string | null;
   sessionType: "wayland" | "x11-or-other";
   typeSimulation: InsertionSupport;
   clipboard: InsertionSupport;
@@ -171,6 +176,8 @@ export interface RuntimeStatusSnapshot {
   nativeMicrophoneReady?: boolean | null;
   dictationStatus: DictationStatus;
   dictationSessionId?: number;
+  /** The recording is a fix's, so the tray and the panel say so. */
+  fixing?: boolean;
   cursorDelivery: CursorDeliveryState;
   cursorRequired: boolean;
   cursorSetupState: CursorSetupState;

@@ -63,6 +63,21 @@ def run(output, fixtures=ROOT.parents[1]/'tests/fixtures/speech'):
                         pushes[session].append(response['text'])
                     return exchange('finish',session,seq+1)['text']
                 plain=dictate('six')
+                # A peek in the quiet after six seconds has every word finish would
+                # write, the closing stop aside, and leaves the session open for what follows.
+                samples=lambda clip:{'audio_f32':base64.b64encode(clip.astype('<f4').tobytes()).decode()}
+                spoken=lambda text:text.rstrip(' .?!').split()
+                said,peek_seq,live=np.concatenate([audio[:96000],np.zeros(4800,np.float32)]),0,''
+                def push(clip):
+                    nonlocal peek_seq,live
+                    for offset in range(0,len(clip),1600):
+                        peek_seq+=1;text=exchange('push','peek',peek_seq,rate=16000,**samples(clip[offset:offset+1600]))['text']
+                        if text is not None:assert text.startswith(live),'a push revised earlier words';live=text
+                exchange('start','peek',0);push(said)
+                peek_seq+=1;peeked=exchange('peek','peek',peek_seq)['text']
+                early=live;push(audio);both=exchange('finish','peek',peek_seq+1)['text']
+                check('a peeked session goes on',both.startswith(live) and both.count('Dancing')==2)
+                check('a peek writes the words finish would',spoken(peeked)==spoken(dictate('said',said)) and len(spoken(early))<len(spoken(peeked)))
                 check('packed samples are recognized as the list is',dictate('six-packed',packed=True)==plain and pushes['six-packed']==pushes['six'] and any(pushes['six']))
                 listed=dictate('seven',words=['Dowson','A History of Costume'])
                 check('listed words written as listed','A History of Costume' in listed and 'a History of Costume' not in listed and 'Dowson' in listed)

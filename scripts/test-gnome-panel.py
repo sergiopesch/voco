@@ -61,13 +61,14 @@ def method(connection, sender, path, interface, name, params, invocation):
         if fail_reservation:
             fail_reservation.pop(); invocation.return_dbus_error('org.voco.TestUnavailable', 'Synthetic transient failure'); return
         accelerator = params.unpack()[0]
-        accepted = accelerator in SUPPORTED and accelerator == state.get('shortcutAccelerator')
+        accepted = (accelerator in SUPPORTED and accelerator == state.get('shortcutAccelerator')
+                    or accelerator == '<Super>z' and accelerator == state.get('fixAccelerator'))
         reservations.append((time.monotonic(), accelerator, accepted))
         invocation.return_value(GLib.Variant('(b)', (accepted,)))
     elif name == 'Action':
         action, token = params.unpack()
         # A consumed chord is the plain toggle; the native app decides Start or Stop.
-        accepted = (action == 'shortcut' and token == '') or (action == 'stop' and state['canStop'] and token == state['stopSession']) or (action in ('open','settings','review') and state['canOpen'] and token == state['token']) or (action == 'quit' and state.get('canQuit') and token == state['token'])
+        accepted = (action in ('shortcut', 'fix', 'fix-taken') and token == '') or (action == 'stop' and state['canStop'] and token == state['stopSession']) or (action in ('open','settings','review') and state['canOpen'] and token == state['token']) or (action == 'quit' and state.get('canQuit') and token == state['token'])
         if accepted: actions.append((action, token))
         invocation.return_value(GLib.Variant('(b)', (accepted,)))
     elif name == 'Detach':
@@ -75,7 +76,7 @@ def method(connection, sender, path, interface, name, params, invocation):
     elif name == 'NextRequest':
         if queued: invocation.return_value(GLib.Variant('(su)', (queued.pop(0), 0)))
         else: requests.append(invocation)
-    elif name in ('PasteDone', 'PasteRefused', 'ModifiersState'):
+    elif name in ('PasteDone', 'PasteRefused', 'ModifiersState', 'ChordsDone', 'WindowState'):
         reports.append((name, params.unpack())); invocation.return_value(None)
 registration = bus.register_object('/com/sergiopesch/voco/Panel', Gio.DBusNodeInfo.new_for_xml(xml).interfaces[0], method, None, None)
 owner = Gio.bus_own_name_on_connection(bus, 'com.sergiopesch.voco.Panel', Gio.BusNameOwnerFlags.NONE, None, None)
@@ -123,7 +124,7 @@ class RemoteInput:
     """Real compositor input through Mutter's RemoteDesktop API, the path GNOME Remote Desktop uses."""
     # Evdev key and button codes.
     KEYS = {'alt': 56, 'Alt_L': 56, 'Alt_R': 100, 'shift': 42, 'Shift_L': 42, 'Shift_R': 54,
-            'Control_L': 29, 'Control_R': 97, 'Super_L': 125, 'Super_R': 126, 'super': 125, 'd': 32, 'x': 45, 'space': 57,
+            'Control_L': 29, 'Control_R': 97, 'Super_L': 125, 'Super_R': 126, 'super': 125, 'd': 32, 'x': 45, 'z': 44, 'space': 57,
             'Menu': 127, 'F10': 68}
     BUTTONS = {1: 0x110, 2: 0x112, 3: 0x111}
     def __init__(self):
@@ -256,6 +257,7 @@ try:
         # Only a companion from before v17 read the Stop-only fields. A new
         # setup's shortcut is Super+X.
         assert native.get('shortcutAccelerator') == '<Super>x', native
+        assert native.get('fixAccelerator') == '<Super>z', native
         assert 'stopAccelerator' not in native and 'stopShortcutToken' not in native, native
         report['nativeBridgeState'] = native
         try:
@@ -629,6 +631,38 @@ try:
     assert press('super+x') == consumed, 'the default Super+X must be grabbed like the Alt chords'
     # The focused field still takes the Alt chord, so Super+X opened no overview.
     assert press('alt+shift+d') == released, 'Super+X must return the Alt chord to the application'
+    # The fix shortcut, a grab and a lease of its own beside any dictation shortcut.
+    fixed = (False, [('fix', '')])
+    def ungrabbed_fix():
+        # What VOCO heard of a Super+Z nothing grabs. GNOME 46's nested Shell keeps
+        # every Super chord from the field; in 50 and 51 the field types a z.
+        heard = press('super+z')[1]
+        assert entry.get_text() in ('Keep my dictated words', 'Keep my dictated wordsz'), entry.get_text()
+        entry.set_text('Keep my dictated words'); entry.set_position(-1)
+        return heard
+    assert ungrabbed_fix() == [], 'without VOCO naming it, Super+Z must not be grabbed'
+    for accelerator, combo in (('<Super>x', 'super+x'), ('<Alt>d', 'alt+d'), (None, None)):
+        state['fixAccelerator'] = '<Super>z';shortcut_state('idle', accelerator);mark = len(reservations)
+        assert press('super+z') == fixed, f'Super+Z beside {accelerator}'
+        if combo: assert press(combo) == consumed, f'{combo} beside Super+Z'
+        pump(1.3);assert ('<Super>z', True) in [item[1:] for item in reservations[mark:]], reservations[mark:]
+    # Held past the autorepeat delay: one fix on press.
+    leaked.clear();before=len(actions)
+    keys('keydown','Super_L','keydown','z');pump(.9);keys('keyup','z','keyup','Super_L');pump(.2)
+    assert not leaked and actions[before:] == [('fix', '')], actions[before:]
+    state['fixAccelerator'] = None;shortcut_state('idle','<Super>x')
+    assert ungrabbed_fix() == [], 'a fix shortcut VOCO no longer names must be released'
+    assert press('super+x') == consumed, 'releasing the fix shortcut must keep dictation\'s'
+    # Taken by something else in GNOME: said until VOCO has told the person, and
+    # held as soon as the keys are free again.
+    wm=['gsettings','set','org.gnome.desktop.wm.keybindings','toggle-above'];mark=len(actions)
+    subprocess.run([*wm,"['<Super>z']"],check=True);pump(.5)
+    state['fixAccelerator'] = '<Super>z';shortcut_state('idle','<Super>x');pump(3.5)
+    assert actions[mark:] == [('fix-taken', '')], actions[mark:]
+    assert press('super+x') == consumed, 'a taken fix shortcut must cost dictation nothing'
+    subprocess.run([*wm,"[]"],check=True);pump(3.5)
+    assert press('super+z') == fixed, 'freed keys must be grabbed'
+    state['fixAccelerator'] = None;shortcut_state('idle','<Super>x')
     # Late replies about a replaced grab, false or failed, must not release or
     # detach the newer one.
     for accelerator, combo, settle in [
@@ -800,6 +834,24 @@ try:
     second, _ = hand_out('paste')
     assert report_on(second) == ('PasteRefused', (second, 'Busy')), reports[-3:]
     assert wait_for(lambda: report_on(first, 0) and field.text() == 'busyx', 2) and len(field.seen('insert', started)) == 1, field.text()
+    # A fix by keys: which window has the keyboard, by its app and process, and
+    # chords that select, copy and let go, which a paste then shows.
+    request_id, _ = hand_out('window')
+    name, (_, window_id, window_class, window_process) = report_on(request_id)
+    assert name == 'WindowState' and window_id and window_class, reports[-3:]
+    assert window_process == field.process.pid, (window_process, field.process.pid)
+    request_id, _ = hand_out('chords back*2 forth*1 back*2 copy right')
+    assert report_on(request_id) == ('ChordsDone', (request_id,)), reports[-3:]
+    request_id, _ = hand_out('paste')
+    assert wait_for(lambda: report_on(request_id, 0) and field.text() == 'busyxsyx', 2), field.text()
+    for bad in ('chords back*2 enter', 'chords back*999', 'chords toString', 'chords '):
+        request_id, _ = hand_out(bad)
+        assert report_on(request_id) == ('PasteRefused', (request_id, 'Unknown')), (bad, reports[-3:])
+    keys('keydown', 'Alt_L'); pump(.05)
+    request_id, _ = hand_out('chords back*4 copy')
+    assert report_on(request_id) == ('PasteRefused', (request_id, 'ModifiersHeld')), reports[-3:]
+    keys('keyup', 'Alt_L'); pump(.05)
+    assert field.text() == 'busyxsyx' and not call('Modifiers').unpack()[0] & 5, 'refused chords must send no key'
     # A modifier that goes down under the gesture's Shift: Insert under it would
     # be another chord, which types nothing while VOCO counted the words as
     # typed (#354). The companion must send no Insert, bring its Shift back up
@@ -912,7 +964,7 @@ try:
         'everyStatusConsumed':True,'renewalGaps':renewal_gaps,'changedChordRegrabbed':True,'staleRepliesIsolated':True,
         'rejectedRenewalReleased':True,'unresponsiveAppReleasedAfter':unresponsive_released,'failedRenewalReattached':True,
         'disconnectReleased':True,'disableReleased':True,'unsupportedChordReleased':True,'noLegacyStopReservation':True,
-        'alternateHotkey':True,'textPreserved':True}
+        'alternateHotkey':True,'fixShortcut':True,'textPreserved':True}
     report['actions']=actions
     report['modifierGuard'] = {'callerAuthenticated': True, 'allEightModifiers': True,
         'heldStreamingSeparatorBlocked': True, 'releasePreservedText': True}

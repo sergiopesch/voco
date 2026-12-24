@@ -129,7 +129,7 @@ def copy_vendored_notices(source_root, doc):
 # CI runs the worker protocol test from these files alone.
 WORKER_FILES = ("stream_worker.py", "worker_main.py", "streaming.py", "adapters.py", "spelling.py",
                 "spelling-varcon.tsv", "mywords.py", "MODEL-IDENTITY.json", "NATIVE-BUILD.json",
-                "libbench_nemo_pool.so")
+                "libbench_nemo_pool.so", "fix_graph.py", "fix_search.py", "libvoco_fix.so", "FIX-BUILD.json")
 
 
 def stage_worker(speech):

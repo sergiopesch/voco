@@ -75,7 +75,7 @@ npm run --silent verify:versions
 grep -Fxq "VOCO_RELEASE_KEY_FINGERPRINT='${FINGERPRINT}'" install || fail "install does not pin the release key."
 [[ -f "docs/releases/${VERSION}.md" ]] || fail "Write docs/releases/${VERSION}.md first."
 for runtime in runtime/speech/models/nemotron-speech-streaming-en-0.6b.q8_0.gguf runtime/speech/lib \
-  runtime/speech/libbench_nemo_pool.so; do
+  runtime/speech/libbench_nemo_pool.so runtime/speech/libvoco_fix.so runtime/speech/FIX-BUILD.json; do
   [[ -e "${runtime}" ]] || fail "The speech runtime is missing ${runtime}. Run: bash scripts/provision-ci-speech.sh"
 done
 # NVIDIA's GGUF without the tokenizer is the most likely stale model here.
@@ -84,6 +84,13 @@ pinned = json.load(open("runtime/speech/MODEL-IDENTITY.json"))["model_sha256"]
 with open("runtime/speech/models/nemotron-speech-streaming-en-0.6b.q8_0.gguf", "rb") as model:
     sys.exit(hashlib.file_digest(model, "sha256").hexdigest() != pinned)' \
   || fail "The speech model isn't the one MODEL-IDENTITY.json pins. Run: bash scripts/provision-ci-speech.sh"
+# So is a search built from another fix_search.cpp than this commit's.
+python3 -c 'import hashlib, json, sys
+receipt = json.load(open("runtime/speech/FIX-BUILD.json"))
+digest = lambda path: hashlib.sha256(open(path, "rb").read()).hexdigest()
+sys.exit(receipt["sha256"] != digest("runtime/speech/libvoco_fix.so")
+         or receipt["sourceSha256"] != digest("runtime/speech/fix_search.cpp"))' \
+  || fail "runtime/speech/libvoco_fix.so isn't built from this fix_search.cpp. Run: python3 runtime/native/build_fix.py --source NEMO_CLONE"
 [[ "$(cargo tauri --version 2>/dev/null)" == "tauri-cli ${TAURI_CLI_VERSION}" ]] \
   || fail "Install the pinned Tauri CLI: cargo install tauri-cli --version ${TAURI_CLI_VERSION} --locked"
 

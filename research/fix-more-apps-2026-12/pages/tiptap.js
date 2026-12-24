@@ -1,0 +1,1 @@
+import {Editor} from '@tiptap/core'; import SK from '@tiptap/starter-kit'; const e=new Editor({element:document.getElementById('host'),extensions:[SK],autofocus:true}); e.view.dom.id='f'; e.commands.focus();

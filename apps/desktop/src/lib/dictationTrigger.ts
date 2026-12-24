@@ -20,9 +20,13 @@ export function canStopOnboardingTest(triggerId?: string): boolean {
   return !isBrowserTrigger(triggerId);
 }
 
-/** The voice test and Say it record for VOCO's own window only. */
+/** The fix shortcut's recording: the words said again, for Rust to place
+ * in what VOCO typed last (fix.rs). Never typed itself. */
+export const FIX_TRIGGER = "fix:listen";
+
+/** The voice test, Say it and a fix record for VOCO's own use only. */
 export function isLocalTrigger(triggerId?: string): boolean {
-  return triggerId === "onboarding:test" || triggerId === "words:check";
+  return triggerId === "onboarding:test" || triggerId === "words:check" || triggerId === FIX_TRIGGER;
 }
 
 /** Browser stop messages belong to their original recording, even after focus loss. */

@@ -74,6 +74,14 @@ dictation: a second press is not taken for a repeat (#356).
 Every other dictation case fails on IBus preedit or commit, a non-append field change, paste
 refusal or failure, a copied remainder, recovery or fallback capture, then checks the real
 tray menu and the Ready popover through AT-SPI.
+fix: Super+Z fixes the last dictation by voice (fix.rs), from the key to the changed field, in
+the focused GTK entry, with the synthetic clips of tests/fixtures/fix-speech. Each step says what
+it covers in `fix_steps`: a fix that ends by itself, a second fix and one ended by a second press,
+silence, words that belong nowhere, a held key and held `voco --fix` runs, the dictation shortcut
+while a fix listens and right after it, a fix that ends a running dictation, VOCO's own window
+open, and the screen lock before and during a fix, with the lock case's fake logind. The field must hold exactly the
+fixed text, VOCO must say so in one notification that names none of its words, and nothing may
+listen afterwards.
 launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and this
 process, and must open the Ready popover by itself once it is ready, with no second launch.
 Escape must hide that popover and the hidden window, which stays mapped, must give the
@@ -109,7 +117,7 @@ assert os.environ['XDG_RUNTIME_DIR'] == str(root / 'runtime')
 assert os.environ['PULSE_SERVER'] == 'unix:' + str(root / 'runtime/pulse.sock')
 assert os.environ['DISPLAY'] == ':0'
 case = os.environ.get('VOCO_NATIVE_APP_CASE', 'delivery')
-assert case in ['delivery', 'focus-switch', 'spelling', 'lock', 'screensaver', 'lockers', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone', 'recognition-failure', 'held-command', 'launcher', 'autostart'], 'Unsupported native application case'
+assert case in ['delivery', 'focus-switch', 'spelling', 'lock', 'screensaver', 'lockers', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone', 'recognition-failure', 'held-command', 'fix', 'launcher', 'autostart'], 'Unsupported native application case'
 # What the harness presses, for xdotool and for the stop gesture's fixture.
 SHORTCUT = dict(keys='super+x', name='Super+X') if case == 'super-key' else dict(keys='alt+d', name='Alt+D')
 trace_path = root / 'state/voco/hotkey-trace.jsonl'
@@ -489,6 +497,17 @@ def tray_property(connection, sender, path, interface, name):
     return GLib.Variant('i', 0)
 tray_bus.register_object('/StatusNotifierWatcher', Gio.DBusNodeInfo.new_for_xml(tray_xml).interfaces[0], tray_method, tray_property, None)
 Gio.bus_own_name_on_connection(tray_bus, 'org.kde.StatusNotifierWatcher', Gio.BusNameOwnerFlags.NONE, None, None)
+if case == 'fix':
+    # What the person reads. The other cases run no notification service.
+    notices = []
+    notify_xml = '<node><interface name="org.freedesktop.Notifications"><method name="Notify">' + ''.join(
+        '<arg type="%s" direction="in"/>' % kind for kind in ('s', 'u', 's', 's', 's', 'as', 'a{sv}', 'i')) + '<arg type="u" direction="out"/></method></interface></node>'
+    def notify(connection, sender, path, interface, method, values, invocation):
+        summary, body = values.unpack()[3:5]
+        notices.append(dict(t=time.monotonic(), summary=summary, body=body))
+        invocation.return_value(GLib.Variant('(u)', (len(notices),)))
+    tray_bus.register_object('/org/freedesktop/Notifications', Gio.DBusNodeInfo.new_for_xml(notify_xml).interfaces[0], notify, None, None)
+    Gio.bus_own_name_on_connection(tray_bus, 'org.freedesktop.Notifications', Gio.BusNameOwnerFlags.NONE, None, None)
 pump(.1)
 log = (root / 'evidence/full-app.log').open('w')
 app_env = {**os.environ, 'RUST_LOG': 'info', 'VOCO_HOTKEY_TRACE': '1'}
@@ -504,7 +523,7 @@ if case == 'super-key':
             break
         time.sleep(.02)
     assert (root / 'modifier-grab.ready').exists(), 'The stand-in for a window manager that keeps Super did not start'
-if case in ('lock', 'lockers'):
+if case in ('lock', 'lockers', 'fix'):
     # A private system bus whose only service is a fake logind; the sandbox has no real one.
     socket_path = root / 'runtime/system_bus_socket'
     (root / 'system-bus.conf').write_text(
@@ -543,6 +562,7 @@ selections, tray_state, popup, popover, diagnostic_errors, confinement = {}, Non
 recognition_failure = None
 settings_window = None
 stop_gesture = None
+fix_steps = []
 try:
     assert shutil.which('xclip') and shutil.which('xdotool'), 'X11 paste needs xclip, and this harness presses keys with xdotool'
     wait_for(lambda: (root / 'runtime/voco.sock').exists(), 'application control socket')
@@ -828,6 +848,166 @@ try:
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True
         raise SystemExit(0)
+    if case == 'fix':
+        clips = repo / 'tests/fixtures/fix-speech'
+        MEET, SEND = "Let's meet at the %s on Thursday afternoon. ", 'Please send the %s report to Martin. '
+        def press(chord, new_keymap=False):
+            subprocess.check_output(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-shortcut.py')],
+                                    env={**os.environ, 'VOCO_NATIVE_SHORTCUT': chord, 'VOCO_NATIVE_NEW_KEYMAP': '1' if new_keymap else '0'})
+        def say(clip):
+            player = subprocess.Popen([os.environ['VOCO_NATIVE_PAPLAY'], '--device=fixture', str(clips / (clip + '.wav'))])
+            wait_for(lambda: player.poll() is not None, 'the clip ' + clip)
+            assert player.returncode == 0, 'paplay failed'
+            return time.monotonic()
+        def ready():
+            return any(label.startswith('VOCO — Ready') for label in tray_menus())
+        def listening_after(before):
+            wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'VOCO to listen', timeout=12)
+        def idle_after(before, times=1):
+            wait_for(lambda: counts()['dictation_stop_to_idle'] >= before['dictation_stop_to_idle'] + times, 'VOCO to stop listening', timeout=20)
+        def dictate(clip, expected_text):
+            field.set_text('')
+            pump(.3)
+            before = counts()
+            press('Alt+D')
+            listening_after(before)
+            pump(.3)
+            say(clip)
+            pump(.5)
+            press('Alt+D')
+            idle_after(before)
+            wait_for(lambda: field.get_text() == expected_text, 'the dictation in the field: %r' % field.get_text(), timeout=5)
+        def answer(step, seen, title, text, since=None):
+            """One notification of this title, naming none of the words, and the field as it should be."""
+            wait_for(lambda: len(notices) > seen, 'the answer to ' + step, timeout=20)
+            at = notices[seen]['t']
+            changed = [m['t'] for m in mutations if since and m['t'] > since]
+            pump(.7)
+            got = notices[seen:]
+            spoken = set(words(field.get_text())) - {'the', 'at', 'on', 'to', 'it', 's', 'let'}
+            row = dict(step=step, notifications=[dict(summary=n['summary'], body=n['body']) for n in got], field=field.get_text(),
+                       secondsToField=round(max(changed) - since, 2) if changed else None, secondsToNotice=round(at - since, 2) if since else None)
+            fix_steps.append(row)
+            print(json.dumps(row), flush=True)
+            assert [n['summary'] for n in got] == [title], '%s: %r' % (step, got)
+            assert not spoken & set(words(' '.join(n['summary'] + ' ' + n['body'] for n in got))), '%s named the words: %r' % (step, got)
+            assert field.get_text() == text, '%s left %r' % (step, field.get_text())
+            assert other.get_text() == '', '%s reached the other field' % step
+            wait_for(ready, 'the tray to report Ready after ' + step, timeout=5)
+        def fix(step, clip, title, text, pause=0, stop=None):
+            before, seen = counts(), len(notices)
+            press('Super+Z')
+            listening_after(before)
+            pump(.2 + pause)
+            ended = say(clip) if clip else None
+            if stop:
+                stop()
+            answer(step, seen, title, text, ended)
+            assert counts()['recording_state_active'] == before['recording_state_active'] + 1, '%s listened more than once' % step
+        logind.send_signal(signal.SIGUSR2)
+        before, seen = counts(), len(notices)
+        # With a keymap set just before: VOCO reads it, and must not lose the press behind it.
+        press('Super+Z', new_keymap=True)
+        answer('nothing dictated yet', seen, 'Nothing changed', '')
+        assert counts()['recording_state_active'] == before['recording_state_active'], 'VOCO listened with nothing to fix'
+        dictate('dictation', MEET % 'station')
+        fix('a fix that ends by itself', 'library', 'Text fixed', MEET % 'library')
+        fix('a second fix, opened with "no, I meant"', 'meant', 'Text fixed', MEET % 'museum')
+        fix('a fix ended by a second press', 'library', 'Text fixed', MEET % 'library', stop=lambda: press('Super+Z'))
+        fix('silence', None, 'Nothing changed', MEET % 'library')
+        fix('words that belong nowhere', 'elsewhere', 'Nothing changed', MEET % 'library')
+        MEET = MEET.replace('afternoon', 'evening')
+        fix('the last word', 'evening', 'Text fixed', MEET % 'library')
+        fix('the same words again', 'library', 'Nothing changed', MEET % 'library')
+        # The dictation shortcut ends the listening as a second press does, and starts nothing.
+        fix('the dictation shortcut while a fix listens', 'museum', 'Text fixed', MEET % 'museum', stop=lambda: press('Alt+D'))
+        # A held Super+Z, and a desktop binding's runs of voco --fix for one, are one press.
+        before, seen = counts(), len(notices)
+        subprocess.run(['xdotool', 'keydown', 'super', 'keydown', 'z'], check=True)
+        pump(1.5)
+        subprocess.run(['xdotool', 'keyup', 'z', 'keyup', 'super'], check=True)
+        listening_after(before)
+        pump(.2)
+        answer('a held Super+Z', seen, 'Text fixed', MEET % 'library', say('library'))
+        assert counts()['recording_state_active'] == before['recording_state_active'] + 1, 'A held Super+Z listened more than once'
+        for delay in (500, 800):
+            pump(2.2)
+            before, seen = counts(), len(notices)
+            runs, started = [], time.monotonic()
+            for due in [0] + list(range(delay, delay + 900, 30)):
+                while (time.monotonic() - started) * 1000 < due:
+                    pump(.005)
+                runs.append(subprocess.Popen([str(root / 'voco'), '--fix']))
+            assert all(run.wait(timeout=5) == 0 for run in runs), 'voco --fix could not reach VOCO'
+            listening_after(before)
+            word = 'museum' if delay == 500 else 'library'
+            answer('voco --fix held, repeating after %d ms' % delay, seen, 'Text fixed', MEET % word, say(word))
+            assert counts()['recording_state_active'] == before['recording_state_active'] + 1, 'Held voco --fix runs listened more than once'
+        # A new dictation right after a fix, and the fix of that one.
+        before, seen = counts(), len(notices)
+        press('Super+Z')
+        listening_after(before)
+        pump(.2)
+        say('museum')
+        wait_for(lambda: len(notices) > seen, 'the fix before the next dictation')
+        assert field.get_text() == MEET % 'museum'
+        press('Alt+D')
+        wait_for(lambda: counts()['recording_state_active'] == before['recording_state_active'] + 2, 'the next dictation to start')
+        pump(.2)
+        say('dictation2')
+        pump(.4)
+        # Not stopped by hand: the fix ends this dictation, and works on its last words too.
+        seen = len(notices)
+        press('Super+Z')
+        wait_for(lambda: counts()['recording_state_active'] == before['recording_state_active'] + 3, 'the fix to listen once the dictation ended')
+        pump(.2)
+        answer('a fix while still dictating', seen, 'Text fixed', MEET % 'museum' + SEND % 'final', say('final'))
+        # VOCO's own window has to be closed first.
+        tray_click('Open VOCO')
+        wait_for(popover_shown, 'the popover')
+        before, seen = counts(), len(notices)
+        press('Super+Z')
+        wait_for(lambda: len(notices) > seen, 'VOCO to ask for its window to be closed')
+        assert counts()['recording_state_active'] == before['recording_state_active'], 'VOCO listened for a fix behind its own window'
+        fix_steps.append(dict(step="VOCO's window open", notifications=[dict(summary=n['summary'], body=n['body']) for n in notices[seen:]]))
+        subprocess.run(['xdotool', 'key', 'Escape'], check=True)
+        wait_for(lambda: not popover_shown(), 'the popover to close')
+        subprocess.run(['xdotool', 'windowfocus', '--sync', window_id], check=True)
+        field.grab_focus()
+        field.set_position(-1)
+        pump(.5)
+        # Asked to lock, logind only signals it, whatever locker answers or none: that ends the fix too.
+        before, seen = counts(), len(notices)
+        press('Super+Z')
+        listening_after(before)
+        pump(.2)
+        say('library')
+        logind.send_signal(signal.SIGHUP)
+        answer('a request to lock while a fix listens', seen, 'Nothing changed', MEET % 'museum' + SEND % 'final')
+        # The lock ends a fix that listens, and nothing it heard changes the field.
+        before, seen = counts(), len(notices)
+        press('Super+Z')
+        listening_after(before)
+        pump(.2)
+        # Words that would fix the text, had the screen not locked as they ended.
+        say('library')
+        logind.send_signal(signal.SIGUSR1)
+        answer('the screen lock while a fix listens', seen, 'Nothing changed', MEET % 'museum' + SEND % 'final')
+        before, seen = counts(), len(notices)
+        press('Super+Z')
+        subprocess.run([str(root / 'voco'), '--fix'], check=True)
+        pump(2)
+        assert counts()['recording_state_active'] == before['recording_state_active'] and len(notices) == seen, 'A fix started behind the lock'
+        fix_steps.append(dict(step='Super+Z and voco --fix behind the lock', notifications=[]))
+        logind.send_signal(signal.SIGUSR2)
+        tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
+        # Neither VOCO's log nor its trace names a word it typed or heard.
+        named = {'station', 'evening', 'library', 'museum', 'thursday', 'martin', 'draft', 'kitchen', 'window blue'}
+        for path in (root / 'evidence/full-app.log', trace_path):
+            assert not named & set(words(path.read_text())), '%s names dictated words' % path.name
+        assert not list((root / 'state/voco/crash-recovery').glob('*')), 'A fix left something for Review'
+        passed = True
+        raise SystemExit(0)
     def refused_while_locked(attempt):
         started = counts()['recording_state_active']
         subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
@@ -1091,6 +1271,9 @@ finally:
             (root / 'evidence' / name).write_text(json.dumps(evidence(), indent=2) + '\n')
         except Exception as error:
             diagnostic_errors.append('%s: %s' % (name, error))
+    # Before anything here can raise: it says what became of a press.
+    if trace_path.exists():
+        shutil.copyfile(trace_path, root / 'evidence/full-app-trace.jsonl')
     c = counts()
     capture = 'webkit-audio-worklet' if c['recording_worklet_connected'] else 'webkit-script-processor' if c['recording_script_processor_connected'] else 'native' if c['recording_state_active'] else None
     if case not in LAUNCH:
@@ -1117,15 +1300,13 @@ finally:
                   selections=selections, traceCounts=dict(sorted(c.items())), captureRoute=capture, focus=focus_log, harnessWindow=window_id,
                   tray=tray_state, popoverWindow=popup, popover=popover, settingsWindow=settings_window, helpers={name: bool(shutil.which(name)) for name in ['xclip', 'xdotool']},
                   diagnosticErrors=diagnostic_errors, workerConfinement=confinement, windowHistory=window_history,
-                  stopGesture=stop_gesture, recognitionFailure=recognition_failure,
+                  stopGesture=stop_gesture, recognitionFailure=recognition_failure, fixSteps=fix_steps,
                   engineSourceHashes={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in root.glob('voco_ibus_*.py')},
                   fixtureSha256=None if case in LAUNCH else hashlib.sha256(sound.read_bytes()).hexdigest(),
                   appSha256=app_hash,
                   modelSha256=hashlib.sha256(model.read_bytes()).hexdigest(),
                   boundary=' / '.join(boundary))
     (root / 'evidence/full-app.json').write_text(json.dumps(report, indent=2) + '\n')
-    if trace_path.exists():
-        shutil.copyfile(trace_path, root / 'evidence/full-app-trace.jsonl')
     try:
         screenshot('full-app.png')
     except Exception as error:

@@ -1,7 +1,7 @@
 """Synthetic toolkit fields for the private application-delivery suite.
 
-Each stdin word is a command: 'entry' or 'document' focuses that field, and
-'read' does nothing. Every command answers with one JSON line holding the
+Each stdin word is a command: 'entry' or 'document' focuses that field, 'clear'
+empties the entry of a GTK window, and 'read' does nothing. Every command answers with one JSON line holding the
 keyboard-focused field and both values.
 """
 import json
@@ -62,7 +62,7 @@ def widgets(window):
         box.pack_start(entry, False, False, 0)
         box.pack_start(document, True, True, 0)
     fields = {'entry': entry, 'document': document}
-    focus.update(entry=entry.grab_focus, document=document.grab_focus)
+    focus.update(entry=entry.grab_focus, document=document.grab_focus, clear=lambda: entry.set_text(''))
     def focused():
         # A GTK4 entry focuses its internal text child.
         widget = window.get_focus() if window.is_active() else None

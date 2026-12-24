@@ -28,6 +28,7 @@ only network request is the [release check](#release-check); only
 | Settings before a reset | `$XDG_CONFIG_HOME/voco/config.recovery-backup-*.json` | The next reset deletes it, or you do |
 | Release check | `$XDG_CONFIG_HOME/voco/update-cache.json` | The next check replaces it |
 | Note that `voco --toggle` has reached VOCO, an empty file | `$XDG_CONFIG_HOME/voco/toggle-command` | You reset the settings |
+| Note that you were told Super+Z is already in use, an empty file | `$XDG_CONFIG_HOME/voco/fix-shortcut-taken` | You reset the settings |
 | [Login start](../architecture/README.md#start-at-login) entry | `$XDG_CONFIG_HOME/autostart/voco-login.desktop` | You turn off **Start VOCO when you sign in**, run setup again or reset the settings |
 | [Install update](#install-update)'s download | `$XDG_STATE_HOME/voco/update/` | The install finishes, fails or is cancelled |
 | Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes |
@@ -65,6 +66,68 @@ included, into spaces, so pasted text never presses Enter in a terminal or
 submits a form. It refuses text outside 1 to 100,000 bytes. At Stop, words that
 weren't typed go to the clipboard, or to Review if the copy fails.
 
+## Fixing text
+
+A fix reads the focused field's text through the desktop's accessibility bus,
+the interface screen readers use, and changes it through the same interface
+or with one paste. It does so only when you press the fix shortcut, and only in
+the focused, editable field of the active window, never in a terminal or a
+field that says it holds a password; a few apps hide a field's text without
+saying so. Before changing anything it checks that nothing is selected and
+that the text before the cursor ends with what VOCO typed last; otherwise it
+leaves the field alone. Afterwards it checks that the whole text reads back as
+fixed, and tells you to check the field when it doesn't. A fix made with a
+paste leaves the new words on the clipboard, as dictation does.
+
+Where an app shares no text over that interface, a fix can ask the field with
+keys and the clipboard. It does so only once you turn on **Fix text with the
+clipboard** in Settings; until then VOCO refuses there.
+
+- It first finds out which window has the keyboard: its app's name and process,
+  never its title. It refuses terminals, which it knows by the pseudo-terminal
+  their process holds in `/proc`, remote desktops, virtual machines, games, some
+  editors with keys of their own, and any window it can't place. It logs none of this.
+- It selects and copies the text before the cursor, up to 16 pages of it, so
+  that text is on the clipboard for less than a second. Any program that reads
+  the clipboard can see it, and a clipboard history may store it on disk. VOCO
+  compares it in memory, keeps nothing and puts the dictation there instead.
+- Password fields in Firefox and Chromium let nothing be copied, so VOCO gets no
+  answer and refuses. It never uses the primary selection, where Chromium puts a
+  password that keys select.
+- The keys it can send select, copy, move right once and paste. It can't send
+  Enter, Delete, Ctrl+C or Ctrl+X.
+- A web page can answer with any text it likes. The most it gains is that VOCO
+  pastes the fixed words into it, which the dictation gave it already.
+
+On GNOME the panel sends these keys and names the window, only when VOCO asks. On
+KDE Plasma, VOCO's menu entry asks KWin for the list of windows
+(`org_kde_plasma_window_management`), which VOCO opens only during such a fix.
+
+VOCO changes your desktop's accessibility setting (`org.a11y.Status` IsEnabled)
+only when you move **Fix text in more apps** in its settings, and never turns it
+off while a screen reader is on. While it is on, every app that supports
+accessibility shares its text with any program of your session that asks, not
+only with VOCO. It is the desktop's setting: it stays on after you remove VOCO,
+until you turn it off.
+
+Chromium browsers and Electron apps share a page's text only once a program asks
+for it. When you press the fix shortcut in one, VOCO asks its active window, and
+that app then keeps its accessibility support on until you close it. That costs
+it some processor time and memory, most on very long pages. Any program of
+your session that uses the accessibility bus could ask the same.
+
+To know what it typed, VOCO keeps the last dictation's text, the browser
+extension's too, at most its last 4,000 characters, in memory until another
+dictation is typed or VOCO quits.
+That text, the words you say for a fix and the field's text never go to disk,
+logs, metrics, the crash journal or Review, and the notification after a fix
+names no words.
+
+By snapd's rules the snap can't read other apps' text over this bus, so it takes
+no fix shortcut and shows no such switch, and `voco --fix` there says why and
+listens to nothing. This comes from snapd's own source
+(`desktop-legacy`) and hasn't been measured on a real snap.
+
 ## Input devices
 
 On Wayland with the `.deb` or RPM, VOCO sends its paste keys through its own
@@ -72,16 +135,18 @@ virtual keyboard on `/dev/uinput`, the kernel's interface for creating input
 devices, except on Hyprland, which sends them itself, and in Sway, where VOCO's
 keyboard is one of the Wayland virtual keyboard protocol
 ([Local interfaces](#local-interfaces)). The uinput keyboard is the only kernel
-device VOCO creates: it has only Shift and Insert, and VOCO keeps it while it
-runs. No daemon, socket or service stands between VOCO and the kernel.
+device VOCO creates, and VOCO keeps it while it runs. It has only Shift, Insert
+and the keys a fix selects and copies with: Ctrl, Page Up, Page Down, Home, Left
+and Right. No daemon, socket or service stands between VOCO and the kernel.
 
 On GNOME with the companion attached, the companion presses VOCO's paste keys
 instead, from inside GNOME Shell. It asks the application attached as
 `com.sergiopesch.voco.Panel` for its work (`NextRequest`) and takes it from no
-one else, sends only Shift+Insert, never while a modifier is held, and GNOME
+one else, sends only Shift+Insert and the few chords a fix selects and copies
+with, never while a modifier is held, and GNOME
 disables it at the lock screen. A program of yours that owns
 `com.sergiopesch.voco.Panel` while VOCO isn't running, before it started or
-after you quit or removed it, could hand the companion a Shift+Insert. Where
+after you quit or removed it, could hand the companion those keys. Where
 the package's udev rule is installed, your access to `/dev/uinput` already lets
 any of your programs do that, and in an X11 session any program can send keys.
 On Wayland with the snap, or with the companion left enabled after VOCO is
@@ -167,9 +232,10 @@ every keyboard, passwords included. Access to `/dev/uinput` lets a program
 create devices, not read other keyboards. To use another policy, see
 [Access to /dev/uinput](../platform/README.md#access-to-devuinput).
 
-Passive evdev reads keyboards under `/dev/input`, which usually takes the
+Passive evdev reads keyboards under `/dev/input` in every Wayland session with
+the `.deb` or RPM, whatever your shortcut, and that usually takes the
 `input` group. Membership lets every program you run read every keystroke,
-passwords included. VOCO uses those events only to detect its shortcut and to
+passwords included. VOCO uses those events only to detect its two shortcuts and to
 wait for modifier keys to be released, and ignores its own virtual keyboard, but
 the group grants the same access to everything else you run. The GNOME
 companion, the IBus input source and a `voco --toggle` binding need no such
@@ -194,11 +260,12 @@ denials.
 | Interface | Used by | Checks |
 | --- | --- | --- |
 | `$XDG_RUNTIME_DIR/voco.sock` and `voice.sock` | `voco --toggle` and desktop bindings | Private directory, socket 0600, peer user ID must match. Each connection is one toggle. |
+| `$XDG_RUNTIME_DIR/voco-fix.sock` | `voco --fix` | The same directory, mode and peer check as the trigger socket. Each connection is one press of the fix shortcut. |
 | `$XDG_RUNTIME_DIR/voco-activate.sock` | A second `voco` launch, such as a click on VOCO's launcher | The same directory, mode and peer check as the trigger socket. Each connection only presents VOCO's window; it never starts or stops dictation. |
 | `$XDG_RUNTIME_DIR/voco/ibus-engine.sock` | VOCO, talking to its IBus engine | Directory 0700, socket 0600, peer checks on both sides, 1-second timeout, requests up to 65,536 bytes and replies up to 64,000. Protocol 6 rejects every text operation. |
 | `$XDG_RUNTIME_DIR/voco-browser/exact-field.sock` | `voco-browser-host` | Directory 0700 and a socket owned by you with no group or other access; peer user ID must match. |
-| Hyprland's command socket, `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` | VOCO, on Hyprland, for each paste | Only a socket owned by you, in a folder the signature names without a path. One request per connection: `sendshortcut` with Shift and Insert's key code for the focused window, and nothing else. |
-| The Wayland display, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` | VOCO, in Sway and on KDE Plasma | In Sway, one keyboard of the virtual keyboard protocol with the seat's keymap, which sends only Shift and Insert. With KWin, one object of `org_kde_kwin_keystate`, which says whether Shift, Control, Alt, Meta and AltGr are down, never a key. The packages' desktop entry asks KWin for that interface, which Plasma 6.3 to 6.5 give only to a program that asks. |
+| Hyprland's command socket, `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` | VOCO, on Hyprland, for each paste and during a fix | Only a socket owned by you, in a folder the signature names without a path. One request per connection: `sendshortcut` with Shift and Insert's key code for the focused window; during a fix in an app that shares no text, also `activewindow`, of whose answer VOCO reads the window's address, app and process and never its title, and a fix's chords, which select and copy, for that window by its address. Nothing else. |
+| The Wayland display, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` | VOCO, in Sway and on KDE Plasma | In Sway, one keyboard of the virtual keyboard protocol with the seat's keymap, which sends Shift+Insert and a fix's chords, and during a fix Sway's own socket (`$SWAYSOCK`) for the focused window's app and process. With KWin, one object of `org_kde_kwin_keystate`, which says whether Shift, Control, Alt, Meta and AltGr are down, never a key. The packages' desktop entry asks KWin for that interface, which Plasma 6.3 to 6.5 give only to a program that asks. During a fix in an app that shares no text, also the list of windows, `org_kde_plasma_window_management`, for the active one's app and process. |
 | `com.sergiopesch.voco.Panel1` on the session bus | The GNOME companion | `Attach` succeeds only for the current owner of `org.gnome.Shell`. `CompanionAsking` tells any caller whether the attached companion asks for work, for the snap's `voco --check-desktop-input` and `--check-panel`. In the snap, `Toggle` starts or stops dictation for any caller on your session bus, as `voco --toggle` does for any program you run: VOCO's entry in GNOME's keyboard shortcuts calls it. Every other method answers only the attached connection, and VOCO accepts the companion's paste and modifier reports only for the request it has open. |
 
 Peer checks use `SO_PEERCRED`. Without `XDG_RUNTIME_DIR`, the trigger and

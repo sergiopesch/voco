@@ -62,7 +62,10 @@ spelling, and the names and terms on your My words list. Spelling never changes
 names or words whose spelling depends on meaning, and it never changes your
 choice of words.
 
-VOCO only adds text. It can't go back and correct words it has already pasted.
+When it gets a word wrong, you can say the right words again and VOCO changes
+only those words in its last dictation (see
+[Fix what VOCO typed](everyday-use.md#fix-what-voco-typed)). It changes nothing
+when it isn't sure where they go.
 
 ### No assistant, conversation or chat
 
@@ -82,8 +85,9 @@ into one field itself, refuses password fields.
 ### No appearance settings
 
 VOCO's settings are the microphone, the shortcut, English spelling, My words,
-whether VOCO starts when you sign in, the update channel and whether VOCO checks for updates at startup. VOCO follows
-your system's accessibility preferences, such as reduced motion, instead of
+whether VOCO starts when you sign in, whether it can fix text in more apps, the
+update channel and whether VOCO checks for updates at startup. VOCO follows your
+system's accessibility preferences, such as reduced motion, instead of
 adding its own theme options.
 
 ### VOCO doesn't restore your clipboard
@@ -118,12 +122,13 @@ VOCO keeps this engine are recorded in two public benchmarks, of
 VOCO recognises English only today. It writes British spelling unless you choose
 American, or ask it to leave spelling as recognised.
 
-### Dictation only, for now
+### Dictation and fixing it, for now
 
-Dictation is the first step. VOCO doesn't edit text or run commands by voice. A
-new capability like those would first change VOCO's product rules, together
-with its own safety rules, in a reviewed change before any code is written.
-Until something ships, VOCO doesn't describe it as a feature.
+Dictation is the first step, with fixing its last dictation by saying the
+words again. VOCO doesn't otherwise edit text or run commands by voice. A new
+capability like those would first change VOCO's product rules, together with
+its own safety rules, in a reviewed change before any code is written. Until
+something ships, VOCO doesn't describe it as a feature.
 
 ### Supported systems
 
@@ -133,8 +138,8 @@ on a processor without those features, and VOCO says so when it starts. Debian 1
 tested in virtual machines, not yet on physical computers.
 
 Other systems that meet the package dependencies may run VOCO, but no release is
-checked on them. On other Wayland desktops, such as KDE Plasma or Hyprland, you
-bind a key to `voco --toggle` yourself, and other GNOME versions use the tray
+checked on them. KDE Plasma holds VOCO's shortcuts for it; on other Wayland
+desktops, such as Hyprland, you bind a key to `voco --toggle` yourself, and other GNOME versions use the tray
 instead of the VOCO panel. The
 [platform notes](platform/README.md#other-desktops) list the desktops VOCO has
 been tried on.

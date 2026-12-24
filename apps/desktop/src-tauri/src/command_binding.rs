@@ -20,6 +20,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 const FILE: &str = "toggle-command";
 
+/// Noted beside the config once the person has been told that something else
+/// has the fix shortcut.
+const FIX_TAKEN_FILE: &str = "fix-shortcut-taken";
+
 const UNREAD: u8 = 0;
 const NOT_SEEN: u8 = 1;
 const SEEN: u8 = 2;
@@ -45,6 +49,59 @@ pub fn note() {
 /// Reset: setup starts over, and so does what VOCO knows of the desktop.
 pub fn forget() {
     forget_at(&STATE, path().as_deref());
+    if let Some(path) = fix_taken_path() {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn fix_taken_path() -> Option<PathBuf> {
+    path().map(|path| path.with_file_name(FIX_TAKEN_FILE))
+}
+
+/// The desktop refused VOCO the fix shortcut, because something else has it.
+/// Pressing it would then do that other thing and never say why, so VOCO says
+/// so, once per installation and after setup. True once the person was told.
+pub fn fix_taken() -> bool {
+    let done = crate::config::AppConfig::load().is_ok_and(|config| config.onboarding_completed);
+    tell_fix_taken_at(fix_taken_path().as_deref(), done, |title, body| {
+        crate::send_notification(title, body)
+    })
+}
+
+/// GNOME still runs a VOCO panel from before the update, which leaves the fix
+/// shortcut to the app, where it can type a z. Nothing else says that VOCO has
+/// a fix but waits for a sign-in, so VOCO does, once per launch.
+pub fn fix_waits_for_sign_in() {
+    static TOLD: std::sync::Once = std::sync::Once::new();
+    if !crate::config::AppConfig::load().is_ok_and(|config| config.onboarding_completed) {
+        return;
+    }
+    TOLD.call_once(|| {
+        let keys = crate::FIX_HOTKEY;
+        crate::send_notification(
+            &format!("Sign out once to use {keys}"),
+            &format!("GNOME still runs the VOCO panel from before the update. After you sign out and back in, {keys} fixes your last dictation. Until then {keys} goes to your app."),
+        );
+    });
+}
+
+fn tell_fix_taken_at(path: Option<&Path>, setup_done: bool, tell: impl Fn(&str, &str)) -> bool {
+    let Some(path) = path else {
+        return false;
+    };
+    if path.exists() {
+        return true;
+    }
+    // Without the note VOCO would say it at every start.
+    if !setup_done || crate::config::atomic_write(path, "").is_err() {
+        return false;
+    }
+    let keys = crate::FIX_HOTKEY;
+    tell(
+        &format!("{keys} is already in use"),
+        &format!("VOCO uses {keys} to fix a word it got wrong, but something else on your desktop has those keys. Give the command voco --fix another key in your desktop's keyboard settings."),
+    );
+    true
 }
 
 /// The lines that give `voco --toggle` a key, by the file they go in:
@@ -189,6 +246,23 @@ mod tests {
         note_at(&run, Some(&note));
         assert!(!note.exists(), "a second toggle writes nothing");
         assert!(seen_at(&run, Some(&note)));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_taken_fix_shortcut_is_told_once_and_only_after_setup() {
+        let folder = folder("fix-taken");
+        let note = folder.join(FIX_TAKEN_FILE);
+        let told = std::cell::RefCell::new(Vec::new());
+        let tell = |title: &str, body: &str| told.borrow_mut().push(format!("{title}. {body}"));
+        assert!(!tell_fix_taken_at(Some(&note), false, tell));
+        assert!(told.borrow().is_empty());
+        assert!(tell_fix_taken_at(Some(&note), true, tell));
+        assert!(tell_fix_taken_at(Some(&note), true, tell));
+        assert_eq!(told.borrow().len(), 1);
+        assert!(told.borrow()[0].contains("Super+Z") && told.borrow()[0].contains("voco --fix"));
+        // Where it can't be noted it isn't told, or every start would tell it.
+        assert!(!tell_fix_taken_at(None, true, tell));
         std::fs::remove_dir_all(folder).unwrap();
     }
 

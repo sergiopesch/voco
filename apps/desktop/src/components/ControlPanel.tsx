@@ -22,6 +22,7 @@ import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
 import { BIND_BY_HAND, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
+import { ClipboardFixSwitch, TextSharing } from "@/components/TextSharing";
 import { StartByHand } from "@/components/StartByHand";
 import { Onboarding } from "@/components/Onboarding";
 import { PanelSetup } from "@/components/PanelSetup";
@@ -283,6 +284,9 @@ export function ControlPanel({
   const [loginStartChoice, setLoginStartChoice] = useState<boolean | null>(null);
   const [loginStartError, setLoginStartError] = useState<string | null>(null);
   const loginStartRequest = useRef(0);
+  const [clipboardFixChoice, setClipboardFixChoice] = useState<boolean | null>(null);
+  const [clipboardFixError, setClipboardFixError] = useState<string | null>(null);
+  const clipboardFixRequest = useRef(0);
   const startsAtLogin = loginStartChoice ?? config.startAtLogin;
   const askedSpelling = useRef(false);
   // The popover's note for earlier setups stays until they choose, then says
@@ -318,6 +322,7 @@ export function ControlPanel({
     ...availableDevices.map((device) => ({ value: device.deviceId, label: device.label })),
   ], [availableDevices]);
   const shortcut = shortcutPresentation(config.hotkey, runtimeDiagnostics?.shortcut, desktopInput);
+  const fixShortcut = runtimeDiagnostics?.fixShortcut ?? null;
   // The popover heading stays short; the tray menu's status line carries the full label.
   const statusHeading = desktopSetupError ? "Setup needed" : statusLabel.startsWith("Ready") ? "Ready" : statusLabel;
   const updateInstallCopy = config.installChannel === "source"
@@ -609,6 +614,16 @@ export function ControlPanel({
     if (!result.ok) setLoginStartError(result.message);
   }
 
+  async function chooseClipboardFix(value: boolean) {
+    const request = ++clipboardFixRequest.current;
+    setClipboardFixChoice(value);
+    setClipboardFixError(null);
+    const result = await savePatch({ fixWithClipboard: value });
+    if (request !== clipboardFixRequest.current) return;
+    setClipboardFixChoice(null);
+    if (!result.ok) setClipboardFixError(result.message);
+  }
+
   async function confirmSpelling() {
     // After a failed save, saving the shown choice again clears that error, or
     // keeps the person here with its reason.
@@ -858,6 +873,7 @@ export function ControlPanel({
                 {shortcut.keys ? <kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd> : null}
               </div>
               <p>{desktopSetupError ? "Open Help to finish desktop setup." : shortcut.available ? "Click where you want the text, then use your shortcut." : shortcut.unavailable ? "Check shortcut setup in Help." : "Click where you want the text, then start dictation."}</p>
+              {fixShortcut && !desktopSetupError && !spellingNotice ? <p className="voco-popover__fix">Wrong word? Press <kbd>{fixShortcut}</kbd> and say it again with a word or two on each side.</p> : null}
             </div>
             {captureNotice ? <div className="voco-inline-note" role="status">{captureNotice}</div> : null}
             <div className="voco-popover__actions">
@@ -917,6 +933,7 @@ export function ControlPanel({
                 <button className="voco-button voco-button--ghost" disabled={saving || dictationBusy || testPreparing} onClick={() => void onRefreshDevices()}>Refresh devices</button>
                 {microphoneSaveError ? <p role="alert">{microphoneSaveError}</p> : null}</div>}
             hotkey={config.hotkey}
+            fixShortcut={fixShortcut}
             onStart={() => onStartTest?.()}
             onStop={() => onStopTest?.()}
             onFinish={prepareFirstDictation}
@@ -981,6 +998,9 @@ export function ControlPanel({
                       {spellingSaveError ? <div className="voco-inline-note voco-inline-note--error" role="alert">{spellingSaveError}</div> : null}
                     </div>
                   </div>
+                  {/* The snap may not read other apps' text, and takes no fix. */}
+                  <TextSharing>{updatesByStore ? null : <ClipboardFixSwitch on={clipboardFixChoice ?? config.fixWithClipboard}
+                    error={clipboardFixError} onChoose={on => void chooseClipboardFix(on)} />}</TextSharing>
                   {/* No switch where the entry it keeps starts nothing. */}
                   {loginStartAvailable && loginStartByHand ? <>
                     <h3 className="voco-preferences__group-title">Startup</h3>
@@ -1039,6 +1059,11 @@ export function ControlPanel({
                         : !gnomeHoldsShortcut ? shortcut.instruction
                         : !editingShortcut ? "GNOME keeps this shortcut for VOCO, so the app you’re typing in never receives it."
                         : "VOCO changes it in GNOME’s keyboard shortcuts.")}</p>
+                      {/* The snap can't read other apps' text, so it fixes none. */}
+                      {updatesByStore ? null : <>
+                        <div className="voco-preferences__shortcut-summary"><span>Fix a word in your last dictation</span>{fixShortcut ? <kbd className="voco-glass voco-shortcut">{fixShortcut}</kbd> : <span>The key you give <code>voco --fix</code></span>}</div>
+                        <p className="voco-preferences__helper">Press it when VOCO got a word wrong, and say that word again with a word or two on each side. If VOCO typed “at the beach on” and you meant pier, say “at the pier on”.</p>
+                      </>}
                       <details className="voco-preferences__disclosure"><summary>Shortcut help</summary><p className="voco-preferences__helper">{shortcut.detail}</p>
                       {shortcut.setup ? <p className="voco-preferences__helper">{shortcut.setup}</p> : null}
                       {waylandDesktop ? <div className="voco-inline-note">
@@ -1051,6 +1076,7 @@ export function ControlPanel({
                         : <p>You can assign <code>voco --toggle</code> to a key in your desktop's keyboard settings.
                           Keep VOCO running and press that key to start and stop dictation.
                           Use an unused key such as F8, and let the binding ignore modifiers: VOCO briefly holds Shift while pasting.</p>}
+                        <p>Give <code>voco --fix</code> another key the same way to fix by voice what VOCO typed.</p>
                         {shortcut.keys ? <p>The shortcut above and its status describe VOCO’s built-in keyboard handling.
                           Your desktop controls external bindings; VOCO cannot verify which keys you assigned.</p> : null}
                       </div> : null}</details>

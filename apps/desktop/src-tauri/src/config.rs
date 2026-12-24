@@ -42,6 +42,10 @@ pub struct AppConfig {
     /// this config.
     #[serde(default)]
     pub my_words_heard: Vec<HeardVersion>,
+    /// Fix text in apps that share none of it, with keys and the clipboard
+    /// (`fix_keys.rs`). Off until the user turns it on.
+    #[serde(default)]
+    pub fix_with_clipboard: bool,
 }
 
 /// What the recognizer wrote when the user said a My words entry, and the
@@ -85,6 +89,8 @@ pub struct AppConfigPatch {
     /// `validate_my_words_heard` checks them against the list.
     #[serde(default)]
     pub my_words_heard: PatchField<Vec<HeardVersion>>,
+    #[serde(default)]
+    pub fix_with_clipboard: PatchField<bool>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -144,6 +150,9 @@ impl AppConfigPatch {
         }
         if let PatchField::Set(value) = self.my_words_heard {
             config.my_words_heard = value;
+        }
+        if let PatchField::Set(value) = self.fix_with_clipboard {
+            config.fix_with_clipboard = value;
         }
     }
 }
@@ -257,6 +266,7 @@ impl Default for AppConfig {
             english_spelling: None,
             my_words: Vec::new(),
             my_words_heard: Vec::new(),
+            fix_with_clipboard: false,
         }
     }
 }
@@ -1190,7 +1200,8 @@ mod tests {
 
     /// What 0.61 drops when it first starts; 0.62 drops the taught versions, and
     /// every VOCO up to 0.68 drops whether it starts at login.
-    const UNKNOWN_TO_0_61: [&str; 5] = [
+    const UNKNOWN_TO_0_61: [&str; 6] = [
+        "fixWithClipboard",
         "startAtLogin",
         "automaticUpdateChecks",
         "englishSpelling",
@@ -1714,6 +1725,7 @@ mod tests {
                 "englishSpelling": null,
                 "myWords": [],
                 "myWordsHeard": [],
+                "fixWithClipboard": false,
             })
         );
     }
@@ -2222,6 +2234,19 @@ mod tests {
                 .start_at_login
         );
         assert!(serde_json::from_str::<AppConfigPatch>(r#"{"startAtLogin":null}"#).is_err());
+    }
+
+    #[test]
+    fn fixing_with_the_clipboard_is_off_until_a_patch_turns_it_on() {
+        let mut config: AppConfig =
+            serde_json::from_str(r#"{"hotkey":"Super+X","onboardingCompleted":true}"#).unwrap();
+        assert!(!config.fix_with_clipboard);
+        assert!(!AppConfig::default().fix_with_clipboard);
+        let on: AppConfigPatch = serde_json::from_str(r#"{"fixWithClipboard":true}"#).unwrap();
+        on.apply_to(&mut config);
+        assert!(config.fix_with_clipboard);
+        AppConfigPatch::default().apply_to(&mut config);
+        assert!(config.fix_with_clipboard);
     }
 
     #[test]

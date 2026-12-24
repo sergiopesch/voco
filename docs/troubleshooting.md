@@ -107,8 +107,12 @@ it, before DNF started. After a manual install, the checks in
    dictation starts, the problem is the shortcut.
 3. Open **Help**, then **My shortcut is not working**. It says how the shortcut
    reaches VOCO and whether that works.
-4. On Wayland outside GNOME 46, 48, 50 and 51, bind a key to `voco --toggle`, as
-   described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts).
+4. On KDE Plasma, look for **VOCO** in System Settings → Keyboard → Shortcuts. A
+   shortcut you cleared there stays off until you choose one in VOCO, which can
+   be the same one.
+5. On other Wayland desktops outside GNOME 46, 48, 50 and 51, bind a key to
+   `voco --toggle`, as described in
+   [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts).
 
 If `voco --toggle` prints `Could not reach VOCO's private control socket`, VOCO
 isn't running in this desktop session. Open VOCO, then try again. To record key
@@ -211,6 +215,49 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
 - A word VOCO heard as everyday words, and you taught anyway, also changes
   those words when you mean them. Forget that version under **Heard as**.
 - A change applies from your next dictation, not one already running.
+
+## A fix changed nothing
+
+[Fixing by voice](everyday-use.md#fix-what-voco-typed) says in a notification,
+usually headed **Nothing changed**, why it changed nothing. Your text is then as
+it was.
+
+| The notification | What to do |
+| --- | --- |
+| **VOCO hasn't typed anything yet**, or **Your last dictation typed nothing** | VOCO fixes only what it typed since it started. Dictate first. |
+| **VOCO didn't hear any words**, or **VOCO heard too few words to know where they go** | Say the right word with a word or two on each side, or start with "No": "No, the pier". |
+| **VOCO couldn't tell where that goes in your last dictation** | Say the words around the change as they stand in your text. |
+| **Your text already has the words VOCO heard** | If you meant a word that sounds the same, such as sails for sales, press the shortcut and say it once more. If VOCO misheard you, say it again with the words around it. Add a name VOCO keeps mishearing to [My words](everyday-use.md#my-words). |
+| **The cursor isn't at the end of what VOCO typed** | Click at the end of the dictation and press the shortcut again. If you changed those words since, correct them by hand. If a z stands there, your app took Super+Z: load the GNOME panel, or bind `voco --fix`. |
+| **Some text is selected**, **You moved to another window or field**, **VOCO couldn't tell which window you're typing in**, or **The text you're in can't be edited** | Click at the end of the dictation and press the shortcut again. |
+| **This app doesn't share its text** | Choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. [Fix what VOCO typed](everyday-use.md#fix-what-voco-typed) says which apps need it. If the notification names **Fix text with the clipboard**, that [other switch](everyday-use.md#fix-text-with-the-clipboard) lets VOCO fix text there anyway. |
+| **VOCO couldn't find the text you dictated** | Click at its end and try again. If that doesn't help, choose **Fix text in more apps** in VOCO's settings, then close the app and open it again. If it is already on, the app doesn't share that field's text: [the clipboard](everyday-use.md#fix-text-with-the-clipboard) may still reach it. |
+| **VS Code's editor hides its text** | [Change a setting](everyday-use.md#fix-what-voco-typed) of VS Code's. |
+| **This editor doesn't share its text** | Some editors draw their text themselves and can't be fixed: correct it by hand. |
+| **This app doesn't share its text, so VOCO can't fix it here** | VOCO couldn't tell which app this is, or it is one where VOCO's keys mean something else. Correct the text by hand. |
+| **This app didn't let VOCO read your text**, **This app didn't let VOCO select the words to change**, **This app doesn't let VOCO take words out**, or **VOCO couldn't tell exactly where the words are in this app** | Correct it by hand. |
+| **An app isn't answering** | Wait until every app answers, or close the one that doesn't, then try again. |
+| **Your dictation was still finishing** | Wait for its last words, then try again. |
+| **VOCO couldn't paste the change** | Let go of every key and try again. |
+| **The screen locked before VOCO could fix your text** | Press the shortcut again. |
+| **VOCO can't fix text in a terminal yet**, **VOCO can't fix text in a spreadsheet's cells**, or **VOCO never changes a password field** | Correct it by hand. |
+| **VOCO can't tell how much of your last dictation was typed**, or **VOCO couldn't confirm its last fix** | Correct this one by hand. VOCO can fix your next dictation. |
+| **The VOCO snap isn't allowed to read text in other apps** | The snap can't fix text. Install the `.deb` or RPM. |
+| **Close VOCO's window first** | VOCO fixes text in other apps. Close its window, click at the end of the dictation and try again. |
+
+**Check your text** means that VOCO changed the field, or tried to, and couldn't
+confirm the result, as when you type while it works. Read the text before you go
+on. If it says **A key you pressed during the fix went into your text**, that key
+replaced some words and VOCO put them back after it.
+
+**Super+Z is already in use** means that something else on your desktop has
+those keys. VOCO says it once.
+[Bind another key to `voco --fix`](install.md#wayland-compositor-shortcuts).
+
+**Sign out once to use Super+Z**, or a Super+Z that types a z or does nothing on
+GNOME, means that GNOME still runs the VOCO panel from before an update. Sign out
+and back in once, so that GNOME loads the panel that takes it. On other Wayland desktops,
+[bind a key to `voco --fix`](install.md#wayland-compositor-shortcuts).
 
 ## A terminal prompt took your words as an answer
 

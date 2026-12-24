@@ -163,7 +163,8 @@ exec dbus-run-session -- bash -c '
     ls -la "/run/user/$(id -u)/pulse" >>"$VOCO_NATIVE_TEST_ROOT/evidence/pulse-sources.txt" 2>&1 || true
   fi
   if [[ -n "${VOCO_NATIVE_APP_BINARY:-}" ]]; then
-    /usr/bin/python3 "$1/scripts/test-native-full-app.py"
+    # A crash of the harness and its GTK fields says where, in every thread.
+    PYTHONFAULTHANDLER=1 /usr/bin/python3 "$1/scripts/test-native-full-app.py"
   else
     /usr/bin/python3 "$1/scripts/test-native-desktop.py"
   fi

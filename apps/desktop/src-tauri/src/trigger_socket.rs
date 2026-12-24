@@ -42,6 +42,17 @@ pub fn toggle() -> io::Result<()> {
     connect_trigger(&paths()?[0])
 }
 
+/// The fix shortcut's socket, beside the toggle's: `voco --fix` connects once.
+pub fn fix_path() -> io::Result<PathBuf> {
+    let [toggle, _] = paths()?;
+    Ok(toggle.with_file_name("voco-fix.sock"))
+}
+
+/// Ask the running VOCO to fix the last dictation by voice.
+pub fn fix() -> io::Result<()> {
+    connect_trigger(&fix_path()?)
+}
+
 pub(crate) fn connect_trigger(path: &Path) -> io::Result<()> {
     private_directory(
         path.parent()

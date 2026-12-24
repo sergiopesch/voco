@@ -1,0 +1,4 @@
+<div id=host style='position:relative;width:700px;height:300px'></div><script src=hterm.out.js></script><script>
+window.sent='';H.defaultStorage=new L.Storage.Memory(); L.init(()=>{const t=new H.Terminal(); window.T=t; t.decorate(document.getElementById('host')); t.onTerminalReady=()=>{const io=t.io.push(); io.onVTKeystroke=s=>{sent+=s;io.print(s)}; io.sendString=s=>{sent+=s;io.print(s)}; t.setCursorVisible(true); t.installKeyboard(); t.focus();};});
+window.vocoState=()=>({text:sent,before:sent,collapsed:true,html:'',focused:document.hasFocus()});
+</script>
