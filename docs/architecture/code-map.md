@@ -19,6 +19,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `fix.rs` — The record of the last dictation's pasted text, the lean list a fix's recording starts with, and the `fix_text` command, which turns a fix into a report that names no words.
 - `fix_field.rs` — The focused field, read and changed over the accessibility bus: the active-window, selection and caret checks, waking the active Chromium window, the caret's path through a page, the units, EditableText first, then selection and one paste, and the read-back.
 - `fix_field_tests.rs` — `fix_field.rs` against a scripted accessible app that fails, lies, hangs, types or loses the focus at a chosen call.
+- `fix_hearing.rs` — The text a fix's recording is listened to for, each word with the everyday words that sound like it, and the choice among the worker's hearings by what each would change.
 - `by_sound.rs` — Where a fix goes by how its words sound, asked only after `correction.rs` refused: beside a typed word, after an opening, where both words are named, or the other of two words that sound the same. Also says when a word heard is more likely the typed one misheard.
 - `pronunciations.txt` — How words sound, one letter a phoneme, generated from CMUdict by `scripts/generate-word-sounds.py`, with its notice.
 - `same-sounding.txt` — Everyday words that sound the same, generated with it.
@@ -253,6 +254,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `spelling-varcon.tsv` — The spelling table, generated from VarCon 2020.12.07 by `scripts/generate-spelling-table.py`, with VarCon's notices.
 - `adapters.py` — Loads the native library and the model, checks the model's SHA-256, and starts a stream with My words' phrases through the C API's options.
 - `nemo_bridge.cpp` — C++ bridge between the worker and NeMo-Speech.cpp.
+- `fix_graph.py` — What a person may say to fix one text, as a graph of the recognizer's tokens with costs.
+- `fix_search.cpp` — `libvoco_fix.so`: a fix's stream, which keeps the encoder's output and beam-searches it over that graph.
+- `fix_search.py` — Loads `libvoco_fix.so` at the first fix, starts a fix's stream and reads its hearings.
 - `MODEL-IDENTITY.json` — Model source, revision, hash and CPU requirement, and the NVIDIA GGUF and tokenizer the model is built from.
 - `NATIVE-BUILD.json` — Build receipt for the pinned native library.
 - `test_cpu_threads.py` — Default thread count.
@@ -264,12 +268,15 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test_timing.py` — Timing instrumentation keeps sample order and transcripts.
 - `test_worker_audio.py` — A push's samples from base64 float32 and from a JSON list, bit for bit, and malformed audio rejected.
 - `test_worker_protocol.py` — Protocol and lifecycle checks against the real model.
+- `test_fix_graph.py` — Which phrases the graph holds, and what each costs.
+- `test_worker_fix.py` — A fix's session in the protocol loop, content-free diagnostics, and the search on the real model where it is provisioned.
 - `test_worker_mywords.py` — Each session's My words in the protocol loop: the boosted phrases, listed spellings and content-free diagnostics.
 - `test_worker_spelling.py` — Each session's spelling in the protocol loop, and a missing table failing startup.
 
 ## Native runtime and notices: `runtime/`
 
 - `native/build.py` — Builds the pinned, patched NeMo-Speech.cpp libraries and the bridge.
+- `native/build_fix.py` — Builds `libvoco_fix.so` against the libraries in `runtime/speech/`, from the headers of the commits they were built from.
 - `native/README.md` — [Native runtime guide](../../runtime/native/README.md): what ships, the patches and how to rebuild.
 - `native/first-chunk.patch`, `native/thread-pool.patch` — Patches applied to the pinned upstream source.
 - `notices/*` — Licences and notices for the model, ggml and third-party code.
@@ -323,7 +330,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `rpm_package.py` — Renders the RPM spec for the staged tree and runs rpmbuild, and holds the RPM checks: scriptlets, folder ownership, requirements, and file and dependency parity with the Debian package.
 - `snap_package.py` — Copies the staged tree's snap payload, renders the snap recipe with the store listing from the metainfo and runs snapcraft, and holds the snap checks: the recipe's reviewed lines, the built metadata, the wrappers, library resolution and file parity with the Debian package.
 - `package-gnome-panel.py` — Builds a reproducible companion zip.
-- `provision-ci-speech.sh` — Copies the speech payload of a checksum-pinned published package into `runtime/speech/` for CI.
+- `provision-ci-speech.sh` — Copies the speech payload of a checksum-pinned published package into `runtime/speech/` for CI, and builds the fix search beside it.
 - `check-privacy.sh` and `privacy/` — Run a release build in a pinned container, offline and online, trace its network calls and DNS, and judge them (`privacy/analyze.py`, tested by `test-check-privacy.py`).
 - `stage-speech-worker.py` — Copies the speech worker as packages ship it, from `package-nvidia.py`'s list, so CI runs the worker protocol test from that copy alone.
 - `graft-model-tokenizer.py` — Adds NVIDIA's SentencePiece tokenizer to NVIDIA's GGUF, giving the pinned model; `provision-ci-speech.sh` runs it.
@@ -391,7 +398,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-fix-text-terminals.py` — What a fix by keys does to terminals and the shells and editors in them, as VOCO knows them and passed off as an unknown app.
 - `test-fix-text.py`, `test-fix-text-native.py`, `test-fix-text-browsers.py`, `fix_text_session.py` — One checked fix in real fields of GTK, Qt, KDE, LibreOffice and browsers, in private headless sessions, and the session, keyboard, clipboard and reading the three share.
 - `test-text-sharing.sh` — Settings' **Fix text in more apps** switch against a private session's own accessibility service.
-- `test-fix-gnome.py`, `test-fix-login.sh`, `evaluate-fix-speech.py` — Fixing by voice whole through the companion or a compositor, privately or in the login of a throwaway machine, and the leaned recognition on synthetic speech.
+- `test-fix-gnome.py`, `test-fix-login.sh`, `evaluate-fix-speech.py` — Fixing by voice whole through the companion or a compositor, privately or in the login of a throwaway machine, and how fixes are heard and placed on synthetic speech, with and without the search.
 - `test-sway-keyboard.sh` — VOCO's keyboard in a real headless Sway: Super held on another keyboard, and Shift+Insert received under Shift alone. CI's Rust job runs it.
 - `test-native-gnome.py`, `test-native-gnome.sh`, `test_native_crash_review.py`, `test_native_cursor_capture.py`, `test_native_onboarding_capture.py` — The packaged app in a private GNOME session.
 - `native_tray_app.py` — The tray app helpers the GNOME, KDE and Wayland suites share: readiness, the registered tray item and its menu.

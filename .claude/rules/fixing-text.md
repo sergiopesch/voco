@@ -1,11 +1,13 @@
 ---
 paths:
-  - "apps/desktop/src-tauri/src/{fix,fix_field,fix_field_tests,fix_keys,fix_keys_tests,chord_keys,focused_window,correction,by_sound,text_sharing}.rs"
+  - "apps/desktop/src-tauri/src/{fix,fix_hearing,fix_field,fix_field_tests,fix_keys,fix_keys_tests,chord_keys,focused_window,correction,by_sound,text_sharing}.rs"
   - "apps/desktop/src-tauri/src/{pronunciations,same-sounding}.txt"
   - "apps/desktop/src/lib/everyday-words.txt"
   - "apps/desktop/src/hooks/useFixText*.ts"
   - "apps/desktop/src/lib/fixListen*.ts"
   - "apps/desktop/src/components/TextSharing*.tsx"
+  - "runtime/speech/{fix_graph,fix_search,test_fix_graph,test_worker_fix}.py"
+  - "runtime/speech/fix_search.cpp"
   - "scripts/{test-fix-*.py,test-text-sharing.sh,fix_text_session.py}"
   - "scripts/{evaluate-fix-speech,generate-correction-cases,generate-word-sounds}.py"
   - "tests/fixtures/correction/**"
@@ -28,6 +30,28 @@ with the harness that covers it ([proof](#proof)).
   `lean`, beside the user's whole My words list and never in it: the worker
   boosts them and writes them no other way, since a word typed at a sentence's
   start must not capitalize the others.
+- A fix is also heard as what its text makes likely
+  ([study](../../research/fix-hearing-2026-12/README.md)). The recognizer writes a
+  short phrase without context word by word and often settles on one that the
+  whole phrase makes unlikely.
+  - Rust names the text's last 30 words and, for each, the everyday words that
+    sound like it (`fix_hearing::listened_for`, the start's `fix`). The worker
+    makes them a graph of what people say to fix a text (`fix_graph.py`), and
+    `fix_search.cpp` searches the encoder's output over it while the person
+    speaks. The sound is encoded once: never recognize it a second time.
+  - `peek` and `finish` then answer with `hearings` beside the recognizer's own
+    text. Rust picks one (`choose`) and takes the rest out before the webview
+    sees the answer. Neither may reach a log.
+  - It replaces the words heard, nothing else: `correction.rs` decides as before.
+    Hearings that would do the same to the text count together.
+  - Words beside the graph compete at a cost (`NOTHING_LIKE_IT`). Where they win,
+    or the recognizer wrote a word from My words that the text hasn't, its own
+    text stands: the search knows none of the user's words.
+  - The costs were chosen so that no more text that is right changes than
+    without the search. Cheaper changes fix more and break more: for a change
+    here run the study's three kinds of trial, not only the fixes.
+  - A dictation never loads the library or its weights, and a missing library
+    leaves a fix heard as a dictation is.
 - VOCO listens only when there is something to fix (`fix_problem`), and says
   otherwise at once.
 - The recording ends by itself (`fixListen.ts`): after a short quiet once Rust
@@ -42,11 +66,15 @@ with the harness that covers it ([proof](#proof)).
 - Its clock is the store's updates, one for each block of audio: VOCO's window
   is hidden then, and WebKit runs a hidden page's timers only once a second.
 - The live words lag by up to a second, so after a moment of quiet the renderer
-  asks the worker to `peek`: 0.56 s of silence brings out every word said, as
+  asks the worker to `peek`: 1.12 s of silence brings out every word said, as
   `finish` would, with the session left open. The renderer holds back the real
-  quiet after a peek and, when the speaker goes on, sends it less that 0.56 s,
+  quiet after a peek and, when the speaker goes on, sends it less that 1.12 s,
   so the recognizer hears the pause they made and VOCO never recognizes audio
-  twice. Peek only for a fix: it costs about what `finish` does.
+  twice. Peek only for a fix: it costs about what `finish` does. Half as much
+  silence left out last words that `finish` had: 34 of 99 synthetic fixes were
+  right instead of 41.
+- A fix's words leave `dictationStream.ts` only once its recording has ended,
+  since the last answer may replace what the pushes showed.
 - The dictation shortcut, the tray's Stop and a second fix press all end the
   listening, and what was heard is still fixed.
 - A lock ends it too, and then nothing changes. logind's request to lock leaves
