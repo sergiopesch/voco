@@ -184,6 +184,14 @@ fn with_configured_settings(
             } else {
                 Vec::new()
             };
+            // Only a fix is listened to for its text; no start names it here.
+            fields.remove("fix");
+            if fix && !check {
+                let listened_for = crate::fix::listened_for();
+                if !listened_for.is_null() {
+                    fields.insert("fix".into(), listened_for);
+                }
+            }
             fields.insert("lean".into(), lean.into());
             fields.insert("spelling".into(), spelling.protocol_name().into());
             fields.insert("words".into(), words.into());
@@ -194,6 +202,27 @@ fn with_configured_settings(
         }
     }
     request
+}
+
+/// A fix's answer may hold other hearings of the same words. The likeliest that
+/// fits the text takes the place of `text`, and the rest go no further.
+fn with_chosen_hearing(
+    mut response: Value,
+    choose: impl FnOnce(&str, &[crate::fix_hearing::Hearing]) -> String,
+) -> Value {
+    let Some(hearings) = response
+        .as_object_mut()
+        .and_then(|fields| fields.remove("hearings"))
+    else {
+        return response;
+    };
+    if let (Some(text), Ok(hearings)) = (
+        response["text"].as_str(),
+        serde_json::from_value::<Vec<crate::fix_hearing::Hearing>>(hearings),
+    ) {
+        response["text"] = choose(text, &hearings).into();
+    }
+    response
 }
 
 fn exchange(request: Value) -> Result<Value, String> {
@@ -306,7 +335,7 @@ pub async fn speech_stream(request: Value) -> Result<Value, String> {
         let started = Instant::now();
         let result = exchange(request);
         crate::performance::speech_exchange(&metadata, &result, started.elapsed());
-        result
+        result.map(|response| with_chosen_hearing(response, crate::fix::heard_as))
     })
     .await
     .map_err(|_| "worker task failed".to_string())

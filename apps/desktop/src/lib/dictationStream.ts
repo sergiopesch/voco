@@ -61,7 +61,7 @@ const FIX_BEHIND_S = FIX_LISTEN.longestMs / 1000 + BEHIND_S;
 
 /** The silence the worker feeds the recognizer for a `peek` (PEEK_S in
  * streaming.py). */
-const PEEKED_S = 0.56;
+const PEEKED_S = 1.12;
 
 /** Whether text ends a sentence: its last character is . ? ! or …, perhaps
  * followed by closing quotes or brackets. Stop leaves a space after one; a text
@@ -324,7 +324,9 @@ export class DictationStream {
           }));
         }
         phase = "prefix_revision";
-        appendOnlySuffix(this.latest, text);
+        // At its end Rust may choose another hearing of a fix than the pushes
+        // showed (fix_hearing.rs).
+        if (!(fix && op === "finish")) appendOnlySuffix(this.latest, text);
         if (text !== this.latest) {
           this.hypothesisCount++;
           this.latestAt = performance.now();
@@ -352,6 +354,8 @@ export class DictationStream {
 
   private deliver() {
     if (this.delivering || this.halted()) return;
+    // A fix's words go out whole or not at all: the last ones may replace them.
+    if (this.check === "fix" && !this.finishResponded) return;
     this.delivering = true;
     this.delivery = (async () => {
       let pendingSince: number | null = null;

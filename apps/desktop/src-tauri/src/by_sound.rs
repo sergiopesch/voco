@@ -38,6 +38,17 @@ static EVERYDAY: LazyLock<HashSet<&str>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Each everyday word the dictionary knows, with the ways to say it.
+static EVERYDAY_SOUNDS: LazyLock<Vec<(&str, Vec<&str>)>> = LazyLock::new(|| {
+    let mut words: Vec<_> = EVERYDAY
+        .iter()
+        .map(|word| (*word, said(word).collect::<Vec<_>>()))
+        .filter(|(_, said)| !said.is_empty())
+        .collect();
+    words.sort_unstable();
+    words
+});
+
 fn lines(table: &'static str) -> Vec<&'static str> {
     table
         .lines()
@@ -249,6 +260,28 @@ pub fn unalike(typed: &[String], heard: &[String]) -> f32 {
             let (a, b) = (typed.concat(), heard.concat());
             share(distance(&a, &b, 1.0, |x, y| f32::from(x != y)), &a, &b)
         })
+}
+
+/// The everyday words that sound like a typed one, itself aside, and how
+/// different each sounds, no more than `limit`. Empty for a word the
+/// dictionary doesn't know.
+pub fn near(typed: &str, limit: f32) -> Vec<(&'static str, f32)> {
+    let ways: Vec<&str> = said(typed).collect();
+    let apart = |x: &str, y: &str| {
+        let longest = x.len().max(y.len()) as f32;
+        // Each sound more or less costs 0.9 (`sounds_apart`).
+        let least = 0.9 * x.len().abs_diff(y.len()) as f32;
+        (least <= limit * longest).then(|| sounds_apart(x, y) / longest)
+    };
+    EVERYDAY_SOUNDS
+        .iter()
+        .filter(|(word, _)| *word != typed)
+        .filter_map(|(word, said)| {
+            let pairs = ways.iter().flat_map(|x| said.iter().map(move |y| (x, y)));
+            let least = pairs.filter_map(|(x, y)| apart(x, y)).reduce(f32::min)?;
+            (least <= limit).then_some((*word, least))
+        })
+        .collect()
 }
 
 fn twins(word: &str) -> &'static [&'static str] {
