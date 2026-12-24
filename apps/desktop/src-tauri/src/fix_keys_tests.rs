@@ -76,6 +76,8 @@ struct App {
     /// What it does now, done at `free`; until then it does nothing else.
     doing: Option<Queued>,
     free: Duration,
+    /// It stops again and again: how long it runs, and how long it doesn't.
+    stutter: (Duration, Duration),
     /// How long it takes for each step, and for each copy or paste.
     takes: (Duration, Duration),
     /// How long a key is on its way to the app, on a machine as slow as that.
@@ -147,6 +149,7 @@ impl Stand {
                 queue: VecDeque::new(),
                 doing: None,
                 free: Duration::ZERO,
+                stutter: Default::default(),
                 takes: Default::default(),
                 slow: Duration::ZERO,
                 apart: Duration::ZERO,
@@ -197,6 +200,7 @@ impl App {
         !free
             || self.reading.is_some()
             || self.slow > Duration::ZERO
+            || self.stutter.1 > Duration::ZERO
             || self.takes != Default::default()
     }
 
@@ -209,6 +213,19 @@ impl App {
         self.free = self.now + time;
     }
 
+    /// The first moment from `at` on when it runs.
+    fn awake(&self, at: Duration) -> Duration {
+        let (runs, stops) = self.stutter;
+        if stops.is_zero() {
+            return at;
+        }
+        let into = at.as_nanos() % (runs + stops).as_nanos();
+        match into < runs.as_nanos() {
+            true => at,
+            false => at + (runs + stops) - Duration::from_nanos(into as u64),
+        }
+    }
+
     /// So much time goes by.
     fn work(&mut self, time: Duration, clipboard: &mut String) {
         self.now += time;
@@ -217,6 +234,7 @@ impl App {
                 Some(_) => Some(self.free),
                 None => self.queue.front().map(|(due, _)| self.free.max(*due)),
             };
+            let next = next.map(|next| self.awake(next));
             let read = self
                 .reading
                 .filter(|at| next.is_none_or(|next| *at <= next));
@@ -231,11 +249,11 @@ impl App {
             }
             match self.doing.take() {
                 Some(Queued::Key(chord)) => self.key(chord, clipboard),
-                Some(Queued::Paste) => self.reading = Some(self.free + self.apart),
+                Some(Queued::Paste) => self.reading = Some(self.awake(self.free + self.apart)),
                 Some(Queued::Typed) => self.put_in("x"),
                 None => {
                     let (due, what) = self.queue.pop_front().unwrap();
-                    self.free = self.free.max(due)
+                    self.free = self.awake(self.free.max(due))
                         + match what {
                             Queued::Key(Chord::Copy) | Queued::Paste => self.takes.1,
                             Queued::Key(chord) => self.takes.0 * chord.keys().2 as u32,
@@ -1236,7 +1254,7 @@ impl Dice {
 /// pastes, that stops at some moment, the caret first, in the middle or last, and
 /// a person who types at some moment. What VOCO calls fixed is, and what it
 /// refuses is as it was, but for what a key took while nothing came from the app
-/// at all. Otherwise that is said of one text in 5,000 at most: an answer that
+/// at all. Otherwise that is said of one text in 2,000 at most: an answer that
 /// came late may show the text as it was just before the key.
 #[test]
 fn whatever_comes_late_no_wrong_text_is_called_right() {
@@ -1271,6 +1289,8 @@ fn whatever_comes_late_no_wrong_text_is_called_right() {
             app.takes = (dice.ms(12), dice.ms(300));
             app.slow = dice.ms(3000) * dice.one_of(&[0, 0, 1]);
             app.apart = dice.ms(900) * dice.one_of(&[0, 1]);
+            let stops = dice.ms(1200) * dice.one_of(&[0, 0, 1]);
+            app.stutter = (Duration::from_millis(100), stops);
         }
         stand.moment = Some((at, Box::new(move |app, _, _| app.stops(stop))));
         let typed = (dice.roll(2) == 0).then(|| Duration::from_millis(dice.roll(4000)));
@@ -1317,6 +1337,6 @@ fn whatever_comes_late_no_wrong_text_is_called_right() {
         lost.len()
     );
     assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
-    assert!(lost.len() <= RUNS / 5_000, "{lost:#?}");
+    assert!(lost.len() <= RUNS / 2_000, "{lost:#?}");
     assert!(endings.iter().all(|count| *count > 1000), "{endings:?}");
 }

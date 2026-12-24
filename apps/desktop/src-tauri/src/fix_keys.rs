@@ -1174,9 +1174,15 @@ impl Field<'_> {
                 if bare.as_ref() == Some(copied) && !copied.ends_with('\n') {
                     return self.unselect_what_follows(None);
                 }
+                let again = self.ask(&self.pasted, BLANK, 1, false);
+                // A key pressed since the first answer may have replaced what
+                // follows the caret.
+                if matches!(again, Asked::Other(_)) {
+                    return self.let_go_of_pages(uncertain(LOST));
+                }
                 // Else it is some text after the caret, not all there is.
                 line = bare.filter(|line| of_this(line));
-                asked = self.ask(&self.pasted, BLANK, 1, false);
+                asked = again;
             }
         }
         let (head, pages) = match asked {
@@ -1294,7 +1300,17 @@ impl Field<'_> {
             }
             // The same again may be what a slow app copied for an earlier question.
             None if self.slow() || self.empties.get() && self.on_the_clipboard().is_some() => {
-                uncertain(LOST)
+                // So it must still copy, from where the caret stands now.
+                let look = [Chord::Down(1), Chord::Copy, up];
+                let there = self.put(BLANK)
+                    && self.send(&look).is_ok()
+                    && self
+                        .read(BLANK, self.answer(), |now| now == follows)
+                        .is_some_and(|now| now == follows);
+                match there {
+                    true => unread,
+                    false => uncertain(LOST),
+                }
             }
             _ => unread,
         }
@@ -1368,7 +1384,7 @@ impl Field<'_> {
                         && self
                             .read(BLANK, self.silence(), |_| false)
                             .is_some_and(|last| last != now);
-                    let slow = self.toolkit == Toolkit::Other && self.slow();
+                    let slow = self.toolkit == Toolkit::Other && self.owed.get() > 0 && self.slow();
                     return match typed || slow && !self.anything_follows(&now) {
                         true => uncertain(LOST),
                         false => refused(Refusal::Moved),
