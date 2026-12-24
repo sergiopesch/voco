@@ -498,8 +498,8 @@ def vscode_once(field_name, name, case, keyboard, x_env):
             type_text(keyboard, x_env, piece)
         if after == "select":
             keyboard.hold(keyboard.SHIFT, [keyboard.LEFT] * 6)
-        elif after == "caret":
-            keyboard.hold(None, [keyboard.LEFT] * 3)
+        elif after in ("caret", "caret-first"):
+            keyboard.hold(None, [keyboard.LEFT] * (3 if after == "caret" else len(before + PASTED)))
         elif after == "type":
             type_text(keyboard, x_env, " ok")
         pump(0.8)
