@@ -72,9 +72,10 @@ class SilenceGate:
 # words that show about 0.1 s later. 0 and 1 (80 and 160 ms) stay for research.
 CONTEXTS = {'0': 0, '1': 1, '6': 6}
 DEFAULT_CONTEXT = '6'
-# The silence a peek feeds: one step at the shipped look-ahead, its longest.
-# PEEKED_S in dictationStream.ts is the same length.
-PEEK_S = .56
+# The silence a peek feeds: two steps at the shipped look-ahead, its longest.
+# One brings out the sound of every word, but the recognizer writes a word up to
+# half a second after it. PEEKED_S in dictationStream.ts is the same length.
+PEEK_S = 1.12
 def right_context():
     value = os.environ.get('VOCO_NEMOTRON_CONTEXT', DEFAULT_CONTEXT)
     if value not in CONTEXTS: raise ValueError('unsupported context')
@@ -96,10 +97,14 @@ class StreamingSession:
             self.model.push(np.zeros(16000, np.float32), 16000)
             self.model.finish()
             self.warmup_ms = (time.monotonic()-started)*1000
-    def start(self, phrases=(), boost=None):
-        self.model.start(phrases, boost); self.gate = SilenceGate(self.mode)
+    def start(self, phrases=(), boost=None, fix=None):
+        self.fixing = fix is not None
+        if self.fixing: self.model.start(phrases, boost, fix)
+        else: self.model.start(phrases, boost)
+        self.gate = SilenceGate(self.mode)
         self.rate = None; self.audio_s = 0.; self.active = True
         self.metrics = {}; self.first_nonzero_audio_s = None
+        self.hearings = None  # What else a fix may have been, from peek and finish.
     def push(self, data, rate):
         if not self.active: raise ValueError('inactive session')
         if type(rate) is not int or rate < 8000 or rate > 96000 or (self.rate and self.rate != rate): raise ValueError('sample rate')
@@ -131,18 +136,20 @@ class StreamingSession:
         started = time.monotonic()
         for frame in coalesce_frames(self.gate.finish(self.rate or 16000), self.rate or 16000): self.model.push(frame, self.rate)
         text = self.model.finish(); self.active = False
+        if self.fixing: self.hearings = self.model.said
         self.metrics = {'asr_ms': (time.monotonic()-started)*1000, 'gate_ms': 0.}
         return text
     def peek(self):
         """The text finish() would return now, with the session left open.
 
-        One look-ahead of silence brings out every word said so far. The desktop
+        Two look-aheads of silence bring out every word said so far. The desktop
         asks once the speaker has gone quiet, and sends that much less of the real
         quiet should they go on, so the stream hears the pause they made.
         """
         if not self.active: raise ValueError('inactive session')
         started = time.monotonic()
         if self.rate: self.model.push(np.zeros(round(self.rate*PEEK_S), np.float32), self.rate)
+        if self.fixing: self.hearings = self.model.heard()
         self.metrics = {'asr_ms': (time.monotonic()-started)*1000, 'gate_ms': 0.}
         return self.model.last
     def cancel(self):

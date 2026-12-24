@@ -21,6 +21,7 @@ __pycache__/
 models/
 runtime/speech/lib/
 runtime/speech/*.so
+runtime/speech/FIX-BUILD.json
 
 # Real-worker protocol receipts belong in external evidence directories.
 runtime/speech/worker-protocol*.json
