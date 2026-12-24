@@ -199,3 +199,23 @@ On 21 recordings, on four cores with nothing else running, in seconds:
   `harness/hear.py` hears any recording for a text and prints the hearings and the
   decision. `scripts/evaluate-fix-speech.py` compares the arms `shipped` and
   `leaned` with flite's voices.
+
+## The sealed test
+
+[The placement study's sealed test](../fix-placement-2026-12/README.md#the-sealed-test)
+was heard again through the joined code: a random part of it, once, after everything
+was frozen. "Before" is the recognizer's own words and the rule as they were before
+the placement study.
+
+| | Before | Now |
+| --- | --- | --- |
+| Right, of 692 | 212 | 236 |
+| Partly right | 31 | 37 |
+| The same word still wrong | 49 | 51 |
+| Damaged | 28 | 13 |
+| Refused | 372 | 355 |
+| Text already right, changed, of 360 | 75 | 42 |
+| Other texts changed, of 120 | 2 | 1 |
+
+The gain in right fixes is smaller here than on the fresh set, since most of these
+sentences were kept because the recognizer mishears them. The harm is about half.
