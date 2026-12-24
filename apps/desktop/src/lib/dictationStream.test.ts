@@ -140,14 +140,39 @@ describe('append-only dictation stream',()=>{
    const {queue,observed}=listen();
    queue.pushAudio(speech(100),16000);
    await queue.peekWords();
-   for(let i=0;i<8;i++)queue.pushAudio(quiet(100),16000);
+   for(let i=0;i<15;i++)queue.pushAudio(quiet(100),16000);
    expect(samples()).toBe(1600);
    queue.pushAudio(speech(100),16000);
    queue.enqueue();await queue.finish();
-   // 800 ms of quiet, of which the worker made 560 itself.
-   expect(samples()).toBe(16*(100+800-560+100));
+   // 1500 ms of quiet, of which the worker made 1120 itself.
+   expect(samples()).toBe(16*(100+1500-1120+100));
    expect(ops().slice(-1)).toEqual(['finish']);
    expect(observed).toHaveBeenLastCalledWith('at the pier on Thursday');
+  });
+  it('may be other words at the end than the pushes showed, in a fix alone',async()=>{
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'at the beer':r.op==='finish'?'at the pier on':null}));
+   const {queue,observed}=listen();
+   queue.pushAudio(speech(100),16000);
+   queue.enqueue();await expect(queue.finish()).resolves.toMatchObject({text:'at the pier on',complete:true});
+   expect(observed).toHaveBeenLastCalledWith('at the pier on');
+   // The words asked for in the quiet too.
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'at the beer':r.op==='peek'?'at the pier on':null}));
+   const quietly=listen();
+   quietly.queue.pushAudio(speech(100),16000);
+   await quietly.queue.peekWords();
+   quietly.queue.enqueue();await expect(quietly.queue.finish()).resolves.toMatchObject({text:'at the pier on',complete:true});
+   expect(quietly.observed).toHaveBeenLastCalledWith('at the pier on');
+   // Two pushes of a fix still only extend.
+   let pushed=0;
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?['at the beer','at the pier'][pushed++]:null}));
+   const fix=listen().queue;
+   fix.pushAudio(speech(200),16000);
+   fix.enqueue();await expect(fix.finish()).rejects.toThrow('revised earlier words');
+   // Nor may a dictation's last words differ from those it typed.
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'at the beer':r.op==='finish'?'at the pier on':null}));
+   const dictation=new DictationStream(vi.fn(async()=>{}),vi.fn(),vi.fn(),vi.fn());
+   dictation.pushAudio(speech(100),16000);
+   dictation.enqueue();await expect(dictation.finish()).rejects.toThrow('revised earlier words');
   });
   it('belong to a fix alone',async()=>{
    const queue=new DictationStream(vi.fn(async()=>{}),vi.fn(),vi.fn(),vi.fn());

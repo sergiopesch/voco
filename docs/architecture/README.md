@@ -455,7 +455,10 @@ useFixText.ts            ends a running dictation, asks Rust whether there is
    |                     anything to fix, records, and stops when the words are in
    |                     (fixListen.ts); the window stays hidden
    v
-runtime/speech worker    hears the words, leaned toward the last dictation's
+runtime/speech worker    hears the words, leaned toward the last dictation's, and
+   |                     searches their sound for what a fix of it may say
+   v
+fix_hearing.rs           picks the hearing whose change is the likeliest
    v
 fix.rs                   the record of what VOCO pasted, in memory only
    v
@@ -471,6 +474,12 @@ fix_field.rs             finds the focused field of the active window over the
    v
 one notification         fixed, unchanged and why, or not sure
 ```
+
+For that search Rust names the last 30 words of the dictation, each with the
+everyday words that sound like it. `fix_graph.py` makes them a graph of phrases
+such as "no, I meant at the pier" and "change beach to pier", in which any other
+word may stand too, at a cost. `fix_search.cpp` keeps the encoder's output of the
+same single pass, and searches it over the graph with the model's own decoder.
 
 `fix_field.rs` changes a field in one of two ways. Where the field's
 EditableText interface works, as in GTK and LibreOffice, it removes and inserts

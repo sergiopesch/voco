@@ -18,10 +18,11 @@ NATIVE_LINKS["lib/libnemo_speech_asr_c.so"] = "libnemo_speech_asr_c.so.1"
 REQUIRED = {"stream_worker.py", "worker_main.py", "streaming.py", "adapters.py",
             "MODEL-IDENTITY.json", "NATIVE-BUILD.json", "libbench_nemo_pool.so",
             "models/nemotron-speech-streaming-en-0.6b.q8_0.gguf"}
-# Packages since 2026.0.62 add these: spelling and My words. CI provisions only
+# Packages since 2026.0.62 add these: spelling, My words and, later, the search that hears a fix. CI provisions only
 # the native files of the 2026.0.47 package, which predates them; its worker
 # comes from the checkout.
-LATER_FILES = {"spelling.py", "spelling-varcon.tsv", "mywords.py"}
+LATER_FILES = {"spelling.py", "spelling-varcon.tsv", "mywords.py",
+               "fix_graph.py", "fix_search.py", "libvoco_fix.so", "FIX-BUILD.json"}
 
 
 def digest(path):
@@ -81,6 +82,12 @@ def verify(root, version, native_only=False):
         raise ValueError("Native build identity differs from payload")
     if native["symlinks"] != NATIVE_LINKS:
         raise ValueError("Native build link identity differs from payload")
+    if not native_only:
+        fix = json.loads((speech / "FIX-BUILD.json").read_text())
+        if fix["sha256"] != manifest["files"]["libvoco_fix.so"]:
+            raise ValueError("Fix search differs from its receipt")
+        if (fix["revision"], fix["ggmlRevision"]) != (native["revision"], native["ggmlRevision"]):
+            raise ValueError("Fix search was built for another runtime")
     return {"files": len(actual_files), "symlinks": len(actual_links), "version": version}
 
 

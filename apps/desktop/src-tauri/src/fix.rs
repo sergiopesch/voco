@@ -122,6 +122,25 @@ pub fn lean_words() -> Vec<String> {
     words
 }
 
+/// What the worker listens for in a fix (fix_hearing.rs): null when there is
+/// nothing to fix.
+pub fn listened_for() -> serde_json::Value {
+    pasted().map_or(serde_json::Value::Null, |(_, pasted)| {
+        crate::fix_hearing::listened_for(&pasted)
+    })
+}
+
+/// Which of the worker's hearings of a fix to go by, where it gave several.
+pub fn heard_as(text: &str, hearings: &[crate::fix_hearing::Hearing]) -> String {
+    match pasted() {
+        Ok((_, pasted)) => {
+            let (listed, _) = crate::config::AppConfig::my_words_for_dictation();
+            crate::fix_hearing::choose(&pasted, text, hearings, &listed).to_string()
+        }
+        Err(_) => text.to_string(),
+    }
+}
+
 #[cfg(test)]
 fn forget() {
     *last() = None;
@@ -658,8 +677,9 @@ mod tests {
         assert!(!crate::fix_has_its_keys("Super+X"));
     }
 
-    /// For scripts/evaluate-fix-speech.py: the shipped list and rule, one JSON
-    /// request a line (`pasted`, and `heard` once it was recognized).
+    /// For scripts/evaluate-fix-speech.py: the shipped lists, choice and rule, one
+    /// JSON request a line (`pasted`, and once it was recognized `heard`, with
+    /// the worker's `hearings` if it gave any).
     #[test]
     #[ignore = "driven by scripts/evaluate-fix-speech.py"]
     fn answers_the_speech_evaluation() {
@@ -668,14 +688,20 @@ mod tests {
             let pasted = request["pasted"].as_str().unwrap();
             forget();
             note_paste(Some("one"), pasted, Ok(()));
-            let decided = request["heard"].as_str().map(|heard| {
+            let hearings: Vec<crate::fix_hearing::Hearing> =
+                serde_json::from_value(request["hearings"].clone()).unwrap_or_default();
+            let chosen = request["heard"]
+                .as_str()
+                .map(|heard| crate::fix_hearing::choose(pasted, heard, &hearings, &[]));
+            let decided = chosen.map(|heard| {
                 correction::fix(pasted, heard)
                     .map(|edit| edit.applied(pasted))
                     .map_err(|why| format!("{why:?}"))
             });
             println!(
                 "FIX {}",
-                serde_json::json!({"lean": lean_words(), "decided": decided})
+                serde_json::json!({"lean": lean_words(), "fix": listened_for(),
+                    "chosen": chosen, "decided": decided})
             );
         }
         forget();

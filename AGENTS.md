@@ -187,7 +187,7 @@ yours to choose.
 | [GNOME companion and tray](.claude/rules/gnome-companion.md) | the Shell extension, `panel.rs`, its setup, the tray icon |
 | [Window and start](.claude/rules/window.md) | the popover, Settings' window, focus, the launcher, start at login |
 | [Onboarding](.claude/rules/onboarding.md) | setup's steps and its voice test |
-| [Fixing text](.claude/rules/fixing-text.md) | `fix*.rs`, `focused_window.rs`, `correction.rs`, `text_sharing.rs`, `useFixText.ts`, the worker's `lean`, the `test-fix-*` harnesses |
+| [Fixing text](.claude/rules/fixing-text.md) | `fix*.rs`, `focused_window.rs`, `correction.rs`, `text_sharing.rs`, `useFixText.ts`, the worker's `lean`, `fix_graph.py` and `fix_search.cpp`, the `test-fix-*` harnesses |
 | [Settings, Review and logs](.claude/rules/settings-review-logs.md) | the config, the crash journal, Review, logs |
 | [Installer and packages](.claude/rules/packages.md) | the installer, Install update, the `.deb` and RPM, vendored crates, a release |
 | [The snap](.claude/rules/snap.md) | anything that behaves differently under strict confinement |

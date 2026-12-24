@@ -27,4 +27,21 @@ if packaged not in (pinned, base):
 EOF
 cmp "$root/runtime/speech/NATIVE-BUILD.json" "$payload/NATIVE-BUILD.json"
 cp -a "$payload/models" "$payload/lib" "$payload/libbench_nemo_pool.so" "$root/runtime/speech/"
+# The search that hears a fix is newer than that package: build it against the
+# package's own libraries, from the sources NATIVE-BUILD.json names.
+nemo="$state/nemo"
+fetch() {  # fetch FOLDER URL COMMIT: that one commit, riding out a short outage
+  git init --quiet "$1"
+  for _ in 1 2 3 4 5 6; do
+    git -C "$1" fetch --quiet --depth 1 "$2" "$3" && git -C "$1" checkout --quiet "$3" && return
+    sleep 10
+  done
+  return 1
+}
+read -r revision ggml < <(python3 -c 'import json, sys
+receipt = json.load(open(sys.argv[1]))
+print(receipt["revision"], receipt["ggmlRevision"])' "$root/runtime/speech/NATIVE-BUILD.json")
+fetch "$nemo" https://github.com/NVIDIA/NeMo-Speech.cpp.git "$revision"
+fetch "$nemo/ggml" https://github.com/ggml-org/ggml.git "$ggml"
+python3 "$root/runtime/native/build_fix.py" --source "$nemo"
 python3 "$root/scripts/graft-model-tokenizer.py" "$root/runtime/speech/models/nemotron-speech-streaming-en-0.6b.q8_0.gguf"

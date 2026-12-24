@@ -24,6 +24,7 @@ mod digest_hex;
 mod fix;
 #[cfg(target_os = "linux")]
 mod fix_field;
+mod fix_hearing;
 #[cfg(target_os = "linux")]
 mod fix_keys;
 #[cfg(target_os = "linux")]

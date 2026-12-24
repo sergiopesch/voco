@@ -21,6 +21,8 @@ fix. Outcomes: right (every word as recognized before the planting), none (nothi
 phrase's end words) and collateral (changed anywhere else). `form` counts the
 right ones that are also right letter for letter. `--says` puts words around the
 phrase, the way people start a correction; collateral must not rise with them.
+The arm `leaned` hears a fix without the search over its text (fix_search.cpp),
+and `plain` without leaning toward its words either.
 
 `--everyday` instead takes tests/fixtures/fix-speech/everyday.json, sentences
 that hold {typed|wanted}, and says each fix every way SAID lists, so a change
@@ -95,37 +97,48 @@ class Worker:
         self.child.stdin.flush()
         response = self.responses.read(timeout=120)
         assert response.get('session') == session and response.get('seq') == seq and 'error' not in response, response
-        return response['text']
+        return response
 
-    def hear(self, audio, **start):
+    def hear(self, audio, last='finish', **start):
+        """The answer to `finish`, or to the `peek` that ends most fixes: its text, and
+        in a fix the other hearings."""
         self.sessions += 1
         self.ask(0, 'start', spelling='british', **start)
         seq, latest = 0, ''
         for at in range(0, len(audio), PACKET):
             seq += 1
-            text = self.ask(seq, 'push', audio_f32=base64.b64encode(audio[at:at + PACKET].astype('<f4').tobytes()).decode(), rate=RATE)
+            text = self.ask(seq, 'push', audio_f32=base64.b64encode(audio[at:at + PACKET].astype('<f4').tobytes()).decode(), rate=RATE)['text']
             if text is not None:
                 assert text.startswith(latest), 'a push revised earlier words'
                 latest = text
-        final = self.ask(seq + 1, 'finish')
-        assert final.startswith(latest), 'finish revised earlier words'
+        final = self.ask(seq + 1, last)
+        assert final['text'].startswith(latest), 'the end revised earlier words'
+        if last == 'peek':
+            self.ask(seq + 2, 'cancel')
         return final
 
 
 class Shipped:
-    """fix.rs: the words a fix leans toward, and what it makes of the words heard."""
+    """fix.rs: what a fix's session listens for, and what it makes of the words heard."""
 
     def __init__(self, binary):
         self.child = subprocess.Popen([binary, '--ignored', '--exact', '--nocapture', 'fix::tests::answers_the_speech_evaluation'],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
-    def ask(self, pasted, heard=None):
-        self.child.stdin.write(json.dumps(dict(pasted=pasted, heard=heard)) + '\n')
+    def ask(self, pasted, answer=None):
+        heard = answer and dict(heard=answer['text'], hearings=answer.get('hearings', []))
+        self.child.stdin.write(json.dumps(dict(pasted=pasted, **(heard or {}))) + '\n')
         self.child.stdin.flush()
         for line in self.child.stdout:
             if 'FIX {' in line:
                 return json.loads(line[line.index('FIX {') + 4:])
         raise RuntimeError('the test program ended')
+
+
+def listening(shipped, pasted, arm='shipped'):
+    """What speech_stream.rs puts in the start of a fix of `pasted`; 'leaned' leaves the search out."""
+    asked = shipped.ask(pasted)
+    return dict(lean=asked['lean'], **({'fix': asked['fix']} if arm == 'shipped' and asked['fix'] else {}))
 
 
 def everyday(path):
@@ -196,12 +209,12 @@ def evaluate_everyday(args):
     with open(args.out, 'w') as log:
         for voice in args.voices.split(','):
             for kind, typed, wanted, ways in list(everyday(args.items))[:args.limit]:
-                lean = shipped.ask(typed)['lean']
                 for way, said in ways.items():
                     audio = np.concatenate([np.zeros(4800, np.float32), spoken(said, voice, 1), np.zeros(8000, np.float32)])
                     for arm in args.arms.split(','):
-                        heard = worker.hear(audio, **({} if arm == 'plain' else dict(lean=lean)))
-                        decided = shipped.ask(typed, heard)['decided']
+                        answer = worker.hear(audio, args.end, **({} if arm == 'plain' else listening(shipped, typed, arm)))
+                        reply = shipped.ask(typed, answer)
+                        heard, decided = reply['chosen'], reply['decided']
                         result = decided.get('Ok')
                         got = 'none' if result is None else 'right' if words(result) == words(wanted) else 'wrong'
                         tally[arm, way][got] += 1
@@ -220,6 +233,7 @@ def main():
     parser.add_argument('out')
     parser.add_argument('--voices', default='slt,rms')
     parser.add_argument('--arms', default='shipped,plain')
+    parser.add_argument('--end', choices=('peek', 'finish'), default='peek', help='what asks for the last words')
     parser.add_argument('--own', help='a JSON list: the My words a person has saved')
     parser.add_argument('--limit', type=int)
     parser.add_argument('--says', default='{}', help='what is said, with {} for the phrase')
@@ -236,10 +250,10 @@ def main():
     def start(arm, pasted):
         if arm == 'plain':
             return dict(words=own)
-        lean = shipped.ask(pasted)['lean']
         if arm == 'listed':  # the typed words as My words entries, as the research measured
+            lean = shipped.ask(pasted)['lean']
             return dict(words=(lean + [w for w in own if w.casefold() not in {x.casefold() for x in lean}])[:100])
-        return dict(words=own, lean=lean)
+        return dict(words=own, **listening(shipped, pasted, arm))
 
     tally = collections.defaultdict(collections.Counter)
     left_out = 0
@@ -248,7 +262,7 @@ def main():
             dictated = []
             for item in items:
                 parts = [item[part] for part in ('previous', 'phrase', 'next')]
-                text = worker.hear(np.concatenate([spoken(part, voice, 1) for part in parts]), words=own)
+                text = worker.hear(np.concatenate([spoken(part, voice, 1) for part in parts]), words=own)['text']
                 where = place(*map(words, parts), words(text))
                 if where is None:
                     left_out += 1
@@ -266,8 +280,8 @@ def main():
                 for arm in args.arms.split(','):
                     for kind in ('far', 'near', 'same', 'elsewhere'):
                         pasted = elsewhere if kind == 'elsewhere' else text if kind == 'same' else replaced(text, target, planted[kind])
-                        heard = worker.hear(correction, **start(arm, pasted))
-                        decided = shipped.ask(pasted, heard)['decided']
+                        reply = shipped.ask(pasted, worker.hear(correction, args.end, **start(arm, pasted)))
+                        heard, decided = reply['chosen'], reply['decided']
                         result = decided.get('Ok')
                         wanted = elsewhere if kind == 'elsewhere' else text
                         first, last = where if kind != 'elsewhere' else (None, None)

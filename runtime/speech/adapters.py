@@ -5,6 +5,7 @@ import os
 import hashlib
 import time
 import numpy as np
+from fix_search import FixSearch
 ROOT=Path(__file__).resolve().parent
 # MODEL-IDENTITY.json names the same digest; test_model_identity.py keeps them equal.
 MODEL_SHA256='926495522ccd2626d8665283b4c9225f704ed2b45e82158984d1823f7e528b52'
@@ -49,30 +50,54 @@ class Nemotron:
             digest=hashlib.file_digest(model_file,'sha256').hexdigest()
         if digest != MODEL_SHA256:
             raise ValueError('Model integrity mismatch')
-        self.sha256=digest
+        self.sha256=digest;self.model_path=model_path
+        self.fixes=None;self.searching=False
         self.recognizer=create(str(model_path).encode(),context)
         if not self.recognizer: raise RuntimeError(self.error())
     def release_stream(self):
         if self.stream:
             self.close_stream(self.stream); self.stream=None
+        if self.searching:
+            self.fixes.forget(); self.searching=False
     def close(self):
         self.release_stream()
+        if self.fixes:
+            self.fixes.close(); self.fixes=None
         if self.recognizer:
             self.destroy_recognizer(self.recognizer); self.recognizer=None
     def check(self,code):
         if code: raise RuntimeError(self.error())
-    def start(self,phrases=(),boost=None):
+    def start(self,phrases=(),boost=None,fix=None):
         self.release_stream()
-        self.stream=self.open_boosted(phrases,boost) if phrases else self.open(self.recognizer)
-        self.done='';self.last=''
+        self.stream=self.open_fix(phrases,boost,fix) if fix else None
+        self.searching=self.stream is not None
+        if not self.stream:self.stream=self.open_boosted(phrases,boost) if phrases else self.open(self.recognizer)
+        self.done='';self.last='';self.said=None
         if not self.stream:raise RuntimeError(self.error())
-    def open_boosted(self,phrases,boost):
+    def options(self,phrases,boost):
         """bench_start's options plus one speech context; the runtime copies the phrases."""
         options=self.defaults()
         options.interim_results=options.enable_automatic_punctuation=options.verbatim_transcripts=True
-        encoded=(c.c_char_p*len(phrases))(*[phrase.encode() for phrase in phrases])
-        context=SpeechContext(c.sizeof(SpeechContext),encoded,len(phrases),boost)
-        options.speech_contexts=c.pointer(context);options.speech_context_count=1
+        if phrases:
+            encoded=(c.c_char_p*len(phrases))(*[phrase.encode() for phrase in phrases])
+            context=SpeechContext(c.sizeof(SpeechContext),encoded,len(phrases),boost)
+            options.speech_contexts=c.pointer(context);options.speech_context_count=1
+        return options
+    def open_fix(self,phrases,boost,fix):
+        """A stream that is also searched for what the text to fix makes likely.
+
+        None where the search can't be loaded or fails to start: a fix is then
+        heard as a dictation is.
+        """
+        try:
+            if self.fixes is None:self.fixes=FixSearch(self.recognizer,self.model_path)
+            return self.fixes.start(self.options(phrases,boost),*fix)
+        except (OSError,RuntimeError,AttributeError):return None
+    def heard(self):
+        """What was said so far in a fix, [(text, score, beside the graph)] best first, or None."""
+        return self.fixes.heard() if self.searching else None
+    def open_boosted(self,phrases,boost):
+        options=self.options(phrases,boost)
         stream=c.c_void_p()
         self.check(self.recognize(self.recognizer,c.byref(options),c.byref(stream)))
         return stream.value
@@ -95,4 +120,4 @@ class Nemotron:
         self.metrics={'recognizer_push_ms':(pushed-started)*1000,'result_drain_ms':(time.monotonic()-pushed)*1000}
         return result
     def finish(self):
-        self.check(self.finish_f(self.stream));self.drain();self.release_stream();return self.last
+        self.check(self.finish_f(self.stream));self.drain();self.said=self.heard();self.release_stream();return self.last

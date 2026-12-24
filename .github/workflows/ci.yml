@@ -818,12 +818,12 @@ jobs:
             # same digest. Docker Hub rate-limits hosted runners, and ECR Public
             # refuses them once its anonymous data limit is spent.
             image: mcr.microsoft.com/mirror/docker/library/debian:trixie@sha256:913f6706df59a68922d1dd08f78c2476560a8d367897200a6005b00e5f67c2d5
-            tools: apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl python3 nodejs dpkg
+            tools: apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl python3 nodejs dpkg g++
           - name: Fedora 44
             image: registry.fedoraproject.org/fedora:44@sha256:8ade22c0f76f6b2f0892290b1fb39fa1bda1566ba6e276a2ed427f45589c159b
             # Provisioning compares files with cmp. Fedora's image has no
             # diffutils, and VOCO's dependencies no longer bring it in.
-            tools: dnf install -y git curl python3 nodejs dpkg diffutils
+            tools: dnf install -y git curl python3 nodejs dpkg diffutils gcc-c++ tar
     container:
       image: ${{ matrix.image }}
     steps:

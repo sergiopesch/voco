@@ -16,4 +16,5 @@ now and links here for the evidence behind a choice.
 | [Fixing text in Slack, Discord, Google Docs and other everyday apps, December 2026](fix-more-apps-2026-12/README.md) | What stands in the way of a fix in apps that can't be run here, by stand-ins built from the same editors? |
 | [Placing a spoken fix by its sound, December 2026](fix-by-sound-2026-12/README.md) | Can how words sound say where a fix goes when its spelling can't? |
 | [Fewer refused and fewer wrong fixes, December 2026](fix-placement-2026-12/README.md) | Which fixes does the rule still refuse or get wrong, and how many can a better rule get right without changing more that was right? |
+| [Hearing a spoken fix as what its text makes likely, December 2026](fix-hearing-2026-12/README.md) | Can the shipped model hear a fix better, since VOCO knows the text it is for? |
 | [Fixing text on Plasma 6, Hyprland and GNOME 50, December 2026](fix-new-desktops-2026-12/README.md) | Do pasting and fixing work on desktops VOCO had never fixed text on, and can a fix with the clipboard work in Hyprland? |
