@@ -18,7 +18,7 @@ def main():
     sys.path.insert(0, a.root + '/scripts'); E = load(a.root + '/scripts/evaluate-fix-speech.py'); W, R = E.Worker(), E.Shipped(a.binary)
     for line in sys.stdin:
         x = json.loads(line)
-        if x['audio'].endswith('.npy'): s = np.load(x['audio'])
+        if x['audio'].endswith('.npy'): s = np.load(x['audio']); s = s.astype(np.float32) / 32768 if s.dtype == np.int16 else s.astype(np.float32)
         else:
             with wave.open(x['audio']) as w:
                 assert w.getframerate() == 16000 and w.getnchannels() == 1 and w.getsampwidth() == 2, 'needs 16 kHz mono 16-bit wav'
