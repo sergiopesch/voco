@@ -29,6 +29,7 @@ jobs:
           test "$(git rev-parse HEAD)" = efecdeadd7fb0958dc9a89ba58176e4563de3351
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libpulse-dev libxdo-dev
+          echo "801d20978c934569f509e201d7991921a8c9f0cdba2fdbe1794334f387de1e73  apps/desktop/src-tauri/native/native_capture_pulse.c" | sha256sum -c -
           npm ci
           npm run test:native-capture-callbacks
           npm --workspace @voco/desktop run build:frontend
@@ -49,6 +50,35 @@ jobs:
           app=usr/lib/voco-mic-test/voco
           install -Dm755 apps/desktop/src-tauri/target/release/voco "stage/$app"
           pkg=voco-mic-test_2026.0.82+pr468.efecdea_amd64.deb
+          doc=stage/usr/share/doc/voco-mic-test
+          install -Dm644 LICENSE "$doc/copyright"
+          install -Dm644 vendor/THIRD-PARTY-NOTICES.txt "$doc/THIRD-PARTY-NOTICES.txt"
+          for notice in vendor/glib/LICENSE vendor/{global-hotkey,tray-icon}/LICENSE-{MIT,APACHE}; do
+            install -Dm644 "$notice" "$doc/$notice"
+          done
+          cat >out/README.txt <<'NOTES'
+          Optional microphone test for VOCO issue 467 on Linux Mint, amd64
+          https://github.com/sergiopesch/voco/pull/468
+          Source commit efecdeadd7fb0958dc9a89ba58176e4563de3351
+
+          This unsigned test build uses the speech runtime and settings of your
+          installed VOCO 2026.0.82 Debian package. The app still shows 2026.0.82.
+          You can wait for the regular signed release instead.
+
+          1. Choose Quit VOCO in the tray menu.
+          2. In the folder where you unpacked this ZIP, open a terminal and run
+             the following commands. No installation or sudo is needed.
+
+          sha256sum -c SHA256SUMS && dpkg-deb -x voco-mic-test_2026.0.82+pr468.efecdea_amd64.deb test-app && ./test-app/usr/lib/voco-mic-test/voco
+
+          3. Keep this terminal open. Try your usual shortcut in a blank text
+             field. Press it again to stop. Please tell us in issue 467 whether
+             recording starts, or give the exact error if it fails. No audio,
+             dictated text, logs or screenshots are needed.
+          4. Choose Quit VOCO again and reopen VOCO from the usual launcher.
+             You can now delete the unpacked folder and ZIP.
+          NOTES
+          install -m644 out/README.txt "$doc/README.txt"
           dpkg-deb --root-owner-group --build stage "out/$pkg"
           dpkg-deb --info "out/$pkg"
           dpkg-deb --contents "out/$pkg"
@@ -56,7 +86,9 @@ jobs:
           cmp "stage/$app" "extracted/$app"
           ldd "extracted/$app" | tee libraries.txt
           if grep -F 'not found' libraries.txt; then exit 1; fi
-          grep -aq "VOCO couldn't verify the selected microphone" "extracted/$app"
+          test "$("extracted/$app" --version)" = "VOCO 2026.0.82"
+          git diff --exit-code HEAD -- apps/desktop/src-tauri/native
+          sha256sum "extracted/$app"
           cd out
           sha256sum "$pkg" | tee SHA256SUMS
           sha256sum -c SHA256SUMS
