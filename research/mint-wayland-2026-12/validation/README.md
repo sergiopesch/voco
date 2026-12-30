@@ -377,11 +377,9 @@ types nothing behind it.
 
 Sergio decides each merge. Nobody writes to the reporter until he says so.
 
-1. **#469, #468 and #471** are merged, and #470 has master merged in.
-2. **#470**: check the third round's three fixes. The second review's probes need two small
-   edits to run on the new code: `paste_shift` takes the locks, and `settle_from` takes
-   whether the desktop is Cinnamon.
-3. **A new test build with #470's latest code.** The second review's build is from 52f86cfa,
-   before these fixes, all of which the full app has now run with here. Try it on a real Mint computer.
-4. **The code guide.** After #470 is on master, pin it to that commit and add
-   the Cinnamon exception.
+1. **#468, #469, #470 and #471** are on master. #472 pins the code guide to it and adds Cinnamon.
+2. **A new test build from master.** The build named voco-mint-test-f0e2cf82 has #470's code at
+   52f86cfa, before the second review's fixes, so don't hand it out. The full app has run here
+   with all of them.
+3. **The reporter tries that build** on their Mint computer, once Sergio has it sent. None of us has
+   a physical Mint computer.
