@@ -85,9 +85,28 @@ minimum and `final` is with it.
 | That option, Caps Lock on | 8 of 10, and Caps Lock went off | 10 of 10 refused, nothing sent, Caps Lock still on | |
 | Caps Lock on, no option | | 10 of 10 | |
 
-Every loss was a plain Insert. The two versions differ only in how long Shift stays, so
+Every loss in this table was a plain Insert. The two versions differ only in how long Shift stays, so
 the layout rows hold for both. The [traces](native/review/) have every run but six
 meant for a slow input method that turned out not to be running.
+
+**The review's slow terminal.** The review lost the end of 5 of 5 dictations with a
+terminal that asks for the text 175 ms after Shift+Insert, while another program reads
+PRIMARY first. `lab/target.py` now has that terminal, and `lab/native/late.sh` runs it on
+native Cinnamon, ten back-to-back pastes a trial. The emulated computer copies more
+slowly than the review's, so 175 ms alone doesn't fail there. 290 ms does.
+
+| The terminal asks after | Other program | c7abc9c2 | final |
+| --- | --- | --- | --- |
+| 175 ms | no | 10 of 10 | 60 of 60 |
+| 175 ms | reads first | 10 of 10 | 60 of 60 |
+| 290 ms | no | 60 of 60 | 60 of 60 |
+| 290 ms | reads first | **38 of 60** | 58 of 60 |
+
+A text counts when it arrives exactly once. Final's one failure is the first paste of a trial,
+where the second text came twice. The whole gesture took 331 ms there, against about 160 ms, so the keys
+most likely reached the window late and the terminal asked more than 300 ms after VOCO's
+Insert. That is the limit below. [Traces](native/late/). The packaged app's own test, with real
+speech, has not been repeated on the new code.
 
 **Corrections to the second round**
 
@@ -286,6 +305,7 @@ TARGET OUT` builds a VOCO test binary that pastes through `desktop_paste`
 
 - `trial.sh` runs one trial. `delays.sh`, `layouts.sh`, `loads.sh` and `c66.sh` run
   the tables above.
+- `review.sh`, `readers.sh`, `reader-ime.sh`, `caps.sh` and `late.sh` run the third round's.
 - `chords.sh` presses a shortcut during pastes, `holds.sh` keeps it down, and
   `remap.sh` puts keyd in between.
 

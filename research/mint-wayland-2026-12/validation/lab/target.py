@@ -20,7 +20,7 @@ def event(*a):
 
 win = Gtk.Window(title="VOCO fixture " + mode)
 win.set_default_size(690, 265)
-if mode == "vte":
+if mode.startswith("vte"):
     gi.require_version("Vte", "2.91")
     from gi.repository import Vte
 
@@ -44,6 +44,29 @@ if mode == "vte":
         return True
 
     GLib.io_add_watch(fd, GLib.IO_IN, read)
+    # The second review's slow terminal. "vte-late-175" asks for the text 175 ms after Shift+Insert,
+    # and with "vte-late-175-reader" another program reads the selection first, after 5 ms.
+    if mode.startswith("vte-late"):
+        import subprocess
+
+        def other():
+            r = subprocess.run(["xclip", "-selection", "primary", "-o"], timeout=1, capture_output=True)
+            event("other-read", r.stdout)
+
+        def ask():
+            event("ask")
+            item.paste_primary()
+
+        def late(_, k):
+            if k.keyval != Gdk.KEY_Insert or not k.state & Gdk.ModifierType.SHIFT_MASK:
+                return False
+            event("shift-insert")
+            if mode.endswith("reader"):
+                GLib.timeout_add(5, other)
+            GLib.timeout_add(int(mode.split("-")[2]), ask)
+            return True
+
+        item.connect("key-press-event", late)
 else:
     item = Gtk.Entry()
     item.connect("changed", lambda x: event("field", repr(x.get_text())))
