@@ -33,6 +33,8 @@ mod login_start;
 mod native_capture;
 mod native_capture_commands;
 pub mod panel_setup;
+#[cfg(target_os = "linux")]
+mod paste_keymap;
 mod performance;
 #[cfg(target_os = "linux")]
 mod pointer_region;

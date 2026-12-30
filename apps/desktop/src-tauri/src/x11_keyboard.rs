@@ -217,6 +217,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
     match result {
         Ok(inserted) => Ok(inserted),
         Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),
+        Err(GestureError::NoMutation(message)) => Err(PasteError::NoMutation(message)),
         Err(GestureError::Uncertain(message)) => {
             // The next paste opens another connection.
             *server = None;

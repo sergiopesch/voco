@@ -344,7 +344,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   destination token, focus probe, terminal detection or per-app route. Desktop
   setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
-  Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
+  and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
   paste CLIPBOARD and terminals paste PRIMARY. Spaces travel inside pasted
   text, never as a key or at a paste's edge: Chromium's address bar strips the
   spaces around pasted text, and its rich-text fields turn a space pasted alone
@@ -362,7 +362,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   controls become spaces. Never send Enter and never restore the previous
   clipboard.
 - Give the app time to read a paste before the next copy replaces it. On GNOME
-  Wayland (`selection_owner.rs`) each copy runs xclip in the foreground with
+  and Cinnamon Wayland (`selection_owner.rs`), whose compositors lack the
+  data-control protocol, each copy goes through XWayland, since `wl-copy` would
+  open a window that takes the app's focus twice for each paste, just before
+  the keys. Each copy runs xclip in the foreground with
   `-verbose`, which reports every request it answers except TARGETS, and keeps
   the selection until the next copy. It outlives VOCO holding the text, as a
   forked xclip does: the pipe it reports on always has a reader, the helper
@@ -373,7 +376,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   helper instead of spawning it, about 10 ms a paste. A helper reports owning its
   selection just before the X server gets its request, and until the server
   has it an app pastes the previous copy. So before the keys VOCO waits up to
-  100 ms for Mutter's clipboard manager, which reads each new CLIPBOARD once
+  100 ms for the clipboard manager of Mutter, or of Muffin, its fork, which reads each new CLIPBOARD once
   through the server: the new helper answering it proves the switch. Nothing
   reads PRIMARY that way, so PRIMARY is copied first and its request is usually
   out well before CLIPBOARD's, but that isn't proof. Without the read in time
@@ -499,12 +502,24 @@ and the update check. [The snap](#the-snap) lists its rules.
   a device younger than 500 ms waits before its first key. It declares only Shift
   and Insert and sends each event in its own report, 12 ms apart. On Cinnamon it
   declares the right Shift too, and VOCO reads the seat's keymap before each
-  paste (`shift_key` in `wayland_keyboard.rs`): it uses the right Shift only where
-  the left one is something else, such as the key that switches layouts, and the
-  right one is Shift. There Shift comes up 60 ms after Insert: from 6.8 Muffin
-  passes each key through IBus, then sends the app the key with the modifiers
-  held once IBus answers, so on a busy computer an earlier release made it a
-  plain Insert, `^[[2~` in a terminal, that VOCO counted as typed.
+  copy and again before the keys, and asks libxkbcommon, which GTK already
+  loads, what each key of the paste would do (`paste_keymap.rs`). Never judge a
+  Shift key by its name: a layout can name a key Shift_R that holds Control. The
+  left Shift is used wherever Shift and nothing else goes down with it, Insert
+  is Insert under it and nothing stays held, locked or switched afterwards, in
+  every layout of the keymap, since VOCO can't read which one is in use; else
+  the right one, by the same rule. Where neither passes, VOCO copies and sends
+  nothing: `no-mutation`. A keymap that can't be read keeps the left one.
+  There Shift comes up only once the app has read the paste, at most 1 s after
+  Insert: from 6.8 Muffin passes each key through IBus, then
+  sends the app the key with the modifiers held once IBus answers, so with a
+  slow input method or on a busy computer an earlier release made it a plain
+  Insert, `^[[2~` in a terminal, that VOCO counted as typed. A read of
+  PRIMARY, a terminal's, lets Shift up at once; a read of CLIPBOARD can be some
+  clipboard manager's, so Shift then stays down 60 ms all the same, and so it
+  does where the copy can't tell of reads, as with Fedora's xclip. Never hold it
+  longer than that needs: a shortcut pressed under it is another chord, which
+  toggles nothing and can type its letter into the app.
   It reads the
   physical keyboards' modifiers once more just before Insert, as the portal's
   keyboard and the companion do: one that went down under its Shift would make

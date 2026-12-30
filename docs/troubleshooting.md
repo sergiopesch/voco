@@ -72,6 +72,7 @@ the problem. The most common ones are:
 | --- | --- |
 | `VOCO can't open /dev/uinput, so it can't send the paste keys. …` | Sign out and back in once, then run `voco --check-desktop-input`. If it still fails, follow [Access to /dev/uinput](platform/README.md#access-to-devuinput). |
 | `Pasting on … requires: …` | Install the package that provides the named program, such as `wl-clipboard` for `wl-copy`. |
+| `Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | On Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. Choose another layout or layout option in the desktop's keyboard settings. |
 
 When `voco --check-desktop-input` passes, run `voco --setup-panel` on GNOME 46,
 48, 50 or 51, then open VOCO. See [Wayland paste keys](install.md#wayland-paste-keys).

@@ -407,11 +407,11 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     };
     let mut held = None;
     let result = match reads_for(preflight.session, helper) {
-        Reads::Told => {
-            observed_transaction(helper, payload, before_paste, || send_paste_keys(keys))
-        }
+        Reads::Told => observed_transaction(helper, payload, before_paste, |owners| {
+            send_paste_keys(keys, Some(owners))
+        }),
         Reads::Seen => seen_transaction(helper, payload, before_paste, || {
-            send_paste_keys(keys).map(|_| ())
+            send_paste_keys(keys, None).map(|_| ())
         })
         .map(|(clipboard_ms, keyboard_ms, helpers)| {
             held = Some(helpers);
@@ -420,7 +420,7 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
         Reads::Unseen => {
             let (mut clipboard, mut primary) = copy_commands();
             clipboard_transaction(payload, &mut clipboard, &mut primary, before_paste, || {
-                send_paste_keys(keys).map(|_| ())
+                send_paste_keys(keys, None).map(|_| ())
             })
             .map(|(clipboard_ms, keyboard_ms)| (clipboard_ms, keyboard_ms, PasteRead::Unobserved))
         }
@@ -494,8 +494,8 @@ fn settle_from(
 /// What the clipboard helpers say about an app reading a paste.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reads {
-    /// GNOME Wayland: xclip reports each request it answers, and Mutter's
-    /// clipboard manager reads a new CLIPBOARD once, right after the copy, so
+    /// GNOME and Cinnamon Wayland: xclip reports each request it answers, and
+    /// the clipboard manager of Mutter, or of Muffin, its fork, reads a new CLIPBOARD once, right after the copy, so
     /// the next read is the app's.
     Told,
     /// X11: xclip reports the same, but another program's read can't be told
@@ -701,7 +701,8 @@ fn ensure_virtual_keyboard() -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 fn virtual_keyboard_access() -> Result<(), String> {
-    crate::virtual_keyboard::check_access()
+    crate::virtual_keyboard::check_access()?;
+    crate::virtual_keyboard::check_layout()
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -847,8 +848,12 @@ fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionErr
 
 /// Shift+Insert through the companion, VOCO's virtual keyboard or the portal
 /// on Wayland, or VOCO's X connection on X11. Returns when the Insert press
-/// went out.
-fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
+/// went out. `copied` holds the selections where its helpers tell of the
+/// app's read.
+fn send_paste_keys(
+    keys: PasteKeys,
+    copied: Option<&SelectionOwners>,
+) -> Result<Option<Instant>, InsertionError> {
     match keys {
         #[cfg(target_os = "linux")]
         PasteKeys::Companion => crate::panel::companion_paste()
@@ -856,17 +861,24 @@ fn send_paste_keys(keys: PasteKeys) -> Result<Option<Instant>, InsertionError> {
             .map_err(companion_failure),
         #[cfg(target_os = "linux")]
         // The modifiers, read once more just before Insert.
-        PasteKeys::Uinput => crate::virtual_keyboard::paste(modifiers_held_under_shift)
+        PasteKeys::Uinput => {
+            crate::virtual_keyboard::paste(modifiers_held_under_shift, |inserted, wait| {
+                copied?.wait_app_read(inserted, wait)
+            })
             .map(Some)
             .map_err(|failure| match failure {
                 crate::virtual_keyboard::PasteError::HeldBack(message) => InsertionError {
                     held_back: true,
                     ..InsertionError::no_mutation(message)
                 },
+                crate::virtual_keyboard::PasteError::NoMutation(message) => {
+                    InsertionError::no_mutation(message)
+                }
                 crate::virtual_keyboard::PasteError::Uncertain(message) => {
                     InsertionError::uncertain(message)
                 }
-            }),
+            })
+        }
         #[cfg(target_os = "linux")]
         // No modifier to read: Hyprland sends the keys under Shift alone.
         PasteKeys::Hyprland => {
@@ -1036,8 +1048,8 @@ where
 }
 
 fn clipboard_helper_for(session: SessionKind, desktop: &str, has_x_display: bool) -> &'static str {
-    let gnome = crate::is_gnome_desktop(desktop);
-    if matches!(session, SessionKind::Wayland) && !(gnome && has_x_display) {
+    let bridged = crate::is_gnome_desktop(desktop) || crate::is_cinnamon_desktop(desktop);
+    if matches!(session, SessionKind::Wayland) && !(bridged && has_x_display) {
         "wl-copy"
     } else {
         "xclip"
@@ -1045,8 +1057,9 @@ fn clipboard_helper_for(session: SessionKind, desktop: &str, has_x_display: bool
 }
 
 pub fn desktop_clipboard_helper() -> &'static str {
-    // GNOME lacks the wlroots data-control protocol. wl-copy's temporary focus
-    // surface can stall under focus prevention; XWayland bridges the clipboard
+    // GNOME and Cinnamon lack the wlroots data-control protocol. wl-copy's
+    // temporary focus surface can stall under focus prevention, and takes the
+    // app's focus away just before the paste keys; XWayland bridges the clipboard
     // without creating a focus-taking surface. Keyboard delivery remains Wayland.
     clipboard_helper_for(
         session_kind(),
@@ -1231,7 +1244,7 @@ fn clipboard_transaction(
     paste_transaction(
         || copy_selections(text, clipboard, primary),
         before_paste,
-        || send_keys().map(|()| None),
+        |_| send_keys().map(|()| None),
     )
     .map(|transaction| (transaction.clipboard_ms, transaction.keyboard_ms))
 }
@@ -1248,7 +1261,7 @@ struct Transaction<T> {
 fn paste_transaction<T>(
     copy: impl FnOnce() -> Result<T, InsertionError>,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
-    send_keys: impl FnOnce() -> Result<Option<Instant>, InsertionError>,
+    send_keys: impl FnOnce(&T) -> Result<Option<Instant>, InsertionError>,
 ) -> Result<Transaction<T>, InsertionError> {
     let copy_started = Instant::now();
     let copied = copy()?;
@@ -1258,7 +1271,7 @@ fn paste_transaction<T>(
         error
     })?;
     let keys_started = Instant::now();
-    let inserted = send_keys().map_err(|mut error| {
+    let inserted = send_keys(&copied).map_err(|mut error| {
         error.clipboard_changed = true;
         // A keyboard that says it sent no Insert, as one that saw a modifier
         // go down under its Shift does, typed nothing: the text goes again
@@ -1285,8 +1298,8 @@ fn paste_transaction<T>(
     })
 }
 
-/// The GNOME paste: xclip helpers that keep both selections and report what
-/// they answer, then the keys, then a wait of up to READ_TIMEOUT for the app's
+/// The GNOME and Cinnamon paste: xclip helpers that keep both selections and
+/// report what they answer, then the keys, then a wait of up to READ_TIMEOUT for the app's
 /// read, the first answer after the Insert press. A read before it, during the
 /// wait for a young keyboard or the gap after Shift, can't be the app's paste.
 /// Mutter's clipboard manager reads each new CLIPBOARD once; until that read is
@@ -1295,7 +1308,7 @@ fn observed_transaction(
     program: &str,
     text: &str,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
-    send_keys: impl FnOnce() -> Result<Option<Instant>, InsertionError>,
+    send_keys: impl FnOnce(&SelectionOwners) -> Result<Option<Instant>, InsertionError>,
 ) -> Result<(u64, u64, PasteRead), InsertionError> {
     let transaction = paste_transaction(
         || {
@@ -1368,7 +1381,7 @@ fn seen_transaction(
             Ok(owners)
         },
         before_paste,
-        || {
+        |_| {
             keys_started = Instant::now();
             send_keys().map(|()| None)
         },
@@ -1693,6 +1706,20 @@ mod tests {
             "wl-copy"
         );
         assert_eq!(
+            clipboard_helper_for(SessionKind::Wayland, "X-Cinnamon", true),
+            "xclip"
+        );
+        assert_eq!(
+            clipboard_helper_for(SessionKind::Wayland, "X-Cinnamon", false),
+            "wl-copy"
+        );
+        for desktop in ["COSMIC", "sway", "Hyprland", "XFCE", "Budgie:wlroots", ""] {
+            assert_eq!(
+                clipboard_helper_for(SessionKind::Wayland, desktop, true),
+                "wl-copy"
+            );
+        }
+        assert_eq!(
             clipboard_helper_for(SessionKind::Wayland, "KDE", true),
             "wl-copy"
         );
@@ -1880,7 +1907,7 @@ mod tests {
         let error = paste_transaction(
             || Ok(()),
             || Ok(()),
-            || {
+            |_| {
                 Err(companion_failure(CompanionPasteError::NoMutation(
                     "Keyboard modifiers are held; no paste keys were sent.".into(),
                 )))
@@ -1898,7 +1925,7 @@ mod tests {
         let error = paste_transaction(
             || Ok(()),
             || Ok(()),
-            || {
+            |_| {
                 Err(companion_failure(CompanionPasteError::Uncertain(
                     "The GNOME panel's paste may not have finished.".into(),
                 )))
@@ -1916,7 +1943,7 @@ mod tests {
         let error = paste_transaction(
             || Ok(()),
             || Ok(()),
-            || {
+            |_| {
                 Err(InsertionError {
                     held_back: true,
                     ..InsertionError::no_mutation("A modifier key went down.")
@@ -1932,7 +1959,7 @@ mod tests {
         let error = paste_transaction(
             || Ok(()),
             || Ok(()),
-            || Err(InsertionError::no_mutation("The keyboard refused.")),
+            |_| Err(InsertionError::no_mutation("The keyboard refused.")),
         )
         .map(|_| ())
         .unwrap_err();
@@ -2038,7 +2065,7 @@ mod tests {
                 served_once(&program);
                 Ok(())
             },
-            || {
+            |_| {
                 // The app reads the paste 10 ms after the Insert press.
                 let inserted = Instant::now();
                 let app = program.clone();
@@ -2076,7 +2103,7 @@ mod tests {
             program.to_str().unwrap(),
             "text",
             || Ok(()),
-            || {
+            |_| {
                 // Only one read, after the Insert press: it may be the clipboard manager's.
                 let inserted = Instant::now();
                 signal(&program, Selection::Clipboard, "serve");
@@ -2106,7 +2133,7 @@ mod tests {
                 signal(&program, Selection::Clipboard, "query");
                 Ok(())
             },
-            || {
+            |_| {
                 // The app asks for the formats, then reads, after the Insert press.
                 let inserted = Instant::now();
                 signal(&program, Selection::Clipboard, "query");
@@ -2140,7 +2167,7 @@ mod tests {
                 served_once(&program);
                 Ok(())
             },
-            || Ok(Some(Instant::now())),
+            |_| Ok(Some(Instant::now())),
         )
         .unwrap();
         assert_eq!(read, PasteRead::None);
@@ -2159,7 +2186,7 @@ mod tests {
             program.to_str().unwrap(),
             "text",
             || panic!("no checks may follow a failed copy"),
-            || panic!("no key may follow a failed copy"),
+            |_| panic!("no key may follow a failed copy"),
         )
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
@@ -2168,7 +2195,7 @@ mod tests {
             "/definitely-missing-voco-test-helper",
             "text",
             || panic!("no checks may follow a failed copy"),
-            || panic!("no key may follow a failed copy"),
+            |_| panic!("no key may follow a failed copy"),
         )
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
@@ -2186,7 +2213,7 @@ mod tests {
                 served_once(&program);
                 Ok(())
             },
-            || {
+            |_| {
                 // Another program reads while a young keyboard waits before
                 // Shift, and in the gap between Shift and Insert. Neither read
                 // can be the app's paste.
@@ -2211,7 +2238,7 @@ mod tests {
                 served_once(&program);
                 Ok(())
             },
-            || {
+            |_| {
                 signal(&program, Selection::Clipboard, "serve");
                 Ok(None)
             },
@@ -2245,7 +2272,7 @@ mod tests {
             program.to_str().unwrap(),
             "text",
             || Ok(()),
-            || {
+            |_| {
                 // The app reads 10 ms after the Insert press.
                 let inserted = Instant::now();
                 let program = program.clone();
@@ -2277,7 +2304,7 @@ mod tests {
             program.to_str().unwrap(),
             "text",
             || Ok(()),
-            || Ok(Some(Instant::now())),
+            |_| Ok(Some(Instant::now())),
         )
         .unwrap();
         assert_eq!(
@@ -2310,7 +2337,7 @@ mod tests {
             program.to_str().unwrap(),
             "text",
             || panic!("no checks may follow a failed copy"),
-            || panic!("no key may follow a failed copy"),
+            |_| panic!("no key may follow a failed copy"),
         )
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
