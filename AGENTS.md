@@ -831,11 +831,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   field as it always does. WebKitGTK reports the Super key only as a key of
   its own, never as a modifier of the keys pressed with it, so the recorder
   counts Super as held from that key's press to its release. A key that needs a
-  modifier says so and records nothing. A save the
-  shortcut's route refuses says why and keeps the editor open. When a runtime
-  check finds, with the editor open, that only the desktop's own binding reaches
-  VOCO, the edit ends with its field, so the field never comes back asking for
-  keys without the keyboard.
+  modifier says so and records nothing; while it records, the editor says that
+  rather than an earlier refusal. A save the
+  shortcut's route refuses says why and keeps the editor open. Only the person
+  closes the editor: a runtime check that finds, with it open, that only the
+  desktop's own binding reaches VOCO takes nothing away, neither the keys being
+  recorded nor a shortcut typed and not saved, which Settings' unsaved-changes
+  question still offers to save. Leaving the shortcut page ends the recording
+  and keeps the draft.
 - The GNOME Wayland companion is recommended, not required. Without it the focused
   app also receives the chord (on Alt+D browsers focus the address bar and
   terminals delete a word; few apps act on Super+X), and an evdev toggle while
