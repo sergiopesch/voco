@@ -219,7 +219,19 @@ TARGET OUT` builds a VOCO test binary that pastes through `desktop_paste`
 
 ## Good next steps
 
-1. **A real Mint computer**, with the build from #470.
-2. **The code guide.** After #468 and #470 are on master, pin it to that commit and
-   add the Cinnamon exception. The pin in #468 names a commit on its branch, which a
-   squash merge leaves behind, and the guide's tests then fail.
+Sergio decides each merge. Nobody writes to the reporter until he says so.
+
+1. **#469** goes first. It clears the dependency audit that stops Frontend Checks on
+   #468 and #470. Then both branches need master merged in, so that the later steps run.
+2. **#468**: remove its second commit, the code guide pin, before the squash merge. The
+   pin names a commit that only that branch has, and the guide's tests then fail.
+3. **#470 needs a fresh review.** The independent review read f96254d1. Start with
+   `paste_keymap.rs`, the wait for the app's read in `virtual_keyboard.rs` and
+   `selection_owner.rs`, and the shortcut editor in `ControlPanel.tsx`.
+4. **A test build of all three together**, tried on a real Mint computer. The preview on
+   `test/467-mint-preview` holds #468 alone, so its pastes still fail.
+5. **The first investigation** is only on `investigate/467-mint-wayland`. Give it its own
+   pull request before that branch goes, because this page links to it. It merges cleanly
+   with #470.
+6. **The code guide.** After #468 and #470 are on master, pin it to that commit and add
+   the Cinnamon exception.
