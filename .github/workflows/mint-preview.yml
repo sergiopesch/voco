@@ -1,0 +1,68 @@
+name: Microphone test for issue 467
+on:
+  push:
+    branches: [test/467-mint-preview]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: efecdeadd7fb0958dc9a89ba58176e4563de3351
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.99.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: apps/desktop/src-tauri
+          save-if: 'false'
+      - name: Build the application from PR 468
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = efecdeadd7fb0958dc9a89ba58176e4563de3351
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libpulse-dev libxdo-dev
+          npm ci
+          npm run test:native-capture-callbacks
+          npm --workspace @voco/desktop run build:frontend
+          cargo build --locked --release --features custom-protocol --bin voco --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Package the separate test app and verify extraction
+        run: |
+          set -euo pipefail
+          mkdir -p stage/DEBIAN out
+          cat >stage/DEBIAN/control <<'CONTROL'
+          Package: voco-mic-test
+          Version: 2026.0.82+pr468.efecdea
+          Architecture: amd64
+          Maintainer: VOCO Contributors <noreply@github.com>
+          Depends: voco (>= 2026.0.82)
+          Description: Temporary VOCO microphone test for issue 467
+           Uses the installed VOCO speech runtime. No launcher or service changes.
+          CONTROL
+          app=usr/lib/voco-mic-test/voco
+          install -Dm755 apps/desktop/src-tauri/target/release/voco "stage/$app"
+          pkg=voco-mic-test_2026.0.82+pr468.efecdea_amd64.deb
+          dpkg-deb --root-owner-group --build stage "out/$pkg"
+          dpkg-deb --info "out/$pkg"
+          dpkg-deb --contents "out/$pkg"
+          dpkg-deb --extract "out/$pkg" extracted
+          cmp "stage/$app" "extracted/$app"
+          ldd "extracted/$app" | tee libraries.txt
+          if grep -F 'not found' libraries.txt; then exit 1; fi
+          grep -aq "VOCO couldn't verify the selected microphone" "extracted/$app"
+          cd out
+          sha256sum "$pkg" | tee SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: voco-mic-test-pr468-efecdea
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
