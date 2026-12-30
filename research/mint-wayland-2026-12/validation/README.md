@@ -221,8 +221,8 @@ TARGET OUT` builds a VOCO test binary that pastes through `desktop_paste`
 
 Sergio decides each merge. Nobody writes to the reporter until he says so.
 
-1. **#469** goes first. It clears the dependency audit that stops Frontend Checks on
-   #468 and #470. Then both branches need master merged in, so that the later steps run.
+1. **#469** is merged, so the dependency audit no longer stops Frontend Checks. #470 has
+   master merged in. #468 still needs it.
 2. **#468**: remove its second commit, the code guide pin, before the squash merge. The
    pin names a commit that only that branch has, and the guide's tests then fail.
 3. **#470 needs a fresh review.** The independent review read f96254d1. Start with
