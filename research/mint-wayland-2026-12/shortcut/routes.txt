@@ -1,0 +1,18 @@
+Desktop "X-Cinnamon", GNOME false, session Wayland
+VOCO virtual keyboard counts false
+ydotoold virtual device counts false
+physical keyboard counts true
+Super+X readable=true evdev=true passive_toggles=1 plugin=false diagnostics_before_after_toggle=["evdev:available", "evdev:available"]
+Super+X readable=false evdev=true passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]
+Alt+D readable=true evdev=true passive_toggles=1 plugin=false diagnostics_before_after_toggle=["evdev:available", "evdev:available"]
+Alt+D readable=false evdev=true passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]
+Alt+Shift+D readable=true evdev=true passive_toggles=1 plugin=false diagnostics_before_after_toggle=["evdev:available", "evdev:available"]
+Alt+Shift+D readable=false evdev=true passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]
+Ctrl+Alt+K readable=true evdev=false passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]
+Ctrl+Alt+K readable=false evdev=false passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]
+Super+J readable=true evdev=false passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]
+Super+J readable=false evdev=false passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]
+F8 rejected by validator: Dictation hotkey must include Alt, Control, or Super in addition to the main key
+Shift+X rejected by validator: Dictation hotkey must include Alt, Control, or Super in addition to the main key
+Ctrl+Alt+T readable=true evdev=false passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]
+Ctrl+Alt+T readable=false evdev=false passive_toggles=0 plugin=false diagnostics_before_after_toggle=["desktop-binding:unavailable", "desktop-binding:available"]

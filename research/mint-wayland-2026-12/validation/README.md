@@ -1,6 +1,6 @@
 # Independent validation of the Mint Wayland investigation · 30 December 2026
 
-[Issue #467](https://github.com/sergiopesch/voco/issues/467) · [Microphone, #468](https://github.com/sergiopesch/voco/pull/468) · [Fixes, #470](https://github.com/sergiopesch/voco/pull/470) · [First investigation](https://github.com/sergiopesch/voco/blob/investigate/467-mint-wayland/research/mint-wayland-2026-12/README.md)
+[Issue #467](https://github.com/sergiopesch/voco/issues/467) · [Microphone, #468](https://github.com/sergiopesch/voco/pull/468) · [Fixes, #470](https://github.com/sergiopesch/voco/pull/470) · [First investigation](../README.md)
 
 This is for whoever works on the issue next. It says what was reproduced, what
 was fixed, what was ruled out and what is still unknown. All text is synthetic.
@@ -317,14 +317,11 @@ TARGET OUT` builds a VOCO test binary that pastes through `desktop_paste`
 
 Sergio decides each merge. Nobody writes to the reporter until he says so.
 
-1. **#469 and #468** are merged, and #470 has master merged in.
+1. **#469, #468 and #471** are merged, and #470 has master merged in.
 2. **#470**: check the third round's three fixes. The second review's probes need two small
    edits to run on the new code: `paste_shift` takes the locks, and `settle_from` takes
    whether the desktop is Cinnamon.
-3. **A test build with #470's latest code**, tried on a real Mint computer. The preview on
-   `test/467-mint-preview` holds #468 alone, so its pastes still fail.
-4. **The first investigation** has its own pull request,
-   [#471](https://github.com/sergiopesch/voco/pull/471). Keep its branch until that is
-   merged, because this page links to it.
-5. **The code guide.** After #470 is on master, pin it to that commit and add
+3. **A new test build with #470's latest code.** The second review's build is from 52f86cfa,
+   before these fixes. Repeat its delayed terminal test, then try it on a real Mint computer.
+4. **The code guide.** After #470 is on master, pin it to that commit and add
    the Cinnamon exception.

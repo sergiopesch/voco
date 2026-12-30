@@ -1,0 +1,11 @@
+libxkbcommon0:amd64	1.6.0-1build1
+xkb-data	2.41-2ubuntu1.1
+cases 1328
+Counter({('Shift_L', 'Insert', 'Shift'): 1322, ('Unavailable', '', ''): 3, ('ISO_Next_Group', 'Insert', 'none'): 2, ('Shift_L', 'UF813', 'Shift'): 1})
+layout custom  ('Unavailable', '', '')
+option us grp:lshift_toggle ('ISO_Next_Group', 'Insert', 'none')
+option us,gb grp:lshift_toggle ('ISO_Next_Group', 'Insert', 'none')
+option us custom:types ('Unavailable', '', '')
+option us,gb custom:types ('Unavailable', '', '')
+layout apl dyalog ('Shift_L', 'UF813', 'Shift')
+leading printable t 0
