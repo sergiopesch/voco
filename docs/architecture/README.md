@@ -343,10 +343,10 @@ session: the compositor sees a new device only after udev and libinput add it,
 so a device made for each paste could lose its first keys. A keyboard created
 later waits until it is 500 ms old before its first key. Each key event goes out
 in its own report, 12 ms after the one before. On Cinnamon Shift instead
-comes up once the app has read the paste, at most 1 s after Insert, and after
-60 ms at the earliest where that read may be a clipboard manager's. The next
-copy there still waits until 300 ms after Insert, since xclip can't say whether
-the app or some clipboard history read. From 6.8 its compositor, Muffin, hands each key to IBus and gives it to
+comes up once the app has read the paste, 60 ms after Insert at the earliest and
+1 s at the latest. The next copy there still waits until 300 ms after Insert.
+Both fixed times are there because xclip can't say whether the app or some
+clipboard history read. From 6.8 its compositor, Muffin, hands each key to IBus and gives it to
 the app when IBus answers, with the modifiers held at that moment, so Shift must
 outlast the answer. There VOCO also reads the session's keymap first and asks
 libxkbcommon what its paste keys would do in it. Where the left Shift does

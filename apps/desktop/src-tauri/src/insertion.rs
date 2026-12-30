@@ -872,7 +872,9 @@ fn send_paste_keys(
         // The modifiers, read once more just before Insert.
         PasteKeys::Uinput => {
             crate::virtual_keyboard::paste(modifiers_held_under_shift, |inserted, wait| {
-                copied?.wait_app_read(inserted, wait)
+                if let Some(copied) = copied {
+                    copied.wait_app_read(inserted, wait);
+                }
             })
             .map(Some)
             .map_err(|failure| match failure {

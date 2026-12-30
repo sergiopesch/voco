@@ -520,15 +520,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   without a light counts as off. Where neither key passes, VOCO copies and sends
   nothing, `no-mutation`, and says when it is a lock's doing. A keymap that
   can't be read keeps the left one.
-  There Shift comes up only once the app has read the paste, at most 1 s after
-  Insert: from 6.8 Muffin passes each key through IBus, then
-  sends the app the key with the modifiers held once IBus answers, so with a
-  slow input method or on a busy computer an earlier release made it a plain
-  Insert, `^[[2~` in a terminal, that VOCO counted as typed. A read of
-  PRIMARY, almost always a terminal's, lets Shift up at once; a read of CLIPBOARD
-  is often some clipboard manager's, so Shift then stays down 60 ms all the same, and so it
-  does where the copy can't tell of reads, as with Fedora's xclip. Never hold it
-  longer than that needs: a shortcut pressed under it is another chord, which
+  There Shift comes up only once the app has read the paste, 60 ms after Insert
+  at the earliest and 1 s at the latest: from 6.8 Muffin passes each key through
+  IBus, then sends the app the key with the modifiers held once IBus answers, so
+  with a slow input method or on a busy computer an earlier release made it a
+  plain Insert, `^[[2~` in a terminal, that VOCO counted as typed. The 60 ms are
+  for a read that is another program's, such as a clipboard history's, before
+  the app has the keys, and for a copy that can't tell of reads, as with
+  Fedora's xclip. Never hold Shift longer than that needs: a shortcut pressed
+  under it is another chord, which
   toggles nothing and can type its letter into the app.
   It reads the
   physical keyboards' modifiers once more just before Insert, as the portal's

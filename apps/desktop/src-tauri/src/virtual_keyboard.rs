@@ -18,7 +18,6 @@ use evdev::uinput::VirtualDevice;
 use evdev::{AttributeSet, BusType, EventType, InputEvent, InputId, KeyCode};
 
 use crate::paste_keymap::PasteShift;
-use crate::selection_owner::Selection;
 use crate::wayland_keyboard::session_paste_shift;
 
 pub const DEVICE_NAME: &str = "VOCO virtual keyboard";
@@ -134,17 +133,15 @@ const fn paste_steps(shift: KeyCode) -> [(KeyCode, i32); 4] {
 }
 
 /// Takes the pause before `step`, any but the first, given when Insert was
-/// pressed. On Cinnamon Shift comes up once the app has read the paste. A read
-/// of PRIMARY is almost always the app's, a terminal's: Shift then comes up at
-/// once, because a shortcut pressed while it is down is another chord that
-/// toggles nothing. A read of CLIPBOARD is often some clipboard manager's own,
-/// so Shift then stays CINNAMON_SHIFT_HOLD. Neither read says whose it was, so
-/// neither lets the next copy go early (insertion.rs, settle).
+/// pressed. On Cinnamon Shift comes up once the app has read the paste, but not
+/// before CINNAMON_SHIFT_HOLD: the read can be a clipboard history's, while the
+/// app hasn't got the keys yet. It stays down no longer than that needs, since a
+/// shortcut pressed under it is another chord that toggles nothing.
 fn pause_before(
     step: (KeyCode, i32),
     cinnamon: bool,
     inserted: Option<Instant>,
-    wait_app_read: impl Fn(Instant, Duration) -> Option<Selection>,
+    wait_app_read: impl Fn(Instant, Duration),
     sleep: impl Fn(Duration),
 ) {
     let started = Instant::now();
@@ -153,10 +150,10 @@ fn pause_before(
     if !cinnamon || !shift_up {
         return;
     }
-    let read = inserted.and_then(|inserted| wait_app_read(inserted, CINNAMON_READ_WAIT));
-    if read != Some(Selection::Primary) {
-        sleep(CINNAMON_SHIFT_HOLD.saturating_sub(started.elapsed()));
+    if let Some(inserted) = inserted {
+        wait_app_read(inserted, CINNAMON_READ_WAIT);
     }
+    sleep(CINNAMON_SHIFT_HOLD.saturating_sub(started.elapsed()));
 }
 
 /// Why a paste gesture typed nothing, or may have typed something.
@@ -259,7 +256,7 @@ pub(crate) fn gesture(
 /// given; only Cinnamon needs it.
 pub fn paste(
     modifier_held: impl Fn() -> Option<bool>,
-    wait_app_read: impl Fn(Instant, Duration) -> Option<Selection>,
+    wait_app_read: impl Fn(Instant, Duration),
 ) -> Result<Instant, PasteError> {
     let mut keyboard = slot();
     if keyboard.is_none() {
@@ -443,7 +440,7 @@ mod tests {
 
     /// The sleeps of one gesture's pauses, where each wait for the app's read
     /// answers `read`, and how many waits there were.
-    fn sleeps(cinnamon: bool, shift: KeyCode, read: Option<Selection>) -> (Vec<Duration>, usize) {
+    fn sleeps(cinnamon: bool, shift: KeyCode, read: Duration) -> (Vec<Duration>, usize) {
         let (sleeps, waits) = (std::cell::RefCell::new(Vec::new()), Cell::new(0));
         let inserted = Instant::now();
         gesture(
@@ -459,7 +456,7 @@ mod tests {
                         assert_eq!((since, wait), (inserted, CINNAMON_READ_WAIT));
                         assert_eq!(next, (shift, 0));
                         waits.set(waits.get() + 1);
-                        read
+                        std::thread::sleep(read);
                     },
                     |time| sleeps.borrow_mut().push(time),
                 )
@@ -471,21 +468,19 @@ mod tests {
 
     #[test]
     fn cinnamon_holds_shift_until_the_app_has_the_paste_and_other_desktops_never_ask() {
-        const CLIPBOARD: Option<Selection> = Some(Selection::Clipboard);
-        const PRIMARY: Option<Selection> = Some(Selection::Primary);
         for shift in [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_RIGHTSHIFT] {
-            // A terminal's read lets Shift up at once.
-            assert_eq!(sleeps(true, shift, PRIMARY), (vec![KEY_GAP; 3], 1));
-            // Another read, or none, keeps it down for the fixed time.
-            for read in [CLIPBOARD, None] {
-                let (sleeps, waits) = sleeps(true, shift, read);
-                assert_eq!((sleeps.len(), waits), (4, 1));
-                assert_eq!(sleeps[..3], [KEY_GAP; 3]);
-                assert!(sleeps[3] > KEY_GAP && sleeps[3] <= CINNAMON_SHIFT_HOLD);
-            }
-            for read in [CLIPBOARD, PRIMARY, None] {
-                assert_eq!(sleeps(false, shift, read), (vec![KEY_GAP; 3], 0));
-            }
+            // A read that comes early may be another program's: Shift stays.
+            let (early, waits) = sleeps(true, shift, Duration::ZERO);
+            assert_eq!((early.len(), waits), (4, 1));
+            assert_eq!(early[..3], [KEY_GAP; 3]);
+            assert!(early[3] > KEY_GAP && early[3] <= CINNAMON_SHIFT_HOLD);
+            // One after that lets it up at once.
+            let (late, waits) = sleeps(true, shift, CINNAMON_SHIFT_HOLD);
+            assert_eq!(
+                (late, waits),
+                (vec![KEY_GAP, KEY_GAP, KEY_GAP, Duration::ZERO], 1)
+            );
+            assert_eq!(sleeps(false, shift, Duration::ZERO), (vec![KEY_GAP; 3], 0));
         }
         for (desktop, cinnamon) in [
             ("X-Cinnamon", true),
@@ -557,7 +552,7 @@ mod tests {
         std::thread::sleep(ADD_SETTLE);
         for _ in 0..2 {
             let sent = Instant::now();
-            let inserted = paste(|| None, |_, _| None).unwrap();
+            let inserted = paste(|| None, |_, _| ()).unwrap();
             let elapsed = sent.elapsed();
             // Insert is pressed one gap after Shift, and the paste goes on after it.
             assert!(inserted >= sent + KEY_GAP && inserted - sent < elapsed);
