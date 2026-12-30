@@ -13,7 +13,7 @@ before quoting an older number.
 
 | Problem | State | Cause |
 | --- | --- | --- |
-| Microphone doesn't start | #468, reviewed and sound. The reporter confirmed it. | **Confirmed.** PipeWire opened the wrong input by name |
+| Microphone doesn't start | #468, merged. The reporter confirmed it. | **Confirmed.** PipeWire opened the wrong input by name |
 | The shortcut box takes no keys | Fixed in #470 | **Confirmed.** The field came back without the keyboard |
 | `^[[2~` in place of words | Fixed in #470 | **Confirmed as a mechanism** on native Cinnamon 6.8: Shift was up before Cinnamon delivered Insert. That it is the reporter's cause is likely, not proven |
 | A paste refused after 5 s | Fixed in #470 | **Confirmed there:** `wl-copy` never finished, so VOCO stopped. 7 of 638 copies, 0 of 429 with the new copy |
@@ -297,17 +297,14 @@ TARGET OUT` builds a VOCO test binary that pastes through `desktop_paste`
 
 Sergio decides each merge. Nobody writes to the reporter until he says so.
 
-1. **#469** is merged, so the dependency audit no longer stops Frontend Checks. #470 has
-   master merged in. #468 still needs it.
-2. **#468**: remove its second commit, the code guide pin, before the squash merge. The
-   pin names a commit that only that branch has, and the guide's tests then fail.
-3. **#470**: check the third round's three fixes. The second review's probes need two small
+1. **#469 and #468** are merged, and #470 has master merged in.
+2. **#470**: check the third round's three fixes. The second review's probes need two small
    edits to run on the new code: `paste_shift` takes the locks, and `settle_from` takes
    whether the desktop is Cinnamon.
-4. **A test build of all three together**, tried on a real Mint computer. The preview on
+3. **A test build with #470's latest code**, tried on a real Mint computer. The preview on
    `test/467-mint-preview` holds #468 alone, so its pastes still fail.
-5. **The first investigation** has its own pull request,
+4. **The first investigation** has its own pull request,
    [#471](https://github.com/sergiopesch/voco/pull/471). Keep its branch until that is
    merged, because this page links to it.
-6. **The code guide.** After #468 and #470 are on master, pin it to that commit and add
+5. **The code guide.** After #470 is on master, pin it to that commit and add
    the Cinnamon exception.
