@@ -1,0 +1,254 @@
+LAB 000 dispatched copy 1052 keys 77
+LAB 001 dispatched copy 996 keys 67
+LAB 002 dispatched copy 963 keys 60
+LAB 003 dispatched copy 937 keys 86
+LAB 004 dispatched copy 926 keys 72
+LAB 005 dispatched copy 1032 keys 87
+LAB 006 dispatched copy 811 keys 86
+LAB 007 dispatched copy 1007 keys 106
+LAB 008 dispatched copy 2091 keys 113
+LAB 009 dispatched copy 2738 keys 80
+LAB 010 dispatched copy 1509 keys 79
+LAB 011 dispatched copy 1018 keys 85
+LAB 012 dispatched copy 2219 keys 103
+LAB 013 dispatched copy 1261 keys 78
+LAB 014 dispatched copy 1339 keys 86
+LAB 015 dispatched copy 1254 keys 97
+LAB 016 dispatched copy 1234 keys 82
+LAB 017 dispatched copy 1232 keys 119
+LAB 018 dispatched copy 1614 keys 114
+LAB 019 dispatched copy 1393 keys 86
+LAB 020 dispatched copy 1139 keys 100
+LAB 021 dispatched copy 1196 keys 114
+LAB 022 dispatched copy 1912 keys 84
+LAB 023 dispatched copy 1370 keys 74
+LAB 024 dispatched copy 1571 keys 87
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 603 filtered out; finished in 63.74s
+
+3706.306 connected wayland-0 vte
+3706.997 focus-in-event
+3719.207 focus-out-event
+3719.392 focus-in-event
+3719.831 focus-out-event
+3719.866 focus-in-event
+3721.031 key-press-event 50 Shift_L 1
+3721.074 key-press-event 118 Insert 0
+3721.08 key-release-event 118 Insert 0
+3721.084 pty 1b5b327e b'\x1b[2~'
+3721.086 key-release-event 50 Shift_L 0
+3722.108 focus-out-event
+3722.317 focus-in-event
+3722.53 focus-out-event
+3722.573 focus-in-event
+3722.651 key-press-event 50 Shift_L 0
+3722.668 key-press-event 118 Insert 1
+3722.687 key-release-event 118 Insert 1
+3722.697 key-release-event 50 Shift_L 1
+3722.804 pty 766f636f2d3030312e b'voco-001.'
+3723.743 focus-out-event
+3723.914 focus-in-event
+3724.333 focus-out-event
+3724.404 focus-in-event
+3724.501 key-press-event 50 Shift_L 1
+3724.504 key-press-event 118 Insert 1
+3724.508 key-release-event 118 Insert 1
+3724.53 key-release-event 50 Shift_L 1
+3724.675 pty 766f636f2d3030322e b'voco-002.'
+3725.539 focus-out-event
+3725.799 focus-in-event
+3726.176 focus-out-event
+3726.215 focus-in-event
+3726.336 key-press-event 50 Shift_L 1
+3726.356 key-press-event 118 Insert 1
+3726.36 key-release-event 118 Insert 0
+3726.362 key-release-event 50 Shift_L 0
+3726.484 pty 766f636f2d3030332e b'voco-003.'
+3727.367 focus-out-event
+3727.654 focus-in-event
+3728.009 focus-out-event
+3728.051 focus-in-event
+3728.335 key-press-event 50 Shift_L 1
+3728.337 key-press-event 118 Insert 0
+3728.34 key-release-event 118 Insert 0
+3728.341 pty 1b5b327e b'\x1b[2~'
+3728.342 key-release-event 50 Shift_L 0
+3729.363 focus-out-event
+3729.598 focus-in-event
+3729.914 focus-out-event
+3729.968 focus-in-event
+3730.087 key-press-event 50 Shift_L 1
+3730.089 key-press-event 118 Insert 1
+3730.098 key-release-event 118 Insert 1
+3730.103 key-release-event 50 Shift_L 0
+3730.227 pty 766f636f2d3030352e b'voco-005.'
+3731.142 focus-out-event
+3731.285 focus-in-event
+3731.637 focus-out-event
+3731.69 focus-in-event
+3731.79 key-press-event 50 Shift_L 1
+3731.801 key-press-event 118 Insert 1
+3731.832 key-release-event 118 Insert 1
+3731.849 key-release-event 50 Shift_L 0
+3731.955 pty 766f636f2d3030362e b'voco-006.'
+3732.927 focus-out-event
+3733.11 focus-in-event
+3733.529 focus-out-event
+3733.589 focus-in-event
+3733.7 key-press-event 50 Shift_L 1
+3733.936 key-press-event 118 Insert 1
+3734.055 key-release-event 118 Insert 0
+3734.062 key-release-event 50 Shift_L 0
+3735.163 pty 766f636f2d3030372e b'voco-007.'
+3735.835 focus-out-event
+3736.232 focus-in-event
+3737.043 focus-out-event
+3737.114 focus-in-event
+3737.348 key-press-event 50 Shift_L 1
+3737.352 key-press-event 118 Insert 1
+3737.358 key-release-event 118 Insert 0
+3737.361 key-release-event 50 Shift_L 0
+3737.598 pty 766f636f2d3030382e b'voco-008.'
+3739.154 focus-out-event
+3740.313 focus-in-event
+3740.751 focus-out-event
+3740.806 focus-in-event
+3741.136 key-press-event 50 Shift_L 1
+3741.151 key-press-event 118 Insert 1
+3741.183 key-release-event 118 Insert 1
+3741.188 key-release-event 50 Shift_L 0
+3741.643 pty 766f636f2d3030392e b'voco-009.'
+3742.362 focus-out-event
+3742.693 focus-in-event
+3743.34 focus-out-event
+3743.421 focus-in-event
+3743.523 key-press-event 50 Shift_L 1
+3743.527 key-press-event 118 Insert 0
+3743.538 pty 1b5b327e b'\x1b[2~'
+3743.54 key-release-event 118 Insert 0
+3743.542 key-release-event 50 Shift_L 0
+3744.638 focus-out-event
+3744.971 focus-in-event
+3745.265 focus-out-event
+3745.309 focus-in-event
+3745.417 key-press-event 50 Shift_L 1
+3745.428 key-press-event 118 Insert 1
+3745.447 key-release-event 118 Insert 1
+3745.466 key-release-event 50 Shift_L 0
+3745.793 pty 766f636f2d3031312e b'voco-011.'
+3746.671 focus-out-event
+3746.969 focus-in-event
+3748.363 focus-out-event
+3748.46 focus-in-event
+3748.614 key-press-event 50 Shift_L 1
+3748.626 key-press-event 118 Insert 1
+3748.632 key-release-event 118 Insert 0
+3748.64 key-release-event 50 Shift_L 0
+3748.928 pty 766f636f2d3031322e b'voco-012.'
+3749.943 focus-out-event
+3750.23 focus-in-event
+3750.595 focus-out-event
+3750.662 focus-in-event
+3750.764 key-press-event 50 Shift_L 1
+3750.769 key-press-event 118 Insert 1
+3750.776 key-release-event 118 Insert 1
+3750.803 key-release-event 50 Shift_L 0
+3751.147 pty 766f636f2d3031332e b'voco-013.'
+3751.953 focus-out-event
+3752.24 focus-in-event
+3752.846 focus-out-event
+3752.886 focus-in-event
+3753.011 key-press-event 50 Shift_L 1
+3753.044 key-press-event 118 Insert 1
+3753.049 key-release-event 118 Insert 0
+3753.053 key-release-event 50 Shift_L 0
+3753.329 pty 766f636f2d3031342e b'voco-014.'
+3754.231 focus-out-event
+3754.436 focus-in-event
+3755.013 focus-out-event
+3755.075 focus-in-event
+3755.191 key-press-event 50 Shift_L 1
+3755.198 key-press-event 118 Insert 1
+3755.22 key-release-event 118 Insert 1
+3755.228 key-release-event 50 Shift_L 0
+3755.428 pty 766f636f2d3031352e b'voco-015.'
+3756.495 focus-out-event
+3756.761 focus-in-event
+3757.177 focus-out-event
+3757.228 focus-in-event
+3757.36 key-press-event 50 Shift_L 1
+3757.365 key-press-event 118 Insert 1
+3757.378 key-release-event 118 Insert 1
+3757.39 key-release-event 50 Shift_L 0
+3757.546 pty 766f636f2d3031362e b'voco-016.'
+3758.446 focus-out-event
+3758.791 focus-in-event
+3759.343 focus-out-event
+3759.416 focus-in-event
+3759.603 key-press-event 50 Shift_L 1
+3759.62 key-press-event 118 Insert 0
+3759.624 key-release-event 118 Insert 0
+3759.625 pty 1b5b327e b'\x1b[2~'
+3759.626 key-release-event 50 Shift_L 0
+3761.006 focus-out-event
+3761.418 focus-in-event
+3761.96 focus-out-event
+3762.012 focus-in-event
+3762.174 key-press-event 50 Shift_L 1
+3762.187 key-press-event 118 Insert 1
+3762.205 key-release-event 118 Insert 0
+3762.221 key-release-event 50 Shift_L 0
+3762.412 pty 766f636f2d3031382e b'voco-018.'
+3763.455 focus-out-event
+3763.816 focus-in-event
+3764.313 focus-out-event
+3764.355 focus-in-event
+3764.513 key-press-event 50 Shift_L 1
+3764.524 key-press-event 118 Insert 1
+3764.534 key-release-event 118 Insert 0
+3764.536 key-release-event 50 Shift_L 0
+3764.775 pty 766f636f2d3031392e b'voco-019.'
+3765.608 focus-out-event
+3765.798 focus-in-event
+3766.386 focus-out-event
+3766.465 focus-in-event
+3766.587 key-press-event 50 Shift_L 1
+3766.601 key-press-event 118 Insert 1
+3766.605 key-release-event 118 Insert 0
+3766.61 key-release-event 50 Shift_L 0
+3766.827 pty 766f636f2d3032302e b'voco-020.'
+3767.69 focus-out-event
+3767.945 focus-in-event
+3768.529 focus-out-event
+3768.613 focus-in-event
+3768.732 key-press-event 50 Shift_L 1
+3768.767 key-press-event 118 Insert 1
+3768.772 key-release-event 118 Insert 0
+3768.776 key-release-event 50 Shift_L 0
+3769.25 pty 766f636f2d3032312e b'voco-021.'
+3770.426 focus-out-event
+3770.894 focus-in-event
+3771.425 focus-out-event
+3771.456 focus-in-event
+3771.579 key-press-event 50 Shift_L 1
+3771.586 key-press-event 118 Insert 1
+3771.629 key-release-event 118 Insert 1
+3771.631 key-release-event 50 Shift_L 0
+3771.878 pty 766f636f2d3032322e b'voco-022.'
+3773.048 focus-out-event
+3773.26 focus-in-event
+3773.694 focus-out-event
+3773.749 focus-in-event
+3773.867 key-press-event 50 Shift_L 1
+3773.874 key-press-event 118 Insert 1
+3773.882 key-release-event 118 Insert 1
+3773.887 key-release-event 50 Shift_L 0
+3774.149 pty 766f636f2d3032332e b'voco-023.'
+3775.382 focus-out-event
+3775.576 focus-in-event
+3776.17 focus-out-event
+3776.234 focus-in-event
+3776.399 key-press-event 50 Shift_L 1
+3776.402 key-press-event 118 Insert 1
+3776.412 key-release-event 118 Insert 1
+3776.428 key-release-event 50 Shift_L 0
+3776.707 pty 766f636f2d3032342e b'voco-024.'

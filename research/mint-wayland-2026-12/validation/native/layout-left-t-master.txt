@@ -1,0 +1,152 @@
+LAB 000 dispatched copy 775 keys 59
+LAB 001 dispatched copy 591 keys 76
+LAB 002 dispatched copy 617 keys 72
+LAB 003 dispatched copy 652 keys 72
+LAB 004 dispatched copy 703 keys 66
+LAB 005 dispatched copy 794 keys 107
+LAB 006 dispatched copy 649 keys 60
+LAB 007 dispatched copy 608 keys 71
+LAB 008 dispatched copy 1121 keys 74
+LAB 009 dispatched copy 619 keys 69
+LAB 010 dispatched copy 708 keys 85
+LAB 011 dispatched copy 674 keys 64
+LAB 012 dispatched copy 624 keys 65
+LAB 013 dispatched copy 566 keys 69
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 603 filtered out; finished in 27.30s
+
+2679.052 connected wayland-0 vte
+2679.548 focus-in-event
+2690.583 focus-out-event
+2690.73 focus-in-event
+2691.015 focus-out-event
+2691.064 focus-in-event
+2691.193 key-press-event 50 t 0
+2691.223 key-press-event 118 Insert 0
+2691.226 pty 741b5b327e b't\x1b[2~'
+2691.228 key-release-event 118 Insert 0
+2691.23 key-release-event 50 t 0
+2692.14 focus-out-event
+2692.279 focus-in-event
+2692.534 focus-out-event
+2692.565 focus-in-event
+2692.646 key-press-event 50 t 0
+2692.652 pty 74 b't'
+2692.657 key-press-event 118 Insert 0
+2692.659 pty 1b5b327e b'\x1b[2~'
+2692.666 key-release-event 118 Insert 0
+2692.676 key-release-event 50 t 0
+2693.619 focus-out-event
+2693.764 focus-in-event
+2694.007 focus-out-event
+2694.039 focus-in-event
+2694.134 key-press-event 50 t 0
+2694.137 key-press-event 118 Insert 0
+2694.138 pty 741b5b327e b't\x1b[2~'
+2694.14 key-release-event 118 Insert 0
+2694.154 key-release-event 50 t 0
+2695.103 focus-out-event
+2695.257 focus-in-event
+2695.506 focus-out-event
+2695.573 focus-in-event
+2695.665 key-press-event 50 t 0
+2695.668 key-press-event 118 Insert 0
+2695.67 pty 741b5b327e b't\x1b[2~'
+2695.671 key-release-event 118 Insert 0
+2695.673 key-release-event 50 t 0
+2696.658 focus-out-event
+2696.834 focus-in-event
+2697.066 focus-out-event
+2697.117 focus-in-event
+2697.24 key-press-event 50 t 0
+2697.244 key-press-event 118 Insert 0
+2697.245 pty 74 b't'
+2697.249 pty 1b5b327e b'\x1b[2~'
+2697.263 key-release-event 118 Insert 0
+2697.268 key-release-event 50 t 0
+2698.321 focus-out-event
+2698.49 focus-in-event
+2698.81 focus-out-event
+2698.886 focus-in-event
+2699.025 key-press-event 50 t 0
+2699.031 key-press-event 118 Insert 0
+2699.032 pty 741b5b327e b't\x1b[2~'
+2699.033 key-release-event 118 Insert 0
+2699.054 key-release-event 50 t 0
+2700.047 focus-out-event
+2700.201 focus-in-event
+2700.433 focus-out-event
+2700.458 focus-in-event
+2700.547 key-press-event 50 t 0
+2700.55 pty 74 b't'
+2700.554 key-press-event 118 Insert 0
+2700.559 pty 1b5b327e b'\x1b[2~'
+2700.565 key-release-event 118 Insert 0
+2700.579 key-release-event 50 t 0
+2701.542 focus-out-event
+2701.687 focus-in-event
+2701.915 focus-out-event
+2701.951 focus-in-event
+2702.03 key-press-event 50 t 0
+2702.033 key-press-event 118 Insert 0
+2702.034 pty 741b5b327e b't\x1b[2~'
+2702.036 key-release-event 118 Insert 0
+2702.042 key-release-event 50 t 0
+2703.448 focus-out-event
+2703.617 focus-in-event
+2703.849 focus-out-event
+2703.905 focus-in-event
+2704.148 key-press-event 50 t 0
+2704.157 key-press-event 118 Insert 0
+2704.162 pty 741b5b327e b't\x1b[2~'
+2704.165 key-release-event 118 Insert 0
+2704.166 key-release-event 50 t 0
+2705.127 focus-out-event
+2705.259 focus-in-event
+2705.499 focus-out-event
+2705.527 focus-in-event
+2705.616 key-press-event 50 t 0
+2705.619 pty 74 b't'
+2705.622 key-press-event 118 Insert 0
+2705.624 pty 1b5b327e b'\x1b[2~'
+2705.63 key-release-event 118 Insert 0
+2705.643 key-release-event 50 t 0
+2706.556 focus-out-event
+2706.862 focus-in-event
+2707.068 focus-out-event
+2707.107 focus-in-event
+2707.172 key-press-event 50 t 0
+2707.175 pty 74 b't'
+2707.178 key-press-event 118 Insert 0
+2707.182 pty 1b5b327e b'\x1b[2~'
+2707.197 key-release-event 118 Insert 0
+2707.207 key-release-event 50 t 0
+2708.158 focus-out-event
+2708.317 focus-in-event
+2708.584 focus-out-event
+2708.636 focus-in-event
+2708.721 key-press-event 50 t 0
+2708.725 pty 74 b't'
+2708.732 key-press-event 118 Insert 0
+2708.733 pty 1b5b327e b'\x1b[2~'
+2708.741 key-release-event 118 Insert 0
+2708.755 key-release-event 50 t 0
+2709.717 focus-out-event
+2709.863 focus-in-event
+2710.104 focus-out-event
+2710.131 focus-in-event
+2710.216 key-press-event 50 t 0
+2710.218 pty 74 b't'
+2710.219 key-press-event 118 Insert 0
+2710.22 pty 1b5b327e b'\x1b[2~'
+2710.232 key-release-event 118 Insert 0
+2710.241 key-release-event 50 t 0
+2711.191 focus-out-event
+2711.313 focus-in-event
+2711.528 focus-out-event
+2711.553 focus-in-event
+2711.623 key-press-event 50 t 0
+2711.625 pty 74 b't'
+2711.634 key-press-event 118 Insert 0
+2711.638 pty 1b5b327e b'\x1b[2~'
+2711.651 key-release-event 118 Insert 0
+2711.66 key-release-event 50 t 0

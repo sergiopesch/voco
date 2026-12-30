@@ -1,0 +1,87 @@
+Each line is what verdict.py says of the trace of that name.
+us-master: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+us-first-fix: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+us-final: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+field-final: asked 15 dispatched 15 arrived 15 missing [] plain-insert 0 other b''
+back-to-back-master: asked 40 dispatched 40 arrived 40 missing [] plain-insert 0 other b''
+back-to-back-final: asked 40 dispatched 40 arrived 40 missing [] plain-insert 0 other b''
+busy-master: asked 25 dispatched 25 arrived 21 missing [3, 7, 13, 15] plain-insert 4 other b''
+busy-first-fix: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+busy-final: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+busy-2-master: asked 25 dispatched 25 arrived 23 missing [8, 16] plain-insert 2 other b''
+busy-2-first-fix: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+busy-2-final: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+early-busy-master: asked 25 dispatched 25 arrived 15 missing [0, 1, 2, 3, 4, 6, 8, 9, 20, 22] plain-insert 6 other b''
+early-busy-first-fix: asked 25 dispatched 25 arrived 22 missing [0, 1, 2] plain-insert 0 other b''
+early-busy-final: asked 25 dispatched 25 arrived 21 missing [0, 1, 2, 3] plain-insert 0 other b''
+early-busy-2-master: asked 25 dispatched 25 arrived 17 missing [0, 1, 2, 3, 4, 5, 15, 17] plain-insert 3 other b''
+early-busy-2-first-fix: asked 25 dispatched 25 arrived 21 missing [0, 1, 2, 3] plain-insert 0 other b''
+host-busy-master: asked 25 dispatched 25 arrived 21 missing [0, 4, 10, 17] plain-insert 4 other b''
+host-busy-first-fix: asked 25 dispatched 25 arrived 23 missing [0, 17] plain-insert 1 other b''
+host-busy-final: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+host-busy-2-master: asked 25 dispatched 24 arrived 7 missing [0, 1, 3, 4, 6, 7, 9, 10, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23] plain-insert 15 other b''
+host-busy-2-first-fix: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+host-busy-2-final: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+ibus-0ms-master: asked 10 dispatched 10 arrived 9 missing [7] plain-insert 1 other b''
+ibus-0ms-first-fix: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+ibus-0ms-final: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+ibus-45ms-master: asked 10 dispatched 10 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] plain-insert 10 other b''
+ibus-45ms-first-fix: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+ibus-45ms-final: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+ibus-150ms-first-fix: asked 10 dispatched 10 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] plain-insert 10 other b''
+ibus-150ms-final: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+ibus-300ms-first-fix: asked 10 dispatched 10 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] plain-insert 10 other b''
+ibus-300ms-final: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+ibus-80ms-first-fix: asked 10 dispatched 10 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] plain-insert 10 other b''
+ibus-80ms-final: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+ibus-600ms-first-fix: asked 10 dispatched 10 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] plain-insert 50 other b''
+ibus-600ms-final: asked 10 dispatched 10 arrived 10 missing [] plain-insert 40 other b''
+ibus-1200ms-first-fix: asked 10 dispatched 10 arrived 0 missing [0, 2, 4, 6, 7, 8, 9] plain-insert 4 other b''
+ibus-1200ms-final: asked 10 dispatched 10 arrived 0 missing [0, 2, 4, 6, 8] plain-insert 5 other b''
+layout-option-lshift-master: asked 14 dispatched 14 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] plain-insert 14 other b''
+layout-option-lshift-final: asked 14 dispatched 14 arrived 14 missing [] plain-insert 0 other b''
+layout-left-t-master: asked 14 dispatched 14 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] plain-insert 14 other b'tttttttttttttt'
+layout-left-t-final: asked 14 dispatched 14 arrived 14 missing [] plain-insert 0 other b''
+layout-left-t-right-control-master: asked 14 dispatched 14 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] plain-insert 14 other b'tttttttttttttt'
+layout-left-t-right-control-final: asked 14 dispatched 0 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] plain-insert 0 other b''
+layout-right-control-master: asked 14 dispatched 14 arrived 14 missing [] plain-insert 0 other b''
+layout-right-control-final: asked 14 dispatched 14 arrived 14 missing [] plain-insert 0 other b''
+chord-super-t-0ms-master: asked 8 dispatched 6 arrived 5 missing [1, 6, 7] plain-insert 1 other b''
+chord-super-t-0ms-final: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b''
+chord-super-t-150ms-master: asked 8 dispatched 6 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7] plain-insert 6 other b''
+chord-super-t-150ms-final: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b'ttt'
+chord-alt-t-0ms-master: asked 8 dispatched 7 arrived 2 missing [1, 4, 5, 6, 7] plain-insert 1 other b'\x1bT\x1b[2;3~'
+chord-alt-t-0ms-final: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b''
+chord-alt-t-150ms-master: asked 8 dispatched 7 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7] plain-insert 1 other b'\x1b[2;3~\x1b[2;3~\x1b[2;3~\x1b[2;3~\x1b[2;3~\x1b[2;3~'
+chord-alt-t-150ms-final: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b't\x1btt\x1bt'
+t-held-master: asked 6 dispatched 6 arrived 1 missing [1, 2, 3, 4, 5] plain-insert 5 other b''
+t-held-final: asked 6 dispatched 6 arrived 6 missing [] plain-insert 0 other b''
+keyd-t-first-run-master: asked 6 dispatched 6 arrived 3 missing [0, 1, 2] plain-insert 3 other b''
+keyd-t-first-run-final: asked 6 dispatched 6 arrived 6 missing [] plain-insert 0 other b''
+keyd-t-master: asked 6 dispatched 6 arrived 6 missing [] plain-insert 0 other b''
+keyd-t-final: asked 6 dispatched 6 arrived 6 missing [] plain-insert 0 other b''
+fcitx-master: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b''
+fcitx-final: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b''
+cinnamon66-us-master: asked 15 dispatched 15 arrived 15 missing [] plain-insert 0 other b''
+cinnamon66-us-final: asked 15 dispatched 15 arrived 15 missing [] plain-insert 0 other b''
+cinnamon66-layout-option-lshift-master: asked 10 dispatched 10 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] plain-insert 10 other b''
+cinnamon66-layout-option-lshift-final: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+cinnamon66-us-more-master: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+cinnamon66-us-more-final: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+cinnamon66-field-final: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+
+Shortcut presses and the commands they ran:
+chord0-super-before: presses 32 commands 32
+chord0-alt-before: presses 40 commands 39
+chord150-super-before: presses 36 commands 36
+chord150-alt-before: presses 40 commands 40
+chord0-super-held: presses 20 commands 20
+chord0-alt-held: presses 20 commands 20
+chord150-super-held: presses 24 commands 21
+chord150-alt-held: presses 24 commands 20
+
+Stock layouts, keymaps by the key VOCO pastes with:
+1626 Some(Key(KEY_LEFTSHIFT))
+2 Some(Key(KEY_RIGHTSHIFT))
+KEYMAP us++grp_lshift_toggle Some(Key(KEY_RIGHTSHIFT))
+KEYMAP us,de++grp_lshift_toggle Some(Key(KEY_RIGHTSHIFT))

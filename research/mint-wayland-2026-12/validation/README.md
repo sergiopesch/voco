@@ -4,46 +4,186 @@
 
 This is for whoever works on the issue next. It says what was reproduced, what
 was fixed, what was ruled out and what is still unknown. All text is synthetic.
+There were two rounds. The second answered an independent review of #470, and it
+corrects the first: read [What the second round changed](#what-the-second-round-changed)
+before quoting a first-round number.
 
 ## Where each problem stands
 
 | Problem | State | Cause |
 | --- | --- | --- |
-| Microphone doesn't start | #468, reviewed and sound. The reporter confirmed it. | PipeWire opened the wrong input by name |
-| The shortcut box takes no keys | Fixed in #470 | The field came back without the keyboard |
-| `^[[2~` now and then | Fixed in #470 | Shift was up before Cinnamon 6.8 delivered Insert |
-| `t^[[2~` on every paste | Reproduced byte for byte. Fixed in #470 where the layout causes it. | Left Shift isn't a Shift key |
+| Microphone doesn't start | #468, reviewed and sound. The reporter confirmed it. | **Confirmed.** PipeWire opened the wrong input by name |
+| The shortcut box takes no keys | Fixed in #470 | **Confirmed.** The field came back without the keyboard |
+| `^[[2~` in place of words | Fixed in #470 | **Confirmed as a mechanism** on native Cinnamon 6.8: Shift was up before Cinnamon delivered Insert. That it is the reporter's cause is likely, not proven |
+| A paste refused after 5 s | Fixed in #470 | **Confirmed there:** `wl-copy` never finished, so VOCO stopped. 7 of 638 copies, 0 of 429 with the new copy |
+| A paste whose keys never arrive | Not seen again, not explained | **Unknown.** 1 of 110 in the nested lab. See [below](#the-dropped-paste) |
+| The `t` before `^[[2~`, 14 times out of 14 | Reproduced and handled where the layout causes it | **Plausible only.** Nobody has seen the reporter's keymap |
 
-**What nobody has confirmed:** why the reporter's left Shift would type `t`. The
-fix reads the session's keymap, so it covers any cause that shows there. A key
-remapper below the desktop, such as keyd or input-remapper, doesn't show there.
-
-## The first investigation, checked
-
-- The recorder finding holds. Its probe fails the same way here for both routes.
-- The terminal table holds, and its recorded evidence passes `verify.py`.
-- Its Muffin 6.8.9 lab ran without a full Cinnamon, so it had no IBus route. That
-  route is where a stock US layout loses Shift.
-- "Lost chunks" appeared once in 110 wl-copy pastes here, and in 0 of 80 with
-  xclip. That is too rare to act on. Nothing in #470 changes it.
-- Its artificial remap was right about the letter. A layout like it is the only
-  thing found that gives the reporter's output every time.
-
-## Why the left Shift explains the `t`
+## The `t` is not settled
 
 The reporter saw 14 pastes, each a `t` and then a plain Insert, with no words.
-VOCO sends Shift down, Insert down, Insert up, Shift up. One wrong key explains
-both halves: a left Shift that types `t` leaves Insert unmodified. Timing can't,
-because it loses Shift only sometimes and never adds a letter.
+Two halves need explaining.
 
-VOCO ran in the foreground of that terminal, as the test build's README asks.
-So the terminal echoed the bytes, as `^[[2~`, instead of a shell reading them.
+- **The plain Insert** needs nothing unusual. A stock US layout on Cinnamon 6.8
+  gives it with the old code: 6 of 50 pastes on a busy computer, 10 of 10 where
+  the input method takes 45 ms a key. On an idle computer it gave none in 65.
+- **The `t`** has two known mechanisms, and neither is confirmed for the reporter:
+  1. A left Shift that types `t`. It gives exactly the reporter's output, every
+     time, on the native desktop too. No stock layout or option does it, so the
+     reporter would need a layout of their own.
+  2. A shortcut with T, such as Super+T, pressed while VOCO holds Shift. The
+     desktop then sees Super+Shift+T, which starts nothing, and with a slow input
+     method the terminal gets a bare `t`. This needs no unusual layout, but it is
+     occasional: 3 of 24 presses at 150 ms a key. It can't be the whole story of
+     14 out of 14.
 
-## Results
+#470 fixes the first where the keymap shows it. It can't fix the second. A
+shortcut that is also bound with Shift held avoids it, as `docs/install.md` says.
 
-Cinnamon 6.8.7, Muffin 6.8.9, IBus 1.5.35 and VTE, nested in a private Xvfb. The
-Rust rows run VOCO's own `gesture()`, with the old and the new choice of key and
-timing.
+## What the second round changed
+
+- **The first fix was not enough.** It held Shift for a fixed 60 ms. At 80 ms a key
+  or more it lost every paste. Shift now stays down until the
+  app has read the paste, for 1 s at most.
+- **The first round's lab waited 150 ms between copy and keys.** VOCO doesn't.
+  That wait hid lost pastes. The native rows call VOCO's own `desktop_paste`, with
+  nothing added.
+- **`wl-copy` takes the focus.** It opens a window for each copy, so the terminal
+  lost the focus twice in every paste, just before the keys: 50 times in 25 pastes.
+  Now and then it also never finished, and on one very slow start-up all 15 copies
+  of a run did that with both older versions (no trace kept). Cinnamon pastes now
+  copy through `xclip`, as GNOME's do: 0 times in 25 pastes, and no copy stalled.
+- **A key's name proved nothing.** A key can be called Shift_R and hold Control.
+  VOCO would have sent Ctrl+Insert. It now asks libxkbcommon what the whole
+  gesture does.
+- **The shortcut fix lost unsaved shortcuts.** The editor now closes only when the
+  person closes it.
+
+## Native results
+
+A virtual computer that boots a kernel, signs in on seat0 and runs Cinnamon's own
+Wayland session: Cinnamon 6.8.7, Muffin 6.8.9, IBus 1.5.35, VTE. VOCO's keyboard is
+a real `/dev/uinput` device, opened through the packaged udev rule. The mouse and
+keyboard are emulated hardware. There was no KVM, so everything runs several times
+slower than on a real computer.
+
+Each cell is pastes that arrived, once and whole, out of pastes asked for. `master`
+is 59a5eb20, `first fix` is f96254d1 and `final` is e5e5a191.
+
+| US layout, each version's pastes | master | first fix | final |
+| --- | --- | --- | --- |
+| Idle, 0.7 s apart | 25 of 25 | 25 of 25 | 25 of 25 |
+| Idle, no pause | 40 of 40 | | 40 of 40 |
+| Idle, into a text field | | | 15 of 15 |
+| 8 busy processes on 4 processors | 21 of 25, 4 plain Inserts | 25 of 25 | 25 of 25 |
+| The same again | 23 of 25, 2 plain Inserts | 25 of 25 | 25 of 25 |
+| Input method, 0 ms a key | 9 of 10 | 10 of 10 | 10 of 10 |
+| Input method, 45 ms | 0 of 10 | 10 of 10 | 10 of 10 |
+| Input method, 80 ms | | 0 of 10 | 10 of 10 |
+| Input method, 150 ms | | 0 of 10 | 10 of 10 |
+| Input method, 300 ms | | 0 of 10 | 10 of 10 |
+| Input method, 600 ms | | 0 of 10 | 10 of 10, and 40 plain Inserts besides |
+| Input method, 1200 ms | | 0 of 10 | 0 of 10 |
+| Fcitx 5 | 8 of 8 | | 8 of 8 |
+
+| Layout | master | final |
+| --- | --- | --- |
+| Left Shift switches layouts (a stock option) | 0 of 14, plain Inserts | 14 of 14 |
+| Left Shift types `t` | 0 of 14, each `t` then `ESC[2~` | 14 of 14 |
+| Left Shift types `t`, Shift_R holds Control | 0 of 14, each `t` then `ESC[2~` | 14 of 14 refused, nothing sent or copied |
+| Only Shift_R holds Control | 14 of 14 | 14 of 14 |
+
+| A shortcut pressed during pastes | master | final | Presses that ran it, final |
+| --- | --- | --- | --- |
+| Super+T, input method 0 ms | 5 of 8, 2 refused | 8 of 8 | 20 of 20 |
+| Alt+T, 0 ms | 2 of 8, 1 refused | 8 of 8 | 20 of 20 |
+| Super+T, 150 ms | 0 of 8, 2 refused | 8 of 8 | 21 of 24, and the terminal got `ttt` |
+| Alt+T, 150 ms | 0 of 8, 1 refused | 8 of 8 | 20 of 24, and it got `t` or `ESC t` |
+| T held down throughout | 1 of 6 | 6 of 6 | |
+
+With master, every press but one of 148 ran its shortcut. Holding Shift for longer is
+what costs the presses, and only with a slow input method. So Shift comes up as soon
+as a terminal reads the paste.
+
+| Cinnamon 6.6.9, Muffin 6.6.3 | master | final |
+| --- | --- | --- |
+| US layout, two runs | 40 of 40 | 40 of 40 |
+| Into a text field | | 10 of 10 |
+| Left Shift switches layouts | 0 of 10, plain Inserts | 10 of 10 |
+
+**Runs to read with care**, kept because they were made:
+
+- `early-busy-*`: the first controlled busy runs began 5 s after VOCO's keyboard was
+  made. Every version lost its first 3 to 4 pastes or more: master landed 15 and 17 of
+  25, the first fix 22 and 21, the final code 21. No key reached the window for the
+  first ones. The runs above waited 30 s and lost none that way, so the likely reason
+  is that the desktop had not added the keyboard yet. VOCO makes it at startup, not
+  before a paste. The second final run was stopped.
+- `host-busy-*`: slowed by other work on the host, by an amount nobody measured.
+  master landed 21 and 7 of 25, the first fix 23 and 25, the final code 25 and 25.
+- `busy-2-*` was meant to run with VOCO's input method on. Setting it failed, so it
+  counts as a repeat of `busy-*`.
+
+Every row has its [trace](native/): the paste calls, then each key, focus change and
+byte the window got. `python3 lab/native/verdict.py` counts one.
+
+"Input method" is VOCO's own IBus engine, which slept that long before it answered
+each key. At 600 ms and more the terminal also repeats keys by itself, so nothing
+is clean there.
+
+### The dropped paste
+
+In the nested lab 1 of 110 pastes got no Insert at all. That one is not explained.
+`wl-copy` taking the focus just before the keys could do it, and one native trace
+([`host-busy-first-fix.txt`](native/host-busy-first-fix.txt), paste 000) looks like
+it: the focus leaves at 3820.931, comes back at 3821.027, and no key arrives. But that
+is the first paste of its run, and first pastes were lost with `xclip` too, where the
+focus never left. So it proves nothing. In the runs that waited, the final code lost
+no paste at up to 600 ms a key.
+
+## Which Shift key
+
+`paste_keymap.rs` plays the gesture through libxkbcommon in every layout of the
+session's keymap. A Shift key passes only where Shift and nothing else goes down,
+Insert is Insert under it, and nothing stays held, locked or switched. Left first,
+then right. Where neither passes, VOCO refuses before it copies.
+
+- `lab/stock-layouts.sh` compiled every layout, variant and option of
+  xkeyboard-config, alone and beside another layout: 1,626 keymaps. 1,624 keep the
+  left Shift. The other two are `grp:lshift_toggle`, where the left Shift switches
+  layouts, and they use the right one. None is refused.
+- Unit tests cover Shift keys that hold Control, Shift and Super, a lock or nothing;
+  both keys reassigned; each key Shift in one layout only; and Insert reassigned.
+- A keymap doesn't say which of its layouts is in use, so a key must pass in all of
+  them. That can refuse a layout pair that would have worked. No stock pair tried
+  is refused.
+
+## Ruled out for the `t`
+
+- **keyd.** With `leftshift = t` for every keyboard, keyd doesn't take VOCO's, and 6 of
+  6 pastes landed with both versions. A first run with master landed 3 of 6, the
+  rest plain Inserts. No `t` in any. A rule that names VOCO's device by its ID was not tried, nor was
+  input-remapper, which acts on devices the person picks.
+- **Fcitx 5** through Cinnamon's own route. Pastes land and add nothing.
+- **T held down through the pastes**, alone or with its modifier. No `t`.
+- **VOCO's own output.** It prints nothing to that terminal, and its helpers' output
+  is closed or captured. Its IBus engine never commits text.
+- **Muffin's temporary typing keymap.** It uses a spare key code, never 50.
+
+## Still unknown
+
+- The reporter's keymap, input method and shortcut. Any of the three would settle
+  the `t`.
+- A physical Mint computer. Mint's own builds of these versions were not tested.
+- Why a paste's keys once never arrived in the nested lab.
+- Input methods slower than 300 ms a key. At 1200 ms every paste is still lost.
+- Other desktops that use VOCO's uinput keyboard, such as KDE Plasma, likely press a
+  plain Insert too when left Shift switches layouts. That is untested, and left alone.
+
+## First round, kept as it was
+
+Nested Cinnamon in a private Xvfb, keys through XTEST, **with 150 ms added between
+copy and keys** except in the 45 ms rows. "After" is the first fix.
 
 | Setup | Before | After | Traces |
 | --- | --- | --- | --- |
@@ -53,68 +193,33 @@ timing.
 | Stock US layout, one busy CPU, Python driver | 4 of 56 lost Shift | 0 of 56 | |
 | Stock US layout, idle | pasted | 8 of 8 pasted, still with the left Shift | [after](traces/us-after.txt) |
 
-Cinnamon 6.6.9 never lost Shift, idle, under load or with IBus up to 60 ms late.
-There a Shift press doesn't pass through IBus.
-
-Count a trace's bytes with `grep ' pty ' traces/letter-before.txt`.
-
-## Ruled out for the `t`
-
-- **A Cinnamon shortcut for `voco --toggle` that leaks its key.** Super, Alt,
-  Ctrl, Ctrl+Alt, Shift+Super, Shift, Shift+Alt or nothing, plus T. No `t`
-  reached the terminal, with T held through the paste or let go before it.
-- **VOCO's own output.** The app prints nothing to that terminal, and its helpers
-  have their output closed or captured.
-- **VOCO's IBus engine.** It never commits text.
-- **A physical T held down.** Only its own press types.
-- **Muffin's temporary typing keymap.** It uses a spare key code, never 50.
-- **Stock layouts.** No xkeyboard-config symbols file puts `t` on `<LFSH>`.
-
-Not tested: Fcitx, keyd, input-remapper, and uinput on a real Mint computer. The
-lab has no `/dev/uinput`, so keys came in through XTEST.
-
-## What changed in VOCO
-
-- On Cinnamon Wayland, VOCO reads the seat's keymap before each paste. It took
-  0.9 ms in the lab. It uses the right Shift only where the left one is something
-  else and the right one is Shift. Anything unclear keeps the left one.
-- On Cinnamon, Shift stays down 60 ms after Insert.
-- Other desktops keep the same keys, timing and declared device.
-
-Tests: `the_right_shift_is_used_only_where_the_left_one_is_not_shift`,
-`the_shift_key_comes_from_the_seats_keymap_and_types_nothing`,
-`the_right_shift_is_let_up_too_when_a_paste_stops_early`,
-`cinnamon_gets_shift_held_past_insert_and_other_desktops_the_same_gaps`, and
-the shortcut editor cases in `scripts/test-update-checks-renderer.mjs`.
-
-## Good next steps
-
-1. **Remappers.** On a computer with `/dev/uinput`, map left Shift to `t` in keyd
-   and see whether it takes VOCO's keyboard. The keymap can't show it. VOCO could
-   see another keyboard press T just after its own Shift, before Insert goes out.
-2. **The code guide.** After #468 and #470 are on master, pin it to that commit and
-   add the Cinnamon exception. The pin in #468 names a commit on its branch. After
-   a squash merge and branch deletion that commit is gone, and the guide's tests
-   fail. A simulation showed it.
-3. **The left Shift option elsewhere.** Other desktops that use VOCO's uinput
-   keyboard likely press a plain Insert too when left Shift switches layouts. That
-   is untested, and left alone so nothing that works there changes.
+The first investigation's own findings held: its recorder probe fails the same way,
+its terminal table passes `verify.py`, and its artificial remap was right about the
+letter. Its Muffin lab had no IBus route, which is where a stock layout loses Shift.
 
 ## The lab
 
-Use only a disposable root with Cinnamon 6.8, never a real session. The scripts
-expect that root in `ROOT`, with `lab/` copied to `$ROOT/lab`.
+Use only disposable roots, never a real session.
 
-- `restart.sh` starts Xvfb :77, Cinnamon and the receiving window (`target.py`).
-- `gesture.sh LABEL DESKTOP N` pastes with VOCO's own gesture. It needs `BIN`, the
-  test binary built with `lab_paste.rs` added to the tests, and the private X
-  socket linked into `/tmp/.X11-unix`. `KDE` gives the old keys and timing,
-  `X-Cinnamon` the new.
-- `trial.sh` and `paste.py` are the Python driver. `pin.sh` holds the session on
-  one busy CPU.
-- `bind.sh` and `chord.py` set a Cinnamon shortcut and press it around a paste.
-- For the layout rows, add `key <LFSH> { [ t, T ] };` or
-  `key <LFSH> { [ ISO_Next_Group ] };` to the `basic` section of that root's
-  `/usr/share/X11/xkb/symbols/us`. The second is what the stock option
-  `grp:lshift_toggle` does. The nested session ignored the option itself.
-- For the 45 ms row, VOCO's IBus engine slept before it answered each key.
+**Native**, in `lab/native/`. `prepare.sh ROOT` turns a root folder with Cinnamon, a
+kernel and systemd into the computer. `boot.sh ROOT IMAGE SHARE` starts it in QEMU.
+Copy `vmtrial.sh`, `verdict.py`, `slow-ibus.sh`, `layout.sh`, `toggle.sh`,
+`bind-native.sh` (as `bind.sh`) and `lab/target.py` to SHARE. `buildlab.sh CHECKOUT
+TARGET OUT` builds a VOCO test binary that pastes through `desktop_paste`
+(`lab_paste.rs`); put it in the computer's `/lab`.
+
+- `trial.sh` runs one trial. `delays.sh`, `layouts.sh`, `loads.sh` and `c66.sh` run
+  the tables above.
+- `chords.sh` presses a shortcut during pastes, `holds.sh` keeps it down, and
+  `remap.sh` puts keyd in between.
+
+**Nested**, in `lab/`: `restart.sh`, `trial.sh`, `gesture.sh`, `pin.sh`, `chord.py`.
+`gesture.sh` has the added wait, so don't use it to judge lost pastes. It needs the
+`lab_paste.rs` of f96254d1.
+
+## Good next steps
+
+1. **A real Mint computer**, with the build from #470.
+2. **The code guide.** After #468 and #470 are on master, pin it to that commit and
+   add the Cinnamon exception. The pin in #468 names a commit on its branch, which a
+   squash merge leaves behind, and the guide's tests then fail.

@@ -1,0 +1,13 @@
+Cinnamon 6.8.7
+un  cinnamon                                        <none>                                <none>       (no description available)
+ii  fcitx5                                          5.1.25-2                              amd64        Fcitx Input Method Framework v5
+ii  ibus                                            1.5.35-1                              amd64        Intelligent Input Bus - core
+ii  keyd                                            2.5.0-5                               amd64        keyboard key remapping daemon
+ii  muffin                                          6.8.9-1                               amd64        window and compositing manager
+ii  xclip                                           0.13-4build1                          amd64        command line interface to X selections
+
+Cinnamon 6.6.9
+ii  cinnamon       6.6.9-2ubuntu1  amd64        Innovative and comfortable desktop
+ii  ibus           1.5.34-1ubuntu3 amd64        Intelligent Input Bus - core
+ii  muffin         6.6.3-1         amd64        window and compositing manager
+ii  xclip          0.13-4build1    amd64        command line interface to X selections

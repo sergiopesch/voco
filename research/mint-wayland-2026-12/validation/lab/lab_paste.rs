@@ -1,25 +1,28 @@
-// Paste into the tests of apps/desktop/src-tauri/src/virtual_keyboard.rs. Never commit it there.
-// It sends VOCO's own gesture to the private display :77 through XTEST. A desktop other than
-// Cinnamon gets the keys and timing every desktop had before the fixes.
+// Paste into the tests of apps/desktop/src-tauri/src/insertion.rs. Never commit it there.
+// It pastes numbered text through `desktop_paste`, which is what a dictation calls: the real
+// clipboard helpers, waits, checks and VOCO's uinput keyboard, with nothing added in between.
+// LAB_COUNT pastes, LAB_PAUSE milliseconds apart, LAB_WARM seconds after the keyboard is made: a
+// busy computer takes over 10 s to add it, and VOCO makes it at startup.
 #[test]
 #[ignore = "lab only"]
 fn lab_paste() {
-    use x11rb::{connection::Connection as _, protocol::xtest::ConnectionExt as _, wrapper::ConnectionExt as _};
-    let (x, _) = x11rb::connect(Some(":77")).unwrap();
-    let cinnamon = on_cinnamon();
-    let shift = if cinnamon { crate::wayland_keyboard::shift_key() } else { KeyCode::KEY_LEFTSHIFT };
-    println!("LAB {shift:?}");
-    gesture(
-        shift,
-        |key, value| {
-            let kind = if value == 1 { 2 } else { 3 };
-            x.xtest_fake_input(kind, key.code() as u8 + 8, 0, x11rb::NONE, 0, 0, 0).unwrap();
-            x.flush().unwrap();
-            Ok(())
-        },
-        || None,
-        |next| std::thread::sleep(gap_before(next, cinnamon)),
-    )
-    .unwrap();
-    x.sync().unwrap();
+    let number = |name: &str, or: u64| {
+        std::env::var(name)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(or)
+    };
+    // VOCO makes its keyboard when it starts, long before the first dictation.
+    crate::virtual_keyboard::ensure().unwrap();
+    std::thread::sleep(Duration::from_secs(number("LAB_WARM", 5)));
+    for paste in 0..number("LAB_COUNT", 1) {
+        match desktop_paste(&format!("voco-{paste:03}.")) {
+            Ok(result) => println!(
+                "LAB {paste:03} dispatched copy {} keys {}",
+                result.paste_metrics.clipboard_ms, result.paste_metrics.keyboard_ms
+            ),
+            Err(error) => println!("LAB {paste:03} refused {error:?}"),
+        }
+        std::thread::sleep(Duration::from_millis(number("LAB_PAUSE", 700)));
+    }
 }

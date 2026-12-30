@@ -1,0 +1,144 @@
+LAB 000 dispatched copy 178 keys 1050
+LAB 001 dispatched copy 153 keys 1044
+LAB 002 dispatched copy 159 keys 1044
+LAB 003 dispatched copy 155 keys 1044
+LAB 004 dispatched copy 148 keys 1043
+LAB 005 dispatched copy 157 keys 1045
+LAB 006 dispatched copy 155 keys 1047
+LAB 007 dispatched copy 160 keys 1043
+LAB 008 dispatched copy 153 keys 1044
+LAB 009 dispatched copy 148 keys 1044
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 33.15s
+
+130.235 connected wayland-0 vte
+130.609 focus-in-event
+142.762 key-press-event 50 Shift_L 1
+143.356 key-press-event 118 Insert 1
+143.382 pty 766f636f2d3030302e b'voco-000.'
+143.859 key-press-event 118 Insert 0
+143.861 pty 1b5b327e b'\x1b[2~'
+143.887 key-press-event 118 Insert 0
+143.888 pty 1b5b327e b'\x1b[2~'
+143.917 key-press-event 118 Insert 0
+143.918 pty 1b5b327e b'\x1b[2~'
+143.946 key-press-event 118 Insert 0
+143.948 pty 1b5b327e b'\x1b[2~'
+143.955 key-release-event 118 Insert 0
+144.559 key-release-event 50 Shift_L 0
+145.54 key-press-event 50 Shift_L 1
+146.143 key-press-event 118 Insert 1
+146.152 pty 766f636f2d3030312e b'voco-001.'
+146.645 key-press-event 118 Insert 0
+146.648 pty 1b5b327e b'\x1b[2~'
+146.673 key-press-event 118 Insert 0
+146.675 pty 1b5b327e b'\x1b[2~'
+146.704 key-press-event 118 Insert 0
+146.705 pty 1b5b327e b'\x1b[2~'
+146.733 key-press-event 118 Insert 0
+146.735 pty 1b5b327e b'\x1b[2~'
+146.746 key-release-event 118 Insert 0
+147.351 key-release-event 50 Shift_L 0
+148.34 key-press-event 50 Shift_L 1
+148.937 key-press-event 118 Insert 1
+148.947 pty 766f636f2d3030322e b'voco-002.'
+149.439 key-press-event 118 Insert 0
+149.441 pty 1b5b327e b'\x1b[2~'
+149.469 key-press-event 118 Insert 0
+149.471 pty 1b5b327e b'\x1b[2~'
+149.499 key-press-event 118 Insert 0
+149.501 pty 1b5b327e b'\x1b[2~'
+149.528 key-press-event 118 Insert 0
+149.53 pty 1b5b327e b'\x1b[2~'
+149.54 key-release-event 118 Insert 0
+150.144 key-release-event 50 Shift_L 0
+151.114 key-press-event 50 Shift_L 1
+151.719 key-press-event 118 Insert 1
+151.728 pty 766f636f2d3030332e b'voco-003.'
+152.222 key-press-event 118 Insert 0
+152.224 pty 1b5b327e b'\x1b[2~'
+152.25 key-press-event 118 Insert 0
+152.252 pty 1b5b327e b'\x1b[2~'
+152.279 key-press-event 118 Insert 0
+152.281 pty 1b5b327e b'\x1b[2~'
+152.309 key-press-event 118 Insert 0
+152.31 pty 1b5b327e b'\x1b[2~'
+152.321 key-release-event 118 Insert 0
+152.925 key-release-event 50 Shift_L 0
+153.891 key-press-event 50 Shift_L 1
+154.495 key-press-event 118 Insert 1
+154.504 pty 766f636f2d3030342e b'voco-004.'
+154.996 key-press-event 118 Insert 0
+154.998 pty 1b5b327e b'\x1b[2~'
+155.026 key-press-event 118 Insert 0
+155.028 pty 1b5b327e b'\x1b[2~'
+155.056 key-press-event 118 Insert 0
+155.058 pty 1b5b327e b'\x1b[2~'
+155.086 key-press-event 118 Insert 0
+155.087 pty 1b5b327e b'\x1b[2~'
+155.097 key-release-event 118 Insert 0
+155.702 key-release-event 50 Shift_L 0
+156.681 key-press-event 50 Shift_L 1
+157.282 key-press-event 118 Insert 1
+157.291 pty 766f636f2d3030352e b'voco-005.'
+157.786 key-press-event 118 Insert 0
+157.788 pty 1b5b327e b'\x1b[2~'
+157.814 key-press-event 118 Insert 0
+157.816 pty 1b5b327e b'\x1b[2~'
+157.845 key-press-event 118 Insert 0
+157.847 pty 1b5b327e b'\x1b[2~'
+157.873 key-press-event 118 Insert 0
+157.874 pty 1b5b327e b'\x1b[2~'
+157.885 key-release-event 118 Insert 0
+158.49 key-release-event 50 Shift_L 0
+159.469 key-press-event 50 Shift_L 1
+160.072 key-press-event 118 Insert 1
+160.082 pty 766f636f2d3030362e b'voco-006.'
+160.574 key-press-event 118 Insert 0
+160.576 pty 1b5b327e b'\x1b[2~'
+160.603 key-press-event 118 Insert 0
+160.605 pty 1b5b327e b'\x1b[2~'
+160.634 key-press-event 118 Insert 0
+160.635 pty 1b5b327e b'\x1b[2~'
+160.663 key-press-event 118 Insert 0
+160.665 pty 1b5b327e b'\x1b[2~'
+160.675 key-release-event 118 Insert 0
+161.28 key-release-event 50 Shift_L 0
+162.256 key-press-event 50 Shift_L 1
+162.858 key-press-event 118 Insert 1
+162.867 pty 766f636f2d3030372e b'voco-007.'
+163.36 key-press-event 118 Insert 0
+163.362 pty 1b5b327e b'\x1b[2~'
+163.389 key-press-event 118 Insert 0
+163.391 pty 1b5b327e b'\x1b[2~'
+163.421 key-press-event 118 Insert 0
+163.422 pty 1b5b327e b'\x1b[2~'
+163.449 key-press-event 118 Insert 0
+163.45 pty 1b5b327e b'\x1b[2~'
+163.461 key-release-event 118 Insert 0
+164.068 key-release-event 50 Shift_L 0
+165.038 key-press-event 50 Shift_L 1
+165.642 key-press-event 118 Insert 1
+165.651 pty 766f636f2d3030382e b'voco-008.'
+166.144 key-press-event 118 Insert 0
+166.146 pty 1b5b327e b'\x1b[2~'
+166.173 key-press-event 118 Insert 0
+166.174 pty 1b5b327e b'\x1b[2~'
+166.203 key-press-event 118 Insert 0
+166.205 pty 1b5b327e b'\x1b[2~'
+166.234 key-press-event 118 Insert 0
+166.236 pty 1b5b327e b'\x1b[2~'
+166.245 key-release-event 118 Insert 0
+166.85 key-release-event 50 Shift_L 0
+167.823 key-press-event 50 Shift_L 1
+168.425 key-press-event 118 Insert 1
+168.435 pty 766f636f2d3030392e b'voco-009.'
+168.928 key-press-event 118 Insert 0
+168.93 pty 1b5b327e b'\x1b[2~'
+168.957 key-press-event 118 Insert 0
+168.959 pty 1b5b327e b'\x1b[2~'
+168.985 key-press-event 118 Insert 0
+168.987 pty 1b5b327e b'\x1b[2~'
+169.019 key-press-event 118 Insert 0
+169.02 pty 1b5b327e b'\x1b[2~'
+169.032 key-release-event 118 Insert 0
+169.64 key-release-event 50 Shift_L 0
