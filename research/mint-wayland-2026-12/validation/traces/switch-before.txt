@@ -1,0 +1,72 @@
+3262.412 focus-out-event
+3262.421 focus-in-event
+3262.441 focus-out-event
+3262.443 focus-in-event
+3262.683 key-press-event 50 ISO_Next_Group 0
+3262.694 key-press-event 118 Insert 0
+3262.694 pty 1b5b327e b'\x1b[2~'
+3262.706 key-release-event 118 Insert 0
+3262.718 key-release-event 50 ISO_Next_Group 0
+3263.057 focus-out-event
+3263.062 focus-in-event
+3263.091 focus-out-event
+3263.092 focus-in-event
+3263.268 key-press-event 50 ISO_Next_Group 0
+3263.28 key-press-event 118 Insert 0
+3263.28 pty 1b5b327e b'\x1b[2~'
+3263.292 key-release-event 118 Insert 0
+3263.304 key-release-event 50 ISO_Next_Group 0
+3263.64 focus-out-event
+3263.645 focus-in-event
+3263.674 focus-out-event
+3263.675 focus-in-event
+3263.85 key-press-event 50 ISO_Next_Group 0
+3263.862 key-press-event 118 Insert 0
+3263.862 pty 1b5b327e b'\x1b[2~'
+3263.874 key-release-event 118 Insert 0
+3263.886 key-release-event 50 ISO_Next_Group 0
+3264.208 focus-out-event
+3264.213 focus-in-event
+3264.241 focus-out-event
+3264.242 focus-in-event
+3264.418 key-press-event 50 ISO_Next_Group 0
+3264.429 key-press-event 118 Insert 0
+3264.429 pty 1b5b327e b'\x1b[2~'
+3264.441 key-release-event 118 Insert 0
+3264.453 key-release-event 50 ISO_Next_Group 0
+3264.774 focus-out-event
+3264.779 focus-in-event
+3264.809 focus-out-event
+3264.81 focus-in-event
+3264.986 key-press-event 50 ISO_Next_Group 0
+3264.998 key-press-event 118 Insert 0
+3264.998 pty 1b5b327e b'\x1b[2~'
+3265.01 key-release-event 118 Insert 0
+3265.022 key-release-event 50 ISO_Next_Group 0
+3265.358 focus-out-event
+3265.364 focus-in-event
+3265.392 focus-out-event
+3265.393 focus-in-event
+3265.569 key-press-event 50 ISO_Next_Group 0
+3265.581 key-press-event 118 Insert 0
+3265.581 pty 1b5b327e b'\x1b[2~'
+3265.593 key-release-event 118 Insert 0
+3265.605 key-release-event 50 ISO_Next_Group 0
+3265.94 focus-out-event
+3265.945 focus-in-event
+3265.974 focus-out-event
+3265.975 focus-in-event
+3266.151 key-press-event 50 ISO_Next_Group 0
+3266.163 key-press-event 118 Insert 0
+3266.163 pty 1b5b327e b'\x1b[2~'
+3266.175 key-release-event 118 Insert 0
+3266.187 key-release-event 50 ISO_Next_Group 0
+3266.524 focus-out-event
+3266.53 focus-in-event
+3266.558 focus-out-event
+3266.56 focus-in-event
+3266.738 key-press-event 50 ISO_Next_Group 0
+3266.749 key-press-event 118 Insert 0
+3266.75 pty 1b5b327e b'\x1b[2~'
+3266.761 key-release-event 118 Insert 0
+3266.774 key-release-event 50 ISO_Next_Group 0

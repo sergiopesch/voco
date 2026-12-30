@@ -1,0 +1,72 @@
+3267.125 focus-out-event
+3267.13 focus-in-event
+3267.158 focus-out-event
+3267.16 focus-in-event
+3267.339 key-press-event 62 Shift_R 0
+3267.352 key-press-event 118 Insert 1
+3267.356 pty 4e6230317a b'Nb01z'
+3267.363 key-release-event 118 Insert 1
+3267.424 key-release-event 62 Shift_R 1
+3267.758 focus-out-event
+3267.764 focus-in-event
+3267.791 focus-out-event
+3267.793 focus-in-event
+3267.97 key-press-event 62 Shift_R 0
+3267.982 key-press-event 118 Insert 1
+3267.986 pty 4e6230327a b'Nb02z'
+3267.994 key-release-event 118 Insert 1
+3268.054 key-release-event 62 Shift_R 1
+3268.375 focus-out-event
+3268.38 focus-in-event
+3268.41 focus-out-event
+3268.411 focus-in-event
+3268.589 key-press-event 62 Shift_R 0
+3268.601 key-press-event 118 Insert 1
+3268.605 pty 4e6230337a b'Nb03z'
+3268.613 key-release-event 118 Insert 1
+3268.674 key-release-event 62 Shift_R 1
+3269.008 focus-out-event
+3269.015 focus-in-event
+3269.042 focus-out-event
+3269.045 focus-in-event
+3269.223 key-press-event 62 Shift_R 0
+3269.236 key-press-event 118 Insert 1
+3269.242 pty 4e6230347a b'Nb04z'
+3269.248 key-release-event 118 Insert 1
+3269.308 key-release-event 62 Shift_R 1
+3269.643 focus-out-event
+3269.649 focus-in-event
+3269.675 focus-out-event
+3269.677 focus-in-event
+3269.856 key-press-event 62 Shift_R 0
+3269.868 key-press-event 118 Insert 1
+3269.872 pty 4e6230357a b'Nb05z'
+3269.88 key-release-event 118 Insert 1
+3269.94 key-release-event 62 Shift_R 1
+3270.261 focus-out-event
+3270.266 focus-in-event
+3270.292 focus-out-event
+3270.294 focus-in-event
+3270.472 key-press-event 62 Shift_R 0
+3270.484 key-press-event 118 Insert 1
+3270.488 pty 4e6230367a b'Nb06z'
+3270.496 key-release-event 118 Insert 1
+3270.557 key-release-event 62 Shift_R 1
+3270.89 focus-out-event
+3270.896 focus-in-event
+3270.927 focus-out-event
+3270.93 focus-in-event
+3271.107 key-press-event 62 Shift_R 0
+3271.119 key-press-event 118 Insert 1
+3271.124 pty 4e6230377a b'Nb07z'
+3271.131 key-release-event 118 Insert 1
+3271.192 key-release-event 62 Shift_R 1
+3271.526 focus-out-event
+3271.531 focus-in-event
+3271.559 focus-out-event
+3271.561 focus-in-event
+3271.738 key-press-event 62 Shift_R 0
+3271.75 key-press-event 118 Insert 1
+3271.755 pty 4e6230387a b'Nb08z'
+3271.762 key-release-event 118 Insert 1
+3271.823 key-release-event 62 Shift_R 1
