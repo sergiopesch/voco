@@ -245,7 +245,7 @@
       },
       {
         "title": "voco --toggle",
-        "text": "A desktop binding can run voco --toggle. It connects once to VOCO's owner-only socket, and the connection itself is the request. It never launches VOCO, changes focus or confirms whether recording started. A desktop runs the command for the press and again for each repeat while the key is held. So outside the snap VOCO takes a run within 150 ms of the last for a repeat, which toggles nothing. A run after 2 seconds of quiet toggles at once, and one in between toggles 150 ms later unless a repeat follows it, so a held key toggles once. The command reports a press and no release, so where VOCO can read neither the keyboards nor a companion, a paste takes the key's modifier for held until 400 ms after the last run."
+        "text": "A desktop binding can run voco --toggle. It connects once to VOCO's owner-only socket, and the connection itself is the request. It never launches VOCO, changes focus or confirms whether recording started. A desktop runs the command for the press and again for each repeat while the key is held. So outside the snap VOCO takes a run within 150 ms of the last for a repeat, which toggles nothing. A run after 2 seconds of quiet toggles at once, and one in between toggles 150 ms later unless a repeat follows it, so a held key toggles once. The command reports a press and no release, so where VOCO can read neither the keyboards nor a companion, a paste takes the key's modifier for held until 400 ms after the last run. VOCO holds Shift while it pastes, and a key pressed just then arrives with Shift, which a binding for the bare key misses. So Settings advises an unused key, bound with Shift too, such as F8 and Shift+F8."
       },
       {
         "title": "Other shortcuts on Wayland",
@@ -406,6 +406,10 @@
       {
         "title": "No microphone chosen yet",
         "text": "VOCO still counts as ready when the system default is a microphone it can record from: the tray reads \"VOCO \u2014 Ready \u00b7 microphone checks on first use\", and Start dictation chooses that default. Without such a default it reads \"VOCO \u2014 Microphone setup required\". Until you choose one, the window names the microphone System default. With native capture each recording, voice test and Say it check reads the system's default again, on a connection to the sound server made for that read, so a headset that becomes the default later is heard at the next start. The connection VOCO records through lasts, and PipeWire can leave a connection that lasts with an earlier default. VOCO opens no microphone until one of them starts."
+      },
+      {
+        "title": "Two microphones, one name",
+        "text": "PipeWire's Pulse service can give two sources the same name, and it can read the digits a name starts with as another source's serial. So VOCO asks for a microphone by its serial wherever that equals the source's Pulse index, and by its name otherwise. It asks for a speaker monitor by name, because the name's .monitor ending is what selects the speaker's output. If the stream then reports another source, VOCO records nothing and says \"VOCO couldn't verify the selected microphone. Choose it again in Settings.\""
       },
       {
         "title": "No default microphone",
@@ -867,15 +871,15 @@
       },
       {
         "label": "Settle",
-        "detail": "VOCO lets the app read the previous paste first. Where xclip copies on GNOME Wayland, it watches for that read, for up to 300 ms after the Insert press. On X11 it waits until 150 ms after the previous paste's keys, then for the first read since those keys were started, at most 300 ms after that. Elsewhere, and whenever it can't tell, it waits until 150 ms after the previous paste's keys."
+        "detail": "VOCO lets the app read the previous paste first. Where xclip copies on GNOME Wayland, it watches for that read, for up to 300 ms after the Insert press. On Cinnamon Wayland the next copy waits those 300 ms even when a read came sooner. On X11 it waits until 150 ms after the previous paste's keys, then for the first read since those keys were started, at most 300 ms after that. Elsewhere, and whenever it can't tell, it waits until 150 ms after the previous paste's keys."
       },
       {
         "label": "Copy",
-        "detail": "The words go to CLIPBOARD and PRIMARY, and a PRIMARY failure only logs a warning. Where xclip copies on GNOME Wayland, PRIMARY goes first, and VOCO waits up to 100 ms for Mutter's read of the new CLIPBOARD, which shows the copy is current."
+        "detail": "The words go to CLIPBOARD and PRIMARY, and a PRIMARY failure only logs a warning. Where xclip copies on GNOME or Cinnamon Wayland, PRIMARY goes first, and VOCO waits up to 100 ms for the desktop's own read of the new CLIPBOARD, which shows the copy is current."
       },
       {
         "label": "Press",
-        "detail": "VOCO waits up to 1.5 seconds for the shortcut's modifier keys to be released, asking KWin on KDE Plasma from 6.3 where it reads no keyboard, and on X11 also while the X server reports Shift, Control, Alt, Super or AltGr held. If they are still down then, it sends no keys. Otherwise it sends Shift+Insert."
+        "detail": "VOCO waits up to 1.5 seconds for the shortcut's modifier keys to be released, asking KWin on KDE Plasma from 6.3 where it reads no keyboard, and on X11 also while the X server reports Shift, Control, Alt, Super or AltGr held. If they are still down then, it sends no keys. Otherwise it sends Shift+Insert. On Cinnamon Wayland it keeps Shift down until a program has read the paste."
       }
     ],
     "facts": [
@@ -889,7 +893,7 @@
       },
       {
         "title": "Waiting for GNOME's switch",
-        "text": "A helper owns its selection once it says it waits for selection requests, which it reports just before its request leaves for the X server, and until the server has it, an app pastes the previous copy. So where xclip copies on GNOME Wayland, VOCO copies PRIMARY first, then CLIPBOARD, and before the keys waits up to 100 ms for Mutter's read of the new CLIPBOARD. Nothing reads PRIMARY that way, so its early copy is a head start, not proof. Without the read in time, the keys go anyway."
+        "text": "A helper owns its selection once it says it waits for selection requests, which it reports just before its request leaves for the X server, and until the server has it, an app pastes the previous copy. So where xclip copies on GNOME Wayland, VOCO copies PRIMARY first, then CLIPBOARD, and before the keys waits up to 100 ms for Mutter's read of the new CLIPBOARD. On Cinnamon Wayland it does the same with Muffin, Cinnamon's fork of Mutter. Nothing reads PRIMARY that way, so its early copy is a head start, not proof. Without the read in time, the keys go anyway."
       },
       {
         "title": "Keys from inside GNOME Shell",
@@ -912,12 +916,20 @@
         "text": "Outside the snap and without the companion, VOCO's own keyboard makes the same check where VOCO can read your keyboards, which takes the input group: it reads their modifiers once more just before Insert, and with one down it sends no Insert, lets Shift up and keeps the words for the next paste. Where it can't read them, KWin on KDE Plasma from 6.3 says which modifiers are held, never a key, and VOCO checks that instead. On Hyprland and Sway the compositor's own keys type: Hyprland sends Shift+Insert when VOCO asks over its command socket, and in Sway VOCO types with a keyboard of the virtual keyboard protocol, which Sway never joins with yours, so a modifier you hold can't join the paste. Elsewhere VOCO has nothing to check, so a modifier pressed at that instant, such as the shortcut's when you stop just as words go out, makes the paste another chord and those words are lost. On X11 VOCO sends the keys itself, through the XTEST extension on its own connection to the X server, and reads the server's modifiers once more just before Insert in the same way; only a modifier that lands in the one round trip after that read can still lose a paste."
       },
       {
+        "title": "Shift stays down on Cinnamon",
+        "text": "Cinnamon's compositor, Muffin, passes each key through the IBus input method from version 6.8, then hands it to the app with the modifiers held at that later moment. Were Shift up by then, the app would get a plain Insert, which a terminal prints as ^[[2~ and a text field ignores. So on Cinnamon Wayland VOCO lets Shift up only once xclip has reported a read of the paste, 60 ms after Insert at the earliest and 1 second at the latest. xclip can't say which program read, and it may be a clipboard history. So the 60 ms are always kept, and the next copy waits until 300 ms after the Insert press. If another program reads first and the input method is slower than those 60 ms, the paste can still be lost."
+      },
+      {
+        "title": "The Shift key that pastes on Cinnamon",
+        "text": "Cinnamon can give the left Shift another job, such as switching keyboard layouts. So on Cinnamon Wayland VOCO reads the session's keymap and asks libxkbcommon what its paste keys would do in every layout, with Caps Lock and Num Lock as the keyboards' lights show them. It uses the left Shift where that makes Shift+Insert, else the right one. Where neither does, it copies and sends nothing and says \"Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Choose another layout or layout option in your desktop's keyboard settings.\" Where only a lock key is in the way, it asks you to turn that off. With a keymap it can't read, it uses the left Shift."
+      },
+      {
         "title": "Three failure outcomes",
         "text": "No change: no Insert was sent, so the words wait for the next try. Rejected: VOCO refused before touching the clipboard, and typing stops. Uncertain: a helper failed after it started, or the paste keys failed after the copy, so typing stops and VOCO never sends those words again."
       },
       {
         "title": "Checked before recording",
-        "text": "If a helper is missing, or on Wayland the virtual keyboard can't be used, the recording doesn't start. VOCO shows \"Dictation setup incomplete\" with the reason. In the snap on GNOME Wayland, until GNOME allows typing or the companion asks for work, the reason reads \"VOCO types into your apps through GNOME, which asks you once. Choose Allow typing, then turn on Allow Remote Interaction in GNOME's dialog and choose Share.\""
+        "text": "If a helper is missing, or on Wayland the virtual keyboard can't be used, or on Cinnamon Wayland neither Shift key can paste, the recording doesn't start. VOCO shows \"Dictation setup incomplete\" with the reason. In the snap on GNOME Wayland, until GNOME allows typing or the companion asks for work, the reason reads \"VOCO types into your apps through GNOME, which asks you once. Choose Allow typing, then turn on Allow Remote Interaction in GNOME's dialog and choose Share.\""
       },
       {
         "title": "Checking the originating session",
@@ -950,6 +962,10 @@
         "why": "VOCO's own keyboard for the Wayland paste keys, which reports when Insert went out."
       },
       {
+        "path": "apps/desktop/src-tauri/src/paste_keymap.rs",
+        "why": "Asks libxkbcommon which Shift key makes Shift+Insert in the session's keymap, on Cinnamon Wayland."
+      },
+      {
         "path": "apps/desktop/src-tauri/src/x11_keyboard.rs",
         "why": "The X11 paste keys through XTEST, with the modifiers read once more just before Insert."
       },
@@ -975,7 +991,7 @@
       },
       {
         "path": "apps/desktop/src-tauri/src/selection_owner.rs",
-        "why": "The copies on GNOME Wayland and X11: xclip helpers that keep both selections and report each read."
+        "why": "The copies on GNOME and Cinnamon Wayland and on X11: xclip helpers that keep both selections and report each read."
       },
       {
         "path": "apps/desktop/src-tauri/src/portal_keys.rs",
@@ -1046,7 +1062,7 @@
         "why": "Never retries an insert whose receipt is missing."
       }
     ],
-    "caution": "Dispatched means the paste keys went out. On GNOME VOCO also sees the app read the clipboard, but only the browser route gets a receipt from the page; for other apps VOCO can't see whether the words arrived.",
+    "caution": "Dispatched means the paste keys went out. On GNOME and Cinnamon VOCO also sees a program read the clipboard, but only the browser route gets a receipt from the page; for other apps VOCO can't see whether the words arrived.",
     "quiz": {
       "question": "A paste helper fails after it started. Why doesn't VOCO simply try again?",
       "answers": [
@@ -1629,7 +1645,7 @@
       },
       {
         "title": "Paste keys for one person",
-        "text": "The package's uaccess rule gives /dev/uinput to the user of the active local session alone, with no group, daemon or socket. VOCO's keyboard can press only Shift and Insert, and so can the GNOME companion's, which answers only the attached VOCO. The snap's typing session with GNOME's RemoteDesktop portal has only a keyboard, sends only Shift and Insert, and exists only while you dictate, with GNOME's orange remote-access icon showing. Before copying and before sending keys, VOCO checks its originating session. An inactive or locked result stops the paste; an unavailable result permits it. A switch after the check can still redirect keys."
+        "text": "The package's uaccess rule gives /dev/uinput to the user of the active local session alone, with no group, daemon or socket. VOCO's keyboard can press only Shift and Insert, on Cinnamon with either Shift key, and so can the GNOME companion's, which answers only the attached VOCO. The snap's typing session with GNOME's RemoteDesktop portal has only a keyboard, sends only Shift and Insert, and exists only while you dictate, with GNOME's orange remote-access icon showing. Before copying and before sending keys, VOCO checks its originating session. An inactive or locked result stops the paste; an unavailable result permits it. A switch after the check can still redirect keys."
       },
       {
         "title": "The snap's sandbox",
@@ -1781,7 +1797,7 @@
       },
       {
         "title": "Reads, not proof",
-        "text": "Each paste's record says which selection the app read and how many milliseconds after the Insert press, that nothing read it within 300 ms, or that the helpers couldn't tell, as they can only where xclip copies on GNOME Wayland. A read shows that the app asked for the text, not that the words arrived."
+        "text": "Each paste's record says which selection the app read and how many milliseconds after the Insert press, that nothing read it within 300 ms, or that the helpers couldn't tell, as they can only where xclip copies on GNOME or Cinnamon Wayland. A read shows that the app asked for the text, not that the words arrived."
       },
       {
         "title": "Which keyboard typed",
@@ -2633,7 +2649,7 @@
     "intro": "Linux desktops differ in how programs may read keys and send them. VOCO picks a helper for each job from the session it runs in.",
     "story": [
       "VOCO reads XDG_SESSION_TYPE, WAYLAND_DISPLAY and DISPLAY. If XDG_SESSION_TYPE says wayland, VOCO takes the Wayland path. If it says x11, VOCO takes X11 even when WAYLAND_DISPLAY is set. When XDG_SESSION_TYPE is tty, unset or empty, WAYLAND_DISPLAY chooses Wayland and DISPLAY alone chooses X11; neither variable means no desktop session.",
-      "On Wayland, keys go through VOCO's own virtual keyboard, a uinput device named VOCO virtual keyboard, or on GNOME through the companion's keyboard inside the Shell once it asks VOCO for work. On Hyprland the compositor presses them itself when VOCO asks over its command socket, and in Sway VOCO types with a keyboard of the compositor's virtual keyboard protocol, so a modifier held on your keyboard can't join the paste. On KDE Plasma from 6.3, KWin tells VOCO which modifiers are held where it can't read the keyboards. The snap, which can't open /dev/uinput, types on GNOME Wayland through GNOME's RemoteDesktop portal when the companion doesn't. On GNOME with an X display, xclip sets the clipboard through XWayland: GNOME lacks the wlroots data-control protocol, wl-copy's temporary focus surface can stall, and XWayland bridges the clipboard without taking focus. Other Wayland desktops use wl-copy.",
+      "On Wayland, keys go through VOCO's own virtual keyboard, a uinput device named VOCO virtual keyboard, or on GNOME through the companion's keyboard inside the Shell once it asks VOCO for work. On Hyprland the compositor presses them itself when VOCO asks over its command socket, and in Sway VOCO types with a keyboard of the compositor's virtual keyboard protocol, so a modifier held on your keyboard can't join the paste. On KDE Plasma from 6.3, KWin tells VOCO which modifiers are held where it can't read the keyboards. The snap, which can't open /dev/uinput, types on GNOME Wayland through GNOME's RemoteDesktop portal when the companion doesn't. On GNOME and Cinnamon with an X display, xclip sets the clipboard through XWayland: both lack the wlroots data-control protocol, wl-copy's temporary focus surface can stall and takes the app's focus, and XWayland bridges the clipboard without taking focus. Other Wayland desktops use wl-copy.",
       "On X11, VOCO sends the keys itself through the X server's XTEST extension, and xclip sets the clipboard. The table below shows each combination."
     ],
     "steps": [
@@ -2651,7 +2667,7 @@
       },
       {
         "label": "Clipboard",
-        "detail": "xclip on X11 and on GNOME with DISPLAY set, wl-copy on other Wayland sessions."
+        "detail": "xclip on X11, and on GNOME and Cinnamon with DISPLAY set; wl-copy on other Wayland sessions."
       },
       {
         "label": "Paste",
@@ -2665,7 +2681,7 @@
       },
       {
         "title": "Two keys, one at a time",
-        "text": "The keyboard declares only Shift and Insert. Each press and release goes out in its own report, 12 ms apart, so every toolkit sees the chord in order and a paste still takes under 100 ms."
+        "text": "The keyboard declares only Shift and Insert. Each press and release goes out in its own report, 12 ms apart, so every toolkit sees the chord in order and a paste still takes under 100 ms. On Cinnamon it declares the right Shift too, for a layout that gives the left one another job, and Shift stays down until a program has read the paste, for 1 second at most."
       },
       {
         "title": "Access without a helper",
@@ -2685,7 +2701,7 @@
       },
       {
         "title": "Keys stay on Wayland",
-        "text": "Even when xclip sets the clipboard on GNOME, the paste keys still go through the companion, the virtual keyboard or, in the snap, GNOME's portal."
+        "text": "Even when xclip sets the clipboard, on GNOME the paste keys still go through the companion, the virtual keyboard or, in the snap, GNOME's portal, and on Cinnamon through the virtual keyboard."
       },
       {
         "title": "The snap's keys and shortcut",
@@ -2699,7 +2715,11 @@
       },
       {
         "path": "apps/desktop/src-tauri/src/virtual_keyboard.rs",
-        "why": "VOCO's keyboard: two keys, 12 ms apart."
+        "why": "VOCO's keyboard: two keys, 12 ms apart, and Cinnamon's longer Shift."
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/paste_keymap.rs",
+        "why": "Which Shift key pastes in the session's keymap, on Cinnamon Wayland."
       },
       {
         "path": "apps/desktop/src-tauri/src/x11_keyboard.rs",
@@ -2719,7 +2739,7 @@
       },
       {
         "path": "apps/desktop/src-tauri/src/selection_owner.rs",
-        "why": "Runs xclip with -verbose where it copies, on GNOME Wayland and X11, and reports each read."
+        "why": "Runs xclip with -verbose where it copies, on GNOME and Cinnamon Wayland and on X11, and reports each read."
       },
       {
         "path": "apps/desktop/src-tauri/src/desktop_session.rs",
@@ -2814,6 +2834,12 @@
           "wl-copy"
         ],
         [
+          "Cinnamon on Wayland",
+          "VOCO reads the keyboards for Super+X, Alt+D and Alt+Shift+D, and the focused app also sees them; for another chord, a desktop binding that runs voco --toggle",
+          "VOCO virtual keyboard, with the left Shift or, where the layout gives that another job, the right one, after Muffin's read of a new xclip copy (up to 100 ms), the modifier wait and the session check; Shift stays down until a program has read the paste, from 60 ms to 1 second; unavailable session status permits keys",
+          "xclip through XWayland when DISPLAY is set, run with -verbose so it reports each read; otherwise wl-copy"
+        ],
+        [
           "KDE Plasma and other Wayland desktops",
           "VOCO reads the keyboards for Super+X, Alt+D and Alt+Shift+D, and the focused app also sees them; for another chord, a desktop binding that runs voco --toggle",
           "VOCO virtual keyboard, after the modifier wait and session check, with the modifiers KWin reports on KDE Plasma from 6.3 where VOCO can't read the keyboards; unavailable session status permits keys",
@@ -2841,6 +2867,6 @@
       "scope": "Code paths at the commit this guide records. Session detection reads XDG_SESSION_TYPE, WAYLAND_DISPLAY and DISPLAY as the table describes.",
       "limits": "Pasting replaces CLIPBOARD and PRIMARY and leaves the words there. Keys go to whichever app has focus. Each desktop and app still needs its own testing."
     },
-    "sourceNote": "The table follows insertion.rs (helpers and keys), selection_owner.rs (the GNOME copies), virtual_keyboard.rs (the Wayland keys), hyprland_keys.rs and wayland_keyboard.rs (Hyprland's and Sway's keys), kwin_keystate.rs (KWin's modifiers), x11_keyboard.rs (the X11 keys), desktop_session.rs (the session check), lib.rs (shortcut routes), confinement.rs (the snap), portal_keys.rs (the snap's GNOME portal), gnome_shortcut.rs and gnome_custom_shortcut.rs (its GNOME shortcut), and the companion's shortcut.js (the GNOME grab) and paster.js (its keys). It describes code paths, not a compatibility promise."
+    "sourceNote": "The table follows insertion.rs (helpers and keys), selection_owner.rs (the GNOME and Cinnamon copies), virtual_keyboard.rs (the Wayland keys), paste_keymap.rs (Cinnamon's Shift key), hyprland_keys.rs and wayland_keyboard.rs (Hyprland's and Sway's keys), kwin_keystate.rs (KWin's modifiers), x11_keyboard.rs (the X11 keys), desktop_session.rs (the session check), lib.rs (shortcut routes), confinement.rs (the snap), portal_keys.rs (the snap's GNOME portal), gnome_shortcut.rs and gnome_custom_shortcut.rs (its GNOME shortcut), and the companion's shortcut.js (the GNOME grab) and paster.js (its keys). It describes code paths, not a compatibility promise."
   }
 ]
