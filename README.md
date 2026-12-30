@@ -117,7 +117,9 @@ On Ubuntu, the [snap](docs/install.md#snap-store) is another way to install
 VOCO: it types on GNOME on Wayland, after you allow it once in GNOME's own
 dialog, and in X11 sessions.
 
-You also need a microphone. On Wayland, the packages need access to
+You also need a microphone. If VOCO can't verify the input or start recording,
+see [Microphone problems](docs/troubleshooting.md#microphone-problems).
+On Wayland, the packages need access to
 `/dev/uinput`, which they give the user of the active local session. On GNOME
 46, 48, 50 and 51 the VOCO panel handles the shortcut; on other Wayland
 desktops, bind a keyboard shortcut to `voco --toggle`.
