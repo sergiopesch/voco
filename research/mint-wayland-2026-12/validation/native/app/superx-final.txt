@@ -1,0 +1,422 @@
+== superx-final.log: dictations 12 (and 0 interrupted) recognized 12 arrived whole 12 plain Inserts 0
+5937.707 connected wayland-0 vte
+5938.318 focus-in-event
+5940.445 toggle on
+5940.595 key-press-event 133 Super_L 0
+5940.833 key-release-event 53 x 67108928
+5940.865 key-release-event 133 Super_L 67108928
+5949.199 key-press-event 50 Shift_L 1
+5949.206 key-press-event 118 Insert 1
+5949.231 key-release-event 118 Insert 1
+5949.272 pty 476f20796f b'Go yo'
+5949.291 key-release-event 50 Shift_L 1
+5949.322 key-press-event 133 Super_L 0
+5949.746 key-release-event 53 x 67108928
+5949.92 key-release-event 133 Super_L 0
+5950.293 key-press-event 50 Shift_L 1
+5950.331 key-press-event 118 Insert 1
+5950.341 key-release-event 118 Insert 1
+5950.37 pty 7520686572 b'u her'
+5950.41 key-release-event 50 Shift_L 1
+5950.502 toggle off
+5951.09 key-press-event 50 Shift_L 1
+5951.095 key-press-event 118 Insert 1
+5951.1 key-release-event 118 Insert 1
+5951.114 pty 65 b'e'
+5951.157 key-release-event 50 Shift_L 1
+5952.734 key-press-event 50 Shift_L 1
+5952.744 key-press-event 118 Insert 1
+5952.758 key-release-event 118 Insert 1
+5952.762 pty 3f b'?'
+5952.815 key-release-event 50 Shift_L 1
+5953.378 key-press-event 50 Shift_L 1
+5953.395 key-press-event 118 Insert 1
+5953.418 key-release-event 118 Insert 1
+5953.426 pty 20 b' '
+5953.466 key-release-event 50 Shift_L 1
+5958.259 toggle on
+5958.342 key-press-event 133 Super_L 0
+5958.608 key-release-event 53 x 67108928
+5958.662 key-release-event 133 Super_L 67108928
+5967.139 key-press-event 50 Shift_L 1
+5967.149 key-press-event 118 Insert 1
+5967.154 key-release-event 118 Insert 1
+5967.187 pty 476f20646f20796f b'Go do yo'
+5967.212 key-release-event 50 Shift_L 1
+5967.452 key-press-event 133 Super_L 67108928
+5967.62 key-release-event 53 x 67108928
+5967.637 key-release-event 133 Super_L 0
+5968.567 key-press-event 50 Shift_L 1
+5968.578 key-press-event 118 Insert 1
+5968.583 key-release-event 118 Insert 1
+5968.629 pty 7520686561 b'u hea'
+5968.659 key-release-event 50 Shift_L 1
+5968.681 toggle off
+5969.282 key-press-event 50 Shift_L 1
+5969.308 key-press-event 118 Insert 1
+5969.318 key-release-event 118 Insert 1
+5969.363 pty 72 b'r'
+5969.386 key-release-event 50 Shift_L 1
+5971.079 key-press-event 50 Shift_L 1
+5971.09 key-press-event 118 Insert 1
+5971.104 key-release-event 118 Insert 1
+5971.107 pty 3f b'?'
+5971.176 key-release-event 50 Shift_L 1
+5971.739 key-press-event 50 Shift_L 1
+5971.75 key-press-event 118 Insert 1
+5971.757 key-release-event 118 Insert 1
+5971.777 pty 20 b' '
+5971.817 key-release-event 50 Shift_L 1
+5976.461 toggle on
+5976.565 key-press-event 133 Super_L 0
+5976.817 key-release-event 53 x 67108928
+5976.875 key-release-event 133 Super_L 67108928
+5984.868 key-press-event 50 Shift_L 1
+5984.942 key-press-event 118 Insert 1
+5984.951 key-release-event 118 Insert 1
+5985.007 pty 47 b'G'
+5985.031 key-release-event 50 Shift_L 1
+5985.871 key-press-event 133 Super_L 67108928
+5985.921 key-release-event 53 x 67108928
+5985.924 key-release-event 133 Super_L 0
+5986.223 key-press-event 50 Shift_L 1
+5986.239 key-press-event 118 Insert 1
+5986.245 key-release-event 118 Insert 1
+5986.291 pty 6f20646f20796f b'o do yo'
+5986.326 key-release-event 50 Shift_L 1
+5986.506 toggle off
+5987.495 key-press-event 50 Shift_L 1
+5987.515 key-press-event 118 Insert 1
+5987.522 key-release-event 118 Insert 1
+5987.534 pty 7520686561 b'u hea'
+5987.599 key-release-event 50 Shift_L 1
+5988.202 key-press-event 50 Shift_L 1
+5988.223 key-press-event 118 Insert 1
+5988.233 key-release-event 118 Insert 1
+5988.263 pty 72 b'r'
+5988.299 key-release-event 50 Shift_L 1
+5989.562 key-press-event 50 Shift_L 1
+5989.574 key-press-event 118 Insert 1
+5989.578 key-release-event 118 Insert 1
+5989.588 pty 3f b'?'
+5989.655 key-release-event 50 Shift_L 1
+5990.165 key-press-event 50 Shift_L 1
+5990.175 key-press-event 118 Insert 1
+5990.193 key-release-event 118 Insert 1
+5990.194 pty 20 b' '
+5990.255 key-release-event 50 Shift_L 1
+5994.252 toggle on
+5994.341 key-press-event 133 Super_L 0
+5994.602 key-release-event 53 x 67108928
+5994.65 key-release-event 133 Super_L 67108928
+6003.226 key-press-event 50 Shift_L 1
+6003.259 key-press-event 118 Insert 1
+6003.281 key-release-event 118 Insert 1
+6003.495 pty 47 b'G'
+6003.801 key-release-event 50 Shift_L 67108928
+6003.83 key-press-event 133 Super_L 0
+6003.86 key-release-event 53 x 0
+6003.87 key-release-event 133 Super_L 0
+6004.575 key-press-event 50 Shift_L 1
+6004.584 key-press-event 118 Insert 1
+6004.593 key-release-event 118 Insert 1
+6004.67 pty 6f20646f20796f7520686561 b'o do you hea'
+6004.794 key-release-event 50 Shift_L 1
+6005.154 toggle off
+6005.555 key-press-event 50 Shift_L 1
+6005.629 key-press-event 118 Insert 1
+6005.634 key-release-event 118 Insert 1
+6005.663 pty 72 b'r'
+6005.696 key-release-event 50 Shift_L 1
+6008.092 key-press-event 50 Shift_L 1
+6008.095 key-press-event 118 Insert 1
+6008.104 key-release-event 118 Insert 1
+6008.108 pty 3f b'?'
+6008.168 key-release-event 50 Shift_L 1
+6008.731 key-press-event 50 Shift_L 1
+6008.749 key-press-event 118 Insert 1
+6008.762 key-release-event 118 Insert 1
+6008.773 pty 20 b' '
+6008.829 key-release-event 50 Shift_L 1
+6012.877 toggle on
+6012.991 key-press-event 133 Super_L 0
+6013.245 key-release-event 53 x 67108928
+6013.287 key-release-event 133 Super_L 67108928
+6021.331 key-press-event 50 Shift_L 1
+6021.34 key-press-event 118 Insert 1
+6021.343 key-release-event 118 Insert 1
+6021.363 pty 476f20796f b'Go yo'
+6021.391 key-release-event 50 Shift_L 1
+6021.867 key-press-event 133 Super_L 67108928
+6021.945 key-release-event 53 x 67108928
+6022.007 key-release-event 133 Super_L 67108928
+6022.355 key-press-event 50 Shift_L 1
+6022.358 key-press-event 118 Insert 1
+6022.36 key-release-event 118 Insert 1
+6022.404 pty 7520686572 b'u her'
+6022.43 key-release-event 50 Shift_L 1
+6022.764 toggle off
+6023.464 key-press-event 50 Shift_L 1
+6023.472 key-press-event 118 Insert 1
+6023.476 key-release-event 118 Insert 1
+6023.505 pty 65 b'e'
+6023.542 key-release-event 50 Shift_L 1
+6024.833 key-press-event 50 Shift_L 1
+6024.836 key-press-event 118 Insert 1
+6024.842 key-release-event 118 Insert 1
+6024.849 pty 3f b'?'
+6024.885 key-release-event 50 Shift_L 1
+6025.408 key-press-event 50 Shift_L 1
+6025.42 key-press-event 118 Insert 1
+6025.429 key-release-event 118 Insert 1
+6025.435 pty 20 b' '
+6025.5 key-release-event 50 Shift_L 1
+6030.458 toggle on
+6030.553 key-press-event 133 Super_L 0
+6030.807 key-release-event 53 x 67108928
+6030.856 key-release-event 133 Super_L 67108928
+6039.782 key-press-event 133 Super_L 67108928
+6039.887 key-release-event 53 x 0
+6039.892 key-release-event 133 Super_L 0
+6040.003 key-press-event 50 Shift_L 1
+6040.008 key-press-event 118 Insert 1
+6040.011 key-release-event 118 Insert 1
+6040.043 pty 47 b'G'
+6040.098 key-release-event 50 Shift_L 1
+6040.457 toggle off
+6041.514 key-press-event 50 Shift_L 1
+6041.535 key-press-event 118 Insert 1
+6041.551 key-release-event 118 Insert 1
+6041.647 pty 6f20646f20796f b'o do yo'
+6041.691 key-release-event 50 Shift_L 1
+6042.192 key-press-event 50 Shift_L 1
+6042.2 key-press-event 118 Insert 1
+6042.208 key-release-event 118 Insert 1
+6042.219 pty 7520686561 b'u hea'
+6042.281 key-release-event 50 Shift_L 1
+6044.014 key-press-event 50 Shift_L 1
+6044.03 key-press-event 118 Insert 1
+6044.047 key-release-event 118 Insert 1
+6044.05 pty 723f b'r?'
+6044.128 key-release-event 50 Shift_L 1
+6044.68 key-press-event 50 Shift_L 1
+6044.684 key-press-event 118 Insert 1
+6044.693 key-release-event 118 Insert 1
+6044.698 pty 20 b' '
+6044.759 key-release-event 50 Shift_L 1
+6048.191 toggle on
+6048.287 key-press-event 133 Super_L 0
+6048.536 key-release-event 53 x 67108928
+6048.587 key-release-event 133 Super_L 67108928
+6056.851 key-press-event 50 Shift_L 1
+6056.866 key-press-event 118 Insert 1
+6056.876 key-release-event 118 Insert 1
+6056.936 key-release-event 50 Shift_L 1
+6056.937 pty 476f20646f20796f b'Go do yo'
+6057.163 key-press-event 133 Super_L 0
+6057.662 key-release-event 53 x 67108928
+6057.679 key-release-event 133 Super_L 67108928
+6057.849 key-press-event 50 Shift_L 1
+6057.912 key-press-event 118 Insert 1
+6057.917 key-release-event 118 Insert 1
+6057.961 pty 7520686561 b'u hea'
+6057.994 key-release-event 50 Shift_L 1
+6058.188 toggle off
+6058.841 key-press-event 50 Shift_L 1
+6058.864 key-press-event 118 Insert 1
+6058.88 key-release-event 118 Insert 1
+6058.9 pty 72 b'r'
+6058.936 key-release-event 50 Shift_L 1
+6060.286 key-press-event 50 Shift_L 1
+6060.298 key-press-event 118 Insert 1
+6060.316 key-release-event 118 Insert 1
+6060.319 pty 3f b'?'
+6060.38 key-release-event 50 Shift_L 1
+6060.891 key-press-event 50 Shift_L 1
+6060.904 key-press-event 118 Insert 1
+6060.919 key-release-event 118 Insert 1
+6060.92 pty 20 b' '
+6061.005 key-release-event 50 Shift_L 1
+6065.88 toggle on
+6065.963 key-press-event 133 Super_L 0
+6066.214 key-release-event 53 x 67108928
+6066.269 key-release-event 133 Super_L 67108928
+6074.227 key-press-event 50 Shift_L 1
+6074.24 key-press-event 118 Insert 1
+6074.244 key-release-event 118 Insert 1
+6074.267 pty 47 b'G'
+6074.306 key-release-event 50 Shift_L 1
+6075.045 key-press-event 133 Super_L 67108928
+6075.137 key-release-event 53 x 67108928
+6075.168 key-release-event 133 Super_L 1
+6075.182 key-press-event 50 Shift_L 1
+6075.184 key-press-event 118 Insert 1
+6075.225 key-release-event 118 Insert 1
+6075.239 pty 6f20646f20796f b'o do yo'
+6075.267 key-release-event 50 Shift_L 1
+6076.212 toggle off
+6076.312 key-press-event 50 Shift_L 1
+6076.336 key-press-event 118 Insert 1
+6076.353 key-release-event 118 Insert 1
+6076.361 pty 75 b'u'
+6076.399 key-release-event 50 Shift_L 1
+6076.952 key-press-event 50 Shift_L 1
+6076.96 key-press-event 118 Insert 1
+6076.971 key-release-event 118 Insert 1
+6076.984 pty 20 b' '
+6077.052 key-release-event 50 Shift_L 1
+6077.755 key-press-event 50 Shift_L 1
+6077.766 key-press-event 118 Insert 1
+6077.79 key-release-event 118 Insert 1
+6077.792 pty 686561 b'hea'
+6077.844 key-release-event 50 Shift_L 1
+6078.33 key-press-event 50 Shift_L 1
+6078.342 key-press-event 118 Insert 1
+6078.36 key-release-event 118 Insert 1
+6078.365 pty 723f b'r?'
+6078.419 key-release-event 50 Shift_L 1
+6078.897 key-press-event 50 Shift_L 1
+6078.907 key-press-event 118 Insert 1
+6078.919 pty 20 b' '
+6078.922 key-release-event 118 Insert 1
+6079.0 key-release-event 50 Shift_L 1
+6083.92 toggle on
+6083.994 key-press-event 133 Super_L 0
+6084.254 key-release-event 53 x 67108928
+6084.296 key-release-event 133 Super_L 67108928
+6091.421 key-press-event 50 Shift_L 1
+6091.439 key-press-event 118 Insert 1
+6091.448 key-release-event 118 Insert 1
+6091.461 pty 47 b'G'
+6091.506 key-release-event 50 Shift_L 1
+6092.172 key-press-event 50 Shift_L 1
+6092.179 key-press-event 118 Insert 1
+6092.193 key-release-event 118 Insert 1
+6092.204 pty 6f20646f20796f7520686561 b'o do you hea'
+6092.239 key-release-event 50 Shift_L 1
+6092.738 key-press-event 133 Super_L 0
+6092.979 key-release-event 53 X 67108929
+6092.991 key-press-event 50 Shift_L 67108929
+6093.0 key-press-event 118 Insert 67108929
+6093.017 pty 72 b'r'
+6093.021 key-release-event 118 Insert 1
+6093.023 key-release-event 133 Super_L 1
+6093.089 key-release-event 50 Shift_L 1
+6093.398 toggle off
+6094.578 key-press-event 50 Shift_L 1
+6094.592 key-press-event 118 Insert 1
+6094.604 key-release-event 118 Insert 1
+6094.608 pty 3f b'?'
+6094.671 key-release-event 50 Shift_L 1
+6095.177 key-press-event 50 Shift_L 1
+6095.185 key-press-event 118 Insert 1
+6095.2 pty 20 b' '
+6095.202 key-release-event 118 Insert 1
+6095.259 key-release-event 50 Shift_L 1
+6101.076 toggle on
+6101.166 key-press-event 133 Super_L 0
+6101.423 key-release-event 53 x 67108928
+6101.478 key-release-event 133 Super_L 67108928
+6109.064 key-press-event 50 Shift_L 1
+6109.076 key-press-event 118 Insert 1
+6109.103 key-release-event 118 Insert 1
+6109.106 pty 476f20796f b'Go yo'
+6109.155 key-release-event 50 Shift_L 1
+6109.679 key-press-event 133 Super_L 0
+6109.898 key-press-event 50 Shift_L 67108929
+6109.901 key-press-event 118 Insert 67108929
+6109.904 key-release-event 118 Insert 67108929
+6109.93 pty 7520686561 b'u hea'
+6109.949 key-release-event 53 X 67108929
+6109.965 key-release-event 50 Shift_L 67108928
+6109.982 key-release-event 133 Super_L 0
+6110.43 toggle off
+6110.862 key-press-event 50 Shift_L 1
+6110.928 key-press-event 118 Insert 1
+6110.941 key-release-event 118 Insert 1
+6110.979 pty 72 b'r'
+6111.05 key-release-event 50 Shift_L 1
+6111.54 key-press-event 50 Shift_L 1
+6111.546 key-press-event 118 Insert 1
+6111.557 pty 3f b'?'
+6111.558 key-release-event 118 Insert 1
+6111.626 key-release-event 50 Shift_L 1
+6112.132 key-press-event 50 Shift_L 1
+6112.146 key-press-event 118 Insert 1
+6112.151 key-release-event 118 Insert 1
+6112.16 pty 20 b' '
+6112.222 key-release-event 50 Shift_L 1
+6117.945 toggle on
+6118.011 key-press-event 133 Super_L 0
+6118.265 key-release-event 53 x 67108928
+6118.315 key-release-event 133 Super_L 67108928
+6125.411 key-press-event 50 Shift_L 1
+6125.43 key-press-event 118 Insert 1
+6125.436 key-release-event 118 Insert 1
+6125.447 pty 47 b'G'
+6125.486 key-release-event 50 Shift_L 1
+6126.109 key-press-event 50 Shift_L 0
+6126.142 key-press-event 118 Insert 1
+6126.157 pty 6f20646f20796f7520686561 b'o do you hea'
+6126.159 key-release-event 118 Insert 1
+6126.199 key-release-event 50 Shift_L 1
+6126.679 key-press-event 133 Super_L 0
+6126.939 key-press-event 50 Shift_L 67108929
+6126.951 key-press-event 118 Insert 67108929
+6126.96 key-release-event 53 X 67108929
+6126.965 key-release-event 118 Insert 67108929
+6126.969 key-release-event 133 Super_L 67108929
+6126.988 pty 72 b'r'
+6127.011 key-release-event 50 Shift_L 1
+6127.329 toggle off
+6129.023 key-press-event 50 Shift_L 1
+6129.04 key-press-event 118 Insert 1
+6129.054 key-release-event 118 Insert 1
+6129.095 key-release-event 50 Shift_L 1
+6129.099 pty 3f b'?'
+6129.54 key-press-event 50 Shift_L 1
+6129.547 key-press-event 118 Insert 1
+6129.568 key-release-event 118 Insert 1
+6129.571 pty 20 b' '
+6129.62 key-release-event 50 Shift_L 1
+6135.176 toggle on
+6135.291 key-press-event 133 Super_L 0
+6135.571 key-release-event 53 x 67108928
+6135.591 key-release-event 133 Super_L 67108928
+6143.222 key-press-event 50 Shift_L 1
+6143.23 key-press-event 118 Insert 1
+6143.234 key-release-event 118 Insert 1
+6143.261 pty 476f20796f7520686572 b'Go you her'
+6143.28 key-release-event 50 Shift_L 1
+6143.897 key-press-event 50 Shift_L 1
+6143.913 key-press-event 118 Insert 1
+6143.92 key-release-event 118 Insert 1
+6143.926 pty 65 b'e'
+6143.98 key-release-event 50 Shift_L 0
+6143.984 key-press-event 133 Super_L 67108928
+6144.246 key-release-event 53 x 67108928
+6144.276 key-release-event 133 Super_L 67108928
+6144.737 toggle off
+6145.966 key-press-event 50 Shift_L 1
+6145.978 key-press-event 118 Insert 1
+6145.983 key-release-event 118 Insert 1
+6145.997 pty 3f b'?'
+6146.051 key-release-event 50 Shift_L 1
+6146.541 key-press-event 50 Shift_L 0
+6146.555 key-press-event 118 Insert 1
+6146.568 key-release-event 118 Insert 1
+6146.569 pty 20 b' '
+6146.634 key-release-event 50 Shift_L 1
+== the speech model
+finish 'Go you here?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go you here?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go you hear?'
+finish 'Go do you hear?'
+finish 'Go you here?'

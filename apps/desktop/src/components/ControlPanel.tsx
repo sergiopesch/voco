@@ -1079,7 +1079,7 @@ export function ControlPanel({
                           VOCO briefly holds Shift while pasting, so the key has to work with Shift held too.</p>
                         : <p>You can assign <code>voco --toggle</code> to a key in your desktop's keyboard settings.
                           Keep VOCO running and press that key to start and stop dictation.
-                          Use an unused key such as F8, and let the binding ignore modifiers: VOCO briefly holds Shift while pasting.</p>}
+                          Use an unused key such as F8, and assign it with Shift too, as Shift+F8. VOCO briefly holds Shift while pasting, and your desktop would miss a press just then.</p>}
                         {shortcut.keys ? <p>The shortcut above and its status describe VOCO’s built-in keyboard handling.
                           Your desktop controls external bindings; VOCO cannot verify which keys you assigned.</p> : null}
                       </div> : null}</details>

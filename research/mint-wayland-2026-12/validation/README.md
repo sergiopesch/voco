@@ -43,6 +43,47 @@ Two halves need explaining.
 #470 fixes the first where the keymap shows it. It can't fix the second. A
 shortcut that is also bound with Shift held avoids it, as `docs/install.md` says.
 
+## The whole app, end to end
+
+VOCO's released 2026.0.82 package on native Cinnamon 6.8.7 Wayland with the stock US layout and Cinnamon's
+own IBus, and the same package with #470's build in place of its executable (19f66c3f).
+Recorded speech from `tests/fixtures/speech` plays into a virtual microphone. VOCO
+records it, recognizes it, copies and pastes it into a terminal or a text field. A
+dictation counts when the window got exactly the text the speech model gave, and the
+space after it.
+
+| Dictations that arrived whole | 2026.0.82 | #470 |
+| --- | --- | --- |
+| Short phrase, terminal | 0 of 6 | 6 of 6 |
+| Six seconds, terminal | 0 of 5 | 5 of 5 |
+| Six seconds, text field | 0 of 4 | 4 of 4 |
+| Terminal that asks 175 ms late | 0 of 5 | 5 of 5 |
+| That, and another program that reads first | 0 of 5 | 5 of 5 |
+| Started and stopped with real Super+X presses | 0 of 12 | 12 of 12 |
+| Input method takes 45 ms a key | 0 of 5 | 5 of 5 |
+| `shift:both_capslock_cancel`, Caps Lock off | 0 of 3 | 3 of 3 |
+| That option, Caps Lock on | 0 of 1 | Not started: "Dictation setup incomplete", with the reason. Caps Lock stays on |
+
+The released app printed `^[[2~` in place of most words, 142 times in 42 terminal
+dictations. That is the reporter's symptom without the `t`, on a stock layout, with nothing
+added to slow it down but the emulated computer itself. [Traces](native/app/).
+
+- **A stop key can be missed**, before and after #470. A Super+X pressed while VOCO holds
+  Shift is Super+Shift+X to the desktop, which starts nothing, and the terminal gets an
+  `X`. It happened once in 12 dictations with 2026.0.82 and once in 17 with #470; that run is
+  [kept](native/app/superx-missed-stop-final.txt) and not in the table, since the presses
+  after it did the opposite of what the test meant. Where Super+Shift+X is bound as
+  well, a press under Shift counts: 3 of 3, against 0 of 3 without, and [12 of 12
+  dictations](native/app/superx-both-final.txt) with both bound. VOCO's shortcut help now
+  says to assign the key with Shift too.
+- **What is not real here.** The processor is emulated and too slow for the speech model,
+  so the model runs beside it, at full speed, over a pipe. Longer recordings, up to 15
+  seconds, sometimes ended early because recognition fell behind or the emulated sound card dropped
+  sound; VOCO stopped them itself, with both versions, and those early tries are not in the table.
+- The speech library of 2026.0.82 doesn't load with the `libsentencepiece0` 0.2.3 of
+  Ubuntu 26.10, which this lab computer runs and VOCO doesn't support yet. The model
+  beside it uses 24.04's. That has nothing to do with #467.
+
 ## What the third round changed
 
 The [second review](https://github.com/sergiopesch/voco/tree/review/470-mint-wayland/research/mint-wayland-2026-12/review)
@@ -105,8 +146,21 @@ slowly than the review's, so 175 ms alone doesn't fail there. 290 ms does.
 A text counts when it arrives exactly once. Final's one failure is the first paste of a trial,
 where the second text came twice. The whole gesture took 331 ms there, against about 160 ms, so the keys
 most likely reached the window late and the terminal asked more than 300 ms after VOCO's
-Insert. That is the limit below. [Traces](native/late/). The packaged app's own test, with real
-speech, has not been repeated on the new code.
+Insert. That is the limit below. [Traces](native/late/).
+
+**When another read does harm.** One read by another program at a set time after each Insert,
+with VOCO's IBus engine taking 45 or 150 ms a key ([traces](native/offsets/)):
+
+| Read after Insert, ms | 45 ms a key | 150 ms a key |
+| --- | --- | --- |
+| About 110 to 150 | 14 of 15 | **0 of 15** |
+| About 200 to 300 | 15 of 15 | 13 of 15 |
+| 360 and later | 15 of 15 | 15 of 15 |
+
+So it takes both: a program that reads before the input method has passed Insert on, and an
+input method that takes longer than the 60 ms. One of the two losses in the middle row had
+no keys at all, at the start of its run. Holding Shift for a fixed time long enough for 150 ms a key would
+make everyone's stop key miss more often, so this stays a limit.
 
 **Corrections to the second round**
 
@@ -309,6 +363,12 @@ TARGET OUT` builds a VOCO test binary that pastes through `desktop_paste`
 - `chords.sh` presses a shortcut during pastes, `holds.sh` keeps it down, and
   `remap.sh` puts keyd in between.
 
+**The whole app**, in `lab/app/`: put these beside the native scripts, `app.sh`,
+`dictate.sh`, `far_worker.py`, `bridge.py` and the recordings in SHARE. `near_worker.py`
+runs the package's own speech worker outside the lab computer. `e2e.sh` runs one row, and
+`keysay.sh` one with real key presses. Turn off Cinnamon's idle lock first: VOCO rightly
+types nothing behind it.
+
 **Nested**, in `lab/`: `restart.sh`, `trial.sh`, `gesture.sh`, `pin.sh`, `chord.py`.
 `gesture.sh` has the added wait, so don't use it to judge lost pastes. It needs the
 `lab_paste.rs` of f96254d1.
@@ -322,6 +382,6 @@ Sergio decides each merge. Nobody writes to the reporter until he says so.
    edits to run on the new code: `paste_shift` takes the locks, and `settle_from` takes
    whether the desktop is Cinnamon.
 3. **A new test build with #470's latest code.** The second review's build is from 52f86cfa,
-   before these fixes. Repeat its delayed terminal test, then try it on a real Mint computer.
+   before these fixes, all of which the full app has now run with here. Try it on a real Mint computer.
 4. **The code guide.** After #470 is on master, pin it to that commit and add
    the Cinnamon exception.

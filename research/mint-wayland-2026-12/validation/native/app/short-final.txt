@@ -1,0 +1,173 @@
+== short-final.log: dictations 6 (and 0 interrupted) recognized 6 arrived whole 6 plain Inserts 0
+3925.346 connected wayland-0 vte
+3925.954 focus-in-event
+3926.054 focus-out-event
+3932.005 toggle on
+3940.836 key-press-event 50 Shift_L 1
+3940.875 key-press-event 118 Insert 1
+3940.886 key-release-event 118 Insert 1
+3940.936 pty 476f20646f20796f b'Go do yo'
+3940.946 key-release-event 50 Shift_L 1
+3941.886 toggle off
+3942.117 key-press-event 50 Shift_L 1
+3942.127 key-press-event 118 Insert 1
+3942.148 key-release-event 118 Insert 1
+3942.151 pty 75 b'u'
+3942.212 key-release-event 50 Shift_L 1
+3943.053 key-press-event 50 Shift_L 1
+3943.063 key-press-event 118 Insert 1
+3943.081 key-release-event 118 Insert 1
+3943.082 pty 20 b' '
+3943.147 key-release-event 50 Shift_L 1
+3943.609 key-press-event 50 Shift_L 1
+3943.621 key-press-event 118 Insert 1
+3943.633 key-release-event 118 Insert 1
+3943.635 pty 686561723f b'hear?'
+3943.701 key-release-event 50 Shift_L 1
+3944.204 key-press-event 50 Shift_L 1
+3944.216 key-press-event 118 Insert 1
+3944.231 key-release-event 118 Insert 1
+3944.234 pty 20 b' '
+3944.3 key-release-event 50 Shift_L 1
+3950.359 toggle on
+3958.16 key-press-event 50 Shift_L 1
+3958.163 key-press-event 118 Insert 1
+3958.169 key-release-event 118 Insert 1
+3958.183 pty 47 b'G'
+3958.221 key-release-event 50 Shift_L 1
+3958.805 key-press-event 50 Shift_L 1
+3958.83 key-press-event 118 Insert 1
+3958.838 key-release-event 118 Insert 1
+3958.844 pty 6f20646f20796f7520686561 b'o do you hea'
+3958.906 key-release-event 50 Shift_L 1
+3959.516 key-press-event 50 Shift_L 1
+3959.55 key-press-event 118 Insert 1
+3959.564 key-release-event 118 Insert 1
+3959.578 pty 72 b'r'
+3959.598 key-release-event 50 Shift_L 1
+3960.635 toggle off
+3962.031 key-press-event 50 Shift_L 1
+3962.042 key-press-event 118 Insert 1
+3962.056 key-release-event 118 Insert 1
+3962.087 pty 3f b'?'
+3962.106 key-release-event 50 Shift_L 1
+3962.519 key-press-event 50 Shift_L 1
+3962.536 key-press-event 118 Insert 1
+3962.541 key-release-event 118 Insert 1
+3962.553 pty 20 b' '
+3962.603 key-release-event 50 Shift_L 1
+3969.117 toggle on
+3976.703 key-press-event 50 Shift_L 1
+3976.719 key-press-event 118 Insert 1
+3976.736 key-release-event 118 Insert 1
+3976.745 pty 47 b'G'
+3976.798 key-release-event 50 Shift_L 1
+3977.371 key-press-event 50 Shift_L 1
+3977.404 key-press-event 118 Insert 1
+3977.41 key-release-event 118 Insert 1
+3977.434 pty 6f20646f20796f7520686561 b'o do you hea'
+3977.442 key-release-event 50 Shift_L 1
+3978.262 key-press-event 50 Shift_L 1
+3978.276 key-press-event 118 Insert 1
+3978.285 key-release-event 118 Insert 1
+3978.295 pty 72 b'r'
+3978.368 key-release-event 50 Shift_L 1
+3978.685 toggle off
+3979.732 key-press-event 50 Shift_L 1
+3979.74 key-press-event 118 Insert 1
+3979.755 key-release-event 118 Insert 1
+3979.757 pty 3f b'?'
+3979.823 key-release-event 50 Shift_L 1
+3980.323 key-press-event 50 Shift_L 1
+3980.333 key-press-event 118 Insert 1
+3980.346 key-release-event 118 Insert 1
+3980.348 pty 20 b' '
+3980.416 key-release-event 50 Shift_L 1
+3987.175 toggle on
+3995.593 key-press-event 50 Shift_L 1
+3995.603 key-press-event 118 Insert 1
+3995.616 key-release-event 118 Insert 1
+3995.628 pty 476f20646f20796f b'Go do yo'
+3995.692 key-release-event 50 Shift_L 1
+3996.57 key-press-event 50 Shift_L 1
+3996.593 key-press-event 118 Insert 1
+3996.659 key-release-event 118 Insert 1
+3996.664 pty 7520686561 b'u hea'
+3996.675 key-release-event 50 Shift_L 0
+3997.081 toggle off
+3997.301 key-press-event 50 Shift_L 1
+3997.308 key-press-event 118 Insert 1
+3997.328 key-release-event 118 Insert 1
+3997.331 pty 72 b'r'
+3997.388 key-release-event 50 Shift_L 1
+3998.37 key-press-event 50 Shift_L 1
+3998.379 key-press-event 118 Insert 1
+3998.394 key-release-event 118 Insert 1
+3998.396 pty 3f b'?'
+3998.457 key-release-event 50 Shift_L 1
+3998.978 key-press-event 50 Shift_L 1
+3998.982 key-press-event 118 Insert 1
+3998.986 key-release-event 118 Insert 1
+3998.993 pty 20 b' '
+3999.052 key-release-event 50 Shift_L 1
+4005.646 toggle on
+4014.271 key-press-event 50 Shift_L 1
+4014.275 key-press-event 118 Insert 1
+4014.28 key-release-event 118 Insert 1
+4014.291 pty 476f20646f20796f b'Go do yo'
+4014.306 key-release-event 50 Shift_L 1
+4015.246 key-press-event 50 Shift_L 1
+4015.251 key-press-event 118 Insert 1
+4015.257 key-release-event 118 Insert 1
+4015.279 pty 7520686561 b'u hea'
+4015.305 key-release-event 50 Shift_L 1
+4015.612 toggle off
+4016.01 key-press-event 50 Shift_L 1
+4016.02 key-press-event 118 Insert 1
+4016.035 key-release-event 118 Insert 1
+4016.044 pty 72 b'r'
+4016.104 key-release-event 50 Shift_L 1
+4017.06 key-press-event 50 Shift_L 1
+4017.075 key-press-event 118 Insert 1
+4017.082 key-release-event 118 Insert 1
+4017.091 pty 3f b'?'
+4017.152 key-release-event 50 Shift_L 1
+4017.687 key-press-event 50 Shift_L 1
+4017.699 key-press-event 118 Insert 1
+4017.713 key-release-event 118 Insert 1
+4017.716 pty 20 b' '
+4017.776 key-release-event 50 Shift_L 1
+4024.187 toggle on
+4031.965 key-press-event 50 Shift_L 1
+4032.029 key-press-event 118 Insert 1
+4032.101 key-release-event 118 Insert 1
+4032.124 pty 47 b'G'
+4032.196 key-release-event 50 Shift_L 1
+4032.968 key-press-event 50 Shift_L 1
+4032.989 key-press-event 118 Insert 1
+4033.013 key-release-event 118 Insert 1
+4033.031 pty 6f20646f20796f7520686561 b'o do you hea'
+4033.06 key-release-event 50 Shift_L 1
+4033.979 key-press-event 50 Shift_L 1
+4034.038 key-press-event 118 Insert 1
+4034.056 key-release-event 118 Insert 1
+4034.096 pty 72 b'r'
+4034.118 key-release-event 50 Shift_L 1
+4034.276 toggle off
+4035.881 key-press-event 50 Shift_L 1
+4035.892 key-press-event 118 Insert 1
+4035.91 key-release-event 118 Insert 1
+4035.911 pty 3f b'?'
+4035.973 key-release-event 50 Shift_L 1
+4036.544 key-press-event 50 Shift_L 1
+4036.556 key-press-event 118 Insert 1
+4036.571 pty 20 b' '
+4036.575 key-release-event 118 Insert 1
+4036.64 key-release-event 50 Shift_L 1
+== the speech model
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'

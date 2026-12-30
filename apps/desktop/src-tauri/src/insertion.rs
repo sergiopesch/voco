@@ -315,12 +315,12 @@ fn elapsed_ms(started: Instant) -> u64 {
 }
 
 /// Give the previous recipient time to read the clipboard before replacing it:
-/// until `ready` (settle_from), PASTE_SETTLE after the keys, and on X11 until a helper has answered a
+/// until `ready` (settle_from), and on X11 also until a helper has answered a
 /// request since those keys were started, at most READ_TIMEOUT after that. An
-/// app that reads later than PASTE_SETTLE would otherwise paste the next copy's
-/// text. A read only ever lengthens the wait: no compositor reads each new
-/// CLIPBOARD once there, so a clipboard manager's read can't be told from the
-/// app's. Helpers that lost their selection hold nothing left to read.
+/// app that reads later would otherwise paste the next copy's text. On X11 a
+/// read only ever lengthens the wait: no compositor reads each new CLIPBOARD
+/// once there, so a clipboard manager's read can't be told from the app's.
+/// Helpers that lost their selection hold nothing left to read.
 fn settle(last_paste: Option<&Unread>) -> u64 {
     let Some(unread) = last_paste else {
         return 0;
@@ -1310,8 +1310,8 @@ fn paste_transaction<T>(
 }
 
 /// The GNOME and Cinnamon paste: xclip helpers that keep both selections and
-/// report what they answer, then the keys, then a wait of up to READ_TIMEOUT for the app's
-/// read, the first answer after the Insert press. A read before it, during the
+/// report what they answer, then the keys, then a wait of up to READ_TIMEOUT for
+/// the app's read, the first answer after the Insert press. A read before it, during the
 /// wait for a young keyboard or the gap after Shift, can't be the app's paste.
 /// Mutter's clipboard manager reads each new CLIPBOARD once; until that read is
 /// in, by the Insert press, another read can't be told from the app's.
