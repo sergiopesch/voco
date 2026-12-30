@@ -73,9 +73,17 @@ VOCO's recorder is Rust, recording through libpulse from PipeWire's
 PulseAudio service as 16-bit stereo at 44,100 Hz. A microphone choice names
 one source by its PipeWire `object.serial`, which PulseAudio itself doesn't
 set, so under plain PulseAudio a Wayland session lists every source as
-unavailable. With no microphone chosen,
-each start asks which source is the system's default on a connection to the
-sound server made for that question. The capture worker's own connection
+unavailable. PipeWire's Pulse server can read the first digits of a source
+name as a serial, and two sources can have the same name. VOCO requests a
+microphone by serial when it matches the Pulse index and fits the server's
+positive signed integer range. Otherwise it requests the name, as it does
+for a speaker monitor, which needs its `.monitor` suffix. Before it lets
+audio flow, VOCO checks the stream's name, index and stereo format and
+reads the source's serial again.
+
+With no microphone chosen, each start asks which source is the system's
+default on a connection to the sound server made for that question.
+The capture worker's own connection
 lasts, and PipeWire can leave such a connection with the default of before a
 change: its Pulse server answers each connection from that connection's own
 copy, and a change reaches no connection that exists while another client is

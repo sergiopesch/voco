@@ -1,7 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 #include "native_capture_pulse.h"
 #include <pulse/pulseaudio.h>
+#include <inttypes.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -24,6 +26,7 @@ struct vc_pulse  {
     uint64_t ready_ms, first_pcm_ms, first_pcm_frames, source_fragment_ms;
     uint32_t cookie;
     bool context_ready, subscribed, listing, list_done, server_done, selected_verified;
+    bool pipewire;
     bool starting, stopping, active, recheck, server_recheck;
     bool first_pcm_received;
 };
@@ -262,8 +265,13 @@ static void stream_state(pa_stream*s,void*data) {
             const pa_sample_spec*spec=pa_stream_get_sample_spec(s);
             const pa_channel_map*map=pa_stream_get_channel_map(s);
             const char*name=pa_stream_get_device_name(s);
-            if(!spec||!map||spec->format!=PA_SAMPLE_S16LE||spec->rate!=44100||spec->channels!=2||map->channels!=2||map->map[0]!=PA_CHANNEL_POSITION_FRONT_LEFT||map->map[1]!=PA_CHANNEL_POSITION_FRONT_RIGHT||!name||strcmp(name,p->selected.name)||pa_stream_get_device_index(s)!=p->selected.index) {
-                fail(p,"negotiated-source-or-format-mismatch");
+            if(!name||strcmp(name,p->selected.name)||pa_stream_get_device_index(s)!=p->selected.index) {
+                fail(p,"VOCO couldn't verify the selected microphone. Choose it again in Settings.");
+                break;
+            }
+            if(!spec||!map||spec->format!=PA_SAMPLE_S16LE||spec->rate!=44100||spec->channels!=2||
+               map->channels!=2||map->map[0]!=PA_CHANNEL_POSITION_FRONT_LEFT||map->map[1]!=PA_CHANNEL_POSITION_FRONT_RIGHT) {
+                fail(p,"The sound server couldn't provide the required audio format (16-bit stereo at 44,100 Hz).");
                 break;
             }
             const pa_buffer_attr *attrs=pa_stream_get_buffer_attr(s);
@@ -323,6 +331,8 @@ static void server_info(pa_context*c,const pa_server_info*i,void*data) {
         return;
     }
     p->cookie=i->cookie;
+    static const char prefix[]="PulseAudio (on PipeWire ";
+    p->pipewire=i->server_name&&!strncmp(i->server_name,prefix,sizeof prefix-1);
     if(!copy_text(p->catalog.default_name,sizeof p->catalog.default_name,i->default_source_name))p->catalog.default_name[0]=0;
     p->server_done=true;
 }
@@ -523,6 +533,18 @@ int vc_enumerate(vc_pulse*p,vc_catalog*out) {
     *out=p->catalog;
     return 0;
 }
+/* PipeWire's Pulse server treats a leading number in a name as a target
+ * serial. Names can also repeat. Use the serial when it is the Pulse index
+ * too and fits the server's signed integer parser. Monitors need their
+ * .monitor suffix to request the sink's output. */
+static const char *record_target(const vc_pulse *p,const vc_source *source) {
+    if(p->pipewire&&!source->monitor&&source->index&&source->index<=INT32_MAX) {
+        char index[sizeof "4294967295"];
+        snprintf(index,sizeof index,"%" PRIu32,source->index);
+        if(!strcmp(index,source->serial))return source->serial;
+    }
+    return source->name;
+}
 int vc_begin(vc_pulse*p,const vc_source*source) {
     if(p->active||!p->subscribed||!source->serial[0]||p->status.error[0])return -1;
     memset(&p->status,0,sizeof p->status);
@@ -558,7 +580,7 @@ int vc_begin(vc_pulse*p,const vc_source*source) {
     };
     /* Apply fragsize to source latency too; server defaults can otherwise retain
      * seconds of audio beyond the bounded client buffer and the Stop barrier. */
-    if(pa_stream_connect_record(p->stream,source->name,&attrs,PA_STREAM_START_CORKED|PA_STREAM_AUTO_TIMING_UPDATE|PA_STREAM_DONT_MOVE|PA_STREAM_ADJUST_LATENCY)<0) {
+    if(pa_stream_connect_record(p->stream,record_target(p,source),&attrs,PA_STREAM_START_CORKED|PA_STREAM_AUTO_TIMING_UPDATE|PA_STREAM_DONT_MOVE|PA_STREAM_ADJUST_LATENCY)<0) {
         fail(p,"record-connect-failed");
         return -1;
     }
