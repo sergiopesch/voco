@@ -2,6 +2,7 @@ name: Combined Mint test for issue 467
 on:
   push:
     branches: [test/467-mint-combined]
+    paths-ignore: [".github/workflows/**"]
 permissions:
   contents: read
 jobs:

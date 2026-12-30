@@ -1,0 +1,232 @@
+name: Combined desktop checks for issue 467
+on:
+  push:
+    branches: [test/467-mint-combined]
+    paths: [.github/workflows/mint-frontend.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    name: Frontend Checks
+    # A slow Azure apt mirror has taken 25 minutes to install the packages, and
+    # the job needs about 6 more.
+    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: f0e2cf82c2ba9cf1772a7098b2f1a8c1a6a11a14
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # Ubuntu's Azure mirror can crawl: one run spent 25 minutes on 254 MB of
+      # packages. Packages master fetched this ISO week come from the cache, so the
+      # mirror serves only those updated since, and apt checks each cached package
+      # against the signed indexes before it installs it. The cache restores into
+      # apt's own archive folder, whose partial folder stays _apt's for its sandbox.
+      - name: Prepare the system package cache
+        id: apt-week
+        run: |
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          sudo chown "$USER" /var/cache/apt/archives
+
+      - name: Restore downloaded system packages
+        id: apt-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: apt-${{ github.job }}-${{ hashFiles('.github/workflows/ci.yml') }}-${{ steps.apt-week.outputs.week }}
+          restore-keys: apt-${{ github.job }}-
+
+      - name: Install system dependencies
+        timeout-minutes: 25
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends -o APT::Keep-Downloaded-Packages=true \
+            pkg-config libglib2.0-dev libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev libpulse-dev \
+            desktop-file-utils appstream \
+            ibus ibus-gtk3 python3 python3-numpy python3-gi gir1.2-ibus-1.0 bubblewrap \
+            xvfb xdotool xclip gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-atspi-2.0 at-spi2-core \
+            weston libweston-13-0 wayland-utils gir1.2-gtk-4.0 gir1.2-webkit-6.0 \
+            gnome-text-editor gnome-terminal nano gnome-shell gnome-shell-extension-appindicator xwayland \
+            ffmpeg locales
+          # Superseded versions would otherwise grow the cache every week.
+          sudo apt-get autoclean
+
+      # Only master saves, as with the Rust cache, so pull requests don't fill the
+      # repository's cache.
+      - name: Save downloaded system packages
+        if: github.ref == 'refs/heads/master' && steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: DevOps preflight
+        run: npm run verify:devops
+
+      # Bash writes times with the locale's decimal separator, so the installer
+      # runs again where it is a comma.
+      - name: Installer in a decimal-comma locale
+        run: |
+          mkdir -p "$RUNNER_TEMP/locales"
+          localedef -i de_DE -f UTF-8 "$RUNNER_TEMP/locales/de_DE.UTF-8"
+          export LOCPATH="$RUNNER_TEMP/locales" LC_ALL=de_DE.UTF-8
+          python3 scripts/test-install-journey.py
+          python3 scripts/test-install-performance.py
+
+      - name: Spelling table matches pinned VarCon
+        run: |
+          curl -fsSL --retry 6 --retry-delay 10 -o "$RUNNER_TEMP/varcon.txt" https://raw.githubusercontent.com/en-wl/wordlist/rel-2020.12.07/varcon/varcon.txt
+          python3 scripts/generate-spelling-table.py --check "$RUNNER_TEMP/varcon.txt"
+
+      - name: Everyday words match pinned 12dicts
+        run: |
+          curl -fsSL --retry 6 --retry-delay 10 -o "$RUNNER_TEMP/2of12full.txt" https://raw.githubusercontent.com/en-wl/wordlist/rel-2020.12.07/alt12dicts/2of12full.txt
+          curl -fsSL --retry 6 --retry-delay 10 -o "$RUNNER_TEMP/2of12id.txt" https://raw.githubusercontent.com/en-wl/wordlist/rel-2020.12.07/alt12dicts/2of12id.txt
+          python3 scripts/generate-everyday-words.py --check "$RUNNER_TEMP/2of12full.txt" "$RUNNER_TEMP/2of12id.txt"
+
+      - name: Dependency security audit
+        run: npm run verify:security
+
+      - name: TypeScript check
+        run: npm run check
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Frontend tests
+        run: npm test
+
+      - name: Install renderer test browser
+        timeout-minutes: 10
+        run: npx playwright install --with-deps chromium
+
+      - name: Branded interface and panel state regression
+        run: npm run test:brand-motion && node --test scripts/test-panel-model.mjs
+        env:
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-brand-motion
+
+      - name: GNOME companion shortcut and lifecycle regression
+        timeout-minutes: 3
+        env:
+          VOCO_NATIVE_DEPS: /usr
+          VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-panel
+        run: bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
+
+      - name: Dictation renderer lifecycle regression
+        run: npm run test:dictation-renderer
+        env:
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-dictation-renderer
+
+      - name: English spelling choice regression
+        run: npm run test:english-spelling-renderer
+        env:
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-english-spelling-renderer
+
+      - name: My words regression
+        run: npm run test:my-words-renderer
+        env:
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-my-words-renderer
+
+      - name: Setup words and Say it regression
+        run: npm run test:setup-words-renderer
+        env:
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-setup-words-renderer
+
+      - name: Update checks and login start switches regression
+        run: npm run test:update-checks-renderer
+        env:
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-update-checks-renderer
+
+      - name: Microphone refresh and retry regression
+        run: npm run test:microphone-renderer
+        env:
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-microphone-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Native capture setup and recovery regression
+        timeout-minutes: 5
+        run: npm run test:native-capture-renderer
+        env:
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-native-capture-renderer
+
+      - name: Chromium exact-field adversarial regression
+        run: npm run test:chromium-exact-field
+
+      - name: Onboarding speech test and desktop setup regression
+        timeout-minutes: 5
+        run: npm run test:native-capture-renderer
+        env:
+          VOCO_RENDERER_SUITE: onboarding
+          VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-onboarding-renderer
+
+      - name: Browser delivery
+        timeout-minutes: 3
+        env:
+          VOCO_DELIVERY_EVIDENCE_DIR: ${{ runner.temp }}/voco-browser-delivery
+        run: bash scripts/test-private-ibus-engine-hosted.sh --browser-delivery
+
+      - name: Application delivery
+        timeout-minutes: 3
+        env:
+          VOCO_DELIVERY_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-delivery
+        run: bash scripts/test-private-ibus-engine-hosted.sh --application-delivery
+
+      - name: Private headless IBus lifecycle
+        run: bash scripts/test-private-ibus-engine-hosted.sh
+
+      - name: Native GTK delivery and WebKit coverage checks
+        timeout-minutes: 5
+        env:
+          VOCO_NATIVE_EVIDENCE_DIR: ${{ runner.temp }}/voco-native-desktop
+        run: bash scripts/test-private-ibus-engine-hosted.sh --native-desktop
+
+      - name: Private native Wayland toolkit compatibility
+        timeout-minutes: 3
+        env:
+          VOCO_WAYLAND_DEPS: /usr
+          VOCO_WAYLAND_EVIDENCE_DIR: ${{ runner.temp }}/voco-native-wayland
+        run: bash scripts/test-private-ibus-engine-hosted.sh --native-wayland
+
+      - name: Retain native desktop evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-desktop-evidence
+          path: |
+            ${{ runner.temp }}/voco-browser-delivery/
+            ${{ runner.temp }}/voco-application-delivery/
+            ${{ runner.temp }}/voco-native-desktop/
+            ${{ runner.temp }}/voco-native-wayland/
+            ${{ runner.temp }}/voco-dictation-renderer/
+            ${{ runner.temp }}/voco-english-spelling-renderer/
+            ${{ runner.temp }}/voco-my-words-renderer/
+            ${{ runner.temp }}/voco-setup-words-renderer/
+            ${{ runner.temp }}/voco-update-checks-renderer/
+            ${{ runner.temp }}/voco-microphone-${{ github.run_id }}-${{ github.run_attempt }}/
+            ${{ runner.temp }}/voco-native-capture-renderer/
+            ${{ runner.temp }}/voco-onboarding-renderer/
+            ${{ runner.temp }}/voco-brand-motion/
+            ${{ runner.temp }}/voco-panel/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Frontend production build
+        run: npm --workspace @voco/desktop run build:frontend
+
+      - name: Validate desktop metadata
+        run: |
+          desktop-file-validate packaging/tauri/VOCO.desktop
+
+      - name: Validate AppStream metadata
+        run: |
+          appstreamcli validate packaging/tauri/com.sergiopesch.voco.metainfo.xml
