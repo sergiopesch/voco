@@ -1,0 +1,14 @@
+LAB 000 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 001 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 002 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 003 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 004 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 005 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 006 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 007 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 008 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+LAB 009 refused InsertionError { outcome: NoMutation, message: "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.", clipboard_changed: false, held_back: false }
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 618 filtered out; finished in 12.36s
+
+258.812 connected wayland-0 vte
+259.237 focus-in-event

@@ -537,7 +537,7 @@ code {
   transform: translateY(-1px);
 }
 
-.voco-button:disabled {
+.voco-button:disabled, .voco-button[aria-disabled="true"] {
   opacity: 0.48;
   cursor: not-allowed;
   transform: none;

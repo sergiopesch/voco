@@ -1,0 +1,154 @@
+LAB 000 refused InsertionError { outcome: Uncertain, message: "Input helper completion is uncertain: Helper did not complete within 5000 ms. Text may have been partially delivered; automatic retry was stopped.", clipboard_changed: true, held_back: false }
+LAB 001 dispatched copy 1087 keys 72
+LAB 002 dispatched copy 2340 keys 81
+LAB 003 dispatched copy 1153 keys 79
+LAB 004 dispatched copy 1027 keys 85
+LAB 005 refused InsertionError { outcome: Uncertain, message: "Input helper completion is uncertain: Helper did not complete within 5000 ms. Text may have been partially delivered; automatic retry was stopped.", clipboard_changed: true, held_back: false }
+LAB 006 dispatched copy 1172 keys 133
+LAB 007 dispatched copy 1188 keys 95
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 603 filtered out; finished in 34.76s
+
+1448.823 connected wayland-0 vte
+1449.641 focus-in-event
+1453.618 key-press-event 133 Super_L 67108928
+1453.753 key-release-event 28 t 67108928
+1453.907 key-release-event 133 Super_L 0
+1454.297 key-press-event 133 Super_L 67108928
+1454.462 key-release-event 133 Super_L 0
+1454.615 key-release-event 28 t 0
+1454.978 key-press-event 133 Super_L 67108928
+1455.99 key-release-event 28 t 67108928
+1456.13 key-release-event 133 Super_L 0
+1456.526 key-press-event 133 Super_L 67108928
+1457.508 key-release-event 133 Super_L 0
+1457.666 key-release-event 28 t 0
+1458.113 key-press-event 133 Super_L 67108928
+1458.324 key-release-event 28 t 67108928
+1458.464 key-release-event 133 Super_L 0
+1458.822 key-press-event 133 Super_L 67108928
+1458.989 key-release-event 133 Super_L 0
+1459.142 key-release-event 28 t 0
+1459.561 key-press-event 133 Super_L 67108928
+1460.489 key-release-event 28 t 67108928
+1460.643 key-release-event 133 Super_L 0
+1461.051 key-press-event 133 Super_L 67108928
+1462.039 key-release-event 133 Super_L 0
+1462.192 key-release-event 28 t 0
+1462.603 key-press-event 133 Super_L 67108928
+1462.795 key-release-event 28 t 67108928
+1462.928 key-release-event 133 Super_L 0
+1463.301 key-press-event 133 Super_L 67108928
+1463.475 key-release-event 133 Super_L 0
+1463.627 key-release-event 28 t 0
+1463.999 key-press-event 133 Super_L 67108928
+1464.995 key-release-event 28 t 67108928
+1465.149 key-release-event 133 Super_L 0
+1465.553 key-press-event 133 Super_L 67108928
+1466.22 focus-out-event
+1466.461 focus-in-event
+1466.861 focus-out-event
+1466.908 focus-in-event
+1466.933 key-press-event 133 Super_L 0
+1467.243 key-press-event 50 Shift_L 67108928
+1467.403 key-press-event 118 Insert 0
+1467.409 pty 1b5b327e b'\x1b[2~'
+1467.555 key-release-event 118 Insert 0
+1467.733 key-release-event 50 Shift_L 67108928
+1467.895 key-release-event 28 t 0
+1468.061 key-release-event 133 Super_L 0
+1468.188 key-press-event 133 Super_L 0
+1468.343 key-release-event 133 Super_L 0
+1469.037 key-release-event 28 t 67108928
+1469.077 key-press-event 133 Super_L 67108928
+1469.821 focus-out-event
+1470.174 focus-in-event
+1470.665 focus-out-event
+1470.707 focus-in-event
+1471.055 key-release-event 133 Super_L 1
+1471.208 key-release-event 28 t 0
+1471.377 key-press-event 50 Shift_L 0
+1471.531 key-press-event 118 Insert 67108928
+1471.541 pty 1b5b327e b'\x1b[2~'
+1471.679 key-release-event 118 Insert 67108928
+1471.832 key-release-event 50 Shift_L 0
+1471.989 key-press-event 133 Super_L 0
+1472.156 key-release-event 28 t 0
+1472.325 key-release-event 133 Super_L 67108928
+1472.472 key-press-event 133 Super_L 0
+1472.623 key-release-event 133 Super_L 0
+1472.713 focus-out-event
+1472.974 focus-in-event
+1473.432 focus-out-event
+1473.466 focus-in-event
+1473.778 key-press-event 50 Shift_L 67108929
+1473.918 key-press-event 118 Insert 67108928
+1473.92 pty 1b5b327e b'\x1b[2~'
+1474.074 key-release-event 118 Insert 0
+1474.231 key-release-event 50 Shift_L 0
+1474.385 key-release-event 28 t 0
+1474.567 key-release-event 133 Super_L 67108928
+1474.708 key-press-event 133 Super_L 67108928
+1475.249 focus-out-event
+1475.452 focus-in-event
+1475.885 focus-out-event
+1475.935 focus-in-event
+1476.328 key-press-event 50 Shift_L 67108928
+1476.479 key-press-event 118 Insert 0
+1476.482 pty 1b5b327e b'\x1b[2~'
+1476.643 key-release-event 118 Insert 0
+1476.794 key-release-event 50 Shift_L 67108928
+1476.948 key-release-event 28 t 0
+1477.129 key-release-event 133 Super_L 0
+1477.26 key-press-event 133 Super_L 0
+1477.475 key-release-event 133 Super_L 67108928
+1477.573 key-release-event 28 t 67108928
+1477.973 key-press-event 133 Super_L 67108928
+1478.525 key-release-event 28 t 67108928
+1478.678 key-release-event 133 Super_L 0
+1479.074 key-press-event 133 Super_L 67108928
+1480.09 key-release-event 133 Super_L 0
+1480.214 key-release-event 28 t 0
+1480.607 key-press-event 133 Super_L 67108928
+1480.84 key-release-event 28 t 67108928
+1480.945 key-release-event 133 Super_L 0
+1481.329 key-press-event 133 Super_L 67108928
+1481.51 key-release-event 133 Super_L 0
+1481.66 key-release-event 28 t 0
+1482.059 key-press-event 133 Super_L 67108928
+1483.042 key-release-event 28 t 67108928
+1483.196 key-release-event 133 Super_L 0
+1483.614 key-press-event 133 Super_L 67108928
+1484.12 focus-out-event
+1484.322 focus-in-event
+1484.594 key-release-event 133 Super_L 0
+1484.807 focus-out-event
+1484.871 focus-in-event
+1485.141 key-press-event 133 Super_L 67108928
+1485.299 key-press-event 50 Shift_L 67108928
+1485.453 key-press-event 118 Insert 0
+1485.455 pty 1b5b327e b'\x1b[2~'
+1485.609 key-release-event 118 Insert 0
+1485.768 key-release-event 50 Shift_L 67108928
+1485.922 key-release-event 28 t 0
+1486.116 key-release-event 133 Super_L 0
+1486.236 key-press-event 133 Super_L 0
+1486.392 key-release-event 133 Super_L 0
+1486.558 key-release-event 28 t 67108928
+1486.769 focus-out-event
+1486.983 focus-in-event
+1487.465 focus-out-event
+1487.506 focus-in-event
+1487.613 key-release-event 28 t 0
+1487.824 key-press-event 50 Shift_L 1
+1487.949 key-press-event 118 Insert 0
+1487.952 pty 1b5b327e b'\x1b[2~'
+1488.155 key-release-event 118 Insert 67108928
+1488.25 key-release-event 50 Shift_L 67108928
+1488.407 key-press-event 133 Super_L 67108928
+1489.113 key-release-event 133 Super_L 0
+1489.251 key-release-event 28 t 0
+1489.622 key-press-event 133 Super_L 67108928
+1489.817 key-release-event 28 t 67108928
+1489.97 key-release-event 133 Super_L 0
+1490.359 key-press-event 133 Super_L 67108928
+1490.525 key-release-event 133 Super_L 0

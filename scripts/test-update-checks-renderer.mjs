@@ -172,6 +172,165 @@ try {
     await shortcutPage.getByText('GNOME keeps this shortcut for VOCO', { exact: false }).waitFor();
     results.push({ case: 'settings-adds-a-removed-shortcut-from-one-button', passed: true });
 
+    // What the desktop check says about the shortcut's route, as each case sets
+    // it: 'hold' keeps every check waiting until the route changes, and any
+    // other route answers every check at once, so no answer the App has
+    // already stopped waiting for can leave the case without one. The page's Shortcut help names the route VOCO last
+    // heard, so a case waits for what VOCO knows, never for a time.
+    const settingsWithRoute = async route => {
+        await load({ onboardingCompleted: true, automaticUpdateChecks: false, hotkey: 'Super+X' });
+        await page.evaluate(route => {
+            window.route = route;
+            window.nativeHandlers.getRuntimeDiagnostics = async () => {
+                while (window.route === 'hold') await new Promise(resolve => { setTimeout(resolve, 20); });
+                return {
+                    sessionType: 'wayland',
+                    typeSimulation: { available: true, missingCommands: [] },
+                    clipboard: { available: true, missingCommands: [] },
+                    ibusShortcut: { setupState: 'not-installed', available: false },
+                    shortcut: { hotkey: window.config.hotkey, route: window.route, detail: `The route is ${window.route}.`, state: 'available' },
+                };
+            };
+            window.store.getState().setSurface('settings');
+        }, route);
+        await page.getByRole('button', { name: 'Shortcut', exact: true }).click();
+        await routeKnown(route);
+    };
+    const shortcutHelp = page.locator('.voco-preferences__disclosure').filter({ hasText: 'Shortcut help' });
+    const routeKnown = route => shortcutHelp.filter({ hasText: route === 'hold' ? 'has not been verified' : `The route is ${route}.` }).waitFor({ state: 'attached' });
+    const setRoute = async route => {
+        await page.evaluate(route => { window.route = route; }, route);
+        await routeKnown(route);
+    };
+    const recordingField = page.locator('.voco-preferences__shortcut-editor input');
+    const recordingHelp = page.locator('#voco-hotkey-feedback');
+    const fieldFocused = () => recordingField.evaluate(el => document.activeElement === el);
+    const keysSaved = () => page.evaluate(() => window.calls.filter(([name, patch]) => name === 'saveConfigPatch' && patch.hotkey).map(([, patch]) => patch.hotkey));
+    const button = name => page.getByRole('button', { name, exact: true });
+
+    // VOCO can learn while the editor is open that only the desktop's own
+    // binding reaches it, and then hear nothing (issue 467, Cinnamon Wayland).
+    // The field stays, with the keyboard in it, whatever VOCO last knew.
+    for (const first of ['evdev', 'hold']) {
+        await settingsWithRoute(first);
+        await button('Change shortcut').click();
+        for (const route of ['desktop-binding', 'hold', 'desktop-binding']) {
+            await setRoute(route);
+            assert.equal(await recordingField.inputValue(), 'Press your shortcut…', route);
+            assert.equal(await fieldFocused(), true, `The keyboard stays in the field: ${route}`);
+        }
+        await page.screenshot({ path: out + `/shortcut-recording-desktop-binding-${first}.png` });
+        await page.keyboard.press('Control+Alt+k');
+        // Saved, the page says whose shortcut it is, and the keyboard is on it.
+        await page.locator('.voco-preferences__shortcut-summary').filter({ hasText: 'desktop' }).waitFor();
+        assert.deepEqual(await keysSaved(), ['Ctrl+Alt+K'], 'The keys pressed are saved once');
+        await page.waitForFunction(() => document.activeElement.tagName === 'H2');
+        results.push({ case: `the-desktops-binding-leaves-a-recording-alone-${first}`, passed: true });
+    }
+
+    // A typed shortcut that isn't saved yet outlives the same news, whether
+    // the person hides VOCO, keeps editing, applies it or cancels.
+    for (const choice of ['Save and hide', 'Keep editing', 'Apply shortcut', 'Cancel']) {
+        await settingsWithRoute('hold');
+        await button('Change shortcut').click();
+        await recordingField.press('Escape');
+        await recordingField.fill('Ctrl+Alt+J');
+        const hides = choice === 'Save and hide' || choice === 'Keep editing';
+        if (hides) {
+            await button('Hide to tray').click();
+            await button('Save and hide').waitFor();
+        }
+        await setRoute('desktop-binding');
+        assert.equal(await recordingField.inputValue(), 'Ctrl+Alt+J', choice);
+        await button(choice).click();
+        if (choice === 'Save and hide') {
+            await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+        } else if (choice === 'Keep editing') {
+            await page.waitForFunction(() => document.activeElement.matches('.voco-preferences__shortcut-editor input'));
+            assert.equal(await recordingField.inputValue(), 'Ctrl+Alt+J');
+            await recordingField.press('Enter');
+        }
+        if (choice !== 'Save and hide') await page.locator('.voco-preferences__shortcut-summary').waitFor();
+        assert.deepEqual(await keysSaved(), choice === 'Cancel' ? [] : ['Ctrl+Alt+J'], choice);
+        assert.equal(await page.getByText('Unsaved shortcut', { exact: false }).count(), 0);
+        results.push({ case: `an-unsaved-shortcut-outlives-the-desktops-binding-${choice.toLowerCase().replaceAll(' ', '-')}`, passed: true });
+    }
+
+    // Leaving the page ends a recording, and what was typed before it stays.
+    await settingsWithRoute('evdev');
+    await button('Change shortcut').click();
+    await recordingField.press('Escape');
+    await recordingField.fill('Ctrl+Alt+J');
+    await button('Record keys').click();
+    assert.equal(await recordingField.inputValue(), 'Press your shortcut…');
+    await page.evaluate(() => window.store.getState().setSurface('popover'));
+    await recordingField.waitFor({ state: 'detached' });
+    await page.evaluate(() => window.store.getState().setSurface('settings'));
+    await button('Shortcut').click();
+    assert.equal(await recordingField.inputValue(), 'Ctrl+Alt+J', 'Not still recording, and not lost');
+    assert.deepEqual(await keysSaved(), []);
+    results.push({ case: 'leaving-the-page-ends-a-recording-and-keeps-the-draft', passed: true });
+
+    // A key VOCO can't use alone says what is missing, and saves nothing. So
+    // does one pressed after a refused shortcut, whose reason waits.
+    await settingsWithRoute('evdev');
+    await page.evaluate(() => {
+        window.nativeHandlers.saveConfigPatch = ([patch]) => {
+            if (patch.hotkey === 'Alt+F4') throw new Error('Alt+F4 closes windows.');
+            window.config = { ...window.config, ...patch };
+            return { revision: 3, config: window.config };
+        };
+    });
+    await button('Change shortcut').click();
+    const needs = 'Hold Ctrl, Alt or Super and press that key. Escape cancels.';
+    await page.keyboard.press('Control');
+    assert.equal(await recordingHelp.innerText(), 'Press a modifier and key. Escape cancels.', 'A modifier alone is half a shortcut');
+    for (const key of ['F8', 'x']) {
+        await page.keyboard.press(key);
+        await recordingHelp.filter({ hasText: needs }).waitFor();
+    }
+    assert.equal(await recordingField.inputValue(), 'Press your shortcut…');
+    assert.deepEqual(await keysSaved(), []);
+    await page.keyboard.press('Alt+F4');
+    await recordingHelp.filter({ hasText: 'Alt+F4 closes windows.' }).waitFor();
+    await button('Record keys').click();
+    await recordingHelp.filter({ hasText: 'Press a modifier and key. Escape cancels.' }).waitFor();
+    assert.equal(await recordingField.getAttribute('aria-invalid'), 'false');
+    await page.keyboard.press('F8');
+    await recordingHelp.filter({ hasText: needs }).waitFor();
+    await page.keyboard.press('Escape');
+    await recordingHelp.filter({ hasText: 'Alt+F4 closes windows.' }).waitFor();
+    assert.equal(await recordingField.getAttribute('aria-invalid'), 'true');
+    await button('Record keys').click();
+    await page.keyboard.press('Control+F8');
+    await button('Change shortcut').waitFor();
+    assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8']);
+    results.push({ case: 'a-key-alone-says-it-needs-a-modifier', passed: true });
+
+    // A recording covers the typed draft, so nothing can apply that draft
+    // unseen: Apply does nothing until the recording has ended.
+    await button('Change shortcut').click();
+    await page.keyboard.press('Escape');
+    await recordingField.fill('Alt+F4');
+    await page.keyboard.press('Enter');
+    await recordingHelp.filter({ hasText: 'Alt+F4 closes windows.' }).waitFor();
+    await recordingField.fill('Alt+D');
+    assert.equal(await recordingField.getAttribute('aria-invalid'), 'false', 'A changed draft is not the refused one');
+    assert.equal(await recordingHelp.filter({ hasText: 'Alt+F4' }).count(), 0);
+    await button('Record keys').click();
+    await page.keyboard.press('F8');
+    await recordingHelp.filter({ hasText: needs }).waitFor();
+    assert.equal(await button('Apply shortcut').isDisabled(), true);
+    const apply = await button('Apply shortcut').boundingBox();
+    await page.mouse.click(apply.x + apply.width / 2, apply.y + apply.height / 2);
+    assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4'], 'A covered draft is never saved');
+    await page.keyboard.press('Escape');
+    assert.equal(await recordingField.inputValue(), 'Alt+D');
+    await button('Apply shortcut').click();
+    await button('Change shortcut').waitFor();
+    assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4', 'Alt+D']);
+    results.push({ case: 'a-recording-never-applies-the-draft-it-covers', passed: true });
+
     // Start at login: a switch in Settings where Rust says VOCO can, saved by
     // its own patch. A refused save puts the saved setting back and says why.
     const patches = () => page.evaluate(() => window.calls.filter(([name]) => name === 'saveConfigPatch').map(([, patch]) => patch));

@@ -1,0 +1,8 @@
+== capsopt-on-final.log: dictations 1 (and 0 interrupted) recognized 0 arrived whole ? plain Inserts 0
+   said None 
+   got  ''
+7040.809 connected wayland-0 vte
+7041.511 focus-in-event
+7047.976 toggle on
+7058.195 toggle off
+== the speech model
