@@ -25,6 +25,11 @@ struct pa_stream { unsigned disconnected, released, callbacks_cleared; };
 struct pa_context { pa_context_state_t state; };
 static struct pa_stream stream;
 static struct pa_context context;
+static pa_sample_spec negotiated;
+static pa_channel_map channels;
+static const char *device;
+static uint32_t device_index;
+static char target[512];
 static struct pa_operation ops[8];
 static unsigned nops, cork_calls, timing_calls, drops;
 static const void *incoming;
@@ -54,12 +59,12 @@ int pa_stream_peek(pa_stream *s,const void **data,size_t *size) { assert(s==&str
 int pa_stream_drop(pa_stream *s) { assert(s==&stream && incoming_bytes); incoming_bytes=0; drops++; return 0; }
 int pa_stream_disconnect(pa_stream *s) { assert(s==&stream && !s->disconnected); s->disconnected++; return 0; }
 void pa_stream_unref(pa_stream *s) { assert(s==&stream && !s->released); s->released++; }
-#define CLEAR_CALLBACK(name,type) void name(pa_stream *s,type cb,void *data) { assert(s==&stream && !cb && !data); s->callbacks_cleared++; }
-CLEAR_CALLBACK(pa_stream_set_state_callback,pa_stream_notify_cb_t)
-CLEAR_CALLBACK(pa_stream_set_read_callback,pa_stream_request_cb_t)
-CLEAR_CALLBACK(pa_stream_set_moved_callback,pa_stream_notify_cb_t)
-CLEAR_CALLBACK(pa_stream_set_suspended_callback,pa_stream_notify_cb_t)
-CLEAR_CALLBACK(pa_stream_set_overflow_callback,pa_stream_notify_cb_t)
+#define STREAM_CALLBACK(name,type) void name(pa_stream *s,type cb,void *data) { assert(s==&stream && (!!cb==!!data)); if(!cb)s->callbacks_cleared++; }
+STREAM_CALLBACK(pa_stream_set_state_callback,pa_stream_notify_cb_t)
+STREAM_CALLBACK(pa_stream_set_read_callback,pa_stream_request_cb_t)
+STREAM_CALLBACK(pa_stream_set_moved_callback,pa_stream_notify_cb_t)
+STREAM_CALLBACK(pa_stream_set_suspended_callback,pa_stream_notify_cb_t)
+STREAM_CALLBACK(pa_stream_set_overflow_callback,pa_stream_notify_cb_t)
 int pa_mainloop_iterate(pa_mainloop *m,int block,int *retval) {
     (void)m; assert(!block); *retval=0; iterate_calls++; fake_ms+=iterate_clock_step;
     if(iterate_error)return -1;
@@ -213,20 +218,27 @@ static void cancel_case(void) {
     vc_cancel(p); assert(!p->status.error[0] && p->status.stopped && p->consumed==p->produced && p->context==&context);
     assert(ops[0].cancelled==1 && ops[0].released==1); detached(p); free(p);
 }
-/* Begin reuse test intentionally fails after reset, before any real stream exists. */
-pa_stream *pa_stream_new(pa_context *c,const char *name,const pa_sample_spec *spec,const pa_channel_map *map) {
-    (void)c;(void)name;(void)spec;(void)map;return NULL;
-}
+static bool reject_stream;
 pa_channel_map *pa_channel_map_init_stereo(pa_channel_map *map) {
-    memset(map,0,sizeof *map);map->channels=2;map->map[0]=PA_CHANNEL_POSITION_FRONT_LEFT;map->map[1]=PA_CHANNEL_POSITION_FRONT_RIGHT;return map;
+    *map=(pa_channel_map){.channels=2,.map={PA_CHANNEL_POSITION_FRONT_LEFT,PA_CHANNEL_POSITION_FRONT_RIGHT}};
+    return map;
 }
-int pa_stream_connect_record(pa_stream *s,const char *dev,const pa_buffer_attr *a,pa_stream_flags_t flags) {
-    (void)s;(void)dev;(void)a;(void)flags;assert(!"unexpected startup connection");return -1;
+pa_stream *pa_stream_new(pa_context *c,const char *name,const pa_sample_spec *spec,const pa_channel_map *map) {
+    assert(c==&context && name && spec && map);
+    if(reject_stream)return NULL;
+    assert(spec->rate==44100 && spec->format==PA_SAMPLE_S16LE && spec->channels==2 && map->channels==2);
+    return &stream;
 }
-const pa_sample_spec *pa_stream_get_sample_spec(pa_stream *s) { (void)s;assert(!"unexpected startup query");return NULL; }
-const pa_channel_map *pa_stream_get_channel_map(pa_stream *s) { (void)s;assert(!"unexpected startup query");return NULL; }
-const char *pa_stream_get_device_name(const pa_stream *s) { (void)s;assert(!"unexpected startup query");return NULL; }
-uint32_t pa_stream_get_device_index(const pa_stream *s) { (void)s;assert(!"unexpected startup query");return 0; }
+int pa_stream_connect_record(pa_stream *s,const char *dev,const pa_buffer_attr *attr,pa_stream_flags_t flags) {
+    assert(s==&stream && attr && (flags & PA_STREAM_START_CORKED) && (flags & PA_STREAM_DONT_MOVE));
+    assert(copy_text(target,sizeof target,dev));
+    return 0;
+}
+const pa_sample_spec *pa_stream_get_sample_spec(pa_stream *s) { assert(s==&stream); return &negotiated; }
+const pa_channel_map *pa_stream_get_channel_map(pa_stream *s) { assert(s==&stream); return &channels; }
+const char *pa_stream_get_device_name(const pa_stream *s) { assert(s==&stream); return device; }
+uint32_t pa_stream_get_device_index(const pa_stream *s) { assert(s==&stream); return device_index; }
+const pa_buffer_attr *pa_stream_get_buffer_attr(pa_stream *s) { assert(s==&stream); return NULL; }
 
 static uint8_t *golden(size_t bytes) {
     uint8_t *data=malloc(bytes);assert(data);
@@ -328,7 +340,9 @@ static void reuse_edge(void) {
     vc_pulse *p=fresh();deliver(p,1);const uint8_t *data;size_t length;uint64_t seq,start;
     assert(vc_peek(p,0,&data,&length,&seq,&start)==1);vc_cancel(p);
     p->subscribed=true;vc_source source={0};strcpy(source.serial,"62");
+    reject_stream=true;
     assert(vc_begin(p,&source)==-1 && !strcmp(p->status.error,"stream-create-failed"));
+    reject_stream=false;
     assert(p->produced==0 && p->consumed==0 && p->exposed_through==0);
     detach_stream(p);free(p);
 }
@@ -435,6 +449,56 @@ static void default_lookup_cases(void) {
     assert(look_up(LOOKUP_ANSWERS,"headset",small,sizeof small)==-1);
     puts("{\"case\":\"default-lookup\",\"cases\":7,\"waitsOnTheSocket\":true,\"longestWaitMs\":1000}");
 }
+static void record_targets(void) {
+    const char *pipewire="PulseAudio (on PipeWire 1.0.5)";
+    const struct { const char *server, *name, *serial; int monitor; const char *expected; } cases[]={
+        {pipewire,"2ch_mic","62",0,"62"},
+        {pipewire,"shared-name","62",0,"62"},
+        {pipewire,"echo.monitor","62",0,"62"},
+        {pipewire,"speaker.monitor","62",1,"speaker.monitor"},
+        {pipewire,"mic","999",0,"mic"},
+        {"pulseaudio","fixture","62",0,"fixture"},
+    };
+    for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++) {
+        vc_pulse *p=fresh();
+        p->active=false; p->stream=NULL; p->subscribed=true;
+        pa_server_info server={.server_name=cases[i].server};
+        server_info(&context,&server,p);
+        vc_source mic={.index=62,.monitor=cases[i].monitor};
+        assert(copy_text(mic.name,sizeof mic.name,cases[i].name));
+        assert(copy_text(mic.serial,sizeof mic.serial,cases[i].serial));
+        target[0]=0;
+        assert(vc_begin(p,&mic)==0 && !strcmp(target,cases[i].expected));
+        assert(!p->status.ready && !cork_calls);
+        detach_stream(p); free(p);
+    }
+    puts("{\"case\":\"record-targets\",\"cases\":6}");
+}
+/* A numeric target is only a request. Reject a mismatch before the serial
+ * recheck or uncork, even when two microphones have the same name. */
+static void rejected_streams(void) {
+    for(unsigned i=0;i<6;i++) {
+        vc_pulse *p=fresh();
+        p->status.ready=0; p->starting=true;
+        strcpy(p->selected.name,"shared-name");
+        device=p->selected.name; device_index=p->selected.index;
+        negotiated=(pa_sample_spec){PA_SAMPLE_S16LE,44100,2};
+        pa_channel_map_init_stereo(&channels);
+        switch(i) {
+            case 0: device="other"; break;
+            case 1: device_index++; break;
+            case 2: negotiated.rate=48000; break;
+            case 3: channels.map[0]=PA_CHANNEL_POSITION_MONO; break;
+            case 4: negotiated.channels=1; break;
+            case 5: negotiated.format=PA_SAMPLE_FLOAT32LE; break;
+        }
+        stream_state(&stream,p);
+        assert(!p->status.ready && !cork_calls && !nops);
+        assert(strstr(p->status.error,i<2?"microphone":"format"));
+        detach_stream(p); free(p);
+    }
+    puts("{\"case\":\"rejected-streams\",\"cases\":6}");
+}
 int main(void) {
     overflow();for(unsigned i=0;i<3;i++)stop_case(i);for(unsigned i=0;i<4;i++)fault(i);cancel_case();
     const unsigned durations[]={200,500,1000,2000};
@@ -443,5 +507,7 @@ int main(void) {
     duration_integrity();
     bounded_pump();
     default_lookup_cases();
-    puts("{\"passed\":true,\"cases\":88,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
+    record_targets();
+    rejected_streams();
+    puts("{\"passed\":true,\"cases\":100,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
 }
