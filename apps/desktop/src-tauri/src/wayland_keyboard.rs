@@ -28,6 +28,9 @@
 //! does, and there it would change nothing. A Sway that doesn't offer it, or
 //! refuses it, is asked no more by this process, whose pastes go through
 //! VOCO's uinput keyboard, as before.
+//!
+//! On Cinnamon VOCO asks only for the seat's keymap, to learn which key is
+//! Shift there (`shift_key`), and its uinput keyboard types.
 
 use std::io;
 use std::os::fd::AsRawFd;
@@ -55,6 +58,7 @@ const KEYBOARD_CAPABILITY: u32 = 2;
 const KEYMAP_LIMIT: u32 = 4 << 20;
 /// The xkb key codes of the two keys, evdev's and the 8 a keymap adds.
 const SHIFT_KEYCODE: u32 = 42 + 8;
+const RIGHT_SHIFT_KEYCODE: u32 = 54 + 8;
 /// The keysyms of Shift_L and Insert, for a keymap that writes them as numbers.
 const SHIFT_L_KEYSYM: u32 = 0xffe1;
 const INSERT_KEYSYM: u32 = 0xff63;
@@ -142,16 +146,14 @@ fn has_paste_keys(keymap: &str) -> bool {
         && key_has_symbol(keymap, "<INS>", "Insert", INSERT_KEYSYM)
 }
 
-/// Makes VOCO's keyboard on the compositor's first seat, with that seat's
-/// keymap.
-fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
-    wire.list_globals()?;
-    let (Some((seat, seat_version)), Some((manager, _))) =
-        (wire.global("wl_seat"), wire.global(MANAGER_INTERFACE))
-    else {
-        return Ok(Offer::Never);
-    };
-    let seat_version = seat_version.min(SEAT_VERSION);
+/// The keymap of the compositor's first seat, once its globals are listed: the
+/// file it came in, its size and its text. `None` where the seat has no
+/// keyboard, or gives no keymap VOCO reads.
+fn seat_keymap(
+    wire: &mut Wire,
+    seat: u32,
+    seat_version: u32,
+) -> io::Result<Option<(std::fs::File, u32, String)>> {
     wire.bind(seat, "wl_seat", seat_version, SEAT)?;
     // wl_seat.capabilities, the last of them
     let capabilities = wire
@@ -163,7 +165,7 @@ fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
         .unwrap_or(0);
     // Asking a seat that never had a keyboard for one is an error.
     if capabilities & KEYBOARD_CAPABILITY == 0 {
-        return Ok(Offer::NotNow);
+        return Ok(None);
     }
     // wl_seat.get_keyboard
     wire.send(SEAT, 1, &[Arg::Uint(SEAT_KEYBOARD)])?;
@@ -180,13 +182,97 @@ fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
         }
     }
     let Some((keymap, size)) = keymap.filter(|(_, size)| *size <= KEYMAP_LIMIT) else {
-        return Ok(Offer::NotNow);
+        return Ok(None);
     };
     let mut text = vec![0; size as usize];
     keymap.read_exact_at(&mut text, 0)?;
-    if !has_paste_keys(&String::from_utf8_lossy(&text)) {
-        return Ok(Offer::NotNow);
+    let text = String::from_utf8_lossy(&text).into_owned();
+    Ok(Some((keymap, size, text)))
+}
+
+/// Whether the key `name` is a Shift key in every layout of the keymap: a
+/// layout's first symbol is what the key does when pressed alone, as in
+/// `key <LFSH> { [ Shift_L ] };` or
+/// `key <LFSH> { symbols[1]= [ Shift_L, ISO_Next_Group ] };`. `None` where
+/// the keymap doesn't say.
+fn is_shift(keymap: &str, name: &str) -> Option<bool> {
+    let block = keymap.match_indices(name).find_map(|(at, _)| {
+        let after = keymap[at + name.len()..].trim_start();
+        (keymap[..at].trim_end().ends_with("key") && after.starts_with('{'))
+            .then(|| after.split("};").next())
+            .flatten()
+    })?;
+    let layouts: Vec<&str> = if block.contains("symbols[") {
+        block
+            .split("symbols[")
+            .skip(1)
+            .filter_map(|layout| layout.split_once('=').map(|(_, symbols)| symbols))
+            .collect()
+    } else {
+        vec![&block[1..]]
+    };
+    let mut every = None;
+    for layout in layouts {
+        let symbols = layout.trim_start().strip_prefix('[')?;
+        let first = symbols.split([',', ']']).next()?.trim();
+        let shift = matches!(first, "Shift_L" | "Shift_R" | "0xffe1" | "0xffe2");
+        every = Some(every.unwrap_or(true) && shift);
     }
+    every
+}
+
+/// The Shift key a keymap calls for: the right one only where the left one is
+/// something else and the right one is Shift, as with the desktop's option to
+/// switch layouts with the left Shift. Anything the keymap leaves unsaid keeps
+/// the left one.
+fn shift_key_in(keymap: &str) -> KeyCode {
+    let at = |name, code| keycode(keymap, name) == Some(code);
+    if at("<LFSH>", SHIFT_KEYCODE)
+        && at("<RTSH>", RIGHT_SHIFT_KEYCODE)
+        && is_shift(keymap, "<LFSH>") == Some(false)
+        && is_shift(keymap, "<RTSH>") == Some(true)
+    {
+        KeyCode::KEY_RIGHTSHIFT
+    } else {
+        KeyCode::KEY_LEFTSHIFT
+    }
+}
+
+fn read_shift_key(wire: &mut Wire) -> io::Result<KeyCode> {
+    wire.list_globals()?;
+    let Some((seat, version)) = wire.global("wl_seat") else {
+        return Ok(KeyCode::KEY_LEFTSHIFT);
+    };
+    let keymap = seat_keymap(wire, seat, version.min(SEAT_VERSION))?;
+    Ok(keymap.map_or(KeyCode::KEY_LEFTSHIFT, |(_, _, text)| shift_key_in(&text)))
+}
+
+/// The key that is Shift in this session's layouts now, asked of the
+/// compositor on a connection of its own. The left one where it can't say.
+pub fn shift_key() -> KeyCode {
+    Wire::connect()
+        .and_then(|mut wire| read_shift_key(&mut wire))
+        .unwrap_or_else(|error| {
+            log::warn!("The compositor gave VOCO no keymap: {error}");
+            KeyCode::KEY_LEFTSHIFT
+        })
+}
+
+/// Makes VOCO's keyboard on the compositor's first seat, with that seat's
+/// keymap.
+fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
+    wire.list_globals()?;
+    let (Some((seat, seat_version)), Some((manager, _))) =
+        (wire.global("wl_seat"), wire.global(MANAGER_INTERFACE))
+    else {
+        return Ok(Offer::Never);
+    };
+    let seat_version = seat_version.min(SEAT_VERSION);
+    let Some((keymap, size, _)) =
+        seat_keymap(wire, seat, seat_version)?.filter(|(_, _, text)| has_paste_keys(text))
+    else {
+        return Ok(Offer::NotNow);
+    };
     if seat_version >= RELEASE_VERSION {
         // wl_keyboard.release
         wire.send(SEAT_KEYBOARD, 0, &[])?;
@@ -304,6 +390,7 @@ pub fn paste() -> Result<Instant, PasteError> {
     };
     let made = *made;
     let result = gesture(
+        KeyCode::KEY_LEFTSHIFT,
         |code, value| {
             key(wire, code, value, made.elapsed().as_millis() as u32)
                 .map_err(|error| error.to_string())
@@ -483,6 +570,7 @@ mod tests {
         let (mut wire, served) = compositor(SWAY);
         assert_eq!(make_keyboard(&mut wire).unwrap(), Offer::Made);
         let inserted = gesture(
+            KeyCode::KEY_LEFTSHIFT,
             |code, value| key(&mut wire, code, value, 1).map_err(|error| error.to_string()),
             || None,
             |_| {},
@@ -568,6 +656,7 @@ mod tests {
         assert_eq!(make_keyboard(&mut wire).unwrap(), Offer::Made);
         for _ in 0..3 {
             gesture(
+                KeyCode::KEY_LEFTSHIFT,
                 |code, value| key(&mut wire, code, value, 1).map_err(|error| error.to_string()),
                 || None,
                 |_| std::thread::sleep(KEY_GAP),
@@ -637,6 +726,73 @@ mod tests {
         assert!(has_paste_keys(numbers));
         assert!(!has_paste_keys(&numbers.replace("0xff63", "0xff64")));
         assert!(!has_paste_keys(&numbers.replace("0xffe1", "0xffe3")));
+    }
+
+    /// A keymap with the two Shift keys as given, each the text between the
+    /// key's braces.
+    fn shifts(left: &str, right: &str) -> String {
+        format!("xkb_keymap {{\nxkb_keycodes \"(unnamed)\" {{\n\t<LFSH>               = 50;\n\t<RTSH>               = 62;\n}};\nxkb_symbols \"(unnamed)\" {{\n\tkey <LFSH>               {{{left}}};\n\tkey <RTSH>               {{{right}}};\n\tmodifier_map Shift {{ <LFSH>, <RTSH> }};\n}};\n}};\n")
+    }
+
+    #[test]
+    fn the_right_shift_is_used_only_where_the_left_one_is_not_shift() {
+        const LEFT: KeyCode = KeyCode::KEY_LEFTSHIFT;
+        const RIGHT: KeyCode = KeyCode::KEY_RIGHTSHIFT;
+        let (left, right) = ("\t[         Shift_L ] ", "\t[         Shift_R ] ");
+        // The desktop's "Left Shift" option to switch layouts, and a key
+        // remapped to a letter: a plain Insert, after a "t" in the second.
+        let switches = "\t[  ISO_Next_Group ] ";
+        let letter =
+            "\n\t\ttype= \"ALPHABETIC\",\n\t\tsymbols[1]= [               t,               T ]\n\t";
+        // The options that switch with both Shifts, or Ctrl and Shift, or
+        // lock with both: pressed alone, each is still Shift.
+        let chord = "\n\t\ttype= \"PC_CONTROL_LEVEL2\",\n\t\tsymbols[1]= [         Shift_L,  ISO_Next_Group ],\n\t\tsymbols[2]= [         Shift_L,  ISO_Next_Group ]\n\t";
+        let second_layout =
+            "\n\t\tsymbols[1]= [         Shift_L ],\n\t\tsymbols[2]= [               t ]\n\t";
+        for (keymap, key) in [
+            (shifts(left, right), LEFT),
+            (shifts("\t[ 0xffe1 ] ", "\t[ 0xffe2 ] "), LEFT),
+            (shifts(chord, right), LEFT),
+            (shifts(left, switches), LEFT),
+            (shifts(switches, right), RIGHT),
+            (shifts(letter, right), RIGHT),
+            (shifts("\t[ 0x74 ] ", "\t[ 0xffe2 ] "), RIGHT),
+            (shifts(second_layout, right), RIGHT),
+            // No better key, or a keymap that doesn't say: as ever.
+            (shifts(switches, switches), LEFT),
+            (shifts("repeat= No", right), LEFT),
+            (KEYMAP.into(), LEFT),
+            (KEYMAP.replace("Shift_L", "t"), LEFT),
+            (shifts(switches, right).replace("= 62;", "= 63;"), LEFT),
+            (String::new(), LEFT),
+        ] {
+            assert_eq!(shift_key_in(&keymap), key, "{keymap}");
+        }
+    }
+
+    #[test]
+    fn the_shift_key_comes_from_the_seats_keymap_and_types_nothing() {
+        const SWITCHES: &str = "xkb_keymap {\nxkb_keycodes \"(unnamed)\" {\n\t<LFSH> = 50;\n\t<RTSH> = 62;\n};\nxkb_symbols \"(unnamed)\" {\n\tkey <LFSH> {[ ISO_Next_Group ]};\n\tkey <RTSH> {[ Shift_R ]};\n};\n};\n";
+        for (keymap, keyboard, key) in [
+            (SWITCHES, true, KeyCode::KEY_RIGHTSHIFT),
+            (KEYMAP, true, KeyCode::KEY_LEFTSHIFT),
+            (SWITCHES, false, KeyCode::KEY_LEFTSHIFT),
+        ] {
+            // Cinnamon offers no virtual keyboard protocol.
+            let (mut wire, served) = compositor(Stand {
+                keymap,
+                keyboard,
+                protocol: false,
+                ..SWAY
+            });
+            assert_eq!(read_shift_key(&mut wire).unwrap(), key);
+            drop(wire);
+            let seen = served.join().unwrap();
+            assert!(!seen.iter().any(|seen| matches!(
+                seen,
+                Seen::Key { .. } | Seen::Modifiers(..) | Seen::Keymap { .. }
+            )));
+        }
     }
 
     #[test]

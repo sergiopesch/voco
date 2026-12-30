@@ -168,7 +168,8 @@ setup checks, because its own keyboard types whenever the companion isn't
 attached.
 
 Each paste is Shift+Insert, sent as separate key events 12 ms apart; in Cinnamon
-on Wayland, Shift comes up 60 ms after Insert. Spaces
+on Wayland, Shift comes up 60 ms after Insert, and VOCO uses the right Shift where
+your layout gives the left one another job, such as switching layouts. Spaces
 travel inside the pasted text, never at a paste's edge, because Chromium's
 address bar strips the spaces around pasted text and its rich-text fields turn
 a space pasted alone into a no-break space. So while you speak, each

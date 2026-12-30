@@ -201,6 +201,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         return Err(PasteError::NoMutation(NO_XTEST.into()));
     };
     let result = gesture(
+        KeyCode::KEY_LEFTSHIFT,
         |key, value| {
             let keycode = if key == KeyCode::KEY_INSERT {
                 insert

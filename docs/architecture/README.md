@@ -338,23 +338,25 @@ clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
-keyboard", with only Shift and Insert. VOCO creates it at startup in a
-Wayland session: the compositor sees a new device only after udev and libinput
-add it, so a device made for each paste could lose its first keys. A keyboard
-created later waits until it is 500 ms old before its first key. Each key event
-goes out in its own report, 12 ms after the one before. On Cinnamon Shift comes
-up 60 ms after Insert instead. From 6.8 its compositor, Muffin, hands each key to
-IBus and gives it to the app when IBus answers, with the modifiers held at that
-moment, so Shift must outlast the answer. Just before Insert VOCO
-reads the physical keyboards' modifiers again: with one down, as when the
-shortcut is pressed to stop just as words go out, it sends no Insert, lets Shift
-up and keeps the words for the next paste. If the device stops
-accepting keys, VOCO releases Shift and drops it, and the next paste creates a
-new one. The evdev shortcut listener ignores the device by name, so its keys
-never count as the shortcut or a held modifier. Where VOCO reads no keyboard
-on KDE Plasma from 6.3, the read just before Insert asks KWin instead, leaving
-out Shift, which KWin counts for VOCO's own key. When VOCO exits, the kernel
-removes the device and releases any key it still held.
+keyboard", with only Shift and Insert. VOCO creates it at startup in a Wayland
+session: the compositor sees a new device only after udev and libinput add it,
+so a device made for each paste could lose its first keys. A keyboard created
+later waits until it is 500 ms old before its first key. Each key event goes out
+in its own report, 12 ms after the one before. On Cinnamon Shift comes up 60 ms
+after Insert instead, and VOCO reads the session's keymap first: where the left
+Shift does something else, such as switch layouts, it uses the right one, which
+its keyboard declares only on Cinnamon. From 6.8 its compositor, Muffin, hands each
+key to IBus and gives it to the app when IBus answers, with the modifiers held
+at that moment, so Shift must outlast the answer. Just before Insert VOCO reads
+the physical keyboards' modifiers again: with one down, as when the shortcut is
+pressed to stop just as words go out, it sends no Insert, lets Shift up and
+keeps the words for the next paste. If the device stops accepting keys, VOCO
+releases Shift and drops it, and the next paste creates a new one. The evdev
+shortcut listener ignores the device by name, so its keys never count as the
+shortcut or a held modifier. Where VOCO reads no keyboard on KDE Plasma from
+6.3, the read just before Insert asks KWin instead, leaving out Shift, which
+KWin counts for VOCO's own key. When VOCO exits, the kernel removes the device
+and releases any key it still held.
 
 On Hyprland and Sway the compositor's own route sends the keys, and the
 virtual keyboard only where the compositor refuses it, for the rest of that

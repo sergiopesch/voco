@@ -497,11 +497,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   process, created at startup and reused for the process lifetime, never one per
   paste: the compositor adds a new device late and could lose its first keys, so
   a device younger than 500 ms waits before its first key. It declares only Shift
-  and Insert and sends each event in its own report, 12 ms apart. On Cinnamon
-  Shift comes up 60 ms after Insert: from 6.8 Muffin passes each key through
-  IBus, then sends the app the key with the modifiers held once IBus answers, so
-  on a busy computer an earlier release made it a plain Insert, `^[[2~` in a
-  terminal, that VOCO counted as typed. It reads the
+  and Insert and sends each event in its own report, 12 ms apart. On Cinnamon it
+  declares the right Shift too, and VOCO reads the seat's keymap before each
+  paste (`shift_key` in `wayland_keyboard.rs`): it uses the right Shift only where
+  the left one is something else, such as the key that switches layouts, and the
+  right one is Shift. There Shift comes up 60 ms after Insert: from 6.8 Muffin
+  passes each key through IBus, then sends the app the key with the modifiers
+  held once IBus answers, so on a busy computer an earlier release made it a
+  plain Insert, `^[[2~` in a terminal, that VOCO counted as typed.
+  It reads the
   physical keyboards' modifiers once more just before Insert, as the portal's
   keyboard and the companion do: one that went down under its Shift would make
   the paste another chord, so Shift comes back up alone and the paste is
