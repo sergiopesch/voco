@@ -1,0 +1,111 @@
+name: Combined Mint test for issue 467
+on:
+  push:
+    branches: [test/467-mint-combined]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: f0e2cf82c2ba9cf1772a7098b2f1a8c1a6a11a14
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: 1.99.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: apps/desktop/src-tauri
+          save-if: 'false'
+      - name: Build PRs 468, 469 and 470 together
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = f0e2cf82c2ba9cf1772a7098b2f1a8c1a6a11a14
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libpulse-dev libxdo-dev
+          echo "801d20978c934569f509e201d7991921a8c9f0cdba2fdbe1794334f387de1e73  apps/desktop/src-tauri/native/native_capture_pulse.c" | sha256sum -c -
+          npm ci
+          npm run test:native-capture-callbacks
+          npm --workspace @voco/desktop run build:frontend
+          cargo build --locked --release --features custom-protocol --bin voco --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Package the separate test app and verify extraction
+        run: |
+          set -euo pipefail
+          mkdir -p stage/DEBIAN out
+          cat >stage/DEBIAN/control <<'CONTROL'
+          Package: voco-mint-test
+          Version: 2026.0.82+mint.f0e2cf82
+          Architecture: amd64
+          Maintainer: VOCO Contributors <noreply@github.com>
+          Depends: voco (>= 2026.0.82)
+          Description: Temporary VOCO microphone, paste and shortcut test for issue 467
+           Uses the installed VOCO speech runtime. No launcher or service changes.
+          CONTROL
+          app=usr/lib/voco-mint-test/voco
+          install -Dm755 apps/desktop/src-tauri/target/release/voco "stage/$app"
+          pkg=voco-mint-test_2026.0.82+mint.f0e2cf82_amd64.deb
+          doc=stage/usr/share/doc/voco-mint-test
+          install -Dm644 LICENSE "$doc/copyright"
+          install -Dm644 vendor/THIRD-PARTY-NOTICES.txt "$doc/THIRD-PARTY-NOTICES.txt"
+          for notice in vendor/glib/LICENSE vendor/{global-hotkey,tray-icon}/LICENSE-{MIT,APACHE}; do
+            install -Dm644 "$notice" "$doc/$notice"
+          done
+          cat >out/README.txt <<'NOTES'
+          VOCO issue 467 • Linux Mint Cinnamon Wayland • amd64
+          https://github.com/sergiopesch/voco/issues/467
+          Source f0e2cf82c2ba9cf1772a7098b2f1a8c1a6a11a14
+          PR 468 at 551666fd, PR 469 at c71592a1, PR 470 at 52f86cfa
+
+          This unsigned preview uses the speech runtime, history and settings of
+          your installed VOCO 2026.0.82 Debian package. It still shows 2026.0.82.
+          Use a disposable test account if possible. Changes to shortcuts and
+          settings persist. Note the original settings first. Leave any working
+          Mint keyboard binding in place. Use harmless test words only.
+
+          1. Confirm Cinnamon Wayland, xclip and the installed VOCO package.
+             Quit VOCO from the tray. Unpack the ZIP to a fresh empty folder.
+             In that folder, run this one command without sudo or installation.
+
+          sha256sum -c SHA256SUMS && dpkg-deb -x voco-mint-test_2026.0.82+mint.f0e2cf82_amd64.deb test-app && ./test-app/usr/lib/voco-mint-test/voco
+
+          2. Leave that terminal open. In a blank text editor, start and stop
+             dictation from the tray. Check that recording starts, the correct
+             mic is used and the words appear exactly once. Repeat several times.
+          3. In Change shortcut, check that the first key reaches the box. Try
+             an unused combination, hide and reopen the panel before saving,
+             then cancel. Check whether the draft survived until cancellation.
+          4. Optional terminal check. In a SECOND terminal run cat and press Enter.
+             Only while cat is running, dictate a few harmless words repeatedly.
+             Check for missing words, extra letters or ^[[2~. Press Enter and
+             then Ctrl+D to exit cat. Never dictate at a shell prompt.
+          5. Note the Mint and Cinnamon versions, layout, shortcut, target app,
+             any key remapper and failure counts. No personal text or audio is
+             needed. Restore any changed settings, choose Quit VOCO, then use
+             your usual launcher. Delete the unpacked test folder and ZIP.
+          NOTES
+          install -m644 out/README.txt "$doc/README.txt"
+          dpkg-deb --root-owner-group --build stage "out/$pkg"
+          dpkg-deb --info "out/$pkg"
+          dpkg-deb --contents "out/$pkg"
+          dpkg-deb --extract "out/$pkg" extracted
+          cmp "stage/$app" "extracted/$app"
+          ldd "extracted/$app" | tee libraries.txt
+          if grep -F 'not found' libraries.txt; then exit 1; fi
+          test "$("extracted/$app" --version)" = "VOCO 2026.0.82"
+          git diff --exit-code HEAD -- apps/desktop/src-tauri/native
+          sha256sum "extracted/$app"
+          cd out
+          sha256sum "$pkg" | tee SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: voco-mint-test-f0e2cf82
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
