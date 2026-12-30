@@ -135,10 +135,11 @@ const fn paste_steps(shift: KeyCode) -> [(KeyCode, i32); 4] {
 
 /// Takes the pause before `step`, any but the first, given when Insert was
 /// pressed. On Cinnamon Shift comes up once the app has read the paste. A read
-/// of PRIMARY is the app's, a terminal's, since no clipboard manager there
-/// reads it: Shift then comes up at once, because a shortcut pressed while it
-/// is down is another chord that toggles nothing. A read of CLIPBOARD can also
-/// be some clipboard manager's own, so Shift then stays CINNAMON_SHIFT_HOLD.
+/// of PRIMARY is almost always the app's, a terminal's: Shift then comes up at
+/// once, because a shortcut pressed while it is down is another chord that
+/// toggles nothing. A read of CLIPBOARD is often some clipboard manager's own,
+/// so Shift then stays CINNAMON_SHIFT_HOLD. Neither read says whose it was, so
+/// neither lets the next copy go early (insertion.rs, settle).
 fn pause_before(
     step: (KeyCode, i32),
     cinnamon: bool,
@@ -175,6 +176,8 @@ const WENT_DOWN: &str = "A modifier key went down as VOCO typed, so it sent no p
 
 const NO_SHIFT: &str = "Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Choose another layout or layout option in your desktop's keyboard settings.";
 
+const LOCKED: &str = "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.";
+
 /// The Shift key to paste with. On Cinnamon the session's keymap decides, since
 /// Cinnamon offers the left Shift, among other keys, as the one that switches
 /// layouts: each paste would then switch the layout and press a plain Insert.
@@ -189,6 +192,7 @@ fn shift_for(
     }
     match session() {
         Some(PasteShift::Key(shift)) => Ok(shift),
+        Some(PasteShift::Locked) => Err(PasteError::NoMutation(LOCKED.into())),
         Some(PasteShift::Neither) => Err(PasteError::NoMutation(NO_SHIFT.into())),
         None => Ok(KeyCode::KEY_LEFTSHIFT),
     }
@@ -419,6 +423,10 @@ mod tests {
         assert_eq!(
             shift_for(true, || Some(PasteShift::Neither)),
             Err(PasteError::NoMutation(NO_SHIFT.into()))
+        );
+        assert_eq!(
+            shift_for(true, || Some(PasteShift::Locked)),
+            Err(PasteError::NoMutation(LOCKED.into()))
         );
     }
 

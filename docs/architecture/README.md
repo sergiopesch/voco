@@ -344,13 +344,16 @@ so a device made for each paste could lose its first keys. A keyboard created
 later waits until it is 500 ms old before its first key. Each key event goes out
 in its own report, 12 ms after the one before. On Cinnamon Shift instead
 comes up once the app has read the paste, at most 1 s after Insert, and after
-60 ms at the earliest where that read may be a clipboard manager's. From 6.8 its compositor, Muffin, hands each key to IBus and gives it to
+60 ms at the earliest where that read may be a clipboard manager's. The next
+copy there still waits until 300 ms after Insert, since xclip can't say whether
+the app or some clipboard history read. From 6.8 its compositor, Muffin, hands each key to IBus and gives it to
 the app when IBus answers, with the modifiers held at that moment, so Shift must
 outlast the answer. There VOCO also reads the session's keymap first and asks
 libxkbcommon what its paste keys would do in it. Where the left Shift does
 something else, such as switch layouts, it uses the right one, which its keyboard
 declares only on Cinnamon; where neither makes Shift+Insert, it copies and sends
-nothing and says so. Just before Insert VOCO reads
+nothing and says so. A layout option can take Shift away only while Caps Lock is
+on, so VOCO also looks at the keyboards' lock lights. Just before Insert VOCO reads
 the physical keyboards' modifiers again: with one down, as when the shortcut is
 pressed to stop just as words go out, it sends no Insert, lets Shift up and
 keeps the words for the next paste. If the device stops accepting keys, VOCO

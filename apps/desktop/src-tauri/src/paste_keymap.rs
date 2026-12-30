@@ -6,13 +6,15 @@
 //! toolkit take their keys from, what each step of its paste would do: Shift
 //! and nothing else goes down, Insert is Insert under it, and nothing is left
 //! held, locked or switched afterwards, in every layout of the keymap, since
-//! a keymap doesn't say which of them is in use.
+//! a keymap doesn't say which of them is in use. Caps Lock and Num Lock count
+//! too: an option can make a Shift key release Caps Lock instead while it is on.
 //!
 //! GTK loads the library in every Wayland session, so VOCO opens the same one
 //! rather than linking it. Without it, or with a keymap it can't read, there
 //! is no answer.
 
 use std::ffi::{c_char, c_int, c_void, CStr};
+use std::path::Path;
 use std::sync::OnceLock;
 
 use evdev::KeyCode;
@@ -22,8 +24,62 @@ use evdev::KeyCode;
 pub enum PasteShift {
     /// This key and Insert paste. The left one wherever it does.
     Key(KeyCode),
+    /// Neither while Caps Lock or Num Lock is as it is now, and one of them
+    /// once both are off.
+    Locked,
     /// With either key the gesture would be some other command.
     Neither,
+}
+
+/// Which lock keys are on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Locks {
+    pub caps: bool,
+    pub num: bool,
+}
+
+impl Locks {
+    const ALL: [Self; 4] = [
+        Self {
+            caps: false,
+            num: false,
+        },
+        Self {
+            caps: true,
+            num: false,
+        },
+        Self {
+            caps: false,
+            num: true,
+        },
+        Self {
+            caps: true,
+            num: true,
+        },
+    ];
+
+    /// As the keyboards' lights show them, which the desktop sets. A light
+    /// there is none of counts as off.
+    pub fn now() -> Self {
+        Self::lit(Path::new("/sys/class/leds"))
+    }
+
+    fn lit(lights: &Path) -> Self {
+        let mut locks = Self::default();
+        for light in std::fs::read_dir(lights).into_iter().flatten().flatten() {
+            let name = light.file_name();
+            let lock = match name.to_string_lossy().rsplit_once("::") {
+                Some((_, "capslock")) => &mut locks.caps,
+                Some((_, "numlock")) => &mut locks.num,
+                _ => continue,
+            };
+            *lock |=
+                std::fs::read_to_string(light.path().join("brightness")).is_ok_and(|brightness| {
+                    brightness.trim().parse().is_ok_and(|level: u32| level > 0)
+                });
+        }
+        locks
+    }
 }
 
 /// Every evdev keymap adds 8 to the kernel's key codes.
@@ -123,8 +179,9 @@ impl Drop for Owned {
     }
 }
 
-/// The Shift key that pastes in this keymap. `None` where it can't be told.
-pub fn paste_shift(keymap: &str) -> Option<PasteShift> {
+/// The Shift key that pastes in this keymap with `locks` on: the first one that
+/// does whatever is locked, or else that does now. `None` where it can't be told.
+pub fn paste_shift(keymap: &str, locks: Locks) -> Option<PasteShift> {
     let xkb = library()?;
     let text = keymap.trim_end_matches('\0');
     // SAFETY: each object outlives the calls made with it, and the buffer is
@@ -142,21 +199,47 @@ pub fn paste_shift(keymap: &str) -> Option<PasteShift> {
         if layouts == 0 {
             return None;
         }
-        for key in [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_RIGHTSHIFT] {
-            let mut pastes = true;
+        let lock = |on: bool, name: &CStr| {
+            on.then(|| 1_u32.checked_shl(index(name)))
+                .flatten()
+                .unwrap_or(0)
+        };
+        let pastes = |key, locks: Locks| {
+            let locked = lock(locks.caps, c"Lock") | lock(locks.num, c"Mod2");
             for layout in 0..layouts {
-                pastes &= pastes_in(xkb, &keymap, shift, key, layout)?;
+                if !pastes_in(xkb, &keymap, shift, key, layout, locked)? {
+                    return Some(false);
+                }
             }
-            if pastes {
-                return Some(PasteShift::Key(key));
+            Some(true)
+        };
+        let first = |states: &[Locks]| {
+            for key in [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_RIGHTSHIFT] {
+                let mut all = true;
+                for locks in states {
+                    all &= pastes(key, *locks)?;
+                }
+                if all {
+                    return Some(Some(key));
+                }
             }
+            Some(None)
+        };
+        if let Some(key) = first(&Locks::ALL)? {
+            return Some(PasteShift::Key(key));
         }
-        Some(PasteShift::Neither)
+        if let Some(key) = first(&[locks])? {
+            return Some(PasteShift::Key(key));
+        }
+        Some(match first(&[Locks::default()])? {
+            Some(_) => PasteShift::Locked,
+            None => PasteShift::Neither,
+        })
     }
 }
 
 /// Whether VOCO's gesture with `key` as Shift is Shift+Insert, and only that,
-/// in `layout`.
+/// in `layout` with the modifiers `locked` locked.
 ///
 /// # Safety
 /// `keymap` is a keymap of this library.
@@ -166,9 +249,10 @@ unsafe fn pastes_in(
     shift: u32,
     key: KeyCode,
     layout: u32,
+    locked: u32,
 ) -> Option<bool> {
     let state = Owned::new((xkb.state_new)(keymap.0), xkb.state_unref)?;
-    (xkb.state_update_mask)(state.0, 0, 0, 0, 0, 0, layout);
+    (xkb.state_update_mask)(state.0, 0, 0, locked, 0, 0, layout);
     let code = |key: KeyCode| u32::from(key.code()) + KEYCODE_OFFSET;
     let held = || {
         (
@@ -177,16 +261,18 @@ unsafe fn pastes_in(
         )
     };
     // The symbol an app sees for a key pressed now, before the key itself
-    // changes anything. A key with several symbols is none of VOCO's.
+    // changes anything. 0 for none, which types nothing. A key with several
+    // symbols is none of VOCO's.
     let symbol = |key: KeyCode| {
         let mut symbols = std::ptr::null();
         match (xkb.state_key_get_syms)(state.0, code(key), &mut symbols) {
+            0 => Some(0),
             1 => Some(*symbols),
             _ => None,
         }
     };
     let at_rest = held();
-    if !matches!(symbol(key), Some(SHIFT_L | SHIFT_R | LEVEL2_LATCH)) {
+    if !matches!(symbol(key), Some(0 | SHIFT_L | SHIFT_R | LEVEL2_LATCH)) {
         return Some(false);
     }
     (xkb.state_update_key)(state.0, code(key), DOWN);
@@ -210,6 +296,10 @@ mod tests {
     const RIGHT: Option<PasteShift> = Some(PasteShift::Key(KeyCode::KEY_RIGHTSHIFT));
     const NEITHER: Option<PasteShift> = Some(PasteShift::Neither);
 
+    fn unlocked(keymap: &str) -> Option<PasteShift> {
+        paste_shift(keymap, Locks::default())
+    }
+
     /// A whole keymap of VOCO's keys and T, with each key's symbols and
     /// modifiers as given, the text between the key's braces.
     fn keymap(left: &str, right: &str, insert: &str, modifiers: &str) -> String {
@@ -219,6 +309,7 @@ xkb_keycodes "voco" {{ minimum = 8; maximum = 255; <LFSH> = 50; <RTSH> = 62; <IN
 xkb_types "voco" {{
   type "ONE_LEVEL" {{ modifiers = none; level_name[1] = "Any"; }};
   type "TWO_LEVEL" {{ modifiers = Shift; map[Shift] = 2; level_name[1] = "Base"; level_name[2] = "Shift"; }};
+  type "ALPHABETIC" {{ modifiers = Shift+Lock; map[Shift] = 2; map[Lock] = 2; level_name[1] = "Base"; level_name[2] = "Caps"; }};
   type "PC_CONTROL_LEVEL2" {{ modifiers = Control; map[Control] = 2; level_name[1] = "Base"; level_name[2] = "Control"; }};
 }};
 xkb_compatibility "voco" {{
@@ -226,6 +317,7 @@ xkb_compatibility "voco" {{
   interpret Shift_Lock+AnyOf(Shift+Lock) {{ action = LockMods(modifiers = Shift); }};
   interpret ISO_Level2_Latch+Exactly(Shift) {{ useModMapMods = level1; action = LatchMods(modifiers = Shift, clearLocks, latchToLock); }};
   interpret ISO_Next_Group+AnyOfOrNone(all) {{ useModMapMods = level1; action = LockGroup(group = +1); }};
+  interpret Caps_Lock+AnyOfOrNone(all) {{ action = LockMods(modifiers = Lock); }};
   interpret Any+Exactly(Lock) {{ action = LockMods(modifiers = Lock); }};
   interpret Any+AnyOf(all) {{ action = SetMods(modifiers = modMapMods, clearLocks); }};
 }};
@@ -258,13 +350,13 @@ xkb_symbols "voco" {{
             ("[ Shift_L ], [ Shift_L ]", R),
         ] {
             assert_eq!(
-                paste_shift(&keymap(left, right, I, BOTH)),
+                unlocked(&keymap(left, right, I, BOTH)),
                 LEFT,
                 "{left} {right}"
             );
         }
         // As Muffin sends it, with the text's end.
-        assert_eq!(paste_shift(&(keymap(L, R, I, BOTH) + "\0")), LEFT);
+        assert_eq!(unlocked(&(keymap(L, R, I, BOTH) + "\0")), LEFT);
     }
 
     #[test]
@@ -282,7 +374,7 @@ xkb_symbols "voco" {{
             // More than one symbol for one press.
             "[ { Shift_L, t } ]",
         ] {
-            assert_eq!(paste_shift(&keymap(left, R, I, BOTH)), RIGHT, "{left}");
+            assert_eq!(unlocked(&keymap(left, R, I, BOTH)), RIGHT, "{left}");
         }
     }
 
@@ -290,10 +382,10 @@ xkb_symbols "voco" {{
     fn a_key_called_shift_that_holds_something_else_never_pastes() {
         // The review's keymap: Shift_R by name, Control by what it does.
         let control = "modifier_map Control { <RTSH> }; modifier_map Shift { <LFSH> };";
-        assert_eq!(paste_shift(&keymap("[ t, T ]", R, I, control)), NEITHER);
-        assert_eq!(paste_shift(&keymap(L, R, I, control)), LEFT);
+        assert_eq!(unlocked(&keymap("[ t, T ]", R, I, control)), NEITHER);
+        assert_eq!(unlocked(&keymap(L, R, I, control)), LEFT);
         let left_controls = "modifier_map Control { <LFSH> }; modifier_map Shift { <RTSH> };";
-        assert_eq!(paste_shift(&keymap(L, R, I, left_controls)), RIGHT);
+        assert_eq!(unlocked(&keymap(L, R, I, left_controls)), RIGHT);
         // An action of its own, whatever the modifier map says; Shift and
         // another modifier together; and no modifier at all.
         for right in [
@@ -303,12 +395,12 @@ xkb_symbols "voco" {{
             "[ Shift_R ], actions[1] = [ NoAction() ]",
         ] {
             assert_eq!(
-                paste_shift(&keymap("[ t, T ]", right, I, BOTH)),
+                unlocked(&keymap("[ t, T ]", right, I, BOTH)),
                 NEITHER,
                 "{right}"
             );
         }
-        assert_eq!(paste_shift(&keymap("[ t, T ]", R, I, "")), NEITHER);
+        assert_eq!(unlocked(&keymap("[ t, T ]", R, I, "")), NEITHER);
     }
 
     #[test]
@@ -320,28 +412,94 @@ xkb_symbols "voco" {{
             ("[ Shift_L ], [ t, T ]", "[ t, T ], [ Shift_R ]"),
         ] {
             assert_eq!(
-                paste_shift(&keymap(left, right, I, BOTH)),
+                unlocked(&keymap(left, right, I, BOTH)),
                 NEITHER,
                 "{left} {right}"
             );
         }
         for insert in ["[ Delete ]", "[ Insert, Delete ]", "[ NoSymbol ]"] {
-            assert_eq!(
-                paste_shift(&keymap(L, R, insert, BOTH)),
-                NEITHER,
-                "{insert}"
-            );
+            assert_eq!(unlocked(&keymap(L, R, insert, BOTH)), NEITHER, "{insert}");
         }
+    }
+
+    #[test]
+    fn a_shift_key_that_releases_caps_lock_never_pastes_while_it_is_on() {
+        // The option shift:both_capslock_cancel, whole and on one key each.
+        let cancels = |name| format!("type = \"ALPHABETIC\", [ {name}, Caps_Lock ]");
+        let (left, right) = (cancels("Shift_L"), cancels("Shift_R"));
+        let caps = |num| Locks { caps: true, num };
+        for num in [false, true] {
+            let both = keymap(&left, &right, I, BOTH);
+            assert_eq!(paste_shift(&both, Locks { caps: false, num }), LEFT);
+            assert_eq!(paste_shift(&both, caps(num)), Some(PasteShift::Locked));
+            // One key that pastes whatever is locked goes before one that doesn't.
+            assert_eq!(unlocked(&keymap(&left, R, I, BOTH)), RIGHT);
+            assert_eq!(paste_shift(&keymap(&left, R, I, BOTH), caps(num)), RIGHT);
+            assert_eq!(paste_shift(&keymap(L, &right, I, BOTH), caps(num)), LEFT);
+            // With no key left in any state, the lock isn't what to change.
+            let neither = keymap("[ t, T ]", "[ ISO_Next_Group ]", I, BOTH);
+            assert_eq!(paste_shift(&neither, caps(num)), NEITHER);
+        }
+        // An Insert that is none under Shift and Caps Lock together.
+        let insert = "type = \"ALPHABETIC\", [ NoSymbol, Insert ]";
+        let map = keymap(L, R, insert, BOTH);
+        assert_eq!(unlocked(&map), LEFT);
+        assert_eq!(paste_shift(&map, caps(false)), Some(PasteShift::Locked));
+    }
+
+    #[test]
+    fn a_shift_key_that_ends_caps_lock_when_pressed_alone_pastes() {
+        // The option shift:breaks_caps: Insert goes down under the key, so
+        // Caps Lock stays, and the key has no symbol while it is on.
+        let breaks = "type = \"ALPHABETIC\", [ Shift_L ], actions[1] = [ SetMods(modifiers = Shift), SetMods(modifiers = Shift+Lock, clearLocks) ]";
+        let map = keymap(breaks, "[ t, T ]", I, BOTH);
+        for locks in Locks::ALL {
+            assert_eq!(paste_shift(&map, locks), LEFT, "{locks:?}");
+        }
+    }
+
+    #[test]
+    fn the_keyboards_lights_say_which_locks_are_on() {
+        let lights = std::env::temp_dir().join(format!("voco-lights-{}", std::process::id()));
+        let light = |name: &str, level: &str| {
+            let folder = lights.join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("brightness"), level).unwrap();
+        };
+        let lit = || Locks::lit(&lights);
+        assert_eq!(Locks::lit(&lights.join("none")), Locks::default());
+        light("input3::capslock", "0\n");
+        light("input3::numlock", "1\n");
+        light("input3::scrolllock", "1\n");
+        light("tpacpi::kbd_backlight", "2\n");
+        assert_eq!(
+            lit(),
+            Locks {
+                caps: false,
+                num: true
+            }
+        );
+        // A second keyboard, and a light that is brighter than on.
+        light("input7::capslock", "255\n");
+        assert_eq!(
+            lit(),
+            Locks {
+                caps: true,
+                num: true
+            }
+        );
+        std::fs::remove_dir_all(&lights).unwrap();
     }
 
     #[test]
     fn a_keymap_that_cannot_be_read_gives_no_answer() {
         for text in ["", "\0", "xkb_keymap {", "not a keymap"] {
-            assert_eq!(paste_shift(text), None, "{text}");
+            assert_eq!(unlocked(text), None, "{text}");
         }
     }
 
-    /// Every keymap in the folder `VOCO_TEST_KEYMAPS`, one line for each.
+    /// Every keymap in the folder `VOCO_TEST_KEYMAPS`, one line for each: the
+    /// key with no lock on, Caps Lock, Num Lock and both.
     /// `research/mint-wayland-2026-12/validation/lab/stock-layouts.sh` makes
     /// the folder from the layouts and options a system ships.
     #[test]
@@ -355,10 +513,10 @@ xkb_symbols "voco" {{
         files.sort();
         for file in files {
             let text = std::fs::read_to_string(&file).unwrap();
+            let shifts = Locks::ALL.map(|locks| paste_shift(&text, locks));
             println!(
-                "KEYMAP {} {:?}",
-                file.file_name().unwrap().to_string_lossy(),
-                paste_shift(&text)
+                "KEYMAP {} {shifts:?}",
+                file.file_name().unwrap().to_string_lossy()
             );
         }
     }

@@ -295,8 +295,8 @@ fn validate_text(text: &str) -> Result<(), InsertionError> {
 
 /// A paste whose keys went out, and whose read by the app VOCO doesn't know of.
 struct Unread {
-    /// When its keys had been sent.
-    sent: Instant,
+    /// The earliest that the next copy may replace its text.
+    ready: Instant,
     /// On X11, the helpers that hold its text, with the time its keys were
     /// started: they report each read, though not whose.
     held: Option<(SelectionOwners, Instant)>,
@@ -315,7 +315,7 @@ fn elapsed_ms(started: Instant) -> u64 {
 }
 
 /// Give the previous recipient time to read the clipboard before replacing it:
-/// PASTE_SETTLE after the keys, and on X11 until a helper has answered a
+/// until `ready` (settle_from), PASTE_SETTLE after the keys, and on X11 until a helper has answered a
 /// request since those keys were started, at most READ_TIMEOUT after that. An
 /// app that reads later than PASTE_SETTLE would otherwise paste the next copy's
 /// text. A read only ever lengthens the wait: no compositor reads each new
@@ -326,7 +326,7 @@ fn settle(last_paste: Option<&Unread>) -> u64 {
         return 0;
     };
     let started = Instant::now();
-    let wait = PASTE_SETTLE.saturating_sub(unread.sent.elapsed());
+    let wait = unread.ready.saturating_duration_since(started);
     if !wait.is_zero() {
         std::thread::sleep(wait);
     }
@@ -425,7 +425,12 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
             .map(|(clipboard_ms, keyboard_ms)| (clipboard_ms, keyboard_ms, PasteRead::Unobserved))
         }
     };
-    *last_paste = settle_from(result.as_ref().ok().map(|(_, _, read)| *read), held);
+    let cinnamon = crate::is_cinnamon_desktop(&crate::current_desktop());
+    *last_paste = settle_from(
+        result.as_ref().ok().map(|(_, _, read)| *read),
+        held,
+        cinnamon,
+    );
     let (clipboard_ms, keyboard_ms, read) = result?;
     Ok(InsertionResult {
         paste_metrics: PasteMetrics {
@@ -476,27 +481,31 @@ impl PasteRead {
 
 /// What the next copy must wait for. Once the app has read the paste, or
 /// READ_TIMEOUT has passed since its Insert press, nothing is left to wait for;
-/// after a failure some keys may have been sent. `held` is an X11 paste's
-/// helpers with the time its keys were started.
+/// after a failure some keys may have been sent. On Cinnamon a read ends no
+/// wait: it can be a clipboard history's, and an app that reads after it would
+/// paste the next copy's text, losing this one. The next copy there waits as
+/// long as it would without a read. `held` is an X11 paste's helpers with the
+/// time its keys were started.
 fn settle_from(
     read: Option<PasteRead>,
     held: Option<(SelectionOwners, Instant)>,
+    cinnamon: bool,
 ) -> Option<Unread> {
-    match read {
-        Some(PasteRead::Read(_) | PasteRead::None) => None,
-        Some(PasteRead::Unobserved) | None => Some(Unread {
-            sent: Instant::now(),
-            held,
-        }),
-    }
+    let ready = match read {
+        Some(PasteRead::Read(read)) if cinnamon => read.inserted + READ_TIMEOUT,
+        Some(PasteRead::Read(_) | PasteRead::None) => return None,
+        Some(PasteRead::Unobserved) | None => Instant::now() + PASTE_SETTLE,
+    };
+    Some(Unread { ready, held })
 }
 
 /// What the clipboard helpers say about an app reading a paste.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reads {
-    /// GNOME and Cinnamon Wayland: xclip reports each request it answers, and
-    /// the clipboard manager of Mutter, or of Muffin, its fork, reads a new CLIPBOARD once, right after the copy, so
-    /// the next read is the app's.
+    /// GNOME and Cinnamon Wayland: xclip reports each request it answers. The
+    /// clipboard manager of Mutter, or of Muffin, its fork, reads a new
+    /// CLIPBOARD once, right after the copy, so the next read is taken for the
+    /// app's. On Cinnamon it only lets Shift up (settle_from).
     Told,
     /// X11: xclip reports the same, but another program's read can't be told
     /// from the app's.
@@ -1553,12 +1562,12 @@ mod tests {
 
     #[test]
     fn next_copy_waits_only_for_the_remaining_settle_interval() {
-        let unread = |sent| Unread { sent, held: None };
+        let unread = |ready| Unread { ready, held: None };
         assert_eq!(settle(None), 0);
-        let settled = Instant::now().checked_sub(PASTE_SETTLE).unwrap();
-        assert_eq!(settle(Some(&unread(settled))), 0);
+        assert_eq!(settle(Some(&unread(Instant::now()))), 0);
         let started = Instant::now();
-        assert!(settle(Some(&unread(started))) >= PASTE_SETTLE.as_millis() as u64);
+        let unobserved = settle_from(Some(PasteRead::Unobserved), None, true);
+        assert!(settle(unobserved.as_ref()) >= PASTE_SETTLE.as_millis() as u64 - 1);
         assert!(started.elapsed() >= PASTE_SETTLE);
     }
 
@@ -2085,7 +2094,7 @@ mod tests {
         assert!(read.after >= Duration::from_millis(10));
         assert!(elapsed < READ_TIMEOUT, "{elapsed:?}");
         assert_eq!(
-            settle(settle_from(Some(PasteRead::Read(read)), None).as_ref()),
+            settle(settle_from(Some(PasteRead::Read(read)), None, false).as_ref()),
             0
         );
         assert_eq!(
@@ -2094,6 +2103,35 @@ mod tests {
         );
         release(&program);
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_read_on_cinnamon_never_lets_the_next_copy_replace_the_text_early() {
+        let program = fake_xclip("other-reader-paste");
+        let _folder = Folder::of(&program);
+        let mut inserted = Instant::now();
+        let (_, _, read) = observed_transaction(
+            program.to_str().unwrap(),
+            "Synthetic phrase.",
+            || {
+                served_once(&program);
+                Ok(())
+            },
+            |_| {
+                // A clipboard history reads PRIMARY before the app does.
+                inserted = Instant::now();
+                signal(&program, Selection::Primary, "serve");
+                Ok(Some(inserted))
+            },
+        )
+        .unwrap();
+        assert!(matches!(read, PasteRead::Read(read) if read.selection == Selection::Primary));
+        assert!(inserted.elapsed() < READ_TIMEOUT);
+        settle(settle_from(Some(read), None, true).as_ref());
+        assert!(inserted.elapsed() >= READ_TIMEOUT);
+        // Later than that, nothing more is waited for.
+        assert_eq!(settle(settle_from(Some(read), None, true).as_ref()), 0);
+        release(&program);
     }
 
     #[test]
@@ -2113,7 +2151,7 @@ mod tests {
         .unwrap();
         assert_eq!(read, PasteRead::Unobserved);
         let started = Instant::now();
-        settle(settle_from(Some(read), None).as_ref());
+        settle(settle_from(Some(read), None, false).as_ref());
         assert!(started.elapsed() >= PASTE_SETTLE);
         release(&program);
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
@@ -2151,7 +2189,7 @@ mod tests {
             b"Synthetic phrase."
         );
         let started = Instant::now();
-        settle(settle_from(Some(read), None).as_ref());
+        settle(settle_from(Some(read), None, false).as_ref());
         assert!(started.elapsed() >= PASTE_SETTLE - Duration::from_millis(5));
         release(&program);
     }
@@ -2173,7 +2211,9 @@ mod tests {
         assert_eq!(read, PasteRead::None);
         assert_eq!(read.label(), "none");
         assert!(started.elapsed() >= READ_TIMEOUT);
-        assert!(settle_from(Some(read), None).is_none());
+        // It waited as long as an app gets, on Cinnamon too.
+        assert!(settle_from(Some(read), None, false).is_none());
+        assert!(settle_from(Some(read), None, true).is_none());
         release(&program);
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
     }
@@ -2369,7 +2409,7 @@ mod tests {
             },
         )
         .unwrap();
-        settle_from(Some(PasteRead::Unobserved), Some(helpers))
+        settle_from(Some(PasteRead::Unobserved), Some(helpers), false)
     }
 
     #[test]
@@ -2448,7 +2488,7 @@ mod tests {
                 || Ok(()),
             )
             .unwrap();
-            settle_from(Some(PasteRead::Unobserved), Some(helpers))
+            settle_from(Some(PasteRead::Unobserved), Some(helpers), false)
         };
         let (_, keys_started) = unread.as_ref().unwrap().held.as_ref().unwrap();
         let keys_started = *keys_started;

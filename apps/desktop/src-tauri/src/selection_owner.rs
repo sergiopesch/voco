@@ -63,10 +63,12 @@ impl std::fmt::Display for OwnerError {
     }
 }
 
-/// A read VOCO saw after a paste's Insert press, and how long after it.
+/// A read VOCO saw after a paste's Insert press, `inserted`, and how long after
+/// it. The helper doesn't say which program read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SelectionRead {
     pub selection: Selection,
+    pub inserted: Instant,
     pub after: Duration,
 }
 
@@ -339,6 +341,7 @@ impl SelectionOwners {
             if let Some((served, selection)) = first {
                 return Some(SelectionRead {
                     selection,
+                    inserted,
                     after: served - inserted,
                 });
             }

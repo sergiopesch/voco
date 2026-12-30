@@ -384,9 +384,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   that never starts is a `no-mutation` failure whose error says when PRIMARY
   already holds the text. The keyboard that sends the keys reports when its
   Insert press went out. When Mutter's read is in by the Insert press, the
-  next answer after the press, on either selection, is the app's read: the
-  paste ends there, or 300 ms after the press with none. A read before it,
+  next answer after the press, on either selection, is taken for the app's read:
+  the paste ends there, or 300 ms after the press with none. A read before it,
   during the wait for a young keyboard or the gap after Shift, never counts.
+  xclip doesn't say who read, and a clipboard history can read first, so on
+  Cinnamon a read never lets the next copy go early: it waits until 300 ms
+  after the press all the same, or an app that reads later than the history
+  would paste the next copy's text and lose this one.
   Otherwise, and with wl-copy, the next copy waits until 150 ms after the keys.
   On X11 the copies run the same foreground xclip, CLIPBOARD first, but nothing
   there reads each new CLIPBOARD once, so a clipboard manager's read can't be
@@ -507,16 +511,22 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shift key by its name: a layout can name a key Shift_R that holds Control. The
   left Shift is used wherever Shift and nothing else goes down with it, Insert
   is Insert under it and nothing stays held, locked or switched afterwards, in
-  every layout of the keymap, since VOCO can't read which one is in use; else
-  the right one, by the same rule. Where neither passes, VOCO copies and sends
-  nothing: `no-mutation`. A keymap that can't be read keeps the left one.
+  every layout of the keymap, since VOCO can't read which one is in use, and
+  whether Caps Lock and Num Lock are on or off; else the right one, by the same
+  rule. Where neither passes in every lock state, the first that passes in the
+  present one is used: the option that makes Shift cancel Caps Lock takes Shift
+  away only while Caps Lock is on. The keyboards' lights in `/sys/class/leds`
+  say which locks are on, since Muffin tells only the focused app; a lock
+  without a light counts as off. Where neither key passes, VOCO copies and sends
+  nothing, `no-mutation`, and says when it is a lock's doing. A keymap that
+  can't be read keeps the left one.
   There Shift comes up only once the app has read the paste, at most 1 s after
   Insert: from 6.8 Muffin passes each key through IBus, then
   sends the app the key with the modifiers held once IBus answers, so with a
   slow input method or on a busy computer an earlier release made it a plain
   Insert, `^[[2~` in a terminal, that VOCO counted as typed. A read of
-  PRIMARY, a terminal's, lets Shift up at once; a read of CLIPBOARD can be some
-  clipboard manager's, so Shift then stays down 60 ms all the same, and so it
+  PRIMARY, almost always a terminal's, lets Shift up at once; a read of CLIPBOARD
+  is often some clipboard manager's, so Shift then stays down 60 ms all the same, and so it
   does where the copy can't tell of reads, as with Fedora's xclip. Never hold it
   longer than that needs: a shortcut pressed under it is another chord, which
   toggles nothing and can type its letter into the app.
@@ -853,7 +863,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   desktop's own binding reaches VOCO takes nothing away, neither the keys being
   recorded nor a shortcut typed and not saved, which Settings' unsaved-changes
   question still offers to save. Leaving the shortcut page ends the recording
-  and keeps the draft.
+  and keeps the draft. A recording covers a typed shortcut, so Apply does
+  nothing until it ends: never save what the field doesn't show.
 - The GNOME Wayland companion is recommended, not required. Without it the focused
   app also receives the chord (on Alt+D browsers focus the address bar and
   terminals delete a word; few apps act on Super+X), and an evdev toggle while

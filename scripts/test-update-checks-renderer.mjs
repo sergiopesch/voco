@@ -307,6 +307,30 @@ try {
     assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8']);
     results.push({ case: 'a-key-alone-says-it-needs-a-modifier', passed: true });
 
+    // A recording covers the typed draft, so nothing can apply that draft
+    // unseen: Apply does nothing until the recording has ended.
+    await button('Change shortcut').click();
+    await page.keyboard.press('Escape');
+    await recordingField.fill('Alt+F4');
+    await page.keyboard.press('Enter');
+    await recordingHelp.filter({ hasText: 'Alt+F4 closes windows.' }).waitFor();
+    await recordingField.fill('Alt+D');
+    assert.equal(await recordingField.getAttribute('aria-invalid'), 'false', 'A changed draft is not the refused one');
+    assert.equal(await recordingHelp.filter({ hasText: 'Alt+F4' }).count(), 0);
+    await button('Record keys').click();
+    await page.keyboard.press('F8');
+    await recordingHelp.filter({ hasText: needs }).waitFor();
+    assert.equal(await button('Apply shortcut').isDisabled(), true);
+    const apply = await button('Apply shortcut').boundingBox();
+    await page.mouse.click(apply.x + apply.width / 2, apply.y + apply.height / 2);
+    assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4'], 'A covered draft is never saved');
+    await page.keyboard.press('Escape');
+    assert.equal(await recordingField.inputValue(), 'Alt+D');
+    await button('Apply shortcut').click();
+    await button('Change shortcut').waitFor();
+    assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4', 'Alt+D']);
+    results.push({ case: 'a-recording-never-applies-the-draft-it-covers', passed: true });
+
     // Start at login: a switch in Settings where Rust says VOCO can, saved by
     // its own patch. A refused save puts the saved setting back and says why.
     const patches = () => page.evaluate(() => window.calls.filter(([name]) => name === 'saveConfigPatch').map(([, patch]) => patch));

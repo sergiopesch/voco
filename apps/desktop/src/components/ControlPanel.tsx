@@ -1050,15 +1050,18 @@ export function ControlPanel({
                       {/* Where the desktop's own binding is the shortcut, VOCO knows no keys to show, and its saved
                           shortcut is nothing the person presses: there is nothing here to change. VOCO can learn
                           that while the editor is open. The editor then stays until the person closes it, since
-                          replacing it would take the keyboard from a recording and hide a shortcut not yet saved. */}
+                          replacing it would take the keyboard from a recording and hide a shortcut not yet saved.
+                          A recording covers the typed shortcut, so Apply waits for it to end. A press on a disabled
+                          button would end it first and then apply what nobody saw. */}
                       {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{shortcut.byHand ? `The key you bound in ${BIND_BY_HAND[shortcut.byHand].where}` : "The key you chose in your desktop's keyboard settings"}</span></div>
                         : !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
                         <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError) && !recordingShortcut} aria-describedby="voco-hotkey-feedback"
-                          onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => setHotkeyDraft(event.target.value)}
+                          onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => { setHotkeyDraft(event.target.value); setHotkeyError(null); }}
                           onKeyDown={(event) => { if (recordingShortcut) { captureShortcut(event); return; } if (event.key === "Enter") { event.preventDefault(); void saveHotkey(); } }}
                           onKeyUp={(event) => { if (recordingShortcut && isSuperKey(event)) superHeld.current = false; }} /></label>
                         <Tooltip text="Press a modifier and key; Escape cancels."><button className="voco-button voco-button--secondary" disabled={saving} onClick={beginShortcutCapture}>Record keys</button></Tooltip>
-                        {hotkeyDirty || hotkeyError ? <button className="voco-button voco-button--primary" onClick={() => void saveHotkey()} disabled={saving}>Apply shortcut</button> : null}
+                        {hotkeyDirty || hotkeyError ? <button className="voco-button voco-button--primary" disabled={saving} aria-disabled={recordingShortcut || undefined}
+                          onMouseDown={(event) => { if (recordingShortcut) event.preventDefault(); }} onClick={() => { if (!recordingShortcut) void saveHotkey(); }}>Apply shortcut</button> : null}
                         <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setEditingShortcut(false); }}>Cancel</button>
                       </div>}
                       <p className="voco-preferences__helper" id="voco-hotkey-feedback" role="status">{recordingShortcut ? needsModifier ? "Hold Ctrl, Alt or Super and press that key. Escape cancels." : "Press a modifier and key. Escape cancels."

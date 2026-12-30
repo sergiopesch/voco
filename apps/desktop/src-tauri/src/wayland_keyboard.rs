@@ -41,7 +41,7 @@ use std::time::Instant;
 
 use evdev::KeyCode;
 
-use crate::paste_keymap::{paste_shift, PasteShift};
+use crate::paste_keymap::{paste_shift, Locks, PasteShift};
 use crate::virtual_keyboard::{self, gesture, KEY_GAP};
 use crate::wayland_wire::{invalid, Arg, Wire, FIRST_OBJECT};
 
@@ -196,7 +196,7 @@ fn read_paste_shift(wire: &mut Wire) -> io::Result<Option<PasteShift>> {
         return Ok(None);
     };
     let keymap = seat_keymap(wire, seat, version.min(SEAT_VERSION))?;
-    Ok(keymap.and_then(|(_, _, text)| paste_shift(&text)))
+    Ok(keymap.and_then(|(_, _, text)| paste_shift(&text, Locks::now())))
 }
 
 /// The Shift key that pastes in this session's layouts now, asked of the
