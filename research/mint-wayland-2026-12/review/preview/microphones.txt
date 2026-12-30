@@ -1,0 +1,24 @@
+voco-mint-test_2026.0.82+mint.f0e2cf82_amd64.deb: OK
+VOCO 2026.0.82
+Server Name: PulseAudio (on PipeWire 1.0.5)
+Default Source: echo.monitor
+[]
+[(21, 's16le 2ch 44100Hz', False)]
+[]
+PASS: preview, echo.monitor, installed toggle, test source verified, stream closed
+voco-mint-test_2026.0.82+mint.f0e2cf82_amd64.deb: OK
+VOCO 2026.0.82
+Server Name: PulseAudio (on PipeWire 1.0.5)
+Default Source: 2ch_mic
+[]
+[(21, 's16le 2ch 44100Hz', False)]
+[]
+PASS: preview, 2ch_mic, installed toggle, test source verified, stream closed
+voco-mint-test_2026.0.82+mint.f0e2cf82_amd64.deb: OK
+VOCO 2026.0.82
+Server Name: PulseAudio (on PipeWire 1.0.5)
+Default Source: voco_fixture
+[]
+[(21, 's16le 2ch 44100Hz', False)]
+[]
+PASS: preview, voco_fixture, installed toggle, test source verified, stream closed

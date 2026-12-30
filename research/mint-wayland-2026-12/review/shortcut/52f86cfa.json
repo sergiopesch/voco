@@ -1,0 +1,183 @@
+{
+  "browser": "156.0.8078.79",
+  "mockNative": true,
+  "passed": true,
+  "trace": [
+    {
+      "step": "desktop reported while confirmation open",
+      "focus": "SECTION",
+      "value": "Ctrl+Alt+J",
+      "invalid": "false",
+      "hint": "Press your desktop's shortcut to dictate at your cursor.",
+      "apply": true,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "save and hide",
+      "focus": "BODY",
+      "apply": false,
+      "requests": [
+        "Ctrl+Alt+J"
+      ],
+      "stored": "Ctrl+Alt+J",
+      "surface": "hidden"
+    },
+    {
+      "step": "recording, bound",
+      "focus": "INPUT",
+      "value": "Press your shortcut…",
+      "invalid": "false",
+      "hint": "Press a modifier and key. Escape cancels.",
+      "apply": false,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "recording, pending",
+      "focus": "INPUT",
+      "value": "Press your shortcut…",
+      "invalid": "false",
+      "hint": "Press a modifier and key. Escape cancels.",
+      "apply": false,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "recording, unbound",
+      "focus": "INPUT",
+      "value": "Press your shortcut…",
+      "invalid": "false",
+      "hint": "Press a modifier and key. Escape cancels.",
+      "apply": false,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "accepted patch without a confirmed desktop binding",
+      "focus": "H2",
+      "hint": "Start dictation from the tray.",
+      "summary": "Start and stop dictation The key you chose in your desktop's keyboard settings",
+      "apply": false,
+      "requests": [
+        "Ctrl+Alt+K"
+      ],
+      "stored": "Ctrl+Alt+K",
+      "surface": "settings"
+    },
+    {
+      "step": "refused",
+      "focus": "INPUT",
+      "value": "Alt+F4",
+      "invalid": "true",
+      "hint": "Alt+F4 is reserved.",
+      "apply": true,
+      "requests": [
+        "Alt+F4"
+      ],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "bare key during retry",
+      "focus": "INPUT",
+      "value": "Press your shortcut…",
+      "invalid": "false",
+      "hint": "Hold Ctrl, Alt or Super and press that key. Escape cancels.",
+      "apply": true,
+      "requests": [
+        "Alt+F4"
+      ],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "cancel retry",
+      "focus": "INPUT",
+      "value": "Alt+F4",
+      "invalid": "true",
+      "hint": "Alt+F4 is reserved.",
+      "apply": true,
+      "requests": [
+        "Alt+F4"
+      ],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "corrected by typing, before save",
+      "focus": "INPUT",
+      "value": "Ctrl+Alt+N",
+      "invalid": "true",
+      "hint": "Alt+F4 is reserved.",
+      "apply": true,
+      "requests": [
+        "Alt+F4"
+      ],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "accepted after typing",
+      "focus": "BUTTON",
+      "hint": "Shortcut configured: Ctrl+Alt+N. Start dictation from the tray.",
+      "summary": "Start and stop dictation Ctrl+Alt+N Change shortcut",
+      "apply": false,
+      "requests": [
+        "Alt+F4",
+        "Ctrl+Alt+N"
+      ],
+      "stored": "Ctrl+Alt+N",
+      "surface": "settings"
+    },
+    {
+      "step": "recording over a draft",
+      "focus": "INPUT",
+      "value": "Press your shortcut…",
+      "invalid": "false",
+      "hint": "Press a modifier and key. Escape cancels.",
+      "apply": true,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "return from Help",
+      "focus": "H2",
+      "value": "Alt+D",
+      "invalid": "false",
+      "hint": "Press Super+X to dictate at your cursor.",
+      "apply": true,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "retry over Alt+D after F8",
+      "focus": "INPUT",
+      "value": "Press your shortcut…",
+      "invalid": "false",
+      "hint": "Hold Ctrl, Alt or Super and press that key. Escape cancels.",
+      "apply": true,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "applied while the recorder showed its prompt",
+      "focus": "BUTTON",
+      "hint": "Shortcut configured: Alt+D. Start dictation from the tray.",
+      "summary": "Start and stop dictation Alt+D Change shortcut",
+      "apply": false,
+      "requests": [
+        "Alt+D"
+      ],
+      "stored": "Alt+D",
+      "surface": "settings"
+    }
+  ]
+}

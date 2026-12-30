@@ -1,0 +1,40 @@
+Virtual keyboard reports
+32107.545461357 42 1
+32107.571498382 110 1
+32107.584240872 110 0
+32108.581004897 42 0
+32109.445996689 42 1
+32109.470541305 110 1
+32109.484801373 110 0
+32109.497255922 42 0
+32112.539799607 42 1
+32112.551549246 110 1
+32112.564594716 110 0
+32112.5762827 42 0
+32112.621150096 42 1
+32112.633167172 110 1
+32112.645555364 110 0
+32112.65862891 42 0
+VTE events
+32098.805 key-press-event 66 Caps_Lock 0
+32098.809 key-release-event 66 Caps_Lock 2
+32107.585 key-press-event 50 Caps_Lock 2
+32107.587 key-press-event 118 Insert 2
+32107.588 key-release-event 118 Insert 2
+32107.594 pty 1b5b327e b'\x1b[2~'
+32108.59 key-release-event 50 Caps_Lock 2
+32109.479 key-press-event 50 Shift_L 0
+32109.487 key-press-event 118 Insert 1
+32109.493 key-release-event 118 Insert 1
+32109.497 pty 6f20646f20796f7520686561 b'o do you hea'
+32109.498 key-release-event 50 Caps_Lock 1
+32112.541 key-press-event 50 Shift_L 0
+32112.552 key-press-event 118 Insert 1
+32112.555 pty 723f b'r?'
+32112.567 key-release-event 118 Insert 1
+32112.582 key-release-event 50 Caps_Lock 1
+32112.622 key-press-event 50 Shift_L 0
+32112.637 key-press-event 118 Insert 1
+32112.639 pty 20 b' '
+32112.648 key-release-event 118 Insert 1
+32112.66 key-release-event 50 Caps_Lock 1

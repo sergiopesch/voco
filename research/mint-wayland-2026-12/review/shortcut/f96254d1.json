@@ -1,0 +1,25 @@
+{
+  "browser": "156.0.8078.79",
+  "mockNative": true,
+  "passed": false,
+  "trace": [
+    {
+      "step": "desktop reported while confirmation open",
+      "focus": "SECTION",
+      "hint": "Press your desktop's shortcut to dictate at your cursor.",
+      "summary": "Start and stop dictation The key you chose in your desktop's keyboard settings",
+      "apply": false,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "settings"
+    },
+    {
+      "step": "save and hide",
+      "focus": "BODY",
+      "apply": false,
+      "requests": [],
+      "stored": "Super+X",
+      "surface": "hidden"
+    }
+  ]
+}

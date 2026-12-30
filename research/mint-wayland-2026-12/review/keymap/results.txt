@@ -1,0 +1,32 @@
+stock: choice=left replay=left Shift_L Insert  masks=00/01/00  groups=0/0/0
+left switches groups: choice=right replay=right Shift_R Insert  masks=00/01/00  groups=0/0/0
+both switch groups: choice=neither replay=left ISO_Next_Group Insert  masks=00/00/00  groups=0/1/1
+left types t: choice=right replay=right Shift_R Insert  masks=00/01/00  groups=0/0/0
+left is inert: choice=right replay=right Shift_R Insert  masks=00/01/00  groups=0/0/0
+right holds Control: choice=neither replay=right Shift_R Insert  masks=00/04/00  groups=0/0/0
+second layout types t: choice=right replay=right Shift_R Insert  masks=00/01/00  groups=0/0/0
+Insert remapped: choice=neither replay=left Shift_L Delete  masks=00/01/00  groups=0/0/0
+malformed input: choice=unknown
+Lock-state observations
+stock, Caps on: choice=left replay=left Shift_L Insert  masks=02/03/02  groups=0/0/0
+shift:both_capslock_cancel, Caps off: choice=left replay=left Shift_L Insert  masks=00/01/00  groups=0/0/0
+shift:both_capslock_cancel, Caps on: choice=left replay=left Caps_Lock Insert  masks=02/02/00  groups=0/0/0
+  right candidate: Caps_Lock Insert  masks=02/02/00  groups=0/0/0
+shift:breaks_caps, Caps off: choice=left replay=left Shift_L Insert  masks=00/01/00  groups=0/0/0
+shift:breaks_caps, Caps on: choice=left replay=left NoSymbol Insert  masks=02/03/02  groups=0/0/0
+custom letter, Caps on: choice=left replay=left t Insert  masks=02/02/02  groups=0/0/0
+custom Insert, Caps off: choice=left replay=left Shift_L Insert  masks=00/01/00  groups=0/0/0
+custom Insert, Caps on: choice=left replay=left Shift_L Delete  masks=02/03/02  groups=0/0/0
+Accepted gestures missing Shift+Insert or changing state: ['shift:both_capslock_cancel, Caps on', 'custom letter, Caps on', 'custom Insert, Caps on']
+unavailable layout custom
+right option us grp:lshift_toggle
+right option us,gb grp:lshift_toggle
+unavailable option us custom:types
+unavailable option us,gb custom:types
+neither layout apl dyalog
+1343 cases {'left': 1337, 'unavailable': 3, 'right': 2, 'neither': 1}
+4 replays changed state or missed Shift+Insert
+1x option us shift:both_capslock_cancel Caps_Lock Insert  masks=02/02/00  groups=0/0/0
+1x option us shift:both_capslock_cancel Caps_Lock Insert  masks=12/12/10  groups=0/0/0
+1x option us,gb shift:both_capslock_cancel Caps_Lock Insert  masks=02/02/00  groups=0/0/0
+1x option us,gb shift:both_capslock_cancel Caps_Lock Insert  masks=12/12/10  groups=0/0/0
