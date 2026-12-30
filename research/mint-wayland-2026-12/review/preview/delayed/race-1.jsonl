@@ -1,0 +1,16 @@
+{"t": 32529.729, "event": "Insert", "n": 5, "competitor": true}
+{"t": 32529.7714, "event": "observer", "n": 5, "hex": "47"}
+{"t": 32529.9087, "event": "request", "n": 5}
+{"t": 32529.9243, "event": "pty", "hex": "47"}
+{"t": 32530.3152, "event": "Insert", "n": 6, "competitor": true}
+{"t": 32530.3497, "event": "observer", "n": 6, "hex": "6f20646f20796f7520686561"}
+{"t": 32530.5071, "event": "request", "n": 6}
+{"t": 32530.517, "event": "pty", "hex": "6f20646f20796f7520686561"}
+{"t": 32531.8869, "event": "Insert", "n": 7, "competitor": true}
+{"t": 32531.9479, "event": "observer", "n": 7, "hex": "723f"}
+{"t": 32532.0585, "event": "Insert", "n": 8, "competitor": true}
+{"t": 32532.0709, "event": "observer", "n": 8, "hex": "20"}
+{"t": 32532.071, "event": "request", "n": 7}
+{"t": 32532.0764, "event": "pty", "hex": "20"}
+{"t": 32532.2339, "event": "request", "n": 8}
+{"t": 32532.2358, "event": "pty", "hex": "20"}

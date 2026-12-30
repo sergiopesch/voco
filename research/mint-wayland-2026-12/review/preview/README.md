@@ -12,6 +12,8 @@ The [full Frontend Checks job](https://github.com/sergiopesch/voco/actions/runs/
 
 We verified the local combined tree's tracked files against the build source before testing. The audit reported zero vulnerabilities. TypeScript, lint, npm test (including 461 Vitest tests), 100 native callback cases under sanitizers, nine guide tests and Rust across all targets with update-helper (631 passed, 12 ignored) succeeded.
 
+See also the [delayed terminal experiment](delayed/README.md) with the same build and a competing reader.
+
 ## Package checks
 
 Run `python3 check.py` here for the offline replay. The data are from private containers with networking off, no sound hardware and no physical input devices. The tests use the installed VOCO speech runtime, its `voco --toggle` command, the downloaded executable and the repository fixture `tests/fixtures/speech/84-121123-0000.wav`.

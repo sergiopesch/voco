@@ -14,6 +14,8 @@ Cinnamon with XWayland now uses xclip. The read counter records a helper answeri
 
 We ran the production timing and selection code with real xclip on private Xvfb, simulated key events and a second chunk queued immediately. In two runs the intended recipient got A in **24/24 controls**. When a different client asked at +5 ms and the intended recipient at +175 ms, the intended recipient got **B in 17/18 trials**. One output was still A because ownership changed later. Without the expected manager read, the sole CLIPBOARD client got A but Shift stayed down for about a second. When we replaced the scripted manager with Muffin 6.8.9 and its XWayland bridge, **12/12 controls got A and 9/9 competing trials got B**. These are constructed races. They do not estimate the frequency on Mint.
 
+**Confirmed in the packaged app.** A [deliberately slow VTE target](preview/delayed/README.md) asked for PRIMARY 175 ms after Shift+Insert. VOCO dictated its own chunks from fixture speech. All five controls preserved the ending. With one additional reader per paste, five out of five dictations lost the final `r?` and pasted the trailing space twice. This test used the real application queue. The earlier A/B probe isolated why the signal is unreliable.
+
 Separate the decision to release Shift from permission to overwrite the selections. Keep a conservative interval before the next copy even after an unattributed read and test it against both selection types, with and without a clipboard history tool. A fixed delay alone cannot prove delivery. Verify the timing on Muffin with actual queued chunks and check for both wrongly repeated and missing text. Avoid automatic retries when delivery is uncertain.
 
 ## 2. Shift is tested with locks off
@@ -44,6 +46,7 @@ python3 "$d/check_native.py" | diff -u "$d/native.csv" -
 python3 "$d/check_nested.py"
 python3 "$d/check_selection.py"
 python3 "$d/preview/check.py"
+python3 "$d/preview/delayed/verify.py"
 ```
 
 All 70 native summaries matched the recorded bytes. The [recount](native.csv) additionally checks order, extra copies, focus losses and stray bytes. A zero in `exact_stream` means the complete requested stream did not arrive byte for byte. An intentional refusal also scores zero. The final code in those trials was e5e5a191. The later commits through 52f86cfa change research only. This is a reanalysis of the VM traces, not a fresh boot of either VM.
