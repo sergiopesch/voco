@@ -497,7 +497,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   process, created at startup and reused for the process lifetime, never one per
   paste: the compositor adds a new device late and could lose its first keys, so
   a device younger than 500 ms waits before its first key. It declares only Shift
-  and Insert and sends each event in its own report, 12 ms apart. It reads the
+  and Insert and sends each event in its own report, 12 ms apart. On Cinnamon
+  Shift comes up 60 ms after Insert: from 6.8 Muffin passes each key through
+  IBus, then sends the app the key with the modifiers held once IBus answers, so
+  on a busy computer an earlier release made it a plain Insert, `^[[2~` in a
+  terminal, that VOCO counted as typed. It reads the
   physical keyboards' modifiers once more just before Insert, as the portal's
   keyboard and the companion do: one that went down under its Shift would make
   the paste another chord, so Shift comes back up alone and the paste is
@@ -822,8 +826,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   for the field, where a shortcut can be typed and applied, and Tab leaves the
   field as it always does. WebKitGTK reports the Super key only as a key of
   its own, never as a modifier of the keys pressed with it, so the recorder
-  counts Super as held from that key's press to its release. A save the
-  shortcut's route refuses says why and keeps the editor open.
+  counts Super as held from that key's press to its release. A key that needs a
+  modifier says so and records nothing. A save the
+  shortcut's route refuses says why and keeps the editor open. When a runtime
+  check finds, with the editor open, that only the desktop's own binding reaches
+  VOCO, the edit ends with its field, so the field never comes back asking for
+  keys without the keyboard.
 - The GNOME Wayland companion is recommended, not required. Without it the focused
   app also receives the chord (on Alt+D browsers focus the address bar and
   terminals delete a word; few apps act on Super+X), and an evdev toggle while

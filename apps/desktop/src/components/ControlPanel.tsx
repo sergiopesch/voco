@@ -234,6 +234,8 @@ export function ControlPanel({
   const [confirmHide, setConfirmHide] = useState(false);
   const [microphoneChecked, setMicrophoneChecked] = useState(false);
   const [editingShortcut, setEditingShortcut] = useState(false);
+  /** A key was pressed that needs a modifier to be a shortcut. */
+  const [needsModifier, setNeedsModifier] = useState(false);
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   // Super is down, by the recorder's own count of its key (isSuperKey).
   const superHeld = useRef(false);
@@ -439,9 +441,25 @@ export function ControlPanel({
 
   useEffect(() => {
     if (editingShortcut) headingContainerRef.current?.querySelector<HTMLInputElement>('input[aria-describedby="voco-hotkey-feedback"]')?.focus();
-    else if (wasEditingShortcut.current) shortcutEditButtonRef.current?.focus();
+    else if (wasEditingShortcut.current) {
+      if (shortcutEditButtonRef.current) shortcutEditButtonRef.current.focus();
+      // The desktop's own binding leaves no button. Never take focus from where the person went.
+      else if (document.activeElement === document.body) headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
+    }
     wasEditingShortcut.current = editingShortcut;
   }, [editingShortcut]);
+
+  // VOCO can learn while the editor is open that only the desktop's own binding
+  // reaches it. The summary then replaces the field, so the edit ends with it:
+  // left open, a later check brought the field back still saying "Press your
+  // shortcut…" without the keyboard, and every key went nowhere.
+  useEffect(() => {
+    if (!editingShortcut || shortcut.keys !== null) return;
+    endShortcutCapture();
+    setHotkeyDraft(config.hotkey);
+    setHotkeyError(null);
+    setEditingShortcut(false);
+  });
 
   useEffect(() => {
     setHotkeyDraft(config.hotkey);
@@ -631,6 +649,7 @@ export function ControlPanel({
 
   function endShortcutCapture() {
     superHeld.current = false;
+    setNeedsModifier(false);
     setRecordingShortcut(false);
     onShortcutCaptureChange?.(false);
   }
@@ -671,7 +690,10 @@ export function ControlPanel({
     if (isSuperKey(event)) { superHeld.current = true; return; }
     if (event.key === "Escape") { endShortcutCapture(); return; }
     const shortcut = shortcutFromKeyboardEvent(event, superHeld.current);
-    if (!shortcut) return;
+    if (!shortcut) {
+      if (!["Alt", "AltGraph", "Control", "Shift", "Hyper"].includes(event.key)) setNeedsModifier(true);
+      return;
+    }
     endShortcutCapture();
     // The keys just pressed are the choice: no second click to apply them.
     void saveHotkey(shortcut);
@@ -1035,7 +1057,7 @@ export function ControlPanel({
                         {hotkeyDirty || hotkeyError ? <button className="voco-button voco-button--primary" onClick={() => void saveHotkey()} disabled={saving}>Apply shortcut</button> : null}
                         <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setEditingShortcut(false); }}>Cancel</button>
                       </div>}
-                      <p className="voco-preferences__helper" id="voco-hotkey-feedback" role="status">{hotkeyError ?? (recordingShortcut ? "Press a modifier and key. Escape cancels."
+                      <p className="voco-preferences__helper" id="voco-hotkey-feedback" role="status">{hotkeyError ?? (recordingShortcut ? needsModifier ? "Hold Ctrl, Alt or Super and press that key. Escape cancels." : "Press a modifier and key. Escape cancels."
                         : !gnomeHoldsShortcut ? shortcut.instruction
                         : !editingShortcut ? "GNOME keeps this shortcut for VOCO, so the app you’re typing in never receives it."
                         : "VOCO changes it in GNOME’s keyboard shortcuts.")}</p>

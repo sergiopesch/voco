@@ -20,6 +20,12 @@ pub const DEVICE_NAME: &str = "VOCO virtual keyboard";
 /// Each event gets its own report this far apart, so every toolkit sees the
 /// chord in order while a paste still takes under 100 ms.
 pub(crate) const KEY_GAP: Duration = Duration::from_millis(12);
+/// How long Shift stays down after Insert comes up on Cinnamon. From 6.8 its
+/// compositor passes each key through IBus and waits for the answer before the
+/// app gets it, but tells the app the modifiers held at that later moment. On
+/// a busy computer Shift was already up by then: the app got a plain Insert,
+/// which a terminal prints as `^[[2~` and a text field ignores.
+const CINNAMON_SHIFT_HOLD: Duration = Duration::from_millis(60);
 /// After creation, give the compositor time to add the device before its first
 /// keys. A keyboard warmed at startup is long past this when dictation begins.
 const ADD_SETTLE: Duration = Duration::from_millis(500);
@@ -96,6 +102,15 @@ const PASTE_STEPS: [(KeyCode, i32); 4] = [
     (KeyCode::KEY_LEFTSHIFT, 0),
 ];
 
+/// The pause before `step`, any but the first.
+fn gap_before(step: (KeyCode, i32), cinnamon: bool) -> Duration {
+    if cinnamon && step == (KeyCode::KEY_LEFTSHIFT, 0) {
+        CINNAMON_SHIFT_HOLD
+    } else {
+        KEY_GAP
+    }
+}
+
 /// Why a paste gesture typed nothing, or may have typed something.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PasteError {
@@ -108,22 +123,22 @@ pub enum PasteError {
 
 const WENT_DOWN: &str = "A modifier key went down as VOCO typed, so it sent no paste keys.";
 
-/// The gesture's keys through `emit`, with `gap` between them. `modifier_held`
-/// is read once more where it decides, just before Insert: a modifier that
-/// went down since the caller's wait, as the shortcut's does when it is
-/// pressed to stop just as words go out, would make Shift+Insert another
-/// chord, which types nothing while VOCO counts the words as typed. Unknown
-/// state doesn't hold a paste back. The X11 keyboard sends the same gesture
-/// through its own `emit` (x11_keyboard.rs).
+/// The gesture's keys through `emit`, with `gap` before each but the first,
+/// told which key comes next. `modifier_held` is read once more where it
+/// decides, just before Insert: a modifier that went down since the caller's
+/// wait, as the shortcut's does when it is pressed to stop just as words go
+/// out, would make Shift+Insert another chord, which types nothing while VOCO
+/// counts the words as typed. Unknown state doesn't hold a paste back. The X11
+/// keyboard sends the same gesture through its own `emit` (x11_keyboard.rs).
 pub(crate) fn gesture(
     mut emit: impl FnMut(KeyCode, i32) -> Result<(), String>,
     modifier_held: impl Fn() -> Option<bool>,
-    gap: impl Fn(),
+    gap: impl Fn((KeyCode, i32)),
 ) -> Result<Instant, PasteError> {
     let mut inserted = None;
     for (index, (key, value)) in PASTE_STEPS.into_iter().enumerate() {
         if index > 0 {
-            gap();
+            gap((key, value));
         }
         let insert = (key, value) == (KeyCode::KEY_INSERT, 1);
         if insert && modifier_held() == Some(true) {
@@ -170,6 +185,7 @@ pub fn paste(modifier_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteE
     // Checked again after the copy and the modifier wait: the session may
     // have switched since the caller's check.
     require_active_session().map_err(PasteError::Uncertain)?;
+    let cinnamon = crate::is_cinnamon_desktop(&crate::current_desktop());
     let result = gesture(
         |key, value| {
             device
@@ -177,7 +193,7 @@ pub fn paste(modifier_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteE
                 .map_err(|error| error.to_string())
         },
         modifier_held,
-        || std::thread::sleep(KEY_GAP),
+        |next| std::thread::sleep(gap_before(next, cinnamon)),
     );
     if matches!(result, Err(PasteError::Uncertain(_))) {
         // The next paste recreates the device.
@@ -242,7 +258,7 @@ mod tests {
                 reads.set(reads.get() + 1);
                 held
             },
-            || gaps.set(gaps.get() + 1),
+            |_| gaps.set(gaps.get() + 1),
         )
         .map(|_| ());
         Run {
@@ -271,6 +287,31 @@ mod tests {
             assert_eq!(clear.sent, PASTE_STEPS);
             assert_eq!((clear.reads, clear.gaps), (1, 3));
             assert_eq!(clear.result, Ok(()));
+        }
+    }
+
+    #[test]
+    fn cinnamon_gets_shift_held_past_insert_and_other_desktops_the_same_gaps() {
+        let gaps = |cinnamon| {
+            let taken = std::cell::RefCell::new(Vec::new());
+            gesture(
+                |_, _| Ok(()),
+                || None,
+                |next| taken.borrow_mut().push(gap_before(next, cinnamon)),
+            )
+            .unwrap();
+            taken.into_inner()
+        };
+        assert_eq!(gaps(false), [KEY_GAP; 3]);
+        assert_eq!(gaps(true), [KEY_GAP, KEY_GAP, CINNAMON_SHIFT_HOLD]);
+        for (desktop, cinnamon) in [
+            ("X-Cinnamon", true),
+            ("cinnamon", true),
+            ("ubuntu:GNOME", false),
+            ("KDE", false),
+            ("", false),
+        ] {
+            assert_eq!(crate::is_cinnamon_desktop(desktop), cinnamon, "{desktop}");
         }
     }
 
@@ -342,7 +383,11 @@ mod tests {
                 }
             }
             assert_eq!(received, expected);
-            let gaps = KEY_GAP * (expected.len() as u32 - 1);
+            let cinnamon = crate::is_cinnamon_desktop(&crate::current_desktop());
+            let gaps: Duration = PASTE_STEPS[1..]
+                .iter()
+                .map(|step| gap_before(*step, cinnamon))
+                .sum();
             assert!(
                 elapsed >= gaps && elapsed < gaps + Duration::from_millis(50),
                 "{elapsed:?}"

@@ -211,7 +211,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         },
         // Read after VOCO's own Shift went down, so Shift itself says nothing.
         || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
-        gap,
+        |_| gap(),
     );
     match result {
         Ok(inserted) => Ok(inserted),

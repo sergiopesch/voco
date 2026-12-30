@@ -311,7 +311,7 @@ pub fn paste() -> Result<Instant, PasteError> {
         // This keyboard has only its own modifiers: none to read, so the
         // gesture holds nothing back.
         || None,
-        || std::thread::sleep(KEY_GAP),
+        |_| std::thread::sleep(KEY_GAP),
     )
     .map_err(|failure| match failure {
         virtual_keyboard::PasteError::HeldBack(message) => PasteError::NoMutation(message),
@@ -485,7 +485,7 @@ mod tests {
         let inserted = gesture(
             |code, value| key(&mut wire, code, value, 1).map_err(|error| error.to_string()),
             || None,
-            || {},
+            |_| {},
         );
         assert!(inserted.is_ok());
         wire.settle().unwrap();
@@ -570,7 +570,7 @@ mod tests {
             gesture(
                 |code, value| key(&mut wire, code, value, 1).map_err(|error| error.to_string()),
                 || None,
-                || std::thread::sleep(KEY_GAP),
+                |_| std::thread::sleep(KEY_GAP),
             )
             .unwrap();
             assert!(wire.settle().unwrap().is_empty());

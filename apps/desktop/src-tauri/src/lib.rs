@@ -573,6 +573,14 @@ fn is_gnome_desktop(desktop: &str) -> bool {
         .any(|name| name.eq_ignore_ascii_case("gnome"))
 }
 
+/// Whether an XDG_CURRENT_DESKTOP value names Cinnamon, which sets
+/// "X-Cinnamon".
+fn is_cinnamon_desktop(desktop: &str) -> bool {
+    desktop.split(':').any(|name| {
+        name.eq_ignore_ascii_case("x-cinnamon") || name.eq_ignore_ascii_case("cinnamon")
+    })
+}
+
 /// On Wayland, the preset passive evdev observes and the companion grabs. X11's
 /// grab already consumes every valid shortcut.
 fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {

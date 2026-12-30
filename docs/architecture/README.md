@@ -342,7 +342,10 @@ keyboard", with only Shift and Insert. VOCO creates it at startup in a
 Wayland session: the compositor sees a new device only after udev and libinput
 add it, so a device made for each paste could lose its first keys. A keyboard
 created later waits until it is 500 ms old before its first key. Each key event
-goes out in its own report, 12 ms after the one before. Just before Insert VOCO
+goes out in its own report, 12 ms after the one before. On Cinnamon Shift comes
+up 60 ms after Insert instead. From 6.8 its compositor, Muffin, hands each key to
+IBus and gives it to the app when IBus answers, with the modifiers held at that
+moment, so Shift must outlast the answer. Just before Insert VOCO
 reads the physical keyboards' modifiers again: with one down, as when the
 shortcut is pressed to stop just as words go out, it sends no Insert, lets Shift
 up and keeps the words for the next paste. If the device stops

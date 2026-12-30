@@ -172,6 +172,70 @@ try {
     await shortcutPage.getByText('GNOME keeps this shortcut for VOCO', { exact: false }).waitFor();
     results.push({ case: 'settings-adds-a-removed-shortcut-from-one-button', passed: true });
 
+    // VOCO learns while the editor is open that only the desktop's own binding
+    // reaches it (issue 467, Cinnamon Wayland). The summary replaces the field,
+    // so the edit ends with it: a later check that says nothing must not bring
+    // back "Press your shortcut…" with the keyboard somewhere else. It is the
+    // same whether VOCO last knew its evdev shortcut or knew no route yet.
+    const recordingField = page.locator('.voco-preferences__shortcut-editor input');
+    const keysSaved = () => page.evaluate(() => window.calls.filter(([name, patch]) => name === 'saveConfigPatch' && patch.hotkey).map(([, patch]) => patch.hotkey));
+    for (const first of ['evdev', null]) {
+        await load({ onboardingCompleted: true, automaticUpdateChecks: false, hotkey: 'Super+X' });
+        await page.evaluate(first => {
+            const diagnostics = route => ({
+                sessionType: 'wayland',
+                typeSimulation: { available: true, missingCommands: [] },
+                clipboard: { available: true, missingCommands: [] },
+                ibusShortcut: { setupState: 'not-installed', available: false },
+                ...(route ? { shortcut: { hotkey: window.config.hotkey, route, detail: 'fixture', state: 'available' } } : {}),
+            });
+            window.diagnosticsAsked = 0;
+            window.nativeHandlers.getRuntimeDiagnostics = () => {
+                window.diagnosticsAsked += 1;
+                // The first check answers at once, the next when the test says, and later ones never do.
+                if (window.diagnosticsAsked === 1) return diagnostics(first);
+                return new Promise(resolve => { window.answerDiagnostics ??= () => resolve(diagnostics('desktop-binding')); });
+            };
+            window.store.getState().setSurface('settings');
+        }, first);
+        await page.getByRole('button', { name: 'Shortcut', exact: true }).click();
+        await page.getByRole('button', { name: 'Change shortcut', exact: true }).click();
+        assert.equal(await recordingField.inputValue(), 'Press your shortcut…');
+        await page.waitForFunction(() => !!window.answerDiagnostics);
+        await page.evaluate(() => window.answerDiagnostics());
+        await page.locator('.voco-preferences__shortcut-summary').filter({ hasText: 'desktop' }).waitFor();
+        assert.equal(await recordingField.count(), 0, 'The edit ends with the field');
+        assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H2', 'The keyboard goes to the section, not nowhere');
+        // The answer expires, so VOCO offers its own shortcut again: from the button.
+        await page.getByRole('button', { name: 'Change shortcut', exact: true }).waitFor({ timeout: 20000 });
+        assert.equal(await recordingField.count(), 0, 'Nothing asks for keys that no field would receive');
+        await page.screenshot({ path: out + `/shortcut-after-desktop-binding-${first ?? 'unknown'}.png` });
+        await page.getByRole('button', { name: 'Change shortcut', exact: true }).click();
+        await page.keyboard.press('Control+Alt+k');
+        await page.getByRole('button', { name: 'Change shortcut', exact: true }).waitFor();
+        assert.deepEqual(await keysSaved(), ['Ctrl+Alt+K'], 'The next keys are saved once');
+        results.push({ case: `the-desktops-binding-ends-a-shortcut-edit-${first ?? 'unknown'}`, passed: true });
+    }
+
+    // A key VOCO can't use alone says what is missing, and saves nothing.
+    await load({ onboardingCompleted: true, automaticUpdateChecks: false, hotkey: 'Super+X' });
+    await page.evaluate(() => window.store.getState().setSurface('settings'));
+    await page.getByRole('button', { name: 'Shortcut', exact: true }).click();
+    await page.getByRole('button', { name: 'Change shortcut', exact: true }).click();
+    const recordingHelp = page.locator('#voco-hotkey-feedback');
+    await page.keyboard.press('Control');
+    assert.equal(await recordingHelp.innerText(), 'Press a modifier and key. Escape cancels.', 'A modifier alone is half a shortcut');
+    for (const key of ['F8', 'x']) {
+        await page.keyboard.press(key);
+        await recordingHelp.filter({ hasText: 'Hold Ctrl, Alt or Super and press that key. Escape cancels.' }).waitFor();
+    }
+    assert.equal(await recordingField.inputValue(), 'Press your shortcut…');
+    assert.deepEqual(await keysSaved(), []);
+    await page.keyboard.press('Control+F8');
+    await page.getByRole('button', { name: 'Change shortcut', exact: true }).waitFor();
+    assert.deepEqual(await keysSaved(), ['Ctrl+F8']);
+    results.push({ case: 'a-key-alone-says-it-needs-a-modifier', passed: true });
+
     // Start at login: a switch in Settings where Rust says VOCO can, saved by
     // its own patch. A refused save puts the saved setting back and says why.
     const patches = () => page.evaluate(() => window.calls.filter(([name]) => name === 'saveConfigPatch').map(([, patch]) => patch));
