@@ -30,24 +30,34 @@ export class Shortcut {
         // GNOME 46 shows each key to the input method before its own shortcuts,
         // and under a layout without Latin letters IBus types Super with a
         // letter's key into the field: Super+X was a Cyrillic letter there, and
-        // nothing toggled. Super itself goes past the input method too, so the
-        // Shell still sees the two in order.
+        // nothing toggled. IBus is told of a Latin X instead, which it leaves
+        // alone. The press must not skip IBus: it would overtake the Insert of
+        // a paste that IBus still holds, and the app would paste nothing.
         if (SHELL_MAJOR < 48) {
             const shortcut = this;
             this._injections = new InjectionManager();
             this._injections.overrideMethod(Object.getPrototypeOf(Main.inputMethod),
                 'vfunc_filter_key_event', original => function (event) {
-                    return !shortcut._isSuperChord(event) && original.call(this, event);
+                    const context = this._context;
+                    if (!context || !shortcut._isForeignSuperX(event))
+                        return original.call(this, event);
+                    const ask = context.process_key_event_async;
+                    context.process_key_event_async = (_key, ...rest) =>
+                        ask.call(context, Clutter.KEY_x, ...rest);
+                    try {
+                        return original.call(this, event);
+                    } finally {
+                        delete context.process_key_event_async;
+                    }
                 });
         }
     }
 
-    _isSuperChord(event) {
-        if (!this._grab?.accelerator.includes('<Super>') || event.type() !== Clutter.EventType.KEY_PRESS)
-            return false;
-        const key = event.get_key_symbol();
-        return key === Clutter.KEY_Super_L || key === Clutter.KEY_Super_R ||
-            (event.get_key_code() === X_KEYCODE && (event.get_state() & Clutter.ModifierType.MOD4_MASK) !== 0);
+    _isForeignSuperX(event) {
+        return event.type() === Clutter.EventType.KEY_PRESS &&
+            event.get_key_code() === X_KEYCODE && event.get_key_symbol() > 0x7f &&
+            (event.get_state() & Clutter.ModifierType.MOD4_MASK) !== 0 &&
+            !!this._grab?.accelerator.includes('<Super>');
     }
 
     // Grabs accelerator, or releases the grab for null. While VOCO dictates it

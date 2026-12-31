@@ -85,10 +85,12 @@ a paste finds the paste's Shift down, and was lost before.
 GNOME 46 shows each key to the input method before its own shortcuts. Under a
 layout without Latin letters, such as Russian or Greek, IBus types Super with a
 letter's key into the text field, so no such shortcut works while a field has the
-keyboard. From version 27, while the companion holds Super+X there, the press of
-Super and of that key go past the input method, through the Shell's
-`InjectionManager`. Every other key, and GNOME's own Super shortcuts, stay as
-GNOME has them. GNOME 48 and later need none of it.
+keyboard. From version 27, while the companion holds Super+X there, IBus is told
+of a Latin X when Super is down and that key goes down, through the Shell's
+`InjectionManager`, and leaves the key alone. The press still takes its turn in
+IBus: past it, it would overtake the Insert of a paste that IBus still holds, and
+the app would paste nothing. Every other key, and GNOME's own Super shortcuts,
+stay as GNOME has them. GNOME 48 and later need none of it.
 
 VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
@@ -213,6 +215,8 @@ writes a reproducible archive of these ten files, attached to each release.
   - with Alt pressed at a spread of moments after VOCO's answer, every paste
     reported done has typed its text, and one refused under the companion's
     Shift sent no Insert and left no key down;
+  - Super+X pressed just after a paste's Insert, 32 times over 8 ms, toggles
+    each time and costs at most two of the pastes;
   - a modifier request reports the compositor's held modifiers;
   - after the menu was opened with the pointer, an item chosen and VOCO's state
     changed, the Shell's keyboard focus is on the stage and a paste lands;

@@ -613,7 +613,14 @@ try:
     layout('ru'); before=len(actions)
     keys('key','super+x'); pump(.5)
     assert actions[before:] == [('shortcut', '')], ('Super+X under Russian must toggle once', actions[before:], entry.get_text())
+    shortcut_state('recording','<Super>x'); before=len(actions)
+    keys('key','shift+super+x'); pump(.5)
+    assert actions[before:] == [('shortcut', '')], ('with Shift during a dictation too', actions[before:], entry.get_text())
+    shortcut_state('idle'); before=len(actions)
+    keys('key','alt+d'); pump(.5)
+    assert actions[before:] == [('shortcut', '')], ('Alt+D under Russian must toggle once', actions[before:], entry.get_text())
     assert entry.get_text() == 'Keep my dictated words', entry.get_text()
+    shortcut_state('idle','<Super>x')
     layout('us')
     assert press('super+x') == consumed, 'the shortcut must follow the layout back'
     report['shortcutUnderRussian'] = True
@@ -794,29 +801,44 @@ try:
     # alone and refuse, so VOCO keeps the words. Alt goes down at a spread of
     # moments after VOCO's answer. Wherever it lands, a paste reported done has
     # typed its text, and at least one refusal must come from under the Shift.
-    ALT_KEY = 56
-    under_shift = []
-    for number in range(40):
-        text = f'underx{number}'
+    ALT_KEY, SUPER_KEY, X_KEY = 56, 125, 45
+    def pressed_during_paste(keys_down, text, after):
+        # What the companion reported, and whether its Shift had gone down.
         field.command('clear', 'cleared'); field.command('copy ' + text, 'copied')
         request_id, started = hand_out('paste')
-        press_at = started + (2 + number % 9) / 1000
+        press_at = started + after / 1000
         while time.monotonic() < press_at: pass
-        mutter_keys.key(ALT_KEY, True)
+        for key in keys_down: mutter_keys.key(key, True)
         outcome = report_on(request_id)
         try:
             assert outcome, 'the companion must report every paste'
-            if outcome[0] == 'PasteDone':
-                assert wait_for(lambda: field.text() == text, 1) and len(field.seen('insert', started)) == 1, \
-                    f'a paste reported done typed nothing with Alt down {number % 9 + 2} ms after the answer'
-            else:
-                assert outcome == ('PasteRefused', (request_id, 'ModifiersHeld')), outcome
-                assert silent_since(started) and field.text() == '', 'a refused paste typed'
-                if field.seen('shift', started): under_shift.append(number % 9 + 2)
-                assert not call('Modifiers').unpack()[0] & 1, 'a refused paste must release its Shift'
+            if outcome[0] == 'PasteDone': return True, wait_for(lambda: field.text() == text, 1) and len(field.seen('insert', started)) == 1
+            assert outcome == ('PasteRefused', (request_id, 'ModifiersHeld')), outcome
+            assert silent_since(started) and field.text() == '', 'a refused paste typed'
+            assert not call('Modifiers').unpack()[0] & 1, 'a refused paste must release its Shift'
+            return False, bool(field.seen('shift', started))
         finally:
-            mutter_keys.key(ALT_KEY, False); pump(.05)
+            for key in reversed(keys_down): mutter_keys.key(key, False)
+            pump(.05)
+    under_shift = []
+    for number in range(40):
+        after = number % 9 + 2
+        done, seen = pressed_during_paste([ALT_KEY], f'underx{number}', after)
+        if done: assert seen, f'a paste reported done typed nothing with Alt down {after} ms after the answer'
+        elif seen: under_shift.append(after)
     assert under_shift, 'no modifier went down under a paste\'s Shift in 40 tries'
+    # The shortcut's own keys just after Insert, as when someone stops as the
+    # last words go out: they must stay behind Insert on their way through
+    # IBus. A key that goes down within some tenth of a millisecond of Insert
+    # can still get ahead of it, whatever the companion does.
+    kept_state = dict(state); before = len(actions)
+    shortcut_state('recording', '<Super>x')
+    stops = [pressed_during_paste([SUPER_KEY, X_KEY], f'stopx{number}', 12 + number % 16 / 2) for number in range(32)]
+    lost_to_stop = stops.count((True, False)); pump(.3)
+    assert lost_to_stop <= 2, f'{lost_to_stop} of 32 pastes reported done typed nothing with the shortcut pressed just after Insert'
+    assert len(actions) - before == 32, f'{len(actions) - before} of 32 stop presses during a paste toggled'
+    report['pastesLostToAStopPress'] = lost_to_stop
+    state.clear(); state.update(kept_state); changed(); pump(.3)
     assert measure(field, via_companion, 'afterheldx')['landed'], 'Paste must work again after a refusal under Shift'
     # GNOME disables the companion at the lock screen; ScreenShield.activate()
     # pushes this session mode.
