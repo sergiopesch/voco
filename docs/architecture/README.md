@@ -727,8 +727,11 @@ from the token in the background (8–90 ms on GNOME 50), and
 after Stop's last paste and space; the lock watch, a replaced renderer and exit
 close it too. GNOME
 shows its orange remote-access icon while a session exists. Its Stop closes the
-session: the `Closed` signal clears it and sends the tray's stop request, so the
-dictation ends as Stop does and copies the rest. A paste sends Shift, Insert
+session, and so does GNOME's lock screen: the `Closed` signal clears it and asks
+the renderer to stop, so the dictation ends as Stop does and copies the rest.
+GNOME tells logind of the lock only after that, so the snap reads the lock when
+its dictation has already ended. The renderer then says that the screen locked
+if the session was closed under a recording less than five seconds before. A paste sends Shift, Insert
 and their releases; one before the session has started waits up to 400 ms, then
 typed nothing.
 

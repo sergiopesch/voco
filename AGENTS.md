@@ -473,7 +473,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   paste and space, at a lock, when the renderer is replaced and at quit; it never
   holds one while idle. GNOME shows its orange remote-access icon while a session
   exists, at least 5 s, and its Stop closes the session: VOCO then stops the
-  dictation as Stop does, copying the rest. On GNOME 48 and later, which VOCO
+  dictation as Stop does, copying the rest. GNOME closes it as the screen locks
+  too, before logind says so, so a lock read within 5 s of such a close still
+  says that it stopped the dictation. On GNOME 48 and later, which VOCO
   tells by the GlobalShortcuts portal that came with it and binds nothing
   through, the session asks for GNOME's keyboard connection with
   `ConnectToEIS` (`portal_eis.rs`, libei's protocol through

@@ -779,6 +779,25 @@ try {
     assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
     assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',blind]]);
     expected.push('a-stop-for-the-lock-says-the-reason-it-brings');record(expected.at(-1));
+    // GNOME closes the snap's typing session at the lock, before VOCO can read
+    // that the screen is locked: the dictation ends at once and the lock, read
+    // later, still says why. GNOME's own Stop closes it too, with no lock.
+    const stopEvent=triggerId=>page.evaluate(triggerId=>window.listeners['voco:toggle-dictation']({payload:{triggerId,action:'stop'}}),triggerId);
+    const stoppedNotices=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1,3)));
+    await activate();await stopEvent('typing:closed');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
+    assert.deepEqual(await stoppedNotices(),[]);
+    await stopEvent('session:locked');
+    await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'));
+    // One lock is one notice, and a person's own Stop before a lock is none.
+    await stopEvent('session:locked');await page.waitForTimeout(100);
+    assert.deepEqual(await stoppedNotices(),[['Dictation stopped','VOCO stopped listening when the screen locked.']]);
+    await activate();await stopEvent('tray:stop');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    await stopEvent('session:locked');await page.waitForTimeout(100);
+    assert.deepEqual(await stoppedNotices(),[]);
+    expected.push('a-lock-read-after-gnome-closed-the-typing-session-is-named');record(expected.at(-1));
     await activate();await page.evaluate(()=>window.transcriptionError=true);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
