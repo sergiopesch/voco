@@ -318,6 +318,24 @@ pub fn remove() {
     }
 }
 
+/// For a package once the snap is gone, which couldn't take its shortcut out
+/// of GNOME's: GNOME gives keys to one shortcut only, so this one, whose
+/// command has nothing left to run, keeps them from the companion. One whose
+/// command the person wrote is theirs.
+pub fn remove_left_by_snap() {
+    if !listed() {
+        return;
+    }
+    let Some(voco) = settings(CUSTOM, Some(VOCO_PATH)) else {
+        return;
+    };
+    let left = String::from(voco.string("command"));
+    if left == command() || earlier_commands().contains(&left) {
+        log::info!("Removing the shortcut VOCO's snap left in GNOME's keyboard shortcuts");
+        remove();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

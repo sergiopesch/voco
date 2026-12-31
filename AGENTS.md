@@ -874,9 +874,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   chord. An entry left on the old keys would toggle beside the new ones, since
   GNOME runs it in its X11 session too, and that start would take its keys for a
   newer choice and save them over the change. Reset removes VOCO's entry and
-  only it, in any session. GNOME's schema for those keys isn't in the snap's
-  runtime, so the snap carries one with the same IDs, paths and types
-  (`packaging/snap/schemas`).
+  only it, in any session. The entry outlives the snap, and GNOME gives its keys
+  to nothing else, so a package's start removes it once snapd's `voco` launcher
+  is gone, unless the person wrote its command (`remove_left_by_snap`). It
+  toggles only the snap, so a package never reports it as its shortcut. GNOME's
+  schema for those keys isn't in the snap's runtime, so the snap carries one
+  with the same IDs, paths and types (`packaging/snap/schemas`).
 - That shortcut's command calls the running VOCO's
   `com.sergiopesch.voco.Panel1.Toggle` with `dbus-send` and waits for the
   answer, and only where the call reaches no VOCO that knows it runs

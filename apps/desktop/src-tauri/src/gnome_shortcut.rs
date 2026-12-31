@@ -327,9 +327,11 @@ pub fn keys_held() -> Option<bool> {
     bus_held(presses().last(), Instant::now(), repeat_delay())
 }
 
-/// VOCO's GNOME shortcut exists for `hotkey`, with VOCO's command.
+/// VOCO's GNOME shortcut exists for `hotkey`, with VOCO's command. It
+/// toggles only the snap: beside a package it is one a snap left.
 pub fn present(hotkey: &str) -> bool {
-    Chord::of(hotkey).is_some_and(|chord| custom::present(&chord.gtk_accelerator()))
+    crate::confinement::is_snap()
+        && Chord::of(hotkey).is_some_and(|chord| custom::present(&chord.gtk_accelerator()))
 }
 
 /// VOCO's GNOME shortcut, added or moved to `hotkey`'s keys, or the reason
@@ -519,11 +521,17 @@ fn follow(binding: &str) {
 }
 
 /// What a start does with VOCO's entries in GNOME's keyboard shortcuts.
-fn start(hotkey: &str) {
+/// `launchers` are where snapd puts the snap's `voco`.
+fn start(hotkey: &str, launchers: &[&str]) {
     if crate::confinement::is_snap() {
         // One that a VOCO which ended in the middle of a dictation left
         // behind. GNOME runs it in its X11 session too.
         let _ = custom::hold_shifted(None);
+    } else if !launchers
+        .iter()
+        .any(|path| std::path::Path::new(path).exists())
+    {
+        custom::remove_left_by_snap();
     }
     if available() {
         custom::update_command();
@@ -534,10 +542,10 @@ fn start(hotkey: &str) {
 /// At startup, on GTK's thread and once the tray state exists, which a
 /// followed change of keys is saved through: give VOCO's GNOME shortcut this
 /// VOCO's command, add it where an earlier VOCO's setup left none, and follow
-/// its keys.
+/// its keys. A package takes away the one a removed snap left.
 pub fn setup(app: &tauri::AppHandle, hotkey: &str) {
     let _ = APP.set(app.clone());
-    start(hotkey);
+    start(hotkey, &["/snap/bin/voco", "/var/lib/snapd/snap/bin/voco"]);
     if !available() {
         return;
     }
@@ -868,7 +876,13 @@ mod tests {
                 .arg(schemas)
                 .status();
             assert!(compiled.expect("glib-compile-schemas").success());
+            std::fs::write(folder.join("launcher"), "").unwrap();
             Self(folder)
+        }
+
+        /// `snap remove voco`, which can't reach GNOME's settings.
+        fn remove_snap(&self) {
+            std::fs::remove_file(self.0.join("launcher")).unwrap();
         }
 
         /// Runs `steps` in one session, and returns what GNOME holds after
@@ -881,6 +895,7 @@ mod tests {
                 .env("VOCO_DESK_STEPS", steps.join("\n"))
                 .env("GSETTINGS_BACKEND", "keyfile")
                 .env("GSETTINGS_SCHEMA_DIR", &self.0)
+                .env("VOCO_DESK_LAUNCHER", self.0.join("launcher"))
                 .env("XDG_CONFIG_HOME", self.0.join("config"))
                 .env("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
                 .env("XDG_SESSION_TYPE", kind)
@@ -891,7 +906,8 @@ mod tests {
             }
             let output = session.output().unwrap();
             let printed = String::from_utf8_lossy(&output.stdout);
-            assert!(output.status.success(), "{printed}");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{printed}{errors}");
             let mut held = printed
                 .lines()
                 .filter_map(|line| line.strip_prefix("DESK "))
@@ -940,7 +956,11 @@ mod tests {
                 "remove" => custom::remove(),
                 // An entry's command as another VOCO, or a person, wrote it.
                 "command" => custom::set_command_for_test(text),
-                "start" => start(text),
+                "start" => {
+                    let launcher = std::env::var("VOCO_DESK_LAUNCHER").unwrap();
+                    start(text, &[&launcher]);
+                }
+                "unclaimed" => assert!(!present(text), "claims {text}"),
                 other => panic!("Unknown step: {other}"),
             }
         }
@@ -990,6 +1010,32 @@ mod tests {
         desk.session(snap, "x11", &["change Alt+D"]);
         let next = held(desk.session(snap, "wayland", &["start Alt+D"]));
         assert_eq!(next, ["", ""]);
+    }
+
+    #[test]
+    fn a_package_never_counts_on_the_snaps_shortcut() {
+        let desk = Desk::new("claim");
+        desk.session(Some("voco"), "wayland", &["setup Super+X"]);
+        // It calls the snap's command, which toggles no package.
+        desk.session(None, "wayland", &["unclaimed Super+X"]);
+        desk.session(None, "x11", &["unclaimed Super+X"]);
+    }
+
+    #[test]
+    fn a_package_frees_the_keys_a_removed_snap_left_with_gnome() {
+        let desk = Desk::new("leftover");
+        let snap = Some("voco");
+        let held = desk.session(snap, "wayland", &["setup Super+X", "dictate"]);
+        // The snap is still there, so its shortcut still works.
+        assert_eq!(desk.session(None, "wayland", &["start Super+X"]), held);
+        desk.remove_snap();
+        let theirs = ["command voco-wrapper --toggle", "start Super+X"];
+        let [keys, command, _] = desk.session(None, "wayland", &theirs);
+        assert_eq!([&*keys, &*command], ["<Super>x", "voco-wrapper --toggle"]);
+        // Nothing is left for VOCO's own command to run.
+        desk.session(snap, "wayland", &["setup Super+X", "dictate"]);
+        let freed = desk.session(None, "wayland", &["start Super+X"]);
+        assert_eq!(freed, ["", "", ""]);
     }
 
     #[test]

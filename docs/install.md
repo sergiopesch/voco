@@ -134,8 +134,10 @@ GNOME's Settings has no switch for the Remote Desktop permission. VOCO keeps
 GNOME's answer in its own settings folder, so `sudo snap remove --purge voco`
 removes it, and a new install asks again. Removing the snap can't reach your
 GNOME settings, so VOCO's shortcut stays in GNOME's **Settings** → **Keyboard**
-→ **View and Customize Shortcuts** → **Custom Shortcuts**, where it does
-nothing without VOCO: delete it there. A new install takes the entry over.
+→ **View and Customize Shortcuts** → **Custom Shortcuts**. It runs nothing
+without the snap, but GNOME gives its keys to nothing else: delete it there. A
+new install of the snap takes the entry over, and VOCO from a package removes it
+when it starts.
 
 ## Manual install
 
@@ -426,9 +428,11 @@ This also removes the package's `/dev/uinput` rule, but the access the rule
 gave lasts until you restart the computer.
 
 For the snap, run `sudo snap remove voco`, and remove the VOCO panel in the
-Extensions app if you added it from extensions.gnome.org. snapd keeps a
-snapshot of the snap's data, including My words and any text saved for Review,
-for about 31 days. To remove the data at once, run
+Extensions app if you added it from extensions.gnome.org. On GNOME, also delete
+the **VOCO** entry in **Settings** → **Keyboard** → **View and Customize
+Shortcuts** → **Custom Shortcuts**, which the snap can't take with it. snapd
+keeps a snapshot of the snap's data, including My words and any text saved for
+Review, for about 31 days. To remove the data at once, run
 `sudo snap remove --purge voco` instead.
 
 On GNOME, also turn off the VOCO panel in the Extensions app, or run
