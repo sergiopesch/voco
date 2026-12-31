@@ -652,12 +652,13 @@ copy never replaces it. Only Reset keeps a backup copy, and it deletes
 
 `login_start.rs` keeps one XDG autostart entry, `voco-login.desktop`, in
 `$XDG_CONFIG_HOME/autostart`: present while `startAtLogin` is on and
-`onboardingCompleted` is true, absent otherwise. It runs `voco` with no
-arguments, with `TryExec=voco`, so a session skips it once the package is
-removed. Only the packages' `/usr/bin/voco`, even once an upgrade has replaced
-its file, and the snap keep one; `login_start_available` tells the renderer,
-which otherwise hides the switch and doesn't say at setup's end that VOCO
-starts at login. A source build's entry would start the packaged VOCO, or
+`onboardingCompleted` is true, absent otherwise. The packages' entry runs
+`/usr/bin/voco` with no arguments, with `TryExec` naming the same path, so a
+session skips it once the package is removed, even with the snap's `voco` on
+the `PATH`. Only the packages' `/usr/bin/voco`, even once an upgrade has
+replaced its file, and the snap keep one; `login_start_available` tells the
+renderer, which otherwise hides the switch and doesn't say at setup's end that
+VOCO starts at login. A source build's entry would start the packaged VOCO, or
 nothing.
 
 Sway and Hyprland run no startup entries. `login_start_by_hand` names the one

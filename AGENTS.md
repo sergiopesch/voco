@@ -84,8 +84,11 @@ setup and pull requests.
 - VOCO starts at login unless the user turns it off, and only once setup is
   complete. It keeps one XDG autostart entry in `$XDG_CONFIG_HOME/autostart` in
   step with that setting, with `TryExec` so a removed package leaves no failing
-  entry. In the snap `XDG_CONFIG_HOME` is the snap's own folder, where snapd's
-  `autostart:` app key finds the entry. A login start stays in the tray. Sway
+  entry. The packages' entry names `/usr/bin/voco`, never a bare `voco`: left
+  by a removed package, that started the snap at every sign-in, whatever the
+  snap's own switch said. In the snap `XDG_CONFIG_HOME` is the snap's own
+  folder, where snapd's `autostart:` app key finds the entry. A login start
+  stays in the tray. Sway
   and Hyprland, which VOCO tells by the variable each sets for the programs it
   starts, run no startup entries unless a session manager has started systemd's
   `xdg-desktop-autostart.target`: there (`login_start_by_hand`) Settings shows

@@ -23,8 +23,8 @@ use tauri::Emitter;
 pub const EVENT: &str = "voco:update-install";
 const PKEXEC: &str = "/usr/bin/pkexec";
 const HELPER: &str = "/usr/libexec/voco-update-helper";
-/// The packages' VOCO: the one Install update restarts, and the one a login
-/// start's `Exec=voco` finds (`login_start.rs`).
+/// The packages' VOCO: the one Install update restarts, and the one their
+/// login start entry names (`login_start.rs`).
 pub(crate) const INSTALLED_APP: &str = "/usr/bin/voco";
 /// pkexec's own exit codes: the prompt dismissed; or the action not allowed,
 /// or no way to ask for the password, as on a desktop with no polkit agent.

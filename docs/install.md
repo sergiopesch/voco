@@ -449,10 +449,12 @@ Removing the package keeps your settings and any text saved for Review. See
 you want them gone.
 
 It also keeps the entry that starts VOCO when you sign in,
-`~/.config/autostart/voco-login.desktop`. Your desktop skips it once `voco` is
-gone, so it does nothing; delete it with
-`rm ~/.config/autostart/voco-login.desktop`. Removing the snap deletes the
-snap's own entry with the rest of `~/snap/voco`.
+`~/.config/autostart/voco-login.desktop`. Your desktop skips it once the package
+is gone; delete it with `rm ~/.config/autostart/voco-login.desktop`. If you
+move to the snap, do delete it: an entry that VOCO 2026.0.82 or earlier wrote
+starts the snap too, even with the snap's own **Start VOCO when you sign in**
+off. Removing the snap deletes the snap's own entry with the rest of
+`~/snap/voco`.
 
 ## Installer output
 
