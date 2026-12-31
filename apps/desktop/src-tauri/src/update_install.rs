@@ -85,9 +85,15 @@ pub enum InstallEvent {
 /// the renderer reports dictation, which can lag the start request.
 const FRESH_SESSION: Duration = Duration::from_secs(5);
 
+/// How long the password prompt stays away after a dictation. The prompt takes
+/// the keyboard: the app may not have read the last paste yet, since a paste
+/// can end with its keys (`insertion.rs`), and the next dictation, which the
+/// closed gate would refuse, often follows within moments.
+const AFTER_DICTATION: Duration = Duration::from_secs(3);
+
 /// The longest a release that is ready waits for dictation to end. A recording
-/// ends by itself after 10 minutes, and between two dictations the gate
-/// closes, so only one that never ends reaches this.
+/// ends by itself after 10 minutes, so only one that never ends, or dictations
+/// without a pause of AFTER_DICTATION between them, reach this.
 const DICTATION_WAIT: Duration = Duration::from_secs(15 * 60);
 /// How often it looks, and so how soon it hears Cancel.
 const DICTATION_POLL: Duration = Duration::from_millis(250);
@@ -116,7 +122,7 @@ enum Install {
 enum Unclosed {
     /// Cancel was chosen before the prompt.
     Cancelled,
-    /// A recognition session may be running.
+    /// A recognition session may be running, or ended a moment ago.
     Dictating,
 }
 
@@ -127,6 +133,9 @@ enum Unclosed {
 struct Gate {
     /// The open session and when it started.
     open: Option<(String, std::time::Instant)>,
+    /// When a session was last known to run: at its end, or when `close`
+    /// last found one.
+    ran: Option<std::time::Instant>,
     install: Install,
 }
 
@@ -147,9 +156,10 @@ impl Gate {
         Ok(())
     }
 
-    fn end(&mut self, session: &str) {
+    fn end(&mut self, session: &str, now: std::time::Instant) {
         if self.open.as_ref().is_some_and(|(open, _)| open == session) {
             self.open = None;
+            self.ran = Some(now);
         }
     }
 
@@ -192,9 +202,11 @@ impl Gate {
 
     /// The release is downloaded and checked: close the gate for the
     /// password prompt, unless Cancel was chosen meanwhile or a session may
-    /// still be running. The renderer reports dictation, or a session started
-    /// moments ago; one the renderer abandoned without finishing doesn't
-    /// block for ever. Cancel is taken under the same lock that reads it
+    /// still be running, or ran within AFTER_DICTATION. The renderer reports
+    /// dictation, or a session started moments ago; one the renderer abandoned
+    /// without finishing doesn't block for ever. A Stop's last text is pasted
+    /// after its session ended, while the renderer still reports dictation, so
+    /// each look counts as well. Cancel is taken under the same lock that reads it
     /// here, so one that was accepted is never passed over. A refusal leaves
     /// the install as it is: `close_when_quiet` asks again while a dictation
     /// runs, and `abandon` ends it.
@@ -207,12 +219,17 @@ impl Gate {
             .open
             .as_ref()
             .is_some_and(|(_, started)| now.duration_since(*started) < FRESH_SESSION);
-        if cancelled || dictating || fresh {
-            return Err(if cancelled {
-                Unclosed::Cancelled
-            } else {
-                Unclosed::Dictating
-            });
+        if dictating || fresh {
+            self.ran = Some(now);
+        }
+        if cancelled {
+            return Err(Unclosed::Cancelled);
+        }
+        if self
+            .ran
+            .is_some_and(|ran| now.duration_since(ran) < AFTER_DICTATION)
+        {
+            return Err(Unclosed::Dictating);
         }
         self.install = Install::Installing;
         Ok(())
@@ -240,8 +257,9 @@ impl Gate {
     }
 }
 
-/// Close the gate once no dictation runs: where one does, `waiting` hears it
-/// once and the gate is asked again every `poll`, for at most `patience`.
+/// Close the gate once no dictation runs: where one does, or just did,
+/// `waiting` hears it once and the gate is asked again every `poll`, for at
+/// most `patience`.
 /// Cancel still counts while it waits.
 fn close_when_quiet(
     mut close: impl FnMut() -> Result<(), Unclosed>,
@@ -263,6 +281,7 @@ fn close_when_quiet(
 
 static GATE: Mutex<Gate> = Mutex::new(Gate {
     open: None,
+    ran: None,
     install: Install::Idle,
 });
 
@@ -278,7 +297,7 @@ pub fn session_starting(session: &str) -> Result<(), String> {
 
 /// A recognition session finished, was cancelled, or failed to start.
 pub fn session_ended(session: &str) {
-    with_gate(|gate| gate.end(session));
+    with_gate(|gate| gate.end(session, std::time::Instant::now()));
 }
 
 /// Why Install update can't run here, if it can't: the snap and the source
@@ -997,7 +1016,7 @@ mod tests {
         );
         let (mut gate, _) = fetching();
         gate.start("a", start).unwrap();
-        gate.end("a");
+        gate.end("a", start);
         assert_eq!(gate.close(false, later), Ok(()));
         assert!(
             gate.start("b", later).is_err(),
@@ -1011,24 +1030,26 @@ mod tests {
         // Ending another session leaves the open one.
         let (mut gate, _) = fetching();
         gate.start("c", start).unwrap();
-        gate.end("other");
+        gate.end("other", start);
         assert_eq!(gate.close(false, start), Err(Unclosed::Dictating));
     }
 
-    /// `close_when_quiet` on `gate`, with `dictating` naming what the renderer
-    /// reports at each look, by its number. Returns how often it looked and
-    /// how often it said that it waits.
+    /// `close_when_quiet` on `gate`, one second passing for it from each look
+    /// to the next, with `dictating` naming what the renderer reports at each
+    /// look, by its number. Returns how often it looked and how often it said
+    /// that it waits.
     fn wait_for_quiet(
         gate: &mut Gate,
         patience: Duration,
         mut dictating: impl FnMut(&mut Gate, u32) -> bool,
     ) -> (Result<(), Unclosed>, u32, u32) {
+        let start = std::time::Instant::now();
         let (mut looks, mut said) = (0, 0);
         let closed = close_when_quiet(
             || {
                 looks += 1;
                 let dictating = dictating(gate, looks);
-                gate.close(dictating, std::time::Instant::now())
+                gate.close(dictating, start + Duration::from_secs(looks.into()))
             },
             || said += 1,
             patience,
@@ -1047,18 +1068,44 @@ mod tests {
             (Ok(()), 1, 0)
         );
         // A dictation under way as the checks end keeps its download: the
-        // gate closes at the first look that finds none.
+        // gate closes three seconds after the last look that finds one.
         let (mut gate, _) = fetching();
         assert_eq!(
             wait_for_quiet(&mut gate, long, |gate, look| {
                 assert!(gate.running(), "still this install while it waits");
-                assert!(gate.start("a", std::time::Instant::now()).is_ok());
-                gate.end("a");
                 look < 4
             }),
-            (Ok(()), 4, 1)
+            (Ok(()), 6, 1)
         );
         assert!(gate.start("b", std::time::Instant::now()).is_err());
+    }
+
+    #[test]
+    fn the_password_prompt_stays_away_for_a_moment_after_a_dictation() {
+        let start = std::time::Instant::now();
+        let at = |milliseconds| start + Duration::from_millis(milliseconds);
+        let (mut gate, _) = fetching();
+        gate.start("a", at(0)).unwrap();
+        gate.end("a", at(8_000));
+        // Its last text is pasted after its session ended.
+        assert_eq!(gate.close(true, at(9_000)), Err(Unclosed::Dictating));
+        assert_eq!(
+            gate.close(false, at(9_250)),
+            Err(Unclosed::Dictating),
+            "the app may still be reading the last paste"
+        );
+        // The next dictation follows within that moment and isn't refused.
+        gate.start("b", at(11_000)).unwrap();
+        gate.end("b", at(20_000));
+        // No look found that one: its end counts.
+        assert_eq!(gate.close(false, at(20_250)), Err(Unclosed::Dictating));
+        assert_eq!(gate.close(false, at(22_750)), Err(Unclosed::Dictating));
+        assert_eq!(gate.close(false, at(23_000)), Ok(()));
+        // Cancel counts in that moment too.
+        let (mut gate, _) = fetching();
+        assert_eq!(gate.close(true, at(0)), Err(Unclosed::Dictating));
+        assert!(gate.cancel());
+        assert_eq!(gate.close(false, at(250)), Err(Unclosed::Cancelled));
     }
 
     #[test]
@@ -1142,7 +1189,7 @@ mod tests {
         // The helper installed nothing: recognition and Install update are back.
         gate.reopen();
         gate.start("a", now).unwrap();
-        gate.end("a");
+        gate.end("a", now);
         gate.begin(Cancel::default()).unwrap();
         assert_eq!(gate.close(false, now + FRESH_SESSION), Ok(()));
         // Installed: this VOCO only waits to be replaced. No session starts,

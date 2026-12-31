@@ -750,10 +750,12 @@ SHA-256 and the package's identity.
 `speech_stream` passes every recognition `start` through a gate in
 `update_install.rs`, which remembers the open session until its `finish` or
 `cancel`. After verifying, VOCO closes the gate unless the tray reports
-dictation or a session started in the last 5 seconds (the renderer's report can
-lag its start). Refused for either, it keeps the download and asks the gate
-again every 250 ms (`close_when_quiet`), for at most 15 minutes: a recording
-ends by itself after 10. From the password prompt until VOCO exits no
+dictation, a session started in the last 5 seconds (the renderer's report can
+lag its start), or either was so in the last 3 seconds: the prompt takes the
+keyboard, a paste can return before the app has read it, and the next dictation
+often follows at once. Refused for any of these, it keeps the download and asks
+the gate again every 250 ms (`close_when_quiet`), for at most 15 minutes: a
+recording ends by itself after 10. From the password prompt until VOCO exits no
 recognition starts; a failure opens the gate again, unless the package manager
 had already replaced VOCO's program, which VOCO tells by comparing the program
 that runs with the file at its path. The install's stages are one `Install` enum

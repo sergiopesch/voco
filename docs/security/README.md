@@ -289,12 +289,12 @@ release newer than the one running.
 
 VOCO refuses to start an install while you dictate, and checks again just
 before the password prompt. If you are dictating then, it keeps the download
-and waits for the dictation to end, for at most 15 minutes. From the prompt
-until it restarts, or the install fails, no dictation, voice test or Say it can
-start. A failure at any step installs nothing, deletes the download and says
-why; the release page's installer remains the way to update by hand. You can
-cancel during the download and that wait; once the password prompt is up, the
-system owns the install.
+and waits until 3 seconds after you finish, for at most 15 minutes. From the
+prompt until it restarts, or the install fails, no dictation, voice test or Say
+it can start. A failure at any step installs nothing, deletes the download and
+says why; the release page's installer remains the way to update by hand. You
+can cancel during the download and that wait; once the password prompt is up,
+the system owns the install.
 
 ## Speech worker
 

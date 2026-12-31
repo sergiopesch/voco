@@ -1284,21 +1284,23 @@ and the update check. [The snap](#the-snap) lists its rules.
   starts again, before another install can run. Only `pkexec` runs the
   packaged helper `/usr/libexec/voco-update-helper`, with its own polkit action
   that always asks for an administrator's password: it accepts only that
-  folder, owned by the user who asked, and the release version, copies the three files the
-  version names where VOCO's user can no longer change them, checks the
-  signature and checksum again, refuses a release not newer than the installed
-  one, and runs exactly `apt-get install` or `dnf install` on that copy, with
-  no other argument from VOCO. The package
+  folder, owned by the user who asked, and the release version, copies the
+  three files the version names where VOCO's user can no longer change them,
+  checks the signature and checksum again, refuses a release not newer than the
+  installed one, and runs exactly `apt-get install` or `dnf install` on that
+  copy, with no other argument from VOCO. The package
   manager must then report exactly that release. Cancel counts until the
   password prompt, the checks after the download and a wait for dictation
   included, and is refused from then on. After an install that succeeded, this
   VOCO starts no recognition and no other install, even when its restart
   fails. Never install while dictating, a recording is finishing or a Stop's
   text is still being pasted or copied; Review's journal survives the restart.
-  A release that is ready during a dictation keeps its download and waits for
-  the end, for at most 15 minutes. Restart only after the install succeeds,
-  through the same detached launch as the installer, and keep the manual
-  upgrade guidance when anything fails. A
+  A release that is ready during a dictation keeps its download and waits, for
+  at most 15 minutes, until 3 seconds after the last one ended: the password
+  prompt takes the keyboard, which an app still reading the last paste needs,
+  and refuses the dictation that often follows at once. Restart only after the
+  install succeeds, through the same detached launch as the installer, and keep
+  the manual upgrade guidance when anything fails. A
   package manager can fail after it replaced VOCO's files, as when a package's
   script fails: after a failed helper VOCO compares the program that runs with
   the file at its path, and where they differ it starts no recognition and no
