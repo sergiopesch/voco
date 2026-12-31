@@ -178,19 +178,22 @@ which needs the window mapped: a keyboard that arrived then is given back when
 the dictation ends (`dictation_ended`), since no event says so again. A window
 manager that focuses every window it maps would give the keyboard straight
 back for ever, so each hand-back is remembered for two seconds, one after
-another, and with three remembered the window is left alone (`step`). Once
-mapped again, the window asks again to be left out of the taskbar and the
-pager: Mutter clears the state of a window that is unmapped, and GNOME would
-announce "VOCO is ready" and list the hidden window in Alt+Tab and the
-overview. It asks on the GDK window, since GtkWindow asks for nothing it
-believes is set. Never refuse the keyboard instead (`accept_focus`): KWin
-counts a window it asked to take the keyboard as the last one activated and
-ignores that window's own request after it, so a popover opened next got no
-keyboard and never closed when the person turned away. The full-app
-`launcher` case covers the hand-back at Escape and at the arrivals after it,
-and what the window asks for once mapped, where no window manager runs and
-the X server passes the keyboard on, and `held-command` the one after a
-dictation.
+another, and with three remembered the window is left alone (`step`). Four
+windows closed one right after another, as by an app that quits, look the
+same, and the keyboard would stay with the hidden window, so a window left
+alone looks once more two and a half seconds later, and only once until every
+hand-back is forgotten. Once mapped again, the window asks again to be left
+out of the taskbar and the pager: Mutter clears the state of a window that is
+unmapped, and GNOME would announce "VOCO is ready" and list the hidden window
+in Alt+Tab and the overview. It asks on the GDK window, since GtkWindow asks
+for nothing it believes is set. Never refuse the keyboard instead
+(`accept_focus`): KWin counts a window it asked to take the keyboard as the
+last one activated and ignores that window's own request after it, so a
+popover opened next got no keyboard and never closed when the person turned
+away. The full-app `launcher` case covers the hand-back at Escape and at the
+arrivals after it, and what the window asks for once mapped, where no window
+manager runs and the X server passes the keyboard on, and `held-command` the
+one after a dictation.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings

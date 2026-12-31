@@ -90,7 +90,8 @@ launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and
 process, and must open the Ready popover by itself once it is ready, with no second launch.
 Escape must hide that popover and the hidden window, which stays mapped, must give the
 keyboard back. It must do so again each time the keyboard comes back to it, as from Mutter
-when the window in front closes, and leave a window manager that insists alone. Mapped
+when the window in front closes, and leave a window manager that insists alone, after one
+more look: four windows closed one right after another look the same at first. Mapped
 again, it must ask to be left out of the taskbar and the pager: a window manager may clear
 the state of a window that is unmapped.
 A window manager's answer that carries the hidden window's size, as its answer to VOCO's
@@ -652,13 +653,20 @@ try:
                 give_hidden_window_the_keyboard()
                 wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back the %s time' % arrival, timeout=5)
             # A window manager that focuses every window it maps would go on for ever: VOCO leaves it alone.
-            for _ in range(10):
-                give_hidden_window_the_keyboard()
-                pump(.2)
-                if voco_has_keyboard():
-                    break
-            else:
+            def insist():
+                for _ in range(10):
+                    give_hidden_window_the_keyboard()
+                    pump(.2)
+                    if voco_has_keyboard():
+                        return
                 raise AssertionError('VOCO went on giving the keyboard back to a window manager that insists')
+            insist()
+            # Four windows closed one right after another look the same, and nothing more arrives after
+            # them: VOCO looks once more, and only once.
+            wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back a little later', timeout=6)
+            insist()
+            pump(3.5)
+            assert voco_has_keyboard(), 'VOCO looked for the keyboard again and again under a window manager that insists'
             harness_window = subprocess.check_output(['xdotool', 'search', '--name', '^VOCO private full application acceptance$'], text=True).split()[0]
             subprocess.run(['xdotool', 'windowfocus', '--sync', harness_window], check=True)
             wait_for(lambda: not popover_shown(), 'the popover to close when another window took the keyboard', timeout=10)
