@@ -235,13 +235,15 @@ the rest of the recording:
 | --- | --- |
 | The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
 | Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
+| The speech model took more than 30 seconds to start | Start again. VOCO loads the speech model when it starts, which takes longer on a busy computer. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | Recognition revised words it had already given | Start again. |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |
 
 The words VOCO already typed stay in your app. When recognition fell behind
 or stopped answering, VOCO first types the words it had already recognised,
-and copies them to the clipboard if it can't. In the other cases, words it
-hadn't typed yet aren't kept. Either way VOCO heard nothing after the
+and copies them to the clipboard if it can't. When the speech model didn't
+start, VOCO recognised nothing, so nothing was typed. In the other cases,
+words it hadn't typed yet aren't kept. Either way VOCO heard nothing after the
 interruption, so check the end of your text and start again.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with

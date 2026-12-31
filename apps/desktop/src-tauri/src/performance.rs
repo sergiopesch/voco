@@ -114,6 +114,7 @@ pub fn speech_queue_failure(request: &Value) -> Result<(), String> {
                 *s,
                 "transport_failed"
                     | "backlog_limit"
+                    | "start_backlog_limit"
                     | "response_invalid"
                     | "prefix_revision"
                     | "insertion_failed"
@@ -788,6 +789,21 @@ mod tests {
         )
         .is_err());
         assert!(super::speech_queue_failure(&serde_json::json!({"reason":"prefix_revision", "session":"fixture", "text":"ignored content"})).is_ok());
+        // Every reason dictationStream.ts gives.
+        for reason in [
+            "transport_failed",
+            "backlog_limit",
+            "start_backlog_limit",
+            "response_invalid",
+            "prefix_revision",
+            "insertion_failed",
+            "capture_invalid",
+        ] {
+            assert!(
+                super::speech_queue_failure(&serde_json::json!({"reason":reason})).is_ok(),
+                "{reason}"
+            );
+        }
     }
 
     use super::*;

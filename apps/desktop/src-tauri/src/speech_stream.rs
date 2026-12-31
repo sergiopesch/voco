@@ -128,6 +128,8 @@ impl Worker {
             responses: response_rx,
             io_thread: Some(io_thread),
         };
+        // A session's start can wait here, so dictationStream.ts lets as much
+        // audio wait for its answer (START_ALLOWANCE_S): change them together.
         let ready =
             receive_response(&worker.responses, Duration::from_secs(30), true).and_then(|ready| {
                 if ready["ready"] == true {

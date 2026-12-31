@@ -243,7 +243,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   replay a whole recording. Recreate a dead worker only at a session boundary.
 - Keep bounded queues, deadlines and sequence/sample accounting. Worker IPC groups
   100 ms of audio and Stop flushes the partial packet. Keep the three-second
-  backlog bound and account for every sample. A packet's samples travel as
+  backlog bound and account for every sample. The bound is on recognition, so
+  it holds from the worker's answer to `start`: Rust starts a missing worker
+  inside that exchange and gives it 30 s, behind a warm-up that holds the same
+  worker slot, and audio that waits there says nothing about recognition.
+  Until the answer, up to 30 s of audio may wait (`START_ALLOWANCE_S` in
+  `dictationStream.ts`); beyond that the dictation ends, saying the speech
+  model didn't start. From the answer on, the audio that waits may be at most
+  three seconds more than the least that has waited since (`lagCeiling`), so
+  a late start catches up and a worker that stays behind still ends the
+  dictation. A packet's samples travel as
   little-endian float32 in base64 (`audio_f32`), the same samples bit for bit
   as a JSON list of numbers in a quarter of the bytes; the worker still takes
   that list (`audio`) from fixtures and research tools, and a push names

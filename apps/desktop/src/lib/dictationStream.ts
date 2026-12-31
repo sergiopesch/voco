@@ -50,6 +50,15 @@ export function desktopChunk(suffix: string): string {
  * catches up on speech it hasn't recognized yet. */
 const QUIET_RELEASE_S = 0.75;
 
+/** How far recognition may fall behind the audio captured for it. */
+const LAG_LIMIT_S = 3;
+
+/** How much audio may wait for `start` to be answered. That wait is the
+ * worker's, not recognition's: Rust starts a missing worker inside the
+ * exchange and gives it 30 s to become ready (`Worker::start` in
+ * speech_stream.rs), behind a warm-up that holds the same worker slot. */
+const START_ALLOWANCE_S = 30;
+
 /** Whether text ends a sentence: its last character is . ? ! or …, perhaps
  * followed by closing quotes or brackets. Stop leaves a space after one; a text
  * that already ends in a blank, as a space or a control is pasted, gets none. */
@@ -125,6 +134,15 @@ export class DictationStream {
   private rate = 16000;
   private captureRate: number | null = null;
   private queuedSeconds = 0;
+  // The most audio, in seconds, that may wait for the worker once it has
+  // answered `start`; null before that, while START_ALLOWANCE_S bounds the
+  // wait. The answer sets it LAG_LIMIT_S above what waits by then, and each
+  // completed request lowers it to LAG_LIMIT_S above what still waits, never
+  // below LAG_LIMIT_S and never up. So recognition never falls more than
+  // LAG_LIMIT_S behind the closest it has been: a late start catches up, a
+  // worker that stays slower than speech still ends the dictation, and a
+  // stream that has caught up is held to LAG_LIMIT_S like any other.
+  private lagCeiling: number | null = null;
   private session = crypto.randomUUID();
   private seq = 0;
   private ending = false;
@@ -246,7 +264,12 @@ export class DictationStream {
     const queuedAt = performance.now();
     const seconds = (audio?.length ?? 0) / rate;
     this.queuedSeconds += seconds;
-    if (this.queuedSeconds > 3) {
+    if (this.lagCeiling === null) {
+      if (this.queuedSeconds > START_ALLOWANCE_S) {
+        this.fail(new Error(`The speech model took more than ${START_ALLOWANCE_S} seconds to start, so VOCO stopped transcribing.`), "start_backlog_limit");
+        return;
+      }
+    } else if (this.queuedSeconds > this.lagCeiling) {
       this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
       return;
     }
@@ -271,6 +294,7 @@ export class DictationStream {
           throw new Error("Unexpected recognizer response");
         }
         this.respondedSamples += audio?.length ?? 0;
+        if (op === "start") this.lagCeiling = this.queuedSeconds + LAG_LIMIT_S;
         if (op === "finish") this.finishResponded = true;
         if (op === "push" && (response.text === null || response.text === this.latest)) this.quiet(audio?.length ?? 0);
         if (response.text === null) return;
@@ -305,6 +329,9 @@ export class DictationStream {
         this.fail(error, phase);
       } finally {
         this.queuedSeconds -= seconds;
+        if (this.lagCeiling !== null) {
+          this.lagCeiling = Math.max(LAG_LIMIT_S, Math.min(this.lagCeiling, this.queuedSeconds + LAG_LIMIT_S));
+        }
       }
     });
   }
@@ -431,7 +458,7 @@ export class DictationStream {
     this.rate = rate;
     // Ten bounded requests per second amortize JSON/IPC work on busy desktops.
     // This adds at most 100 ms of packet collection; Stop flushes the tail below.
-    // The independent three-second backlog limit and sample accounting remain.
+    // The independent backlog limits and sample accounting remain.
     const count = Math.round(rate * 0.1);
     let offset = 0;
     // Fill only one packet at a time. Splicing a complete callback repeatedly

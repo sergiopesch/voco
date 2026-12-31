@@ -359,8 +359,110 @@ describe('append-only dictation stream',()=>{
   expect(requests().filter(r=>r.op==='push')).toHaveLength(2);
  });
  it('bounds queued audio and retains recovery without sending a partial backlog',async()=>{
-  const {queue,failure}=make();queue.pushAudio(new Float32Array(16000*4),16000);
+  worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:null}));
+  const {queue,failure}=make();
+  // The bound is on recognition, so it holds once the worker has answered start.
+  await new Promise(resolve=>setTimeout(resolve,0));
+  queue.pushAudio(new Float32Array(16000*4),16000);
   await expect(queue.finish()).rejects.toThrow('three seconds');expect(failure).toHaveBeenCalledOnce();expect(transport).toHaveBeenCalledWith('speech_stream',{request:expect.objectContaining({op:'diagnostic',reason:'backlog_limit'})});
+  expect(requests().map(r=>r.op)).toEqual(['start']);
+ });
+ describe('audio that waits for the worker',()=>{
+  // The worker at the test's pace: start waits for begin() and, when paced,
+  // each push for answer(). One request is in flight at a time.
+  const pace=(pushes:'paced'|'at once',text:(r:{op:string;seq:number})=>string|null=()=>null)=>{
+   const held:Array<()=>void>=[];let start=()=>{};
+   worker.mockImplementation(async(_c,{request:r})=>{
+    if(r.op==='start')await new Promise<void>(done=>{start=done;});
+    if(r.op==='push'&&pushes==='paced')await new Promise<void>(done=>held.push(done));
+    return {...r,mode:'append-only',text:text(r)};});
+   // Until what is queued has reached the worker and its answers the stream.
+   const settle=()=>new Promise(resolve=>setTimeout(resolve,0));
+   return {
+    settle,
+    begin:async()=>{await settle();expect(worker).toHaveBeenCalledOnce();start();await settle();},
+    answer:async(count:number)=>{for(let n=0;n<count;n++){held.shift()!();await settle();}},
+    release:()=>held.splice(0).forEach(done=>done()),
+   };
+  };
+  // Capture callbacks of 100 ms, as a microphone delivers them.
+  const speak=(queue:DictationStream,packets:number)=>{for(let n=0;n<packets;n++)queue.pushAudio(new Float32Array(1600),16000);};
+  const lagged=expect.objectContaining({message:'Recognition fell more than three seconds behind, so VOCO stopped transcribing.'});
+  const diagnostics=()=>sent().filter(r=>r.op==='diagnostic').map(r=>r.reason);
+  it('keeps what is said while the worker starts and recognizes all of it in order',async()=>{
+   const {begin,settle,answer}=pace('paced',r=>r.op==='finish'?'Hello world.':r.seq===32?'Hello world':null);
+   const {queue,paste,failure}=make();
+   const audio=Float32Array.from({length:1600*32},(_,i)=>i/65536);
+   const say=(from:number,to:number)=>{for(let n=from;n<to;n++)queue.pushAudio(audio.subarray(n*1600,(n+1)*1600),16000);};
+   say(0,31);await settle();
+   // 3.1 s wait behind a start that isn't answered: recognition isn't behind, it hasn't begun.
+   expect(failure).not.toHaveBeenCalled();
+   expect(requests().map(r=>r.op)).toEqual(['start']);
+   await begin();
+   // The person speaks on while the worker catches up.
+   say(31,32);expect(failure).not.toHaveBeenCalled();
+   await answer(32);queue.enqueue();
+   await expect(queue.finish()).resolves.toEqual({undelivered:'',uncertain:false,complete:true,text:'Hello world.'});
+   expect(failure).not.toHaveBeenCalled();expect(diagnostics()).toEqual([]);
+   const pushes=requests().filter(r=>r.op==='push');
+   expect(pushes.map(r=>r.seq)).toEqual(Array.from({length:32},(_,i)=>i+1));
+   expect(pushes.flatMap(r=>r.audio)).toEqual(Array.from(audio));
+   expect(requests()[requests().length-1]?.op).toBe('finish');
+   expect(paste.mock.calls.map(c=>c[0])).toEqual(['Hello world','.']);
+   expect(quality().filter(e=>e.event==='terminal').pop()).toMatchObject({outcome:'finished',captured_samples:51200,enqueued_samples:51200,responded_samples:51200});
+  });
+  it('still stops when recognition falls three seconds further behind after a late start',async()=>{
+   const {begin,answer,release}=pace('paced');
+   const {queue,failure}=make();
+   speak(queue,50);expect(failure).not.toHaveBeenCalled();
+   await begin();
+   // The worker catches up from 5 s behind to 3 s behind, then recognizes half
+   // as fast as the person speaks, so each answer leaves it 100 ms further behind.
+   await answer(20);
+   for(let round=0;round<28;round++){speak(queue,2);await answer(1);}
+   // 5.9 s wait now, within three seconds of the least that waited; 6.1 s are not.
+   speak(queue,1);expect(failure).not.toHaveBeenCalled();
+   speak(queue,2);
+   expect(failure).toHaveBeenCalledExactlyOnceWith(lagged,'recognition');expect(diagnostics()).toEqual(['backlog_limit']);
+   await expect(queue.finish()).rejects.toThrow('three seconds');
+   release();
+  });
+  it('holds a stream that has caught up to three seconds again',async()=>{
+   const {begin,answer,release}=pace('paced');
+   const {queue,failure}=make();
+   speak(queue,50);expect(failure).not.toHaveBeenCalled();
+   await begin();await answer(50);
+   expect(requests().filter(r=>r.op==='push')).toHaveLength(50);
+   speak(queue,29);expect(failure).not.toHaveBeenCalled();
+   speak(queue,2);
+   expect(failure).toHaveBeenCalledExactlyOnceWith(lagged,'recognition');expect(diagnostics()).toEqual(['backlog_limit']);
+   release();
+  });
+  it('stops, saying the speech model did not start, when start is unanswered after 30 seconds of audio',async()=>{
+   const {begin,settle}=pace('at once',()=>'Late words');
+   const {queue,paste,failure}=make();
+   await settle();expect(requests().map(r=>r.op)).toEqual(['start']);
+   speak(queue,299);expect(failure).not.toHaveBeenCalled();
+   speak(queue,2);
+   expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({message:'The speech model took more than 30 seconds to start, so VOCO stopped transcribing.'}),'recognition');
+   expect(diagnostics()).toEqual(['start_backlog_limit']);
+   // finish() doesn't wait for the start, which may never be answered.
+   await expect(queue.finish()).rejects.toMatchObject({name:'RecognitionFailure',message:expect.stringContaining('30 seconds to start'),undelivered:''});
+   // An answer after that sends none of the audio and types nothing.
+   await begin();
+   expect(requests().map(r=>r.op)).toEqual(['start']);expect(paste).not.toHaveBeenCalled();
+  });
+  it('bounds a stream whose start was answered before any audio at three seconds, as ever',async()=>{
+   const {begin,settle,release}=pace('paced');
+   const {queue,failure}=make();
+   await begin();
+   // The first packet is with the worker, which doesn't answer it.
+   speak(queue,29);await settle();
+   expect(requests().filter(r=>r.op==='push')).toHaveLength(1);expect(failure).not.toHaveBeenCalled();
+   speak(queue,2);
+   expect(failure).toHaveBeenCalledExactlyOnceWith(lagged,'recognition');expect(diagnostics()).toEqual(['backlog_limit']);
+   release();
+  });
  });
  it('ignores an in-flight response after cancellation',async()=>{
   let resolve!:(x:unknown)=>void;let inflight:Record<string,unknown>={};

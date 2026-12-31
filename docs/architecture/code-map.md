@@ -137,7 +137,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `everydayWords.ts` — Loads `everyday-words.txt`, the everyday words Say it warns about, in its own chunk.
 - `everyday-words.txt` — Everyday English words, generated from 12dicts 2020.12.07 by `scripts/generate-everyday-words.py`, with their notices.
 - `dictationStream.ts` — `DictationStream`: 100 ms packets, one request at a time, append-only results, paste outcomes and Stop retries.
-- `dictationStream.test.ts` — Append-only results, backlog limit and delivery outcomes.
+- `dictationStream.test.ts` — Append-only results, backlog limits and delivery outcomes.
 - `dictationStream.startup.test.ts` — Importing the module leaves model warmup to Rust.
 - `dictationRecording.ts` — Start and Stop for one recording: delivery callbacks, the Stop copy and notifications.
 - `dictationRecording.test.ts` — Start and Stop ordering and cleanup.

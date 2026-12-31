@@ -171,7 +171,13 @@ numbers, in a quarter of the bytes, with nothing to print or parse per sample
 in the renderer, in Rust or in the worker. The worker still takes that list
 (`audio`), which fixtures and the evaluation tools send. `DictationStream`
 accepts only results that extend the previous one. If the recognizer revises earlier words, or falls more than three seconds
-behind, recognition stops for that recording.
+behind, recognition stops for that recording. The three seconds count from the
+worker's answer to `start`. Rust starts a missing worker inside that exchange,
+behind a warm-up that may still hold the worker, so up to 30 seconds of audio
+may wait for the answer; with more, the dictation ends and says the speech
+model didn't start. After the answer, the audio that waits may be at most
+three seconds more than the least that has waited since, so recognition
+catches up on what was said in the meantime.
 
 Each start carries `spelling`: `british`, `american` or `as-recognised`.
 `speech_stream.rs` sets it from the saved settings, read without the writer lock
