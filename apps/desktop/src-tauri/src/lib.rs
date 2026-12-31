@@ -2903,13 +2903,14 @@ fn retire_legacy_input_service() {
 }
 
 pub fn run() -> Result<(), String> {
-    let single_instance_guard = match single_instance::acquire() {
-        Ok(guard) => guard,
+    let lock = activation::lock_or_ask(|| match single_instance::acquire() {
+        Ok(guard) => Ok(Some(guard)),
         #[cfg(target_os = "linux")]
-        Err(single_instance::SingleInstanceError::AlreadyRunning { .. }) => {
-            return activation::request()
-        }
-        Err(error) => return Err(error.to_string()),
+        Err(single_instance::SingleInstanceError::AlreadyRunning { .. }) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    })?;
+    let Some(single_instance_guard) = lock else {
+        return Ok(());
     };
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))

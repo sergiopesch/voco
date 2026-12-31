@@ -1,5 +1,7 @@
 //! Launcher activation has its own owner-only socket; it can never toggle capture.
 use std::ffi::OsStr;
+use std::io::{ErrorKind, Read};
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -29,19 +31,54 @@ fn path() -> std::io::Result<std::path::PathBuf> {
     Ok(crate::trigger_socket::paths()?[0].with_file_name("voco-activate.sock"))
 }
 
-pub fn request() -> Result<(), String> {
-    let path = path().map_err(|error| error.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(2);
+/// How long the VOCO that holds the instance lock has to listen, since it may
+/// have started a moment ago itself.
+const LISTENS_WITHIN: Duration = Duration::from_secs(2);
+/// How long it then has to take the request. Its listener's thread does so at once.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
+
+/// Takes the instance lock with `lock`, or asks the VOCO that holds it to present
+/// itself: None once it has taken the request.
+pub fn lock_or_ask<L>(
+    lock: impl FnMut() -> Result<Option<L>, String>,
+) -> Result<Option<L>, String> {
+    lock_or_ask_at(path, ANSWERS_WITHIN, lock)
+}
+
+fn lock_or_ask_at<L>(
+    path: impl Fn() -> std::io::Result<std::path::PathBuf>,
+    answers_within: Duration,
+    mut lock: impl FnMut() -> Result<Option<L>, String>,
+) -> Result<Option<L>, String> {
+    let mut deadline = Instant::now() + LISTENS_WITHIN;
     loop {
-        match crate::trigger_socket::connect_trigger(&path) {
-            Ok(()) => return Ok(()),
-            Err(error) if Instant::now() < deadline && matches!(error.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {
-                std::thread::sleep(Duration::from_millis(25));
-            }
+        if let Some(lock) = lock()? {
+            return Ok(Some(lock));
+        }
+        let path = path().map_err(|error| error.to_string())?;
+        let answer = crate::trigger_socket::connect_trigger(&path)
+            .and_then(|stream| wait_until_taken(stream, answers_within));
+        match answer.map_err(|error| error.kind()) {
+            Ok(()) => return Ok(None),
+            // It ended with the request still waiting, so this start is the one.
+            Err(ErrorKind::ConnectionReset) => deadline = Instant::now() + LISTENS_WITHIN,
+            Err(ErrorKind::NotFound | ErrorKind::ConnectionRefused)
+                if Instant::now() < deadline => {}
+            Err(ErrorKind::WouldBlock) => return Err("VOCO is already running but doesn't answer. Wait a moment, then open it again. If it still doesn't answer, sign out and back in.".to_string()),
             Err(_) => return Err("VOCO is running but could not receive the launcher request. Use its tray or panel menu, or quit and reopen VOCO after upgrading.".to_string()),
         }
+        std::thread::sleep(Duration::from_millis(25));
     }
+}
+
+/// The kernel accepts a connection for a VOCO that is frozen, or that is ending
+/// and still holds its sockets. A running one closes the connection when it has
+/// taken the request, every released VOCO too.
+fn wait_until_taken(mut stream: UnixStream, answers_within: Duration) -> std::io::Result<()> {
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(answers_within))?;
+    // VOCO never writes here: a read ends when the connection does.
+    stream.read(&mut [0]).map(|_| ())
 }
 
 pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
@@ -312,5 +349,80 @@ mod tests {
             Some("pid"),
             false
         ));
+    }
+
+    /// The running VOCO's side of the launcher socket, and what a second start
+    /// makes of it. `lock` says whether that start gets the instance lock.
+    fn second_start(
+        label: &str,
+        running: impl FnOnce(std::os::unix::net::UnixListener) + Send + 'static,
+        mut lock: impl FnMut() -> bool,
+    ) -> Result<Option<()>, String> {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let directory =
+            std::env::temp_dir().join(format!("voco-activate-{label}-{}", std::process::id()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
+        let path = directory.join("voco-activate.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let running = std::thread::spawn(move || running(listener));
+        let outcome = lock_or_ask_at(
+            || Ok(path.clone()),
+            Duration::from_millis(300),
+            move || Ok(lock().then_some(())),
+        );
+        running.join().unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+        outcome
+    }
+
+    #[test]
+    fn a_second_start_ends_once_the_running_voco_has_taken_its_request() {
+        let outcome = second_start(
+            "runs",
+            |listener| drop(listener.accept().unwrap()),
+            || false,
+        );
+        assert_eq!(outcome, Ok(None));
+    }
+
+    #[test]
+    fn a_second_start_says_so_when_the_running_voco_is_frozen() {
+        // The kernel accepts for it, and nobody takes the connection until the
+        // second start has ended.
+        let (ended, frozen) = std::sync::mpsc::channel::<()>();
+        let outcome = second_start(
+            "frozen",
+            move |listener| {
+                let _ = frozen.recv();
+                drop(listener);
+            },
+            move || {
+                let _ = &ended;
+                false
+            },
+        );
+        assert!(outcome.unwrap_err().contains("doesn't answer"));
+    }
+
+    #[test]
+    fn a_second_start_starts_when_the_running_voco_ends_with_its_request() {
+        let mut asked = 0;
+        let outcome = second_start(
+            "ends",
+            |listener| {
+                std::thread::sleep(Duration::from_millis(100));
+                drop(listener);
+            },
+            || {
+                asked += 1;
+                asked > 1
+            },
+        );
+        assert_eq!(outcome, Ok(Some(())));
+        assert_eq!(asked, 2);
     }
 }
