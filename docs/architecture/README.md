@@ -807,7 +807,9 @@ ended install when it opens again, until **Close** calls
 prints `VOCO-UPDATE` stage lines, which VOCO reads, and exits 10 when it
 refuses, 11 when the package manager fails and 12 when the package manager
 then reports another version; pkexec exits 126 when the prompt is dismissed and
-127 when the action isn't allowed or nothing could ask for the password.
+127 when the action isn't allowed, as after a wrong password, or when it
+couldn't ask. VOCO tells a missing polkit agent from the other causes by pkexec's
+error output.
 [Security](../security/README.md#install-update)
 lists what the helper checks. After a successful install, VOCO waits for any
 dictation to end, then starts a detached shell in a new session that waits up to

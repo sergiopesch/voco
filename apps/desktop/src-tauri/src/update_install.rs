@@ -27,9 +27,14 @@ const HELPER: &str = "/usr/libexec/voco-update-helper";
 /// login start entry names (`login_start.rs`).
 pub(crate) const INSTALLED_APP: &str = "/usr/bin/voco";
 /// pkexec's own exit codes: the prompt dismissed; or the action not allowed,
-/// or no way to ask for the password, as on a desktop with no polkit agent.
+/// a password that wasn't accepted included, or no prompt possible (`NO_AGENT`).
 const PKEXEC_DISMISSED: i32 = 126;
 const PKEXEC_NOT_AUTHORIZED: i32 = 127;
+/// What pkexec writes, untranslated, in each of its messages about a session
+/// where no polkit authentication agent runs, as Sway and Hyprland start none,
+/// and VOCO has no terminal on which pkexec could ask itself. The helper never
+/// ran then, so none of the output is the package manager's.
+const NO_AGENT: &str = "authentication agent";
 /// The helper's, from `voco-update-helper.rs`.
 const HELPER_REFUSED: i32 = 10;
 const HELPER_INSTALL_FAILED: i32 = 11;
@@ -724,8 +729,11 @@ fn helper_failure(code: Option<i32>, output: &str) -> String {
         Some(PKEXEC_DISMISSED) => {
             "The password prompt was dismissed, so nothing was installed.".into()
         }
+        Some(PKEXEC_NOT_AUTHORIZED) if output.contains(NO_AGENT) => {
+            "No program in this session can ask for an administrator's password, so nothing was installed.".into()
+        }
         Some(PKEXEC_NOT_AUTHORIZED) => {
-            "Your system didn't allow the update, or couldn't ask for a password, so nothing was installed.".into()
+            "Your system didn't allow the update, so nothing was installed.".into()
         }
         Some(HELPER_REFUSED) => format!(
             "{} Nothing was installed.",
@@ -934,11 +942,9 @@ mod tests {
         );
         assert_eq!(stage_event("Reading package lists...", "2026.0.66"), None);
         assert!(helper_failure(Some(126), "").contains("dismissed"));
-        // pkexec exits 127 for an account that may not, and as well where
-        // the desktop runs nothing that could ask for a password.
         assert_eq!(
             helper_failure(Some(127), ""),
-            "Your system didn't allow the update, or couldn't ask for a password, so nothing was installed."
+            "Your system didn't allow the update, so nothing was installed."
         );
         assert_eq!(
             helper_failure(Some(10), "noise\nvoco-update-helper: VOCO 2026.0.66 is installed, not older than 2026.0.66\n"),
@@ -1059,6 +1065,33 @@ mod tests {
                 "{logged:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_session_with_no_password_prompt_is_not_an_account_without_rights() {
+        let refused = |said: &str| {
+            let script = "printf '%s\\n' \"$1\" >&2; exit 127";
+            let arguments = ["-c", script, "sh", said].map(std::ffi::OsStr::new);
+            run_helper_with("/bin/sh", &arguments, &mut |_: &str| {}).unwrap_err()
+        };
+        // pkexec 124 to 127 where no polkit agent runs: without a terminal to
+        // ask on, and with one it can't use.
+        for said in [
+            "Error creating textual authentication agent: Error opening current controlling terminal for the process (`/dev/tty'): No such device or address",
+            "Error registering local authentication agent: GDBus.Error:org.freedesktop.PolicyKit1.Error.Failed: An authentication agent already exists for the given subject",
+            "Error executing command as another user: No authentication agent found.",
+        ] {
+            assert_eq!(
+                refused(said),
+                "No program in this session can ask for an administrator's password, so nothing was installed.",
+                "{said}"
+            );
+        }
+        // With one, a wrong password, or an account or a session that may not.
+        assert_eq!(
+            refused("Error executing command as another user: Not authorized\n\nThis incident has been reported."),
+            "Your system didn't allow the update, so nothing was installed."
+        );
     }
 
     #[test]
