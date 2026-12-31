@@ -54,15 +54,16 @@ vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),co
 })();
 
 function enableFixture() {
- const injections=[], arms=[], pings=[], timers=[], titles=[], sent=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
+ const injections=[], arms=[], pings=[], timers=[], titles=[], sent=[], pagePorts=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
  const fixtureChrome={runtime:{connectNative:()=>port,onMessage:listener()},
-  tabs:{sendMessage(tabId,message){sent.push({tabId,message});const replies={arm:arms,ping:pings}[message.type];return replies?new Promise((resolve,reject)=>replies.push(Object.assign(resolve,{reject}))):Promise.resolve({});},onRemoved:listener(),onUpdated:listener()},
+  tabs:{sendMessage(tabId,message){sent.push({tabId,message});const replies={arm:arms,ping:pings}[message.type];return replies?new Promise((resolve,reject)=>replies.push(Object.assign(resolve,{reject}))):Promise.resolve({});},
+   connect(tabId,options){const pagePort={tabId,options,open:true,onDisconnect:listener(),disconnect(){this.open=false;}};pagePorts.push(pagePort);return pagePort;},onRemoved:listener(),onUpdated:listener()},
   action:{onClicked:listener(),setTitle:({title})=>{titles.push(title);return Promise.resolve()},setBadgeText:()=>Promise.resolve()},
   scripting:{executeScript:()=>new Promise(resolve=>injections.push(resolve))}};
  const state=vm.createContext({chrome:fixtureChrome,setTimeout:(run,ms)=>{timers.push({run,ms})},console});
  vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),state);
  vm.runInContext('connect(); ready=true;',state);
- return {state,port,injections,arms,pings,timers,titles,sent,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
+ return {state,port,injections,arms,pings,timers,titles,sent,pagePorts,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
 }
 (async()=>{
  {
@@ -108,6 +109,42 @@ function enableFixture() {
   assert.equal(f.titles.at(-1),'Enable VOCO in this tab','a tab that was on turns off when VOCO quits');
  }
  console.log('Chromium pending enable lifecycle regressions passed');
+ const enableAs=async(f,documentId)=>{const pending=f.enable(); f.injections.pop()([]); await new Promise(setImmediate); f.arms.pop()({documentId}); await pending;};
+ {
+  // Chromium fires no tab event when a page crashes. It only closes the ports to that page.
+  const f=enableFixture(), crash=pagePorts=>{for (const p of pagePorts) p.onDisconnect.listeners[0]();};
+  await enableAs(f,'a'.repeat(48));
+  vm.runInContext("routes.set('token20',{created:Date.now(),tabId:20,browserDocumentId:'browser20',documentId:'a'.repeat(48)});",f.state);
+  const first=f.pagePorts.splice(0); crash(first);
+  assert.deepEqual(f.port.sent.filter(m=>m.type!=='hello').map(m=>`${m.type} ${m.token}`),['invalidate token20','stop token20'],'a crashed page revokes insertion, then stops its recording');
+  assert.equal(vm.runInContext("tabs.has(20) || routes.has('token20')",f.state),false,'a crashed page turns its tab off');
+  assert.equal(f.titles.at(-1),'Enable VOCO in this tab');
+  assert.equal(first.every(p=>p.tabId===20&&p.options.frameId===0),true,'only the top frame holds the tab enabled');
+  await enableAs(f,'b'.repeat(48));
+  crash(first);
+  assert.equal(vm.runInContext('tabs.get(20)',f.state),'b'.repeat(48),'a late crash report about an earlier page cannot turn off a newer authorization');
+ }
+ {
+  // Chromium closes the extension's port to a page only with that page, however often its tab is turned off.
+  const f=enableFixture(), open=()=>f.pagePorts.filter(p=>p.open).length;
+  for (let round=0; round<3; round++) {
+   await enableAs(f,'a'.repeat(48)); assert.equal(open(),1,'an enabled tab holds one port to its page');
+   await f.enable(); assert.equal(open(),0,'turning the tab off closes the port to its page');
+  }
+  await enableAs(f,'a'.repeat(48));
+  f.port.onDisconnect.listeners[0]();
+  assert.equal(open(),0,'VOCO quitting closes the port to every page it turned off');
+ }
+ {
+  // Chromium gives an error with the closing when Back can restore the page, and one left unread shows VOCO as faulty.
+  const f=enableFixture(); let read=false;
+  await enableAs(f,'a'.repeat(48));
+  Object.defineProperty(f.chrome.runtime,'lastError',{get(){read=true; return {message:'moved into back/forward cache'};}});
+  f.pagePorts[0].onDisconnect.listeners[0]();
+  assert.equal(read,true,'a page kept for Back leaves no error on the extensions page');
+  assert.equal(vm.runInContext('tabs.has(20)',f.state),false,'a page kept for Back turns its tab off');
+ }
+ console.log('Chromium page port regressions passed');
  // Chromium reports 'loading' for a page that only changed its address or one of
  // its frames, as it does for one that was left.
  const armed='c'.repeat(48);

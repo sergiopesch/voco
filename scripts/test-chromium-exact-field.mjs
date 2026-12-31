@@ -263,7 +263,7 @@ try {
     for (let i = 0; i < 200; i++) { if (await check()) return; await page.waitForTimeout(10); }
     assert.fail(what);
   };
-  const badge = () => worker.evaluate(tabId => chrome.action.getBadgeText({tabId}), tabId);
+  const badge = (id = tabId) => worker.evaluate(tabId => chrome.action.getBadgeText({tabId}), id);
   const stops = token => worker.evaluate(token => portMessages.filter(m => m.token === token && m.type !== 'trigger').map(m => m.type), token);
   async function enabledClaim() {
     await until(async () => await badge() === '', 'the reload turned the tab off');
@@ -314,6 +314,22 @@ try {
     assert.equal(await append(t, 'unsafe').catch(() => null), null);
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     assert.equal(await page.locator('#a').inputValue(), '');
+  });
+  await test('a crashed page stops its recording and turns its tab off', async () => {
+    const crashing = await browser.newPage();
+    await crashing.goto(`http://127.0.0.1:${server.address().port}/crash`);
+    const crashTab = await worker.evaluate(async () => {
+      const tab = (await chrome.tabs.query({})).find(t => t.url?.endsWith('/crash'));
+      await enableTab(tab); return tab.id;
+    });
+    assert.equal(await badge(crashTab), 'ON');
+    await crashing.locator('#a').focus(); await crashing.keyboard.press('Alt+Shift+v');
+    await until(() => worker.evaluate(() => portMessages.at(-1).type === 'trigger'), 'the recording starts');
+    const {token} = await worker.evaluate(() => portMessages.at(-1));
+    (await browser.newCDPSession(crashing)).send('Page.crash').catch(() => {});
+    await until(async () => await badge(crashTab) === '', 'the crash turns the tab off');
+    assert.deepEqual(await stops(token), ['invalidate', 'stop']);
+    await crashing.close();
   });
   await worker.evaluate(() => { disconnect(); chrome.runtime.connectNative = connectNative; });
   if (nativeMode) for (const nativeCase of ['applied', 'focus-loss', 'disable']) {

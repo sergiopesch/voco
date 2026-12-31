@@ -70,6 +70,8 @@
     observer.observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['type', 'readonly', 'disabled', 'autocomplete', 'data-voco-private', 'inert']});
     send({type: 'trigger', token: session.token});
   }, true);
+  // The background's port to this page carries nothing. It closes with the page, even in a crash.
+  chrome.runtime.onConnect.addListener(() => {});
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
     if (message.type === 'ping') { respond({documentId, armed}); return; }
     if (message.type === 'arm') { armed = true; respond({documentId}); return; }

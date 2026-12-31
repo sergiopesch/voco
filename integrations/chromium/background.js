@@ -1,6 +1,11 @@
 const HOST = 'com.voco.exact_field';
 let native = null, ready = false;
-const tabs = new Map(), routes = new Map(), pendingTabs = new Map();
+const tabs = new Map(), routes = new Map(), pendingTabs = new Map(), pagePorts = new Map();
+// A port left open would keep a page connected to the extension after its tab was turned off.
+function closePagePort(tabId) {
+  pagePorts.get(tabId)?.disconnect();
+  pagePorts.delete(tabId);
+}
 function clearBadge(tabId) {
   chrome.action.setBadgeText({tabId, text: ''}).catch(() => {});
   chrome.action.setTitle({tabId, title: 'Enable VOCO in this tab'}).catch(() => {});
@@ -9,6 +14,7 @@ function disconnect() {
   ready = false; native = null;
   for (const tabId of new Set([...tabs.keys(), ...pendingTabs.keys()])) {
     chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
+    closePagePort(tabId);
     clearBadge(tabId);
     // The host exits at once when VOCO isn't running, so an attempt to turn a tab on ends here.
     if (pendingTabs.has(tabId)) chrome.action.setTitle({tabId, title: 'Start VOCO, then click again'}).catch(() => {});
@@ -60,6 +66,14 @@ async function enableTab(tab) {
     if (!current() || native !== port || !ready) return;
     if (!/^[a-f0-9]{48}$/.test(response?.documentId || '')) throw new Error('Invalid document identity');
     tabs.set(tab.id, response.documentId);
+    // Chromium reports no tab update when a page crashes or is discarded, only that this port closed.
+    const pagePort = chrome.tabs.connect(tab.id, {frameId: 0});
+    pagePorts.set(tab.id, pagePort);
+    pagePort.onDisconnect.addListener(() => {
+      // A page that Back can restore closes it with an error, which Chromium lists as VOCO's if it isn't read.
+      void chrome.runtime.lastError;
+      if (pagePorts.get(tab.id) === pagePort) invalidateTab(tab.id);
+    });
     await Promise.all([
       chrome.action.setTitle({tabId: tab.id, title: 'VOCO enabled: Alt+Shift+V to dictate; click to disable this tab'}),
       chrome.action.setBadgeText({tabId: tab.id, text: 'ON'}),
@@ -90,6 +104,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 function invalidateTab(tabId) {
   pendingTabs.delete(tabId);
   tabs.delete(tabId);
+  closePagePort(tabId);
   clearBadge(tabId);
   for (const [token, route] of routes) if (route.tabId === tabId) {
     // Revoke insertion before Stop; pagehide may never reach a closing tab.
