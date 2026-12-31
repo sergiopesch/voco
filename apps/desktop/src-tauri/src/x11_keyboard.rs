@@ -763,6 +763,9 @@ mod tests {
             // No X in the layout in use, and none in the whole keymap.
             ("us,ru", 1, SUPER_X, US_X, DVORAK_X),
             ("ru", 0, SUPER_X, US_X, DVORAK_X),
+            // Mongolian types an X with AltGr, on the key of the minus sign.
+            ("mn", 0, SUPER_X, US_X, 20),
+            ("us,mn", 1, SUPER_X, US_X, 20),
             ("gr", 0, ("Alt+D", 64), 40, 43),
             ("ara", 0, ("Ctrl+1", 37), 10, 11),
             // British types [ with AltGr+8 too.

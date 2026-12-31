@@ -945,17 +945,18 @@ and the update check. [The snap](#the-snap) lists its rules.
 - That grab is on the key that types the shortcut's letter or symbol in the
   keyboard layout in use, and of two such keys on the one that needs fewer
   modifiers: British types [ with AltGr+8 too. Where the layout in use has no
-  such key, as Russian has no X, it is the key of the keymap's first layout
-  that has one, and where none has, as with Russian alone, the letter's or
-  digit's place on a US keyboard, which is also the name Settings' recorder
-  gives it. Never take the first key that has the symbol anywhere in the
+  such key, as Russian has no X, it is the key of the keymap's first layout that
+  has one, and where none has, as with Russian alone, the letter's or digit's
+  place on a US keyboard, which is also the name Settings' recorder gives it. A
+  letter or digit that takes AltGr doesn't count, as Mongolian's X on the key of
+  the minus sign. Never take the first key that has the symbol anywhere in the
   keymap: with US and French that was Q for Super+A, and with Russian alone
-  Super+X was refused with only a line in the log. The actor follows each
-  change of layout or keymap, which it hears of through XKB: the server sends
-  no MappingNotify to a client that uses XKB. A shortcut given up is given up
-  on the key it is on, never on the one that types it by then: that left the
-  key held, so it reached no app until VOCO quit. The X11 delivery suite's
-  layout case covers it.
+  Super+X was refused with only a line in the log. The actor follows each change
+  of layout or keymap, which it hears of through XKB: the server sends no
+  MappingNotify to a client that uses XKB. A shortcut given up is given up on
+  the key it is on, never on the one that types it by then: that left the key
+  held, so it reached no app until VOCO quit. The X11 delivery suite's layout
+  case covers it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,

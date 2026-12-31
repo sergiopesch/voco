@@ -16,6 +16,9 @@ const US_ROWS: [(Keycode, &str); 4] = [
     (52, "ZXCVBNM"),
 ];
 
+/// A key's first levels: by itself and with Shift.
+const WITHOUT_ALTGR: u8 = 2;
+
 fn us_keycode(keysym: RawKeysym) -> Option<Keycode> {
     let symbol = char::from_u32(keysym)?;
     US_ROWS
@@ -76,10 +79,15 @@ impl Layout {
     /// the keymap's layouts that has it, as beside a Russian one: of a layout's
     /// keys the one that types it with the fewest modifiers, since AltGr+8 is
     /// a British [ too. Where no layout has the letter or digit, as in Russian
-    /// alone, it is the key in its place on a US keyboard.
+    /// alone, it is the key in its place on a US keyboard. One that takes AltGr,
+    /// as Mongolian's X does on the key of the minus sign, is none.
     pub fn keycode(&self, keysym: RawKeysym) -> Option<Keycode> {
+        let us_keycode = us_keycode(keysym);
         let layouts = self.keys.iter().map(layouts_of).max().unwrap_or(0);
-        let levels = self.keys.iter().map(|key| key.width).max().unwrap_or(0);
+        let levels = match us_keycode {
+            Some(_) => WITHOUT_ALTGR,
+            None => self.keys.iter().map(|key| key.width).max().unwrap_or(0),
+        };
         std::iter::once(self.in_use)
             .chain(0..layouts)
             .find_map(|layout| {
@@ -90,7 +98,7 @@ impl Layout {
                 })?;
                 self.first.checked_add(place.try_into().ok()?)
             })
-            .or_else(|| us_keycode(keysym))
+            .or(us_keycode)
     }
 }
 
@@ -162,6 +170,12 @@ mod tests {
         assert_eq!(layout(0, &[&[eight], &[bracket]]).keycode(LEFT), Some(53));
         // German has it only with AltGr.
         assert_eq!(layout(0, &[&[eight]]).keycode(LEFT), Some(52));
+        // Mongolian has X only so, on another key than people know it by.
+        let minus = [0x2d, 0x5f, X, 0];
+        let cyrillic = [0x6de, 0x6fe, 0, 0];
+        assert_eq!(layout(0, &[&[minus], &[cyrillic]]).keycode(X), Some(53));
+        let (minus, x) = (&[[0; 4], minus], &[[0x78, X, 0, 0], cyrillic]);
+        assert_eq!(layout(1, &[minus, x]).keycode(X), Some(53));
     }
 
     #[test]

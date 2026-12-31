@@ -50,8 +50,8 @@ the keymap and at any level, and refuses a hotkey no layout has. `layout.rs`
 reads the keymap and the layout in use through XKB instead. It takes the key that
 types the symbol in that layout, the one that needs the fewest modifiers where
 several do, then the first other layout that has it, and for a letter or digit
-that none has, its place on a US keyboard. Upstream also reads the keymap only
-as it registers a hotkey, and again to unregister it. The actor selects XKB's
+that none has without AltGr, its place on a US keyboard. Upstream also reads the
+keymap only as it registers a hotkey, and again to unregister it. The actor selects XKB's
 events for a new or changed keymap and for the layout in use, and moves each
 hotkey, with its grabs, when another key types it. A move ignores the server's
 errors: on a key another client holds, the hotkey does nothing until the layout
