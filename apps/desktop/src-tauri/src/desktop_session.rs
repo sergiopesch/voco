@@ -2,7 +2,9 @@
 //! and follow that login's screen lock, whether it is the one in front, and the
 //! screensavers and lockers that lock without telling logind.
 use std::collections::HashMap;
+use std::future::{poll_fn, Future};
 use std::path::Path;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::task::Poll;
@@ -820,6 +822,22 @@ fn session_changes(parameters: &glib::Variant) -> Option<HashMap<String, glib::V
         .map(|(_, changed, _)| changed)
 }
 
+/// What `future` gives on a private main context, which keeps even the first
+/// bus authentication bounded without pumping GTK's, or None after `budget`.
+///
+/// Both futures must go before the context. A GIO worker thread may hold the
+/// context's last reference, so a timeout destroyed after it locked memory
+/// that thread was freeing: VOCO then hung in that lock or broke the heap.
+fn within<F: Future>(budget: Duration, future: F) -> Option<F::Output> {
+    let context = glib::MainContext::new();
+    let mut future = pin!(future);
+    let mut timeout = glib::timeout_future(budget);
+    context.block_on(poll_fn(|cx| match future.as_mut().poll(cx) {
+        Poll::Ready(output) => Poll::Ready(Some(output)),
+        Poll::Pending => timeout.as_mut().poll(cx).map(|()| None),
+    }))
+}
+
 struct Logind {
     bus: gio::DBusConnection,
     deadline: Instant,
@@ -828,19 +846,8 @@ struct Logind {
 impl Logind {
     fn connect() -> Option<Self> {
         let deadline = Instant::now() + LOOKUP_BUDGET;
-        // A private context keeps even initial bus authentication bounded without
-        // pumping GTK's main context. Dropping GioFuture cancels a timed-out get.
-        let mut connection = gio::bus_get_future(gio::BusType::System);
-        let mut timeout = glib::timeout_future(LOOKUP_BUDGET);
-        let bus = glib::MainContext::new().block_on(std::future::poll_fn(|cx| {
-            if let Poll::Ready(result) = connection.as_mut().poll(cx) {
-                return Poll::Ready(result.ok());
-            }
-            if timeout.as_mut().poll(cx).is_ready() {
-                return Poll::Ready(None);
-            }
-            Poll::Pending
-        }))?;
+        // Dropping the future cancels a get that ran out of time.
+        let bus = within(LOOKUP_BUDGET, gio::bus_get_future(gio::BusType::System))?.ok()?;
         Some(Self { bus, deadline })
     }
 
@@ -1024,6 +1031,57 @@ mod tests {
             ("Remote".into(), false.to_variant()),
             ("Active".into(), true.to_variant()),
         ])
+    }
+
+    #[test]
+    fn a_bounded_wait_drops_its_futures_while_their_context_lives() {
+        // Woken by a source on the private context. As it drops, it notes
+        // whether that context is still there to destroy the source on.
+        struct Sourced<'a> {
+            source: Option<glib::Source>,
+            answers: bool,
+            context_lived: &'a RefCell<Option<bool>>,
+        }
+        impl Future for Sourced<'_> {
+            type Output = u8;
+            fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context) -> Poll<u8> {
+                if self.source.is_some() && self.answers {
+                    return Poll::Ready(7);
+                }
+                let waker = cx.waker().clone();
+                self.source.get_or_insert_with(|| {
+                    let source = glib::timeout_source_new(
+                        Duration::from_millis(1),
+                        None,
+                        glib::Priority::DEFAULT,
+                        move || {
+                            waker.wake_by_ref();
+                            glib::ControlFlow::Continue
+                        },
+                    );
+                    source.attach(Some(&glib::MainContext::ref_thread_default()));
+                    source
+                });
+                Poll::Pending
+            }
+        }
+        impl Drop for Sourced<'_> {
+            fn drop(&mut self) {
+                let source = self.source.take().unwrap();
+                self.context_lived.replace(Some(source.context().is_some()));
+                source.destroy();
+            }
+        }
+        for (answers, output) in [(true, Some(7)), (false, None)] {
+            let context_lived = RefCell::new(None);
+            let future = Sourced {
+                source: None,
+                answers,
+                context_lived: &context_lived,
+            };
+            assert_eq!(within(Duration::from_millis(50), future), output);
+            assert_eq!(context_lived.take(), Some(true));
+        }
     }
 
     #[test]
