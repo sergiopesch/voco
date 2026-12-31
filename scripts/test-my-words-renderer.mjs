@@ -152,8 +152,12 @@ try {
     await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub'], myWordsHeard: [] });
     const siobhan = page.getByRole('list', { name: 'My words' }).getByRole('listitem').filter({ hasText: 'Siobhán' });
     await page.evaluate(() => { window.heardNext = 'Shivon.'; });
+    const meters = page.getByRole('meter', { name: 'Microphone signal' });
+    assert.equal(await meters.count(), 0, 'A screen reader finds no meter while nothing records');
     await page.getByRole('button', { name: 'Say it: Siobhán' }).click();
     await page.waitForFunction(() => window.store.getState().status === 'recording');
+    await siobhan.getByRole('meter', { name: 'Microphone signal' }).waitFor();
+    assert.equal(await meters.count(), 1, 'Only the word being said has one');
     assert.equal(await page.getByRole('button', { name: 'Say it: GitHub' }).isDisabled(), true, 'One check at a time');
     // The list the check started with stays as it is until the check ends.
     for (const name of ['Remove Siobhán', 'Remove GitHub', 'Add']) {
