@@ -429,7 +429,12 @@ export function App() {
     // The lock's Stop keeps its own id: it cancels a start in flight, where a
     // person's waits for the microphone to open.
     const locked = triggerId === "session:locked";
-    const sayStopped = () => showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {});
+    const sayStopped = () => showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {
+      // Where the desktop shows no notifications the popover says it, unless
+      // it already says where the words are.
+      const state = useStore.getState();
+      if (!state.captureNotice) state.setCaptureNotice(detail ?? STOPPED_AT_LOCK);
+    });
     // The window shows what the voice test or Say it heard. Where no locked
     // screen says why it ended, the lock's own `detail` does.
     if (currentState.surface === "onboarding" && currentState.dictationPurpose === "onboarding" && isDictationActive(currentState.status)) {

@@ -624,6 +624,9 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   once, and so can you anywhere else.
 - If that copy fails too, the text moves to Review ("Dictation saved in
   Review").
+- Where the desktop shows no notifications, `show_notification` fails, and the
+  popover keeps either notice, or the one for a lock's Stop, until the next
+  dictation.
 - A recognition failure ends the dictation at once, without a Stop and
   without waiting for the worker. The words recognized before it are final, so
   what isn't typed yet goes out as above: pasted, else copied, else kept in

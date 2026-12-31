@@ -953,16 +953,20 @@ fn sync_runtime_status(
 fn send_notification(summary: &str, body: &str) {
     let summary = summary.to_string();
     let body = body.to_string();
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "linux")]
-        match desktop_notifications::send(&summary, &body) {
-            Ok(()) => trace_hotkey_event("desktop_notification_accepted", None),
-            Err(error) => {
-                trace_hotkey_event(error.event(), None);
-                warn!("Desktop notification failed: {}", error.event());
-            }
+    tauri::async_runtime::spawn_blocking(move || deliver_notification(&summary, &body));
+}
+
+fn deliver_notification(summary: &str, body: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    match desktop_notifications::send(summary, body) {
+        Ok(()) => trace_hotkey_event("desktop_notification_accepted", None),
+        Err(error) => {
+            trace_hotkey_event(error.event(), None);
+            warn!("Desktop notification failed: {}", error.event());
+            return Err(error.event().into());
         }
-    });
+    }
+    Ok(())
 }
 
 /// Says that a dictation VOCO ended in the middle of is in Review. Nobody was
@@ -983,9 +987,14 @@ fn announce_review() {
     notify();
 }
 
+/// Fails where the desktop shows no notifications, as Sway and Hyprland
+/// without a notification service, so the window can keep a notice that says
+/// where the words went.
 #[tauri::command]
-fn show_notification(summary: String, body: String) {
-    send_notification(&summary, &body);
+async fn show_notification(summary: String, body: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || deliver_notification(&summary, &body))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]

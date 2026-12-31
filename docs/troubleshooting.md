@@ -280,6 +280,11 @@ When a paste fails, VOCO shows **VOCO stopped typing** and keeps listening. At
 Stop, it copies the words it didn't type to the clipboard. See
 [If a paste fails](everyday-use.md#if-a-paste-fails).
 
+Sway and Hyprland show VOCO's notifications only while a notification service
+such as mako or dunst runs. Without one, open VOCO after a dictation: it says
+there whether the rest of your words are on the clipboard or in Review. If VOCO
+closed during a dictation, look in [Review](everyday-use.md#review) yourself.
+
 ## Words go missing in Firefox, Thunderbird, LibreOffice or VS Code
 
 If your shortcut is `Alt+D` or `Alt+Shift+D`, these apps may open their menu
