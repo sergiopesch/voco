@@ -81,6 +81,7 @@ Rules that keep the lab usable for everyone working on this branch at once:
 | `params` | `{"<scenario>": {...}}`, handed to that scenario's `run(P)` | `{}` |
 | `minutes` | no new scenario starts after this many; the job is killed 50 minutes later | 75 |
 | `cpus`, `ram`, `disk` | the computer's size, e.g. `2`, `"4G"`, `"32G"` | 4, `"9G"`, `"32G"` |
+| `cpu` | QEMU's processor model, e.g. `"host,-avx2"` for a processor VOCO must refuse | `"host"` |
 | `packages` | more of the distribution's packages, by that family's names, installed with the desktop | none |
 | `log` | `RUST_LOG` for VOCO where the compositor starts it (Sway, Hyprland) | `info` |
 
@@ -125,8 +126,8 @@ What `vmlib` gives you (read `lab/vmlib.py`, it is short):
   `L.q.click(x, y)` on a 1280x800 screen, `L.q.shot(name)` for a screenshot in the log,
   `L.screen_words()` and `L.click_words("Finish test")` by OCR, `L.names()` and
   `L.press("Continue")` through AT-SPI for VOCO's own window. `L.q.q(command, **args)` is
-  raw QMP: `L.q.plug_usb_mic()` / `unplug_usb_mic()` hot-plug a USB microphone that hears
-  `L.play(wav, mic=2)`; after `systemctl suspend`, `L.q.q("system_wakeup")` wakes it.
+  raw QMP: `L.q.plug_usb_mic()` / `unplug_usb_mic()` hot-plug a USB sound card that can only play (QEMU's has
+  no microphone; `audio_common.plug()` / `unplug()` give one that comes and goes); after `systemctl suspend`, `L.q.q("system_wakeup")` wakes it.
 - **Voice**: `L.say(ids)` speaks clips and returns when they end, `L.play(L.clip(id))`
   returns at once with the process. Clips: `L.SHORT` (2 s, "GO DO YOU HEAR"), `L.LONGER`
   (15 s), `L.LONG` (five clips, about a minute), all of `L.CLIPS`; `L.reference(ids)`,

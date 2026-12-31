@@ -40,7 +40,7 @@ def case(c):
         if p: bad.append(f"{' '.join(L.reference(clip).split()[:3])}…: {'; '.join(p)}")
         if not r["start"]: bad.append("VOCO opened no microphone, by its shortcut or by its command")
     after = state()
-    L.check(f"{name}: both dictations arrive as recognised", not bad, f"{'; '.join(bad) or 'exact'} | pastes {K.since(t)} | {texts!r}")
+    L.check(f"{name}: both dictations arrive as recognised", not bad, f"{'; '.join(bad) or 'exact'} | pastes {K.since(t)} | {texts!r} | the person was told {K.told()}")
     L.check(f"{name}: the shortcut started and stopped both", all(a == "the shortcut" and b == "the shortcut" for a, b in routes) if L.OWN_KEY else None, repr(routes))
     L.check(f"{name}: the locks and the layout are as they were", before == after, f"A, Q and keypad 1 typed {before!r} before and {after!r} after")
     if bad or before != after: K.explain(); L.q.shot("options-" + "".join(ch for ch in name if ch.isalnum())[:30])
@@ -52,6 +52,27 @@ def case(c):
         else: K.set_layout(["us"], [])
         time.sleep(.4)
     if c.get("num"): K.tap("num_lock"); time.sleep(.3)
+
+
+def by_hand(name, keys, read, target):
+    """The same without VOCO: the pending key, then the person's own Shift+Insert, then Ctrl+V. Does the desktop take those too?"""
+    K.press("spc"); time.sleep(.3); K.copy("labword")
+    before = read(); K.press(keys); time.sleep(.2); K.press("shift+insert shift+insert"); time.sleep(.8); a = read()[len(before):]
+    K.press("ctrl+shift+v" if target == "terminal" else "ctrl+v"); time.sleep(.8); b = read()[len(before) + len(a):]; K.press("spc"); time.sleep(.3)
+    L.note(f"{name}: the person's own Shift+Insert, twice, and then the app's own paste keys ({target})", f"Shift+Insert gave {a!r}, the paste keys {b!r}")
+
+
+def overwriting(P):
+    """GNOME's text editor: a plain Insert switches it to overwriting. After the first paste became one, the person's
+    next letter must still go in between the others, not over one."""
+    if L.DE != "gnome": return
+    K.set_layout(["us"], ["shift:breaks_caps"])
+    if not L.open_editor(): return
+    K.press("m n o p ret"); K.tap("caps_lock"); time.sleep(.4); r = K.dictation(L.editor_text, K.SHORT); time.sleep(.5)
+    if K.typed("a", read=L.editor_text).startswith("A"): K.tap("caps_lock"); time.sleep(.3)
+    before = L.editor_text(); K.press("ctrl+home"); time.sleep(.3); K.press("a"); time.sleep(.6); after = L.editor_text(); L.q.shot("options-overwriting")
+    L.check("after a dictation with Caps Lock on (shift:breaks_caps), typing in the editor still inserts", after == "a" + before, f"the dictation gave {r['got']!r}; before {before[:80]!r}; A typed at the start: {after[:80]!r}")
+    L.close_editor()
 
 
 def pending(P):
@@ -67,21 +88,26 @@ def pending(P):
             else: read = L.terminal_text
             K.press("h i spc"); time.sleep(.3); K.press(keys); time.sleep(.3); t = K.tally()
             r = K.dictation(read, K.MID); p = K.problems(r["got"], K.MID); tail = K.typed("a", read=read)
-            L.check(f"{name}: the words arrive whole ({target})", not p, f"{'; '.join(p) or 'exact'} | pastes {K.since(t)} | {r['got']!r}, then A typed {tail!r}")
+            L.check(f"{name}: the words arrive whole ({target})", not p, f"{'; '.join(p) or 'exact'} | pastes {K.since(t)} | {r['got']!r}, then A typed {tail!r} | the person was told {K.told()} | the clipboard holds {K.clipboard()!r}")
             if p: K.explain(); L.q.shot(f"pending-{target}")
+            by_hand(name, keys, read, target)
             if target == "editor": L.close_editor(); L.open_terminal()
 
 
 def run(P):
     try:
+        K.listen()
         if not L.open_terminal(): return
         L.note("at rest, the keys in A's, Q's and keypad 1's places type", repr(state()))
         for c in CASES:
             if P.get("only") and not any(o in c["name"] for o in P["only"]): continue
-            try: case(c)
-            except Exception as e: traceback.print_exc(); L.check(f"{c['name']}: ran to its end", False, repr(e))
-        if not P.get("only") or "pending" in P["only"]:
-            try: pending(P)
-            except Exception as e: traceback.print_exc(); L.check("pending keys: ran to its end", False, repr(e))
+            for _ in range(P.get("times", 1)):
+                try: case(c)
+                except Exception as e: traceback.print_exc(); L.check(f"{c['name']}: ran to its end", False, repr(e))
+        for part in (pending, overwriting):
+            if P.get("only") and part.__name__ not in P["only"]: continue
+            if part is overwriting: L.close_terminal()
+            try: part(P)
+            except Exception as e: traceback.print_exc(); L.check(f"{part.__name__}: ran to its end", False, repr(e))
     finally:
         L.close_targets(); K.set_layout(["us"], [])

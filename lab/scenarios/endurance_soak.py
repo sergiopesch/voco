@@ -14,8 +14,7 @@ import scenarios.endurance_lib as E
 def popover(cycle, change):
     """A click on VOCO's launcher opens the popover of the running VOCO; perhaps a setting is changed; then it is hidden."""
     pid = L.voco_pid()
-    # gio exits at once; without KillMode=process systemd would end the second voco before it has asked the first.
-    L.me(f"systemd-run --user --collect -q -p KillMode=process -- gio launch {L.ENTRY}"); time.sleep(2.5)
+    E.open_popover(); time.sleep(2.5)
     r = dict(cycle=cycle, same_voco=L.voco_pid() == pid)
     if cycle <= 2: L.log("the popover shows\n" + L.names()[:1500]); L.q.shot(f"soak-popover-{cycle}")
     if change and not L.SNAP:
@@ -27,7 +26,10 @@ def popover(cycle, change):
         r["hidden"] = L.press("Hide to tray", 8)
     else:
         L.q.chord("esc")
-    time.sleep(1.2); return r
+    time.sleep(1.2)
+    if "Hide to tray" in L.names():                  # still showing: a dictation now would go to VOCO's own window
+        r["still_open"] = True; L.q.shot(f"soak-popover-open-{cycle}"); L.press("Hide to tray", 8); time.sleep(1)
+    return r
 
 
 def one_cycle(k, P, env, perf, stats):
@@ -96,6 +98,7 @@ def run(P):
     if locks: L.check("soak: every lock locked and every unlock unlocked", all(a and b for _, a, b in locks), str(locks))
     pops = [p for p in stats["popovers"] if "settings" in p]
     if pops: L.check("soak: a setting changed through Settings each time", all(p.get("saved") for p in pops), str(pops)[:900])
+    L.check("soak: the popover hid every time", not any(p.get("still_open") for p in stats["popovers"]), str([p for p in stats["popovers"] if p.get("still_open")])[:500])
     L.check("soak: the popover never started a second VOCO", all(p.get("same_voco") for p in stats["popovers"]), str([p for p in stats["popovers"] if not p.get("same_voco")])[:500])
     L.check("soak: no microphone stream was open before a dictation", not stats["open_at_rest"], str(stats["open_at_rest"]))
 

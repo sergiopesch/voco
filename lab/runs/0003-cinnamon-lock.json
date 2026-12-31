@@ -1,0 +1,8 @@
+{
+ "about": "The lab no longer puts the test user in nopasswdlogin, which made Cinnamon's screensaver cover the screen without locking it. Does the lock test pass on Cinnamon now, on X11 and on Wayland?",
+ "vms": [
+  {"name": "Ubuntu 24.04 Cinnamon X11", "distro": "ubuntu2404", "session": "x11", "desktop": "cinnamon", "scenarios": ["lock"], "minutes": 40},
+  {"name": "Ubuntu 26.04 Cinnamon Wayland", "distro": "ubuntu2604", "session": "wayland", "desktop": "cinnamon-wayland", "scenarios": ["lock", "basics"], "minutes": 50},
+  {"name": "Ubuntu 24.04 KDE X11", "distro": "ubuntu2404", "session": "x11", "desktop": "kde", "scenarios": ["lock", "basics"], "minutes": 50}
+ ]
+}

@@ -74,7 +74,7 @@ def quiet(since, silence=2.0, limit=40):
 SHORT = {"hotkey_event_received_global_shortcut": "x11", "hotkey_event_received_evdev": "evdev", "socket_toggle_received": "socket",
     "socket_toggle_repeat_ignored": "socket-repeat", "bus_toggle_received": "bus", "bus_toggle_repeat_ignored": "bus-repeat",
     "eval_toggle_entered": "entered", "eval_toggle_debounced": "debounced", "eval_toggle_suppressed_locked": "locked",
-    "eval_toggle_suppressed_panel": "panel-muted", "eval_toggle_suppressed_ibus": "ibus-muted", "toggle_event_buffered": "buffered",
+    "eval_toggle_suppressed_panel": "panel-muted", "eval_toggle_suppressed_ibus": "ibus-muted", "eval_toggle_x11_consumed_during_ibus_poll": "x11-during-ibus-poll", "toggle_event_buffered": "buffered",
     "pending_toggle_replayed": "replayed", "pending_toggle_dropped_locked": "dropped-locked", "toggle_event_emitted": "emitted",
     "frontend_toggle_received": "renderer", "dictation_trigger_toggle_admitted": "admitted", "dictation_trigger_stop_admitted": "stop-admitted",
     "dictation_trigger_start_rejected": "start-rejected", "dictation_trigger_stop_rejected": "stop-rejected",
@@ -86,16 +86,17 @@ SHORT = {"hotkey_event_received_global_shortcut": "x11", "hotkey_event_received_
     "dictation_desktop_paste_dispatched": "pastes", "dictation_desktop_remainder_copied": "copied", "dictation_desktop_remainder_kept": "kept",
     "dictation_desktop_stream_failed": "stream-failed", "dictation_desktop_paste_unavailable": "paste-unavailable",
     "dictation_desktop_paste_deferred": "deferred", "desktop_notification_accepted": "notices"}
-ORDER = ("x11", "evdev", "socket", "socket-repeat", "bus", "bus-repeat", "by-panel", "entered", "debounced", "locked", "panel-muted", "ibus-muted", "buffered",
+ORDER = ("x11", "evdev", "socket", "socket-repeat", "bus", "bus-repeat", "by-panel", "by-ibus", "entered", "debounced", "locked", "panel-muted", "ibus-muted", "buffered",
     "replayed", "dropped-locked", "emitted", "renderer", "admitted", "stop-admitted", "start-rejected", "stop-rejected", "starts", "live", "stops", "idle",
     "interrupted", "pastes", "deferred", "copied", "kept", "stream-failed", "paste-unavailable", "notices", "launch", "presented", "kept-dictating", "shown",
-    "dismissed", "app-start", "ready", "reloaded", "lock-stop")
+    "dismissed", "app-start", "ready", "reloaded", "lock-stop", "x11-during-ibus-poll")
 
 
 def tally(ev):
     """Counts the trace's events by a short name; `by-panel` is the presses the GNOME companion handed over."""
     c = collections.Counter(SHORT[e] for e, _, _ in ev if e in SHORT)
     c["by-panel"] = sum(1 for e, b, _ in ev if e == "eval_toggle_entered" and b == "gnome_panel")
+    c["by-ibus"] = sum(1 for e, b, _ in ev if e == "eval_toggle_entered" and b == "ibus")
     return c
 
 
@@ -113,7 +114,7 @@ def belief(ev):
 
 def reached(c):
     """Presses that got as far as VOCO, by whichever route this desktop uses."""
-    return c["x11"] + c["evdev"] + c["socket"] + c["bus"] + c["by-panel"]
+    return c["x11"] + c["evdev"] + c["socket"] + c["bus"] + c["by-panel"] + c["by-ibus"]
 
 
 def unhanded(c):
@@ -150,6 +151,31 @@ def keyboard_keeps_up(n=40, interval=.03):
         L.q.key("a", True); time.sleep(GAP); L.q.key("a", False)
     time.sleep(1.5); got = L.terminal_text()[len(before):]
     return L.check(f"the lab's keyboard delivers {n} taps {int(interval * 1000)} ms apart", got == "a" * n, repr(got))
+
+
+def open_focus_terminal():
+    """The desktop's own terminal on a program that logs what it gets and when its window gets and loses the keyboard."""
+    L.me("rm -f /tmp/lab-term.jsonl"); t, run = L.terminal_command("python3 /home/tester/guest/toggle_term.py")
+    if not run: return L.check("a terminal to test in", False, t)
+    L.app(run, "lab-term"); L.wait("terminal", lambda: L.me("pgrep -f guest/toggle_term.p[y]")[0] == 0, 30); time.sleep(3); L.q.click(640, 420); time.sleep(.6)
+    L.focused(L.terminal_text, t); return t
+def close_focus_terminal(): L.me("pkill -f guest/toggle_term.p[y]; systemctl --user stop lab-term 2>/dev/null; true"); time.sleep(1)
+
+
+def clock():
+    """What to add to the lab's time.monotonic() for the computer's own wall clock, to a few milliseconds."""
+    best = None
+    for _ in range(6):
+        a = time.monotonic(); rc, out = L.sh("date +%s.%N", "tester"); b = time.monotonic()
+        try: at = float(out.split()[-1])
+        except (ValueError, IndexError): continue
+        if best is None or b - a < best[0]: best = (b - a, at - (a + b) / 2)
+    return best[1] if best else 0.0
+
+
+def focus_changes(since, zero):
+    """When the terminal lost (0) and got (1) the keyboard since a wall-clock time, in ms from another."""
+    return [(round((e["w"] - zero) * 1000), e["f"]) for e in L.terminal_events() if "f" in e and e["w"] >= since]
 
 
 def new_text(before):
@@ -331,7 +357,7 @@ except Exception as e:
     print('NO-WATCHER', str(e)[:120]); sys.exit(2)
 seen = []
 for item in items:
-    name, _, path = item.partition('/'); path = '/' + path if path else '/StatusNotifierItem'
+    name, _, path = item.replace('@/', '/').partition('/'); path = '/' + path if path else '/StatusNotifierItem'
     try: props = call(name, path, 'org.freedesktop.DBus.Properties', 'GetAll', GLib.Variant('(s)', ('org.kde.StatusNotifierItem',))).unpack()[0]
     except Exception as e: seen.append((item, str(e)[:60])); continue
     ident = ' '.join(str(props.get(k, '')) for k in ('Id', 'Title', 'IconThemePath', 'IconName'))
@@ -339,6 +365,7 @@ for item in items:
     try: pid = call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', GLib.Variant('(s)', (name,))).unpack()[0]; comm = open(f'/proc/{pid}/comm').read().strip()
     except Exception: comm = ''
     if comm != 'voco' and 'voco' not in ident.lower(): continue
+    if props.get('Status') == 'Passive': print('HIDDEN', item, ident[:80]); sys.exit(3)   # the GNOME panel took its place
     menu = props.get('Menu')
     layout = call(name, menu, 'com.canonical.dbusmenu', 'GetLayout', GLib.Variant('(iias)', (0, -1, []))).unpack()[1]
     found = []

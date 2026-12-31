@@ -1,0 +1,12 @@
+{
+ "about": "Round 1 corrected, and its suspected faults reproduced with a rate: how long a crash that writes a core dump keeps VOCO's microphone and lock and hides its dead worker (and the same crash with an empty dump), a Shift left held in the X server that costs the next VOCO's first paste, SIGTERM that never reaches VOCO's own shutdown on Wayland, a worker that reports a broken pipe when VOCO is gone, and a top bar that says Starting VOCO after the window gave up.",
+ "defaults": {"minutes": 100},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland", "distro": "fedora44", "session": "wayland", "scenarios": ["chaos_crash", "chaos_term", "chaos_voco", "chaos_worker", "chaos_helpers", "chaos_session"],
+   "params": {"chaos_worker": {"signals": ["KILL"], "startup": [["KILL", 0.5], ["STOP", 1.0]]}}},
+  {"name": "Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland", "scenarios": ["chaos_term", "chaos_webkit", "chaos_crash", "chaos_voco", "chaos_helpers", "chaos_session"],
+   "params": {"chaos_term": {"times": 3}, "chaos_crash": {"times": 2}, "chaos_voco": {"uinput": true, "signals": [], "stops": [0.15, 0.15, 0.3], "shift": ["KILL", "KILL", "KILL", "STOP"], "startup": [], "frozen": false, "thirty": 0}, "chaos_session": {"times": 1}}},
+  {"name": "Ubuntu 24.04 GNOME X11, released", "distro": "ubuntu2404", "session": "x11", "package": "released", "scenarios": ["chaos_shift", "chaos_term", "chaos_webkit", "chaos_crash", "chaos_voco", "chaos_helpers"],
+   "params": {"chaos_term": {"times": 4}, "chaos_webkit": {"presses": [0.1, 0.6]}, "chaos_crash": {"times": 1}, "chaos_voco": {"signals": ["SEGV"], "shift": [], "startup": [["KILL", 0.3], ["KILL", 3.5]], "frozen": true, "thirty": 15}, "chaos_helpers": {"shell": true}}}
+ ]
+}

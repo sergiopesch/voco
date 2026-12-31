@@ -1,0 +1,9 @@
+{
+ "about": "Endurance, second round, long: 85 minutes of mixed use and 240 fast dictations on GNOME X11 and on KDE Plasma; whether WebKit's growth with every popover and setting levels off over hundreds of them; whether a lock costs gnome-shell more with VOCO than without; ten minutes of speech and when its memory returns; 40 minutes of use under glibc's heap checks; what a dictation costs besides recognition, by thread; whose the process handles are that each AT-SPI program leaves in VOCO.",
+ "defaults": {"minutes": 130},
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME X11, a long day", "distro": "ubuntu2404", "session": "x11", "scenarios": ["endurance_soak", "endurance_rapid", "endurance_level"], "params": {"endurance_soak": {"minutes": 85, "restart_at": [2]}, "endurance_rapid": {"count": 240, "each": 6}, "endurance_level": {"popovers": 100, "settings": 40, "locks": 0}}},
+  {"name": "Fedora 44 KDE Wayland, a long day", "distro": "fedora44", "desktop": "kde", "scenarios": ["endurance_at", "endurance_dictating", "endurance_soak", "endurance_rapid", "endurance_startup", "endurance_idle"], "params": {"endurance_soak": {"minutes": 75, "restart_at": [2]}, "endurance_rapid": {"count": 200, "each": 6}, "endurance_startup": {"restarts": 8, "trace": false, "quick": {"gaps": [0, 0.05, 0.15, 0.4, 1.0], "each": 3}}, "endurance_idle": {"minutes": 5, "other": 2, "open": 0}}},
+  {"name": "Ubuntu 26.04 GNOME Wayland, what levels off", "distro": "ubuntu2604", "packages": "gir1.2-gtk-3.0", "scenarios": ["endurance_at", "endurance_dictating", "endurance_level", "endurance_marathon", "endurance_soak"], "params": {"endurance_level": {"popovers": 300, "settings": 100, "locks": 16}, "endurance_marathon": {"rounds": 1}, "endurance_soak": {"minutes": 40, "heap": true, "restart_at": [5]}}}
+ ]
+}

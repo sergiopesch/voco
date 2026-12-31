@@ -7,7 +7,7 @@ LAB = Path(__file__).resolve().parent.parent; bad = []
 DISTROS = {"ubuntu2404", "ubuntu2604", "debian13", "fedora44"}
 DESKTOPS = {"gnome", "xfce", "mate", "cinnamon", "cinnamon-wayland", "kde", "sway", "hyprland"}
 PACKAGES = {"branch", "released", "snap-store", "snap-branch", "none"}
-KEYS = {"name", "distro", "session", "desktop", "package", "setup", "scenarios", "params", "minutes", "cpus", "ram", "disk", "packages", "log", "build"}
+KEYS = {"name", "distro", "session", "desktop", "package", "setup", "scenarios", "params", "minutes", "cpus", "ram", "disk", "packages", "log", "build", "cpu"}
 for path in sorted(LAB.rglob("*.py")):
     try: compile(path.read_text(), str(path), "exec")
     except SyntaxError as e: bad.append(f"{path}:{e.lineno}: {e.msg}")

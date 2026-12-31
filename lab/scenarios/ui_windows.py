@@ -24,7 +24,8 @@ def hidden_facts():
     L.log("VOCO's windows:", x.get("voco")); L.log("active", x.get("active"), "focus", x.get("focus"), "work area", x.get("work"), "screen", x.get("screen"))
     L.log("clients:", x.get("clients")); L.me("wmctrl -l -x -G 2>&1 | head -20", quiet=False)
     if not w: return L.check("the hidden window is known to the X server", False, x.get("voco"))
-    L.check("hidden, VOCO's window is a pixel off the screen's corner", w["w"] <= 4 and w["h"] <= 4 and w["x"] + w["w"] <= 0 and w["y"] + w["h"] <= 0, f"{w['w']}x{w['h']} at {w['x']},{w['y']}, {w['map']}")
+    # It keeps a small see-through square at the corner that lets clicks through; painted() clicks and looks there.
+    L.check("hidden, VOCO's window is no more than a 200 pixel square hanging off the screen's corner", w["w"] <= 200 and w["h"] <= 200 and w["x"] <= 0 and w["y"] <= 0, f"{w['w']}x{w['h']} at {w['x']},{w['y']}, {w['map']}")
     L.check("hidden, it asks to be left out of the task bar and the pager", "SKIP_TASKBAR" in w["state"] and "SKIP_PAGER" in w["state"], f"state {w['state']!r} type {w['type']!r} desktop {w['desktop']!r}")
     act = (x.get("active") or {}).get("id"); foc = (x.get("focus") or {}).get("id")
     L.check("hidden, it is neither the active window nor the one with the keyboard", w["id"] not in (act, foc) and int(w["id"], 16) not in (int(act or "0", 16), int(foc or "0", 16)), f"window {w['id']} active {x.get('active')} focus {x.get('focus')}")
@@ -41,7 +42,7 @@ def lists():
     L.note("a panel button called exactly VOCO (the tray icon may be one)", tasks)
 
 
-def reaches(label, letter, under=(60, 110)):
+def reaches(label, letter, under=(50, 92)):
     """A click in the screen's corner, where the hidden window lies, must reach the terminal moved there."""
     C.click(640, 720); time.sleep(.5); away = C.typed(C.term_text, "z"); C.click(*under); time.sleep(.5); got = C.typed(C.term_text, letter)
     L.check(f"{label}: a click in the screen's corner reaches the window there", letter in got, f"typed after a click elsewhere: {away!r}; after the click in the corner: {got!r}; focus {(C.state().get('x') or {}).get('focus')}")
@@ -75,13 +76,15 @@ def steady(n=5):
     for i in range(n):
         t = C.guest_time(); got, ref, live = L.dictate(C.term_text, L.SHORT); time.sleep(1); f = C.term_focus(t)
         rows.append((live, round(L.wer(ref, got), 2), [g for _, g in f]))
-    L.check(f"{n} dictations: the terminal never loses the keyboard", all(r[0] and False not in r[2] for r in rows), rows)
+    # In an X11 session the shortcut's own grab takes the keyboard for a moment at each press and gives it back.
+    kept = [r[0] and (False not in r[2] if not X11 else not r[2] or r[2][-1] is True and r[2].count(False) <= 2) for r in rows]
+    L.check(f"{n} dictations: the terminal keeps the keyboard", all(kept), rows)
     L.check(f"{n} dictations: the words arrive", all(r[1] <= .34 for r in rows), rows)
 
 
 def second_window():
-    t, run = L.terminal_command("cat"); L.app(run, "lab-term2"); time.sleep(4); return t
-def close_second(): L.me("systemctl --user stop lab-term2 2>/dev/null; true"); time.sleep(2.5)
+    t, run = L.terminal_command("sleep 98765"); L.app(run, "lab-term2"); time.sleep(4); return t
+def close_second(): L.me("pkill -f '[s]leep 98765'; true"); time.sleep(3)     # its program ends, so its window closes; Ptyxis is one program for all its windows
 
 
 def fallback():

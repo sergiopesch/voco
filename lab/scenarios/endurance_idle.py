@@ -22,6 +22,11 @@ for l in open("/tmp/endurance-strace.txt", errors="replace"):
     k = (names.get(m[1], m[1]), m[2]); calls[k] += 1; per[names.get(m[1], m[1])] += 1; examples.setdefault(k, l.strip()[:230])
 secs = float(sys.argv[1])
 print("system calls a second by thread:", ", ".join(f"{n} {c / secs:.1f}" for n, c in per.most_common(14)))
+by = collections.defaultdict(collections.Counter)
+for l in open("/tmp/endurance-strace.txt", errors="replace"):
+    m = re.match(r"(\d+)\s+[\d:.]+\s+(\w+)\(", l)
+    if m: by[m[1]][m[2]] += 1
+for t, k in sorted(by.items(), key=lambda x: -sum(x[1].values()))[:14]: print(f"thread {t} {names.get(t, '?'):18}", ", ".join(f"{c} {n / secs:.1f}/s" for c, n in k.most_common(7)))
 for (n, c), k in calls.most_common(22): print(f"{k / secs:7.1f}/s {n:18} {c:16} {examples[(n, c)]}")
 '''
 
@@ -81,7 +86,7 @@ def run(P):
     if P.get("strace", 20): strace(P.get("strace", 20))
     if P.get("open", 4):
         # The popover left open, as a person who glanced at it and walked away leaves it.
-        L.me(f"systemd-run --user --collect -q -p KillMode=process -- gio launch {L.ENTRY}"); time.sleep(3); L.q.shot("idle-popover-open")
+        E.open_popover(); time.sleep(3); L.q.shot("idle-popover-open")
         shown = stretch("with the popover open", P.get("open", 4), results); L.q.shot("idle-popover-still-open"); L.q.chord("esc"); time.sleep(2)
         if shown and plain:
             L.check("idle: an open popover costs little", shown["cpu"] < 6.0, f"{shown['cpu']:.2f}% of one CPU and {shown['sw']:.1f} context switches a second with the popover open, {plain['cpu']:.2f}% and {plain['sw']:.1f} hidden")

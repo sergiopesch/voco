@@ -36,12 +36,18 @@ def upgrade_running():
     L.q.shot("upgrade-running-after"); L.log("VOCO shows\n" + L.names())
     L.check("upgrade while VOCO runs: nothing crashed", not L.crashes(since), "\n".join(L.crashes(since))[-600:])
     L.canary("with the VOCO that ran through the upgrade")
+    # The person does what a restart needs: Quit VOCO, and VOCO opened again from its launcher.
+    L.quit_voco(); time.sleep(1); L.launch(seconds=40); L.ready(90); time.sleep(6); new = running()
+    L.check("upgrade while VOCO runs: once VOCO is quit and opened again the new release runs", bool(new) and "(deleted)" not in new and C.installed(), new)
+    L.canary("with the new release, VOCO quit and opened again, no new sign-in")
     L.me("voco --version; voco --check-panel 2>&1 | tail -2", quiet=False)
 
 
 def upgrade_dictating():
     if not to_earlier(): return
-    since = L.now(); L.open_terminal(); start = L.terminal_text(); L.toggle(); time.sleep(1.2); live = L.recording(); talk = L.play(L.clip(L.LONG[0]))
+    since = L.now(); L.open_terminal(); start = L.terminal_text(); L.toggle(); time.sleep(1.2); live = L.recording()
+    if not L.check("upgrade while VOCO dictates: the lab's dictation is on when the installer starts", live, f"{running()} {C.companion()}\n{L.voco_log(12) if not live else ''}"): L.close_terminal(); return
+    talk = L.play(L.clip(L.LONG[0]))
     r = C.installer(f"upgrade from {C.EARLIER} while VOCO dictates", timeout=700)
     talk.wait(); time.sleep(1); still = L.recording(); L.toggle(); time.sleep(6); got = L.terminal_text()[len(start):]; L.close_terminal()
     L.check("upgrade while VOCO dictates: exit status 0 and the release installed", r.status == 0 and C.installed(), f"status={r.status} {C.state()!r}\n{r.tail(600)}")
@@ -57,6 +63,7 @@ def hangup_mid_upgrade():
     r = C.installer("the terminal is closed while the upgrade unpacks", timeout=600, acts=[{"re": UNPACKING, "delay": 2.5, "do": "hangup"}])
     time.sleep(6); now = C.state()
     L.check("terminal closed mid-upgrade: the close landed in the installation", any(e[1] == "hangup" for e in r.events), f"events={r.events}\n{r.tail(400)}")
+    L.note("terminal closed mid-upgrade: megabytes of the download still in /tmp", C.downloads() or "none")
     left = L.sh("pgrep -a -x 'apt-get|dpkg|dnf|dnf5|rpm|sudo|bash|python3' | grep -vE 'drive.py|hold.py|sshd' | head -8; ls /var/lib/dpkg/updates 2>/dev/null; dpkg --audit 2>&1 | head -6; ls -d /tmp/tmp.*/ /tmp/voco-install.* 2>/dev/null | head")[1]
     L.note("terminal closed mid-upgrade: status, VOCO's state, what is left", f"status={r.status} after {r.seconds}s VOCO: {now!r} leftover={r.leftover}\n{left}")
     for i in range(40):   # a package manager that carries on without its terminal is given time to end
@@ -89,12 +96,12 @@ def program_gone():
 def earlier_installer():
     if not C.installed(): C.pm(C.fetch_release(C.RELEASED))
     old = "/home/tester/voco-install-earlier"
-    L.sh(f"sed '1,20s/^VERSION=\"{C.RELEASED}\"/VERSION=\"{C.EARLIER}\"/' {C.INSTALLER} > {old}; chown tester: {old}; grep -n '^VERSION=' {old}", quiet=False)
+    L.sh(f"sed '1,60s/^VERSION=\"{C.RELEASED}\"/VERSION=\"{C.EARLIER}\"/' {C.INSTALLER} > {old}; chown tester: {old}; grep -n '^VERSION=' {old}", quiet=False)
     r = C.drive(f"the installer of {C.EARLIER} over {C.RELEASED}", ["bash", old], timeout=700, answers=[C.password()])
     now = C.state()
     L.note(f"the installer of {C.EARLIER} over {C.RELEASED}", f"status={r.status} VOCO: {now!r}\n{r.tail(1000)}")
     L.check("an earlier release's installer over a newer VOCO: goes back, or stops with status 1 saying a newer VOCO is installed and how to go back",
-            (r.status == 0 and C.installed(C.EARLIER)) or (r.status == 1 and r.has(r"(?i)newer|downgrad|remove VOCO|apt(-get)? remove|dnf remove|dnf downgrade")), f"status={r.status} VOCO: {now!r}\n{r.tail(700)}")
+            (r.status == 0 and C.installed(C.EARLIER)) or (r.status == 1 and r.has(r"(?i)newer|remove VOCO|apt(-get)? remove|dnf remove|dnf downgrade")), f"status={r.status} VOCO: {now!r}\n{r.tail(700)}")
     L.check("an earlier release's installer over a newer VOCO: some VOCO is installed afterwards and the package manager in order", now.startswith("ii ") and C.health("the earlier installer"), now)
     if not C.installed(): L.quit_voco(); C.pm(C.fetch_release(C.RELEASED))
     L.check(f"the lab put {C.RELEASED} back", C.installed(), C.state())

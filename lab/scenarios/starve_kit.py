@@ -5,7 +5,7 @@ that the notification watcher sees a notification."""
 import json, re, shlex, threading, time
 import vmlib as L
 
-NOTES = "/home/tester/lab-notes.jsonl"
+NOTES = "/dev/shm/lab-notes.jsonl"   # in memory: a full disk must not lose the lab's own record
 MATCH = "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"
 MODEL = "/usr/lib/voco/speech/models/nemotron-speech-streaming-en-0.6b.q8_0.gguf"
 
@@ -15,7 +15,7 @@ def watch():
     """Records every desktop notification of the session from now on. Safe to call again."""
     if L.me("systemctl --user is-active lab-notes")[1].strip() == "active": return
     L.me("systemctl --user reset-failed lab-notes 2>/dev/null; true")
-    L.app("sh -c " + shlex.quote(f'exec busctl --user monitor --json=short --match "{MATCH}" >> {NOTES} 2>/home/tester/lab-notes.err'), "lab-notes")
+    L.app("sh -c " + shlex.quote(f'exec busctl --user monitor --json=short --match "{MATCH}" >> {NOTES} 2>/dev/shm/lab-notes.err'), "lab-notes")
     time.sleep(2)
 
 
@@ -43,9 +43,9 @@ def perf_since(mark, pattern, n=14):
     """Lines of VOCO's timing log after a mark that match a pattern, shortened. The log holds no dictated words."""
     out = L.me(PERF + f'tail -n +{mark + 1} "$f" | grep -E {shlex.quote(pattern)} | grep -vE "resource_sample|audio_level" | tail -{n} | cut -c1-420', timeout=60)[1]
     return [re.sub(r'"(seq|t_ms|session_type|backend_used|stream_session_hash|unix_ms|pid|run_id)":("[^"]*"|[^,}]*),?', "", l) for l in out.splitlines()]
-FAILURES = "speech_queue_failed|speech_worker_failed|outcome\":\"(?!ok)|dictation_interrupted|capture_health|stream_failed|paste_unavailable|web_process"
+FAILURES = "speech_queue_failed|speech_worker_failed|outcome\":\"(?!ok|dispatched|inserted|success)|dictation_interrupted|capture_health|stream_failed|paste_unavailable|web_process"
 def failures(mark):
-    out = L.me(PERF + f'tail -n +{mark + 1} "$f" | grep -P {shlex.quote(FAILURES)} | tail -12 | cut -c1-420', timeout=60)[1]
+    out = L.me(PERF + f'tail -n +{mark + 1} "$f" | grep -P {shlex.quote(FAILURES)} | tail -8 | cut -c1-300', timeout=60)[1]
     return [re.sub(r'"(seq|t_ms|session_type|backend_used|stream_session_hash|unix_ms|pid|run_id)":("[^"]*"|[^,}]*),?', "", l) for l in out.splitlines()]
 
 
@@ -79,7 +79,10 @@ def unit_of(pid):
 
 def start(props=(), env=(), debug=True, unit="lab-voco", seconds=90, wait=True):
     """Starts VOCO as at login, in its own unit, with systemd properties (limits) and environment for this start only."""
-    L.me(f"systemctl --user reset-failed {unit} 2>/dev/null; systemctl --user stop {unit} 2>/dev/null; true")
+    # VOCO's clipboard helpers (xclip) outlive it and block SIGTERM. Without a short stop the old unit stays for
+    # 45 to 90 s and the next start fails, which round 1 took for a VOCO that was gone.
+    L.me(f"systemctl --user kill -s KILL {unit} 2>/dev/null; systemctl --user stop {unit} 2>/dev/null; systemctl --user reset-failed {unit} 2>/dev/null; true")
+    props = ("TimeoutStopSec=2", "TimeoutStopFailureMode=terminate", *props)
     e = " ".join(f"-E {shlex.quote(x)}" for x in ("VOCO_PERFORMANCE_LOG=1", *(("RUST_LOG=debug",) if debug else ()), *env))
     p = " ".join(f"-p {shlex.quote(x)}" for x in props)
     rc, out = L.me(f"systemd-run --user --collect -q --unit={unit} {p} {e} -- voco")
@@ -163,14 +166,22 @@ def disk_speed(read_mb=0, write_mb=0, read_ops=0, write_ops=0):
 
 def forget_model():
     """Drops the speech model from memory's file cache, so its next load reads the disk as after a restart."""
-    L.sh(f"sync; dd if={MODEL} iflag=nocache count=0 2>/dev/null; true", timeout=120)
+    L.sh("sync", timeout=300); L.py("import os, sys; f = os.open(sys.argv[1], os.O_RDONLY); os.posix_fadvise(f, 0, 0, os.POSIX_FADV_DONTNEED)", "root", args=MODEL)
     return cached_mb()
 
 
 def cached_mb(path=MODEL):
-    """How much of a file is in memory's file cache, in MB (fincore), or -1."""
-    out = L.sh(f"fincore -b -n -o RES {path} 2>/dev/null")[1].strip()
+    """How much of a file is in memory's file cache, in MB, or -1."""
+    out = L.py(MINCORE, "root", args=path)[1].strip()
     return int(out) // 1000000 if out.isdigit() else -1
+MINCORE = """
+import ctypes, mmap, os, sys
+f = os.open(sys.argv[1], os.O_RDONLY); n = os.fstat(f).st_size; c = ctypes.CDLL(None, use_errno=True)
+c.mmap.restype = ctypes.c_void_p; c.mmap.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_long]
+c.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_char_p]
+a = c.mmap(None, n, mmap.PROT_READ, mmap.MAP_SHARED, f, 0); v = ctypes.create_string_buffer((n + 4095) // 4096)
+c.mincore(a, n, v); print(sum(b & 1 for b in v.raw) * 4096)
+"""
 
 
 # ── One measured dictation ──────────────────────────────────────────────
@@ -234,7 +245,8 @@ def trial(label, ids=None, read=None, during=None, at=3.0, must=None, open_wait=
     r["words"] = f"{len(L.words(r['got']))} of {len(L.words(ref))}"
     open_mic = r["opened"] is not None and r["closed"] is None
     bad = "SILENT" in r["verdict"] or open_mic or not r["alive"] or (must == "whole" and not whole)
-    detail = json.dumps({k: v for k, v in r.items() if k not in ("label",)}, ensure_ascii=False)
+    r["said"] = list(dict.fromkeys(r["said"]))   # GNOME hands each notification on, so the watcher sees it twice
+    detail = json.dumps({k: r[k] for k in ("verdict", "words", "wer", "opened", "ended_itself", "closed", "idle_after_s", "alive", "said", "got", "clipboard", "log") if k in r}, ensure_ascii=False)
     L.check(f"{label}: {r['verdict']}{', the microphone stays open' if open_mic else ''}{'' if r['alive'] else ', VOCO is gone'}",
             False if bad else True if whole else None, detail)
     if bad and not quiet: L.q.shot(re.sub(r"[^a-z0-9]+", "-", label.lower())[:60])
@@ -252,7 +264,11 @@ def facts():
     L.me(f"echo voco={pid} unit={unit}; cat /proc/{pid}/cgroup; systemctl --user show {shlex.quote(unit)} -p OOMPolicy -p TasksMax -p MemoryMax -p LimitNOFILE -p LimitNOFILESoft -p LimitNPROC -p CPUWeight -p Type 2>&1 | tr '\\n' ' '; echo; "
          f"cat /proc/{pid}/limits | grep -E 'open files|processes'; cat /proc/{pid}/oom_score /proc/{pid}/oom_score_adj | tr '\\n' ' '; echo; "
          "for c in /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice; do echo $c: $(cat $c/cgroup.controllers) / $(cat $c/cgroup.subtree_control); done; "
-         "cat /sys/fs/cgroup/cgroup.subtree_control; ulimit -n; ulimit -u", quiet=False)
+         "cat /sys/fs/cgroup/cgroup.subtree_control; ulimit -n; ulimit -u; echo; "
+         # What each desktop's way of starting an app does when the kernel's memory killer takes one of its processes:
+         # GNOME's own scopes and systemd's units for start-up entries (KDE) follow the first two, a session's scope (Xfce, Sway) the last.
+         "systemctl --user show -p DefaultOOMPolicy; systemctl --user show 'app-voco\\x2dlogin@autostart.service' -p Id -p LoadState -p OOMPolicy -p FragmentPath | tr '\\n' ' '; echo; "
+         "systemctl show 'session-*.scope' -p Id -p OOMPolicy | tr '\\n' ' '", quiet=False)
     L.note("this computer", f"{n} processors; VOCO runs in {unit}; processes: {L.procs()}")
     return n
 
@@ -261,7 +277,7 @@ def run(P):
     facts(); watch(); n0 = len(notes())
     L.me("gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify lab 0 '' 'lab probe' 'the watcher works' '[]' '{}' 2000", quiet=False)
     time.sleep(1.5); got = notes()[n0:]
-    L.check("the lab sees the session's notifications", any(t == "lab probe" for _, t, _ in got), f"{got} | {L.me('tail -c 300 /home/tester/lab-notes.err')[1]}")
+    L.check("the lab sees the session's notifications", any(t == "lab probe" for _, t, _ in got), f"{got} | {L.me('tail -c 300 /dev/shm/lab-notes.err')[1]}")
     L.note("the worker's last start", worker_log())
     L.note("the disk QEMU gives this computer", json.dumps({k: disk().get(k) for k in ("device", "qdev")}))
     L.note("how much of the model is in the file cache (MB)", cached_mb())

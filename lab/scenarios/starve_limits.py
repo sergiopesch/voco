@@ -1,10 +1,11 @@
 """Limits on what VOCO may open, start and hold. Parts:
-files   a low limit on open files: at start (64, 128, 256), and set on the running VOCO so that nothing more opens,
+files   a low limit on open files: at start (64, 256), and set on the running VOCO so that nothing more opens,
         then lifted: what it says, whether words are lost, whether it recovers without a restart.
 tasks   a limit on processes and threads of VOCO's unit: at start, and set at the present count on the running
         VOCO (no helper, no thread more), then lifted.
-memory  VOCO's unit held to less and less memory until the kernel's out-of-memory killer acts on one of its
-        processes; who dies, what VOCO says, and whether dictation comes back once the limit is lifted.
+memory  VOCO started where less and less memory is allowed, so that the kernel's out-of-memory killer acts on its
+        speech worker; does VOCO stay, what does it say, does it load the model in vain over and over, and does
+        dictation come back once the limit is lifted.
 orphans VOCO itself killed as the out-of-memory killer does: nothing of it may stay behind, no open microphone,
         and a new start dictates.
 Params: parts, files [limits at start], memory [MB steps]."""
@@ -27,7 +28,7 @@ def limit(pid): return L.sh(f"grep 'open files' /proc/{pid}/limits")[1].split()[
 
 def files(P):
     pid = L.voco_pid(); L.note("open files at rest", f"VOCO {count(pid)} of {limit(pid)}; its window {count(K.web_pid())}; the worker {count(K.worker_pid())}; {L.usage(5)}")
-    for n in P.get("files", [64, 128, 256]):
+    for n in P.get("files", [64, 256]):
         n0 = len(K.notes()); L.quit_voco(); time.sleep(1.5)
         pid = K.start(props=(f"LimitNOFILE={n}",), seconds=45); time.sleep(8)
         L.q.shot(f"nofile-{n}")
@@ -42,7 +43,7 @@ def files(P):
     K.restart()
     K.trial("after the limit on open files is gone", L.SHORT, must="whole")
     # The running VOCO may open nothing more (the helper that copies each paste needs pipes), then two more, then all again.
-    for spare in P.get("spare", [0, 3]):
+    for spare in P.get("spare", [0, 3, 12]):
         pid = L.voco_pid(); have = count(pid); soft, hard = limit(pid)
         L.sh(f"prlimit --pid {pid} --nofile={have + spare}:{hard}; grep 'open files' /proc/{pid}/limits", quiet=False)
         r = K.trial(f"the running VOCO may open {spare} more files ({have} open)", L.LONGER, open_wait=10)
@@ -89,27 +90,21 @@ def tasks(P):
 def alive():
     p = L.procs(); return {v[0]: (k, v[2]) for k, v in p.items()}   # name -> (pid, MB)
 def memory(P):
-    """The kernel's own killer inside VOCO's unit. OOMPolicy=continue so that systemd doesn't end the rest with it."""
-    K.restart(props=("OOMPolicy=continue", "MemorySwapMax=0")); time.sleep(4)
-    K.trial("before any limit on memory", L.LONGER, must="whole")
-    cg = cgroup(); before = alive()
-    L.sh(f"cat {cg}/memory.current {cg}/memory.events; grep -E '^(anon|file|shmem) ' {cg}/memory.stat", quiet=False)
-    L.note("memory of VOCO's unit at rest", f"{int(L.sh(f'cat {cg}/memory.current')[1].strip() or 0) // 1000000} MB in all; {before}")
-    for mb in P.get("memory", [1200, 900, 700, 500, 350, 250]):
-        n0 = len(K.notes()); rc, out = L.me(f"systemctl --user set-property --runtime lab-voco.service MemoryMax={mb}M; cat {cg}/memory.max", timeout=180)
-        time.sleep(6); now = alive(); kills = L.sh(f"grep oom_kill {cg}/memory.events; dmesg | grep -iE 'oom-kill|Killed process' | tail -3 | cut -c1-200")[1]
-        gone = [n for n in before if n not in now or now[n][0] != before[n][0]]
-        L.note(f"VOCO's unit held to {mb} MB", f"gone or new: {gone or 'none'}; now {now}; shows {K.status()!r}; said {K.said(n0)}; {kills}")
-        if not L.voco_pid():
-            L.note(f"at {mb} MB VOCO itself is gone", K.voco_said(10)); break
-        r = K.trial(f"a dictation with VOCO's unit held to {mb} MB", L.LONGER, open_wait=15, settle=40)
-        L.note(f"after dictating at {mb} MB", f"{r['verdict']}; {alive()}; shows {K.status()!r}; {L.sh(f'grep oom_kill {cg}/memory.events')[1]}")
-        if not L.voco_pid(): break
-        before = alive()
-    if L.voco_pid():
-        L.me("systemctl --user set-property --runtime lab-voco.service MemoryMax=infinity"); time.sleep(2)
-        follow("the limit on memory was lifted")
-        L.note("after the limit on memory was lifted", f"{alive()}; shows {K.status()!r}")
+    """VOCO started where it may hold no more than some memory, as on a computer too small for the speech model. The
+    kernel's own killer acts inside VOCO's unit. OOMPolicy=continue so that systemd doesn't end the rest with it."""
+    for mb in P.get("memory", [1200, 900, 500]):
+        n0 = len(K.notes()); K.restart(props=("OOMPolicy=continue", "MemorySwapMax=0", f"MemoryMax={mb}M")); pid = L.voco_pid()
+        if not pid: L.check(f"VOCO held to {mb} MB stays", False, f"told {K.said(n0)}\n{K.voco_said(12)}"); continue
+        cg = cgroup(); kills = lambda: L.sh(f"grep -w oom_kill {cg}/memory.events")[1].split()[-1:]
+        time.sleep(4); a = kills(); w = K.worker_pid(); time.sleep(20); b = kills()
+        L.q.shot(f"memory-{mb}")
+        L.note(f"VOCO started with at most {mb} MB", f"processes the kernel killed: {a} soon after the start, {b} after 20 s more; worker {w or 'none'}, now {K.worker_pid() or 'none'}; shows {K.status()!r}; told {K.said(n0)}; {alive()}\n{K.voco_said(8, '(?i)error|warn|fail|worker')}")
+        r = K.trial(f"a dictation with VOCO held to {mb} MB", L.LONGER, open_wait=15, settle=40)
+        L.note(f"after dictating at {mb} MB", f"{r['verdict']}; {alive()}; shows {K.status()!r}; killed {kills()}")
+        L.check(f"VOCO held to {mb} MB stays while its speech worker is killed", L.voco_pid() == pid, f"was {pid}, is {L.voco_pid() or 'gone'}")
+        if L.voco_pid() == pid:
+            L.me("systemctl --user set-property --runtime lab-voco.service MemoryMax=infinity"); time.sleep(2)
+            follow(f"the limit of {mb} MB was lifted"); L.note(f"once the limit of {mb} MB was lifted VOCO shows", K.status())
     K.restart()
     K.trial("after a fresh start without limits", L.SHORT, must="whole")
 

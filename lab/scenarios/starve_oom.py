@@ -1,15 +1,20 @@
-"""The kernel's out-of-memory killer, aimed at one of VOCO's processes at a time, with VOCO started by the desktop
-at login as a person has it (the computer is restarted for that, so VOCO runs in the desktop's own unit with the
-desktop's own rules for a unit that loses a process to the killer). The killer is the real one: the process is
-marked as the first to go, and the kernel is asked to free memory now (SysRq f).
-After each: who is gone, did VOCO itself survive, what did it say, is the microphone closed, does the next
-dictation work without the person starting anything.
-Params: targets [[process, "at rest"|"dictating"], ...]."""
-import time
+"""The kernel's out-of-memory killer, aimed at one of VOCO's processes at a time, with VOCO started by the desktop as
+a person has it: at login, and by a click on its launcher. The killer is the real one: the process is marked as the
+first to go, and the kernel is asked to free memory now (SysRq f).
+What must hold: VOCO itself stays, says what happened, closes the microphone, and the next dictation works.
+Round 1 showed on Fedora 44 GNOME that VOCO is gone each time, without a word: GNOME puts it in a scope of its own and
+systemd's OOMPolicy=stop ends the whole scope. So this also tries the cure on the same computer: drop-in files that say
+OOMPolicy=continue for exactly those units, then the same kills again. If only the drop-in changes the outcome, the
+cause is proven and the cure works.
+Params: shipped, cured [[process, "at rest"|"dictating"], ...]; launcher (true: also as started from the launcher)."""
+import shlex, time
 import vmlib as L
 from scenarios import starve_kit as K
 
-TARGETS = [["worker", "at rest"], ["worker", "dictating"], ["window", "at rest"], ["window", "dictating"], ["voco", "dictating"]]
+SHIPPED = [["worker", "at rest"], ["window", "at rest"], ["worker", "dictating"]]
+CURED = [["worker", "at rest"], ["worker", "at rest"], ["window", "at rest"], ["worker", "dictating"], ["window", "dictating"], ["worker", "at rest"]]
+# The units a desktop gives VOCO: GNOME's scopes (login entry, launcher), and systemd's units for KDE (start-up entry, launcher).
+UNITS = ["app-gnome-voco\\x2dlogin-.scope", "app-gnome-VOCO-.scope", "app-voco\\x2dlogin@autostart.service", "app-VOCO@.service", "app-VOCO-.scope"]
 
 
 def pid_of(what): return {"worker": K.worker_pid, "window": K.web_pid, "voco": L.voco_pid}[what]()
@@ -17,43 +22,81 @@ def kill(pid):
     L.sh(f"echo 1000 > /proc/{pid}/oom_score_adj && echo f > /proc/sysrq-trigger; sleep 1.5; dmesg | grep -E 'Out of memory|Killed process|oom_reaper' | tail -2 | cut -c1-200", quiet=False)
 
 
-def login():
+def facts(how):
+    """The unit VOCO really runs in, and what that unit does when the killer takes one of its processes."""
+    pid = L.voco_pid(); unit = K.unit_of(pid) if pid else ""
+    policy = L.me(f"systemctl --user show {shlex.quote(unit)} -p OOMPolicy -p KillMode -p Restart -p ExitType -p DropInPaths 2>&1 | tr '\\n' ' '")[1] if unit else ""
+    if unit.startswith("session-"): policy = L.sh(f"systemctl show {shlex.quote(unit)} -p OOMPolicy | tr '\\n' ' '")[1]
+    L.note(f"VOCO {how}", f"process {pid} runs in {unit!r}: {policy}"); return pid, unit
+
+
+def login(how):
     """VOCO as the desktop starts it at login."""
     L.close_terminal(); L.restart(); pid = L.ready(120); time.sleep(10); K.watch()
-    unit = K.unit_of(pid) if pid else ""
-    policy = L.me(f"systemctl --user show {unit} -p OOMPolicy -p KillMode -p Restart -p Type 2>&1 | tr '\\n' ' '")[1] if unit else ""
-    L.note("VOCO after a login", f"runs in {unit!r}: {policy}")
-    return pid, unit
+    return facts(how) if pid else (None, "")
+
+
+def click():
+    """VOCO as a click on its launcher starts it: the desktop's own search, its name, Enter."""
+    L.quit_voco(); time.sleep(2); L.q.chord("meta_l"); time.sleep(3); L.q.type("voco"); time.sleep(4); L.q.shot("launcher"); L.q.chord("ret")
+    pid = L.ready(60); time.sleep(8)
+    if not pid: L.q.chord("esc"); L.q.chord("esc"); L.note("VOCO from the launcher", "the search didn't start it: " + L.screen_words()[:300]); return None, ""
+    return facts("from its launcher")
+
+
+def one(label, what, when, pid, unit):
+    """One kill. True when VOCO itself is still there afterwards."""
+    target = pid_of(what); n0 = len(K.notes()); since = L.sh("date '+%Y-%m-%d %H:%M:%S'")[1].strip()
+    if not target: L.note(label, f"no such process: {L.procs()}"); return bool(L.voco_pid())
+    if when == "dictating":
+        # Not K.trial: that starts VOCO again when it is gone, and here its absence is the question.
+        before = L.terminal_text(); L.toggle(); time.sleep(1); live = L.recording(); speech = L.play(L.clip(L.LONGER[0])); time.sleep(6)
+        kill(target); speech.wait(); time.sleep(3); got = L.settle(L.terminal_text, before)[len(before):]
+        L.note(f"{label}: what arrived", f"the microphone was open={live}; {got!r}; clipboard {K.clipboard()!r}")
+    else: kill(target)
+    time.sleep(6); now = L.voco_pid(); rec = L.recording(); told = list(dict.fromkeys(K.said(n0)))
+    log = L.me(f"journalctl --user --no-pager -o cat --since {shlex.quote(since)} 2>/dev/null | grep -iE 'voco.*(oom|killed|failed|stopp)' | head -4 | cut -c1-220")[1]
+    f = f"killed {what} {target}; VOCO was {pid}, is {now or 'gone'}; told {told}; systemd: {log!r}; worker now {K.worker_pid() or 'none'}, window {K.web_pid() or 'none'}"
+    L.check(f"{label}: VOCO itself stays", now == pid, f)
+    L.check(f"{label}: the microphone is closed", not rec, f)
+    if when == "dictating": L.check(f"{label}: the person is told", bool(told), f)
+    if rec: L.toggle(); time.sleep(4)
+    if now != pid: L.q.shot("oom-" + label.replace(" ", "-")[:50]); return False
+    return True
+
+
+def series(name, targets, how):
+    pid, unit = login(how)
+    if not pid: L.check(f"{name}: VOCO runs after a login", False, L.voco_log(20)); return
+    if not L.open_terminal(): return
+    K.trial(f"{name}: after a login, before anything", L.SHORT, must="whole")
+    for i, (what, when) in enumerate(targets):
+        label = f"{name} {i + 1}: the kernel's killer takes VOCO's {what} {when}"
+        if not pid:
+            pid, unit = login(how + ", again")
+            if not pid or not L.open_terminal(): return
+        if one(label, what, when, pid, unit):
+            first = K.trial(f"{label}: the next dictation", L.LONGER, open_wait=15, settle=35)
+            if first["verdict"] != "whole": time.sleep(3); K.trial(f"{label}: the second dictation", L.LONGER, must="whole")
+            pid = L.voco_pid()
+        else: pid = None
+
+
+def from_launcher(name):
+    pid, unit = click()
+    if pid: one(f"{name}: started from the launcher, the kernel's killer takes VOCO's worker at rest", "worker", "at rest", pid, unit)
 
 
 def run(P):
-    pid, unit = login()
-    if not pid: return L.check("VOCO runs after a login", False, L.voco_log(20))
-    if not L.open_terminal(): return
-    K.trial("after a login, before anything", L.SHORT, must="whole")
-    for what, when in P.get("targets", TARGETS):
-        label = f"the kernel's killer takes VOCO's {what} {when}"
-        if not L.voco_pid() or K.unit_of(L.voco_pid()) != unit:
-            pid, unit = login()
-            if not pid or not L.open_terminal(): return L.check("VOCO runs after a login", False, L.voco_log(20))
-        pid = L.voco_pid(); target = pid_of(what); n0 = len(K.notes())
-        if not target: L.note(label, f"no such process: {L.procs()}"); continue
-        if when == "dictating":
-            r = K.trial(label, L.LONGER, during=lambda: kill(target), at=6, quiet=True)
-            L.note(f"{label}: that dictation", f"{r['verdict']}; said {r['said']}")
-        else: kill(target)
-        time.sleep(5); now = L.voco_pid(); rec = L.recording()
-        state = L.me(f"systemctl --user show {unit} -p ActiveState -p SubState -p Result 2>&1 | tr '\\n' ' '; journalctl --user -b --no-pager -o cat -u {unit} 2>/dev/null | grep -iE 'oom|killed|Stopp|Failed' | tail -4 | cut -c1-200")[1]
-        facts = f"killed {what} {target}; VOCO was {pid}, is {now or 'gone'}; recording={rec}; said {K.said(n0)}; unit: {state}; processes now {L.procs()}"
-        if what == "voco":
-            left = L.me("pgrep -a -f 'stream_worker.py|WebKitWebProcess' | cut -c1-100")[1]
-            L.check(f"{label}: nothing of VOCO stays behind and the microphone is closed", not rec and "stream_worker" not in left, f"{facts}; left: {left!r}")
-            continue
-        L.check(f"{label}: VOCO itself stays", now == pid, facts)
-        L.check(f"{label}: the microphone is closed", not rec, facts)
-        if now != pid:
-            L.q.shot(f"oom-{what}-{when.replace(' ', '-')}"); continue
-        first = K.trial(f"the next dictation after {label}", L.LONGER, open_wait=15, settle=35)
-        if first["verdict"] != "whole":
-            time.sleep(3); K.trial(f"the second dictation after {label}", L.LONGER, must="whole")
+    series("as shipped", P.get("shipped", SHIPPED), "at login, as shipped")
+    if P.get("launcher", True): from_launcher("as shipped")
+    if P.get("cured", CURED):
+        for u in UNITS:
+            d = shlex.quote(f"/etc/systemd/user/{u}.d"); kind = "Service" if u.endswith("service") else "Scope"
+            L.sh(f"mkdir -p {d} && printf '[{kind}]\\nOOMPolicy=continue\\n' > {d}/lab.conf")
+        L.sh("ls -d /etc/systemd/user/app-*.d", quiet=False)
+        series("with OOMPolicy=continue", P.get("cured", CURED), "at login, with the drop-in")
+        if P.get("launcher", True): from_launcher("with OOMPolicy=continue")
+        L.sh("rm -rf /etc/systemd/user/app-*.d"); L.me("systemctl --user daemon-reload")
+    if not L.voco_pid(): L.quit_voco(); K.start(); time.sleep(6)
     L.close_terminal()
