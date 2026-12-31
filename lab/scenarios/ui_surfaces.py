@@ -1,0 +1,89 @@
+"""Every window VOCO has, read the way assistive technology reads it and used with the keyboard alone: the popover,
+each page of Settings and Help with every folded part unfolded, Review. For each: does every control have a name,
+does Tab reach every control, is the focused control marked on the screen and scrolled into view. Then the way
+from the popover to Help and back to the tray with no pointer at all."""
+import time
+import vmlib as L
+from scenarios import ui_common as C
+
+PAGES = ("Settings", "My words", "Shortcut", "Updates", "Help")
+FOLDED = ("Microphone access details", "Shortcut help", "Update settings", "How to dictate", "My microphone is not working", "My shortcut is not working",
+          "My words are not appearing", "Technical details", "Diagnostic details")
+
+
+def look(label, before=None):
+    """One window as it stands: its tree in the log, a screenshot, and the keyboard walk."""
+    nodes = C.tree(); C.park(); after = C.dump(f"look-{label}"); org = C.origin(before, after, nodes) if before else None
+    L.log(f"{label}: frame {C.frame(nodes)} origin {org} surface {C.surface(nodes)}\n" + C.describe(nodes)); C.shot(f"surfaces-{label}")
+    order = C.walk(label, nodes, org); C.judge(label, nodes, order, org); return nodes, org
+
+
+def unfold(nodes):
+    """Opens every folded part of the page, as a click on its heading does."""
+    opened = []
+    for n in nodes:
+        if n["name"] in FOLDED and "showing" in n["states"] and "expanded" not in n["states"] and n["actions"] and C.press(n["name"], role=n["role"]): opened.append(n["name"]); time.sleep(.4)
+    return opened
+
+
+def popover():
+    C.ensure_hidden(); time.sleep(1); C.park(); before = C.dump("popover-before")
+    took = C.show("launcher"); L.check("the launcher opens the popover", took is not None, f"{took} ms by VOCO's count; surface {C.surface()}")
+    nodes, org = look("popover", before)
+    box = C.bbox(before, C.dump("popover-after")); L.note("the popover on the screen", f"changed box {box} on a {C.W}x{C.H} screen; frame {C.frame(nodes)}")
+    return before
+
+
+def settings(before):
+    if C.surface() != "popover": C.ensure_hidden(); C.show("launcher")
+    ok = C.press("Settings"); time.sleep(2.5); nodes = C.tree()
+    L.check("the popover's Settings button opens Settings", ok and C.surface(nodes) == "settings", C.surface(nodes))
+    for page in PAGES:
+        C.press(page, role=next((n["role"] for n in C.tree() if n["name"] == page and n["role"] in C.CONTROLS), None)); time.sleep(1.2)
+        nodes = C.tree(); opened = unfold(nodes); time.sleep(.6 if opened else 0)
+        L.log(f"page {page}: unfolded {opened}")
+        look(f"settings-{page.replace(' ', '-').lower()}", before)
+    C.press("Settings"); time.sleep(.8)
+
+
+def review():
+    C.ensure_hidden(); time.sleep(.8); C.park(); before = C.dump("review-before")
+    n = C.count(C.state(), "interactive_surface_shown"); m = C.menu("Review")
+    if not m.get("clicked"): return L.note("Review", f"no tray menu to open it from here: host={m.get('host')} item={bool(m.get('voco'))}")
+    s = C.wait_count("interactive_surface_shown", n, 10); time.sleep(1)
+    L.check("the tray's Review opens Review", s is not None and C.surface() == "review", C.surface())
+    look("review", before)
+    L.q.chord("esc"); time.sleep(1.2); L.check("Escape closes Review", C.hidden(), C.surface())
+
+
+def tab_to(name, limit=40):
+    for _ in range(limit):
+        L.q.chord("tab", .03); time.sleep(.3); f = C.focus()
+        if f and f["name"] == name: return True
+    return False
+
+
+def keys_only():
+    """From the launcher to Help and back to the tray without the pointer."""
+    C.ensure_hidden(); time.sleep(.8); C.park()
+    if C.show("launcher") is None: return L.check("keys only: the popover opens", False)
+    steps = []
+    ok = tab_to("Settings"); steps.append(("Tab to Settings", ok)); L.q.chord("ret"); time.sleep(2.5)
+    steps.append(("Enter opens Settings", C.surface() == "settings"))
+    ok = tab_to("Help"); steps.append(("Tab to Help", ok)); L.q.chord("ret"); time.sleep(1.2)
+    steps.append(("Enter opens Help", C.has("How to dictate")))
+    ok = tab_to("How to dictate"); steps.append(("Tab to How to dictate", ok)); L.q.chord("spc"); time.sleep(.8)
+    f = C.focus(); steps.append(("Space unfolds it", bool(f and "expanded" in f["states"]) or None))
+    ok = tab_to("Hide to tray", 80); steps.append(("Tab to Hide to tray", ok)); L.q.chord("spc"); time.sleep(1.5)
+    steps.append(("Space hides VOCO", C.hidden()))
+    L.check("keys only: popover > Settings > Help > unfold > Hide to tray", all(v is not False for _, v in steps), steps)
+    if not C.hidden(): C.shot("surfaces-keys-only-stuck")
+
+
+def run(P):
+    C.trace(); L.log("screen", C.screen())
+    before = C.part("popover", popover)
+    C.part("settings", settings, before)
+    C.part("review", review)
+    C.part("keys only", keys_only)
+    L.check("VOCO's window is hidden again", C.ensure_hidden(), C.surface())

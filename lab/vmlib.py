@@ -231,7 +231,7 @@ def desktop():
         sh(f"printf '[daemon]\\nAutomaticLoginEnable=True\\nAutomaticLogin=tester\\nWaylandEnable={'false' if SESSION == 'x11' else 'true'}\\n' > {conf}")
     elif OTHER[DE][1]:
         dm, session = OTHER[DE][1:3]
-        sh(f"""ls /usr/share/xsessions /usr/share/wayland-sessions; mkdir -p /etc/lightdm/lightdm.conf.d /etc/sddm.conf.d; groupadd -rf autologin; groupadd -rf nopasswdlogin; usermod -aG autologin,nopasswdlogin tester
+        sh(f"""ls /usr/share/xsessions /usr/share/wayland-sessions; mkdir -p /etc/lightdm/lightdm.conf.d /etc/sddm.conf.d; groupadd -rf autologin; usermod -aG autologin tester
 printf '[Seat:*]\\nautologin-user=tester\\nautologin-session={session}\\nuser-session={session}\\n' > /etc/lightdm/lightdm.conf.d/50-lab.conf
 printf '[Autologin]\\nUser=tester\\nSession={session}\\n' > /etc/sddm.conf.d/50-lab.conf
 command -v {dm} > /etc/X11/default-display-manager; systemctl disable gdm3 gdm lightdm sddm plasmalogin 2>/dev/null; systemctl enable --force {dm}""", quiet=False)
@@ -262,8 +262,16 @@ g org.gnome.desktop.interface toolkit-accessibility true; g org.gnome.settings-d
 
 
 UP = "gnome-shell" if DE == "gnome" else OTHER[DE][3]
-def restart():
-    """Restarts the computer and waits for the person's desktop session (automatic login)."""
+def restart(tries=3):
+    """Restarts the computer and waits for the person's desktop session (automatic login), on a screen that shows it."""
+    for attempt in range(tries):
+        restart_once()
+        # Seen once on Ubuntu 24.04 GNOME: the session ran, but the VM's screen stayed on the boot console and
+        # no click or typed text reached any window. That is the VM's display, not VOCO, so start again.
+        if len(re.findall(r"\d\.\d{6}\]", screen_words())) < 3: return
+        q.shot("boot-console"); log("the VM's screen still shows the boot console, not the desktop: restarting it again")
+    note("the VM's screen shows the desktop", "it never did: clicks and typed text may go nowhere")
+def restart_once():
     global q
     if sh("systemctl reboot")[0] == 124: q = q or QMP(); q.q("system_reset")
     for u in ("root", "tester"): subprocess.run(SSH + ["-O", "exit", f"{u}@127.0.0.1"], capture_output=True)
