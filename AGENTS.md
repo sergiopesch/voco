@@ -240,8 +240,9 @@ a load restores them from that copy, unless a Reset by any version renamed the
 config after the copy was saved (a backup's name carries the time of its reset);
 that copy is then deleted.
 Restored taught versions that clash with the list are dropped, and only their
-count is logged. VOCO never overwrites a config it cannot read, nor repairs one
-from the copy: Settings shows a recovery panel, and only Reset renames the file
+count is logged. VOCO never overwrites a config it cannot read, nor a link in
+its place, even one that leads nowhere, nor repairs one from the copy: Settings
+shows a recovery panel, and only Reset renames the file
 to a `config.recovery-backup-*` copy before writing defaults. Reset also deletes
 `config.json.last` and the backups of earlier resets. The snap keeps its portal
 restore token beside the config, owner-only; Reset deletes it and removes
@@ -1041,10 +1042,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   nothing there: the popover shows no keys, and Help, the notice after Hide to
   tray and setup's last screen say to press the key they bind to `voco --toggle`
   (`keys` and `BOUND_KEY` in `shortcutPresentation.ts`, never the config's
-  hotkey). Sway and Hyprland have no keyboard settings, so wherever VOCO asks
-  for that binding there, it gives the lines
-  for the compositor's configuration, for each of the two files Hyprland reads
-  (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
+  hotkey). In an X11 session VOCO can grab any chord that is free, so Settings
+  always offers **Change shortcut** there, and until such a binding has reached
+  VOCO it says that something may hold the saved one. Sway and Hyprland have no
+  keyboard settings, so wherever VOCO asks for that binding there, it gives the
+  lines for the compositor's configuration, for each of the two files Hyprland
+  reads (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
   `shortcutPresentation.ts`, the lines of `docs/install.md`). Every such text
   gives all of a file's lines, the one with Shift included: a person who adds
   only the first can't stop a dictation with a press that lands while VOCO

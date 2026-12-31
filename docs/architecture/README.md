@@ -602,7 +602,9 @@ deletes the note. `shortcut_readiness.rs` reports that desktop's shortcut with
 the route `desktop-binding`, available once the note exists. The renderer names
 no keys there, since the saved shortcut isn't the key the desktop bound:
 wherever it says what to press, `shortcutPresentation.ts` gives it "the key you
-bind to voco --toggle".
+bind to voco --toggle". In an X11 session another shortcut helps too, so
+Settings always offers **Change shortcut** there, and until that note exists a
+refused grab has no route and is said to be held by something else.
 
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion and GNOME's keyboard shortcuts
@@ -693,8 +695,12 @@ characters, letters and digits, each with up to three combining marks, with
 single spaces, hyphens, apostrophes and full stops, and no two that match
 alike. It checks the versions too: each writes an
 entry or one of its words, has the same limits without full stops, matches no
-entry or other version, and an entry keeps at most five. The versions have their
-own key, so an earlier VOCO still reads the file. Fields that older
+entry or other version, and an entry keeps at most five. A list written into the
+file by hand can break these rules in several places at once, so an entry or a
+version can be removed whatever is wrong with the others, and such a list never
+stops another setting from saving. The window draws only the first 100 entries
+and 500 versions, as many as dictation reads, however long it is. The versions
+have their own key, so an earlier VOCO still reads the file. Fields that older
 files carry are ignored and dropped at the next save, while a settings update
 that names an unknown field is refused. The directory is 0700 and the file
 0600, written atomically. Each save writes the same settings to
@@ -756,12 +762,13 @@ move comes after the start. A login start runs in a unit named after
 After startup, and when you change the update channel, the renderer reuses
 an answer younger than 6 hours from `update-cache.json`, which Rust reads and
 writes. Otherwise it asks the GitHub releases API for the 12 newest releases,
-with a 15-second timeout. Both of those automatic checks happen only while
-`automaticUpdateChecks` is on: with **Only when I choose**, neither runs, and
-turning automatic checks back on checks at once. **Check for updates** in
-Settings always asks. The check only tells you a release exists. In
-the snap the Snap Store updates VOCO, so `store_updates` tells the renderer to
-check nothing, and Settings shows only the installed version.
+with 15 seconds for the whole answer. A file it can't read counts as no answer,
+and an answer it can't write there is shown all the same. Both of those
+automatic checks happen only while `automaticUpdateChecks` is on: with **Only
+when I choose**, neither runs, and turning automatic checks back on checks at
+once. **Check for updates** in Settings always asks. The check only tells you a
+release exists. In the snap the Snap Store updates VOCO, so `store_updates`
+tells the renderer to check nothing, and Settings shows only the installed version.
 
 ## Install update
 

@@ -155,8 +155,8 @@ export async function checkForUpdates({
   const timeoutId = setTimeout(() => controller.abort(), UPDATE_REQUEST_TIMEOUT_MS);
   let releases: unknown;
 
-  // The time limit covers the body too: fetch answers at the headers, and a
-  // connection that dies after them would leave the check waiting for ever.
+  // The time limit covers the whole answer: a server can send its headers and
+  // then nothing more.
   try {
     const response = await fetch(RELEASES_API_URL, {
       headers: {
@@ -206,7 +206,9 @@ export async function readCachedUpdateState(
   channel: UpdateChannel,
   currentVersion: string,
 ): Promise<UpdateCheckState | null> {
-  const cache = await loadCachedUpdateState();
+  // It only holds GitHub's last answer. One VOCO can't read counts as none, or
+  // it would stop every check to come: the next answer replaces it.
+  const cache = await loadCachedUpdateState().catch(() => null);
   if (!cache) {
     return null;
   }

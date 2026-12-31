@@ -461,8 +461,9 @@ export function ControlPanel({
     onShortcutCaptureChange?.(false);
   }, [shortcutPageOpen, onShortcutCaptureChange]);
 
-  // The desktop's own binding leaves no Change shortcut button. Where that had
-  // the keyboard, the heading takes it, never from where the person has gone.
+  // The desktop's own binding leaves no Change shortcut button, except on X11.
+  // Where that had the keyboard, the heading takes it, never from where the
+  // person has gone.
   const desktopShortcutOnly = shortcut.keys === null && !editingShortcut;
   useEffect(() => {
     if (shortcutPageOpen && desktopShortcutOnly && document.activeElement === document.body) headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
@@ -1055,12 +1056,14 @@ export function ControlPanel({
                       {updatesByStore && waylandDesktop ? <PortalSetup key={`${config.hotkey}:${shortcutAsked}`} hotkey={config.hotkey} disabled={saving || dictationBusy} changeHint=""
                         onStatus={status => setGnomeHoldsShortcut(Boolean(status?.applies && status.shortcutBound))} /> : null}
                       {/* Where the desktop's own binding is the shortcut, VOCO knows no keys to show, and its saved
-                          shortcut is nothing the person presses: there is nothing here to change. VOCO can learn
-                          that while the editor is open. The editor then stays until the person closes it, since
-                          replacing it would take the keyboard from a recording and hide a shortcut not yet saved.
+                          shortcut is nothing the person presses: there is nothing here to change, except on X11, where
+                          VOCO can take any shortcut that nothing else uses. VOCO can learn that while the editor is
+                          open. The editor then stays until the person closes it, since replacing it would take the
+                          keyboard from a recording and hide a shortcut not yet saved.
                           A recording covers the typed shortcut, so Apply waits for it to end. A press on a disabled
                           button would end it first and then apply what nobody saw. */}
-                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{`The key you bind in ${shortcut.byHand ? BIND_BY_HAND[shortcut.byHand].where : "your desktop's keyboard settings"}`}</span></div>
+                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{`The key you bind in ${shortcut.byHand ? BIND_BY_HAND[shortcut.byHand].where : "your desktop's keyboard settings"}`}</span>
+                          {waylandDesktop ? null : <button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button>}</div>
                         : !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
                         <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError) && !recordingShortcut} aria-describedby="voco-hotkey-feedback"
                           onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => { setHotkeyDraft(event.target.value); setHotkeyError(null); }}

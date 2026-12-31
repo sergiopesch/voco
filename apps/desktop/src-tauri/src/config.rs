@@ -273,10 +273,7 @@ impl AppConfig {
     /// into it. The recovery panel's Open and Reset use it, and so does the update
     /// cache, which is read and written without the config lock.
     pub fn config_dir_without_migration() -> Result<PathBuf, Box<dyn std::error::Error>> {
-        let config_dir = xdg_config_home()?.join(APP_DIR_NAME);
-        fs::create_dir_all(&config_dir)?;
-        secure_private_directory(&config_dir)?;
-        Ok(config_dir)
+        Ok(config_dir_in(&xdg_config_home()?)?)
     }
 
     pub fn config_dir() -> Result<PathBuf, Box<dyn std::error::Error>> {
@@ -670,8 +667,14 @@ fn my_words_at(path: &std::path::Path) -> (Vec<String>, Vec<HeardVersion>) {
 const SAVED_COPY: &str = "config.json.last";
 const RECOVERY_BACKUP: &str = "config.recovery-backup-";
 
+/// Whether nothing is at `path`. `exists` would follow a link and take one that
+/// leads nowhere for nothing.
+fn is_missing(path: &std::path::Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 fn load_at(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::error::Error>> {
-    if path.exists() {
+    if !is_missing(path) {
         secure_private_regular_file(path)?;
         let content = fs::read_to_string(path)?;
         let mut config: AppConfig = serde_json::from_str(&content)?;
@@ -933,6 +936,17 @@ pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), 
     Ok(())
 }
 
+/// VOCO's settings folder in `base_dir`, made private, and created if need be.
+fn config_dir_in(base_dir: &std::path::Path) -> Result<PathBuf, std::io::Error> {
+    let config_dir = base_dir.join(APP_DIR_NAME);
+    // Of a link that leads nowhere, `create_dir_all` says only "File exists".
+    if is_missing(&config_dir) {
+        fs::create_dir_all(&config_dir)?;
+    }
+    secure_private_directory(&config_dir)?;
+    Ok(config_dir)
+}
+
 fn secure_private_directory(path: &std::path::Path) -> Result<(), std::io::Error> {
     secure_private_entry(path, true)
 }
@@ -950,6 +964,17 @@ fn secure_private_entry(path: &std::path::Path, directory: bool) -> Result<(), s
     } else {
         (metadata.is_file(), "a regular file", 0o600)
     };
+    if metadata.is_symlink() {
+        let itself = if directory { "folder" } else { "file" };
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "{} is a symbolic link, which VOCO doesn't follow. Put the {itself} itself in \
+                 its place.",
+                path.display()
+            ),
+        ));
+    }
     if !expected_type {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -992,10 +1017,25 @@ fn migrate_legacy_config(
     base_dir: &std::path::Path,
     new_config_dir: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let old_config_path = base_dir.join(LEGACY_APP_DIR_NAME).join("config.json");
+    let old_config_dir = base_dir.join(LEGACY_APP_DIR_NAME);
+    let old_config_path = old_config_dir.join("config.json");
     let new_config_path = new_config_dir.join("config.json");
 
-    if fs::symlink_metadata(&new_config_path).is_ok() || !old_config_path.exists() {
+    if fs::symlink_metadata(&new_config_path).is_ok() {
+        return Ok(());
+    }
+    // The settings may be on a disk that isn't mounted, and VOCO looks for them
+    // only until it has written its own.
+    if old_config_dir.is_symlink() && !old_config_dir.exists() {
+        return Err(format!(
+            "{}, where an earlier VOCO kept your settings, is a symbolic link to a folder that \
+             isn't there. Put the folder back, or delete the link if you don't need those \
+             settings.",
+            old_config_dir.display()
+        )
+        .into());
+    }
+    if fs::symlink_metadata(&old_config_path).is_err() {
         return Ok(());
     }
 
@@ -1494,6 +1534,64 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_link_in_place_of_the_settings_is_refused_and_left_as_it_is() {
+        let directory = test_directory("linked-settings");
+        let path = directory.join("config.json");
+        let elsewhere = directory.join("elsewhere.json");
+        fs::write(&elsewhere, r#"{"hotkey":"Super+F12"}"#).unwrap();
+
+        // Settings kept elsewhere, settings whose folder is missing, as while a
+        // disk isn't mounted, and a link to itself.
+        for target in [&elsewhere, &directory.join("missing/config.json"), &path] {
+            std::os::unix::fs::symlink(target, &path).unwrap();
+            assert_eq!(
+                load_at(&path).unwrap_err().to_string(),
+                format!(
+                    "{} is a symbolic link, which VOCO doesn't follow. Put the file itself in \
+                     its place.",
+                    path.display()
+                )
+            );
+            assert_eq!(&fs::read_link(&path).unwrap(), target);
+            assert!(!directory.join(SAVED_COPY).exists());
+            fs::remove_file(&path).unwrap();
+        }
+        assert_eq!(
+            fs::read_to_string(&elsewhere).unwrap(),
+            r#"{"hotkey":"Super+F12"}"#
+        );
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_place_of_the_settings_folder_is_named_even_when_it_leads_nowhere() {
+        let base_dir = test_directory("linked-folder");
+        let folder = base_dir.join(APP_DIR_NAME);
+        let elsewhere = base_dir.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+
+        for target in [&elsewhere, &base_dir.join("missing/voco")] {
+            std::os::unix::fs::symlink(target, &folder).unwrap();
+            assert_eq!(
+                config_dir_in(&base_dir).unwrap_err().to_string(),
+                format!(
+                    "{} is a symbolic link, which VOCO doesn't follow. Put the folder itself in \
+                     its place.",
+                    folder.display()
+                )
+            );
+            assert_eq!(&fs::read_link(&folder).unwrap(), target);
+            fs::remove_file(&folder).unwrap();
+        }
+
+        assert_eq!(config_dir_in(&base_dir).unwrap(), folder);
+        assert!(folder.is_dir());
+        let _ = fs::remove_dir_all(&base_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn settings_paths_of_another_type_are_rejected_and_private_ones_are_left_alone() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
@@ -1627,6 +1725,50 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn legacy_migration_follows_a_linked_legacy_folder_only_where_it_leads_somewhere() {
+        use std::os::unix::fs::symlink;
+
+        let base_dir = test_directory("linked-legacy-folder");
+        let config_dir = base_dir.join(APP_DIR_NAME);
+        fs::create_dir(&config_dir).unwrap();
+        let destination = config_dir.join("config.json");
+        let legacy_dir = base_dir.join(LEGACY_APP_DIR_NAME);
+        let elsewhere = base_dir.join("dotfiles/voice");
+        symlink(&elsewhere, &legacy_dir).unwrap();
+
+        // As while a disk isn't mounted.
+        assert_eq!(
+            migrate_legacy_config(&base_dir, &config_dir)
+                .unwrap_err()
+                .to_string(),
+            format!(
+                "{}, where an earlier VOCO kept your settings, is a symbolic link to a folder \
+                 that isn't there. Put the folder back, or delete the link if you don't need \
+                 those settings.",
+                legacy_dir.display()
+            )
+        );
+        assert!(fs::symlink_metadata(&destination).is_err());
+
+        // Once the folder is there: first without settings, then with them.
+        fs::create_dir_all(&elsewhere).unwrap();
+        migrate_legacy_config(&base_dir, &config_dir).unwrap();
+        assert!(fs::symlink_metadata(&destination).is_err());
+        fs::write(elsewhere.join("config.json"), r#"{"hotkey":"Super+F12"}"#).unwrap();
+        migrate_legacy_config(&base_dir, &config_dir).unwrap();
+        assert_eq!(
+            fs::read_to_string(&destination).unwrap(),
+            r#"{"hotkey":"Super+F12"}"#
+        );
+
+        // With settings of its own, VOCO no longer looks at the old folder.
+        fs::remove_dir_all(&elsewhere).unwrap();
+        migrate_legacy_config(&base_dir, &config_dir).unwrap();
+        let _ = fs::remove_dir_all(&base_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn legacy_migration_refuses_a_linked_or_special_legacy_config_without_opening_it() {
         use std::os::unix::fs::{symlink, PermissionsExt};
 
@@ -1659,6 +1801,12 @@ mod tests {
             fs::metadata(&target).unwrap().permissions().mode() & 0o777,
             0o644
         );
+
+        // A link to nothing is refused too, not taken for no earlier settings.
+        fs::remove_file(&legacy).unwrap();
+        symlink(test_root.join("missing.json"), &legacy).unwrap();
+        assert!(migrate_legacy_config(&test_root, &config_dir).is_err());
+        assert!(fs::symlink_metadata(&destination).is_err());
 
         // Opening a FIFO would wait for a writer; the check must reject it first.
         fs::remove_file(&legacy).unwrap();

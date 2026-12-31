@@ -119,7 +119,9 @@ once that works. If it stays:
    If VOCO didn't start when you signed in, check
    [Start when you sign in](everyday-use.md#start-when-you-sign-in).
 2. Open **Help**, then **My shortcut is not working**. It says how the shortcut
-   reaches VOCO and whether that works.
+   reaches VOCO and whether that works. In an X11 session your desktop or
+   another program may already use it: choose **Change shortcut** on the
+   **Shortcut** page.
 3. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
    you can choose **Start dictation** there instead; the GNOME panel's menu has
    no such item. If dictation starts, the problem is the shortcut.
@@ -362,21 +364,25 @@ VOCO pauses dictation and shows **VOCO settings need attention** when it can't
 safely load `~/.config/voco/config.json`, or in the snap
 `~/snap/voco/current/.config/voco/config.json`. This happens when the file
 isn't valid JSON or has a value VOCO doesn't accept, or when the file or its
-folder is a symbolic link or belongs to another user. VOCO fixes their
-permissions itself. On a first start VOCO copies an older `~/.config/voice/config.json` if
-it finds one, and shows the panel when that file is a symbolic link, isn't a
-regular file or belongs to another user. A **Dictation paused** notification
-may ask you to open VOCO, and the shortcut shows it again until the settings
-load.
+folder is a symbolic link, even one that leads nowhere, or belongs to another
+user. If you keep your settings with your dotfiles, copy the file into place
+rather than linking it. VOCO fixes the permissions itself. On a first start
+VOCO copies an older `~/.config/voice/config.json` if it finds one, and shows
+the panel when that file is a symbolic link, isn't a regular file or belongs to
+another user, or when `~/.config/voice` is a link to a folder that isn't there.
+A **Dictation paused** notification may ask you to open VOCO, and the shortcut
+shows it again until the settings load.
 
 - **Retry loading settings** tries again after you correct the file.
 - **Open config directory** opens the folder that holds the file.
 - **Reset to defaults**, then **Confirm reset**, renames the file to
   `config.recovery-backup-<numbers>.json` in the same folder and writes default
   settings. Your shortcut returns to `Super+X`, and VOCO runs the voice test
-  again. VOCO keeps that backup until you delete it or reset again. A reset
-  also deletes `config.json.last`, VOCO's copy of your settings, and the
-  backups of earlier resets.
+  again. If your desktop or another program already uses `Super+X` in an X11
+  session, choose another shortcut in Settings afterwards. VOCO keeps that
+  backup until you delete it or reset again. A reset also deletes
+  `config.json.last`, VOCO's copy of your settings, and the backups of earlier
+  resets.
 
 ## Chromium extension problems
 

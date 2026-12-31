@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { CheckResult, SayItButton, TaughtVersions, focusSayIt } from "./WordCheck";
 import { useWordCheck, type StartWordCheck } from "@/hooks/useWordCheck";
 import {
-  MY_WORDS_MAX_TERMS, myWordProblem, myWordsKey, tidyMyWord, versionsOf, withoutEntry, type Teaching,
+  MY_WORDS_MAX_HEARD, MY_WORDS_MAX_TERMS, myWordProblem, rowKeys, tidyMyWord, versionsOf, withoutEntry, type Teaching,
 } from "@/lib/myWords";
 import type { HeardVersion } from "@/types";
 
@@ -27,6 +27,11 @@ export function MyWords({ words, heard, disabled, listeningElsewhere, onSave, on
   const check = useWordCheck(onStartCheck, onStopCheck);
   // While a check listens, the list it started with stays as it is.
   const frozen = disabled || check.active;
+  // A list written into the settings file by hand can have any length, and this
+  // window would draw a row for each entry. It shows as many as dictation reads.
+  const shown = words.slice(0, MY_WORDS_MAX_TERMS);
+  const learned = heard.slice(0, MY_WORDS_MAX_TERMS * MY_WORDS_MAX_HEARD);
+  const keys = rowKeys(shown);
 
   async function add() {
     const term = tidyMyWord(draft);
@@ -63,7 +68,7 @@ export function MyWords({ words, heard, disabled, listeningElsewhere, onSave, on
   }
 
   async function forget(version: HeardVersion, entry: string) {
-    const versions = versionsOf(words, heard, words.indexOf(entry));
+    const versions = versionsOf(shown, learned, shown.indexOf(entry));
     const at = versions.indexOf(version);
     const error = await onSave([...words], heard.filter(taught => taught !== version));
     setProblem(error);
@@ -100,12 +105,14 @@ export function MyWords({ words, heard, disabled, listeningElsewhere, onSave, on
         </form>
         <p id="voco-my-words-feedback" className={problem ? "voco-inline-note voco-inline-note--error" : "voco-preferences__helper"}
           role={problem ? "alert" : undefined}>
-          {problem ?? `${words.length} of ${MY_WORDS_MAX_TERMS}`}
+          {problem ?? (words.length > MY_WORDS_MAX_TERMS
+            ? `Your list has ${words.length} entries. VOCO uses at most ${MY_WORDS_MAX_TERMS}, so only the first ${MY_WORDS_MAX_TERMS} are here. Remove some, or shorten the list in your settings file.`
+            : `${words.length} of ${MY_WORDS_MAX_TERMS}`)}
         </p>
         {words.length ? (
           <ul className="voco-my-words__list" ref={listRef} aria-label="My words">
-            {words.map((word, index) => (
-              <li key={myWordsKey(word)} data-checking={"entry" in check.state && check.state.entry === word}>
+            {shown.map((word, index) => (
+              <li key={keys[index]} data-checking={"entry" in check.state && check.state.entry === word}>
                 <div className="voco-my-words__row">
                   <span className="voco-my-words__word">{word}</span>
                   <SayItButton state={check.state} entry={word} compact
@@ -115,8 +122,8 @@ export function MyWords({ words, heard, disabled, listeningElsewhere, onSave, on
                     disabled={frozen}
                     aria-label={`Remove ${word}`} onClick={() => void remove(index)}>Remove</button>
                 </div>
-                <TaughtVersions versions={versionsOf(words, heard, index)} entry={word} disabled={frozen} onForget={version => void forget(version, word)} />
-                <CheckResult state={check.state} entry={word} words={words} heard={heard} saving={disabled} error={checkError}
+                <TaughtVersions versions={versionsOf(shown, learned, index)} entry={word} disabled={frozen} onForget={version => void forget(version, word)} />
+                <CheckResult state={check.state} entry={word} words={shown} heard={learned} saving={disabled} error={checkError}
                   onTeach={teaching => void teach(word, teaching)} onSayAgain={() => say(word)} />
               </li>
             ))}

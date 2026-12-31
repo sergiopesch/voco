@@ -66,6 +66,8 @@ pub(crate) struct Snapshot<'a> {
     /// None where a panel can take the chord. Elsewhere only the desktop's
     /// own binding of `voco --toggle` reaches VOCO: whether one has yet.
     pub desktop_binding: Option<bool>,
+    /// An X11 session, where VOCO grabs any chord that nothing else holds.
+    pub x11: bool,
     /// Sway or Hyprland, where that binding is a line of configuration.
     pub compositor: Option<ByHand>,
     pub tray_start: bool,
@@ -195,6 +197,16 @@ impl Observations {
                 "Select VOCO Dictation and focus an eligible text field.",
             );
         }
+        // Another shortcut helps here, so Settings must offer it: a binding of
+        // the desktop's isn't the only way in. One that has reached VOCO may be
+        // what holds the chord, and is the shortcut then.
+        if snapshot.x11 && snapshot.desktop_binding != Some(true) {
+            return status(
+                None,
+                "unavailable",
+                "VOCO can't use this shortcut now. Your desktop or another program may already use it. Choose another shortcut.",
+            );
+        }
         // No route of VOCO's own takes the chord. Where no panel can either,
         // the shortcut is the key the person binds in their desktop, which
         // VOCO never learns: the hotkey above is not what they press.
@@ -239,6 +251,7 @@ mod tests {
             panel_reserved: false,
             gnome_bound: false,
             desktop_binding: None,
+            x11: false,
             compositor: None,
             tray_start: true,
         }
@@ -340,6 +353,10 @@ mod tests {
             binding(None),
             binding(Some(ByHand::Sway)),
             binding(Some(ByHand::Hyprland)),
+            Snapshot {
+                x11: true,
+                ..snapshot()
+            },
             snapshot(),
         ]
         .into_iter()
@@ -354,6 +371,35 @@ mod tests {
         for status in said {
             assert!(!status.detail.contains("tray"), "{}", status.detail);
         }
+    }
+    #[test]
+    fn an_x11_shortcut_that_something_else_holds_can_be_changed() {
+        let o = Observations::default();
+        let x11 = |desktop_binding| Snapshot {
+            desktop_binding,
+            x11: true,
+            use_evdev: false,
+            evdev_preset: None,
+            evdev_keyboards: None,
+            ..snapshot()
+        };
+        // Another desktop, and GNOME, where a panel could load.
+        for desktop_binding in [Some(false), None] {
+            let held = o.status(x11(desktop_binding));
+            assert_eq!((held.route, held.state), (None, "unavailable"));
+            assert_eq!(
+                held.detail,
+                "VOCO can't use this shortcut now. Your desktop or another program may already \
+                 use it. Choose another shortcut."
+            );
+        }
+        // A binding of `voco --toggle` that has reached VOCO may be what holds it.
+        assert_eq!(o.status(x11(Some(true))).route, Some("desktop-binding"));
+        let grabbed = o.status(Snapshot {
+            plugin_hotkey: Some("Alt+D"),
+            ..x11(Some(false))
+        });
+        assert_eq!(grabbed.route, Some("global-shortcut"));
     }
     #[test]
     fn only_a_live_keyboard_for_the_chord_makes_evdev_available() {
