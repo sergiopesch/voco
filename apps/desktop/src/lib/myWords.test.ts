@@ -145,6 +145,10 @@ describe("Say it", () => {
     expect(heard("Dr. Shivon Kellie.", "Dr. Siobhán Kelly").kind).toBe("unclear");
     expect(heard("Dr. Shi. Von Kelly.", "Dr. Siobhán Kelly").kind).toBe("unclear");
     expect(heard("D. S. Elyot.", "T. S. Elyot").kind).toBe("unclear");
+    // Nor is an initial or a title taught as what VOCO heard for it: every
+    // "see" would become "C", and every "Mr" "Dr".
+    expect(heard("See S. Lewis.", "C. S. Lewis").kind).toBe("unclear");
+    expect(heard("Mr. Kelly.", "Dr. Kelly").kind).toBe("unclear");
   });
 
   it("warns before teaching a version made only of everyday words", () => {

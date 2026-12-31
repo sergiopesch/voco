@@ -264,10 +264,11 @@ listed, its letters as a sentence's own words, which the worker leaves,
 nothing, part of it, something it can't learn, or a version to teach, which is
 the one misheard word of a longer entry unless that word is an everyday one,
 then the whole entry. Where VOCO heard a full stop the entry has, as in "Dr.",
-it is always the one word, never an initial, since no version holds a full
-stop. `everyday-words.txt`, which `scripts/generate-everyday-words.py`
-generates from the pinned 12dicts files, says which words are everyday; it
-loads in its own chunk on the first check.
+it is always the one word, since no version holds a full stop, and never an
+initial or a title, which would change that letter or title everywhere.
+`everyday-words.txt`, which `scripts/generate-everyday-words.py` generates from
+the pinned 12dicts files, says which words are everyday; it loads in its own
+chunk on the first check.
 
 ### Delivery
 
