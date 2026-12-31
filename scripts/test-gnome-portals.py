@@ -547,7 +547,7 @@ try:
         voco.send('paste', text='heldx')
         time.sleep(.3)
         # People often let go of Super a moment after the letter.
-        released = time.monotonic(); key(X, False); time.sleep(.3)
+        key(X, False); time.sleep(.3)
         assert field.text() == '', f'a paste went out under Super: {field.text()!r}'
         super_released = time.monotonic(); key(SUPER, False)
         answered = voco.reply(5)

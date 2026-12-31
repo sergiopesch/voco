@@ -102,8 +102,9 @@ VOCO uses your system's default microphone unless you choose another on the
   system setting: each dictation records from the input that is your system's
   default when it starts, so a headset you connect later is used once your
   system switches to it. A microphone you choose stays until you quit VOCO or
-  it is disconnected. **Refresh devices** updates the list, and **Retry
-  capture setup** checks microphone access again.
+  it is disconnected. If VOCO can't verify the input, it stops before
+  recording and asks you to choose it again. **Refresh devices** updates
+  the list, and **Retry capture setup** checks microphone access again.
 - **X11 with PulseAudio itself:** VOCO's window records there, and Settings
   shows **Input device** instead. Until you choose, VOCO records from your
   system's default input, as long as the list offers it; virtual inputs

@@ -1,0 +1,1010 @@
+[
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "none",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "none",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "none",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "16",
+    "utf8": "\u0016"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "clip",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "primary",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "both",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "both",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "both",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "16",
+    "utf8": "\u0016"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "16",
+    "utf8": "\u0016"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "earlyrelease",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "shiftalone",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "group",
+    "count": 3,
+    "hex": "1b5b327e1b5b327e1b5b327e",
+    "utf8": "\u001b[2~\u001b[2~\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "remap",
+    "count": 3,
+    "hex": "741b5b327e741b5b327e741b5b327e",
+    "utf8": "t\u001b[2~t\u001b[2~t\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "none",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "none",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "none",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "clip",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "primary",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "both",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "both",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "both",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "earlyrelease",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "shiftalone",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "group",
+    "count": 3,
+    "hex": "1b5b327e1b5b327e1b5b327e",
+    "utf8": "\u001b[2~\u001b[2~\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "remap",
+    "count": 3,
+    "hex": "741b5b327e741b5b327e741b5b327e",
+    "utf8": "t\u001b[2~t\u001b[2~t\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "none",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "none",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "none",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "16",
+    "utf8": "\u0016"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "clip",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "primary",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "1b5b3230307e5072696d411b5b3230317e",
+    "utf8": "\u001b[200~PrimA\u001b[201~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "both",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "1b5b3230307e5072696d411b5b3230317e",
+    "utf8": "\u001b[200~PrimA\u001b[201~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "both",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "both",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "16",
+    "utf8": "\u0016"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "1b5b3230307e53594e54481b5b3230317e",
+    "utf8": "\u001b[200~SYNTH\u001b[201~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "16",
+    "utf8": "\u0016"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "earlyrelease",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "shiftalone",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "none",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "none",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "none",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "clip",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "primary",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "both",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "both",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "both",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "earlyrelease",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "xterm",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "shiftalone",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "none",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "none",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "none",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "clip",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "primary",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "both",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "both",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "both",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "436c697042",
+    "utf8": "ClipB"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "earlyrelease",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "shiftalone",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "group",
+    "count": 3,
+    "hex": "1b5b327e1b5b327e1b5b327e",
+    "utf8": "\u001b[2~\u001b[2~\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "raw",
+    "owners": "same",
+    "gesture": "remap",
+    "count": 3,
+    "hex": "741b5b327e741b5b327e741b5b327e",
+    "utf8": "t\u001b[2~t\u001b[2~t\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "none",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "none",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "none",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "clip",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "primary",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "both",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "both",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "both",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "436c697042",
+    "utf8": "ClipB"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "earlyrelease",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "shiftalone",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "group",
+    "count": 3,
+    "hex": "1b5b327e1b5b327e1b5b327e",
+    "utf8": "\u001b[2~\u001b[2~\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "canonical",
+    "owners": "same",
+    "gesture": "remap",
+    "count": 3,
+    "hex": "741b5b327e741b5b327e741b5b327e",
+    "utf8": "t\u001b[2~t\u001b[2~t\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "none",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "none",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "none",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "clip",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "primary",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "1b5b3230307e5072696d411b5b3230317e",
+    "utf8": "\u001b[200~PrimA\u001b[201~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "both",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "1b5b3230307e5072696d411b5b3230317e",
+    "utf8": "\u001b[200~PrimA\u001b[201~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "both",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "both",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "1b5b3230307e436c6970421b5b3230317e",
+    "utf8": "\u001b[200~ClipB\u001b[201~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "1b5b3230307e53594e54481b5b3230317e",
+    "utf8": "\u001b[200~SYNTH\u001b[201~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "1b5b3230307e53594e54481b5b3230317e",
+    "utf8": "\u001b[200~SYNTH\u001b[201~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "earlyrelease",
+    "count": 1,
+    "hex": "1b5b327e",
+    "utf8": "\u001b[2~"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bracketed",
+    "owners": "same",
+    "gesture": "shiftalone",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "none",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "none",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "none",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "clip",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "primary",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "both",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "5072696d41",
+    "utf8": "PrimA"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "both",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "both",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "436c697042",
+    "utf8": "ClipB"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "shift",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "insert",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "controlshiftv",
+    "count": 1,
+    "hex": "53594e5448",
+    "utf8": "SYNTH"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "earlyrelease",
+    "count": 1,
+    "hex": "07",
+    "utf8": "\u0007"
+  },
+  {
+    "terminal": "vte",
+    "mode": "bash",
+    "owners": "same",
+    "gesture": "shiftalone",
+    "count": 1,
+    "hex": "",
+    "utf8": ""
+  }
+]

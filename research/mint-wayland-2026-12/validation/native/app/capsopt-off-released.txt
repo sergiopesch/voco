@@ -1,0 +1,136 @@
+== capsopt-off-released.log: dictations 3 (and 0 interrupted) recognized 3 arrived whole 0 plain Inserts 11
+   said 'Go do you hear?' 
+   got  '\x1b[2~\x1b[2~\x1b[2~\x1b[2~'
+   said 'Go do you hear?' 
+   got  '\x1b[2~u hea\x1b[2~\x1b[2~'
+   said 'Go do you hear?' 
+   got  'G\x1b[2~\x1b[2~\x1b[2~\x1b[2~'
+7324.259 connected wayland-0 vte
+7324.899 focus-in-event
+7330.269 toggle on
+7340.783 focus-out-event
+7341.38 focus-in-event
+7341.819 toggle off
+7342.01 focus-out-event
+7342.07 focus-in-event
+7342.279 key-press-event 50 Caps_Lock 1
+7342.32 key-press-event 118 Insert 0
+7342.326 key-release-event 118 Insert 0
+7342.33 pty 1b5b327e b'\x1b[2~'
+7342.332 key-release-event 50 Shift_L 0
+7342.85 focus-out-event
+7343.109 focus-in-event
+7343.507 focus-out-event
+7343.633 focus-in-event
+7343.776 key-press-event 50 Caps_Lock 1
+7343.791 key-press-event 118 Insert 0
+7343.806 key-release-event 118 Insert 0
+7343.807 pty 1b5b327e b'\x1b[2~'
+7343.809 key-release-event 50 Shift_L 0
+7345.304 focus-out-event
+7345.543 focus-in-event
+7346.027 focus-out-event
+7346.078 focus-in-event
+7346.209 key-press-event 50 Caps_Lock 1
+7346.214 key-press-event 118 Insert 0
+7346.22 key-release-event 118 Insert 0
+7346.221 pty 1b5b327e b'\x1b[2~'
+7346.222 key-release-event 50 Shift_L 0
+7346.618 focus-out-event
+7346.808 focus-in-event
+7347.157 focus-out-event
+7347.228 focus-in-event
+7347.31 key-press-event 50 Caps_Lock 1
+7347.317 key-press-event 118 Insert 0
+7347.321 key-release-event 118 Insert 0
+7347.323 pty 1b5b327e b'\x1b[2~'
+7347.335 key-release-event 50 Shift_L 0
+7350.514 toggle on
+7359.323 focus-out-event
+7359.691 focus-in-event
+7360.34 focus-out-event
+7360.413 focus-in-event
+7360.57 key-press-event 50 Caps_Lock 1
+7360.573 key-press-event 118 Insert 0
+7360.591 key-release-event 118 Insert 0
+7360.592 pty 1b5b327e b'\x1b[2~'
+7360.598 key-release-event 50 Shift_L 0
+7361.021 toggle off
+7361.156 focus-out-event
+7361.375 focus-in-event
+7361.684 focus-out-event
+7361.942 focus-in-event
+7361.964 key-press-event 50 Shift_L 0
+7362.293 key-press-event 118 Insert 1
+7362.343 key-release-event 118 Insert 0
+7362.347 key-release-event 50 Shift_L 0
+7362.572 pty 7520686561 b'u hea'
+7362.838 focus-out-event
+7363.017 focus-in-event
+7363.318 focus-out-event
+7363.376 focus-in-event
+7363.467 key-press-event 50 Caps_Lock 1
+7363.472 key-press-event 118 Insert 0
+7363.482 key-release-event 118 Insert 0
+7363.483 pty 1b5b327e b'\x1b[2~'
+7363.484 key-release-event 50 Shift_L 0
+7363.912 focus-out-event
+7364.109 focus-in-event
+7364.488 focus-out-event
+7364.555 focus-in-event
+7364.709 key-press-event 50 Caps_Lock 1
+7364.713 key-press-event 118 Insert 0
+7364.716 key-release-event 118 Insert 0
+7364.717 pty 1b5b327e b'\x1b[2~'
+7364.719 key-release-event 50 Shift_L 0
+7369.612 toggle on
+7377.03 focus-out-event
+7377.582 focus-in-event
+7377.935 focus-out-event
+7378.258 focus-in-event
+7378.26 key-press-event 50 Shift_L 0
+7378.408 key-press-event 118 Insert 1
+7378.413 key-release-event 118 Insert 0
+7378.415 key-release-event 50 Shift_L 0
+7378.583 pty 47 b'G'
+7378.99 focus-out-event
+7379.296 focus-in-event
+7379.625 toggle off
+7379.742 focus-out-event
+7379.828 focus-in-event
+7379.933 key-press-event 50 Caps_Lock 1
+7379.938 key-press-event 118 Insert 0
+7379.941 key-release-event 118 Insert 0
+7379.942 pty 1b5b327e b'\x1b[2~'
+7379.947 key-release-event 50 Shift_L 0
+7380.498 focus-out-event
+7380.832 focus-in-event
+7381.128 focus-out-event
+7381.216 focus-in-event
+7381.313 key-press-event 50 Caps_Lock 1
+7381.331 key-press-event 118 Insert 0
+7381.334 key-release-event 118 Insert 0
+7381.336 pty 1b5b327e b'\x1b[2~'
+7381.338 key-release-event 50 Shift_L 0
+7381.701 focus-out-event
+7381.865 focus-in-event
+7382.147 focus-out-event
+7382.218 focus-in-event
+7382.32 key-press-event 50 Caps_Lock 1
+7382.33 key-press-event 118 Insert 0
+7382.348 key-release-event 118 Insert 0
+7382.349 pty 1b5b327e b'\x1b[2~'
+7382.351 key-release-event 50 Shift_L 0
+7382.727 focus-out-event
+7382.924 focus-in-event
+7383.271 focus-out-event
+7383.34 focus-in-event
+7383.452 key-press-event 50 Caps_Lock 1
+7383.456 key-press-event 118 Insert 0
+7383.458 key-release-event 118 Insert 0
+7383.459 pty 1b5b327e b'\x1b[2~'
+7383.461 key-release-event 50 Shift_L 0
+== the speech model
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'

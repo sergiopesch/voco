@@ -1,0 +1,140 @@
+3219.012 focus-out-event
+3219.02 focus-in-event
+3219.04 focus-out-event
+3219.041 focus-in-event
+3219.219 key-press-event 50 t 0
+3219.22 pty 74 b't'
+3219.229 key-press-event 118 Insert 0
+3219.229 pty 1b5b327e b'\x1b[2~'
+3219.242 key-release-event 118 Insert 0
+3219.253 key-release-event 50 t 0
+3219.59 focus-out-event
+3219.596 focus-in-event
+3219.623 focus-out-event
+3219.625 focus-in-event
+3219.8 key-press-event 50 t 0
+3219.8 pty 74 b't'
+3219.812 key-press-event 118 Insert 0
+3219.812 pty 1b5b327e b'\x1b[2~'
+3219.824 key-release-event 118 Insert 0
+3219.837 key-release-event 50 t 0
+3220.156 focus-out-event
+3220.163 focus-in-event
+3220.19 focus-out-event
+3220.192 focus-in-event
+3220.367 key-press-event 50 t 0
+3220.367 pty 74 b't'
+3220.379 key-press-event 118 Insert 0
+3220.379 pty 1b5b327e b'\x1b[2~'
+3220.391 key-release-event 118 Insert 0
+3220.403 key-release-event 50 t 0
+3220.723 focus-out-event
+3220.727 focus-in-event
+3220.756 focus-out-event
+3220.758 focus-in-event
+3220.932 key-press-event 50 t 0
+3220.932 pty 74 b't'
+3220.944 key-press-event 118 Insert 0
+3220.944 pty 1b5b327e b'\x1b[2~'
+3220.956 key-release-event 118 Insert 0
+3220.968 key-release-event 50 t 0
+3221.289 focus-out-event
+3221.295 focus-in-event
+3221.324 focus-out-event
+3221.326 focus-in-event
+3221.502 key-press-event 50 t 0
+3221.502 pty 74 b't'
+3221.513 key-press-event 118 Insert 0
+3221.513 pty 1b5b327e b'\x1b[2~'
+3221.525 key-release-event 118 Insert 0
+3221.537 key-release-event 50 t 0
+3221.873 focus-out-event
+3221.878 focus-in-event
+3221.906 focus-out-event
+3221.908 focus-in-event
+3222.083 key-press-event 50 t 0
+3222.083 pty 74 b't'
+3222.095 key-press-event 118 Insert 0
+3222.095 pty 1b5b327e b'\x1b[2~'
+3222.107 key-release-event 118 Insert 0
+3222.119 key-release-event 50 t 0
+3222.439 focus-out-event
+3222.444 focus-in-event
+3222.473 focus-out-event
+3222.474 focus-in-event
+3222.652 key-press-event 50 t 0
+3222.652 pty 74 b't'
+3222.663 key-press-event 118 Insert 0
+3222.663 pty 1b5b327e b'\x1b[2~'
+3222.675 key-release-event 118 Insert 0
+3222.687 key-release-event 50 t 0
+3223.023 focus-out-event
+3223.028 focus-in-event
+3223.057 focus-out-event
+3223.059 focus-in-event
+3223.235 key-press-event 50 t 0
+3223.236 pty 74 b't'
+3223.247 key-press-event 118 Insert 0
+3223.247 pty 1b5b327e b'\x1b[2~'
+3223.26 key-release-event 118 Insert 0
+3223.271 key-release-event 50 t 0
+3223.605 focus-out-event
+3223.611 focus-in-event
+3223.64 focus-out-event
+3223.641 focus-in-event
+3223.817 key-press-event 50 t 0
+3223.817 pty 74 b't'
+3223.829 key-press-event 118 Insert 0
+3223.829 pty 1b5b327e b'\x1b[2~'
+3223.841 key-release-event 118 Insert 0
+3223.853 key-release-event 50 t 0
+3224.189 focus-out-event
+3224.194 focus-in-event
+3224.222 focus-out-event
+3224.224 focus-in-event
+3224.398 key-press-event 50 t 0
+3224.399 pty 74 b't'
+3224.41 key-press-event 118 Insert 0
+3224.41 pty 1b5b327e b'\x1b[2~'
+3224.423 key-release-event 118 Insert 0
+3224.435 key-release-event 50 t 0
+3224.756 focus-out-event
+3224.762 focus-in-event
+3224.79 focus-out-event
+3224.791 focus-in-event
+3224.966 key-press-event 50 t 0
+3224.967 pty 74 b't'
+3224.978 key-press-event 118 Insert 0
+3224.978 pty 1b5b327e b'\x1b[2~'
+3224.99 key-release-event 118 Insert 0
+3225.002 key-release-event 50 t 0
+3225.322 focus-out-event
+3225.327 focus-in-event
+3225.357 focus-out-event
+3225.359 focus-in-event
+3225.533 key-press-event 50 t 0
+3225.533 pty 74 b't'
+3225.545 key-press-event 118 Insert 0
+3225.545 pty 1b5b327e b'\x1b[2~'
+3225.557 key-release-event 118 Insert 0
+3225.569 key-release-event 50 t 0
+3225.89 focus-out-event
+3225.895 focus-in-event
+3225.924 focus-out-event
+3225.926 focus-in-event
+3226.101 key-press-event 50 t 0
+3226.102 pty 74 b't'
+3226.113 key-press-event 118 Insert 0
+3226.113 pty 1b5b327e b'\x1b[2~'
+3226.125 key-release-event 118 Insert 0
+3226.137 key-release-event 50 t 0
+3226.472 focus-out-event
+3226.477 focus-in-event
+3226.49 focus-out-event
+3226.495 focus-in-event
+3226.667 key-press-event 50 t 0
+3226.667 pty 74 b't'
+3226.679 key-press-event 118 Insert 0
+3226.679 pty 1b5b327e b'\x1b[2~'
+3226.691 key-release-event 118 Insert 0
+3226.703 key-release-event 50 t 0

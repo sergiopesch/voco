@@ -1,0 +1,188 @@
+== late175-final.log: dictations 5 (and 0 interrupted) recognized 5 arrived whole 5 plain Inserts 0
+4317.975 connected wayland-0 vte-late-175
+4318.533 focus-in-event
+4318.539 focus-out-event
+4324.466 toggle on
+4333.164 key-press-event 50 Shift_L 1
+4333.216 key-press-event 118 Insert 1
+4333.219 shift-insert
+4333.224 key-release-event 118 Insert 1
+4333.401 ask
+4333.442 pty 476f20796f b'Go yo'
+4333.452 key-release-event 50 Shift_L 1
+4334.167 toggle off
+4334.293 key-press-event 50 Shift_L 1
+4334.306 key-press-event 118 Insert 1
+4334.308 shift-insert
+4334.312 key-release-event 118 Insert 1
+4334.49 ask
+4334.546 pty 7520686572 b'u her'
+4334.592 key-release-event 50 Shift_L 1
+4335.221 key-press-event 50 Shift_L 1
+4335.225 key-press-event 118 Insert 1
+4335.227 shift-insert
+4335.237 key-release-event 118 Insert 1
+4335.403 ask
+4335.423 pty 65 b'e'
+4335.445 key-release-event 50 Shift_L 1
+4335.805 key-press-event 50 Shift_L 1
+4335.817 key-press-event 118 Insert 1
+4335.819 shift-insert
+4335.832 key-release-event 118 Insert 1
+4335.997 ask
+4336.02 pty 3f b'?'
+4336.038 key-release-event 50 Shift_L 1
+4336.394 key-press-event 50 Shift_L 1
+4336.398 key-press-event 118 Insert 1
+4336.4 shift-insert
+4336.406 key-release-event 118 Insert 1
+4336.577 ask
+4336.591 pty 20 b' '
+4336.608 key-release-event 50 Shift_L 1
+4342.704 toggle on
+4351.159 key-press-event 50 Shift_L 1
+4351.186 key-press-event 118 Insert 1
+4351.189 shift-insert
+4351.191 key-release-event 118 Insert 1
+4351.366 ask
+4351.39 pty 476f20646f20796f7520686561 b'Go do you hea'
+4351.409 key-release-event 50 Shift_L 1
+4352.059 key-press-event 50 Shift_L 1
+4352.064 key-press-event 118 Insert 1
+4352.067 shift-insert
+4352.071 key-release-event 118 Insert 1
+4352.246 ask
+4352.283 pty 72 b'r'
+4352.311 key-release-event 50 Shift_L 1
+4352.584 toggle off
+4353.664 key-press-event 50 Shift_L 1
+4353.674 key-press-event 118 Insert 1
+4353.675 shift-insert
+4353.688 key-release-event 118 Insert 1
+4353.852 ask
+4353.882 pty 3f b'?'
+4353.889 key-release-event 50 Shift_L 1
+4354.235 key-press-event 50 Shift_L 1
+4354.244 key-press-event 118 Insert 1
+4354.245 shift-insert
+4354.252 key-release-event 118 Insert 1
+4354.422 ask
+4354.441 pty 20 b' '
+4354.461 key-release-event 50 Shift_L 1
+4361.052 toggle on
+4368.67 key-press-event 50 Shift_L 1
+4368.701 key-press-event 118 Insert 1
+4368.705 shift-insert
+4368.707 key-release-event 118 Insert 1
+4368.885 ask
+4368.911 pty 47 b'G'
+4368.922 key-release-event 50 Shift_L 1
+4369.566 key-press-event 50 Shift_L 1
+4369.582 key-press-event 118 Insert 1
+4369.585 shift-insert
+4369.587 key-release-event 118 Insert 1
+4369.762 ask
+4369.859 pty 6f20646f20796f7520686561 b'o do you hea'
+4369.927 key-release-event 50 Shift_L 1
+4371.472 toggle off
+4371.585 key-press-event 50 Shift_L 1
+4371.604 key-press-event 118 Insert 1
+4371.606 shift-insert
+4371.609 key-release-event 118 Insert 1
+4371.785 ask
+4371.834 pty 72 b'r'
+4371.841 key-release-event 50 Shift_L 1
+4372.868 key-press-event 50 Shift_L 1
+4372.88 key-press-event 118 Insert 1
+4372.883 shift-insert
+4372.89 key-release-event 118 Insert 1
+4373.06 ask
+4373.079 pty 3f b'?'
+4373.091 key-release-event 50 Shift_L 1
+4373.465 key-press-event 50 Shift_L 1
+4373.478 key-press-event 118 Insert 1
+4373.48 shift-insert
+4373.485 key-release-event 118 Insert 1
+4373.656 ask
+4373.672 pty 20 b' '
+4373.686 key-release-event 50 Shift_L 1
+4380.026 toggle on
+4387.843 key-press-event 50 Shift_L 1
+4387.864 key-press-event 118 Insert 1
+4387.867 shift-insert
+4387.87 key-release-event 118 Insert 1
+4388.044 ask
+4388.077 pty 47 b'G'
+4388.111 key-release-event 50 Shift_L 1
+4388.721 key-press-event 50 Shift_L 1
+4388.739 key-press-event 118 Insert 1
+4388.741 shift-insert
+4388.76 key-release-event 118 Insert 1
+4388.922 ask
+4389.02 pty 6f20646f20796f7520686561 b'o do you hea'
+4389.042 key-release-event 50 Shift_L 1
+4389.761 toggle off
+4389.876 key-press-event 50 Shift_L 1
+4389.899 key-press-event 118 Insert 1
+4389.9 shift-insert
+4389.92 key-release-event 118 Insert 1
+4390.078 ask
+4390.135 pty 72 b'r'
+4390.236 key-release-event 50 Shift_L 1
+4390.984 key-press-event 50 Shift_L 1
+4390.991 key-press-event 118 Insert 1
+4390.993 shift-insert
+4391.001 key-release-event 118 Insert 1
+4391.169 ask
+4391.187 pty 3f b'?'
+4391.206 key-release-event 50 Shift_L 1
+4391.562 key-press-event 50 Shift_L 1
+4391.576 key-press-event 118 Insert 1
+4391.578 shift-insert
+4391.584 key-release-event 118 Insert 1
+4391.754 ask
+4391.772 pty 20 b' '
+4391.786 key-release-event 50 Shift_L 1
+4398.306 toggle on
+4406.087 key-press-event 50 Shift_L 1
+4406.126 key-press-event 118 Insert 1
+4406.127 shift-insert
+4406.129 key-release-event 118 Insert 1
+4406.305 ask
+4406.332 pty 47 b'G'
+4406.344 key-release-event 50 Shift_L 1
+4406.912 key-press-event 50 Shift_L 1
+4406.922 key-press-event 118 Insert 1
+4406.924 shift-insert
+4406.931 key-release-event 118 Insert 1
+4407.101 ask
+4407.135 pty 6f20646f20796f7520686561 b'o do you hea'
+4407.206 key-release-event 50 Shift_L 1
+4407.74 key-press-event 50 Shift_L 1
+4407.76 key-press-event 118 Insert 1
+4407.763 shift-insert
+4407.78 key-release-event 118 Insert 1
+4407.941 ask
+4408.03 key-release-event 50 Shift_L 1
+4408.042 pty 72 b'r'
+4408.145 toggle off
+4409.278 key-press-event 50 Shift_L 1
+4409.289 key-press-event 118 Insert 1
+4409.291 shift-insert
+4409.301 key-release-event 118 Insert 1
+4409.467 ask
+4409.484 pty 3f b'?'
+4409.498 key-release-event 50 Shift_L 1
+4409.867 key-press-event 50 Shift_L 1
+4409.876 key-press-event 118 Insert 1
+4409.878 shift-insert
+4409.889 key-release-event 118 Insert 1
+4410.054 ask
+4410.072 pty 20 b' '
+4410.084 key-release-event 50 Shift_L 1
+== the speech model
+finish 'Go you here?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'

@@ -1,0 +1,293 @@
+== field-released.log: dictations 4 (and 0 interrupted) recognized 4 arrived whole 0 plain Inserts 0
+   said 'He was young no spear touched him no poison lurked in his wine.' 
+   got  's younr touched him nd in his wine. '
+   said 'He was young no spear had touched him no poison lurked in his wine.' 
+   got  'hed him no poison lurked ie. '
+   said 'He was young no spear had touched him no poison lurked in his wine.' 
+   got  'g no spear had touc '
+   said 'He was young no spear had touched him no poison lurked in his wine.' 
+   got  'He was youn'
+4863.634 connected wayland-0 entry
+4864.191 focus-in-event
+4864.217 focus-out-event
+4869.79 toggle on
+4877.087 focus-out-event
+4877.411 focus-in-event
+4877.785 focus-out-event
+4877.917 focus-in-event
+4878.242 key-press-event 50 Shift_L 1
+4878.293 key-press-event 118 Insert 0
+4878.303 key-release-event 118 Insert 0
+4878.305 key-release-event 50 Shift_L 0
+4878.836 focus-out-event
+4879.054 focus-in-event
+4879.649 focus-out-event
+4879.777 focus-in-event
+4879.782 key-press-event 50 Shift_L 0
+4879.785 key-press-event 118 Insert 1
+4879.799 key-release-event 118 Insert 1
+4879.809 key-release-event 50 Shift_L 1
+4880.13 field 's youn'
+4880.523 focus-out-event
+4880.789 focus-in-event
+4881.224 focus-out-event
+4881.353 focus-in-event
+4881.513 key-press-event 50 Shift_L 1
+4881.517 key-press-event 118 Insert 0
+4881.521 key-release-event 118 Insert 0
+4881.524 key-release-event 50 Shift_L 0
+4881.953 focus-out-event
+4882.362 focus-in-event
+4882.853 focus-out-event
+4882.947 focus-in-event
+4882.953 key-press-event 50 Shift_L 0
+4882.966 key-press-event 118 Insert 1
+4883.048 key-release-event 118 Insert 1
+4883.054 key-release-event 50 Shift_L 0
+4883.167 field 's younr touched him n'
+4883.621 focus-out-event
+4883.863 focus-in-event
+4884.508 toggle off
+4884.553 focus-out-event
+4884.619 focus-in-event
+4885.088 key-press-event 50 Shift_L 1
+4885.102 key-press-event 118 Insert 0
+4885.105 key-release-event 118 Insert 0
+4885.108 key-release-event 50 Shift_L 0
+4885.346 focus-out-event
+4885.537 focus-in-event
+4885.831 focus-out-event
+4885.906 focus-in-event
+4885.934 key-press-event 50 Shift_L 0
+4886.036 key-press-event 118 Insert 1
+4886.042 key-release-event 118 Insert 0
+4886.044 key-release-event 50 Shift_L 0
+4886.169 field 's younr touched him nd in his wine'
+4887.096 focus-out-event
+4887.259 focus-in-event
+4887.531 focus-out-event
+4887.558 focus-in-event
+4887.636 key-press-event 50 Shift_L 1
+4887.641 key-press-event 118 Insert 1
+4887.646 key-release-event 118 Insert 1
+4887.674 key-release-event 50 Shift_L 0
+4887.778 field 's younr touched him nd in his wine.'
+4888.071 focus-out-event
+4888.227 focus-in-event
+4888.476 focus-out-event
+4888.511 focus-in-event
+4888.604 key-press-event 50 Shift_L 1
+4888.622 key-press-event 118 Insert 1
+4888.634 key-release-event 118 Insert 1
+4888.642 key-release-event 50 Shift_L 0
+4888.753 field 's younr touched him nd in his wine. '
+4895.128 toggle on
+4901.937 focus-out-event
+4902.507 focus-in-event
+4903.016 focus-out-event
+4903.078 focus-in-event
+4903.224 key-press-event 50 Shift_L 1
+4903.238 key-press-event 118 Insert 0
+4903.243 key-release-event 118 Insert 0
+4903.247 key-release-event 50 Shift_L 0
+4903.882 focus-out-event
+4904.097 focus-in-event
+4904.708 focus-out-event
+4904.84 focus-in-event
+4905.234 key-press-event 50 Shift_L 1
+4905.236 key-press-event 118 Insert 0
+4905.238 key-release-event 118 Insert 0
+4905.239 key-release-event 50 Shift_L 0
+4905.689 focus-out-event
+4905.943 focus-in-event
+4906.378 focus-out-event
+4906.536 focus-in-event
+4906.724 key-press-event 50 Shift_L 1
+4906.728 key-press-event 118 Insert 0
+4906.734 key-release-event 118 Insert 0
+4906.736 key-release-event 50 Shift_L 0
+4907.181 focus-out-event
+4907.398 focus-in-event
+4907.925 focus-out-event
+4907.994 focus-in-event
+4908.183 key-press-event 50 Shift_L 1
+4908.189 key-press-event 118 Insert 1
+4908.197 key-release-event 118 Insert 0
+4908.201 key-release-event 50 Shift_L 0
+4908.42 field 's younr touched him nd in his wine. hed him n'
+4908.81 focus-out-event
+4909.144 focus-in-event
+4909.435 toggle off
+4909.635 focus-out-event
+4909.762 focus-in-event
+4909.786 key-press-event 50 Shift_L 0
+4909.793 key-press-event 118 Insert 1
+4909.798 key-release-event 118 Insert 1
+4909.886 key-release-event 50 Shift_L 1
+4909.988 field 's younr touched him nd in his wine. hed him no poison lurked i'
+4910.271 focus-out-event
+4910.475 focus-in-event
+4911.464 focus-out-event
+4911.522 focus-in-event
+4911.679 key-press-event 50 Shift_L 1
+4911.694 key-press-event 118 Insert 0
+4911.707 key-release-event 118 Insert 0
+4911.713 key-release-event 50 Shift_L 0
+4912.972 focus-out-event
+4913.16 focus-in-event
+4913.439 focus-out-event
+4913.498 focus-in-event
+4913.571 key-press-event 50 Shift_L 1
+4913.584 key-press-event 118 Insert 1
+4913.593 key-release-event 118 Insert 1
+4913.619 key-release-event 50 Shift_L 1
+4913.722 field 's younr touched him nd in his wine. hed him no poison lurked ie.'
+4914.029 focus-out-event
+4914.184 focus-in-event
+4914.49 focus-out-event
+4914.547 focus-in-event
+4914.551 key-press-event 50 Shift_L 0
+4914.644 key-press-event 118 Insert 1
+4914.65 key-release-event 118 Insert 0
+4914.652 key-release-event 50 Shift_L 0
+4914.94 field 's younr touched him nd in his wine. hed him no poison lurked ie. '
+4920.321 toggle on
+4927.29 focus-out-event
+4927.833 focus-in-event
+4928.178 focus-out-event
+4928.338 focus-in-event
+4928.646 key-press-event 50 Shift_L 1
+4928.651 key-press-event 118 Insert 0
+4928.654 key-release-event 118 Insert 0
+4928.655 key-release-event 50 Shift_L 0
+4929.124 focus-out-event
+4929.577 focus-in-event
+4929.952 focus-out-event
+4930.003 focus-in-event
+4930.295 key-press-event 50 Shift_L 1
+4930.31 key-press-event 118 Insert 0
+4930.335 key-release-event 118 Insert 0
+4930.357 key-release-event 50 Shift_L 0
+4930.929 focus-out-event
+4931.257 focus-in-event
+4931.924 focus-out-event
+4932.078 focus-in-event
+4932.091 key-press-event 50 Shift_L 0
+4932.221 key-press-event 118 Insert 1
+4932.269 key-release-event 118 Insert 0
+4932.271 key-release-event 50 Shift_L 0
+4932.471 field 's younr touched him nd in his wine. hed him no poison lurked ie. g no spear had touc'
+4932.908 focus-out-event
+4933.144 focus-in-event
+4933.623 focus-out-event
+4933.757 focus-in-event
+4933.88 key-press-event 50 Shift_L 1
+4933.931 key-press-event 118 Insert 0
+4933.946 key-release-event 118 Insert 0
+4933.951 key-release-event 50 Shift_L 0
+4934.431 focus-out-event
+4934.663 toggle off
+4934.773 focus-in-event
+4935.174 focus-out-event
+4935.294 focus-in-event
+4935.391 key-press-event 50 Shift_L 1
+4935.392 key-press-event 118 Insert 0
+4935.394 key-release-event 118 Insert 0
+4935.395 key-release-event 50 Shift_L 0
+4935.863 focus-out-event
+4936.037 focus-in-event
+4936.357 focus-out-event
+4936.407 focus-in-event
+4936.535 key-press-event 50 Shift_L 1
+4936.538 key-press-event 118 Insert 0
+4936.542 key-release-event 118 Insert 0
+4936.544 key-release-event 50 Shift_L 0
+4937.546 focus-out-event
+4937.706 focus-in-event
+4937.972 focus-out-event
+4938.0 focus-in-event
+4938.076 key-press-event 50 Shift_L 1
+4938.079 key-press-event 118 Insert 0
+4938.081 key-release-event 118 Insert 0
+4938.082 key-release-event 50 Shift_L 0
+4938.459 focus-out-event
+4938.608 focus-in-event
+4938.866 focus-out-event
+4938.915 focus-in-event
+4938.956 key-press-event 50 Shift_L 0
+4938.991 key-press-event 118 Insert 1
+4939.001 key-release-event 118 Insert 0
+4939.003 key-release-event 50 Shift_L 0
+4939.108 field 's younr touched him nd in his wine. hed him no poison lurked ie. g no spear had touc '
+4945.17 toggle on
+4952.734 focus-out-event
+4953.082 focus-in-event
+4953.508 focus-out-event
+4953.67 focus-in-event
+4953.691 key-press-event 50 Shift_L 0
+4953.693 key-press-event 118 Insert 1
+4953.814 key-release-event 118 Insert 1
+4953.816 key-release-event 50 Shift_L 0
+4953.911 field 's younr touched him nd in his wine. hed him no poison lurked ie. g no spear had touc He was youn'
+4954.385 focus-out-event
+4954.622 focus-in-event
+4955.209 focus-out-event
+4955.283 focus-in-event
+4955.402 key-press-event 50 Shift_L 1
+4955.434 key-press-event 118 Insert 0
+4955.438 key-release-event 118 Insert 0
+4955.441 key-release-event 50 Shift_L 0
+4956.067 focus-out-event
+4956.389 focus-in-event
+4956.82 focus-out-event
+4956.892 focus-in-event
+4957.115 key-press-event 50 Shift_L 1
+4957.121 key-press-event 118 Insert 0
+4957.126 key-release-event 118 Insert 0
+4957.129 key-release-event 50 Shift_L 0
+4957.535 focus-out-event
+4957.91 focus-in-event
+4958.279 focus-out-event
+4958.398 focus-in-event
+4958.651 key-press-event 50 Shift_L 1
+4958.659 key-press-event 118 Insert 0
+4958.663 key-release-event 118 Insert 0
+4958.688 key-release-event 50 Shift_L 0
+4959.081 focus-out-event
+4959.53 toggle off
+4959.595 focus-in-event
+4960.051 focus-out-event
+4960.155 focus-in-event
+4960.237 key-press-event 50 Shift_L 1
+4960.241 key-press-event 118 Insert 0
+4960.243 key-release-event 118 Insert 0
+4960.244 key-release-event 50 Shift_L 0
+4960.628 focus-out-event
+4960.914 focus-in-event
+4961.39 focus-out-event
+4961.432 focus-in-event
+4961.547 key-press-event 50 Shift_L 1
+4961.552 key-press-event 118 Insert 0
+4961.555 key-release-event 118 Insert 0
+4961.556 key-release-event 50 Shift_L 0
+4961.895 focus-out-event
+4962.032 focus-in-event
+4962.273 focus-out-event
+4962.314 focus-in-event
+4962.384 key-press-event 50 Shift_L 1
+4962.386 key-press-event 118 Insert 0
+4962.402 key-release-event 118 Insert 0
+4962.404 key-release-event 50 Shift_L 0
+4962.821 focus-out-event
+4963.012 focus-in-event
+4963.303 focus-out-event
+4963.362 focus-in-event
+4963.446 key-press-event 50 Shift_L 1
+4963.448 key-press-event 118 Insert 0
+4963.458 key-release-event 118 Insert 0
+4963.46 key-release-event 50 Shift_L 0
+== the speech model
+finish 'He was young no spear touched him no poison lurked in his wine.'
+finish 'He was young no spear had touched him no poison lurked in his wine.'
+finish 'He was young no spear had touched him no poison lurked in his wine.'
+finish 'He was young no spear had touched him no poison lurked in his wine.'

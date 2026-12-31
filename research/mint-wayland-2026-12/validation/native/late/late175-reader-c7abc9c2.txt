@@ -1,0 +1,95 @@
+== asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+LAB 000 dispatched copy 165 keys 211
+LAB 001 dispatched copy 192 keys 164
+LAB 002 dispatched copy 192 keys 156
+LAB 003 dispatched copy 180 keys 153
+LAB 004 dispatched copy 172 keys 167
+LAB 005 dispatched copy 177 keys 163
+LAB 006 dispatched copy 176 keys 162
+LAB 007 dispatched copy 168 keys 154
+LAB 008 dispatched copy 176 keys 157
+LAB 009 dispatched copy 223 keys 177
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 9.81s
+
+184.933 connected wayland-0 vte-late-reader
+185.411 focus-in-event
+197.691 key-press-event 50 Shift_L 1
+197.72 key-press-event 118 Insert 1
+197.722 shift-insert
+197.725 key-release-event 118 Insert 1
+197.84 other-read b'voco-000.'
+197.847 key-release-event 50 Shift_L 1
+197.9 ask
+197.924 pty 766f636f2d3030302e b'voco-000.'
+198.191 key-press-event 50 Shift_L 1
+198.198 key-press-event 118 Insert 1
+198.2 shift-insert
+198.31 other-read b'voco-001.'
+198.314 key-release-event 118 Insert 1
+198.32 key-release-event 50 Shift_L 1
+198.376 ask
+198.392 pty 766f636f2d3030312e b'voco-001.'
+198.649 key-press-event 50 Shift_L 1
+198.656 key-press-event 118 Insert 1
+198.657 shift-insert
+198.759 other-read b'voco-002.'
+198.761 key-release-event 118 Insert 1
+198.77 key-release-event 50 Shift_L 1
+198.834 ask
+198.845 pty 766f636f2d3030322e b'voco-002.'
+199.077 key-press-event 50 Shift_L 1
+199.083 key-press-event 118 Insert 1
+199.084 shift-insert
+199.188 other-read b'voco-003.'
+199.191 key-release-event 118 Insert 1
+199.199 key-release-event 50 Shift_L 1
+199.26 ask
+199.273 pty 766f636f2d3030332e b'voco-003.'
+199.514 key-press-event 50 Shift_L 1
+199.526 key-press-event 118 Insert 1
+199.528 shift-insert
+199.633 other-read b'voco-004.'
+199.637 key-release-event 118 Insert 1
+199.64 key-release-event 50 Shift_L 1
+199.704 ask
+199.716 pty 766f636f2d3030342e b'voco-004.'
+199.96 key-press-event 50 Shift_L 1
+199.972 key-press-event 118 Insert 1
+199.974 shift-insert
+200.075 other-read b'voco-005.'
+200.078 key-release-event 118 Insert 1
+200.08 key-release-event 50 Shift_L 1
+200.15 ask
+200.164 pty 766f636f2d3030352e b'voco-005.'
+200.411 key-press-event 50 Shift_L 1
+200.418 key-press-event 118 Insert 1
+200.42 shift-insert
+200.517 other-read b'voco-006.'
+200.52 key-release-event 118 Insert 1
+200.527 key-release-event 50 Shift_L 1
+200.596 ask
+200.608 pty 766f636f2d3030362e b'voco-006.'
+200.852 key-press-event 50 Shift_L 1
+200.859 key-press-event 118 Insert 1
+200.861 shift-insert
+200.96 other-read b'voco-007.'
+200.963 key-release-event 118 Insert 1
+200.967 key-release-event 50 Shift_L 1
+201.037 ask
+201.049 pty 766f636f2d3030372e b'voco-007.'
+201.289 key-press-event 50 Shift_L 1
+201.296 key-press-event 118 Insert 1
+201.298 shift-insert
+201.401 other-read b'voco-008.'
+201.405 key-release-event 118 Insert 1
+201.414 key-release-event 50 Shift_L 1
+201.475 ask
+201.489 pty 766f636f2d3030382e b'voco-008.'
+201.804 key-press-event 50 Shift_L 1
+201.816 key-press-event 118 Insert 1
+201.818 shift-insert
+201.932 other-read b'voco-009.'
+201.937 key-release-event 118 Insert 1
+201.939 key-release-event 50 Shift_L 1
+201.996 ask
+202.011 pty 766f636f2d3030392e b'voco-009.'

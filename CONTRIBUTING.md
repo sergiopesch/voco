@@ -32,7 +32,7 @@ VOCO builds on x86-64 Linux. Ubuntu 24.04 is the reference system, and CI runs o
 it.
 
 - Node.js 24, as `.nvmrc` pins. `package.json` requires 24 or later.
-- Rust 1.99.0 through [rustup](https://rustup.rs), with clippy and rustfmt. It
+- Rust 1.100.1 through [rustup](https://rustup.rs), with clippy and rustfmt. It
   matches `rust-version` in `apps/desktop/src-tauri/Cargo.toml` and the CI
   toolchain.
 - Tauri CLI 2.12.1, which `npm run dev` and packaging use:

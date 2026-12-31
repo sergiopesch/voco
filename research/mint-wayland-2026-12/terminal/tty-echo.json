@@ -1,0 +1,22 @@
+[
+  {
+    "input_hex": "1b5b327e1b5b327e",
+    "echo": "^[[2~^[[2~",
+    "ready_to_read": false
+  },
+  {
+    "input_hex": "741b5b327e741b5b327e",
+    "echo": "t^[[2~t^[[2~",
+    "ready_to_read": false
+  },
+  {
+    "input_hex": "1b5b323b327e1b5b323b327e",
+    "echo": "^[[2;2~^[[2;2~",
+    "ready_to_read": false
+  },
+  {
+    "input_hex": "1b5b3230307e53594e54481b5b3230317e1b5b3230307e53594e54481b5b3230317e",
+    "echo": "^[[200~SYNTH^[[201~^[[200~SYNTH^[[201~",
+    "ready_to_read": false
+  }
+]
