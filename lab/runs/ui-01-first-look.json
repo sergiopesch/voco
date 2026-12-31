@@ -1,0 +1,8 @@
+{
+ "about": "VOCO's own windows, tray and panel, a first look on two computers: every window read as assistive technology reads it and walked with Tab alone, the popover opened and closed again and again by each route with a terminal behind it, the tray menu or GNOME's top-bar button item by item, and where the hidden window is.",
+ "defaults": {"minutes": 95, "scenarios": ["ui_surfaces", "ui_popover", "ui_tray", "ui_windows"], "params": {"ui_popover": {"cycles": 60}}},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland, windows and the top bar", "distro": "fedora44", "session": "wayland"},
+  {"name": "Ubuntu 24.04 Xfce X11, windows and the tray", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce", "packages": "x11-utils wmctrl xdotool"}
+ ]
+}
