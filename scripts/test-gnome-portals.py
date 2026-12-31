@@ -334,6 +334,11 @@ try:
     system_address = 'unix:path=' + str(root / 'runtime/system-test-bus')
     launch('system-bus', ['dbus-daemon', '--session', '--nofork', '--address=' + system_address])
     os.environ['DBUS_SYSTEM_BUS_ADDRESS'] = system_address
+    # The portal passes a request for a higher priority on to it.
+    priorities = root / 'priority-requests.jsonl'
+    launch('realtimekit', ['/usr/bin/python3', str(fixtures / 'fake-realtimekit.py'), system_address,
+                           str(root / 'realtimekit.ready'), str(priorities)])
+    assert wait_for((root / 'realtimekit.ready').exists, 30), 'the stand-in for RealtimeKit did not start'
     runtime = Path(os.environ['XDG_RUNTIME_DIR'])
     for schema, key_name, value in (('org.gnome.shell', 'enabled-extensions', "['voco-portal-probe@test.invalid']"),
                                     ('org.gnome.shell', 'disable-user-extensions', 'false'),
@@ -492,6 +497,17 @@ try:
             'an idle session stayed open'
         return {'closedAfterS': round(time.monotonic() - t0, 1)}
     check('idleGuard', idle_guard)
+
+    def priority():
+        # VOCO asks for its worker's threads, here its own, and the portal
+        # passes each request on with the numbers and the level unchanged.
+        voco.ask('raise-priority')
+        assert wait_for(lambda: priorities.exists() and priorities.read_text().endswith('\n'), 10), \
+            'the portal passed no request for a priority on'
+        asked = [json.loads(line) for line in priorities.read_text().splitlines()]
+        assert all(process == voco.process.pid and nice == -11 for process, _, nice in asked), asked
+        return {'threads': len(asked)}
+    check('priority', priority)
 
     def shortcut():
         # Setup adds VOCO's shortcut to GNOME's keyboard shortcuts, which asks

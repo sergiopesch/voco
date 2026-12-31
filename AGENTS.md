@@ -121,7 +121,10 @@ Fedora with GNOME or KDE Plasma, the worker asks the user's systemd for a unit o
 its own, `voco-speech-<pid>.scope`, with ten times an app's; never where apps have
 none, since that one unit would give each of them one. Ask RealtimeKit only for
 threads that have run, once the model is warm: RealtimeKit grants a user 25
-requests in 20 seconds, PipeWire's included. The `lock` case covers the requests.
+requests in 20 seconds, PipeWire's included. The strict snap can't reach it and
+asks the desktop portal, which passes a snap's request on from xdg-desktop-portal
+1.20, so not on Ubuntu 24.04. The `lock` case covers the packages' requests and the
+portal suite the snap's.
 Desktop and Chromium exact-field dictation share this
 recognizer; browser field ownership is a delivery concern.
 

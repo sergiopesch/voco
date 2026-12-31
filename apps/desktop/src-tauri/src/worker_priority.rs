@@ -6,8 +6,10 @@
 //!
 //! No program may take a higher priority by itself. RealtimeKit, the system
 //! service that gives PipeWire and browsers theirs, grants one to a thread of
-//! the same user. Where it is missing or refuses, the worker keeps the usual
-//! priority. The strict snap can't reach it and never asks.
+//! the same user. The strict snap can't reach it and asks the desktop portal,
+//! which passes the request on. xdg-desktop-portal does so for a snap from
+//! 1.20 on; an earlier one, as on Ubuntu 24.04, refuses. Where nobody grants a
+//! priority, the worker keeps the usual one.
 //!
 //! A priority counts only among the programs of one control group. Where each
 //! app of the session has a processor share of its own, as on Fedora but
@@ -20,8 +22,21 @@ use std::path::Path;
 use glib::variant::ToVariant;
 use webkit2gtk::gio;
 
-const SERVICE: &str = "org.freedesktop.RealtimeKit1";
-const OBJECT: &str = "/org/freedesktop/RealtimeKit1";
+/// Who grants a thread a higher priority: a bus, a name on it, an object and
+/// an interface. Both have the same method.
+type Grantor = (gio::BusType, &'static str, &'static str, &'static str);
+const REALTIMEKIT: Grantor = (
+    gio::BusType::System,
+    "org.freedesktop.RealtimeKit1",
+    "/org/freedesktop/RealtimeKit1",
+    "org.freedesktop.RealtimeKit1",
+);
+const PORTAL: Grantor = (
+    gio::BusType::Session,
+    "org.freedesktop.portal.Desktop",
+    "/org/freedesktop/portal/desktop",
+    "org.freedesktop.portal.Realtime",
+);
 /// The nice level PipeWire asks for its own threads. RealtimeKit grants no
 /// lower one than -15.
 const NICE: i32 = -11;
@@ -38,12 +53,12 @@ const APPS: &str = "app.slice";
 /// Asks for the threads of the worker `process`, which has loaded its model
 /// and recognized its warm-up. Returns at once: nothing waits for the answer.
 pub(crate) fn raise(process: u32) {
-    if crate::confinement::is_snap() {
-        return;
-    }
+    let confined = crate::confinement::is_snap();
     std::thread::spawn(move || {
-        let cgroup = std::fs::read_to_string(format!("/proc/{process}/cgroup"));
-        if cgroup.is_ok_and(|cgroup| apps_have_shares(Path::new("/sys/fs/cgroup"), &cgroup)) {
+        // The strict snap can start no unit.
+        let shares = |cgroup: String| apps_have_shares(Path::new("/sys/fs/cgroup"), &cgroup);
+        if !confined && std::fs::read_to_string(format!("/proc/{process}/cgroup")).is_ok_and(shares)
+        {
             match take_share(process) {
                 Ok(()) => log::info!("Speech worker: a processor share of its own"),
                 Err(error) => log::warn!("Speech worker keeps VOCO's processor share: {error}"),
@@ -53,7 +68,7 @@ pub(crate) fn raise(process: u32) {
         if threads.is_empty() {
             return;
         }
-        match ask(process, &threads) {
+        match ask(grantor(confined), process, &threads) {
             Ok(()) => log::info!("Speech worker: {} threads with priority", threads.len()),
             Err(error) => log::warn!("Speech worker keeps the usual priority: {error}"),
         }
@@ -109,13 +124,25 @@ fn own_unit(process: u32) -> glib::Variant {
     (name, "fail", properties, others).to_variant()
 }
 
-fn ask(process: u32, threads: &[u32]) -> Result<(), String> {
-    let bus = crate::desktop_session::system_bus().ok_or("no system bus")?;
+fn grantor(confined: bool) -> Grantor {
+    if confined {
+        PORTAL
+    } else {
+        REALTIMEKIT
+    }
+}
+
+fn ask(grantor: Grantor, process: u32, threads: &[u32]) -> Result<(), String> {
+    let (bus, name, object, interface) = grantor;
+    let bus = match bus {
+        gio::BusType::System => crate::desktop_session::system_bus().ok_or("no system bus")?,
+        _ => gio::bus_get_sync(bus, gio::Cancellable::NONE).map_err(|error| error.to_string())?,
+    };
     for thread in threads {
         bus.call_sync(
-            Some(SERVICE),
-            OBJECT,
-            SERVICE,
+            Some(name),
+            object,
+            interface,
             "MakeThreadHighPriorityWithPID",
             Some(&(u64::from(process), u64::from(*thread), NICE).to_variant()),
             None,
@@ -191,6 +218,13 @@ mod tests {
         std::fs::remove_dir_all(&proc).unwrap();
         assert_eq!(threads, [71, 345]);
         assert!(gone.is_empty());
+    }
+
+    #[test]
+    fn the_snap_asks_the_portal_and_every_other_package_realtimekit() {
+        // The portal suite (portal_fixture.rs) sends the snap's request.
+        assert_eq!(grantor(true), PORTAL);
+        assert_eq!(grantor(false), REALTIMEKIT);
     }
 
     #[test]

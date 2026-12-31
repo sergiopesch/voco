@@ -192,8 +192,10 @@ Where each app of the session has such a share too, as on Fedora but
 not on Debian or Ubuntu, VOCO asks the user's systemd to move the worker into a unit
 of its own, `voco-speech-<pid>.scope`, with a share ten times as large, which ends
 with the worker.
-Where RealtimeKit is missing or refuses, and in the snap, which can't reach it,
-the worker runs with the usual priority.
+The snap can't reach RealtimeKit and asks the desktop portal to pass its request
+on, which xdg-desktop-portal does for a snap from version 1.20. Where nobody
+grants the priority, as in the snap on Ubuntu 24.04, the worker runs with the
+usual one.
 
 The default digital-silence gate skips long runs of exact zeros but keeps 640 ms before
 sound and 1.5 seconds after it.

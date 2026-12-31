@@ -262,7 +262,7 @@ the rest of the recording:
 | The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
 | The sound server stopped or restarted | Check that sound works in other apps, then start again. |
 | VOCO couldn't keep up with the microphone | Close busy programs, then start again. |
-| Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or in the snap, one can still slow it too much. |
+| Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or with the snap on Ubuntu 24.04, one can still slow it too much. |
 | The speech model took more than 30 seconds to start | Start again. VOCO loads the speech model when it starts, which takes longer on a busy computer. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | Recognition revised words it had already given | Start again. |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |

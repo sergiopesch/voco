@@ -323,7 +323,8 @@ it, and never logs it.
 The packages' VOCO asks RealtimeKit, the system service that also serves
 PipeWire, for a higher priority for the worker's threads, so recognition keeps
 up beside busy programs. RealtimeKit takes the worker's process and thread
-numbers and the priority, and grants nothing else.
+numbers and the priority, and grants nothing else. The snap sends the same
+request through the desktop portal.
 
 The worker can't open a socket. Before its Python starts, VOCO marks every
 descriptor beyond the worker's standard streams close-on-exec, so it inherits

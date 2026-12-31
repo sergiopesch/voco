@@ -13,7 +13,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `main.rs` — Command-line entry point; see [Command line](#command-line).
 - `speech_stream.rs` — The speech worker process and the `speech_stream` command: NDJSON requests, deadlines, size limits and restarting a dead idle worker.
 - `worker_threads.rs` — Whether the speech worker starts with its usual threads or one, from how much of the processors `/proc/stat` shows free.
-- `worker_priority.rs` — Asks RealtimeKit for a higher priority for the speech worker's threads, so recognition keeps up beside busy programs, and where each app has a processor share, as on Fedora, the user's systemd for a larger one of its own. The snap never asks.
+- `worker_priority.rs` — Asks RealtimeKit for a higher priority for the speech worker's threads, so recognition keeps up beside busy programs, and where each app has a processor share, as on Fedora, the user's systemd for a larger one of its own. The snap asks for the priority through the desktop portal.
 - `processor.rs` — Whether the processor has the AVX2, FMA and F16C the speech runtime needs, read once from `/proc/cpuinfo`, and the message that names what's missing.
 - `worker_sandbox.rs` — Confines the speech worker before its Python starts: only the variables it reads, close-on-exec descriptors, no-new-privileges and a seccomp filter that refuses network sockets and io_uring.
 - `insertion.rs` — Desktop paste and copy: the paste checks, the clipboard transaction, which keyboard sends Shift+Insert (`PasteKeys`: the companion, VOCO's uinput device, Hyprland, VOCO's keyboard in Sway, GNOME's portal or XTEST), the modifier waits and the three failure outcomes.

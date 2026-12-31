@@ -310,7 +310,9 @@ order: dictation without GNOME's permission opens no session and types
 nothing; Allow typing shows GNOME's dialog once; each dictation restores the
 permission without a dialog and closes its session when it ends; the
 remote-access icon's Stop stops the dictation, and the next paste sends no
-key; a session no dictation reports needing closes by itself; VOCO's shortcut
+key; a session no dictation reports needing closes by itself; the portal passes
+VOCO's request for a higher priority on to the stand-in for RealtimeKit, which
+wants the process, the threads and the level as VOCO sent them; VOCO's shortcut
 joins GNOME's keyboard shortcuts with no dialog, as GNOME's own schema reads
 it, Super+X then toggles and never reaches the field, and a paste while the
 chord is down goes out within 250 ms of Super coming up, by GNOME's keyboard
