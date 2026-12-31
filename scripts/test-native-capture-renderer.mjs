@@ -292,6 +292,26 @@ try {
           await page.setViewportSize({width:1100,height:800});
         }
         await noOutput();
+        if (problem === 'missing-helper') {
+          // The sound server stops answering while setup is hidden, and answers again once the person asks from the
+          // microphone's own step. The passed test then stands, and the last screen takes the step's place: with
+          // desktop setup still to do, it is the only screen with a way on.
+          await page.evaluate(()=>window.store.getState().setSurface('hidden'));
+          await page.locator('.voco-setup').waitFor({state:'detached'});
+          await page.evaluate(()=>{window.catalogError='The sound server did not answer.';navigator.mediaDevices.dispatchEvent(new Event('devicechange'));});
+          await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);
+          await page.evaluate(()=>window.store.getState().setSurface('onboarding'));
+          await page.getByRole('button',{name:'Retry microphone setup',exact:true}).waitFor();
+          await page.getByRole('button',{name:'Change microphone',exact:true}).click();
+          await page.locator('.voco-setup').getByRole('alert').waitFor();
+          await page.evaluate(()=>{window.catalogError=null;});
+          await page.getByRole('button',{name:'Refresh devices',exact:true}).click();
+          await page.locator('.voco-setup__microphone').getByRole('alert').waitFor({state:'detached'});
+          assert.equal(await page.evaluate(()=>window.store.getState().onboardingTestPassed),true);
+          await page.getByRole('button',{name:'Check desktop setup',exact:true}).waitFor({timeout:3000})
+            .catch(async()=>assert.fail('Setup stayed in the microphone step, with only '+(await page.locator('.voco-setup button').allInnerTexts()).join(', ')));
+          results.push({case:'a-microphone-list-that-answers-again-leads-back-to-the-last-screen',passed:true});
+        }
         await page.evaluate(()=>{window.setupRepaired=true;});
         await page.getByRole('button',{name:'Check desktop setup',exact:true}).click();
         await page.getByRole('button',{name:'Done',exact:true}).click();

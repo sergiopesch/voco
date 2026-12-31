@@ -1258,14 +1258,17 @@ and the update check. [The snap](#the-snap) lists its rules.
   its own reads as a request to sign in again.
 - Finish must flush capture and recognition successfully. Check the desktop input
   prerequisites without sending keys or changing the clipboard; only then save
-  completion. A Say it or a dictation after the passed voice test never takes its
-  result back: the last screen names the shortcut, so people press it before
-  Done. Done returns straight to the hidden tray surface without presenting
-  or focusing a Ready window.
-- No screen of setup is left without a way on. A microphone that fails after the
-  test passed, as at a start from the shortcut, brings back the test and the
-  choice of microphone, and a test that passes returns to where setup was. When
-  Done's own save fails, setup says why and Done saves again.
+  completion. After the passed voice test, a Say it, a dictation that finishes
+  and a start VOCO refuses because it can't type yet leave its result alone: the
+  last screen names the shortcut, so people press it before Done. Done returns
+  straight to the hidden tray surface without presenting or focusing a Ready
+  window.
+- No screen of setup is left without a way on. A dictation whose microphone or
+  recognition fails after the test passed, and a microphone list VOCO can't
+  read, bring back the test and the choice of microphone. A test that passes
+  returns to where setup was. The choice of microphone is open only while its
+  row, which leads back to the test, shows. When Done's own save fails, setup
+  says why and Done saves again.
 
 ### Review and the crash journal
 
