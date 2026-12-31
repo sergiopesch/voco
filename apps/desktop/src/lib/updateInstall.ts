@@ -46,7 +46,7 @@ const STEP_OF: Partial<Record<UpdateInstallStage, InstallStepKey>> = {
   restarting: "restart",
 };
 
-export function currentStep(stage: UpdateInstallStage): InstallStepKey | null {
+function currentStep(stage: UpdateInstallStage): InstallStepKey | null {
   return STEP_OF[stage] ?? null;
 }
 

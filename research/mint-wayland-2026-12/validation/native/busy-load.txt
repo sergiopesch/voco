@@ -1,0 +1,6 @@
+ 16:38:52 up 17 min,  1 user,  load average: 7.02, 8.22, 5.25
+busy processes: 8
+ 16:44:39 up 23 min,  1 user,  load average: 9.14, 9.06, 6.58
+busy processes: 8
+ 16:50:11 up 28 min,  1 user,  load average: 9.71, 9.44, 7.52
+busy processes: 8

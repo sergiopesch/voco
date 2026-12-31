@@ -1,0 +1,52 @@
+LAB 000 dispatched copy 162 keys 101
+LAB 001 dispatched copy 155 keys 69
+LAB 002 dispatched copy 153 keys 70
+LAB 003 dispatched copy 156 keys 69
+LAB 004 dispatched copy 172 keys 72
+LAB 005 dispatched copy 156 keys 71
+LAB 006 dispatched copy 149 keys 71
+LAB 007 dispatched copy 149 keys 70
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 15.82s
+
+356.891 connected wayland-0 vte
+357.345 focus-in-event
+369.173 key-press-event 50 Shift_L 1
+369.2 key-press-event 118 Insert 1
+369.21 key-release-event 118 Insert 1
+369.23 pty 766f636f2d3030302e b'voco-000.'
+369.232 key-release-event 50 Shift_L 0
+370.508 key-press-event 50 Shift_L 1
+370.519 key-press-event 118 Insert 1
+370.528 pty 766f636f2d3030312e b'voco-001.'
+370.532 key-release-event 118 Insert 1
+370.544 key-release-event 50 Shift_L 0
+371.822 key-press-event 50 Shift_L 1
+371.833 key-press-event 118 Insert 1
+371.842 pty 766f636f2d3030322e b'voco-002.'
+371.846 key-release-event 118 Insert 1
+371.859 key-release-event 50 Shift_L 0
+373.136 key-press-event 50 Shift_L 1
+373.149 key-press-event 118 Insert 1
+373.164 key-release-event 118 Insert 1
+373.165 pty 766f636f2d3030332e b'voco-003.'
+373.174 key-release-event 50 Shift_L 0
+374.478 key-press-event 50 Shift_L 1
+374.49 key-press-event 118 Insert 1
+374.499 pty 766f636f2d3030342e b'voco-004.'
+374.501 key-release-event 118 Insert 1
+374.514 key-release-event 50 Shift_L 0
+375.799 key-press-event 50 Shift_L 1
+375.811 key-press-event 118 Insert 1
+375.819 pty 766f636f2d3030352e b'voco-005.'
+375.822 key-release-event 118 Insert 1
+375.836 key-release-event 50 Shift_L 0
+377.115 key-press-event 50 Shift_L 1
+377.127 key-press-event 118 Insert 1
+377.137 pty 766f636f2d3030362e b'voco-006.'
+377.14 key-release-event 118 Insert 1
+377.152 key-release-event 50 Shift_L 0
+378.42 key-press-event 50 Shift_L 1
+378.431 key-press-event 118 Insert 1
+378.44 pty 766f636f2d3030372e b'voco-007.'
+378.444 key-release-event 118 Insert 1
+378.456 key-release-event 50 Shift_L 0

@@ -1,0 +1,183 @@
+LAB 000 dispatched copy 684 keys 128
+LAB 001 dispatched copy 708 keys 166
+LAB 002 dispatched copy 836 keys 170
+LAB 003 dispatched copy 678 keys 135
+LAB 004 dispatched copy 695 keys 122
+LAB 005 dispatched copy 682 keys 138
+LAB 006 dispatched copy 752 keys 161
+LAB 007 dispatched copy 681 keys 136
+LAB 008 dispatched copy 773 keys 130
+LAB 009 dispatched copy 710 keys 148
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 607 filtered out; finished in 30.03s
+
+900.986 connected wayland-0 vte
+901.458 focus-in-event
+912.38 focus-out-event
+912.542 focus-in-event
+912.778 focus-out-event
+912.823 focus-in-event
+913.667 key-press-event 50 Shift_L 1
+914.256 key-press-event 118 Insert 0
+914.262 pty 1b5b327e b'\x1b[2~'
+914.759 key-press-event 118 Insert 0
+914.761 pty 1b5b327e b'\x1b[2~'
+914.787 key-press-event 118 Insert 0
+914.789 pty 1b5b327e b'\x1b[2~'
+914.818 key-press-event 118 Insert 0
+914.82 pty 1b5b327e b'\x1b[2~'
+914.849 key-press-event 118 Insert 0
+914.853 pty 1b5b327e b'\x1b[2~'
+914.858 key-release-event 118 Insert 0
+914.956 focus-out-event
+915.093 focus-in-event
+915.361 focus-out-event
+915.42 focus-in-event
+915.498 key-release-event 50 Shift_L 0
+916.123 key-press-event 50 Shift_L 1
+916.731 key-press-event 118 Insert 0
+916.734 pty 1b5b327e b'\x1b[2~'
+917.234 key-press-event 118 Insert 0
+917.237 pty 1b5b327e b'\x1b[2~'
+917.264 key-press-event 118 Insert 0
+917.266 pty 1b5b327e b'\x1b[2~'
+917.295 key-press-event 118 Insert 0
+917.297 pty 1b5b327e b'\x1b[2~'
+917.326 key-press-event 118 Insert 0
+917.33 pty 1b5b327e b'\x1b[2~'
+917.336 key-release-event 118 Insert 0
+917.477 focus-out-event
+917.658 focus-in-event
+917.967 focus-out-event
+918.033 focus-in-event
+918.756 key-press-event 50 Shift_L 1
+919.359 key-press-event 118 Insert 0
+919.361 pty 1b5b327e b'\x1b[2~'
+919.861 key-press-event 118 Insert 0
+919.864 pty 1b5b327e b'\x1b[2~'
+919.892 key-press-event 118 Insert 0
+919.895 pty 1b5b327e b'\x1b[2~'
+919.922 key-press-event 118 Insert 0
+919.925 pty 1b5b327e b'\x1b[2~'
+919.968 key-release-event 118 Insert 0
+920.007 focus-out-event
+920.168 focus-in-event
+920.426 focus-out-event
+920.455 focus-in-event
+920.567 key-release-event 50 Shift_L 1
+921.177 key-press-event 50 Shift_L 1
+921.784 key-press-event 118 Insert 0
+921.787 pty 1b5b327e b'\x1b[2~'
+922.288 key-press-event 118 Insert 0
+922.291 pty 1b5b327e b'\x1b[2~'
+922.318 key-press-event 118 Insert 0
+922.321 pty 1b5b327e b'\x1b[2~'
+922.347 key-press-event 118 Insert 0
+922.349 pty 1b5b327e b'\x1b[2~'
+922.394 key-press-event 118 Insert 0
+922.397 pty 1b5b327e b'\x1b[2~'
+922.46 key-release-event 118 Insert 0
+922.462 focus-out-event
+922.593 focus-in-event
+922.848 focus-out-event
+922.885 focus-in-event
+922.989 key-release-event 50 Shift_L 1
+923.602 key-press-event 50 Shift_L 1
+924.206 key-press-event 118 Insert 0
+924.208 pty 1b5b327e b'\x1b[2~'
+924.709 key-press-event 118 Insert 0
+924.711 pty 1b5b327e b'\x1b[2~'
+924.739 key-press-event 118 Insert 0
+924.741 pty 1b5b327e b'\x1b[2~'
+924.769 key-press-event 118 Insert 0
+924.772 pty 1b5b327e b'\x1b[2~'
+924.805 key-press-event 118 Insert 0
+924.808 pty 1b5b327e b'\x1b[2~'
+924.828 key-press-event 118 Insert 0
+924.831 pty 1b5b327e b'\x1b[2~'
+924.862 key-release-event 118 Insert 0
+924.866 focus-out-event
+925.017 focus-in-event
+925.255 focus-out-event
+925.304 focus-in-event
+925.413 key-release-event 50 Shift_L 1
+926.023 key-press-event 50 Shift_L 1
+926.63 key-press-event 118 Insert 0
+926.633 pty 1b5b327e b'\x1b[2~'
+927.132 key-press-event 118 Insert 0
+927.135 pty 1b5b327e b'\x1b[2~'
+927.162 key-press-event 118 Insert 0
+927.166 pty 1b5b327e b'\x1b[2~'
+927.192 key-press-event 118 Insert 0
+927.195 pty 1b5b327e b'\x1b[2~'
+927.223 key-press-event 118 Insert 0
+927.226 pty 1b5b327e b'\x1b[2~'
+927.234 key-release-event 118 Insert 0
+927.355 focus-out-event
+927.506 focus-in-event
+927.768 focus-out-event
+927.83 focus-in-event
+927.867 key-release-event 50 Shift_L 0
+928.559 key-press-event 50 Shift_L 1
+929.158 key-press-event 118 Insert 0
+929.161 pty 1b5b327e b'\x1b[2~'
+929.668 key-press-event 118 Insert 0
+929.671 pty 1b5b327e b'\x1b[2~'
+929.69 key-press-event 118 Insert 0
+929.692 pty 1b5b327e b'\x1b[2~'
+929.721 key-press-event 118 Insert 0
+929.724 pty 1b5b327e b'\x1b[2~'
+929.753 key-press-event 118 Insert 0
+929.754 pty 1b5b327e b'\x1b[2~'
+929.79 key-release-event 118 Insert 0
+929.793 focus-out-event
+929.944 focus-in-event
+930.223 focus-out-event
+930.258 focus-in-event
+930.364 key-release-event 50 Shift_L 1
+930.975 key-press-event 50 Shift_L 1
+931.578 key-press-event 118 Insert 0
+931.58 pty 1b5b327e b'\x1b[2~'
+932.08 key-press-event 118 Insert 0
+932.083 pty 1b5b327e b'\x1b[2~'
+932.11 key-press-event 118 Insert 0
+932.113 pty 1b5b327e b'\x1b[2~'
+932.139 key-press-event 118 Insert 0
+932.141 pty 1b5b327e b'\x1b[2~'
+932.169 key-press-event 118 Insert 0
+932.171 pty 1b5b327e b'\x1b[2~'
+932.186 key-release-event 118 Insert 0
+932.242 focus-out-event
+932.403 focus-in-event
+932.714 focus-out-event
+932.771 focus-in-event
+932.814 key-release-event 50 Shift_L 0
+933.49 key-press-event 50 Shift_L 1
+934.092 key-press-event 118 Insert 0
+934.095 pty 1b5b327e b'\x1b[2~'
+934.594 key-press-event 118 Insert 0
+934.597 pty 1b5b327e b'\x1b[2~'
+934.623 key-press-event 118 Insert 0
+934.625 pty 1b5b327e b'\x1b[2~'
+934.654 key-press-event 118 Insert 0
+934.657 pty 1b5b327e b'\x1b[2~'
+934.686 key-press-event 118 Insert 0
+934.689 pty 1b5b327e b'\x1b[2~'
+934.708 key-release-event 118 Insert 0
+934.758 focus-out-event
+934.913 focus-in-event
+935.21 focus-out-event
+935.247 focus-in-event
+935.322 key-release-event 50 Shift_L 0
+935.961 key-press-event 50 Shift_L 1
+936.565 key-press-event 118 Insert 0
+936.568 pty 1b5b327e b'\x1b[2~'
+937.068 key-press-event 118 Insert 0
+937.07 pty 1b5b327e b'\x1b[2~'
+937.099 key-press-event 118 Insert 0
+937.101 pty 1b5b327e b'\x1b[2~'
+937.126 key-press-event 118 Insert 0
+937.128 pty 1b5b327e b'\x1b[2~'
+937.158 key-press-event 118 Insert 0
+937.16 pty 1b5b327e b'\x1b[2~'
+937.169 key-release-event 118 Insert 0
+937.779 key-release-event 50 Shift_L 0

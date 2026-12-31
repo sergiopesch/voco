@@ -1,0 +1,128 @@
+== asked 15 dispatched 15 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] plain-insert 15 other b''
+LAB 000 dispatched copy 313 keys 202
+LAB 001 dispatched copy 255 keys 188
+LAB 002 dispatched copy 226 keys 195
+LAB 003 dispatched copy 230 keys 190
+LAB 004 dispatched copy 222 keys 184
+LAB 005 dispatched copy 209 keys 162
+LAB 006 dispatched copy 215 keys 186
+LAB 007 dispatched copy 227 keys 177
+LAB 008 dispatched copy 226 keys 185
+LAB 009 dispatched copy 273 keys 197
+LAB 010 dispatched copy 234 keys 155
+LAB 011 dispatched copy 228 keys 203
+LAB 012 dispatched copy 216 keys 164
+LAB 013 dispatched copy 237 keys 182
+LAB 014 dispatched copy 239 keys 164
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 618 filtered out; finished in 29.00s
+
+403.256 connected wayland-0 vte
+404.116 focus-in-event
+415.996 key-press-event 50 Shift_L 1
+416.135 key-press-event 118 Insert 0
+416.144 pty 1b5b327e b'\x1b[2~'
+416.286 key-release-event 118 Insert 0
+416.442 key-release-event 50 Shift_L 0
+417.564 key-press-event 50 Shift_L 1
+417.714 key-press-event 118 Insert 0
+417.718 pty 1b5b327e b'\x1b[2~'
+417.885 key-release-event 118 Insert 0
+418.038 key-release-event 50 Shift_L 0
+419.132 key-press-event 50 Shift_L 1
+419.285 key-press-event 118 Insert 0
+419.288 pty 1b5b327e b'\x1b[2~'
+419.441 key-release-event 118 Insert 0
+419.594 key-release-event 50 Shift_L 0
+420.706 key-press-event 50 Shift_L 1
+420.839 key-press-event 118 Insert 0
+420.842 pty 1b5b327e b'\x1b[2~'
+420.997 key-release-event 118 Insert 0
+421.153 key-release-event 50 Shift_L 0
+422.266 key-press-event 50 Shift_L 1
+422.421 key-press-event 118 Insert 0
+422.423 pty 1b5b327e b'\x1b[2~'
+422.577 key-release-event 118 Insert 0
+422.731 key-release-event 50 Shift_L 0
+423.78 key-press-event 50 Shift_L 1
+423.942 key-press-event 118 Insert 0
+423.946 pty 1b5b327e b'\x1b[2~'
+424.098 key-release-event 118 Insert 0
+424.251 key-release-event 50 Shift_L 0
+425.327 key-press-event 50 Shift_L 1
+425.485 key-press-event 118 Insert 0
+425.488 pty 1b5b327e b'\x1b[2~'
+425.649 key-release-event 118 Insert 0
+425.797 key-release-event 50 Shift_L 0
+426.845 key-press-event 50 Shift_L 1
+427.0 key-press-event 118 Insert 0
+427.003 pty 1b5b327e b'\x1b[2~'
+427.159 key-release-event 118 Insert 0
+427.315 key-release-event 50 Shift_L 0
+428.396 key-press-event 50 Shift_L 1
+428.539 key-press-event 118 Insert 0
+428.542 pty 1b5b327e b'\x1b[2~'
+428.695 key-release-event 118 Insert 0
+428.855 key-release-event 50 Shift_L 0
+429.984 key-press-event 50 Shift_L 1
+430.143 key-press-event 118 Insert 0
+430.146 pty 1b5b327e b'\x1b[2~'
+430.302 key-release-event 118 Insert 0
+430.452 key-release-event 50 Shift_L 0
+431.569 key-press-event 50 Shift_L 1
+431.727 key-press-event 118 Insert 0
+431.73 pty 1b5b327e b'\x1b[2~'
+431.88 key-release-event 118 Insert 0
+432.035 key-release-event 50 Shift_L 0
+433.097 key-press-event 50 Shift_L 1
+433.253 key-press-event 118 Insert 0
+433.256 pty 1b5b327e b'\x1b[2~'
+433.409 key-release-event 118 Insert 0
+433.564 key-release-event 50 Shift_L 0
+434.659 key-press-event 50 Shift_L 1
+434.814 key-press-event 118 Insert 0
+434.817 pty 1b5b327e b'\x1b[2~'
+434.969 key-release-event 118 Insert 0
+435.124 key-release-event 50 Shift_L 0
+436.207 key-press-event 50 Shift_L 1
+436.364 key-press-event 118 Insert 0
+436.368 pty 1b5b327e b'\x1b[2~'
+436.52 key-release-event 118 Insert 0
+436.676 key-release-event 50 Shift_L 0
+437.784 key-press-event 50 Shift_L 1
+437.937 key-press-event 118 Insert 0
+437.94 pty 1b5b327e b'\x1b[2~'
+438.095 key-release-event 118 Insert 0
+438.253 key-release-event 50 Shift_L 0
+== the other program
+keyboard /dev/input/event4
+read 127 ms after Insert, b'voco-000.'
+shift up 129 ms
+read 131 ms after Insert, b'voco-001.'
+shift up 132 ms
+read 131 ms after Insert, b'voco-002.'
+shift up 132 ms
+read 136 ms after Insert, b'voco-003.'
+shift up 137 ms
+read 133 ms after Insert, b'voco-004.'
+shift up 134 ms
+read 114 ms after Insert, b'voco-005.'
+shift up 115 ms
+read 128 ms after Insert, b'voco-006.'
+shift up 129 ms
+read 134 ms after Insert, b'voco-007.'
+shift up 135 ms
+read 130 ms after Insert, b'voco-008.'
+shift up 131 ms
+read 149 ms after Insert, b'voco-009.'
+shift up 150 ms
+read 108 ms after Insert, b'voco-010.'
+shift up 109 ms
+read 146 ms after Insert, b'voco-011.'
+shift up 146 ms
+read 117 ms after Insert, b'voco-012.'
+shift up 117 ms
+read 127 ms after Insert, b'voco-013.'
+shift up 128 ms
+read 120 ms after Insert, b'voco-014.'
+shift up 121 ms
+[Errno 19] No such device

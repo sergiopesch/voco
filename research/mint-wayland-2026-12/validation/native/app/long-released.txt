@@ -1,0 +1,346 @@
+== long-released.log: dictations 5 (and 0 interrupted) recognized 4 arrived whole ? plain Inserts 22
+   said None 
+   got  '\x1b[2~gus salad cook the asparagu\x1b[2~\x1b[2~\x1b[2~\x1b[2~'
+   said None 
+   got  'Asparagu\x1b[2~\x1b[2~\x1b[2~\x1b[2~\x1b[2~'
+   said None 
+   got  '\x1b[2~s salad cook the asparagus in salted water drain and chil\x1b[2~\x1b[2~'
+   said None 
+   got  '\x1b[2~\x1b[2~\x1b[2~cook the asparagus in salt water, drain and chil\x1b[2~.\x1b[2~'
+   said None 
+   got  '\x1b[2~\x1b[2~\x1b[2~gus in salted water drain and chil\x1b[2~ '
+4706.468 connected wayland-0 vte
+4706.923 focus-out-event
+4706.927 focus-in-event
+4712.731 toggle on
+4720.292 focus-out-event
+4720.584 focus-in-event
+4720.876 focus-out-event
+4721.091 focus-in-event
+4721.312 key-press-event 50 Shift_L 1
+4721.355 key-press-event 118 Insert 0
+4721.368 key-release-event 118 Insert 0
+4721.372 pty 1b5b327e b'\x1b[2~'
+4721.377 key-release-event 50 Shift_L 0
+4721.922 focus-out-event
+4722.204 focus-in-event
+4722.572 focus-out-event
+4722.889 focus-in-event
+4722.938 key-press-event 50 Shift_L 0
+4723.08 key-press-event 118 Insert 1
+4723.114 key-release-event 118 Insert 0
+4723.119 key-release-event 50 Shift_L 0
+4723.37 pty 6775732073616c61 b'gus sala'
+4723.946 focus-out-event
+4724.279 focus-in-event
+4725.104 focus-out-event
+4725.18 focus-in-event
+4725.323 key-press-event 50 Shift_L 1
+4725.328 key-press-event 118 Insert 1
+4725.334 key-release-event 118 Insert 1
+4725.356 key-release-event 50 Shift_L 0
+4725.847 pty 6420636f6f6b20746865206173706172616775 b'd cook the asparagu'
+4726.153 focus-out-event
+4726.471 focus-in-event
+4727.297 focus-out-event
+4727.4 focus-in-event
+4727.611 key-press-event 50 Shift_L 1
+4727.621 key-press-event 118 Insert 0
+4727.627 key-release-event 118 Insert 0
+4727.628 pty 1b5b327e b'\x1b[2~'
+4727.635 key-release-event 50 Shift_L 0
+4727.692 toggle off
+4728.218 focus-out-event
+4728.453 focus-in-event
+4728.863 focus-out-event
+4729.001 focus-in-event
+4729.116 key-press-event 50 Shift_L 1
+4729.127 key-press-event 118 Insert 0
+4729.136 key-release-event 118 Insert 0
+4729.138 pty 1b5b327e b'\x1b[2~'
+4729.141 key-release-event 50 Shift_L 0
+4731.067 focus-out-event
+4731.284 focus-in-event
+4731.606 focus-out-event
+4731.683 focus-in-event
+4731.814 key-press-event 50 Shift_L 1
+4731.828 key-press-event 118 Insert 0
+4731.838 key-release-event 118 Insert 0
+4731.839 pty 1b5b327e b'\x1b[2~'
+4731.842 key-release-event 50 Shift_L 0
+4732.223 focus-out-event
+4732.425 focus-in-event
+4732.793 focus-out-event
+4732.862 focus-in-event
+4732.972 key-press-event 50 Shift_L 1
+4732.975 key-press-event 118 Insert 0
+4732.977 key-release-event 118 Insert 0
+4732.978 pty 1b5b327e b'\x1b[2~'
+4732.978 key-release-event 50 Shift_L 0
+4742.251 toggle on
+4750.157 focus-out-event
+4750.353 focus-in-event
+4750.867 focus-out-event
+4750.94 focus-in-event
+4751.091 key-press-event 50 Shift_L 1
+4751.101 key-press-event 118 Insert 1
+4751.105 key-release-event 118 Insert 0
+4751.199 key-release-event 50 Shift_L 0
+4751.278 pty 4173706172616775 b'Asparagu'
+4751.703 focus-out-event
+4751.962 focus-in-event
+4752.48 focus-out-event
+4752.598 focus-in-event
+4752.716 key-press-event 50 Shift_L 1
+4752.723 key-press-event 118 Insert 0
+4752.735 key-release-event 118 Insert 0
+4752.738 pty 1b5b327e b'\x1b[2~'
+4752.742 key-release-event 50 Shift_L 0
+4753.373 focus-out-event
+4753.786 focus-in-event
+4754.267 focus-out-event
+4754.372 focus-in-event
+4754.506 key-press-event 50 Shift_L 1
+4754.511 key-press-event 118 Insert 0
+4754.515 key-release-event 118 Insert 0
+4754.518 pty 1b5b327e b'\x1b[2~'
+4754.52 key-release-event 50 Shift_L 0
+4756.044 focus-out-event
+4756.511 focus-in-event
+4756.827 focus-out-event
+4756.884 focus-in-event
+4757.156 key-press-event 50 Shift_L 1
+4757.167 key-press-event 118 Insert 0
+4757.17 toggle off
+4757.172 key-release-event 118 Insert 0
+4757.175 pty 1b5b327e b'\x1b[2~'
+4757.178 key-release-event 50 Shift_L 0
+4757.626 focus-out-event
+4757.773 focus-in-event
+4758.046 focus-out-event
+4758.09 focus-in-event
+4758.174 key-press-event 50 Shift_L 1
+4758.178 key-press-event 118 Insert 0
+4758.183 key-release-event 118 Insert 0
+4758.184 pty 1b5b327e b'\x1b[2~'
+4758.187 key-release-event 50 Shift_L 0
+4758.552 focus-out-event
+4758.694 focus-in-event
+4758.923 focus-out-event
+4758.967 focus-in-event
+4759.055 key-press-event 50 Shift_L 1
+4759.057 key-press-event 118 Insert 0
+4759.06 key-release-event 118 Insert 0
+4759.06 pty 1b5b327e b'\x1b[2~'
+4759.061 key-release-event 50 Shift_L 0
+4771.689 toggle on
+4779.58 focus-out-event
+4779.83 focus-in-event
+4780.333 focus-out-event
+4780.554 focus-in-event
+4780.694 key-press-event 50 Shift_L 1
+4780.707 key-press-event 118 Insert 0
+4780.715 key-release-event 118 Insert 0
+4780.723 pty 1b5b327e b'\x1b[2~'
+4780.725 key-release-event 50 Shift_L 0
+4781.415 focus-out-event
+4781.639 focus-in-event
+4781.914 focus-out-event
+4782.072 focus-in-event
+4782.318 key-press-event 50 Shift_L 0
+4782.325 key-press-event 118 Insert 1
+4782.338 key-release-event 118 Insert 0
+4782.339 key-release-event 50 Shift_L 0
+4782.502 pty 732073616c61 b's sala'
+4782.677 focus-out-event
+4783.031 focus-in-event
+4783.538 focus-out-event
+4783.667 focus-in-event
+4783.816 key-press-event 50 Shift_L 1
+4783.822 key-press-event 118 Insert 1
+4783.826 key-release-event 118 Insert 0
+4783.827 key-release-event 50 Shift_L 0
+4784.007 pty 6420636f6f6b207468 b'd cook th'
+4784.21 focus-out-event
+4784.553 focus-in-event
+4785.188 focus-out-event
+4785.292 focus-in-event
+4785.296 key-press-event 50 Shift_L 0
+4785.431 key-press-event 118 Insert 1
+4785.449 key-release-event 118 Insert 0
+4785.452 key-release-event 50 Shift_L 0
+4785.619 pty 652061737061726167757320696e2073616c7465642077617465 b'e asparagus in salted wate'
+4785.751 toggle off
+4785.972 focus-out-event
+4786.257 focus-in-event
+4786.558 focus-out-event
+4786.75 focus-in-event
+4786.758 key-press-event 50 Shift_L 0
+4786.769 key-press-event 118 Insert 1
+4786.866 key-release-event 118 Insert 1
+4786.868 key-release-event 50 Shift_L 0
+4786.957 pty 7220647261696e20616e64206368696c b'r drain and chil'
+4788.124 focus-out-event
+4788.261 focus-in-event
+4788.494 focus-out-event
+4788.54 focus-in-event
+4788.615 key-press-event 50 Shift_L 1
+4788.617 key-press-event 118 Insert 0
+4788.619 key-release-event 118 Insert 0
+4788.62 pty 1b5b327e b'\x1b[2~'
+4788.621 key-release-event 50 Shift_L 0
+4788.972 focus-out-event
+4789.146 focus-in-event
+4789.39 focus-out-event
+4789.435 focus-in-event
+4789.532 key-press-event 50 Shift_L 1
+4789.535 key-press-event 118 Insert 0
+4789.538 key-release-event 118 Insert 0
+4789.539 pty 1b5b327e b'\x1b[2~'
+4789.54 key-release-event 50 Shift_L 0
+4800.408 toggle on
+4808.502 focus-out-event
+4808.703 focus-in-event
+4809.241 focus-out-event
+4809.329 focus-in-event
+4809.458 key-press-event 50 Shift_L 1
+4809.461 key-press-event 118 Insert 0
+4809.463 key-release-event 118 Insert 0
+4809.464 pty 1b5b327e b'\x1b[2~'
+4809.465 key-release-event 50 Shift_L 0
+4809.957 focus-out-event
+4810.125 focus-in-event
+4810.645 focus-out-event
+4810.74 focus-in-event
+4810.874 key-press-event 50 Shift_L 1
+4810.881 key-press-event 118 Insert 0
+4810.883 key-release-event 118 Insert 0
+4810.884 pty 1b5b327e b'\x1b[2~'
+4810.886 key-release-event 50 Shift_L 0
+4811.598 focus-out-event
+4811.812 focus-in-event
+4812.199 focus-out-event
+4812.254 focus-in-event
+4812.392 key-press-event 50 Shift_L 1
+4812.394 key-press-event 118 Insert 0
+4812.396 key-release-event 118 Insert 0
+4812.396 pty 1b5b327e b'\x1b[2~'
+4812.397 key-release-event 50 Shift_L 0
+4812.898 focus-out-event
+4813.036 focus-in-event
+4813.547 focus-out-event
+4813.638 focus-in-event
+4813.64 key-press-event 50 Shift_L 0
+4813.649 key-press-event 118 Insert 1
+4813.703 key-release-event 118 Insert 1
+4813.944 key-release-event 50 Shift_L 1
+4813.969 pty 636f6f6b207468652061737061726167757320696e2073616c742077617465 b'cook the asparagus in salt wate'
+4814.097 toggle off
+4814.307 focus-out-event
+4814.462 focus-in-event
+4814.831 focus-out-event
+4814.943 focus-in-event
+4815.044 key-press-event 50 Shift_L 1
+4815.05 key-press-event 118 Insert 1
+4815.054 key-release-event 118 Insert 0
+4815.058 key-release-event 50 Shift_L 0
+4815.198 pty 722c20647261696e20616e64206368696c b'r, drain and chil'
+4815.491 focus-out-event
+4815.856 focus-in-event
+4816.294 focus-out-event
+4816.346 focus-in-event
+4816.421 key-press-event 50 Shift_L 1
+4816.428 key-press-event 118 Insert 0
+4816.43 key-release-event 118 Insert 0
+4816.431 pty 1b5b327e b'\x1b[2~'
+4816.432 key-release-event 50 Shift_L 0
+4816.788 focus-out-event
+4816.954 focus-in-event
+4817.202 focus-out-event
+4817.248 focus-in-event
+4817.332 key-press-event 50 Shift_L 1
+4817.336 key-press-event 118 Insert 1
+4817.341 key-release-event 118 Insert 0
+4817.35 key-release-event 50 Shift_L 0
+4817.471 pty 2e b'.'
+4817.742 focus-out-event
+4817.92 focus-in-event
+4818.185 focus-out-event
+4818.246 focus-in-event
+4818.347 key-press-event 50 Shift_L 1
+4818.354 key-press-event 118 Insert 0
+4818.358 key-release-event 118 Insert 0
+4818.36 pty 1b5b327e b'\x1b[2~'
+4818.361 key-release-event 50 Shift_L 0
+4828.65 toggle on
+4836.581 focus-out-event
+4836.844 focus-in-event
+4837.324 focus-out-event
+4837.539 focus-in-event
+4837.723 key-press-event 50 Shift_L 1
+4837.73 key-press-event 118 Insert 0
+4837.735 key-release-event 118 Insert 0
+4837.738 pty 1b5b327e b'\x1b[2~'
+4837.742 key-release-event 50 Shift_L 0
+4838.35 focus-out-event
+4838.62 focus-in-event
+4839.183 focus-out-event
+4839.221 focus-in-event
+4839.333 key-press-event 50 Shift_L 1
+4839.348 key-press-event 118 Insert 0
+4839.357 key-release-event 118 Insert 0
+4839.358 pty 1b5b327e b'\x1b[2~'
+4839.359 key-release-event 50 Shift_L 0
+4840.029 focus-out-event
+4840.329 focus-in-event
+4840.828 focus-out-event
+4840.92 focus-in-event
+4841.032 key-press-event 50 Shift_L 1
+4841.038 key-press-event 118 Insert 0
+4841.04 pty 1b5b327e b'\x1b[2~'
+4841.041 key-release-event 118 Insert 0
+4841.043 key-release-event 50 Shift_L 0
+4841.591 focus-out-event
+4841.847 focus-in-event
+4842.512 focus-out-event
+4842.61 focus-in-event
+4842.93 toggle off
+4842.966 key-press-event 50 Shift_L 1
+4842.978 key-press-event 118 Insert 1
+4843.006 key-release-event 118 Insert 1
+4843.011 key-release-event 50 Shift_L 0
+4843.174 pty 67757320696e2073616c7465642077617465 b'gus in salted wate'
+4843.452 focus-out-event
+4843.735 focus-in-event
+4844.07 focus-out-event
+4844.148 focus-in-event
+4844.153 key-press-event 50 Shift_L 0
+4844.235 key-press-event 118 Insert 1
+4844.247 key-release-event 118 Insert 0
+4844.249 key-release-event 50 Shift_L 0
+4844.393 pty 7220647261696e20616e64206368696c b'r drain and chil'
+4845.166 focus-out-event
+4845.322 focus-in-event
+4845.588 focus-out-event
+4845.636 focus-in-event
+4845.74 key-press-event 50 Shift_L 1
+4845.745 key-press-event 118 Insert 0
+4845.748 key-release-event 118 Insert 0
+4845.748 pty 1b5b327e b'\x1b[2~'
+4845.75 key-release-event 50 Shift_L 0
+4846.128 focus-out-event
+4846.288 focus-in-event
+4846.544 focus-out-event
+4846.587 focus-in-event
+4846.648 key-press-event 50 Shift_L 1
+4846.65 key-press-event 118 Insert 1
+4846.653 key-release-event 118 Insert 1
+4846.656 key-release-event 50 Shift_L 0
+4846.773 pty 20 b' '
+4857.399 focus-in-event
+== the speech model
+finish 'Asparagus salad cook the asparagus in salt water, drain and chill.'
+cancel None
+finish 'Asparagus salad cook the asparagus in salted water drain and chill.'
+finish 'Asparagus salad cook the asparagus in salt water, drain and chill.'
+finish 'Asparagus salad the asparagus in salted water drain and chill.'

@@ -1,0 +1,45 @@
+== capsopt-on-released.log: dictations 1 (and 0 interrupted) recognized 1 arrived whole 0 plain Inserts 4
+   said 'Go do you hear?' 
+   got  '\x1b[2~\x1b[2~\x1b[2~\x1b[2~'
+7448.526 connected wayland-0 vte
+7449.055 focus-in-event
+7454.72 toggle on
+7463.533 focus-out-event
+7463.815 focus-in-event
+7464.51 focus-out-event
+7464.622 focus-in-event
+7465.635 toggle off
+7465.726 key-press-event 50 Caps_Lock 2
+7465.822 key-press-event 118 Insert 0
+7465.836 key-release-event 118 Insert 0
+7465.842 pty 1b5b327e b'\x1b[2~'
+7465.844 key-release-event 50 Shift_L 0
+7466.315 focus-out-event
+7466.582 focus-in-event
+7466.975 focus-out-event
+7467.063 focus-in-event
+7467.383 key-press-event 50 Caps_Lock 1
+7467.391 key-press-event 118 Insert 0
+7467.403 key-release-event 118 Insert 0
+7467.419 pty 1b5b327e b'\x1b[2~'
+7467.424 key-release-event 50 Shift_L 0
+7468.24 focus-out-event
+7468.398 focus-in-event
+7468.678 focus-out-event
+7468.721 focus-in-event
+7468.803 key-press-event 50 Caps_Lock 1
+7468.806 key-press-event 118 Insert 0
+7468.807 key-release-event 118 Insert 0
+7468.808 pty 1b5b327e b'\x1b[2~'
+7468.81 key-release-event 50 Shift_L 0
+7469.176 focus-out-event
+7469.356 focus-in-event
+7469.657 focus-out-event
+7469.701 focus-in-event
+7469.791 key-press-event 50 Caps_Lock 1
+7469.793 key-press-event 118 Insert 0
+7469.795 key-release-event 118 Insert 0
+7469.796 pty 1b5b327e b'\x1b[2~'
+7469.797 key-release-event 50 Shift_L 0
+== the speech model
+finish 'Go do you hear?'

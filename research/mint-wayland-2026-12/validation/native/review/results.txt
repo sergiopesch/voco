@@ -1,0 +1,60 @@
+Each line is what verdict.py says of the trace of that name. final is the third round's code. early is
+the same but for Shift, which came up at once when any program read PRIMARY. ibus rows ran with IBus,
+45 or 150 being VOCO's engine taking that many ms a key; the others ran with Fcitx 5.
+back-to-back-early: asked 40 dispatched 40 arrived 40 missing [] plain-insert 0 other b''
+caps-off-master: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+caps-off-early: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+caps-on-master: asked 10 dispatched 10 arrived 8 missing [0, 2] plain-insert 2 other b''
+caps-on-early: asked 10 dispatched 0 arrived 0 missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] plain-insert 0 other b''
+caps-on-stock-early: asked 10 dispatched 10 arrived 10 missing [] plain-insert 0 other b''
+chord0-alt-final: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b''
+chord0-alt-early: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b''
+chord0-super-final: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b''
+chord0-super-early: asked 8 dispatched 8 arrived 8 missing [] plain-insert 0 other b'T'
+ibus-busy-master: asked 25 dispatched 25 arrived 3 missing [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 21, 22, 23, 24] plain-insert 22 other b''
+ibus-busy-final: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+ibus-us-final: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+ibus150-final: asked 15 dispatched 15 arrived 15 missing [] plain-insert 0 other b''
+ibus150-early: asked 15 dispatched 15 arrived 15 missing [] plain-insert 0 other b''
+ibus150-reader.1-final: asked 15 dispatched 15 arrived 6 missing [2, 4, 6, 7, 9, 11, 12, 13, 14] plain-insert 9 other b''
+ibus150-reader.1-early: asked 15 dispatched 15 arrived 14 missing [10] plain-insert 1 other b''
+ibus150-reader1-early: asked 15 dispatched 15 arrived 15 missing [] plain-insert 0 other b''
+ibus45-early: asked 15 dispatched 15 arrived 15 missing [] plain-insert 0 other b''
+ibus45-reader.1-final: asked 15 dispatched 15 arrived 14 missing [0] plain-insert 1 other b''
+ibus45-reader.1-early: asked 15 dispatched 15 arrived 12 missing [2, 8, 14] plain-insert 3 other b''
+ibus45-reader1-final: asked 15 dispatched 15 arrived 15 missing [] plain-insert 0 other b''
+ibus45-reader1-early: asked 15 dispatched 15 arrived 14 missing [13] plain-insert 1 other b''
+reader-e5e5a191: asked 40 dispatched 40 arrived 39 missing [0] plain-insert 0 other b''
+reader-early: asked 40 dispatched 40 arrived 40 missing [] plain-insert 0 other b''
+us-early: asked 25 dispatched 25 arrived 25 missing [] plain-insert 0 other b''
+
+Shortcut presses and the commands they ran:
+chord0-super-early: presses 24 commands 23
+chord0-alt-early: presses 20 commands 20
+chord0-super-final: presses 24 commands 24
+chord0-alt-final: presses 20 commands 20
+
+The load of the busy rows:
+ 19:26:05 up 14 min,  1 user,  load average: 4.11, 2.33, 1.39
+ 19:30:23 up 18 min,  1 user,  load average: 9.74, 6.70, 3.46
+busy processes: 8
+
+The Caps Lock light around each Caps Lock run:
+caps off:
+/sys/class/leds/input1::capslock 0
+caps-off-master:
+caps on:
+/sys/class/leds/input1::capslock 1
+caps-on-master:
+after:
+/sys/class/leds/input1::capslock 0
+caps off:
+/sys/class/leds/input1::capslock 0
+caps-off-early:
+caps on:
+/sys/class/leds/input1::capslock 1
+caps-on-early:
+after:
+/sys/class/leds/input1::capslock 1
+/sys/class/leds/input1::capslock 1
+caps-on-stock-early:

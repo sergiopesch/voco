@@ -65,7 +65,7 @@ system and GNOME version it ran on.
 | --- | --- | --- |
 | Source and package checks | Unit tests; the package scripts' tests; the installer's APT and DNF steps against stand-in package managers; the package verifiers | Hosted CI on Ubuntu 24.04, for every change. For each release, both verifiers run on the signing computer, the RPM's against the Debian package. |
 | Dependencies and speech runtime | VOCO's package dependencies, installed by the system's own package names, then the speech runtime, IBus and worker protocol tests and the Nemotron accuracy baseline on that system's Python | Hosted CI, in Debian 13 and Fedora 44 containers, for every change. No package is built or installed there. |
-| Isolated desktop sessions | The app, the GNOME companion and real apps in private Xvfb, headless Weston and GNOME Shell sessions, with synthetic audio | Hosted CI, for every change: nested GNOME 46 on Ubuntu 24.04, and the companion on headless GNOME 50 on Ubuntu 26.04. The companion's harness also runs GNOME 48 nested on a computer that has it. |
+| Isolated desktop sessions | The app, the GNOME companion and real apps in private Xvfb, headless Weston and GNOME Shell sessions, with synthetic audio | Hosted CI, for every change: nested GNOME 46 on Ubuntu 24.04, the companion on headless GNOME 50 on Ubuntu 26.04 and GNOME 51 in a Fedora 45 container, and the snap's portal code on GNOME 50. The companion's harness also runs GNOME 48 nested on a computer that has it. |
 | Native installation | Installing the package with APT or DNF, then `voco --check-desktop-input`. On Fedora 44 also the speech worker and removal, with SELinux enforcing; none of these steps raises a denial. | For each release, the Debian package on the signing computer and the RPM on Fedora 44 |
 | Physical audio and real sessions | The [manual acceptance](../testing/README.md#manual-acceptance) check: a physical microphone, dictation into real apps, the tray or the panel | A Linux desktop, before each release |
 
@@ -103,7 +103,7 @@ it never touches a service that someone else set up.
 | | Wayland | X11 |
 | --- | --- | --- |
 | Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
-| Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME | `xclip` |
+| Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME and Cinnamon | `xclip` |
 | Paste keys | The GNOME companion while it's attached (version 17 and later); on Hyprland, Hyprland itself; in Sway, a keyboard VOCO makes in Sway; otherwise VOCO's virtual keyboard through `/dev/uinput`. The snap uses GNOME's RemoteDesktop portal | VOCO's own connection to the X server, through XTEST |
 | Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
 
@@ -118,10 +118,10 @@ On Wayland, VOCO sends the keys through its
 [virtual keyboard](#wayland-paste-keys), except where the GNOME companion,
 Hyprland or Sway sends them for it. On X11 it sends them through the
 X server's XTEST extension, on its own connection, and reads the held
-modifiers once more just before Insert. On GNOME under Wayland with
-`DISPLAY` set, the clipboard goes through `xclip` and XWayland, because GNOME
-lacks the data-control protocol and `wl-copy` would need a temporary window that
-takes focus.
+modifiers once more just before Insert. On GNOME and Cinnamon under
+Wayland with `DISPLAY` set, the clipboard goes through `xclip` and XWayland,
+because they lack the data-control protocol and `wl-copy` would need a temporary
+window that takes focus.
 
 Desktop dictation starts only when [desktop input](#check-desktop-input) is
 ready. Otherwise VOCO notifies "Dictation setup incomplete" with the reason, the
@@ -141,6 +141,8 @@ message under **My words are not appearing**.
 | Desktop input helpers are ready. VOCO pastes into whichever app has keyboard focus. | Everything VOCO can check is in place. |
 | VOCO can't open /dev/uinput, so it can't send the paste keys. … | VOCO can't open `/dev/uinput` for reading and writing, usually because your session doesn't have [access](#access-to-devuinput) yet. |
 | Pasting on … requires: … | A helper program is missing. Install its package. |
+| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. |
+| With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | The same, but only while that lock is on. |
 | Desktop paste is not enabled. | `VOCO_DESKTOP_PASTE=0` is set in VOCO's environment. |
 
 <!-- VOCO 2026.0.59 and earlier link here by this anchor. -->
@@ -150,12 +152,12 @@ message under **My words are not appearing**.
 
 On Wayland, VOCO presses the paste keys through its own virtual keyboard, a
 device named "VOCO virtual keyboard" that it creates on `/dev/uinput`, the
-kernel's interface for virtual input devices. The keyboard has two keys: Shift
-and Insert. VOCO creates it when it starts in a Wayland session, so
-the compositor has added it long before the first paste, and keeps it until VOCO
-quits; the kernel then removes it and releases any key it still held. If VOCO
-can't create it at startup, it tries again before each paste. X11 sessions
-need no device: VOCO sends the keys through the X server.
+kernel's interface for virtual input devices. The keyboard has two keys, Shift
+and Insert, and on Cinnamon the right Shift too. VOCO creates it when it starts
+in a Wayland session, so the compositor has added it long before the first paste,
+and keeps it until VOCO quits; the kernel then removes it and releases any key it
+still held. If VOCO can't create it at startup, it tries again before each paste.
+X11 sessions need no device: VOCO sends the keys through the X server.
 
 On GNOME with the [companion](../../integrations/gnome/README.md) attached, the
 companion presses the paste keys instead, from a keyboard of its own inside GNOME
@@ -167,7 +169,12 @@ screen, so it can't type there. VOCO still needs access to `/dev/uinput`, which
 setup checks, because its own keyboard types whenever the companion isn't
 attached.
 
-Each paste is Shift+Insert, sent as separate key events 12 ms apart. Spaces
+Each paste is Shift+Insert, sent as separate key events 12 ms apart; in Cinnamon
+on Wayland, Shift stays down until the app has read the paste, for 1 s at most,
+and VOCO uses the right Shift where your layout gives the left one another job,
+such as switching layouts. Where your layout leaves neither Shift key to paste
+with, VOCO types nothing and says so. The option that makes Shift cancel Caps
+Lock does that only while Caps Lock is on. Spaces
 travel inside the pasted text, never at a paste's edge, because Chromium's
 address bar strips the spaces around pasted text and its rich-text fields turn
 a space pasted alone into a no-break space. So while you speak, each

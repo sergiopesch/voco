@@ -265,7 +265,7 @@ compositor sends the keys for VOCO:
 | Session | Keys | Clipboard | Setup |
 | --- | --- | --- | --- |
 | X11 | VOCO, through the X server's XTEST extension | `xclip` | None; the package depends on `xclip` |
-| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | `wl-copy`, or `xclip` on GNOME | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
+| Wayland | VOCO's virtual keyboard, the GNOME panel, or on Hyprland and Sway the compositor | `wl-copy`, or `xclip` on GNOME and Cinnamon | [Access to `/dev/uinput`](#wayland-paste-keys), from the package's udev rule |
 
 To check, run `voco --check-desktop-input`. It doesn't record, copy or type
 anything.
@@ -323,6 +323,7 @@ second binding for Shift+F8.
 | --- | --- |
 | GNOME | Settings → Keyboard → View and Customize Shortcuts → Custom Shortcuts. Add `voco --toggle` for F8, and a second entry for Shift+F8. |
 | KDE Plasma | System Settings → Keyboard → Shortcuts. Add the command `voco --toggle`, then assign F8 and Shift+F8. |
+| Cinnamon | System Settings → Keyboard → Shortcuts → Custom Shortcuts. Add the command `voco --toggle`, then give it both F8 and Shift+F8. |
 | Sway (`~/.config/sway/config`) | `bindsym F8 exec voco --toggle` and `bindsym Shift+F8 exec voco --toggle`. Sway can't ignore modifiers, so it needs both lines. |
 | Hyprland (`hyprland.lua`) | `hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true })` |
 | Hyprland (`hyprland.conf`, which a first start writes) | `bind = , F8, exec, voco --toggle` and `bind = SHIFT, F8, exec, voco --toggle` |

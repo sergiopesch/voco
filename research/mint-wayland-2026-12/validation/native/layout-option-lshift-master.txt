@@ -1,0 +1,130 @@
+LAB 000 dispatched copy 743 keys 61
+LAB 001 dispatched copy 753 keys 83
+LAB 002 dispatched copy 637 keys 86
+LAB 003 dispatched copy 748 keys 68
+LAB 004 dispatched copy 852 keys 59
+LAB 005 dispatched copy 834 keys 109
+LAB 006 dispatched copy 837 keys 107
+LAB 007 dispatched copy 683 keys 78
+LAB 008 dispatched copy 589 keys 64
+LAB 009 dispatched copy 636 keys 60
+LAB 010 dispatched copy 577 keys 72
+LAB 011 dispatched copy 610 keys 60
+LAB 012 dispatched copy 502 keys 68
+LAB 013 dispatched copy 576 keys 62
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 603 filtered out; finished in 27.38s
+
+2599.759 connected wayland-0 vte
+2600.362 focus-in-event
+2610.951 focus-out-event
+2611.138 focus-in-event
+2611.399 focus-out-event
+2611.428 focus-in-event
+2611.753 key-press-event 118 Insert 0
+2611.788 key-release-event 118 Insert 0
+2611.791 pty 1b5b327e b'\x1b[2~'
+2611.793 key-release-event 50 ISO_Next_Group 0
+2612.621 focus-out-event
+2612.822 focus-in-event
+2613.11 focus-out-event
+2613.158 focus-in-event
+2613.323 key-press-event 118 Insert 0
+2613.326 key-release-event 118 Insert 0
+2613.327 pty 1b5b327e b'\x1b[2~'
+2613.329 key-release-event 50 ISO_Next_Group 0
+2614.252 focus-out-event
+2614.405 focus-in-event
+2614.622 focus-out-event
+2614.668 focus-in-event
+2614.815 key-press-event 118 Insert 0
+2614.818 key-release-event 118 Insert 0
+2614.819 pty 1b5b327e b'\x1b[2~'
+2614.82 key-release-event 50 ISO_Next_Group 0
+2615.837 focus-out-event
+2616.003 focus-in-event
+2616.277 focus-out-event
+2616.302 focus-in-event
+2616.441 key-press-event 118 Insert 0
+2616.443 key-release-event 118 Insert 0
+2616.444 pty 1b5b327e b'\x1b[2~'
+2616.446 key-release-event 50 ISO_Next_Group 0
+2617.522 focus-out-event
+2617.704 focus-in-event
+2618.03 focus-out-event
+2618.093 focus-in-event
+2618.22 key-press-event 118 Insert 0
+2618.222 key-release-event 118 Insert 0
+2618.223 pty 1b5b327e b'\x1b[2~'
+2618.224 key-release-event 50 ISO_Next_Group 0
+2619.226 focus-out-event
+2619.427 focus-in-event
+2619.716 focus-out-event
+2619.823 focus-in-event
+2620.052 key-press-event 118 Insert 0
+2620.057 key-release-event 118 Insert 0
+2620.059 pty 1b5b327e b'\x1b[2~'
+2620.061 key-release-event 50 ISO_Next_Group 0
+2621.113 focus-out-event
+2621.311 focus-in-event
+2621.629 focus-out-event
+2621.726 focus-in-event
+2621.964 key-press-event 118 Insert 0
+2621.966 pty 1b5b327e b'\x1b[2~'
+2621.974 key-release-event 118 Insert 0
+2621.975 key-release-event 50 ISO_Next_Group 0
+2622.901 focus-out-event
+2623.072 focus-in-event
+2623.334 focus-out-event
+2623.366 focus-in-event
+2623.513 key-press-event 118 Insert 0
+2623.515 key-release-event 118 Insert 0
+2623.516 pty 1b5b327e b'\x1b[2~'
+2623.517 key-release-event 50 ISO_Next_Group 0
+2624.423 focus-out-event
+2624.586 focus-in-event
+2624.809 focus-out-event
+2624.839 focus-in-event
+2624.956 key-press-event 118 Insert 0
+2624.958 key-release-event 118 Insert 0
+2624.959 pty 1b5b327e b'\x1b[2~'
+2624.96 key-release-event 50 ISO_Next_Group 0
+2625.93 focus-out-event
+2626.056 focus-in-event
+2626.277 focus-out-event
+2626.316 focus-in-event
+2626.432 key-press-event 118 Insert 0
+2626.434 key-release-event 118 Insert 0
+2626.436 pty 1b5b327e b'\x1b[2~'
+2626.436 key-release-event 50 ISO_Next_Group 0
+2627.347 focus-out-event
+2627.478 focus-in-event
+2627.714 focus-out-event
+2627.741 focus-in-event
+2627.869 key-press-event 118 Insert 0
+2627.872 key-release-event 118 Insert 0
+2627.873 pty 1b5b327e b'\x1b[2~'
+2627.874 key-release-event 50 ISO_Next_Group 0
+2628.807 focus-out-event
+2628.939 focus-in-event
+2629.17 focus-out-event
+2629.199 focus-in-event
+2629.321 key-press-event 118 Insert 0
+2629.324 key-release-event 118 Insert 0
+2629.325 pty 1b5b327e b'\x1b[2~'
+2629.326 key-release-event 50 ISO_Next_Group 0
+2630.228 focus-out-event
+2630.346 focus-in-event
+2630.532 focus-out-event
+2630.573 focus-in-event
+2630.682 key-press-event 118 Insert 0
+2630.685 key-release-event 118 Insert 0
+2630.685 pty 1b5b327e b'\x1b[2~'
+2630.686 key-release-event 50 ISO_Next_Group 0
+2631.584 focus-out-event
+2631.732 focus-in-event
+2631.954 focus-out-event
+2631.985 focus-in-event
+2632.089 key-press-event 118 Insert 0
+2632.093 key-release-event 118 Insert 0
+2632.094 pty 1b5b327e b'\x1b[2~'
+2632.095 key-release-event 50 ISO_Next_Group 0

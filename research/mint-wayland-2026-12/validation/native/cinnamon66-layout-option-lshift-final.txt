@@ -1,0 +1,54 @@
+LAB 000 dispatched copy 165 keys 134
+LAB 001 dispatched copy 171 keys 82
+LAB 002 dispatched copy 166 keys 74
+LAB 003 dispatched copy 157 keys 72
+LAB 004 dispatched copy 160 keys 71
+LAB 005 dispatched copy 224 keys 76
+LAB 006 dispatched copy 164 keys 74
+LAB 007 dispatched copy 161 keys 74
+LAB 008 dispatched copy 167 keys 72
+LAB 009 dispatched copy 165 keys 71
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 15.68s
+
+231.829 connected wayland-0 vte
+232.065 focus-in-event
+243.242 key-press-event 118 Insert 1
+243.285 key-release-event 118 Insert 1
+243.304 pty 766f636f2d3030302e b'voco-000.'
+243.306 key-release-event 62 Shift_R 1
+244.332 key-press-event 118 Insert 1
+244.344 key-release-event 118 Insert 1
+244.347 pty 766f636f2d3030312e b'voco-001.'
+244.353 key-release-event 62 Shift_R 1
+245.364 key-press-event 118 Insert 1
+245.372 key-release-event 118 Insert 1
+245.376 pty 766f636f2d3030322e b'voco-002.'
+245.386 key-release-event 62 Shift_R 1
+246.388 key-press-event 118 Insert 1
+246.4 key-release-event 118 Insert 1
+246.402 pty 766f636f2d3030332e b'voco-003.'
+246.408 key-release-event 62 Shift_R 1
+247.404 key-press-event 118 Insert 1
+247.414 pty 766f636f2d3030342e b'voco-004.'
+247.416 key-release-event 118 Insert 1
+247.427 key-release-event 62 Shift_R 1
+248.503 key-press-event 118 Insert 1
+248.515 pty 766f636f2d3030352e b'voco-005.'
+248.518 key-release-event 118 Insert 1
+248.525 key-release-event 62 Shift_R 1
+249.539 key-press-event 118 Insert 1
+249.547 key-release-event 118 Insert 1
+249.552 pty 766f636f2d3030362e b'voco-006.'
+249.562 key-release-event 62 Shift_R 1
+250.562 key-press-event 118 Insert 1
+250.574 pty 766f636f2d3030372e b'voco-007.'
+250.576 key-release-event 118 Insert 1
+250.585 key-release-event 62 Shift_R 1
+251.601 key-press-event 118 Insert 1
+251.61 key-release-event 118 Insert 1
+251.612 pty 766f636f2d3030382e b'voco-008.'
+251.621 key-release-event 62 Shift_R 1
+252.626 key-press-event 118 Insert 1
+252.635 pty 766f636f2d3030392e b'voco-009.'
+252.639 key-release-event 118 Insert 1
+252.649 key-release-event 62 Shift_R 1

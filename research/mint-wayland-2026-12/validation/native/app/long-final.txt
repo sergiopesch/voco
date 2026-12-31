@@ -1,0 +1,285 @@
+== long-final.log: dictations 5 (and 0 interrupted) recognized 5 arrived whole 5 plain Inserts 0
+4049.786 connected wayland-0 vte
+4050.397 focus-out-event
+4050.408 focus-in-event
+4057.219 toggle on
+4065.822 key-press-event 50 Shift_L 1
+4065.869 key-press-event 118 Insert 1
+4065.893 key-release-event 118 Insert 1
+4066.04 pty 4173706172616775 b'Asparagu'
+4066.063 key-release-event 50 Shift_L 1
+4066.644 key-press-event 50 Shift_L 1
+4066.651 key-press-event 118 Insert 1
+4066.707 key-release-event 118 Insert 1
+4066.782 pty 732073616c61 b's sala'
+4066.792 key-release-event 50 Shift_L 1
+4067.356 key-press-event 50 Shift_L 1
+4067.474 key-press-event 118 Insert 1
+4067.487 key-release-event 118 Insert 1
+4067.547 pty 64 b'd'
+4067.587 key-release-event 50 Shift_L 1
+4068.08 key-press-event 50 Shift_L 1
+4068.163 key-press-event 118 Insert 1
+4068.198 key-release-event 118 Insert 1
+4068.259 pty 20 b' '
+4068.29 key-release-event 50 Shift_L 1
+4069.14 key-press-event 50 Shift_L 1
+4069.151 key-press-event 118 Insert 1
+4069.188 key-release-event 118 Insert 1
+4069.235 pty 636f6f6b20746865206173706172616775 b'cook the asparagu'
+4069.258 key-release-event 50 Shift_L 1
+4069.841 key-press-event 50 Shift_L 1
+4069.863 key-press-event 118 Insert 1
+4069.871 key-release-event 118 Insert 1
+4069.883 pty 7320696e2073616c7465642077617465 b's in salted wate'
+4069.943 key-release-event 50 Shift_L 1
+4070.616 key-press-event 50 Shift_L 1
+4070.658 key-press-event 118 Insert 1
+4070.664 key-release-event 118 Insert 1
+4070.741 pty 7220647261696e20616e b'r drain an'
+4070.759 key-release-event 50 Shift_L 1
+4071.055 toggle off
+4071.461 key-press-event 50 Shift_L 1
+4071.471 key-press-event 118 Insert 1
+4071.492 key-release-event 118 Insert 1
+4071.495 pty 64206368696c b'd chil'
+4071.552 key-release-event 50 Shift_L 1
+4073.107 key-press-event 50 Shift_L 1
+4073.116 key-press-event 118 Insert 1
+4073.13 key-release-event 118 Insert 1
+4073.133 pty 6c2e b'l.'
+4073.201 key-release-event 50 Shift_L 1
+4073.684 key-press-event 50 Shift_L 1
+4073.693 key-press-event 118 Insert 1
+4073.707 pty 20 b' '
+4073.71 key-release-event 118 Insert 1
+4073.772 key-release-event 50 Shift_L 1
+4085.752 toggle on
+4093.66 key-press-event 50 Shift_L 1
+4093.669 key-press-event 118 Insert 1
+4093.682 key-release-event 118 Insert 1
+4093.716 pty 4173706172616775 b'Asparagu'
+4093.744 key-release-event 50 Shift_L 1
+4094.492 key-press-event 50 Shift_L 1
+4094.495 key-press-event 118 Insert 1
+4094.5 key-release-event 118 Insert 1
+4094.518 pty 732073616c61 b's sala'
+4094.558 key-release-event 50 Shift_L 1
+4095.344 key-press-event 50 Shift_L 1
+4095.354 key-press-event 118 Insert 1
+4095.389 key-release-event 118 Insert 1
+4095.391 pty 64 b'd'
+4095.436 key-release-event 50 Shift_L 1
+4096.231 key-press-event 50 Shift_L 1
+4096.24 key-press-event 118 Insert 1
+4096.263 key-release-event 118 Insert 1
+4096.268 pty 20 b' '
+4096.296 key-release-event 50 Shift_L 1
+4096.968 key-press-event 50 Shift_L 1
+4097.007 key-press-event 118 Insert 1
+4097.091 key-release-event 118 Insert 1
+4097.17 pty 636f6f6b20746865206173706172616775 b'cook the asparagu'
+4097.273 key-release-event 50 Shift_L 1
+4097.84 key-press-event 50 Shift_L 0
+4097.925 key-press-event 118 Insert 1
+4097.931 key-release-event 118 Insert 1
+4097.955 pty 7320696e2073616c7465 b's in salte'
+4097.971 key-release-event 50 Shift_L 1
+4098.666 key-press-event 50 Shift_L 1
+4098.687 key-press-event 118 Insert 1
+4098.693 key-release-event 118 Insert 1
+4098.712 pty 642077617465 b'd wate'
+4098.745 key-release-event 50 Shift_L 1
+4099.589 toggle off
+4099.931 key-press-event 50 Shift_L 1
+4099.938 key-press-event 118 Insert 1
+4099.954 key-release-event 118 Insert 1
+4099.957 pty 722c207261696e20616e64206368696c b'r, rain and chil'
+4100.018 key-release-event 50 Shift_L 1
+4100.557 key-press-event 50 Shift_L 1
+4100.568 key-press-event 118 Insert 1
+4100.58 key-release-event 118 Insert 1
+4100.586 pty 6c b'l'
+4100.694 key-release-event 50 Shift_L 1
+4101.546 key-press-event 50 Shift_L 1
+4101.564 key-press-event 118 Insert 1
+4101.577 pty 2e b'.'
+4101.582 key-release-event 118 Insert 1
+4101.637 key-release-event 50 Shift_L 1
+4102.116 key-press-event 50 Shift_L 1
+4102.127 key-press-event 118 Insert 1
+4102.144 key-release-event 118 Insert 1
+4102.145 pty 20 b' '
+4102.207 key-release-event 50 Shift_L 1
+4114.197 toggle on
+4122.891 key-press-event 50 Shift_L 1
+4122.908 key-press-event 118 Insert 1
+4122.912 key-release-event 118 Insert 1
+4122.925 pty 417370617261 b'Aspara'
+4122.971 key-release-event 50 Shift_L 1
+4123.836 key-press-event 50 Shift_L 1
+4123.852 key-press-event 118 Insert 1
+4123.869 pty 6769632073616c61 b'gic sala'
+4123.872 key-release-event 118 Insert 1
+4123.933 key-release-event 50 Shift_L 1
+4124.836 key-press-event 50 Shift_L 1
+4124.892 key-press-event 118 Insert 1
+4124.896 key-release-event 118 Insert 1
+4124.921 pty 64 b'd'
+4124.944 key-release-event 50 Shift_L 1
+4125.708 key-press-event 50 Shift_L 1
+4125.728 key-press-event 118 Insert 1
+4125.735 key-release-event 118 Insert 1
+4125.759 pty 20 b' '
+4125.847 key-release-event 50 Shift_L 1
+4126.626 key-press-event 50 Shift_L 1
+4126.64 key-press-event 118 Insert 1
+4126.694 pty 636f6f6b20746865206173706172616775 b'cook the asparagu'
+4126.718 key-release-event 118 Insert 1
+4126.791 key-release-event 50 Shift_L 1
+4127.506 key-press-event 50 Shift_L 1
+4127.508 key-press-event 118 Insert 1
+4127.538 key-release-event 118 Insert 1
+4127.607 pty 7320696e207361 b's in sa'
+4127.687 key-release-event 50 Shift_L 1
+4128.576 key-press-event 50 Shift_L 1
+4128.591 key-press-event 118 Insert 1
+4128.6 toggle off
+4128.619 key-release-event 118 Insert 1
+4128.623 pty 6c7465642077617465 b'lted wate'
+4128.68 key-release-event 50 Shift_L 1
+4129.25 key-press-event 50 Shift_L 1
+4129.26 key-press-event 118 Insert 1
+4129.279 key-release-event 118 Insert 1
+4129.284 pty 722c20647261696e20616e642067696c b'r, drain and gil'
+4129.354 key-release-event 50 Shift_L 1
+4130.97 key-press-event 50 Shift_L 1
+4130.983 key-press-event 118 Insert 1
+4130.99 key-release-event 118 Insert 1
+4130.997 pty 6c2e b'l.'
+4131.065 key-release-event 50 Shift_L 1
+4131.536 key-press-event 50 Shift_L 1
+4131.542 key-press-event 118 Insert 1
+4131.561 pty 20 b' '
+4131.565 key-release-event 118 Insert 1
+4131.626 key-release-event 50 Shift_L 1
+4143.152 toggle on
+4151.291 key-press-event 50 Shift_L 1
+4151.294 key-press-event 118 Insert 1
+4151.299 key-release-event 118 Insert 1
+4151.325 pty 4173706172616775 b'Asparagu'
+4151.362 key-release-event 50 Shift_L 1
+4152.094 key-press-event 50 Shift_L 1
+4152.114 key-press-event 118 Insert 1
+4152.123 key-release-event 118 Insert 1
+4152.135 pty 732073616c61 b's sala'
+4152.182 key-release-event 50 Shift_L 1
+4153.035 key-press-event 50 Shift_L 0
+4153.053 key-press-event 118 Insert 1
+4153.077 key-release-event 118 Insert 1
+4153.087 pty 64 b'd'
+4153.138 key-release-event 50 Shift_L 1
+4153.754 key-press-event 50 Shift_L 1
+4153.756 key-press-event 118 Insert 1
+4153.764 key-release-event 118 Insert 1
+4153.777 pty 20 b' '
+4153.811 key-release-event 50 Shift_L 1
+4154.793 key-press-event 50 Shift_L 1
+4154.815 key-press-event 118 Insert 1
+4154.818 key-release-event 118 Insert 1
+4154.842 pty 636f6f6b20746865206173706172616775 b'cook the asparagu'
+4154.866 key-release-event 50 Shift_L 1
+4155.592 key-press-event 50 Shift_L 1
+4155.618 key-press-event 118 Insert 1
+4155.623 key-release-event 118 Insert 1
+4155.634 pty 7320696e2073616c7465642077617465 b's in salted wate'
+4155.702 key-release-event 50 Shift_L 1
+4156.429 key-press-event 50 Shift_L 1
+4156.438 key-press-event 118 Insert 1
+4156.469 key-release-event 118 Insert 1
+4156.47 pty 722c2064726169 b'r, drai'
+4156.501 key-release-event 50 Shift_L 1
+4157.201 toggle off
+4157.299 key-press-event 50 Shift_L 0
+4157.342 key-press-event 118 Insert 1
+4157.354 key-release-event 118 Insert 1
+4157.361 pty 6e20616e64206368696c b'n and chil'
+4157.527 key-release-event 50 Shift_L 1
+4157.999 key-press-event 50 Shift_L 1
+4158.01 key-press-event 118 Insert 1
+4158.02 key-release-event 118 Insert 1
+4158.034 pty 6c b'l'
+4158.078 key-release-event 50 Shift_L 1
+4159.209 key-press-event 50 Shift_L 1
+4159.221 key-press-event 118 Insert 1
+4159.238 key-release-event 118 Insert 1
+4159.241 pty 2e b'.'
+4159.303 key-release-event 50 Shift_L 1
+4159.792 key-press-event 50 Shift_L 1
+4159.803 key-press-event 118 Insert 1
+4159.814 key-release-event 118 Insert 1
+4159.819 pty 20 b' '
+4159.88 key-release-event 50 Shift_L 1
+4171.743 toggle on
+4179.359 key-press-event 50 Shift_L 1
+4179.376 key-press-event 118 Insert 1
+4179.38 key-release-event 118 Insert 1
+4179.394 pty 4173706172616775 b'Asparagu'
+4179.453 key-release-event 50 Shift_L 1
+4180.181 key-press-event 50 Shift_L 1
+4180.198 key-press-event 118 Insert 1
+4180.221 key-release-event 118 Insert 1
+4180.222 pty 73 b's'
+4180.268 key-release-event 50 Shift_L 1
+4180.868 key-press-event 50 Shift_L 1
+4180.874 key-press-event 118 Insert 1
+4180.88 key-release-event 118 Insert 1
+4180.895 pty 20 b' '
+4181.06 key-release-event 50 Shift_L 1
+4181.589 key-press-event 50 Shift_L 1
+4181.662 key-press-event 118 Insert 1
+4181.68 key-release-event 118 Insert 1
+4181.723 pty 73616c616420636f6f6b207468 b'salad cook th'
+4181.815 key-release-event 50 Shift_L 1
+4182.284 key-press-event 50 Shift_L 0
+4182.365 key-press-event 118 Insert 1
+4182.4 key-release-event 118 Insert 1
+4182.484 key-release-event 50 Shift_L 1
+4182.494 pty 65206173706172616775 b'e asparagu'
+4182.886 key-press-event 50 Shift_L 1
+4182.91 key-press-event 118 Insert 1
+4182.935 pty 7320696e2073616c7465 b's in salte'
+4183.007 key-release-event 118 Insert 1
+4183.107 key-release-event 50 Shift_L 0
+4183.721 key-press-event 50 Shift_L 1
+4183.732 key-press-event 118 Insert 1
+4183.747 key-release-event 118 Insert 1
+4183.751 pty 642077617465 b'd wate'
+4183.808 key-release-event 50 Shift_L 1
+4184.487 key-press-event 50 Shift_L 1
+4184.492 key-press-event 118 Insert 1
+4184.508 pty 722c20647261696e20616e64206368696c b'r, drain and chil'
+4184.533 key-release-event 118 Insert 1
+4184.579 key-release-event 50 Shift_L 1
+4185.195 toggle off
+4185.445 key-press-event 50 Shift_L 1
+4185.455 key-press-event 118 Insert 1
+4185.461 key-release-event 118 Insert 1
+4185.473 pty 6c b'l'
+4185.563 key-release-event 50 Shift_L 1
+4186.392 key-press-event 50 Shift_L 1
+4186.401 key-press-event 118 Insert 1
+4186.416 key-release-event 118 Insert 1
+4186.417 pty 2e b'.'
+4186.48 key-release-event 50 Shift_L 1
+4186.928 key-press-event 50 Shift_L 1
+4186.94 key-press-event 118 Insert 1
+4186.953 key-release-event 118 Insert 1
+4186.955 pty 20 b' '
+4187.022 key-release-event 50 Shift_L 1
+== the speech model
+finish 'Asparagus salad cook the asparagus in salted water drain and chill.'
+finish 'Asparagus salad cook the asparagus in salted water, rain and chill.'
+finish 'Asparagic salad cook the asparagus in salted water, drain and gill.'
+finish 'Asparagus salad cook the asparagus in salted water, drain and chill.'
+finish 'Asparagus salad cook the asparagus in salted water, drain and chill.'

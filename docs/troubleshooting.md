@@ -72,6 +72,8 @@ the problem. The most common ones are:
 | --- | --- |
 | `VOCO can't open /dev/uinput, so it can't send the paste keys. …` | Sign out and back in once, then run `voco --check-desktop-input`. If it still fails, follow [Access to /dev/uinput](platform/README.md#access-to-devuinput). |
 | `Pasting on … requires: …` | Install the package that provides the named program, such as `wl-clipboard` for `wl-copy`. |
+| `Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | On Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. Choose another layout or layout option in the desktop's keyboard settings. |
+| `With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. …` | The same, but only while that lock is on, as with the option that makes Shift cancel Caps Lock. Turn the lock off. |
 
 When `voco --check-desktop-input` passes, run `voco --setup-panel` on GNOME 46,
 48, 50 or 51, then open VOCO. See [Wayland paste keys](install.md#wayland-paste-keys).
@@ -257,6 +259,8 @@ the rest, the text is in [Review](everyday-use.md#review).
 | **Microphone setup required**, with **No default microphone is available.** | Connect a microphone, or choose one on the **Settings** page. If your system's default input is a speaker monitor, choose a microphone instead. |
 | **Microphone setup required** after a microphone failed or was unplugged | VOCO stopped using the microphone you chose. Choose one again on the **Settings** page. |
 | **Source selection is stale** | The microphone list changed since Settings showed it. Choose **Refresh devices**, then pick the microphone again. |
+| **VOCO couldn't verify the selected microphone.** | VOCO stopped before recording because the sound server didn't confirm the input. In **Settings**, choose **Refresh devices** and select the microphone again. |
+| **The sound server couldn't provide the required audio format** | Try another input in **Settings**. The sound server needs to supply 16-bit stereo at 44,100 Hz to VOCO. It can convert a mono microphone or a different sample rate. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |
 | In an X11 session, VOCO hears nothing or stops listening by itself, and your sound server is PipeWire | VOCO records by itself there. Start it once with `VOCO_WINDOW_CAPTURE=1 voco`, which lets its window record as it does with PulseAudio itself, and tell us what happened with Help's **Report a problem**. |
 | Missing or wrong words | Set the input level in your sound settings so your voice is clear but not distorted, and reduce background noise. |

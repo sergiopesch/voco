@@ -201,6 +201,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         return Err(PasteError::NoMutation(NO_XTEST.into()));
     };
     let result = gesture(
+        KeyCode::KEY_LEFTSHIFT,
         |key, value| {
             let keycode = if key == KeyCode::KEY_INSERT {
                 insert
@@ -211,11 +212,12 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         },
         // Read after VOCO's own Shift went down, so Shift itself says nothing.
         || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
-        gap,
+        |_| gap(),
     );
     match result {
         Ok(inserted) => Ok(inserted),
         Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),
+        Err(GestureError::NoMutation(message)) => Err(PasteError::NoMutation(message)),
         Err(GestureError::Uncertain(message)) => {
             // The next paste opens another connection.
             *server = None;

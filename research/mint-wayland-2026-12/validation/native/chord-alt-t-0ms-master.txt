@@ -1,0 +1,180 @@
+LAB 000 dispatched copy 1165 keys 58
+LAB 001 dispatched copy 1212 keys 63
+LAB 002 dispatched copy 1197 keys 87
+LAB 003 dispatched copy 1074 keys 81
+LAB 004 dispatched copy 5701 keys 68
+LAB 005 dispatched copy 5765 keys 66
+LAB 006 refused InsertionError { outcome: Uncertain, message: "Input helper completion is uncertain: Helper did not complete within 5000 ms. Text may have been partially delivered; automatic retry was stopped.", clipboard_changed: true, held_back: false }
+LAB 007 dispatched copy 1842 keys 82
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 603 filtered out; finished in 39.36s
+
+1264.321 connected wayland-0 vte
+1264.979 focus-in-event
+1269.246 key-press-event 64 Alt_L 0
+1269.442 key-release-event 28 t 8
+1269.448 key-release-event 64 Alt_L 0
+1269.934 key-press-event 64 Alt_L 0
+1270.115 key-release-event 64 Alt_L 8
+1270.151 key-release-event 28 t 0
+1270.63 key-press-event 64 Alt_L 0
+1271.655 key-release-event 28 t 8
+1271.683 key-release-event 64 Alt_L 8
+1272.162 key-press-event 64 Alt_L 0
+1273.166 key-release-event 64 Alt_L 8
+1273.212 key-release-event 28 t 0
+1273.71 key-press-event 64 Alt_L 0
+1273.867 key-release-event 28 t 8
+1273.918 key-release-event 64 Alt_L 8
+1274.4 key-press-event 64 Alt_L 0
+1274.585 key-release-event 64 Alt_L 8
+1274.631 key-release-event 28 t 0
+1275.108 key-press-event 64 Alt_L 0
+1275.559 focus-out-event
+1275.731 focus-in-event
+1276.212 focus-out-event
+1276.269 focus-in-event
+1276.402 key-press-event 50 Shift_L 1
+1276.408 key-press-event 118 Insert 1
+1276.418 key-release-event 118 Insert 1
+1276.432 key-release-event 50 Shift_L 1
+1276.529 pty 766f636f2d3030302e b'voco-000.'
+1276.637 key-press-event 64 Alt_L 0
+1277.639 key-release-event 64 Alt_L 8
+1277.763 key-release-event 28 t 0
+1278.207 focus-out-event
+1278.355 focus-in-event
+1278.359 key-release-event 28 t 8
+1278.458 key-release-event 64 Alt_L 8
+1278.876 focus-out-event
+1278.903 focus-in-event
+1278.928 key-press-event 64 Alt_L 0
+1279.077 key-press-event 50 Shift_L 8
+1279.137 key-press-event 118 Insert 0
+1279.151 key-release-event 118 Insert 0
+1279.154 pty 1b5b327e b'\x1b[2~'
+1279.156 key-release-event 50 Shift_L 0
+1279.157 key-release-event 64 Alt_L 0
+1279.158 key-release-event 28 t 0
+1279.601 key-press-event 64 Alt_L 0
+1280.715 key-release-event 28 t 8
+1280.718 focus-out-event
+1280.878 focus-in-event
+1281.313 key-press-event 64 Alt_L 8
+1281.41 focus-out-event
+1281.5 focus-in-event
+1281.64 key-press-event 50 Shift_L 9
+1281.648 key-press-event 118 Insert 9
+1281.661 key-release-event 118 Insert 9
+1281.68 key-release-event 50 Shift_L 8
+1281.775 pty 766f636f2d3030322e b'voco-002.'
+1282.129 key-release-event 64 Alt_L 8
+1282.18 key-release-event 28 t 0
+1282.655 key-press-event 64 Alt_L 0
+1282.845 key-release-event 28 t 8
+1282.901 key-release-event 64 Alt_L 8
+1283.375 focus-out-event
+1283.53 focus-in-event
+1283.653 key-release-event 64 Alt_L 0
+1283.656 key-release-event 28 t 0
+1283.993 focus-out-event
+1284.02 focus-in-event
+1284.123 key-press-event 64 Alt_L 9
+1284.125 key-press-event 50 Shift_L 9
+1284.127 key-press-event 118 Insert 9
+1284.129 key-press-event 28 T 9
+1284.131 key-release-event 118 Insert 9
+1284.132 pty 1b54 b'\x1bT'
+1284.146 key-release-event 50 Shift_L 9
+1284.249 pty 766f636f2d3030332e b'voco-003.'
+1285.079 key-release-event 28 t 8
+1285.129 key-release-event 64 Alt_L 8
+1285.804 key-press-event 64 Alt_L 8
+1285.884 focus-out-event
+1286.104 focus-in-event
+1286.606 key-release-event 64 Alt_L 8
+1286.657 key-release-event 28 t 0
+1287.138 key-press-event 64 Alt_L 0
+1287.321 key-release-event 28 t 8
+1287.372 key-release-event 64 Alt_L 8
+1287.848 key-press-event 64 Alt_L 0
+1288.031 key-release-event 64 Alt_L 8
+1288.079 key-release-event 28 t 0
+1288.556 key-press-event 64 Alt_L 0
+1289.562 key-release-event 28 t 8
+1289.612 key-release-event 64 Alt_L 8
+1290.094 key-press-event 64 Alt_L 0
+1291.107 key-release-event 64 Alt_L 8
+1291.187 key-release-event 28 T 1
+1291.192 key-press-event 50 Shift_L 1
+1291.194 key-press-event 118 Insert 1
+1291.199 key-release-event 118 Insert 1
+1291.222 key-release-event 50 Shift_L 0
+1291.333 pty 766f636f2d3030332e b'voco-003.'
+1291.618 key-press-event 64 Alt_L 0
+1291.803 key-release-event 28 t 8
+1291.851 key-release-event 64 Alt_L 8
+1292.331 key-press-event 64 Alt_L 0
+1292.516 key-release-event 64 Alt_L 8
+1292.576 key-release-event 28 t 0
+1293.074 focus-out-event
+1293.248 focus-in-event
+1294.047 key-release-event 28 t 8
+1294.095 key-release-event 64 Alt_L 8
+1294.57 key-press-event 64 Alt_L 0
+1295.586 key-release-event 64 Alt_L 8
+1295.623 key-release-event 28 t 0
+1296.101 key-press-event 64 Alt_L 0
+1296.282 key-release-event 28 t 8
+1296.334 key-release-event 64 Alt_L 8
+1296.809 key-press-event 64 Alt_L 0
+1296.994 key-release-event 64 Alt_L 8
+1297.042 key-release-event 28 t 0
+1297.515 key-press-event 64 Alt_L 0
+1298.319 key-press-event 50 Shift_L 9
+1298.322 key-press-event 118 Insert 9
+1298.332 key-release-event 118 Insert 9
+1298.354 key-release-event 50 Shift_L 9
+1298.437 pty 766f636f2d3030332e b'voco-003.'
+1298.518 key-release-event 28 t 8
+1298.567 key-release-event 64 Alt_L 8
+1299.047 key-press-event 64 Alt_L 0
+1300.089 key-release-event 64 Alt_L 0
+1300.095 key-release-event 28 t 0
+1300.577 key-press-event 64 Alt_L 0
+1300.763 key-release-event 28 t 8
+1300.831 key-release-event 64 Alt_L 8
+1301.284 key-press-event 64 Alt_L 0
+1301.465 key-release-event 64 Alt_L 8
+1301.518 key-release-event 28 t 0
+1301.995 key-press-event 64 Alt_L 0
+1302.998 key-release-event 28 t 8
+1303.047 key-release-event 64 Alt_L 8
+1303.522 key-press-event 64 Alt_L 0
+1304.526 key-release-event 64 Alt_L 8
+1304.573 key-release-event 28 t 0
+1305.055 key-press-event 64 Alt_L 0
+1305.249 key-release-event 28 t 8
+1305.281 key-release-event 64 Alt_L 8
+1305.761 key-press-event 64 Alt_L 0
+1305.947 key-release-event 64 Alt_L 8
+1306.007 key-release-event 28 t 0
+1306.414 focus-out-event
+1307.191 focus-in-event
+1307.603 key-release-event 28 t 8
+1307.609 key-release-event 64 Alt_L 0
+1307.689 focus-out-event
+1307.724 focus-in-event
+1308.037 key-press-event 50 Shift_L 0
+1308.046 key-press-event 118 Insert 8
+1308.05 key-release-event 118 Insert 8
+1308.055 pty 1b5b323b337e b'\x1b[2;3~'
+1308.057 key-release-event 50 Shift_L 8
+1308.126 key-press-event 64 Alt_L 8
+1309.014 key-release-event 64 Alt_L 8
+1309.062 key-release-event 28 t 0
+1309.537 key-press-event 64 Alt_L 0
+1309.727 key-release-event 28 t 8
+1309.773 key-release-event 64 Alt_L 8
+1310.253 key-press-event 64 Alt_L 0
+1310.427 key-release-event 64 Alt_L 8
+1310.477 key-release-event 28 t 0

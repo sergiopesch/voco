@@ -21,7 +21,7 @@ export interface NativeCaptureApi {
   stop(request: NativeCaptureIdentity): Promise<unknown>;
   cancel(request: NativeCaptureIdentity): Promise<unknown>;
 }
-export const nativeCaptureApi: NativeCaptureApi = {
+const nativeCaptureApi: NativeCaptureApi = {
   begin: (request) => invoke("native_capture_begin", { request }),
   drain: (request) => invoke("native_capture_drain", { request }),
   stop: (request) => invoke("native_capture_stop", { request }),
@@ -44,7 +44,7 @@ function boolean(value: unknown): boolean {
   if (typeof value !== "boolean") throw new Error("Invalid native capture flag");
   return value;
 }
-export function parseNativeReceipt(value: unknown): NativeCaptureReceipt {
+function parseNativeReceipt(value: unknown): NativeCaptureReceipt {
   const r = object(value, ["state", "producedFrames", "lastSequence", "corkAcknowledged", "barrierAcknowledged", "limitReached", "acknowledgedSequence", "health"]);
   if (r.state !== "stopping" && r.state !== "stopped") throw new Error("Invalid native capture state");
   const health = object(r.health, ["healthy", "reason"]);

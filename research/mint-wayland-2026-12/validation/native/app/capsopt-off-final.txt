@@ -1,0 +1,88 @@
+== capsopt-off-final.log: dictations 3 (and 0 interrupted) recognized 3 arrived whole 3 plain Inserts 0
+6912.503 connected wayland-0 vte
+6913.219 focus-in-event
+6919.654 toggle on
+6928.76 key-press-event 50 Caps_Lock 1
+6928.844 key-press-event 118 Insert 1
+6928.878 key-release-event 118 Insert 1
+6929.091 pty 47 b'G'
+6929.212 key-release-event 50 Caps_Lock 1
+6930.314 toggle off
+6930.341 key-press-event 50 Caps_Lock 1
+6930.376 key-press-event 118 Insert 1
+6930.387 key-release-event 118 Insert 1
+6930.435 pty 6f20646f20796f7520686561 b'o do you hea'
+6930.46 key-release-event 50 Caps_Lock 1
+6931.029 key-press-event 50 Caps_Lock 1
+6931.058 key-press-event 118 Insert 1
+6931.07 key-release-event 118 Insert 1
+6931.081 pty 72 b'r'
+6931.139 key-release-event 50 Caps_Lock 1
+6932.592 key-press-event 50 Caps_Lock 1
+6932.604 key-press-event 118 Insert 1
+6932.626 key-release-event 118 Insert 1
+6932.634 pty 3f b'?'
+6932.685 key-release-event 50 Caps_Lock 1
+6933.341 key-press-event 50 Caps_Lock 1
+6933.346 key-press-event 118 Insert 1
+6933.358 key-release-event 118 Insert 1
+6933.367 pty 20 b' '
+6933.415 key-release-event 50 Caps_Lock 1
+6939.088 toggle on
+6948.004 key-press-event 50 Caps_Lock 1
+6948.028 key-press-event 118 Insert 1
+6948.076 key-release-event 118 Insert 1
+6948.088 pty 476f20646f20796f b'Go do yo'
+6948.107 key-release-event 50 Shift_L 0
+6948.861 key-press-event 50 Caps_Lock 1
+6948.865 key-press-event 118 Insert 1
+6948.868 key-release-event 118 Insert 1
+6948.915 key-release-event 50 Caps_Lock 1
+6948.947 pty 7520686561 b'u hea'
+6949.163 toggle off
+6949.485 key-press-event 50 Caps_Lock 1
+6949.498 key-press-event 118 Insert 1
+6949.507 key-release-event 118 Insert 1
+6949.514 pty 72 b'r'
+6949.602 key-release-event 50 Caps_Lock 1
+6950.512 key-press-event 50 Caps_Lock 1
+6950.52 key-press-event 118 Insert 1
+6950.532 key-release-event 118 Insert 1
+6950.536 pty 3f b'?'
+6950.598 key-release-event 50 Caps_Lock 1
+6951.14 key-press-event 50 Caps_Lock 1
+6951.15 key-press-event 118 Insert 1
+6951.168 key-release-event 118 Insert 1
+6951.171 pty 20 b' '
+6951.233 key-release-event 50 Caps_Lock 1
+6957.844 toggle on
+6966.711 key-press-event 50 Caps_Lock 1
+6966.723 key-press-event 118 Insert 1
+6966.746 key-release-event 118 Insert 1
+6966.78 pty 47 b'G'
+6966.804 key-release-event 50 Caps_Lock 1
+6967.68 key-press-event 50 Caps_Lock 1
+6967.692 key-press-event 118 Insert 1
+6967.71 key-release-event 118 Insert 1
+6967.736 pty 6f20646f20796f7520686561 b'o do you hea'
+6967.764 key-release-event 50 Caps_Lock 1
+6968.853 key-press-event 50 Caps_Lock 1
+6968.872 key-press-event 118 Insert 1
+6968.884 key-release-event 118 Insert 1
+6968.895 toggle off
+6968.923 pty 72 b'r'
+6968.978 key-release-event 50 Caps_Lock 1
+6970.607 key-press-event 50 Caps_Lock 1
+6970.621 key-press-event 118 Insert 1
+6970.63 key-release-event 118 Insert 1
+6970.635 pty 3f b'?'
+6970.708 key-release-event 50 Caps_Lock 1
+6971.271 key-press-event 50 Caps_Lock 1
+6971.283 key-press-event 118 Insert 1
+6971.297 key-release-event 118 Insert 1
+6971.3 pty 20 b' '
+6971.358 key-release-event 50 Caps_Lock 1
+== the speech model
+finish 'Go do you hear?'
+finish 'Go do you hear?'
+finish 'Go do you hear?'

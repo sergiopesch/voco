@@ -63,10 +63,12 @@ impl std::fmt::Display for OwnerError {
     }
 }
 
-/// A read VOCO saw after a paste's Insert press, and how long after it.
+/// A read VOCO saw after a paste's Insert press, `inserted`, and how long after
+/// it. The helper doesn't say which program read.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SelectionRead {
     pub selection: Selection,
+    pub inserted: Instant,
     pub after: Duration,
 }
 
@@ -282,6 +284,43 @@ impl SelectionOwners {
         }
     }
 
+    /// Waits up to `timeout` from `inserted`, the Insert press, until the app
+    /// has read a selection, and says which. The clipboard manager reads each new
+    /// CLIPBOARD once: where that read hasn't come by the Insert press, the
+    /// first one after it doesn't count. None without a read in time, and at
+    /// once where the helpers can't tell of one.
+    pub(crate) fn wait_app_read(&self, inserted: Instant, timeout: Duration) -> Option<Selection> {
+        let deadline = inserted + timeout;
+        let mut progress = self.progress();
+        loop {
+            let read = self
+                .helpers
+                .iter()
+                .zip(progress.iter())
+                .filter(|(_, progress)| progress.reads_only)
+                .find(|(helper, progress)| {
+                    let managers = usize::from(helper.selection == Selection::Clipboard);
+                    progress.served.iter().skip(managers).any(|&t| t > inserted)
+                });
+            if let Some((helper, _)) = read {
+                return Some(helper.selection);
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            let none_can_tell = progress
+                .iter()
+                .all(|progress| progress.finished || !progress.reads_only);
+            if left.is_zero() || none_can_tell {
+                return None;
+            }
+            progress = self
+                .shared
+                .changed
+                .wait_timeout(progress, left)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+    }
+
     /// The first read either helper answered after `inserted`, the Insert
     /// press, waiting up to `timeout` from then. A helper whose counts include
     /// TARGETS queries tells of no read, and nothing waits for one.
@@ -302,6 +341,7 @@ impl SelectionOwners {
             if let Some((served, selection)) = first {
                 return Some(SelectionRead {
                     selection,
+                    inserted,
                     after: served - inserted,
                 });
             }
@@ -676,6 +716,40 @@ done
         assert_eq!(
             std::fs::read(program.with_file_name("primary.text")).unwrap(),
             b"ls -la"
+        );
+        finish(&owners, &program);
+    }
+
+    #[test]
+    fn the_clipboard_managers_own_read_is_not_the_apps() {
+        let long = Duration::from_secs(5);
+        let short = Duration::from_millis(30);
+        let program = fake_xclip("app-read");
+        let owners = own_both(&program, b"text");
+        // The manager's read comes late, after the Insert press.
+        let inserted = Instant::now();
+        signal(&program, Selection::Clipboard, "serve");
+        wait_until(|| owners.clipboard_served_by(Instant::now()) == 1);
+        assert_eq!(owners.wait_app_read(inserted, short), None);
+        signal(&program, Selection::Clipboard, "serve");
+        assert_eq!(
+            owners.wait_app_read(inserted, long),
+            Some(Selection::Clipboard)
+        );
+        // Once it has read, each read after the next Insert press is the app's.
+        let inserted = Instant::now();
+        assert_eq!(owners.wait_app_read(inserted, short), None);
+        signal(&program, Selection::Clipboard, "serve");
+        assert_eq!(
+            owners.wait_app_read(inserted, long),
+            Some(Selection::Clipboard)
+        );
+        // It never reads PRIMARY, which terminals paste.
+        let inserted = Instant::now();
+        signal(&program, Selection::Primary, "serve");
+        assert_eq!(
+            owners.wait_app_read(inserted, long),
+            Some(Selection::Primary)
         );
         finish(&owners, &program);
     }
