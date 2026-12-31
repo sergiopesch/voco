@@ -834,8 +834,8 @@ Until the store auto-connects `login-session-observe` and `audio-record`, a user
 connects them. So before each recording, the voice test and Say it included, the snap
 asks `snapctl is-connected audio-record` (`microphone_access`): while the plug
 isn't connected, the recording fails before any microphone opens and names
-`snap connect voco:audio-record`. A `snapctl` that can't answer leaves the
-capture to report its own failure. Native capture asks the same before it
+`snap connect voco:audio-record`. A `snapctl` that can't answer, as while snapd
+is stopped, leaves the capture to report its own failure. Native capture asks the same before it
 connects to PipeWire, which settles what a snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is

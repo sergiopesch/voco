@@ -186,14 +186,16 @@ pub(crate) fn plug_connected(plug: &str) -> Option<bool> {
     let output =
         crate::process_runner::wait_with_output(child, std::time::Duration::from_secs(2), 4096)
             .ok()?;
-    plug_state(output.status.code())
+    plug_state(output.status.code(), &output.stderr)
 }
 
-/// `snapctl is-connected` exits 0 for a connected plug and 1 for one that isn't.
-fn plug_state(code: Option<i32>) -> Option<bool> {
+/// `snapctl is-connected` exits 0 for a connected plug and, in silence, 1 for
+/// one that isn't. It also exits 1 with an `error:` line when snapd didn't
+/// answer it, which says nothing about the plug.
+fn plug_state(code: Option<i32>, stderr: &[u8]) -> Option<bool> {
     match code {
         Some(0) => Some(true),
-        Some(1) => Some(false),
+        Some(1) if !stderr.starts_with(b"error:") => Some(false),
         _ => None,
     }
 }
@@ -300,11 +302,20 @@ mod tests {
 
     #[test]
     fn snapctl_exit_codes_read_as_connected_or_not() {
-        assert_eq!(plug_state(Some(0)), Some(true));
-        assert_eq!(plug_state(Some(1)), Some(false));
+        assert_eq!(plug_state(Some(0), b""), Some(true));
+        assert_eq!(plug_state(Some(1), b""), Some(false));
         for code in [Some(2), Some(-1), None] {
-            assert_eq!(plug_state(code), None);
+            assert_eq!(plug_state(code, b""), None);
         }
+    }
+
+    #[test]
+    fn a_snapd_that_does_not_answer_takes_no_plug_away() {
+        // What snapctl prints while snapd is stopped, with exit code 1.
+        let stopped = b"error: cannot communicate with server: Post \"http://localhost/v2/snapctl\": dial unix /run/snapd-snap.socket: connect: connection refused\n";
+        assert_eq!(plug_state(Some(1), stopped), None);
+        let access = microphone_access_for(true, || plug_state(Some(1), stopped), true, None);
+        assert!(access.allowed && access.detail.is_none());
     }
 
     #[test]
