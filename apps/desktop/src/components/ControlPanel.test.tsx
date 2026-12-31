@@ -140,7 +140,7 @@ describe("ControlPanel", () => {
 
   it("offers no keys to change in Settings where only the desktop's own binding reaches VOCO", () => {
     const support = { available: false, requiredCommands: [], missingCommands: [], detail: "Fixture" };
-    const settings = (route: "desktop-binding" | "evdev", byHand: "sway" | "hyprland" | null = null, sessionType = "wayland") => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
+    const settings = (route: "desktop-binding" | "evdev", byHand: "sway" | "hyprland" | null = null, sessionType: "wayland" | "x11-or-other" = "wayland") => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
       shortcut: { hotkey: "Alt+D", route, state: "available", detail: "Fixture shortcut", byHand },
       sessionType, typeSimulation: support, clipboard: support,
       ibusShortcut: { available: false, setupState: "not-installed", detail: "Fixture", error: null },
