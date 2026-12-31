@@ -1214,10 +1214,12 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Installer and packages
 
 - The guided installer installs only the verified local package: the `.deb` with
-  APT when `apt-get` and `dpkg-query` exist, otherwise the RPM with DNF (`dnf`
-  and `rpm`). Both are checked against the same signed `voco_checksums.txt`,
-  and the package manager must then report exactly that release, once. Then it
-  runs `voco --check-desktop-input`. A successful install alone is not desktop
+  APT where `apt-get` and `dpkg-query` exist, the RPM with DNF where `dnf` and
+  `rpm` do. A system with all four, such as Fedora with its `apt` package, uses
+  DNF only when rpm's database lists `rpm` and dpkg's doesn't list `dpkg`.
+  Both are checked against the same signed `voco_checksums.txt`, and the package
+  manager must then report exactly that release, once. Then it runs
+  `voco --check-desktop-input`. A successful install alone is not desktop
   readiness.
   Give DNF the package's absolute path and never a `--` before it: Fedora 44's
   DNF 5 refuses that as an unknown argument and installs nothing.

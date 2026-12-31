@@ -57,16 +57,19 @@ voco_install_deb_package() {
 }
 
 voco_detect_package_manager() {
-  # Ubuntu and Debian install the .deb with APT, Fedora the RPM with DNF. A
-  # system with both tools keeps APT, as before.
+  # Ubuntu and Debian install the .deb with APT, Fedora the RPM with DNF. Either
+  # can have the other's tools too, but only the database that installed the
+  # system lists its own. Where rpm's doesn't, a system with both uses APT.
   VOCO_PACKAGE_MANAGER=""
-  if command -v apt-get >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
-    VOCO_PACKAGE_MANAGER="apt"
-  elif command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
+  if command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
     VOCO_PACKAGE_MANAGER="dnf"
-  else
-    return 1
   fi
+  if command -v apt-get >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
+    if [[ -z "${VOCO_PACKAGE_MANAGER}" ]] || dpkg-query -W dpkg >/dev/null 2>&1 || ! rpm -q rpm >/dev/null 2>&1; then
+      VOCO_PACKAGE_MANAGER="apt"
+    fi
+  fi
+  [[ -n "${VOCO_PACKAGE_MANAGER}" ]]
 }
 
 voco_check_platform_floors() {

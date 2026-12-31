@@ -36,8 +36,9 @@ wget -qO voco-install https://raw.githubusercontent.com/sergiopesch/voco/voco.20
 
 The installer asks for your password when APT or DNF needs it, and:
 
-1. Checks that it runs on x86-64 Linux, and picks APT if the system has it,
-   otherwise DNF. Then it checks for the other tools it needs, for glibc 2.39
+1. Checks that it runs on x86-64 Linux, and picks APT or DNF, whichever the
+   system has. On a system with both, it picks the one the system itself was
+   installed with. Then it checks for the other tools it needs, for glibc 2.39
    or later, and that the processor has AVX2, FMA and F16C.
 2. Downloads the package for that package manager, the Debian package for APT
    or the RPM for DNF, and the release's signed checksum list, trying each

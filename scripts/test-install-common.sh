@@ -206,20 +206,34 @@ if voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXP
 fi
 [[ "$VOCO_INSTALL_ERROR" == *DNF* ]] || fail "DNF failure returned an unclear error"
 
-# The package manager decides the format; APT wins where both exist.
+# The package manager decides the format. Where a system has both, as Fedora has
+# with its apt package, the one whose database lists its own tool installed it.
 DETECT_BIN="${TEST_ROOT}/detect-bin"
 mkdir -p "${DETECT_BIN}"
+cat > "${MOCK_BIN}/package-database" <<'SH'
+#!/bin/bash
+case "${0##*/} $*" in
+  "dpkg-query -W dpkg") [[ "${MOCK_SYSTEM:-}" == debian ]] ;;
+  "rpm -q rpm") [[ "${MOCK_SYSTEM:-}" == fedora ]] ;;
+  *) exit 64 ;;
+esac
+SH
+chmod 0700 "${MOCK_BIN}/package-database"
 detect_with() {
   rm -f -- "${DETECT_BIN}"/*
   local tool
-  for tool in "$@"; do ln -s "${MOCK_BIN}/sudo" "${DETECT_BIN}/${tool}"; done
+  for tool in "$@"; do ln -s "${MOCK_BIN}/package-database" "${DETECT_BIN}/${tool}"; done
   hash -r
   PATH="${DETECT_BIN}" voco_detect_package_manager
 }
 detect_with apt-get dpkg-query && [[ "${VOCO_PACKAGE_MANAGER}" == apt ]] || fail "APT system not detected"
 detect_with dnf rpm && [[ "${VOCO_PACKAGE_MANAGER}" == dnf ]] || fail "DNF system not detected"
-detect_with apt-get dpkg-query dnf rpm && [[ "${VOCO_PACKAGE_MANAGER}" == apt ]] ||
-  fail "A system with both package managers must keep APT"
+for system in debian:apt fedora:dnf unknown:apt; do
+  export MOCK_SYSTEM="${system%:*}"
+  detect_with apt-get dpkg-query dnf rpm && [[ "${VOCO_PACKAGE_MANAGER}" == "${system#*:}" ]] ||
+    fail "A ${MOCK_SYSTEM} system with both package managers must use ${system#*:}, not ${VOCO_PACKAGE_MANAGER}"
+done
+unset MOCK_SYSTEM
 for tools in "" "apt-get" "dnf" "dpkg-query rpm"; do
   if detect_with ${tools}; then fail "Incomplete package tools '${tools}' were accepted"; fi
   [[ -z "${VOCO_PACKAGE_MANAGER}" ]] || fail "Detection left a package manager for '${tools}'"
