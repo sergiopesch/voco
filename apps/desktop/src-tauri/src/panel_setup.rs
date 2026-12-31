@@ -151,8 +151,24 @@ pub fn missing_top_bar_detail(status: Result<PanelSetupStatus, String>) -> Strin
 /// panel's state where the person or a sign-in can still load the panel; a
 /// desktop without a panel or a tray, and the snap's optional one, it doesn't
 /// mention.
-pub fn last_screen_says(status: &Result<PanelSetupStatus, String>) -> bool {
+fn last_screen_says(status: &Result<PanelSetupStatus, String>) -> bool {
     matches!(status, Ok(panel) if matches!(panel.status.as_str(), "restart" | "disabled" | "missing" | "blocked" | "error"))
+}
+
+/// Whether something else tells the person what the top bar waits for. After
+/// setup that is its last screen alone, for which the shortcut's notice is
+/// dropped. Else it is that notice, due at the same moment where a chord,
+/// `unreachable`, reaches nothing: two notices asked for one sign-in.
+pub fn top_bar_said(
+    seen_last_screen: bool,
+    unreachable: Option<&str>,
+    status: &Result<PanelSetupStatus, String>,
+) -> bool {
+    if seen_last_screen {
+        return last_screen_says(status);
+    }
+    unreachable
+        .is_some_and(|hotkey| unreachable_shortcut_and_top_bar_detail(hotkey, status).is_some())
 }
 
 const TOP_BAR_UNKNOWN: &str = "Open VOCO from the app menu and check the VOCO panel in Help.";
@@ -557,6 +573,21 @@ mod tests {
             assert!(!last_screen_says(&panel(unsaid)), "{unsaid}");
         }
         assert!(!last_screen_says(&Err("bus".into())));
+    }
+
+    #[test]
+    fn the_top_bar_keeps_its_notice_where_nothing_else_says_it() {
+        // Setup finished since the start: the shortcut's notice was dropped, so
+        // it said nothing for a panel that runs but never connected.
+        assert!(!top_bar_said(true, Some("Super+X"), &panel("active")));
+        assert!(top_bar_said(true, Some("Super+X"), &panel("restart")));
+        // Else that notice says both, where both wait for the same panel.
+        for status in ["restart", "disabled", "active"] {
+            let panel = panel(status);
+            assert!(top_bar_said(false, Some("Super+X"), &panel), "{status}");
+            assert!(!top_bar_said(false, None, &panel), "{status}");
+        }
+        assert!(!top_bar_said(false, Some("Super+X"), &panel("missing")));
     }
 
     #[test]

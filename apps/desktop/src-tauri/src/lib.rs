@@ -2840,17 +2840,10 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
             return;
         }
         let status = panel_setup::cached_check();
-        if seen_last_screen && panel_setup::last_screen_says(&status) {
-            return;
-        }
-        // The shortcut's notice, due at the same moment, says this too where
-        // both wait for the same panel: two notices asked for one sign-in.
-        let said_with_the_shortcut = evdev_preset().is_some_and(|preset| {
-            shortcut_unreachable(&app, preset)
-                && panel_setup::unreachable_shortcut_and_top_bar_detail(preset.label(), &status)
-                    .is_some()
-        });
-        if said_with_the_shortcut {
+        let unreachable = evdev_preset()
+            .filter(|preset| shortcut_unreachable(&app, *preset))
+            .map(Preset::label);
+        if panel_setup::top_bar_said(seen_last_screen, unreachable, &status) {
             return;
         }
         let detail = panel_setup::missing_top_bar_detail(status);
