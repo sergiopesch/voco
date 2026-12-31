@@ -88,6 +88,14 @@ impl Chord {
         })
     }
 
+    /// The same chord with Shift held too. None for one that has it itself.
+    pub(crate) fn shifted(self) -> Option<Self> {
+        (!self.shift).then_some(Self {
+            shift: true,
+            ..self
+        })
+    }
+
     /// GTK's spelling, for a GNOME custom shortcut: "<Control><Alt>d".
     pub(crate) fn gtk_accelerator(&self) -> String {
         let mut accelerator = String::new();
@@ -183,6 +191,9 @@ mod tests {
             assert_eq!(chord.gtk_accelerator(), accelerator, "{hotkey}");
         }
         assert_eq!(Chord::of("not a shortcut"), None);
+        let shifted = |hotkey| Some(Chord::of(hotkey)?.shifted()?.gtk_accelerator());
+        assert_eq!(shifted("Super+X").as_deref(), Some("<Shift><Super>x"));
+        assert_eq!(shifted("Alt+Shift+D"), None, "it has Shift itself");
     }
 
     #[test]

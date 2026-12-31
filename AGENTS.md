@@ -639,6 +639,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   Check before the clipboard copy (`no-mutation`) and again just before keys.
   Resolution has a 16-session cap and a 750 ms logind lookup budget. Genuine
   unavailable logind state retains the existing fail-open policy.
+- A future or source that ran on a private `glib::MainContext` must be dropped
+  before that context (`desktop_session::within`). A GIO worker thread can hold
+  the context's last reference, and a source destroyed as that thread frees
+  the context locks a mutex in freed memory. The check before each paste did
+  that: about once in two thousand pastes VOCO froze or aborted, in the middle
+  of a long dictation.
 - A locked origin rejects too, and so does one the person switched away
   from. Read logind's `LockedHint` and `Active` and follow their changes:
   while the hint is set or the origin isn't active, both checks reject
@@ -797,7 +803,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shift while VOCO's polls say it dictates (below).
 - Every route that VOCO itself holds also takes the shortcut with Shift while a
   dictation is under way: the X11 grab (`sync_shifted_shortcut`), the companion's
-  grab and the IBus engine. A paste holds Shift for about 36 ms, and a press
+  grab, the IBus engine and, in the snap on GNOME Wayland, a second custom
+  shortcut in GNOME (`gnome_shortcut::hold_shifted`). A paste holds Shift for about 36 ms, and a press
   to stop often lands as the last words go out: it was Super+Shift+X, which
   nothing held, so the app got an X and the microphone stayed on. The shifted
   chord toggles exactly as the plain one, and a press that starts under Shift
@@ -807,7 +814,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   `voco --toggle` needs its second binding.
 - In the snap on GNOME Wayland, GNOME's own keyboard shortcuts hold the
   shortcut (`gnome_shortcut.rs`): one custom shortcut named VOCO with the
-  saved chord (`<Super>x` for Super+X), which GNOME grabs. GNOME's keyboard
+  saved chord (`<Super>x` for Super+X), which GNOME grabs, and, only during a
+  dictation, one named "VOCO, as it types" with Shift added; a start removes
+  one that a crash left. GNOME's keyboard
   shortcuts ask nobody. Setup adds VOCO's by itself, and a saved change of
   shortcut, from Settings' editor, the tray's presets or setup, moves it to
   the new keys first, adding it where GNOME lists none. It is added or moved

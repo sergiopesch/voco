@@ -2165,7 +2165,12 @@ fn shifted_shortcut(hotkey: &str) -> Option<String> {
 /// Only then, so the chord stays the desktop's own the rest of the time.
 pub(crate) fn follow_shifted_shortcut(app: &tauri::AppHandle) {
     let handle = app.clone();
-    if let Err(error) = app.run_on_main_thread(move || sync_shifted_shortcut(&handle)) {
+    let follow = move || {
+        sync_shifted_shortcut(&handle);
+        #[cfg(target_os = "linux")]
+        gnome_shortcut::hold_shifted(tray::dictation_active(&handle));
+    };
+    if let Err(error) = app.run_on_main_thread(follow) {
         warn!("Could not follow the dictation with the shortcut: {error}");
     }
 }

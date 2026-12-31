@@ -12,8 +12,13 @@ const MEDIA_KEYS: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const CUSTOM: &str = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
 const LIST: &str = "custom-keybindings";
 const VOCO_PATH: &str = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voco/";
+/// The same shortcut with Shift, listed only while a dictation is under way.
+const SHIFTED_PATH: &str =
+    "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voco-shift/";
 const WINDOW_KEYBINDINGS: &str = "org.gnome.desktop.wm.keybindings";
 const NAME: &str = "VOCO";
+const SHIFTED_NAME: &str = "VOCO, as it types";
+const UNREACHABLE: &str = "VOCO can't reach GNOME's keyboard shortcuts.";
 
 fn schema(id: &str) -> Option<gio::SettingsSchema> {
     gio::SettingsSchemaSource::default()?.lookup(id, true)
@@ -127,7 +132,7 @@ fn conflict(accelerator: &str, media_keys: &gio::Settings) -> Option<String> {
         }
     }
     for path in custom_paths(media_keys) {
-        if path == VOCO_PATH {
+        if path == VOCO_PATH || path == SHIFTED_PATH {
             continue;
         }
         let Some(custom) = settings(CUSTOM, Some(&path)) else {
@@ -197,53 +202,86 @@ pub fn watch(changed: impl Fn(&str) + 'static) -> Option<gio::Settings> {
     Some(voco)
 }
 
-/// Adds VOCO's custom shortcut for `accelerator` ("<Super>x"), or says what
-/// already uses it.
-pub fn add(accelerator: &str, label: &str) -> Result<(), String> {
-    let media_keys = settings(MEDIA_KEYS, None)
-        .ok_or_else(|| "VOCO can't reach GNOME's keyboard shortcuts.".to_string())?;
-    if let Some(user) = conflict(accelerator, &media_keys) {
-        return Err(format!(
-            "{label} is already {user}. Choose another shortcut, or free {label} in GNOME Settings, under Keyboard."
-        ));
-    }
-    let voco = settings(CUSTOM, Some(VOCO_PATH))
-        .ok_or_else(|| "VOCO can't reach GNOME's keyboard shortcuts.".to_string())?;
-    let written = voco
-        .set_string("name", NAME)
-        .and_then(|()| voco.set_string("command", &command()))
-        .and_then(|()| voco.set_string("binding", accelerator));
-    let mut paths = custom_paths(&media_keys);
-    let listed = if paths.iter().any(|path| path == VOCO_PATH) {
+/// Lists `path` with `name`, VOCO's command and `accelerator`.
+fn write(
+    media_keys: &gio::Settings,
+    path: &str,
+    name: &str,
+    accelerator: &str,
+) -> Result<(), String> {
+    let entry = settings(CUSTOM, Some(path)).ok_or(UNREACHABLE)?;
+    let written = entry
+        .set_string("name", name)
+        .and_then(|()| entry.set_string("command", &command()))
+        .and_then(|()| entry.set_string("binding", accelerator));
+    let mut paths = custom_paths(media_keys);
+    let listed = if paths.iter().any(|listed| listed == path) {
         Ok(())
     } else {
-        paths.push(VOCO_PATH.to_owned());
-        let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-        media_keys.set_strv(LIST, refs.as_slice())
+        paths.push(path.to_owned());
+        media_keys.set_strv(LIST, paths)
     };
-    gio::Settings::sync();
     written
         .and(listed)
         .map_err(|error| format!("GNOME didn't save VOCO's shortcut: {error}"))
 }
 
-/// For Reset: removes VOCO's custom shortcut and only it.
-pub fn remove() {
-    let Some(media_keys) = settings(MEDIA_KEYS, None) else {
-        return;
-    };
-    let paths: Vec<String> = custom_paths(&media_keys)
-        .into_iter()
-        .filter(|path| path != VOCO_PATH)
-        .collect();
-    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let _ = media_keys.set_strv(LIST, refs.as_slice());
-    if let Some(voco) = settings(CUSTOM, Some(VOCO_PATH)) {
-        for key in ["name", "command", "binding"] {
-            voco.reset(key);
+/// Takes `gone` out of GNOME's list, and only them.
+fn erase(media_keys: &gio::Settings, gone: &[&str]) {
+    let mut paths = custom_paths(media_keys);
+    paths.retain(|path| !gone.contains(&path.as_str()));
+    let _ = media_keys.set_strv(LIST, paths);
+    for path in gone {
+        if let Some(entry) = settings(CUSTOM, Some(path)) {
+            for key in ["name", "command", "binding"] {
+                entry.reset(key);
+            }
         }
     }
+}
+
+/// Adds VOCO's custom shortcut for `accelerator` ("<Super>x"), or says what
+/// already uses it.
+pub fn add(accelerator: &str, label: &str) -> Result<(), String> {
+    let media_keys = settings(MEDIA_KEYS, None).ok_or(UNREACHABLE)?;
+    if let Some(user) = conflict(accelerator, &media_keys) {
+        return Err(format!(
+            "{label} is already {user}. Choose another shortcut, or free {label} in GNOME Settings, under Keyboard."
+        ));
+    }
+    let added = write(&media_keys, VOCO_PATH, NAME, accelerator);
     gio::Settings::sync();
+    added
+}
+
+/// Lists VOCO's shortcut with Shift too, as `accelerator`, or with None takes
+/// that one away. GNOME hears of it within milliseconds, so nothing waits for
+/// the write. Keys that something else in GNOME uses stay with it.
+pub fn hold_shifted(accelerator: Option<&str>) -> Result<(), String> {
+    let media_keys = settings(MEDIA_KEYS, None).ok_or(UNREACHABLE)?;
+    match accelerator {
+        Some(accelerator) => match conflict(accelerator, &media_keys) {
+            Some(user) => Err(format!("{accelerator} is already {user}")),
+            None => write(&media_keys, SHIFTED_PATH, SHIFTED_NAME, accelerator),
+        },
+        None => {
+            if custom_paths(&media_keys)
+                .iter()
+                .any(|path| path == SHIFTED_PATH)
+            {
+                erase(&media_keys, &[SHIFTED_PATH]);
+            }
+            Ok(())
+        }
+    }
+}
+
+/// For Reset: removes VOCO's custom shortcut and only it.
+pub fn remove() {
+    if let Some(media_keys) = settings(MEDIA_KEYS, None) {
+        erase(&media_keys, &[VOCO_PATH, SHIFTED_PATH]);
+        gio::Settings::sync();
+    }
 }
 
 #[cfg(test)]

@@ -351,6 +351,32 @@ pub fn hold(hotkey: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The chord `hold_shifted` last asked GNOME for.
+static SHIFTED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Holds VOCO's GNOME shortcut with Shift too while `dictating`, where GNOME
+/// lists it. A press that lands as words go out finds VOCO's own Shift down,
+/// which made it a chord nothing held: the app got its letter, and the
+/// microphone stayed on. The rest of the time that chord isn't VOCO's.
+pub fn hold_shifted(dictating: bool) {
+    if !available() {
+        return;
+    }
+    let wanted = custom::binding()
+        .filter(|_| dictating)
+        .and_then(|binding| Chord::of(&hotkey_from_accelerator(&binding)?)?.shifted())
+        .map(|chord| chord.gtk_accelerator());
+    let mut shifted = SHIFTED.lock().unwrap_or_else(|error| error.into_inner());
+    if *shifted == wanted {
+        return;
+    }
+    // Something else uses those keys: the plain shortcut still works.
+    if let Err(error) = custom::hold_shifted(wanted.as_deref()) {
+        log::debug!("GNOME doesn't hold VOCO's shortcut with Shift: {error}");
+    }
+    *shifted = wanted;
+}
+
 fn config_file(name: &str) -> Option<std::path::PathBuf> {
     crate::config::AppConfig::config_dir_without_migration()
         .ok()
@@ -492,6 +518,8 @@ pub fn setup(app: &tauri::AppHandle, hotkey: &str) {
         KEYBOARD.with(|kept| *kept.borrow_mut() = Some(follow_repeat(keyboard)));
     }
     custom::update_command();
+    // One that a VOCO which ended in the middle of a dictation left behind.
+    let _ = custom::hold_shifted(None);
     add_once(hotkey);
     if let Some(binding) = custom::binding() {
         follow(&binding);
