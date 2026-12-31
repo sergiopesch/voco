@@ -614,7 +614,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   paste before its copy, and names the setting; never hold the keys longer for
   it. With Bounce Keys on, a Shift pressed within the delay after the last
   paste's is ignored and the app gets a plain Insert, so the next copy waits
-  out the delay first. Nobody else waits. On X11 the read just before Insert
+  out the delay first. The person's own Shift counts as well, so where a
+  modifier was down as the paste waited, or the shortcut was pressed within the
+  delay and 1.5 s, the keys wait out the delay once the modifiers are up. A
+  delay above 1 s is refused as Slow Keys is, since Stop waits for several
+  pastes. Nobody else waits. On X11 the read just before Insert
   also sends no Insert when the server has no Shift down: `no-mutation`, the
   text pending.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste

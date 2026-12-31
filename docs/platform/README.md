@@ -144,6 +144,7 @@ message under **My words are not appearing**.
 | Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. In an X11 session, your layout has no Shift or no Insert key. |
 | With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | The same, but only while that lock is on. |
 | With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. … | On GNOME, or in an X11 session, Slow Keys is on in the accessibility settings. |
+| Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. … | On GNOME, or in an X11 session, Bounce Keys is on with a delay above 1 second. |
 | Desktop paste is not enabled. | `VOCO_DESKTOP_PASTE=0` is set in VOCO's environment. |
 
 <!-- VOCO 2026.0.59 and earlier link here by this anchor. -->

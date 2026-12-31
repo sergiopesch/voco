@@ -411,8 +411,9 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     } else {
         x11_keys_held
     };
+    let bounce = preflight.filters.bounce;
     let before_paste = || {
-        modifier_wait_ms = wait_for_modifier_release(MODIFIER_RELEASE_TIMEOUT, held)?;
+        modifier_wait_ms = wait_for_released_keys(held, bounce, since_last_toggle())?;
         check_session(wayland)
     };
     let mut held = None;
@@ -441,7 +442,7 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
         held,
         cinnamon,
     );
-    if let Some(bounce) = key_filters(preflight.session).bounce {
+    if let Some(bounce) = bounce {
         *last_paste = settle_past_bounce(last_paste.take(), Instant::now() + bounce);
     }
     let (clipboard_ms, keyboard_ms, read) = result?;
@@ -668,6 +669,44 @@ fn wait_for_modifier_release(
         std::thread::sleep(Duration::from_millis(8));
     }
     Ok(elapsed_ms(started))
+}
+
+/// The wait just before the keys: for the modifiers to come up, and with Bounce
+/// Keys on until the desktop takes VOCO's Shift again. It ignores that too
+/// when it goes down too soon after the person's own Shift came up, as after a
+/// shortcut with Shift in it, and the app would get a plain Insert. VOCO sees
+/// only that no modifier is down now, so where one was a moment ago, or can
+/// have been since the last toggle, the whole delay passes first.
+fn wait_for_released_keys(
+    mut held: impl FnMut() -> Option<bool>,
+    bounce: Option<Duration>,
+    since_toggle: Option<Duration>,
+) -> Result<u64, InsertionError> {
+    let mut was_held = false;
+    let waited = wait_for_modifier_release(MODIFIER_RELEASE_TIMEOUT, || {
+        let now = held();
+        was_held |= now == Some(true);
+        now
+    })?;
+    let Some(bounce) = bounce else {
+        return Ok(waited);
+    };
+    // A toggle's keys can have stayed down as long as a paste waits for them.
+    let toggled = since_toggle.is_some_and(|since| since < MODIFIER_RELEASE_TIMEOUT + bounce);
+    if !was_held && !toggled {
+        return Ok(waited);
+    }
+    std::thread::sleep(bounce);
+    // One that went down meanwhile keeps the text for the next try.
+    let again = wait_for_modifier_release(Duration::ZERO, held)?;
+    Ok(waited + bounce.as_millis() as u64 + again)
+}
+
+/// How long ago the shortcut, or a Stop from the companion's menu, was taken.
+fn since_last_toggle() -> Option<Duration> {
+    let last = crate::LAST_TOGGLE_MS.load(std::sync::atomic::Ordering::SeqCst);
+    let since = crate::shortcut_monotonic_ms().saturating_sub(last);
+    (last >= 0).then(|| Duration::from_millis(since.max(0) as u64))
 }
 
 fn paste_text(text: &str) -> String {
@@ -1116,6 +1155,8 @@ fn copy_commands() -> (Command, Command) {
 struct InputPreflight {
     session: SessionKind,
     diagnostics: RuntimeDiagnostics,
+    /// The desktop's Slow Keys and Bounce Keys, as this operation found them.
+    filters: KeyFilters,
 }
 
 fn input_preflight_with(
@@ -1123,16 +1164,22 @@ fn input_preflight_with(
     clipboard_helper: &str,
     available: impl Fn(&str) -> bool + Copy,
     probe_keyboard: impl FnOnce(SessionKind) -> Result<(), String>,
+    read_filters: impl FnOnce(SessionKind) -> KeyFilters,
 ) -> InputPreflight {
     // Sample keyboard access once for this operation and again on the next one.
+    let mut filters = KeyFilters::default();
     let keyboard = match session {
-        SessionKind::Wayland | SessionKind::X11OrOther => probe_keyboard(session),
+        SessionKind::Wayland | SessionKind::X11OrOther => probe_keyboard(session).and_then(|()| {
+            filters = read_filters(session);
+            filters.check()
+        }),
         SessionKind::NoDesktop => Ok(()),
     };
     let diagnostics = runtime_diagnostics_with(session, clipboard_helper, available, &keyboard);
     InputPreflight {
         session,
         diagnostics,
+        filters,
     }
 }
 
@@ -1148,13 +1195,11 @@ fn input_preflight() -> InputPreflight {
         session_kind(),
         desktop_clipboard_helper(),
         command_available,
-        |session| {
-            match session {
-                SessionKind::Wayland => wayland_keyboard(),
-                _ => x11_keyboard_ready(),
-            }?;
-            key_filters(session).check()
+        |session| match session {
+            SessionKind::Wayland => wayland_keyboard(),
+            _ => x11_keyboard_ready(),
         },
+        key_filters,
     );
     // Until login-session-observe is connected the snap can't check the session
     // it types into, so it types nothing.
@@ -1631,6 +1676,58 @@ mod tests {
     }
 
     #[test]
+    fn with_bounce_keys_on_the_keys_wait_after_the_persons_own_shift_comes_up() {
+        const BOUNCE: Duration = Duration::from_millis(60);
+        // What each read of the modifiers says; the last one repeats.
+        let wait = |reads: &[bool], bounce, since_toggle| {
+            let read = Cell::new(0);
+            let last_held = Cell::new(Instant::now());
+            let result = wait_for_released_keys(
+                || {
+                    let held = reads[read.replace(read.get() + 1).min(reads.len() - 1)];
+                    if held {
+                        last_held.set(Instant::now());
+                    }
+                    Some(held)
+                },
+                bounce,
+                since_toggle,
+            );
+            (result, last_held.get().elapsed())
+        };
+        // Shift was down, as at the end of Alt+Shift+D: its delay passes.
+        let (waited, up) = wait(&[true, true, false], Some(BOUNCE), None);
+        assert!(waited.unwrap() >= 60 && up >= BOUNCE, "{up:?}");
+        // It came up just before the first read: the toggle says so.
+        let lately = Some(Duration::from_millis(300));
+        let (waited, _) = wait(&[false], Some(BOUNCE), lately);
+        assert!(waited.unwrap() >= 60);
+        // Neither, or Bounce Keys off: nothing to wait for.
+        let long_ago = Some(MODIFIER_RELEASE_TIMEOUT + BOUNCE);
+        for (reads, bounce, since_toggle) in [
+            (&[false][..], Some(BOUNCE), None),
+            (&[false], Some(BOUNCE), long_ago),
+            (&[false], None, lately),
+            (&[true, false], None, lately),
+        ] {
+            let (waited, _) = wait(reads, bounce, since_toggle);
+            assert!(
+                waited.unwrap() < 50,
+                "{reads:?} {bounce:?} {since_toggle:?}"
+            );
+        }
+        // The toggle is the one that the shortcut's debounce keeps.
+        crate::LAST_TOGGLE_MS.store(
+            crate::shortcut_monotonic_ms(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        assert!(since_last_toggle().unwrap() < Duration::from_secs(1));
+        // A modifier that goes down during the delay keeps the text.
+        let (refused, _) = wait(&[true, false, true], Some(BOUNCE), None);
+        assert_eq!(refused.unwrap_err().outcome, DeliveryOutcome::NoMutation);
+    }
+
+    #[test]
     fn correlation_lengths_distinguish_units_without_exporting_text() {
         let mut record = serde_json::json!({});
         add_text_lengths(&mut record, "input", " é😀");
@@ -1659,6 +1756,47 @@ mod tests {
         assert_eq!(routed.len(), "café\n你好\r\t\u{1b}text".len());
     }
 
+    fn no_filters(_session: SessionKind) -> KeyFilters {
+        KeyFilters::default()
+    }
+
+    #[test]
+    fn slow_keys_and_a_long_bounce_keys_leave_paste_unavailable_and_say_why() {
+        let with = |filters| {
+            input_preflight_with(
+                SessionKind::X11OrOther,
+                "xclip",
+                |_| true,
+                |_| Ok(()),
+                move |_| filters,
+            )
+        };
+        let millis = |millis| Some(Duration::from_millis(millis));
+        let slow = KeyFilters {
+            slow: millis(300),
+            bounce: None,
+        };
+        let bounce = |delay| KeyFilters {
+            slow: None,
+            bounce: millis(delay),
+        };
+        for (filters, named) in [(slow, "Slow Keys"), (bounce(5000), "Bounce Keys")] {
+            let refused = with(filters);
+            for support in [
+                &refused.diagnostics.type_simulation,
+                &refused.diagnostics.clipboard,
+            ] {
+                assert!(!support.available, "{named}");
+                assert!(support.detail.contains(named), "{}", support.detail);
+            }
+            assert!(!input_status_with(&refused).available);
+        }
+        // A delay that VOCO waits out goes with the paste that must wait.
+        let short = with(bounce(300));
+        assert!(short.diagnostics.clipboard.available);
+        assert_eq!(short.filters.bounce, millis(300));
+    }
+
     #[test]
     fn input_preflight_reuses_one_scan_and_refreshes_next_operation() {
         let scans = Cell::new(0);
@@ -1670,11 +1808,13 @@ mod tests {
                 Err("No access to /dev/uinput.".to_string())
             }
         };
-        let first = input_preflight_with(SessionKind::Wayland, "xclip", |_| true, probe);
+        let first =
+            input_preflight_with(SessionKind::Wayland, "xclip", |_| true, probe, no_filters);
         assert_eq!(scans.get(), 1);
         assert!(first.diagnostics.clipboard.available);
         assert!(first.diagnostics.type_simulation.available);
-        let second = input_preflight_with(SessionKind::Wayland, "xclip", |_| true, probe);
+        let second =
+            input_preflight_with(SessionKind::Wayland, "xclip", |_| true, probe, no_filters);
         assert_eq!(scans.get(), 2);
         // Paste cannot work without the keyboard, so readiness must not claim it.
         for support in [
@@ -1700,6 +1840,7 @@ mod tests {
                 );
                 Ok(())
             },
+            no_filters,
         );
         assert!(x11.diagnostics.clipboard.available);
         // The X11 keys go through VOCO's own connection: no helper but the
@@ -1712,6 +1853,7 @@ mod tests {
             "xclip",
             |_| true,
             |_| Err("No XTEST extension.".to_string()),
+            no_filters,
         );
         for support in [
             &refused.diagnostics.type_simulation,
@@ -1727,6 +1869,7 @@ mod tests {
                     "xclip",
                     |name| name != missing,
                     |_| keyboard.clone(),
+                    no_filters,
                 );
                 let expected = runtime_diagnostics_with(
                     SessionKind::Wayland,

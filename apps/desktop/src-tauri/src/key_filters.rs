@@ -9,7 +9,9 @@
 //!
 //! Bounce Keys ignores a key pressed again too soon after it came up, 300 ms
 //! as well. A paste close behind another lost its Shift, and the app got a
-//! plain Insert. So the copy after a paste waits that long (insertion.rs).
+//! plain Insert, and so did one close behind the person's own Shift. So the
+//! copy after a paste waits that long, and so do the keys after a shortcut
+//! (insertion.rs). A delay too long to wait for is refused like Slow Keys.
 //!
 //! On X11 the server ignores the keys, and says itself what is set
 //! (x11_keyboard.rs). On GNOME Wayland Mutter does, by GNOME's settings, which
@@ -23,7 +25,14 @@ use webkit2gtk::gio::{self, prelude::SettingsExt};
 /// How long each of VOCO's keyboards holds Insert, the companion's too.
 const KEY_HELD: Duration = Duration::from_millis(12);
 
+/// The longest Bounce Keys delay that VOCO waits out. Stop can wait for it
+/// several times over: for the paste in flight, for its own keys to come up,
+/// and for the space after the last words.
+const BOUNCE_WAIT_MAX: Duration = Duration::from_secs(1);
+
 const SLOW_KEYS: &str = "With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. Turn it off in your desktop's accessibility settings and try again.";
+
+const LONG_BOUNCE_KEYS: &str = "Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. Shorten its delay in your desktop's accessibility settings and try again.";
 
 /// What the desktop asks of a key press.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -35,12 +44,15 @@ pub struct KeyFilters {
 }
 
 impl KeyFilters {
-    /// Whether VOCO's keys get through.
+    /// Whether VOCO's keys get through, after a wait that is never a long one.
     pub fn check(self) -> Result<(), String> {
-        match self.slow {
-            Some(slow) if slow >= KEY_HELD => Err(SLOW_KEYS.into()),
-            _ => Ok(()),
+        if self.slow.is_some_and(|slow| slow >= KEY_HELD) {
+            return Err(SLOW_KEYS.into());
         }
+        if self.bounce.is_some_and(|bounce| bounce > BOUNCE_WAIT_MAX) {
+            return Err(LONG_BOUNCE_KEYS.into());
+        }
+        Ok(())
     }
 }
 
@@ -106,5 +118,10 @@ mod tests {
         let bounce = read(&settings);
         assert_eq!(bounce.bounce, Some(Duration::from_millis(500)));
         assert_eq!((bounce.slow, bounce.check()), (None, Ok(())));
+        // Every paste would wait that long, and Stop for several of them.
+        settings.set_int("bouncekeys-delay", 1000).unwrap();
+        assert_eq!(read(&settings).check(), Ok(()));
+        settings.set_int("bouncekeys-delay", 1001).unwrap();
+        assert_eq!(read(&settings).check(), Err(LONG_BOUNCE_KEYS.into()));
     }
 }

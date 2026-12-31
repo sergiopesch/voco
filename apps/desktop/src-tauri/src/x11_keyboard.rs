@@ -492,9 +492,9 @@ mod tests {
         );
     }
 
-    /// Turns on the server's Slow Keys or Bounce Keys, at 300 ms, as a
-    /// desktop's accessibility settings do, or with none both off.
-    fn filter_keys(app: &Server, on: xkb::BoolCtrl) {
+    /// Turns on the server's Slow Keys or Bounce Keys, with this delay in ms, as
+    /// a desktop's accessibility settings do, or with none both off.
+    fn filter_keys(app: &Server, on: xkb::BoolCtrl, delay: u16) {
         use x11rb::connection::RequestConnection;
         use xkb::{BoolCtrl, Control};
         let xkb = &app.connection;
@@ -504,8 +504,8 @@ mod tests {
             affect_enabled_controls: BoolCtrl::SLOW_KEYS | BoolCtrl::BOUNCE_KEYS,
             enabled_controls: on,
             change_controls: Control::CONTROLS_ENABLED | Control::from(u32::from(on)),
-            slow_keys_delay: 300,
-            debounce_delay: 300,
+            slow_keys_delay: delay,
+            debounce_delay: delay,
             ..Default::default()
         })
         .unwrap()
@@ -525,11 +525,11 @@ mod tests {
         let app = connect().expect("a second connection to the X server");
         focused_window(&app);
         assert_eq!(key_filters(), KeyFilters::default());
-        filter_keys(&app, xkb::BoolCtrl::SLOW_KEYS);
+        filter_keys(&app, xkb::BoolCtrl::SLOW_KEYS, 300);
         let filters = key_filters();
         let pasted = paste_with(|| Some(false), || std::thread::sleep(KEY_GAP));
         let seen = keys_seen(&app, Duration::from_millis(500));
-        filter_keys(&app, xkb::BoolCtrl::default());
+        filter_keys(&app, xkb::BoolCtrl::default(), 300);
         assert_eq!(seen, []);
         assert_eq!(pasted, Err(PasteError::HeldBack(NO_SHIFT_DOWN.into())));
         // So the check before a paste, and before a dictation, names it.
@@ -550,7 +550,7 @@ mod tests {
         let app = connect().expect("a second connection to the X server");
         let [insert] = app.keycodes([INSERT]).expect("an Insert key");
         focused_window(&app);
-        filter_keys(&app, xkb::BoolCtrl::BOUNCE_KEYS);
+        filter_keys(&app, xkb::BoolCtrl::BOUNCE_KEYS, 300);
         let filters = key_filters();
         let paste = || paste_with(|| Some(false), || std::thread::sleep(KEY_GAP));
         let first = paste();
@@ -562,7 +562,7 @@ mod tests {
         std::thread::sleep(bounce);
         let third = paste();
         let again = keys_seen(&app, Duration::from_millis(100));
-        filter_keys(&app, xkb::BoolCtrl::default());
+        filter_keys(&app, xkb::BoolCtrl::default(), 300);
         assert!(first.is_ok(), "{first:?}");
         assert!(whole.contains(&(true, insert, true)), "{whole:?}");
         assert!(!rest.iter().any(|key| key.1 == insert), "{rest:?}");
@@ -571,5 +571,50 @@ mod tests {
         assert_eq!(filters.check(), Ok(()));
         assert!(third.is_ok(), "{third:?}");
         assert!(again.contains(&(true, insert, true)), "{again:?}");
+    }
+
+    /// The real server and VOCO's whole paste, clipboard helper included: one
+    /// close behind the person's own Shift, or behind another paste, waits out
+    /// Bounce Keys, and one under Slow Keys changes nothing and names it.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_whole_paste_outwaits_bounce_keys_and_names_slow_keys_on_a_real_server() {
+        use crate::insertion::{desktop_paste, DeliveryOutcome};
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let app = connect().expect("a second connection to the X server");
+        let [shift, insert] = app
+            .keycodes([SHIFT_L, INSERT])
+            .expect("a Shift and an Insert key");
+        focused_window(&app);
+        // The person's Shift, as in a shortcut, comes up as the paste waits. It
+        // goes down first, so that no earlier test's Bounce Keys ignores it.
+        app.key(shift, true).unwrap();
+        // Longer than the next copy waits for an app that reads nothing.
+        filter_keys(&app, xkb::BoolCtrl::BOUNCE_KEYS, 900);
+        let first = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(700));
+                app.key(shift, false).unwrap();
+            });
+            desktop_paste("one")
+        });
+        let pasted = [first, desktop_paste(" two")];
+        let seen = keys_seen(&app, Duration::from_millis(100));
+        filter_keys(&app, xkb::BoolCtrl::SLOW_KEYS, 300);
+        let refused = desktop_paste(" three");
+        filter_keys(&app, xkb::BoolCtrl::default(), 300);
+        assert!(pasted.iter().all(Result::is_ok), "{pasted:?}");
+        let inserts: Vec<_> = seen
+            .into_iter()
+            .filter(|key| key.0 && key.1 == insert)
+            .collect();
+        assert_eq!(inserts, [(true, insert, true); 2]);
+        let refused = refused.unwrap_err();
+        assert_eq!(refused.outcome, DeliveryOutcome::NoMutation);
+        assert!(!refused.clipboard_changed, "{refused:?}");
+        assert!(refused.message.contains("Slow Keys"), "{refused:?}");
     }
 }

@@ -235,7 +235,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 1. VOCO checks the clipboard helper, plus an X server that takes XTEST keys on
    X11 or, on Wayland, access to `/dev/uinput` (in the snap, the companion or
    GNOME's permission to type). On X11 and GNOME Wayland it also checks that
-   Slow Keys is off, since the desktop would ignore its short key presses
+   Slow Keys is off, since the desktop would ignore its short key presses, and
+   that Bounce Keys asks for no more than a second between two
    (`key_filters.rs`). It then picks the keyboard (`PasteKeys`): XTEST
    on X11; on Wayland the GNOME companion's while it's attached and its loaded
    copy asks VOCO for work, otherwise in the snap GNOME's RemoteDesktop portal,
@@ -284,6 +285,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    also waits while the X server reports Shift, Control, Alt, Super or AltGr
    held: the Shift of Shift+Insert would turn a shortcut someone is pressing,
    such as Super+X, into Super+Shift+X.
+   With Bounce Keys on, as in step 3, it then waits out that setting's delay
+   where a modifier was down or the shortcut was just pressed, because the
+   person's own Shift can have come up a moment ago.
    Where Hyprland or Sway sends the keys (step 6), no modifier held on a
    keyboard can join them, so VOCO waits only for one it reads on a keyboard.
 6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
