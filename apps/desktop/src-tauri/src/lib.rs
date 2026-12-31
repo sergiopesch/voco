@@ -591,9 +591,15 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
+    // The parser's own errors ask people to report the key to its project.
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
-        .map_err(|error| format!("Invalid hotkey '{hotkey}': {error}"))?;
+        .map_err(|_| {
+            format!(
+                "\"{hotkey}\" isn't a shortcut VOCO can use. A shortcut is Alt, Ctrl or Super \
+                 plus one other key, such as {DEFAULT_HOTKEY}."
+            )
+        })?;
     let required_modifiers = tauri_plugin_global_shortcut::Modifiers::ALT
         | tauri_plugin_global_shortcut::Modifiers::CONTROL
         | tauri_plugin_global_shortcut::Modifiers::SUPER
@@ -3620,6 +3626,19 @@ mod tests {
         };
         assert!(repair_invalid_configured_hotkey(&mut valid).is_none());
         assert_eq!(valid.hotkey, "Ctrl+Shift+V");
+    }
+
+    #[test]
+    fn a_shortcut_voco_cannot_use_is_explained_in_its_own_words() {
+        for hotkey in ["Banana", "Ctrl+Banana", "Alt+", "Alt+D+F", ""] {
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!(
+                    "\"{hotkey}\" isn't a shortcut VOCO can use. A shortcut is Alt, Ctrl or \
+                     Super plus one other key, such as Super+X."
+                )
+            );
+        }
     }
 
     #[test]
