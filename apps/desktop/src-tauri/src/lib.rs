@@ -1937,6 +1937,14 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 }
 
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
+    eval_toggle_pressed_at(app_handle, backend_used, Instant::now());
+}
+
+/// A toggle whose press came at `pressed`. The snap holds a press back for a
+/// moment where it could be a held chord's repeat (gnome_shortcut.rs), and the
+/// debounce counts from the press: from the toggle, it would drop the next
+/// press for following this one's wait too closely.
+fn eval_toggle_pressed_at(app_handle: &tauri::AppHandle, backend_used: &str, pressed: Instant) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
     // A passive listener still hears the chord on the lock screen; never start
@@ -1950,9 +1958,10 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     if suppress_passive_shortcut(app_handle, backend_used) {
         return;
     }
+    let waited = i64::try_from(pressed.elapsed().as_millis()).unwrap_or(i64::MAX);
     if !shortcut_arbitration::admit_toggle(
         &LAST_TOGGLE_MS,
-        shortcut_monotonic_ms(),
+        shortcut_monotonic_ms() - waited,
         TOGGLE_DEBOUNCE_MS,
     ) {
         trace_hotkey_event("eval_toggle_debounced", Some(backend_used));

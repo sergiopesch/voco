@@ -468,7 +468,7 @@ it is.
 | Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. |
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
 | IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. |
-| GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that fails; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
+| GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that fails; GNOME's repeat timing, and what follows a call that could be either, tell a held chord from a press. See [The snap](#the-snap). |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. |
 
 While a dictation is under way, the companion, the X11 grab, the IBus engine and,
@@ -776,14 +776,18 @@ GlobalShortcuts portal, and `add_once` adds it at that start.
 The entry's command calls `Toggle` on VOCO's bus name with `dbus-send`, for
 the press and for each repeat GNOME makes while the chord is held, about every
 30 ms after the keyboard's repeat delay. `panel.rs` hands each call to
-`note_bus_press`. GNOME reports no release of either key, so `is_repeat` tells
-a repeat by its timing: the first within 100 ms of the repeat delay after a
-press, the rest sooner than that after the last. `bus_press` first asks
+`note_bus_call`. GNOME reports no release of either key, so `Presses` tells a
+repeat by its timing: one that comes when a held chord's first repeat would,
+from 150 ms before to 250 ms after the repeat delay, is left open, and a timer
+takes it for a press 280 ms later (`Repeat::hold_back`) unless another call
+followed it. After a repeat, a call sooner than a first repeat could come is the
+next. `note_bus_call` first asks
 `portal_keys::modifiers_lifted_since`: while a dictation's typing session is
 open, GNOME's keyboard connection says from GNOME 50 whether every modifier
 was up since the last call, and a chord pressed after that is a new press
 whatever its timing. A press toggles through
-`eval_toggle_with_backend(…, "gnome_shortcut")` on GTK's thread. For a paste,
+`eval_toggle_pressed_at(…, "gnome_shortcut", …)` on GTK's thread, whose debounce
+counts from the press itself. For a paste,
 `modifiers_held` answers where GNOME reports the modifiers; elsewhere
 `bus_held` keeps it waiting the repeat delay plus 400 ms after the last call,
 and the paste's usual 1.5 s wait sends no keys while the chord counts as held:
@@ -870,7 +874,7 @@ cases are easy to miss, each checked with TLC by `scripts/check-specs.sh`:
 | `UpdateCheck` | `updateCheckCoordinator.ts` | "Checking" is never left on screen once every check has ended, whatever order they end in |
 | `UpdateInstall` | `Install` and `Gate` in `update_install.rs` | An accepted Cancel stops the install, no recognition starts at the prompt or after, and installed is final |
 | `CommandCalls` | `CommandTrain` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, and no call toggles twice |
-| `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | A held chord of the snap's GNOME shortcut toggles once, also when GNOME delivers its press twice, and at most once more when its first repeat comes late |
+| `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | Every press of the snap's GNOME shortcut toggles once, however soon after the last and however long it is held, also when GNOME delivers it twice; at most once more when its first repeat comes late or it is let go right after one |
 
 A model covers the decisions of its state machine, not the code around it:
 timers, IPC and the desktop are its environment, written down as assumptions in

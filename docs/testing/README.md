@@ -291,7 +291,8 @@ repeat delay plus 400 ms after the shortcut's last call, and one that outwaits
 its 1.5 s under a held chord types nothing and lands afterwards; a connection
 taken as reporting no modifiers closes its session, and a plain one opens and
 types; a chord held for 1.5 s with no dictation toggles once, and the next
-press toggles; the keys with Shift toggle during a dictation, from a second
+press toggles; with nothing to say the keys came up in between, a second press
+420, 500 and 580 ms after the first toggles too; the keys with Shift toggle during a dictation, from a second
 entry that goes when it ends, and do nothing the rest of the time; a saved
 change moves the shortcut at once, three times over,
 after which only the new keys toggle; keys another custom shortcut or a GNOME

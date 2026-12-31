@@ -786,6 +786,28 @@ try:
         return {'repeats': repeats}
     check('repeatedShortcut', repeated_shortcut)
 
+    def second_press():
+        # Idle too, as when a dictation is stopped and the next one started at
+        # once: a second press about half a second after the first comes when a
+        # held chord's first repeat would, and nothing says the keys came up in
+        # between. It toggles once no other repeat has followed it.
+        field.focus(); field.clear()
+        gaps = []
+        for wanted in (.42, .5, .58):
+            time.sleep(.8)
+            before = voco.counts()
+            assert before['modifiersHeld'] is None, before
+            first = time.monotonic(); chord()
+            time.sleep(max(0, first + wanted - time.monotonic()))
+            gap = time.monotonic() - first; chord()
+            assert wanted <= gap < wanted + .08, f'the second press came {gap:.3f} s after the first'
+            assert toggled(before['toggles'] + 2), f'a press {gap:.3f} s after the last was taken for a held chord'
+            after = voco.counts()
+            assert after['calls'] == before['calls'] + 2, f'GNOME ran the command {after["calls"] - before["calls"]} times'
+            gaps.append(round(gap * 1000, 1))
+        return {'gapsMs': gaps}
+    check('secondPress', second_press)
+
     def shortcut_under_shift():
         # A press that lands during a paste finds VOCO's own Shift down. While
         # it dictates that press toggles; otherwise those keys aren't VOCO's.
