@@ -968,14 +968,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   are ignored, and unregistering removes them all. The full-app `super-key`
   case covers it with a stand-in that keeps Super the same way.
 - That grab names a key by its number, so on X11 the shortcut follows the
-  keyboard: it is the key that types its letter in the layout in use, else in
-  any of the keyboard's layouts, and the actor moves it there each time the
-  layout changes or another of its layouts comes into use (`follow_keyboard`
-  in the vendored global-hotkey). Found once, when VOCO started, it stayed on
-  the key that typed the letter then: with Dvorak set afterwards, as a
-  desktop's settings daemon does at login, the shortcut's own key did nothing
-  and typed its letter into the app, and the key marked with the old letter
-  toggled. Where no layout has the letter or digit, as with Russian alone, it
+  keyboard: it is the key that types its letter without Shift in the layout in
+  use, else in any of the keyboard's layouts, and the actor moves it there each
+  time the layout changes or another of its layouts comes into use
+  (`follow_keyboard` in the vendored global-hotkey). Found once, when VOCO
+  started, it stayed on the key that typed the letter then: with Dvorak set
+  afterwards, as a desktop's settings daemon does at login, the shortcut's own
+  key did nothing and typed its letter into the app, and the key marked with
+  the old letter toggled. Never look a letter up by its capital: a Turkish
+  keyboard has I on its ı key, not its i key, and Mongolian has X on its minus
+  key too. Settings refuses ı, whose capital the parser would read as the i
+  key; with Shift it types I, and no key event tells it from the i key of a US
+  keyboard. Where no layout has the letter or digit, as with Russian alone, it
   is that letter's key on a US keyboard (`us_position`), which Settings records
   by that name: refused there, no letter could be a shortcut. Never move it by
   the core keyboard mapping's events alone: a client that uses XKB gets none

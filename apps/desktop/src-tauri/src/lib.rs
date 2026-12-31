@@ -593,6 +593,13 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
+    // The parser reads a key by its capital, and that of ı names the i key.
+    if hotkey.contains('ı') {
+        return Err(
+            "VOCO can't use the ı key in a shortcut, because its capital, I, names the i key. Choose another key."
+                .to_string(),
+        );
+    }
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
         .map_err(|error| format!("Invalid hotkey '{hotkey}': {error}"))?;

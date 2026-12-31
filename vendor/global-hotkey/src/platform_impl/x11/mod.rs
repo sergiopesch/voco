@@ -455,21 +455,33 @@ impl Layout {
     /// that has it. The lowest such key, as the core mapping gave before.
     /// Where no layout has it, a letter or a digit is its key on a US
     /// keyboard (us_position).
+    ///
+    /// A letter, which a hotkey names by its capital, is the key that types it
+    /// without Shift: on a Turkish keyboard the capital I is on the ı key and
+    /// not on the i key, and Mongolian has an X on the third level of its
+    /// minus key.
     fn keycode_of(&self, keysym: RawKeysym) -> Option<Keycode> {
-        let in_use = |key: &xkb::KeySymMap| {
-            key_layout(key.group_info, self.group).is_some_and(|layout| {
-                let width = usize::from(key.width);
-                let start = usize::from(layout) * width;
-                key.syms
-                    .get(start..start + width)
-                    .is_some_and(|levels| levels.contains(&keysym))
-            })
+        let letter = (xkeysym::key::A..=xkeysym::key::Z).contains(&keysym);
+        let types = |levels: &[RawKeysym]| {
+            if letter {
+                levels.first() == Some(&(keysym - xkeysym::key::A + xkeysym::key::a))
+            } else {
+                levels.contains(&keysym)
+            }
         };
+        // A key without symbols has a width of 0, which `chunks` refuses.
+        let width = |key: &xkb::KeySymMap| usize::from(key.width).max(1);
+        let in_use = |key: &xkb::KeySymMap| {
+            key_layout(key.group_info, self.group)
+                .and_then(|layout| key.syms.chunks(width(key)).nth(usize::from(layout)))
+                .is_some_and(types)
+        };
+        let in_any = |key: &xkb::KeySymMap| key.syms.chunks(width(key)).any(types);
         let index = self
             .keys
             .iter()
             .position(in_use)
-            .or_else(|| self.keys.iter().position(|key| key.syms.contains(&keysym)));
+            .or_else(|| self.keys.iter().position(in_any));
         match index {
             Some(index) => u8::try_from(index).ok()?.checked_add(self.first),
             None => us_position(keysym),
@@ -890,10 +902,10 @@ mod layout_tests {
         Layout {
             first: 40,
             keys: vec![
-                key(2, 0, &[[D, D], [E, E]]),
+                key(2, 0, &[[xkeysym::key::d, D], [xkeysym::key::e, E]]),
                 key(1, 0, &[[CHE, CHE]]),
                 key(0, 0, &[]),
-                key(2, 0, &[[H, H], [D, D]]),
+                key(2, 0, &[[xkeysym::key::h, H], [xkeysym::key::d, D]]),
             ],
             group,
         }
@@ -911,6 +923,38 @@ mod layout_tests {
     fn a_layout_without_the_letter_keeps_the_key_of_one_that_has_it() {
         assert_eq!(us_then_dvorak(1).keycode_of(H), Some(43));
         assert_eq!(us_then_dvorak(0).keycode_of(E), Some(40));
+    }
+
+    #[test]
+    fn a_letter_is_the_key_that_types_it_without_shift() {
+        // Turkish: the ı key, which types I with Shift, comes before the i key.
+        let turkish = Layout {
+            first: 47,
+            keys: vec![
+                key(1, 0, &[[xkeysym::key::idotless, xkeysym::key::I]]),
+                key(1, 0, &[[xkeysym::key::i, xkeysym::key::Iabovedot]]),
+            ],
+            group: 0,
+        };
+        assert_eq!(turkish.keycode_of(xkeysym::key::I), Some(48));
+        // US, then Mongolian, whose minus key has X beyond its first level.
+        let us_then_mongolian = |group| Layout {
+            first: 52,
+            keys: vec![
+                key(2, 0, &[[xkeysym::key::minus, 0], [CHE, xkeysym::key::X]]),
+                key(2, 0, &[[xkeysym::key::x, xkeysym::key::X], [CHE, CHE]]),
+            ],
+            group,
+        };
+        assert_eq!(us_then_mongolian(0).keycode_of(xkeysym::key::X), Some(53));
+        assert_eq!(us_then_mongolian(1).keycode_of(xkeysym::key::X), Some(53));
+        // Any other symbol is its key at any level: / is Shift+7 in German.
+        let german = Layout {
+            first: 16,
+            keys: vec![key(1, 0, &[[xkeysym::key::_7, xkeysym::key::slash]])],
+            group: 0,
+        };
+        assert_eq!(german.keycode_of(xkeysym::key::slash), Some(16));
     }
 
     #[test]
