@@ -451,10 +451,10 @@ you want them gone.
 It also keeps the entry that starts VOCO when you sign in,
 `~/.config/autostart/voco-login.desktop`. Your desktop skips it once the package
 is gone; delete it with `rm ~/.config/autostart/voco-login.desktop`. If you
-move to the snap, do delete it: an entry that VOCO 2026.0.82 or earlier wrote
-starts the snap too, even with the snap's own **Start VOCO when you sign in**
-off. Removing the snap deletes the snap's own entry with the rest of
-`~/snap/voco`.
+move to the snap, do delete it: an entry with the line `Exec=voco`, as an
+earlier VOCO wrote it, starts the snap at every sign-in, even with the snap's
+own **Start VOCO when you sign in** off. Removing the snap deletes the snap's
+own entry with the rest of `~/snap/voco`.
 
 ## Installer output
 
