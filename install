@@ -1459,6 +1459,10 @@ voco_download() {
     if (( result == 8 )); then
       dim "This release file is unavailable. Check the release page:"
       dim "https://github.com/sergiopesch/voco/releases/tag/${RELEASE_TAG}"
+    elif (( result == 3 )); then
+      # wget couldn't write the file, as when the disk or a /tmp in memory is full.
+      dim "It couldn't be saved in ${TMPDIR:-/tmp}, which needs about 700 MB free."
+      dim "Make room there, or use another folder: TMPDIR=/var/tmp bash voco-install"
     else
       dim "Check your connection and run the installer again."
     fi

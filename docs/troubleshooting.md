@@ -55,6 +55,7 @@ you set it, and only your account can read it.
 | `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; …` | VOCO can't run on this processor. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then run the installer again. |
 | `sudo is required before downloading VOCO.`, or `… is not in the sudoers file` | Your account can't use `sudo` yet, as on a Debian system installed with a root password. As root (`su -`), run `apt install sudo` and `adduser <your user name> sudo`, sign out and back in, then run the installer again. |
 | `The download stopped.` | Check your connection and run the installer again. If the release file is unavailable, check that the release exists. |
+| `It couldn't be saved in /tmp, which needs about 700 MB free.` | The disk is full, or `/tmp` is kept in memory and too small. Make room there, or save the download in another folder: `TMPDIR=/var/tmp bash voco-install`. |
 | A key, signature, signer or checksum error | Nothing was installed. Run the installer again. If the check fails again, don't install the file another way, and report it as described in [SECURITY.md](../SECURITY.md). |
 | `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. |
 
