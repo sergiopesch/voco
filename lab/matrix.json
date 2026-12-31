@@ -1,14 +1,127 @@
 [
  {
-  "name": "Snap Ubuntu 24.04 GNOME Wayland",
-  "distro": "ubuntu2404",
+  "name": "Sway freeze 1",
+  "distro": "debian13",
   "session": "wayland",
-  "package": "snap"
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug",
+  "check": 1
  },
  {
-  "name": "Snap Ubuntu 26.04 GNOME Wayland",
-  "distro": "ubuntu2604",
+  "name": "Sway freeze 2",
+  "distro": "debian13",
   "session": "wayland",
-  "package": "snap"
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug",
+  "check": 1
+ },
+ {
+  "name": "Sway freeze 3",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug",
+  "check": 1
+ },
+ {
+  "name": "Sway freeze 4",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug",
+  "check": 1
+ },
+ {
+  "name": "Sway freeze 5",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug",
+  "check": 1
+ },
+ {
+  "name": "Sway freeze 6",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway freeze 7",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway freeze 8",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway freeze 9",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway freeze 10",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway freeze 11",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway freeze 12",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "stop_at_bad": 1,
+  "log": "info,voco_lib=debug"
  }
 ]

@@ -510,6 +510,15 @@ def stress():
             close_terminal(); open_browser(); [dictate(browser_text, c, toggle) for c in (SHORT, LONGER)]; close_browser(); open_terminal()
         got, ref, live = dictate(terminal_text, ids, toggle); n += 1; e = wer(ref, got); bad += e > .34
         log(n, f"live={live} wer={e:.2f}", fds())
+        if bad and LAB.get("stop_at_bad"):
+            if voco_pid() != first: break
+            q.shot("frozen"); web = me("pgrep -n WebKitWebProces")[1]; log("frozen: voco", first, "web process", web, repr(got[-200:]))
+            sh("date -u; apt-get install -yq gdb strace >/dev/null 2>&1; ps -eLo pid,tid,comm,stat,pcpu,time,wchan:28 | grep -iE 'voco|webk|gmain|gdbus|tokio' | head -90; ss -xp | grep -iE 'voco|webk' | head -30; ls -l /proc/%s/fd | cut -c40-200" % first, quiet=False, timeout=300, keep=30000)
+            for p in (first, web): sh(f"timeout 4 strace -f -tt -s 60 -p {p} 2>&1 | grep -v resumed | tail -70 | cut -c1-200", quiet=False, timeout=60, keep=20000)
+            sh(f"gdb -batch -p {first} -iex 'set debuginfod enabled off' -ex 'thread apply all bt 16' 2>/dev/null | grep -vE '^\\[New|debuginfo' | cut -c1-200 | tail -330", quiet=False, timeout=300, keep=60000)
+            sh(f"gdb -batch -p {web} -iex 'set debuginfod enabled off' -ex 'thread apply all bt 30' -ex 'info sharedlibrary' 2>/dev/null | grep -vE '^\\[New|debuginfo' | cut -c1-200 | tail -330", quiet=False, timeout=300, keep=60000)
+            sh(f"DEBUGINFOD_URLS=https://debuginfod.debian.net timeout 1100 gdb -batch -p {web} -iex 'set debuginfod enabled on' -ex 'bt 45' 2>/dev/null | cut -c1-260 | tail -60", quiet=False, timeout=1200, keep=30000)
+            break
     alive = voco_pid() == first
     check(f"VOCO outlives {n} long dictations", alive and not bad, f"alive={alive} bad={bad}")
     if not alive: q.shot("ended")
