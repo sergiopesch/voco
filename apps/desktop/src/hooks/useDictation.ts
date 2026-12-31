@@ -247,7 +247,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       nativeCaptureRef,
       cancelledRef,
       recordingSampleRate,
-      stopRecording: () => { void recordingRef.current?.stopRecording(); },
+      stopRecording: () => { void recordingRef.current?.stopRecording(true); },
       persistNativeRetainedSource,
       flushCaptureSamples,
       disconnectAudioGraph,

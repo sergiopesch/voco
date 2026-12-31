@@ -459,6 +459,25 @@ assert.equal(await page.evaluate(()=>window.speechRequests.filter(r=>r.op==='sta
 await page.evaluate(()=>window.hook.toggle());await page.waitForFunction(()=>window.store.getState().status==='idle',null,{timeout:6000});
 results.push('Delivery interrupted at two minutes still recognizes five minutes plus partial Stop tail, never retries insertion, copies only the untyped words and admits next recording.');
 
+// Ten minutes of audio end a dictation by themselves. Every word up to then is
+// typed, and the person, who pressed nothing, is told once that it ended.
+await load(); await page.evaluate(()=>{window.desktopPaste=true;window.desktopStream=true;window.streamTextAt=[];window.streamFinalText='Words up to the limit.';});
+await start(0);
+await page.evaluate(async()=>{
+ for(let second=1;second<=600&&window.store.getState().status==='recording';second++) {
+  window.samples(1);
+  // The recognizer keeps up, as in the five-minute stream above.
+  while(window.speechAudioSamples<second*16000) await new Promise(resolve=>setTimeout(resolve,0));
+  window.speechRequests.length=0;
+ }
+});
+await page.waitForFunction(()=>window.store.getState().status==='idle',null,{timeout:6000});
+assert.equal(await page.evaluate(()=>window.speechAudioSamples),600*16000);
+assert.equal(await page.evaluate(()=>window.tracks[0].readyState),'ended');
+assert.deepEqual(await page.evaluate(()=>window.nativeCalls.filter(c=>c[0]==='pasteDesktopText').map(c=>c[1])),['Words up to the limit.',' ']);
+assert.deepEqual(await page.evaluate(()=>window.nativeCalls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped at its limit','One dictation runs for up to 10 minutes. Start another to go on.']]);
+results.push('A dictation that reaches its ten-minute limit types every word, closes the microphone and says once that it ended.');
+
 // A microphone stream opened ahead of a start, as for a shortcut pressed while
 // VOCO launches, through the hook's own timer. No start comes: it closes after
 // five seconds, and nothing stays open while VOCO is idle.

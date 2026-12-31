@@ -24,6 +24,7 @@ export interface DesktopCaptureTailEnv {
   nativeCaptureRef: Ref<NativeCaptureSession | null>;
   cancelledRef: Ref<string | null>;
   recordingSampleRate: () => number;
+  /** Ends a recording that reached its sample limit. */
   stopRecording: () => void;
   persistNativeRetainedSource: (
     native: NativeCaptureSession,

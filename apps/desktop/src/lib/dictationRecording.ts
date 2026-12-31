@@ -13,7 +13,7 @@ import {
   type CaptureSelection,
 } from "@/lib/captureDescriptor";
 import { monitorCaptureHealth } from "@/lib/captureHealth";
-import { errorMessage,sentence } from "@/lib/dictationRecovery";
+import { errorMessage,MAX_RECORDING_SECONDS,sentence } from "@/lib/dictationRecovery";
 import {
   consumeQueuedStop,
   failSession,
@@ -463,7 +463,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
               void cancelRecording(reason);
             }
           },
-          onLimit: () => { if (isCurrentSession(startingSessionId)) void stopRecording(); },
+          onLimit: () => { if (isCurrentSession(startingSessionId)) void stopRecording(true); },
         });
         if (!isCurrentSession(startingSessionId) || cancelledRef.current) {
           await native.cancel().catch(() => {});
@@ -550,7 +550,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
             traceDictationEvent("dictation_capture_health_interrupted").catch(() => {});
             void cancelRecording(reason);
           },
-          onDurationLimit: () => { void stopRecording(); },
+          onDurationLimit: () => { void stopRecording(true); },
         });
       } else {
         setMicrophoneReadyState(true);
@@ -691,9 +691,12 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     }
   }
 
-  async function stopRecording() {
+  /** `atLimit`: the recording reached its limit, and nobody pressed Stop. */
+  async function stopRecording(atLimit = false) {
     if (sessionRef.current.phase !== "recording") return;
     const stoppingSessionId = sessionRef.current.sessionId;
+    // As in cancelRecording: this isn't the Stop a live notice asked for.
+    if (atLimit && interruptionNotifiedSession === stoppingSessionId) interruptionNotifiedSession = null;
     sessionRef.current = requestSessionStop(sessionRef.current);
     traceDictationEvent("dictation_recording_stopped").catch(() => {});
     stopRequestedAtMs = performance.now();
@@ -795,6 +798,11 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // The dictation completed, so a missed checkpoint no longer matters;
       // checkpoint text that could not be deleted still takes the recovery path.
       await finishJournal().catch(failure => { if (failure instanceof CrashJournalCleanupError) throw failure; });
+      // Someone still speaking has to know, or their next press, meant as
+      // Stop, starts another dictation. Copied words have their own notice.
+      if (atLimit && !undelivered.trim() && useStore.getState().dictationPurpose === "cursor") {
+        void showNotification("Dictation stopped at its limit", `One dictation runs for up to ${MAX_RECORDING_SECONDS / 60} minutes. Start another to go on.`).catch(() => {});
+      }
       finalizeIdleState();
     } catch (error) {
       if (!isCurrentSession(stoppingSessionId)) return;

@@ -476,6 +476,8 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - Where the desktop shows no notifications, `show_notification` fails, and the
   popover keeps either notice, or the one for a lock's Stop, until the next
   dictation.
+- A dictation that reaches its limit ends the same way without a Stop. With
+  every word typed, VOCO notifies "Dictation stopped at its limit".
 - A recognition failure ends the dictation at once, without a Stop and
   without waiting for the worker. The words recognized before it are final, so
   what isn't typed yet goes out as above: pasted, else copied, else kept in
