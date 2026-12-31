@@ -74,11 +74,11 @@ second apart, where a held key's first repeat would come, must then start and st
 dictation: a second press is not taken for a repeat (#356).
 layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
-to and back, then Russian. The shortcut must be the key that types d in the layout in
-use, and no other: a grab names a key by its number, and stayed on the key that typed d
-when VOCO started. Under Russian, which has no d, it must stay where it was. Every
-top-level window must have the grab on the same key as the root before the press. It
-dictates nothing.
+to and back, then Dvorak and Russian after it. The shortcut must be the key that types d
+in the layout in use, and no other: a grab names a key by its number, and stayed on the key
+that typed d when VOCO started. Under Russian, which has no d, it must be the key marked D
+on a US keyboard, whichever key it was before. Every top-level window must have the grab on
+the same key as the root before the press. It dictates nothing.
 Every other dictation case fails on IBus preedit or commit, a non-append field change, paste
 refusal or failure, a copied remainder, recovery or fallback capture, then checks the real
 tray menu and the Ready popover through AT-SPI.
@@ -839,7 +839,7 @@ try:
     if case == 'layout-change':
         # The keyboard gets another layout, and switches between two, while VOCO holds the
         # shortcut with its own X11 grab. The shortcut is the key that types d in the layout
-        # in use; where that layout has no d, the key of a layout that has one.
+        # in use; where no layout has a d, the key marked D on a US keyboard.
         results = []
         def keyboard(*args):
             said = subprocess.run(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-keyboard-layout.py'), *args],
@@ -876,8 +876,10 @@ try:
         press(40, 'US with Dvorak second, Dvorak in use', False)
         keyboard('use', '0')
         press(40, 'US with Dvorak second, US in use again', True)
+        keyboard('set', 'us', 'dvorak')
         keyboard('set', 'ru')
-        press(40, 'Russian, which has no d', True)
+        press(40, 'Russian after Dvorak, which has no d', True)
+        press(43, 'Russian after Dvorak, which has no d', False)
         keyboard('set', 'us')
         (root / 'evidence/layout-change.json').write_text(json.dumps(results, indent=2) + '\n')
         wrong = [r for r in results if r['toggled'] != r['wanted']]

@@ -344,8 +344,9 @@ fn forget(
 // stayed on the key that typed its letter before: with Dvorak set after VOCO
 // started, the shortcut's own key did nothing and its letter reached the
 // app, while the key marked with the old letter toggled. So after each such
-// change every hotkey moves to the key that types it now. One that no key
-// types any more, or whose new key another program holds, stays where it is.
+// change every hotkey moves to the key that types it now (keycode_of). One
+// that has no such key, or whose new key another program holds, stays where
+// it is.
 // A hotkey held down through the move is reported released: its release
 // would come from a key that is no longer its own.
 fn follow_keyboard(
@@ -452,6 +453,8 @@ impl Layout {
     /// The key that types `keysym` in the layout in use, else in any layout:
     /// under a layout without the letter, the hotkey is the key of a layout
     /// that has it. The lowest such key, as the core mapping gave before.
+    /// Where no layout has it, a letter or a digit is its key on a US
+    /// keyboard (us_position).
     fn keycode_of(&self, keysym: RawKeysym) -> Option<Keycode> {
         let in_use = |key: &xkb::KeySymMap| {
             key_layout(key.group_info, self.group).is_some_and(|layout| {
@@ -466,9 +469,29 @@ impl Layout {
             .keys
             .iter()
             .position(in_use)
-            .or_else(|| self.keys.iter().position(|key| key.syms.contains(&keysym)))?;
-        u8::try_from(index).ok()?.checked_add(self.first)
+            .or_else(|| self.keys.iter().position(|key| key.syms.contains(&keysym)));
+        match index {
+            Some(index) => u8::try_from(index).ok()?.checked_add(self.first),
+            None => us_position(keysym),
+        }
     }
+}
+
+/// The key that types a letter or a digit on a US keyboard. With Russian
+/// alone no key types a Latin letter, and no shortcut with one could be
+/// registered, though a browser engine, and so VOCO's recorder, names each
+/// key by the letter it has there.
+fn us_position(keysym: RawKeysym) -> Option<Keycode> {
+    const ROWS: [(Keycode, &[u8]); 4] = [
+        (10, b"1234567890"),
+        (24, b"QWERTYUIOP"),
+        (38, b"ASDFGHJKL"),
+        (52, b"ZXCVBNM"),
+    ];
+    ROWS.iter().find_map(|(first, row)| {
+        let index = row.iter().position(|key| RawKeysym::from(*key) == keysym)?;
+        first.checked_add(u8::try_from(index).ok()?)
+    })
 }
 
 /// Which of a key's own layouts answers while the keyboard's layout `group`
@@ -814,8 +837,8 @@ fn modifiers_to_x11_mods(modifiers: Modifiers) -> ModMask {
     x11mods
 }
 
-/// The key to grab for `keysym`: the one that types it in the layout in use
-/// (Layout::keycode_of), or by the core mapping when XKB gives no map.
+/// The key to grab for `keysym` by the keyboard's layouts (Layout::keycode_of),
+/// or by the core mapping when XKB gives no map.
 fn keysym_to_keycode(conn: &RustConnection, keysym: RawKeysym) -> Result<Option<Keycode>, String> {
     if let Some(layout) = Layout::read(conn) {
         return Ok(layout.keycode_of(keysym));
@@ -888,7 +911,22 @@ mod layout_tests {
     fn a_layout_without_the_letter_keeps_the_key_of_one_that_has_it() {
         assert_eq!(us_then_dvorak(1).keycode_of(H), Some(43));
         assert_eq!(us_then_dvorak(0).keycode_of(E), Some(40));
-        assert_eq!(us_then_dvorak(0).keycode_of(xkeysym::key::X), None);
+    }
+
+    #[test]
+    fn a_letter_or_digit_no_layout_has_is_its_key_on_a_us_keyboard() {
+        let russian = Layout {
+            first: 40,
+            keys: vec![key(1, 0, &[[CHE, CHE]])],
+            group: 0,
+        };
+        assert_eq!(russian.keycode_of(D), Some(40));
+        assert_eq!(russian.keycode_of(xkeysym::key::X), Some(53));
+        assert_eq!(russian.keycode_of(xkeysym::key::P), Some(33));
+        assert_eq!(russian.keycode_of(xkeysym::key::_1), Some(10));
+        assert_eq!(russian.keycode_of(xkeysym::key::_0), Some(19));
+        // Another key's name says nothing about where it is.
+        assert_eq!(russian.keycode_of(xkeysym::key::semicolon), None);
     }
 
     #[test]

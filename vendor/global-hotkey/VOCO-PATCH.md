@@ -51,14 +51,17 @@ keyboard's layouts comes into use: with Dvorak set after registration, the
 hotkey's own key did nothing and its letter reached the application, while the
 key marked with the old letter fired. The actor now reads the keyboard through
 XKB (`Layout`): a hotkey is the lowest key that types its symbol in the layout
-in use, else in any layout, and the core mapping decides only where XKB gives
-no map. It asks XKB for NewKeyboardNotify, MapNotify for key symbols and
-StateNotify for the layout in use alone, since a client that uses XKB gets no
-core MappingNotify for a new keyboard, and after each burst of them moves every
+in use, else in any layout. Where no layout has it, as with Russian alone, a
+letter or a digit is its key on a US keyboard (`us_position`), where upstream
+refuses the hotkey. The core mapping decides only where XKB gives no map. It
+asks XKB for NewKeyboardNotify, MapNotify for key symbols and StateNotify for
+the layout in use alone, since a client that uses XKB gets no core
+MappingNotify for a new keyboard, and after each burst of them moves every
 hotkey to the key that types it then (`follow_keyboard`), on the root and on
-its children. The actor sends what moved before it waits for the next event,
-or the windows would keep the grab of the layout before. A hotkey that no key types any more, or whose new key another
-client holds, stays where it is, and one held down through a move is reported
+  its children. The actor sends what moved before it waits for the next event, or
+  the windows would keep the grab of the layout before. A hotkey that has no such
+  key, or whose new key another client holds, stays where it is, and one held
+  down through a move is reported
 released. Unregistering removes a hotkey from the key it is grabbed on, found
 by its id, where upstream looked the key up again and so left the old grab
 behind after a layout change.

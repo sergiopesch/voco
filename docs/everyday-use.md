@@ -245,7 +245,7 @@ their menu bar, which takes the pastes that follow. If you chose `Alt+D` or
 
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |
-| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. |
+| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. If none of your layouts has the letter, it is that letter's key on a US keyboard. |
 | GNOME 46, 48, 50 or 51 on Wayland | The [VOCO panel](install.md#gnome-panel) handles a `Super+X`, `Alt+D` or `Alt+Shift+D` shortcut and keeps it from the app you are typing in. |
 | Other Wayland desktops | Bind a key to `voco --toggle`, as described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts). |
 

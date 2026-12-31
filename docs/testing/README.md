@@ -170,13 +170,13 @@ has fifteen cases:
   apart must start and stop a dictation.
 - **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
-  second layout, switched to and back, then Russian
+  second layout, switched to and back, then Dvorak and Russian after it
   (`fixtures/x11-keyboard-layout.py`, which also presses the keys by their
   numbers, in the layout in use). The shortcut must be the key that types `d`
   in the layout in use and no other, and under Russian, which has no `d`, the
-  key it was before. Before each press, every top-level window must have the
-  grab on that key too, since GNOME delivers the shortcut through those alone.
-  It dictates nothing.
+  key marked D on a US keyboard. Before each press, every top-level window must
+  have the grab on that key too, since GNOME delivers the shortcut through those
+  alone. It dictates nothing.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
   itself once it's ready, with no second launch. The harness then tells the
