@@ -297,8 +297,14 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
    told from the app's, and a read only lengthens the wait. Where xclip can't
    tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
-4. Just before the copy it checks that the screen isn't locked and the session
-   is still active, and again just before the keys. It copies the text to
+   An app may ask for one paste twice, first for its own format, as GTK 3 does.
+   So when the first request came later than 150 ms after the keys, on X11 or
+   GNOME, the wait lasts 150 ms from then. While nobody has read a paste of
+   this dictation, a busy app may still paste it, so the next one [is held
+   back](#a-busy-app-or-none).
+4. Just before the copy it waits for held modifiers (step 5) and checks that
+   the screen isn't locked and the session is still active, and does both again
+   just before the keys. It copies the text to
    CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
    failure there only logs a warning. On GNOME Wayland and on X11 the helpers
    are xclip in the foreground (`selection_owner.rs`), which report each request
@@ -315,7 +321,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    built from later source, names no request until it has answered one and
    counts those queries too: its answers show that CLIPBOARD has switched, and
    VOCO takes none of them for an app's read.
-5. It waits up to 1.5 seconds for the shortcut's modifier keys to be released.
+5. It waits up to 1.5 seconds in all, before and after the copy, for the
+   shortcut's modifier keys to be released.
    On Wayland it reads evdev, or asks the GNOME companion with a `modifiers`
    request, or, on KDE Plasma from 6.3, asks KWin (`kwin_keystate.rs`);
    unknown state doesn't block. Where none answers, a desktop
@@ -325,7 +332,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    every key while the chord is held, so the paste waits for the release. It
    also waits while the X server reports Shift, Control, Alt, Super or AltGr
    held: the Shift of Shift+Insert would turn a shortcut someone is pressing,
-   such as Super+X, into Super+Shift+X.
+   such as Super+X, into Super+Shift+X. In the same 1.5 seconds it waits until
+   no other program has the X server's keyboard to itself, as the window manager
+   has for a moment after Alt+Tab. A program that keeps it longer, such as a
+   remote desktop viewer, gets the keys, and later pastes don't wait for it.
    Where Hyprland or Sway sends the keys (step 6), no modifier held on a
    keyboard can join them, so VOCO waits only for one it reads on a keyboard.
 6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
@@ -335,13 +345,48 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    The companion, the portal's keyboard connection, the virtual keyboard and
    XTEST read the modifiers once more just before Insert and send none with one
    down, so the text stays pending; Hyprland and Sway send under Shift alone, so
-   they read none. Toolkits paste CLIPBOARD and terminals paste PRIMARY.
+   they read none. Toolkits paste CLIPBOARD and terminals paste PRIMARY. If
+   somebody else copied something since step 4, no keys go out and VOCO copies
+   its text again, once: an xclip helper exits when it loses its selection, and
+   VOCO looks before the keys and, with XTEST and the virtual keyboard, again
+   just before Insert. `wl-copy` tells of no loss, so there VOCO copies again
+   when a modifier was down after the copy.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
    keyboard that sent it reports, for the app to read the paste. Mutter's clipboard
    manager reads each new CLIPBOARD once, right after the copy. When that read
    came by the Insert press, the next request either helper answers after the
    press is the app's, and the next paste can copy at once. A read only says
    the app asked for the text, so it never changes the paste's outcome.
+
+#### A busy app, or none
+
+An app that is busy still has a paste's keys to come, and pastes whatever the
+clipboard holds when it gets to them. So VOCO keeps at most one paste of a
+dictation unread. Where its xclip helpers say that nobody has read the last one
+(on GNOME and Cinnamon Wayland, nobody but the compositor), the next paste
+waits until 3 seconds after those keys (`UNREAD_WAIT`). Then `Delivery::hold`
+refuses it, the words stay pending, and VOCO notifies "VOCO is waiting to type"
+once for each wait. Each new result and each quiet stretch tries again without a
+wait, so the words go out soon after the app reads. VOCO never sends the unread
+text again: a busy app would paste it twice, and so would a person who pasted it
+there, which is why the notice says to wait for a busy app and to paste only
+where no text field had the keyboard. [Stop](#stop) copies the unread text with
+the words held back.
+
+A copy that somebody makes during that wait takes the text from the helpers with
+nobody having read it. No app can then take it any more, so VOCO holds the next
+words back until Stop, which copies all of them. A copy made less than 300 ms
+after the keys (`READ_TIMEOUT`) is different: an app that wasn't busy pasted that
+copy instead, those words are lost, and the next ones go out.
+
+VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
+Sway and Hyprland), with Fedora's xclip, or when a clipboard manager reads the
+copy after the keys. There the next paste goes out as in step 3. An app that
+stays busy for longer than that can lose words and get others twice, and a
+dictation with no text field focused is lost without a word, all but the last
+paste, which stays on the clipboard. When a manager reads a copy before
+the keys, VOCO waits the 3 seconds only if an earlier paste of the dictation was
+read again after its keys, by the app then, and only once.
 
 Spaces travel inside pastes, never at their edge, and VOCO never types them as
 keys: Chromium's address bar strips the spaces around pasted text, and its
@@ -483,7 +528,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held or went down under VOCO's Shift, the companion, Hyprland or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held or went down under VOCO's Shift, no app had read the paste before, the companion, Hyprland or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
@@ -496,7 +541,13 @@ Stop flushes capture, forwards the retained samples the stream hasn't received,
 sends the partial packet and asks the worker to finish. The AudioWorklet must
 confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 
-- If every word was typed, VOCO clears the audio and deletes the journal entry.
+- If every word was typed, VOCO first makes sure somebody has read the last
+  paste, where it can tell, and waits for a busy app until 3 seconds after its
+  keys (`desktop_paste_unread`). If nobody has, the words are still on the
+  clipboard, or VOCO puts them back there if something else was copied since. It
+  notifies "Dictation copied to clipboard", asks you to wait for a busy app and
+  otherwise to paste them, and pastes no space over them. Then it clears the
+  audio and deletes the journal entry.
   When the text ends a sentence, it first pastes one space on its own after it,
   so the next dictation or typing starts apart. That paste carries no
   correlation, so the stream's delivery records and the quality report never see
@@ -504,7 +555,9 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - If words are left, VOCO copies them, what waited included, to CLIPBOARD and
   PRIMARY, and notifies "Dictation copied to clipboard" with a prompt to press
   Shift+Insert or Ctrl+V. After an uncertain paste it also warns that some
-  words may already be in the app.
+  words may already be in the app. When no app has read the last paste, its
+  text goes in front of the copy, so a busy app that wakes pastes all of it
+  once, and so can you anywhere else.
 - If that copy fails too, the text moves to Review ("Dictation saved in
   Review").
 - A recognition failure ends the dictation at once, without a Stop and

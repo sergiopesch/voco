@@ -24,8 +24,8 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, KeyButMask, ModMask, PropMode, Window, KEY_PRESS_EVENT,
-    KEY_RELEASE_EVENT,
+    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, GrabMode, GrabStatus, KeyButMask, ModMask,
+    PropMode, Window, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -68,6 +68,8 @@ struct Server {
     connection: RustConnection,
     root: Window,
     keys_down: Atom,
+    /// A window VOCO never shows, for asking who has the keyboard.
+    unseen: Window,
 }
 
 static SERVER: Mutex<Option<Server>> = Mutex::new(None);
@@ -94,10 +96,16 @@ fn connect() -> Option<Server> {
         .ok()?
         .reply()
         .ok()?;
+    let unseen = connection.generate_id().ok()?;
+    let (shape, class) = (CreateWindowAux::new(), WindowClass::INPUT_ONLY);
+    connection
+        .create_window(0, unseen, root, 0, 0, 1, 1, 0, class, 0, &shape)
+        .ok()?;
     Some(Server {
         connection,
         root,
         keys_down: keys_down.atom,
+        unseen,
     })
 }
 
@@ -203,6 +211,21 @@ impl Server {
             .reply()
             .ok()?;
         Some(reply.mask)
+    }
+
+    /// Whether another program has grabbed the keyboard. X has no request that
+    /// only asks, so VOCO asks to grab it for a window that isn't on the
+    /// screen: the server answers first that another program has it, and else
+    /// refuses because nobody can see the window, so nothing ever changes.
+    fn keyboard_taken(&self) -> Option<bool> {
+        let (window, mode) = (self.unseen, GrabMode::ASYNC);
+        let reply = self
+            .connection
+            .grab_keyboard(false, window, x11rb::CURRENT_TIME, mode, mode)
+            .ok()?
+            .reply()
+            .ok()?;
+        Some(reply.status == GrabStatus::ALREADY_GRABBED)
     }
 
     fn has_xtest(&self) -> bool {
@@ -323,6 +346,21 @@ pub fn modifiers_held() -> Option<bool> {
         *server = None;
     }
     mask.map(holds_modifier)
+}
+
+/// Whether another program has the keyboard to itself, so that VOCO's keys
+/// would go to it and not to the window with the focus: the window manager
+/// while it switches windows, or an open menu. Unknown as above.
+pub fn keyboard_taken() -> Option<bool> {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let taken = server.as_ref()?.keyboard_taken();
+    if taken.is_none() {
+        *server = None;
+    }
+    taken
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -549,10 +587,13 @@ mod tests {
     fn what_a_real_server_tells_unasked_does_not_pile_up() {
         let person = private_server();
         check().unwrap();
-        let uses: [(&str, fn()); 3] = [
+        let uses: [(&str, fn()); 4] = [
             ("the check", || check().unwrap()),
             ("the modifiers", || {
                 assert_eq!(modifiers_held(), Some(false))
+            }),
+            ("who has the keyboard", || {
+                assert_eq!(keyboard_taken(), Some(false))
             }),
             ("a paste", || {
                 let held = paste_with(|| Some(true), || {});
@@ -1131,5 +1172,75 @@ mod tests {
             }
         }
         choose_layout(&person, "us", 0);
+    }
+
+    /// The real server. A second connection plays the person, who holds
+    /// Control and copies just as words go out. Run as above, with a field
+    /// focused that must receive the words once and nothing else.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_copy_under_a_held_control_never_lands_from_a_real_server() {
+        const CONTROL_L: u8 = 37;
+        let person = private_server();
+        let clipboard = |shell: &str| {
+            let mut command = std::process::Command::new("/bin/sh");
+            command
+                .args(["-c", shell])
+                .stderr(std::process::Stdio::null());
+            String::from_utf8(command.output().unwrap().stdout).unwrap()
+        };
+        clipboard("printf 'copied before' | xclip -selection clipboard >/dev/null");
+        check().unwrap();
+        person.key(CONTROL_L, true).unwrap();
+        let copies = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            let found = clipboard("xclip -selection clipboard -o");
+            clipboard("printf 'copied since' | xclip -selection clipboard >/dev/null");
+            person.key(CONTROL_L, false).unwrap();
+            found
+        });
+        crate::insertion::desktop_paste("Typed after the copy.").unwrap();
+        // VOCO copies nothing until the person's copy is done.
+        assert_eq!(copies.join().unwrap(), "copied before");
+    }
+
+    /// The real server. A second connection plays the window manager, which
+    /// keeps the keyboard for a moment after Alt+Tab with no modifier down. Run
+    /// as above, with a field focused that must receive the text once.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_paste_waits_while_another_program_has_the_keyboard_of_a_real_server() {
+        const SWITCH: Duration = Duration::from_millis(300);
+        let manager = private_server();
+        check().unwrap();
+        let focus = || {
+            let server = connect().unwrap();
+            let reply = server.connection.get_input_focus().unwrap().reply();
+            reply.unwrap().focus
+        };
+        let focused = focus();
+        let (root, now, mode) = (manager.root, x11rb::CURRENT_TIME, GrabMode::ASYNC);
+        let grab = || {
+            let reply = manager
+                .connection
+                .grab_keyboard(true, root, now, mode, mode);
+            reply.unwrap().reply().unwrap().status
+        };
+        // Asking takes nothing: another program can still have the keyboard.
+        assert_eq!(keyboard_taken(), Some(false));
+        assert_eq!(grab(), GrabStatus::SUCCESS);
+        assert_eq!(keyboard_taken(), Some(true));
+        assert_eq!(modifiers_held(), Some(false));
+        assert_eq!(focus(), focused);
+        let manager_lets_go = std::thread::spawn(move || {
+            std::thread::sleep(SWITCH);
+            let request = manager.connection.ungrab_keyboard(now).unwrap();
+            request.check().unwrap();
+        });
+        let pasted = crate::insertion::desktop_paste("Typed after the switch.").unwrap();
+        let waited = u128::from(pasted.paste_metrics.modifier_wait_ms);
+        assert!(waited >= SWITCH.as_millis() / 2, "{waited}");
+        manager_lets_go.join().unwrap();
+        assert_eq!(keyboard_taken(), Some(false));
     }
 }
