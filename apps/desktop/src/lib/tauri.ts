@@ -11,8 +11,10 @@ import type {
 import { invoke } from "@tauri-apps/api/core";
 import type { PasteCorrelation } from "./dictationStream";
 
-export async function getConfig(): Promise<ConfigSnapshot> {
-  return invoke<ConfigSnapshot>("get_config");
+/** The settings in the file. A shortcut VOCO can't use there is an error, but
+ * not for a window that reads them `toChange` another one. */
+export async function getConfig(toChange = false): Promise<ConfigSnapshot> {
+  return invoke<ConfigSnapshot>("get_config", { toChange });
 }
 
 export async function reloadConfigFromDisk(): Promise<ConfigSnapshot> {

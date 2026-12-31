@@ -698,7 +698,10 @@ entry or one of its words, has the same limits without full stops, matches no
 entry or other version, and an entry keeps at most five. A list written into the
 file by hand can break these rules in several places at once, so an entry or a
 version can be removed whatever is wrong with the others, and such a list never
-stops another setting from saving. The window draws only the first 100 entries
+stops another setting from saving. A save names only the settings that changed.
+The list is saved whole, so before each save the window reads the file again and
+makes its change to the list it finds there: a word added by hand while the
+window is open stays, even beside a shortcut VOCO can't use. The window draws only the first 100 entries
 and 500 versions, as many as dictation reads, however long it is. The versions
 have their own key, so an earlier VOCO still reads the file. Fields that older
 files carry are ignored and dropped at the next save, while a settings update
@@ -710,8 +713,8 @@ it doesn't know, so a load takes them back from that copy, unless a Reset, by
 this VOCO or an earlier one, renamed the file after the copy was saved; that copy
 is then deleted. Restored
 taught versions that clash with the list are dropped. If the file doesn't
-exist, VOCO copies `$XDG_CONFIG_HOME/voice/config.json` when present. When the
-file can't be read, the recovery panel offers Retry, Open and Reset, and the
+exist, VOCO copies `$XDG_CONFIG_HOME/voice/config.json` when present, whole or
+not at all. When the file can't be read, the recovery panel offers Retry, Open and Reset, and the
 copy never replaces it. Only Reset keeps a backup copy, and it deletes
 `config.json.last` and the backups of earlier resets.
 
@@ -762,7 +765,8 @@ move comes after the start. A login start runs in a unit named after
 After startup, and when you change the update channel, the renderer reuses
 an answer younger than 6 hours from `update-cache.json`, which Rust reads and
 writes. Otherwise it asks the GitHub releases API for the 12 newest releases,
-with 15 seconds for the whole answer. A file it can't read counts as no answer,
+with 15 seconds for the whole answer. A check that fails says why and what to do
+in VOCO's own words, never the engine's. A file it can't read counts as no answer,
 and an answer it can't write there is shown all the same. Both of those
 automatic checks happen only while `automaticUpdateChecks` is on: with **Only
 when I choose**, neither runs, and turning automatic checks back on checks at

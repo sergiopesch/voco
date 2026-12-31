@@ -8,6 +8,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
   AppConfig,
   AudioDeviceOption,
+  ConfigPatch,
   DictationStatus,
   DesktopInputStatus,
   EnglishSpelling,
@@ -34,6 +35,7 @@ import { SettingsIcon } from "@/components/SettingsIcon";
 import { useGlassPointer } from "@/hooks/useGlassPointer";
 import { isWaylandSession } from "@/lib/windowRemap";
 import { englishSpelling, type EnglishVariety } from "@/lib/englishSpelling";
+import { withChange } from "@/lib/myWords";
 import { EnglishSpellingChoice, EnglishSpellingNotice, EnglishSpellingStep } from "@/components/EnglishSpellingChoice";
 import { MyWords } from "@/components/MyWords";
 import { SetupWords } from "@/components/SetupWords";
@@ -76,7 +78,7 @@ interface ControlPanelProps {
   availableDevices: AudioDeviceOption[];
   microphonePermission: MicrophonePermission;
   onSurfaceChange: (surface: "hidden" | "onboarding" | "settings" | "popover") => void;
-  onConfigChange: (patch: Partial<AppConfig>) => Promise<void>;
+  onConfigChange: (patch: ConfigPatch) => Promise<void>;
   onRefreshDevices: () => Promise<void>;
   onRequestMicrophoneAccess: () => Promise<boolean>;
   onCheckForUpdates: () => Promise<void>;
@@ -574,7 +576,7 @@ export function ControlPanel({
   }, [activeSection, dictationBusy, selectedDeviceId, surface, microphoneRetryRevision, nativePreviewDisabled, setPreviewLevel]);
 
   async function savePatch(
-    patch: Partial<AppConfig>,
+    patch: ConfigPatch,
   ): Promise<{ ok: true } | { ok: false; message: string }> {
     setSavingCount((count) => count + 1);
     setSaveFeedback(null);
@@ -593,8 +595,13 @@ export function ControlPanel({
     }
   }
 
+  /** Saves what changed between the list shown here and this one. */
   async function saveMyWords(words: string[], heard: HeardVersion[]): Promise<string | null> {
-    const result = await savePatch({ myWords: words, myWordsHeard: heard });
+    const shown = { words: config.myWords, heard: config.myWordsHeard };
+    const result = await savePatch(saved => {
+      const list = withChange(shown, { words, heard }, { words: saved.myWords, heard: saved.myWordsHeard });
+      return { myWords: list.words, myWordsHeard: list.heard };
+    });
     return result.ok ? null : result.message;
   }
 

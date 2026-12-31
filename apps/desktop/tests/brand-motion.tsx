@@ -44,7 +44,7 @@ function Fixture() {
     nativeMicrophone={{ mode: "native", sources: { revision: "1", defaultSelectionToken: "desk", sources }, selected, chosen: Boolean(selected), busy: false, error: null,
       initialize: noop, refresh: noop, ensureDefault: noop, followDefault: async () => { setSelected(null); return true; }, select: async token => { const source = sources.find(source => source.selectionToken === token); setSelected(source ?? null); return Boolean(source); } }}
     onSurfaceChange={next => { if (next !== "hidden") setSurface(next); }}
-    onConfigChange={async patch => { setConfig(previous => ({ ...previous, ...patch })); }}
+    onConfigChange={async patch => { setConfig(previous => ({ ...previous, ...(typeof patch === "function" ? patch(previous) : patch) })); }}
     onRefreshDevices={noop} onRequestMicrophoneAccess={async () => true} onCheckForUpdates={noop}
     onOpenReleasePage={noop} onRefreshRuntimeDiagnostics={noop}
     onOpenSettings={async next => { setSection(next ?? "General"); setSurface("settings"); }}

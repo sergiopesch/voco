@@ -333,7 +333,9 @@ the packages' folders, and they never read its.
 
 Only your account can read VOCO's settings and recovery files. VOCO doesn't
 save audio in normal use. It also uses private sockets in your session's runtime
-folder, which your system clears when you sign out.
+folder, which your system clears when you sign out. The window's data goes there
+too when VOCO can't make its folder, as when your disk is full or
+`~/.local/share` belongs to another user.
 
 With the `.deb` or RPM, VOCO's only network request asks GitHub which releases
 exist. It runs when VOCO starts, reusing an answer for up to six hours, and
