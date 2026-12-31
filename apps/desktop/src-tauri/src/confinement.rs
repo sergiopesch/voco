@@ -177,6 +177,35 @@ fn microphone_access_for(
     }
 }
 
+/// Shown when nothing could tell VOCO that the screen locked, which must end
+/// whatever records. A dictation's paste check says it of the paste keys first;
+/// the voice test and Say it paste nothing and ask only here.
+const UNSEEN_LOCK_DETAIL: &str = "The VOCO snap can't see whether the screen is locked, so it opens no microphone. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
+
+/// Whether a recording may start: the microphone may be opened, and in the
+/// snap logind still says whether the screen is locked.
+#[tauri::command(async)]
+pub fn recording_access() -> MicrophoneAccess {
+    #[cfg(target_os = "linux")]
+    let unseen = || is_snap() && crate::desktop_session::logind_denied();
+    #[cfg(not(target_os = "linux"))]
+    let unseen = || false;
+    recording_access_for(microphone_access(), unseen)
+}
+
+fn recording_access_for(
+    microphone: MicrophoneAccess,
+    unseen: impl FnOnce() -> bool,
+) -> MicrophoneAccess {
+    if microphone.allowed && unseen() {
+        return MicrophoneAccess {
+            allowed: false,
+            detail: Some(UNSEEN_LOCK_DETAIL),
+        };
+    }
+    microphone
+}
+
 /// snapctl's answer for one of this snap's plugs, within two seconds.
 pub(crate) fn plug_connected(plug: &str) -> Option<bool> {
     let child = crate::process_runner::command("snapctl")
@@ -276,6 +305,22 @@ mod tests {
         }
         // Outside the snap nothing asks snapctl.
         assert!(microphone_access_for(false, || panic!("asked snapctl"), false, None).allowed);
+    }
+
+    #[test]
+    fn nothing_records_in_a_snap_that_cannot_see_the_lock() {
+        let connected = || microphone_access_for(true, || Some(true), true, Some(true));
+        let refused = recording_access_for(connected(), || true);
+        assert!(!refused.allowed);
+        assert!(refused
+            .detail
+            .unwrap()
+            .contains("snap connect voco:login-session-observe"));
+        assert!(recording_access_for(connected(), || false).allowed);
+        // Of two missing permissions the microphone's is named first.
+        let neither = microphone_access_for(true, || Some(false), true, Some(false));
+        let refused = recording_access_for(neither, || panic!("asked logind"));
+        assert_eq!(refused.detail, Some(MICROPHONE_DETAIL));
     }
 
     #[test]

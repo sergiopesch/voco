@@ -831,8 +831,10 @@ since no screen locked. It never counts as a lock, so a later press reaches the
 paste check, which names the `snap connect` command.
 
 Until the store auto-connects `login-session-observe` and `audio-record`, a user
-connects them. So before each recording, the voice test and Say it included, the snap
-asks `snapctl is-connected audio-record` (`microphone_access`): while the plug
+connects them. The voice test and Say it paste nothing, so no paste check
+refuses them: `recording_access`, which every recording asks as it starts,
+refuses one while logind refuses the snap, since no lock could stop it. Before
+that it asks `snapctl is-connected audio-record` (`microphone_access`): while the plug
 isn't connected, the recording fails before any microphone opens and names
 `snap connect voco:audio-record`. A `snapctl` that can't answer, as while snapd
 is stopped, leaves the capture to report its own failure. Native capture asks the same before it

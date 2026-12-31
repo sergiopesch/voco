@@ -1240,7 +1240,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictation and closes any portal session when it reads the origin locked or
   no longer active. Until `login-session-observe` is
   connected, both checks reject (`no-mutation`), on X11 as on Wayland, and
-  Start is refused with the `snap connect` remedy. AppArmor logs each read it
+  Start is refused with the `snap connect` remedy. The voice test and Say it
+  record nothing then either (`confinement::recording_access`), since no lock
+  could stop them. AppArmor logs each read it
   refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
   every ten seconds, and at each check, whether the plug is back. A refusal
   during a dictation stops it as a lock does and names the permission: from

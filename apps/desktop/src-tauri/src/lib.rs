@@ -2989,6 +2989,7 @@ pub fn run() -> Result<(), String> {
             update_install::update_install_status,
             update_install::dismiss_update_install,
             confinement::microphone_access,
+            confinement::recording_access,
             processor::speech_processor_problem,
             crash_recovery::list_crash_recovery,
             crash_recovery::get_crash_journal_epoch,

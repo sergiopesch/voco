@@ -118,7 +118,7 @@ function harness() {
     debugNativeCaptureEnabled: vi.fn(async () => false),
     beginNativeCapture: vi.fn(),
     releaseBrowserRecording: vi.fn(async () => {}),
-    microphoneAccess: vi.fn(async () => ({ ...microphone })),
+    recordingAccess: vi.fn(async () => ({ ...microphone })),
     speechProcessorProblem: vi.fn(async () => processor.problem),
   } as unknown as DictationRecordingEnv;
   const recording = createDictationRecording(env);
@@ -217,7 +217,7 @@ it.each([
   h.processor.problem = problem;
   await h.startRecording(trigger);
   expect(h.pasteStatus).not.toHaveBeenCalled();
-  expect(h.env.microphoneAccess).not.toHaveBeenCalled();
+  expect(h.env.recordingAccess).not.toHaveBeenCalled();
   expect(h.captureSelection).not.toHaveBeenCalled();
   expect(ipc.mock.calls.some(([command]) => command === "speech_stream")).toBe(false);
   expect(h.current.current.phase).toBe("error");
@@ -248,7 +248,7 @@ it("records when the processor check can't answer, and asks again next time", as
 
 it("leaves the microphone to the capture when its access check can't answer", async () => {
   const h = harness();
-  vi.mocked(h.env.microphoneAccess).mockRejectedValueOnce(new Error("no snapctl"));
+  vi.mocked(h.env.recordingAccess).mockRejectedValueOnce(new Error("no snapctl"));
   await h.startRecording();
   // The fixture reaches source selection, past the check.
   expect(h.captureSelection).toHaveBeenCalledOnce();
