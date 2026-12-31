@@ -1545,6 +1545,19 @@ voco_in_desktop_session() {
   (( EUID != 0 )) && [[ -z "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" && -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]
 }
 
+voco_earlier_still_runs() {
+  # A VOCO that is open keeps running from the program the package manager has
+  # just replaced, and opening VOCO again only shows that one.
+  local process name program
+  for process in "${1:-/proc}"/[0-9]*; do
+    { read -r name < "$process/comm"; } 2>/dev/null || continue
+    [[ "$name" == voco ]] || continue
+    program="$(readlink "$process/exe" 2>/dev/null)" || continue
+    if [[ "$program" == '/usr/bin/voco (deleted)' ]]; then return 0; fi
+  done
+  return 1
+}
+
 voco_launch_installed_app() {
   # Keep the caller's desktop environment. Do not guess another login/display,
   # activate through a stale service-manager environment, or launch a root GUI.
@@ -1753,8 +1766,13 @@ config_base="${HOME}/.config"
 # Match dirs::config_dir(): an XDG override must be absolute.
 if [[ "${XDG_CONFIG_HOME:-}" == /* ]]; then config_base="$XDG_CONFIG_HOME"; fi
 HOTKEY="Super+X"
+VOCO_SET_UP=false
 for saved_config in "${config_base}/voco/config.json" "${config_base}/voice/config.json"; do
-  if [[ -e "$saved_config" || -L "$saved_config" ]]; then HOTKEY="unchanged"; fi
+  if [[ -e "$saved_config" || -L "$saved_config" ]]; then
+    HOTKEY="unchanged"
+    if grep -Eq '"onboardingCompleted"[[:space:]]*:[[:space:]]*true' "$saved_config" 2>/dev/null; then VOCO_SET_UP=true; fi
+    break
+  fi
 done
 VOCO_SHORTCUT_NOTE="Shortcut: ${HOTKEY}."
 VOCO_SHORTCUT_LINE="Your shortcut is ${HOTKEY}. Change it in Shortcut."
@@ -1812,17 +1830,29 @@ fi
 
 # ─── Done ───────────────────────────────────────────────
 voco_ui_pause
-if VOCO_LAUNCH_DETAIL="$(voco_launch_installed_app)"; then
-  VOCO_NEXT_STEP="Opening VOCO → choose your English → Start test → Finish test → Done."
+if [[ "$VOCO_SET_UP" == true ]]; then
+  # An upgrade: setup and its voice test are done.
+  VOCO_DONE="VOCO ${VERSION} is installed."
+  VOCO_OPENING="Opening VOCO."
+  VOCO_SETUP_STEPS=""
 else
-  VOCO_NEXT_STEP="${VOCO_LAUNCH_DETAIL:-Open VOCO from your desktop.} Choose your English → Start test → Finish test → Done."
+  VOCO_DONE="Installed. Let's try your voice."
+  VOCO_OPENING="Opening VOCO → choose your English → Start test → Finish test → Done."
+  VOCO_SETUP_STEPS=" Choose your English → Start test → Finish test → Done."
+fi
+if voco_earlier_still_runs; then
+  VOCO_NEXT_STEP="Your earlier VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again."
+elif VOCO_LAUNCH_DETAIL="$(voco_launch_installed_app)"; then
+  VOCO_NEXT_STEP="$VOCO_OPENING"
+else
+  VOCO_NEXT_STEP="${VOCO_LAUNCH_DETAIL:-Open VOCO from your desktop.}${VOCO_SETUP_STEPS}"
 fi
 VOCO_UI_STAGE=4
 if [[ "$VOCO_TERMINAL_MOTION" == true ]]; then
   voco_ui_settle
-  voco_ui_begin "Installed. Let's try your voice." "${VOCO_NEXT_STEP} ${VOCO_SHORTCUT_NOTE}" '✓'
+  voco_ui_begin "$VOCO_DONE" "${VOCO_NEXT_STEP} ${VOCO_SHORTCUT_NOTE}" '✓'
 else
-  ok "Installed. Let's try your voice."
+  ok "$VOCO_DONE"
   dim "$VOCO_NEXT_STEP"
   dim "$VOCO_SHORTCUT_LINE"
 fi

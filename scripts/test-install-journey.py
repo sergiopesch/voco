@@ -144,7 +144,7 @@ voco_ui_close
 
     def run_journey(self, mode, signature_case='valid', install_case='ready', launch_case='started',
                     manager='apt', settings=None, platform_case='supported', panel_result='enabled',
-                    compositor=None):
+                    compositor=None, earlier=False):
         source = (ROOT / 'install').read_text()
         prefix, body = source.split('# ─── Header', 1)
         # The signed .54 manifest includes KEYS. Use that small real release asset
@@ -180,9 +180,20 @@ voco_ui_close
                 path.chmod(0o755)
             # VOCO's own settings, or a legacy Voice config it copies at first launch.
             saved = root / 'config' / (settings or 'voco') / 'config.json'
+            saved_text = '{"hotkey":"Super+F12"}\n'
+            if set_up := settings == 'set-up':
+                # VOCO's own form, from someone who has been through setup.
+                saved = root / 'config/voco/config.json'
+                saved_text = '{\n  "hotkey": "Super+F12",\n  "onboardingCompleted": true\n}\n'
             if settings:
                 saved.parent.mkdir(parents=True)
-                saved.write_text('{"hotkey":"Super+F12"}\n')
+                saved.write_text(saved_text)
+            # Another process, and VOCO as it stays open while its program is replaced.
+            for process, name, program in ((41, 'bash', '/usr/bin/bash'),
+                                           (42, 'voco', '/usr/bin/voco' + (' (deleted)' if earlier else ''))):
+                (root / f'proc/{process}').mkdir(parents=True)
+                (root / f'proc/{process}/comm').write_text(name + '\n')
+                (root / f'proc/{process}/exe').symlink_to(program)
             stubs = r'''
             if [[ "$FIXTURE_SIGNATURE_CASE" == wrong-fingerprint ]]; then
               VOCO_RELEASE_KEY_FINGERPRINT=0000000000000000000000000000000000000000
@@ -238,6 +249,7 @@ voco_ui_close
             '''
             # Package, input, panel and app activation terminate at synthetic seams.
             body = body.replace('/usr/bin/voco --setup-panel', 'fixture_panel')
+            body = body.replace('voco_earlier_still_runs;', 'voco_earlier_still_runs "$FIXTURE_PROC";')
             # Nothing tells the installer which terminal this is, unless the mode does.
             env = {key: value for key, value in os.environ.items() if key not in fixture.TERMINAL_HINTS}
             env.update({'TERM': 'xterm-256color', 'PATH': folder + ':' + os.environ['PATH'],
@@ -251,7 +263,7 @@ voco_ui_close
                    'FIXTURE_MANAGER': manager, 'FIXTURE_DNF_CALL': str(root / 'dnf-called'),
                    'FIXTURE_PACKAGE_URL': str(root / 'package-url'), 'FIXTURE_CPUINFO': str(root / 'cpuinfo'),
                    'FIXTURE_GLIBC': '2.36' if platform_case == 'old-glibc' else '2.39',
-                   'FIXTURE_DPKG_CALL': str(root / 'dpkg-called'),
+                   'FIXTURE_DPKG_CALL': str(root / 'dpkg-called'), 'FIXTURE_PROC': str(root / 'proc'),
                    'FIXTURE_PANEL_DETAIL': PANEL_RESTARTS[panel_result]['detail'],
                    # Without 24-bit colour the compact canvas stands in for the card.
                    'COLORTERM': '' if mode == 'compact' else 'truecolor'})
@@ -273,7 +285,7 @@ voco_ui_close
             self.assertEqual(code, expected_code, raw.decode(errors='replace'))
             # VOCO writes its settings at first launch; the installer never does.
             if settings:
-                self.assertEqual(saved.read_text(), '{"hotkey":"Super+F12"}\n')
+                self.assertEqual(saved.read_text(), saved_text)
             else:
                 self.assertFalse(saved.parent.exists())
             self.assertFalse((root / 'dpkg-called').exists())
@@ -298,7 +310,7 @@ voco_ui_close
                 self.assertTrue(call.startswith('install -y /') and call.endswith('/KEYS'), call)
             launched = root / 'launch-called'
             self.assertEqual(launched.read_text() if launched.exists() else '',
-                             'launch\n' if expected_code == 0 and install_case != 'no-desktop' else '')
+                             'launch\n' if expected_code == 0 and install_case != 'no-desktop' and not earlier else '')
             if signature_case != 'valid':
                 self.assertIn('nothing was installed', raw.decode(errors='replace').lower())
                 return
@@ -361,7 +373,8 @@ voco_ui_close
             self.assertNotIn('Created symlink', screen)
             self.assertNotIn('80%', screen)
             self.assertNotIn('[1/3]', screen)
-            self.assertIn("Installed. Let's try your voice.", screen)
+            self.assertIn(f'VOCO {version} is installed.' if set_up else "Installed. Let's try your voice.", screen)
+            self.assertEqual('Starttest' in ''.join(screen.split()), not set_up and not earlier)
             self.assertIn('sign out', screen.lower())
             # The installer's own note, not the generic warning for other setup results.
             self.assertIn('Panel: sign out', screen)
@@ -382,7 +395,11 @@ voco_ui_close
                 self.assertNotIn('Super+X', screen)
             else:
                 self.assertIn('Super+X', screen)
-            if launch_case == 'started':
+            if earlier:
+                self.assertNotIn('Opening VOCO', screen)
+                self.assertIn('Your earlier VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again.',
+                              ' '.join(screen.split()))
+            elif launch_case == 'started':
                 self.assertIn('Opening VOCO', screen)
                 self.assertNotIn('Open VOCO →', screen)
             else:
@@ -445,6 +462,14 @@ voco_ui_close
             for mode in ('animated', 'plain'):
                 with self.subTest(settings=settings, mode=mode):
                     self.run_journey(mode, settings=settings)
+
+    def test_an_upgrade_names_the_voco_that_still_runs_and_skips_setups_words(self):
+        for mode in ('animated', 'plain'):
+            for earlier in (True, False):
+                with self.subTest(mode=mode, earlier=earlier):
+                    self.run_journey(mode, settings='set-up', earlier=earlier)
+        with self.subTest(launch_case='skipped'):
+            self.run_journey('plain', settings='set-up', launch_case='skipped')
 
     def test_pinned_key_verifies_published_release_manifest(self):
         source = (ROOT / 'install').read_text()

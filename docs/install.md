@@ -404,6 +404,9 @@ To upgrade by hand instead:
    has no **Quit VOCO**, or there's no tray icon, run `pkill -x voco`.
 3. Run the installer for the new release, or repeat the manual install.
 
+A VOCO that stays open during the upgrade keeps running the earlier release.
+The installer then says so instead of opening VOCO: quit it, and open VOCO again.
+
 Your settings are kept. An earlier release that you go back to removes the
 settings it doesn't know, such as My words in 2026.0.61, and upgrading again
 brings them back, unless you reset the settings in between. If panel setup
