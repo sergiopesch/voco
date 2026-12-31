@@ -867,7 +867,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   While a dictation's typing session is open, GNOME's keyboard connection says
   from GNOME 50 whether every modifier was up since the last call, and one
   that was makes the call a press whatever its timing: a dictation stopped
-  half a second after it started still stops. Where the keyboard
+  half a second after it started still stops. One that wasn't makes a call
+  within 100 ms of the first repeat's time that repeat, whatever the delay: a
+  press to stop held just past it starts no other dictation. Where the keyboard
   doesn't repeat, every call is a press: no repeat can come, and this route
   reports no release that would end a held one. The times are named in
   `gnome_shortcut.rs`, with what they were measured from. In the snap a

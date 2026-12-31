@@ -116,9 +116,10 @@ impl Presses {
     /// long after the first, as when a dictation is stopped half a second
     /// after it started. So it leaves that call open: a chord still held
     /// repeats again an interval later, and nothing follows a press. But a
-    /// call within the margin of the first repeat's time is that repeat with
-    /// a repeat delay as short as an ordinary press (`ORDINARY_PRESS`).
-    fn classify(self, now: Instant, repeat: Repeat) -> Call {
+    /// call within the margin of the first repeat's time is that repeat where
+    /// GNOME says a modifier stayed down (`held`), and with a repeat delay as
+    /// short as an ordinary press (`ORDINARY_PRESS`).
+    fn classify(self, now: Instant, repeat: Repeat, held: bool) -> Call {
         let train = repeat.train();
         match self {
             Self::Idle => Call::Press,
@@ -133,7 +134,7 @@ impl Presses {
                     } else {
                         Call::SamePress
                     }
-                } else if (repeat.delay < ORDINARY_PRESS || !repeat.settles())
+                } else if (held || repeat.delay < ORDINARY_PRESS || !repeat.settles())
                     && repeat.first(gap, REPEAT_MARGIN, REPEAT_MARGIN)
                 {
                     Call::Repeat
@@ -160,7 +161,8 @@ impl Presses {
     /// whether the call before it, left open, was a press after all, and what
     /// this call is. `lifted` is GNOME's word on whether every modifier was
     /// up since the last call: a chord whose modifier came up in between is a
-    /// new press whatever the timing says, and toggles at once. A keyboard
+    /// new press whatever the timing says, and toggles at once; one that
+    /// stayed down speaks for a held chord, as `classify` says. A keyboard
     /// that doesn't repeat sends no repeat to tell apart, and this route
     /// reports no release that would end a held press, so every call is then
     /// a press.
@@ -176,7 +178,8 @@ impl Presses {
             (Self::Unsettled { at }, None) => (Self::Pressed { at, seen: at }, true),
             (state, _) => (state, false),
         };
-        let call = repeat.map_or(Call::Press, |repeat| state.classify(now, repeat));
+        let held = lifted == Some(false);
+        let call = repeat.map_or(Call::Press, |repeat| state.classify(now, repeat, held));
         let next = match (call, state) {
             (Call::SamePress, Self::Pressed { at, .. }) => Self::Pressed { at, seen: now },
             (Call::Repeat, _) => Self::Repeating { last: now },
@@ -771,9 +774,7 @@ mod tests {
             } else {
                 gap
             };
-            for lifted in [None, Some(false)] {
-                assert_eq!(toggles(&[0, gap], repeat, lifted), [0, second], "{gap} ms");
-            }
+            assert_eq!(toggles(&[0, gap], repeat, None), [0, second], "{gap} ms");
             // Pressed and held, each still counts once.
             let mut calls = vec![0];
             calls.extend(held(gap, 500, 30, 2_000));
@@ -813,6 +814,18 @@ mod tests {
         assert_eq!(held(0, 500, 30, 529), [0, 500]);
         assert_eq!(toggles(&held(0, 500, 30, 529), repeat, None), [0, 780]);
         assert_eq!(toggles(&held(0, 500, 30, 530), repeat, None), [0]);
+        // Where GNOME says the modifier stayed down, as GNOME 50 does while a
+        // dictation's typing session is open, it was held: a long press to
+        // stop starts no other dictation. A second letter under a modifier
+        // kept down reads the same there, and is lost.
+        for first in [400, 500, 599] {
+            assert_eq!(toggles(&[0, first], repeat, Some(false)), [0], "{first} ms");
+        }
+        // Too far off a first repeat's time for that, what follows says.
+        for (ms, toggled) in [(399, 679), (600, 880)] {
+            assert_eq!(toggles(&[0, ms], repeat, Some(false)), [0, toggled]);
+            assert_eq!(toggles(&[0, ms, ms + 30], repeat, Some(false)), [0]);
+        }
     }
 
     #[test]
@@ -1044,11 +1057,6 @@ mod tests {
                 let press = (pressed(ms), earlier, Press);
                 assert_eq!(state.call(at(ms), repeat, Some(true)), press);
                 assert_eq!(state.call(at(ms), None, None), press);
-                // The modifier held, by GNOME's word: the timing decides.
-                assert_eq!(
-                    state.call(at(ms), repeat, Some(false)),
-                    state.call(at(ms), repeat, None)
-                );
             }
         }
 
@@ -1069,6 +1077,19 @@ mod tests {
                 (next, false, call),
                 "{ms} ms"
             );
+        }
+        // So it is with any delay where GNOME says the modifier stayed down.
+        for state in [pressed(1_000), again, repeating(1_000), open(1_000)] {
+            for ms in [1_000, 1_130, 1_399, 1_400, 1_599, 1_600, 1_750] {
+                let first_repeat =
+                    matches!(state, Presses::Pressed { .. }) && (1_400..1_600).contains(&ms);
+                let expected = if first_repeat {
+                    (repeating(ms), false, Held)
+                } else {
+                    state.call(at(ms), repeat, None)
+                };
+                assert_eq!(state.call(at(ms), repeat, Some(false)), expected);
+            }
         }
     }
 
@@ -1099,7 +1120,9 @@ mod tests {
         // When the held chord's first repeat came, and where its train
         // stalled: late, early because the delay was changed in GNOME
         // Settings after VOCO read it, and on time before a stall as long as
-        // a first repeat's wait, or longer than the hold-back.
+        // a first repeat's wait, or longer than the hold-back. Where GNOME
+        // says the modifier stayed down, that first repeat is never open, and
+        // the call after the stall toggles instead.
         for (name, first_repeat, stall, mistaken) in [
             ("a first repeat 260 ms late", 760, None, 760),
             ("a repeat delay changed to 250 ms", 250, None, 250),
@@ -1112,13 +1135,13 @@ mod tests {
                 calls.push(ms);
                 ms += if stall == Some(ms) { 450 } else { 30 };
             }
-            for lifted in [None, Some(false)] {
-                assert_eq!(
-                    toggles(&calls, repeat, lifted),
-                    [0, mistaken],
-                    "{name}, modifiers {lifted:?}"
-                );
-            }
+            assert_eq!(toggles(&calls, repeat, None), [0, mistaken], "{name}");
+            let mistaken = if stall == Some(500) { 950 } else { mistaken };
+            assert_eq!(
+                toggles(&calls, repeat, Some(false)),
+                [0, mistaken],
+                "{name}, the modifier down"
+            );
         }
     }
 

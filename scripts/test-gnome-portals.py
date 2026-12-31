@@ -703,6 +703,26 @@ try:
         return {'gapMs': round(gap * 1000, 1)}
     check('quickStop', quick_stop)
 
+    def long_stop():
+        # A press to stop let go right after GNOME's first repeat runs the
+        # command twice, as two presses half a second apart do. GNOME's
+        # keyboard connection says Super stayed down, so it toggles once, and
+        # no other dictation starts by itself.
+        session = begin('long-stop')
+        presses = []
+        for _ in range(8):
+            time.sleep(.8)
+            before = voco.counts()
+            chord(hold=.512); time.sleep(.6)
+            after = voco.counts()
+            presses.append(after['calls'] - before['calls'])
+            assert after['toggles'] == before['toggles'] + 1, f'a press that ran the command {presses[-1]} times toggled {after["toggles"] - before["toggles"]} times'
+            if presses[-1] == 2: break
+        assert presses[-1] == 2, f'no press was let go right after its first repeat: {presses}'
+        end(session)
+        return {'calls': presses}
+    check('longStop', long_stop)
+
     def held_modifier():
         # A modifier held with no shortcut press, as Control under a finger:
         # GNOME's keyboard connection reports it, so the paste waits for it

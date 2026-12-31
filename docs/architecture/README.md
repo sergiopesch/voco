@@ -787,7 +787,8 @@ next. `note_bus_call` first asks
 `portal_keys::modifiers_lifted_since`: while a dictation's typing session is
 open, GNOME's keyboard connection says from GNOME 50 whether every modifier
 was up since the last call, and a chord pressed after that is a new press
-whatever its timing. A press toggles through
+whatever its timing. One whose modifier stayed down is a repeat within 100 ms of
+the first one's time, whatever the delay. A press toggles through
 `eval_toggle_pressed_at(…, "gnome_shortcut", …)` on GTK's thread, whose debounce
 counts from the press itself. For a paste,
 `modifiers_held` answers where GNOME reports the modifiers; elsewhere
