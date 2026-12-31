@@ -44,9 +44,14 @@ A release build fails to compile without the `custom-protocol` feature, which CI
 and `scripts/build-desktop.sh` turn on. `python3 scripts/verify-glib-backport.py`
 checks that `vendor/glib` is the upstream release plus one upstream fix and that
 the app resolves only that copy; `scripts/test-glib-variant.py --output NEW-DIR`
-tests it with release optimization. Both work offline, from crates Cargo has
-fetched. `npm run test:native-capture-callbacks` compiles VOCO's C capture code
-against libpulse, with `CC` or `cc`, and runs its callbacks with no audio server.
+tests it with release optimization. `cargo test` runs no test of the vendored
+crates, so `python3 scripts/test-shortcut-actor.py` runs those of
+`vendor/global-hotkey`: the X11 shortcut actor and how it finds a shortcut's key
+in a keyboard layout. It leaves out the crate's examples with their windowing
+libraries, takes only versions the app's `Cargo.lock` has and needs no display.
+All three work offline, from crates Cargo has fetched.
+`npm run test:native-capture-callbacks` compiles VOCO's C capture code against
+libpulse, with `CC` or `cc`, and runs its callbacks with no audio server.
 
 ## Renderer suites
 
@@ -425,7 +430,7 @@ requests into it, on Ubuntu 24.04 unless the table says otherwise. Evidence arti
 | Code Guide | The [Inside VOCO](../guide/README.md) guide's server, catalog and lesson tests | None |
 | RustSec Audit | `cargo audit` with cargo-audit 0.23.0 | None |
 | Frontend Checks | `verify:devops`, `verify:security`, `check`, `lint` and `npm test`; the installer suites again in a German locale, where Bash writes times with a decimal comma; the spelling table against the pinned VarCon file and the everyday words against the pinned 12dicts files; the renderer suites, the panel model and the exact-field suite; the GNOME companion; both delivery suites on `x11`; the IBus engine, native desktop and native Wayland suites; the frontend build, and desktop entry and AppStream validation | `native-desktop-evidence` |
-| Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, VOCO's keyboard typing in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
+| Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, the vendored shortcut actor's unit tests, VOCO's keyboard typing in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
 | Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites on `gnome-wayland` through the release build's production paste and the uinput bridge, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
 | GNOME 50 Companion | On `ubuntu-26.04`, the companion regression headless on GNOME Shell 50 | `gnome50-panel-evidence` |
 | GNOME 51 Companion | The same regression on GNOME Shell 51, built from a digest-pinned Fedora 45 image and run in rootless Podman | `gnome51-panel-evidence` |

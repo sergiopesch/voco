@@ -68,7 +68,9 @@ without it is that one's key (`typed_keysym`): VOCO adds it during a dictation,
 for a press that lands while it holds Shift itself. Any symbol but a letter or a
 digit is the key that types it alone or with Shift, before one that has it on
 another level: a UK keyboard has [ on its 8 key too, with AltGr, and Neo the
-arrows on letter keys, where upstream takes the lowest of them. Where no layout
+arrows on letter keys, where upstream takes the lowest of them. For a hotkey
+without Shift the key that types it alone comes first: a Russian keyboard has /
+beside the left Shift, and with Shift on its backslash key. Where no layout
 has the symbol, as with Russian alone, a letter or a digit is its key on a US
 keyboard (`us_position`), where upstream refuses the hotkey. The core mapping
 decides only where XKB gives no map. It asks XKB for NewKeyboardNotify,
@@ -85,11 +87,18 @@ through a move is reported released. Unregistering removes a hotkey from the key
 it is grabbed on, found by its id, where upstream looked the key up again and so
 left the old grab behind after a layout change.
 
+A number pad key is the key at that place (`number_pad_key`), since Num Lock and
+the layout change what it types: a German decimal key types a comma, and Arabic
+has its own digits there.
+
 Two names in the table of keys (`keycode_to_x11_keysym`) are not upstream's:
 `Quote` is the apostrophe, where upstream has a quotation mark no US keyboard
 types and refuses the hotkey, and `NumLock` is Num Lock, where upstream has F1.
+Two more, `NumpadEnter` and `NumpadEqual`, upstream lacks.
 
-Tests live beside the new module and in the X11 actor. The application's
+Tests live beside the new module and in the X11 actor.
+`scripts/test-shortcut-actor.py` runs them, since Cargo refuses to from the
+application. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
 that keeps Super as Mutter does, and its `layout-change` case changes and
 switches the layout under a registered shortcut.

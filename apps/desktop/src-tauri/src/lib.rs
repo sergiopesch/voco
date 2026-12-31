@@ -603,9 +603,10 @@ fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
             "VOCO can't tell {key} from I in a shortcut. Choose another key."
         ));
     }
-    // Nor can any other character no US keyboard types be a key. The parser's
-    // own message sends the person to its developers.
-    if key.chars().count() == 1 && !key.is_ascii() {
+    // Nor can any other character no US keyboard types be a key, nor the second
+    // decimal key of a Brazilian number pad. The parser's own message sends the
+    // person to its developers.
+    if key.chars().count() == 1 && !key.is_ascii() || key == "NumpadComma" {
         return Err(format!(
             "VOCO can't use {key} in a shortcut. Choose another key."
         ));
@@ -3712,7 +3713,7 @@ mod tests {
                 "{hotkey}"
             );
         }
-        for hotkey in ["Ctrl+Alt+é", "Ctrl+Alt+ß", "Ctrl+Alt+Ч"] {
+        for hotkey in ["Ctrl+Alt+é", "Ctrl+Alt+ß", "Ctrl+Alt+Ч", "Ctrl+NumpadComma"] {
             let key = hotkey.rsplit('+').next().unwrap();
             assert_eq!(
                 validate_dictation_hotkey(hotkey).unwrap_err(),

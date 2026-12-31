@@ -365,6 +365,11 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked --all-targets --features update-helper
 
+      # `cargo test` above leaves out the crates VOCO vendors. This reads the
+      # locked crates Clippy fetched, and needs no X server.
+      - name: Vendored X11 shortcut actor unit tests
+        run: python3 scripts/test-shortcut-actor.py
+
       # The keyboard VOCO makes inside Sway, against Ubuntu's own Sway running
       # headless: another keyboard holds Super while VOCO's types, and the
       # client with the keyboard focus must get Shift+Insert under Shift alone.
