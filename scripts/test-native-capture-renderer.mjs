@@ -68,7 +68,7 @@ try {
             if(window.captureScenario==='error') throw Error('Capture backend has not been chosen');
             return {enabled:window.captureScenario!=='off'};
           }
-          if(name==='native_capture_list_sources') {if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
+          if(name==='native_capture_list_sources') {if(window.holdList)await window.holdList;if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
           if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};return window.catalog.sources.find(source=>source.selectionToken===args.selectionToken)??window.source;}
           if(name==='native_capture_begin') {
             if(window.deferBegin) await new Promise((resolve,reject)=>{window.rejectBegin=reject;});
@@ -826,6 +826,12 @@ try {
     assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').at(-1).slice(1)),['Dictation interrupted','Nothing was typed. '+plainWords.disconnected]);
     assert.equal((await state()).streams,0);assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,1);
     expected.push('native-tail-failure-clears-prefix-without-auto-transcription');record(expected.at(-1));
+    // A microphone list that can't be read afterwards, as while the sound server restarts, doesn't make VOCO forget that the choice was lost.
+    const listReads=()=>page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length);
+    const reads=await listReads();await page.evaluate(()=>{window.catalogError='Existing per-user Pulse socket unavailable';navigator.mediaDevices.dispatchEvent(new Event('devicechange'));});
+    await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,reads);await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),true);await page.evaluate(()=>{window.catalogError=null;});
+    expected.push('lost-choice-outlasts-an-unreadable-list');record(expected.at(-1));
     // The next start takes the system default in place of the chosen microphone, and says so, once.
     await page.evaluate(()=>{window.unhealthy=false;const other={...window.source,selectionToken:'token-default',name:'built-in',label:'Built-in',index:70,objectSerial:'70'};window.catalog={revision:'r-lost',sources:[other],defaultSelectionToken:'token-default'};window.calls.length=0;});
     const toggleAndSettle=async status=>{await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));await page.waitForFunction(status=>window.store.getState().status===status,status);};

@@ -115,6 +115,19 @@ describe("native microphone readiness", () => {
     expect(failed(false)).toBeNull();
   });
 
+  it("remembers a lost choice when the microphone list then can't be read either", () => {
+    const store = useStore.getState();
+    const source = { selectionToken: "token", name: "built-in", label: "Microphone", index: 1, objectSerial: "59", isMonitor: false };
+    store.setNativeCaptureSource(source, true);
+    store.loseNativeCaptureSource();
+    store.loseNativeCaptureSource();
+    expect(useStore.getState().nativeCaptureSourceLost).toBe(true);
+    // The microphone that takes its place, chosen or not, ends that.
+    store.setNativeCaptureSource(source);
+    store.loseNativeCaptureSource();
+    expect(useStore.getState().nativeCaptureSourceLost).toBe(false);
+  });
+
   it("is ready with a chosen microphone and leaves WebKit to its permission prompt", () => {
     expect(deriveNativeMicrophoneReady({ mode: "native", selected: true, lost: false, microphoneReady: true, defaultAvailable: false })).toBe(true);
     expect(deriveNativeMicrophoneReady({ mode: "native", selected: true, lost: false, microphoneReady: false, defaultAvailable: true })).toBe(false);

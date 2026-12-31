@@ -111,7 +111,7 @@ export const useStore = create<AppState>((set) => ({
     nativeCaptureSource: null,
     nativeCaptureSourceChosen: false,
     // Only a choice asks for a new one: the next start takes the default anew.
-    nativeCaptureSourceLost: state.nativeCaptureSourceChosen,
+    nativeCaptureSourceLost: state.nativeCaptureSourceChosen || state.nativeCaptureSourceLost,
     microphoneReady: state.captureBackendMode === "native" ? false : state.microphoneReady,
   })),
   dictationPurpose: "cursor",
