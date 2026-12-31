@@ -304,9 +304,9 @@ try {
       await page.setViewportSize({width:760,height:560});
       await captureStyledPanel('onboarding-inline-microphone',page.getByRole('button',{name:'Back to test',exact:true}),{width:760,height:560});
       await page.setViewportSize({width:1100,height:800});
-      await page.evaluate(()=>window.selectError='Selection expired');
+      await page.evaluate(()=>window.selectError='Source selection is stale');
       await chooseNative('token-1');
-      await page.getByText('Selection expired',{exact:true}).waitFor();
+      await page.getByText('The microphone list changed. Choose Refresh devices in Settings, then try again.',{exact:true}).waitFor();
       assert.equal(await page.getByRole('button',{name:'Back to test',exact:true}).count(),1);
       assert.equal(await page.evaluate(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin')),false);
       await page.evaluate(()=>window.selectError=null);
@@ -455,12 +455,12 @@ try {
       await noOutput();
       results.push({case:'silence-does-not-complete-onboarding',passed:true});
       await loadTest();
-      await page.evaluate(()=>window.selectError='Microphone permission denied');
+      await page.evaluate(()=>window.selectError='Native capture command deadline exceeded');
       await page.getByRole('button',{name:'Start test',exact:true}).click();
-      await page.getByText('Microphone permission denied',{exact:true}).waitFor();
+      await page.getByText('VOCO couldn\'t use the microphone. Try again. If that doesn\'t help, quit VOCO and open it again.',{exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin')),false);
       assert.equal(await page.getByRole('button',{name:/^(Continue|Done)$/}).count(),0);
-      results.push({case:'denied-access-does-not-record-or-complete',passed:true});
+      results.push({case:'refused-selection-does-not-record-or-complete',passed:true});
       await page.evaluate(()=>window.selectError=null);
       await page.getByRole('button',{name:'Test again',exact:true}).click();
       await page.waitForFunction(()=>window.ack===4);
@@ -546,7 +546,7 @@ try {
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await noCapture();
     assert.deepEqual((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args,{selectionToken:'token-1',acknowledged:true});assert.equal((await state()).ready,true);record(expected[7]);
     await noCapture();
-    await page.evaluate(()=>window.selectError='Selection expired');await chooseNative('token-1');await page.getByText('Selection expired',{exact:true}).waitFor();assert.equal((await state()).source,null);await noCapture();assert.equal((await state()).ready,false);record(expected[8]);
+    await page.evaluate(()=>window.selectError='Source selection is stale');await chooseNative('token-1');await page.getByText('The microphone list changed. Choose Refresh devices in Settings, then try again.',{exact:true}).waitFor();assert.equal((await state()).source,null);await noCapture();assert.equal((await state()).ready,false);record(expected[8]);
     await page.evaluate(()=>window.selectError=null);await chooseNative('system-default');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-1');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args.selectionToken,'token-1');assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),false);await noCapture();record(expected[9]);
     await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>=2);await noCapture();record(expected[10]);
     // The system default VOCO held was nobody's choice: when it goes, there is nothing to choose again, and the next start takes the default as it is then.

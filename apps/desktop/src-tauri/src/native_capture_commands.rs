@@ -266,6 +266,13 @@ fn json(value: impl Serialize) -> Result<Response, String> {
         .map_err(|e| e.to_string())
 }
 
+/// The person reads a sentence (dictationRecovery.ts), so the recorder's own
+/// name for a failure is kept here. It names no audio, text or device.
+#[cfg(all(target_os = "linux", feature = "native-capture"))]
+fn logged<T>(what: &str, result: Result<T, String>) -> Result<T, String> {
+    result.inspect_err(|reason| log::warn!("Native capture couldn't {what}: {reason}"))
+}
+
 async fn perform(window: WebviewWindow, operation: Operation) -> Result<Response, String> {
     require_main(&window)?;
     if !state().enabled {
@@ -273,25 +280,19 @@ async fn perform(window: WebviewWindow, operation: Operation) -> Result<Response
     }
     #[cfg(all(target_os = "linux", feature = "native-capture"))]
     {
-        let service = service()?;
+        let service = logged("run", service())?;
         tauri::async_runtime::spawn_blocking(move || {
             let decode_error =
                 |e: serde_json::Error| format!("Invalid native capture request: {e}");
             match operation {
-                // The person reads a sentence (dictationRecovery.ts), so the
-                // recorder's own name for a failure is kept here. It names no
-                // audio, text or device.
-                Operation::List => json(service.list_sources().inspect_err(|reason| {
-                    log::warn!("Native capture couldn't list the microphones: {reason}")
-                })?),
-                Operation::Select(token, acknowledged) => {
-                    json(service.select_source(token, acknowledged)?)
-                }
+                Operation::List => json(logged("list the microphones", service.list_sources())?),
+                Operation::Select(token, acknowledged) => json(logged(
+                    "select a microphone",
+                    service.select_source(token, acknowledged),
+                )?),
                 Operation::Begin(request) => {
                     let request = serde_json::from_value(request).map_err(decode_error)?;
-                    json(service.begin(request).inspect_err(|reason| {
-                        log::warn!("Native capture couldn't start: {reason}")
-                    })?)
+                    json(logged("start", service.begin(request))?)
                 }
                 Operation::Drain(request) => service
                     .drain(serde_json::from_value(request).map_err(decode_error)?)

@@ -112,11 +112,11 @@ export interface NativeCaptureSession {
   stopAndDrain(): Promise<NativeCaptureReceipt>;
   cancel(): Promise<void>;
 }
-async function bounded<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
+async function bounded<T>(operation: Promise<T>, timeoutMs: number, late = "Native capture operation timed out"): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([operation, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Native capture operation timed out")), timeoutMs);
+      timer = setTimeout(() => reject(new Error(late)), timeoutMs);
     })]);
   } finally { if (timer !== undefined) clearTimeout(timer); }
 }
@@ -152,7 +152,9 @@ export async function beginNativeCapture(options: {
       }
     });
   let reply: BeginReply;
-  try { reply = await bounded(starting, timeoutMs); }
+  // Rust gives a start as long, but counts from later, so a microphone that
+  // doesn't start is nearly always told here and not by Rust.
+  try { reply = await bounded(starting, timeoutMs, "Native capture start timed out"); }
   catch (error) { expired = true; throw error; }
   const identity = Object.freeze({ captureId: reply.captureId, sessionId: reply.sessionId, generation: reply.generation });
   const descriptor = createCaptureDescriptor({ backend: "native", sessionId: identity.sessionId, generation: identity.generation,

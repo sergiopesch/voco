@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 const ipc = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc }));
-import { defaultSourceStep, listNativeCaptureSources, type NativeCaptureSource, type NativeCaptureSourceList } from "@/lib/nativeCaptureSettings";
+import { defaultSourceStep, listNativeCaptureSources, selectNativeCaptureSource, type NativeCaptureSource, type NativeCaptureSourceList } from "@/lib/nativeCaptureSettings";
 
 const builtIn: NativeCaptureSource = {
   selectionToken: "token-built-in", name: "built-in", label: "Digital Microphone", index: 1, objectSerial: "59", isMonitor: false,
@@ -48,8 +48,19 @@ describe("the microphone list", () => {
   it("says in a sentence why it can't be read", async () => {
     ipc.mockRejectedValueOnce("Existing per-user Pulse socket unavailable");
     await expect(listNativeCaptureSources()).rejects.toThrow(
-      "The sound server stopped or restarted. Check that sound works in other apps, then try again.");
+      "VOCO couldn't find PipeWire's PulseAudio service. Check that pipewire-pulse is installed and running, then try again.");
     ipc.mockRejectedValueOnce("source-list-failed");
     await expect(listNativeCaptureSources()).rejects.toThrow("VOCO couldn't use the microphone. Try again.");
+  });
+
+  // Settings selects from it, and so does a start that takes the system default.
+  it("says in a sentence why a microphone can't be selected", async () => {
+    ipc.mockRejectedValueOnce("Source selection is stale");
+    await expect(selectNativeCaptureSource("token-headset")).rejects.toThrow(
+      "The microphone list changed. Choose Refresh devices in Settings, then try again.");
+    ipc.mockRejectedValueOnce("Native capture command deadline exceeded");
+    await expect(selectNativeCaptureSource("token-headset")).rejects.toThrow("VOCO couldn't use the microphone. Try again.");
+    ipc.mockResolvedValueOnce(headset);
+    await expect(selectNativeCaptureSource("token-headset")).resolves.toBe(headset);
   });
 });

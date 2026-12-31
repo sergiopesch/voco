@@ -413,15 +413,17 @@ async function failedNativeCapture(reason: string, when: "running" | "starting")
 }
 
 it.each([
-  { reasons: ["source-removed", "source-missing", "source-moved", "source-identity-changed", "stream-failed", "stream-terminated", "Selected source disappeared"],
+  { reasons: ["source-removed", "source-missing", "source-moved", "source-identity-changed", "stream-failed", "stream-terminated", "source-recheck-failed", "Selected source disappeared"],
     sentence: "The microphone disconnected or changed. Check its connection, then try again." },
   { reasons: ["capture-first-audio-timeout", "capture-duration-deficit", "source-suspended", "source-suspended-at-start", "Native microphone stopped delivering audio"],
     sentence: "The microphone stopped sending audio. Check its connection and your sound settings, then try again." },
   { reasons: ["audio-hole", "server-overflow", "capture-queue-overflow", "Renderer drain lease expired"],
     sentence: "VOCO couldn't keep up with the microphone, so some audio was lost. Close busy programs, then try again." },
-  { reasons: ["audio-server-disconnected", "server-identity-changed", "server-connect-failed", "Existing per-user Pulse socket unavailable"],
+  { reasons: ["audio-server-disconnected", "server-identity-changed", "server-connect-failed", "Source enumeration unavailable"],
     sentence: "The sound server stopped or restarted. Check that sound works in other apps, then try again." },
-  { reasons: ["startup-timeout", "Native startup deadline exceeded"],
+  { reasons: ["Existing per-user Pulse socket unavailable", "Pulse socket identity is invalid"],
+    sentence: "VOCO couldn't find PipeWire's PulseAudio service. Check that pipewire-pulse is installed and running, then try again." },
+  { reasons: ["startup-timeout", "Native startup deadline exceeded", "Native capture start timed out"],
     sentence: "The microphone didn't start in time. Check its connection and your sound settings, then try again." },
   { reasons: ["stop-timeout", "cork-failed", "timing-barrier-failed", "Native stop boundary was not acknowledged", "Native capture stop/drain deadline exceeded"],
     sentence: "The end of this recording could not be confirmed, so VOCO did not finish it. Try again." },

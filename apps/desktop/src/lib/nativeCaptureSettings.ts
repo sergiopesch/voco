@@ -61,9 +61,13 @@ export async function nativeCaptureEnabled(): Promise<boolean> {
   return result.enabled;
 }
 
+/** The person reads why the recorder refused, in Settings or as a start fails. */
+function tellProblem(error: unknown): never {
+  throw new Error(nativeCaptureProblem(error));
+}
+
 export async function listNativeCaptureSources(): Promise<NativeCaptureSourceList> {
-  const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources")
-    .catch((error: unknown) => { throw new Error(nativeCaptureProblem(error)); });
+  const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources").catch(tellProblem);
   if (!result || typeof result.revision !== "string" || !Array.isArray(result.sources) ||
       result.sources.length > 256 ||
       (result.defaultSelectionToken !== null && typeof result.defaultSelectionToken !== "string")) {
@@ -82,7 +86,7 @@ export async function selectNativeCaptureSource(selectionToken: string): Promise
   const source = checkedSource(await invoke<unknown>("native_capture_select_source", {
     selectionToken,
     acknowledged: true,
-  }));
+  }).catch(tellProblem));
   if (source.selectionToken !== selectionToken) throw new Error("Native microphone selection changed.");
   return source;
 }

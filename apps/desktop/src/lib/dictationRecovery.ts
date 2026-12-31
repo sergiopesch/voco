@@ -34,6 +34,8 @@ export function sentence(message: string): string {
 const NATIVE_CAPTURE_FAILURES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["The microphone disconnected or changed. Check its connection, then try again.", [
     "source-removed", "source-missing", "source-moved", "source-identity-changed", "stream-failed", "stream-terminated",
+    // The sound server refuses to describe a source that is gone.
+    "source-recheck-failed",
     "Selected source disappeared", "Selected source became stale; select it again", "Source not in catalog",
     "Native microphone selection is not acknowledged",
   ]],
@@ -46,10 +48,16 @@ const NATIVE_CAPTURE_FAILURES: ReadonlyArray<readonly [string, readonly string[]
   ]],
   ["The sound server stopped or restarted. Check that sound works in other apps, then try again.", [
     "audio-server-disconnected", "server-identity-changed", "server-connect-failed",
-    "Existing per-user Pulse socket unavailable", "Pulse socket identity is invalid",
+    // It didn't answer within 5 s.
+    "Source enumeration unavailable",
   ]],
+  ["VOCO couldn't find PipeWire's PulseAudio service. Check that pipewire-pulse is installed and running, then try again.", [
+    "Existing per-user Pulse socket unavailable", "Pulse socket identity is invalid",
+    "Native capture requires a PipeWire source identity; check that PipeWire and its Pulse compatibility service are running",
+  ]],
+  ["The microphone list changed. Choose Refresh devices in Settings, then try again.", ["Source selection is stale"]],
   ["The microphone didn't start in time. Check its connection and your sound settings, then try again.", [
-    "startup-timeout", "Native startup deadline exceeded",
+    "startup-timeout", "Native startup deadline exceeded", "Native capture start timed out",
   ]],
   [CAPTURE_TAIL_UNCONFIRMED, [
     "stop-timeout", "cork-failed", "timing-barrier-failed", "Native stop boundary was not acknowledged",

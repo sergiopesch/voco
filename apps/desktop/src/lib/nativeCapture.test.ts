@@ -169,7 +169,8 @@ describe("native capture protocol and ownership",()=>{
   });
   it("bounds missing replies and cancels late successful begin",async()=>{
     let resolve!: (value:unknown)=>void;const api=mockApi();api.begin=vi.fn(()=>new Promise(r=>{resolve=r;}));
-    await expect(beginNativeCapture({...callbacks(api),timeoutMs:5})).rejects.toThrow('timed out');
+    // Named apart from a poll or Stop that times out: the microphone didn't start.
+    await expect(beginNativeCapture({...callbacks(api),timeoutMs:5})).rejects.toThrow('Native capture start timed out');
     resolve(descriptor);await new Promise(r=>setTimeout(r,1));expect(api.cancel).toHaveBeenCalledExactlyOnceWith(identity);
   });
 });
