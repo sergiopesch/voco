@@ -58,15 +58,15 @@ SENTENCE_START = re.compile(r'(?:^|[.?!…]\s+)$')
 # The words that hold an English sentence together: heard as part of a listed
 # name, one is the sentence's own, as in "is a" for Isa and "we work" for WeWork.
 SENTENCE_WORDS = frozenset("""
-    a an the this that these those he him his her it its me my our she their them
-    they us we you your am are be been did do does had has have is was were and but
-    if nor or than
+    a an the this that these those he him his her it its me she their them they us
+    we you am are be been did do does had has have is was were and but if nor or
+    than
 """.split())
 # Names are made with these too, and the recognizer splits them there: "proton up"
-# for ProtonUp, "by word" for Byword. They are the sentence's own only among
+# for ProtonUp, "my chart" for MyChart. They are the sentence's own only among
 # themselves, as in "in to".
 NAME_WORDS = frozenset("""
-    as at by for from i in into no not of off on out over so to up with
+    as at by for from i in into my no not of off on our out over so to up with your
 """.split())
 
 

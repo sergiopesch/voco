@@ -184,7 +184,7 @@ one, after the voice test; you can change it, add more, or skip it.
   list, "this is a test" keeps its "is a", and with WeWork, "we work from home"
   stays too. Other everyday words that spell an entry are written as listed,
   even when you mean the words: with OneNote on your list, "one note" becomes
-  OneNote.
+  OneNote, and with MyChart, "my chart" becomes MyChart.
 - Type an ordinary word in lower case, like "router", so it keeps its usual
   capitals. VOCO still capitalises it at the start of a sentence.
 - A word that sounds exactly like another, such as Stephen and Steven, can still

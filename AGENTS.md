@@ -340,9 +340,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   "in a" and "us a" as they are said, also with Isa, Ina and USA boosted, so a
   word of `SENTENCE_WORDS` in `mywords.py`, or a run of `NAME_WORDS` alone,
   makes no term that isn't listed or taught with it, unless it is spelled out or
-  has a capital its place in the sentence doesn't give it. Prepositions belong
-  in `NAME_WORDS`: the recognizer splits names there, as in "proton up" for
-  ProtonUp.
+  has a capital its place in the sentence doesn't give it. Prepositions and
+  "my", "our" and "your" belong in `NAME_WORDS`: the recognizer splits names
+  there even when they are listed, as in "proton up" for ProtonUp and "my
+  chart" for MyChart, and nobody can teach it a version with the same letters.
 - Generate `everyday-words.txt` only with `scripts/generate-everyday-words.py`
   from the pinned 12dicts files, and keep its notices and those in
   `vendor/THIRD-PARTY-NOTICES.txt`.

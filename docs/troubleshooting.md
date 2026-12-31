@@ -229,8 +229,9 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
 - An entry made of everyday words run together, such as OneNote or LinkedIn, is
   also written when you say those words: "linked in the appendix" becomes
   "LinkedIn the appendix". Remove the entry if you say them more than the name.
-- VOCO leaves small words such as "we", "is" and "a" as you said them, so a name
-  it hears as such words, like "we work" for WeWork, stays that way.
+- VOCO leaves small words such as "we", "the" and "a" as you said them, so a
+  name it hears with such words, like "we work" for WeWork or "the fork" for
+  TheFork, stays that way.
 - A word VOCO heard as everyday words, and you taught anyway, also changes
   those words when you mean them. Forget that version under **Heard as**.
 - A change applies from your next dictation, not one already running.
