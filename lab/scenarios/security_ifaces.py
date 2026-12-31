@@ -98,6 +98,27 @@ def other_account():
     return uid
 
 
+def strict_snap(uid):
+    """Firefox on Ubuntu is a strictly confined snap with the desktop, sound and home plugs most snaps have. From a
+    shell inside its confinement: VOCO's sockets, files, device and bus name."""
+    if L.sh("snap list firefox 2>/dev/null | grep -q '^firefox '")[0] != 0: return L.note("from inside a strictly confined snap", "no such snap is installed on this system")
+    run = f"/run/user/{uid}"; home = "/home/tester"; conf, state = L.CONFIG_DIR.replace("~", home), L.STATE_DIR.replace("~", home)
+    sockets = L.sh(f"find {run} -maxdepth 3 -type s \\( -path '*voco*' -o -name voice.sock \\) 2>/dev/null")[1].split()
+    want = {"sockets": sockets, "read": [f"{conf}/config.json", f"/proc/{L.voco_pid()}/environ"], "list": [conf, state], "write": ["/dev/uinput"]}
+    inside = "python3 - " + shlex.quote(json.dumps(want))
+    rc, out = L.me(f"snap run --shell firefox -c {shlex.quote(inside)} 2>&1 | tail -5", 120, stdin=PROBE)
+    got = B.last_json(out)
+    if not got: return L.note("from inside a strictly confined snap", f"the probe couldn't run there: {out[-300:]}")
+    L.log("from inside the firefox snap\n" + json.dumps(got, indent=1))
+    reached = {k: v for k, v in got.items() if not v.startswith("refused")}
+    L.check("a strictly confined snap reaches none of VOCO's sockets, settings or /dev/uinput", len(got) >= 6 and not reached, f"{len(got)} tried; reached: {reached}")
+    call = "dbus-send --session --print-reply --dest=com.sergiopesch.voco.Panel /com/sergiopesch/voco/Panel com.sergiopesch.voco.Panel1"
+    rc, out = L.me(f"snap run --shell firefox -c {shlex.quote(f'command -v dbus-send >/dev/null || echo NO-DBUS-SEND; {call}.CompanionAsking 2>&1; {call}.Toggle 2>&1')} 2>&1 | tail -6", 60); time.sleep(2)
+    if "NO-DBUS-SEND" in out: return L.note("the panel bridge from inside a strictly confined snap", "the snap has no dbus-send to try it with")
+    L.check("a strictly confined snap can't call VOCO's panel bridge", "boolean" not in out and "method return" not in out and not L.recording(), out[-400:])
+    if L.recording(): L.cli_toggle(); time.sleep(2)
+
+
 def trap(uid, how):
     """voco --toggle falls back to /tmp/voco-<uid> without XDG_RUNTIME_DIR. Another account got there first."""
     folder = f"/tmp/voco-{uid}"; L.sh(f"rm -rf {folder} /tmp/labsec-mal /tmp/labsec-trap.json; systemctl stop labsec-trap 2>/dev/null; systemctl reset-failed labsec-trap 2>/dev/null")
@@ -193,6 +214,7 @@ def run(P):
     uid = other_account()
     if not L.SNAP:
         for how in ("folder", "link"): trap(uid, how)
+    strict_snap(uid)
     bus_calls(); bus_flood(int(P.get("calls", 30000)))
     junk(uid); flood(int(P.get("connections", 300)))
     browser_fuzz()
