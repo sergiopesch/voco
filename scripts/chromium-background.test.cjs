@@ -54,15 +54,15 @@ vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),co
 })();
 
 function enableFixture() {
- const injections=[], arms=[], pings=[], timers=[], sent=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
+ const injections=[], arms=[], pings=[], timers=[], titles=[], sent=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
  const fixtureChrome={runtime:{connectNative:()=>port,onMessage:listener()},
   tabs:{sendMessage(tabId,message){sent.push({tabId,message});const replies={arm:arms,ping:pings}[message.type];return replies?new Promise((resolve,reject)=>replies.push(Object.assign(resolve,{reject}))):Promise.resolve({});},onRemoved:listener(),onUpdated:listener()},
-  action:{onClicked:listener(),setTitle:()=>Promise.resolve(),setBadgeText:()=>Promise.resolve()},
+  action:{onClicked:listener(),setTitle:({title})=>{titles.push(title);return Promise.resolve()},setBadgeText:()=>Promise.resolve()},
   scripting:{executeScript:()=>new Promise(resolve=>injections.push(resolve))}};
  const state=vm.createContext({chrome:fixtureChrome,setTimeout:(run,ms)=>{timers.push({run,ms})},console});
  vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),state);
  vm.runInContext('connect(); ready=true;',state);
- return {state,port,injections,arms,pings,timers,sent,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
+ return {state,port,injections,arms,pings,timers,titles,sent,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
 }
 (async()=>{
  {
@@ -78,6 +78,7 @@ function enableFixture() {
   assert.equal(f.arms.length,1);
   f.port.onDisconnect.listeners[0]();
   assert.equal(f.sent.at(-1).message.type,'disarm','disconnect disarms tabs whose authorization is still pending');
+  assert.equal(f.titles.at(-1),'Start VOCO, then click again','a connection that ends before the tab is on says what to do');
   f.arms[0]({documentId:'a'.repeat(48)}); await pending;
   assert.equal(vm.runInContext('tabs.has(20) || pendingTabs.has(20)',f.state),false,'late arm must not revive disconnected authorization');
  }
@@ -92,6 +93,19 @@ function enableFixture() {
   f.arms[0]({documentId:'b'.repeat(48)}); await replacement;
   assert.equal(vm.runInContext('tabs.get(20)',f.state),'b'.repeat(48));
   assert.equal(vm.runInContext('pendingTabs.has(20)',f.state),false);
+ }
+ {
+  // The host exits at once when VOCO isn't running, long before the wait for it ends.
+  const f=enableFixture(); vm.runInContext('ready=false;',f.state);
+  const pending=f.enable();
+  f.port.onDisconnect.listeners[0](); f.timers[0].run(); await pending;
+  assert.equal(f.titles.at(-1),'Start VOCO, then click again');
+  assert.equal(vm.runInContext('tabs.has(20) || pendingTabs.has(20)',f.state),false,'the next click tries again');
+ }
+ {
+  const f=enableFixture(); vm.runInContext("tabs.set(20,'document20');",f.state);
+  f.port.onDisconnect.listeners[0]();
+  assert.equal(f.titles.at(-1),'Enable VOCO in this tab','a tab that was on turns off when VOCO quits');
  }
  console.log('Chromium pending enable lifecycle regressions passed');
  // Chromium reports 'loading' for a page that only changed its address or one of

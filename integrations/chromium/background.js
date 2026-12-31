@@ -10,6 +10,8 @@ function disconnect() {
   for (const tabId of new Set([...tabs.keys(), ...pendingTabs.keys()])) {
     chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
     clearBadge(tabId);
+    // The host exits at once when VOCO isn't running, so an attempt to turn a tab on ends here.
+    if (pendingTabs.has(tabId)) chrome.action.setTitle({tabId, title: 'Start VOCO, then click again'}).catch(() => {});
   }
   tabs.clear(); routes.clear(); pendingTabs.clear();
 }

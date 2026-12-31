@@ -243,6 +243,11 @@ try {
   await test('carriage return is rejected before mutation', async () => { const t = await claim(); assert.equal((await append(t, 'a\rb')).outcome, 'rejected'); assert.equal(await page.locator('#a').inputValue(), ''); });
   await test('UTF8 limit is enforced before mutation', async () => { const t = await claim(); assert.equal((await append(t, '🦊'.repeat(25_001))).outcome, 'rejected'); assert.equal(await page.locator('#a').inputValue(), ''); });
   await test('claim expires after two seconds', async () => { const t = await trigger(); await page.waitForTimeout(2100); assert.equal((await request(t, 'claim')).outcome, 'rejected'); });
+  await test('without VOCO the button says to start it', async () => {
+    await worker.evaluate(async tabId => enableTab(await chrome.tabs.get(tabId)), tabId);
+    assert.equal(await worker.evaluate(tabId => chrome.action.getTitle({tabId}), tabId), 'Start VOCO, then click again');
+    assert.equal(await worker.evaluate(tabId => chrome.action.getBadgeText({tabId}), tabId), '');
+  });
   // The extension's own page-change handling, with a stand-in for the native port.
   await worker.evaluate(() => {
     globalThis.connectNative = chrome.runtime.connectNative;
