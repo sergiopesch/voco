@@ -3,7 +3,8 @@ after a restart of the computer), some after a kill. For each: the time from lau
 handler answers and the speech model is warm), by VOCO's own timing log; what each process read from disk; and what a
 quit leaves behind: processes, sockets, folders, zombies. At the end one start is traced to list the files it opens.
 
-Params: restarts (20), cold_every (4), kill_every (5), trace (true)."""
+Params: restarts (20), cold_every (4), kill_every (5), trace (true), quick ({"gaps": [...], "each": 4}: a start this
+soon after a quit)."""
 import json, shlex, statistics, time
 import vmlib as L
 import scenarios.endurance_lib as E
@@ -78,6 +79,27 @@ def children():
     return ({n: p for n, p in s["procs"].items() if n.split("#")[0] in ("voco", "webkit-web", "webkit-net", "worker")} if s else {}), s
 
 
+def quick(gaps, each):
+    """Quit, and a start `gap` seconds later, as a person who picks Quit and clicks the launcher again: the new VOCO
+    must not hand itself to the one that is leaving."""
+    rows = []
+    for gap in gaps:
+        for i in range(each):
+            unit = f"lab-voco-q{len(rows)}"; old = L.voco_pid()
+            what = "/home/tester/start-voco-endurance" if L.DE in ("sway", "hyprland") else f"-E VOCO_PERFORMANCE_LOG=1 -- {'snap run voco' if L.SNAP else 'voco'}"
+            L.me(f"pkill -x voco; sleep {gap}; systemd-run --user --collect -q --unit={unit} {what}"); time.sleep(7)
+            pid = L.voco_pid(); row = dict(gap=gap, started=bool(pid) and pid != old and bool(L.ready(60)))
+            if not row["started"]:
+                row["said"] = (L.me(f"journalctl --user -u {unit} --no-pager -o cat | tail -4")[1] or L.voco_log(4))[-300:]; L.log("QUICK miss", json.dumps(row))
+                L.me("pkill -x voco"); L.wait("VOCO to quit", lambda: not L.voco_pid(), 15); L.me(f"systemd-run --user --collect -q --unit={unit}b {what}"); L.ready(60)
+            rows.append(row); time.sleep(4)
+    L.me("pkill -x voco"); L.wait("VOCO to quit", lambda: not L.voco_pid(), 15); time.sleep(1); E.start(); L.ready(90); time.sleep(4)
+    by = {g: (sum(1 for r in rows if r["gap"] == g and r["started"]), sum(1 for r in rows if r["gap"] == g)) for g in gaps}
+    print("QUICK " + json.dumps(rows), flush=True)
+    L.check("startup: VOCO started again when launched right after a quit", all(a == b for a, b in by.values()),
+            "; ".join(f"{g} s after the quit: {a} of {b} started" for g, (a, b) in by.items()) + "; " + str(next((r.get("said") for r in rows if not r["started"]), ""))[:300])
+
+
 def run(P):
     n, cold_every, kill_every = P.get("restarts", 20), P.get("cold_every", 4), P.get("kill_every", 5)
     E.begin(); L.close_targets(); L.me("cat > ~/endurance_start.py", stdin=STARTER)
@@ -132,6 +154,8 @@ def run(P):
             f"XDG_RUNTIME_DIR {first['run_files']} -> {last['run_files']}, /tmp {first['tmp_files']} -> {last['tmp_files']}")
     s = E.sample("startup end")
     if s and s["worker"].get("notes"): L.note("startup: the speech worker's own account of its starts", json.dumps(s["worker"]["notes"][-6:]))
+    q = P.get("quick", {"gaps": [0, .05, .15, .4, 1.0], "each": 4})
+    if q and rows: quick(q["gaps"], q["each"])
     if P.get("trace", True) and not L.SNAP:
         L.me("pkill -x voco"); L.wait("VOCO to quit", lambda: not L.voco_pid(), 15); time.sleep(2); L.sh("rm -f /tmp/endurance-open.txt")
         L.me(E.start_command(None, True, wrap="strace -f -e trace=openat,execve -o /tmp/endurance-open.txt")); ok_ = L.ready(150); time.sleep(8)

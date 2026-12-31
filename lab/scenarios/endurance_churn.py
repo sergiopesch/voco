@@ -65,6 +65,7 @@ def run(P):
         L.me(f"systemd-run --user --collect -q -p KillMode=process -- gio launch {L.ENTRY}"); time.sleep(1.8)
         if i == 0: L.q.shot("churn-popover")
         L.q.chord("esc"); time.sleep(1.0)
+        if i % 5 == 0 and "Hide to tray" in L.names(): L.q.shot(f"churn-popover-open-{i}"); L.press("Hide to tray", 8); return f"#{i} Escape left the popover open"
 
     def setting(i):
         want_ = "american" if (L.config() or {}).get("englishSpelling") != "american" else "british"

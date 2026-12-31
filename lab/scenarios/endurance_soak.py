@@ -27,7 +27,10 @@ def popover(cycle, change):
         r["hidden"] = L.press("Hide to tray", 8)
     else:
         L.q.chord("esc")
-    time.sleep(1.2); return r
+    time.sleep(1.2)
+    if "Hide to tray" in L.names():                  # still showing: a dictation now would go to VOCO's own window
+        r["still_open"] = True; L.q.shot(f"soak-popover-open-{cycle}"); L.press("Hide to tray", 8); time.sleep(1)
+    return r
 
 
 def one_cycle(k, P, env, perf, stats):
@@ -96,6 +99,7 @@ def run(P):
     if locks: L.check("soak: every lock locked and every unlock unlocked", all(a and b for _, a, b in locks), str(locks))
     pops = [p for p in stats["popovers"] if "settings" in p]
     if pops: L.check("soak: a setting changed through Settings each time", all(p.get("saved") for p in pops), str(pops)[:900])
+    L.check("soak: the popover hid every time", not any(p.get("still_open") for p in stats["popovers"]), str([p for p in stats["popovers"] if p.get("still_open")])[:500])
     L.check("soak: the popover never started a second VOCO", all(p.get("same_voco") for p in stats["popovers"]), str([p for p in stats["popovers"] if not p.get("same_voco")])[:500])
     L.check("soak: no microphone stream was open before a dictation", not stats["open_at_rest"], str(stats["open_at_rest"]))
 
