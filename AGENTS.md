@@ -681,10 +681,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   or on Wayland without one their only console on seat0, where a compositor
   such as Sway was started from. Never guess so for a VOCO that is in another
   login: in a VNC desktop started by hand over SSH, the lock of the desktop at
-  the computer then refused every dictation. With two that could be it, or
-  none, VOCO follows none and logs that. A followed login that VOCO isn't bound
-  to and that leaves logind takes its lock with it, and VOCO looks again:
-  nothing would ever say that it is unlocked.
+  the computer then refused every dictation. A login logind calls `closing` has
+  no desktop any more: it stays listed while a process of it lives. With two
+  that could be it, or none, VOCO follows none and logs that. A followed login
+  that VOCO isn't bound to and that leaves logind takes its lock with it, and
+  VOCO looks again: nothing would ever say that it is unlocked.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event

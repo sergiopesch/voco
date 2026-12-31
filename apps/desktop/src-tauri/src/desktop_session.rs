@@ -77,6 +77,9 @@ struct Session {
     seat: String,
     active: bool,
     locked: bool,
+    /// Its desktop has ended, and logind lists it only for a process left
+    /// behind, for as long as that runs.
+    closing: bool,
     /// The X display its display manager named to logind, or empty.
     display: String,
 }
@@ -273,7 +276,7 @@ fn screen_login(
     };
     if let Some((session, path)) = read(sessions.for_display())? {
         let covers = session.eligible(uid) || session.uid == uid && session.graphical_user();
-        return Ok(covers.then(|| origin(session, path)));
+        return Ok((covers && !session.closing).then(|| origin(session, path)));
     }
     let mut elsewhere = false;
     let hinted = hint
@@ -285,7 +288,7 @@ fn screen_login(
         };
         if !session.graphical_user() {
             elsewhere = true;
-        } else if session.uid == uid {
+        } else if session.uid == uid && !session.closing {
             return Ok(Some(origin(session, path)));
         }
     }
@@ -299,7 +302,7 @@ fn screen_login(
         let Some((session, path)) = read(Ok(path))? else {
             continue;
         };
-        if session.uid != uid {
+        if session.uid != uid || session.closing {
             continue;
         }
         if !session.graphical_user() {
@@ -1203,6 +1206,7 @@ fn decode_session(properties: HashMap<String, glib::Variant>) -> Result<Session,
             .get("LockedHint")
             .and_then(|value| value.get::<bool>())
             .unwrap_or(false),
+        closing: string("State").is_ok_and(|state| state == "closing"),
         display: string("Display").unwrap_or_default(),
     })
 }
@@ -1287,11 +1291,16 @@ mod tests {
     }
 
     #[test]
-    fn the_x_display_decodes_and_is_not_needed() {
-        assert!(decode_session(properties()).unwrap().display.is_empty());
-        let mut answer = properties();
-        answer.insert("Display".into(), ":0".to_variant());
-        assert_eq!(decode_session(answer).unwrap().display, ":0");
+    fn an_ended_login_and_the_x_display_decode_and_neither_is_needed() {
+        let session = decode_session(properties()).unwrap();
+        assert!(!session.closing && session.display.is_empty());
+        for (state, closing) in [("active", false), ("online", false), ("closing", true)] {
+            let mut answer = properties();
+            answer.insert("State".into(), state.to_variant());
+            answer.insert("Display".into(), ":0".to_variant());
+            let session = decode_session(answer).unwrap();
+            assert_eq!((session.closing, session.display.as_str()), (closing, ":0"));
+        }
     }
 
     #[test]
@@ -1701,6 +1710,7 @@ mod tests {
                     seat: "seat0".into(),
                     active,
                     locked: false,
+                    closing: false,
                     display: String::new(),
                 }),
             );
@@ -2021,6 +2031,9 @@ mod tests {
             f.process = Ok(ssh.clone());
             f.server = Ok(ssh.clone());
             assert_eq!(followed(&f, Some("ssh")), nothing);
+            // The SSH login ended and its processes stayed.
+            f.change(&ssh, |s| s.closing = true);
+            assert_eq!(followed(&f, None), nothing);
             // The snap can't ask for a process's login: the ID it was given
             // says that VOCO is in another login.
             f.process = Err(LookupError::Missing);
@@ -2076,6 +2089,32 @@ mod tests {
             login_to_follow(&Binding::Refused, &f, 1000, None),
             Watch::Later
         );
+    }
+
+    #[test]
+    fn an_ended_login_that_a_process_keeps_is_not_the_desktop() {
+        // Signed out and in again on X11, with VOCO in no login: logind still
+        // lists the first one, as closing.
+        for display in ["", ":0"] {
+            let mut f = Fixture::new();
+            f.display = Some(":0".into());
+            let old = f.add("old", false);
+            let new = f.add("new", true);
+            for login in [&old, &new] {
+                f.change(login, |s| {
+                    s.kind = "x11".into();
+                    s.display = display.into();
+                });
+            }
+            // Two desktops could be VOCO's.
+            assert_eq!(followed(&f, None), (Binding::Refused, Watch::Never));
+            f.change(&old, |s| s.closing = true);
+            let expected = (Binding::Refused, Watch::Ready(new.clone()));
+            assert_eq!(followed(&f, None), expected);
+            // Its ID, left in an environment, names no desktop any more.
+            f.change(&old, |s| s.seat.clear());
+            assert_eq!(followed(&f, Some("old")), expected);
+        }
     }
 
     #[test]
