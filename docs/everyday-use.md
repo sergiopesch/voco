@@ -279,8 +279,8 @@ for the tab, click its toolbar button again.
 ## Review
 
 Review keeps text that didn't reach your app: a dictation that was running when
-VOCO closed unexpectedly, or one VOCO could neither paste nor copy. Choose
-**Review** in the tray menu or the GNOME panel menu. Each
+you quit VOCO, signed out or VOCO crashed, or one VOCO could neither paste nor
+copy. Choose **Review** in the tray menu or the GNOME panel menu. Each
 **Interrupted dictation** has **Copy transcript** and **Discard**, and some of
 its words may already be in your app. VOCO keeps the five most recent entries
 until you discard them.
