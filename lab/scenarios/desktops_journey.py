@@ -159,6 +159,22 @@ def keys_reach_shell(tag):
     return bool(L.wait(f"the keys of {tag}", lambda: L.me(f"test -e {f}")[0] == 0, 6, .5))
 
 
+def click_near(word, spot, seconds=8):
+    """Clicks the word that stands nearest to a place on the screen, right of it: the terminal shows the same words as a menu."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        L.q.q("screendump", filename=f"{L.W}/near.png", format="png"); found = []
+        for scale in (100, 150, 200, 300):
+            subprocess.run(["convert", f"{L.W}/near.png", "-colorspace", "Gray", "-resize", f"{scale}%", f"{L.W}/near2.png"])
+            for r in subprocess.run(["tesseract", f"{L.W}/near2.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout.splitlines()[1:]:
+                r = r.split("\t")
+                if len(r) > 11 and r[11].strip().lower() == word.lower():
+                    x, y, w, h = map(int, r[6:10]); found.append(((x + w // 2) * 100 // scale, (y + h // 2) * 100 // scale))
+        found = [f for f in found if f[0] > spot[0] + 40 and abs(f[1] - spot[1]) < 260]   # a submenu opens beside its group
+        if found:
+            at = min(found, key=lambda f: abs(f[0] - spot[0]) + 3 * abs(f[1] - spot[1])); L.q.click(*at); L.log("clicked", word, "at", at, "beside", spot); return True
+        time.sleep(1)
+    L.log("no", word, "beside", spot); return False
 def menu_launch(what="voco"):
     """Opens a program from this desktop's own launcher, as a person does. Returns how, or None where there is none."""
     if GNOME or L.DE in ("kde", "cinnamon", "cinnamon-wayland"):
@@ -167,14 +183,24 @@ def menu_launch(what="voco"):
         # The menu at the panel's corner, its Multimedia (Xfce) or Sound & Video (MATE) group, then VOCO.
         if L.click_words("Applications", 8):
             time.sleep(1.5)
-            if L.click_words("Multimedia", 4) or L.click_words("Video", 4):
-                time.sleep(1.5); L.q.shot("menu-open")
-                if L.click_words("VOCO", 6): return "the Applications menu"
+            group = L.click_words("Multimedia", 4, find=True) or L.click_words("Video", 4, find=True)
+            if group:
+                L.q.click(*group); time.sleep(1.5); L.q.shot("menu-open")
+                if click_near("VOCO", group): return "the Applications menu"
             L.q.shot("menu-not-found"); L.q.chord("esc"); time.sleep(.5); L.q.chord("esc"); time.sleep(.5)
         if L.DE == "xfce":
             L.q.chord("alt+f3"); time.sleep(3); L.q.type(what); time.sleep(2); L.q.shot("appfinder"); L.q.chord("ret"); return "Xfce's application finder"
     return None
-def gio_launch(): return L.me(f"systemd-run --user --collect -q -p KillMode=process -- gio launch {L.ENTRY}")
+def gio_launch():
+    """What a desktop's launcher does: GIO starts the desktop entry by its name. The gio command reads the file itself and
+    never tells the program which entry it was, so VOCO takes such a cold start for a start in the tray."""
+    L.me("cat > /tmp/launch.py", stdin=f"try:\n    from gi.repository import GioUnix as G; G.DesktopAppInfo\nexcept (ImportError, AttributeError): from gi.repository import Gio as G\nG.DesktopAppInfo.new_from_filename('{L.ENTRY}').launch([], None)\n")
+    return L.me("systemd-run --user --collect -q -p KillMode=process -- /usr/bin/python3 /tmp/launch.py")
+def awake():
+    """No idle blanking or lock while the lab only looks: AT-SPI presses and OCR aren't a person at the keyboard."""
+    if L.DE == "xfce": L.me("xfconf-query -c xfce4-screensaver -p /saver/idle-activation/enabled -n -t bool -s false; xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/dpms-enabled -n -t bool -s false; xfconf-query -c xfce4-power-manager -p /xfce4-power-manager/blank-on-ac -n -t int -s 0; true")
+    if L.DE == "mate": L.me("gsettings set org.mate.screensaver idle-activation-enabled false; gsettings set org.mate.power-manager sleep-display-ac 0 2>/dev/null; true")
+    if X11: L.me("xset s off -dpms 2>&1 || true")
 
 
 MENU = r'''
@@ -256,7 +282,7 @@ def clean(P, S):
     if COMPOSITOR: L.me("grep -q HOTKEY_TRACE ~/start-voco || sed -i 's/VOCO_PERFORMANCE_LOG=1/VOCO_PERFORMANCE_LOG=1 VOCO_HOTKEY_TRACE=1/' ~/start-voco")
     if L.DE == "kde": L.me("command -v kwriteconfig6 >/dev/null && { kwriteconfig6 --file kscreenlockerrc --group Daemon --key Autolock false; kwriteconfig6 --file kwalletrc --group Wallet --key Enabled false; }; true")
     if P.get("password", True): L.sh("sed -i 's/NOPASSWD://g' /etc/sudoers.d/*; grep -rh tester /etc/sudoers.d/ | head -3; sudo -K", quiet=False)   # sudo asks, as on a person's computer
-    L.restart(); watch_notices()
+    L.restart(); watch_notices(); awake()
     L.note("before the installer", L.me("command -v voco; getfacl -p /dev/uinput 2>/dev/null | grep -v '^#' | tr '\\n' ' '; lsmod | grep -c uinput")[1])
 
 
@@ -293,7 +319,8 @@ def installer(P, S):
     out = L.me("voco --version; voco --check-desktop-input; echo check-desktop-input=$?; voco --check-panel; echo check-panel=$?; getfacl -p /dev/uinput 2>/dev/null | grep -v '^#' | tr '\\n' ' '", quiet=False)[1]
     L.check("after the installer, voco --check-desktop-input passes", "check-desktop-input=0" in out and READY in out, out[-600:])
     if GNOME: L.check("the installer turned the GNOME panel on, for the next sign-in", "Sign out and back in" in out or "sign out and back in" in out or "loads the next time you sign in" in out, out[-500:])
-    L.note("notices so far", notices())
+    time.sleep(14); L.q.shot("installer-released-setup-later")
+    L.note("notices while the released version shows its first setup screen", notices())
 
 
 def branch_over(P, S):
@@ -313,6 +340,7 @@ def walk_setup(tag):
         time.sleep(1.2); speech = L.play(L.clip(L.LONGER[0])); time.sleep(8); look(f"setup-{tag}-3-listening"); speech.wait(); time.sleep(.6)
         ok = L.press("Finish test"); time.sleep(3); t = look(f"setup-{tag}-4-heard"); heard = said(t)
         L.check(f"setup ({tag}): the voice test shows the words", L.wer(L.reference(L.LONGER), heard) < 1.0 and any(w in heard.upper() for w in L.words(L.reference(L.LONGER))[:8]), heard[:400])
+        L.note(f"setup ({tag}): notices that came while it is open", notices())
         ok = ok and L.press("Continue", 30); t = look(f"setup-{tag}-5-words")
         L.check(f"setup ({tag}): My words offers the account's name", "Alex Rivers" in said(t) or any("Alex Rivers" in (n["text"] + n["name"]) for n in t), said(t)[:400])
         ok = ok and L.press("Skip for now", 30); time.sleep(1.5); t = look(f"setup-{tag}-6-last"); last = said(t)
@@ -325,7 +353,7 @@ def first_setup(P, S):
     # The terminal the person used is the app they come from; it should have the keyboard again afterwards.
     typed("clear\n"); time.sleep(.5); S["shell-before"] = keys_reach_shell("before-setup")
     how = menu_launch(); pid = L.wait("VOCO from the launcher", L.voco_pid, 20)
-    if not pid: L.q.shot("launcher-opened-nothing"); L.note("opening VOCO from the desktop's launcher", f"{how}: nothing started, so gio launch stands in"); gio_launch(); pid = L.wait("VOCO", L.voco_pid, 25)
+    if not pid: L.q.shot("launcher-opened-nothing"); L.note("opening VOCO from the desktop's launcher", f"{how}: nothing started, so GIO's own launch stands in"); gio_launch(); pid = L.wait("VOCO", L.voco_pid, 25)
     shown = L.wait("setup's first screen", lambda: has(tree(), "Continue") or on_screen("Continue"), 45, 2)
     L.check("a first start from the launcher shows setup", bool(pid and shown), f"by {how}")
     ok, last = walk_setup("light"); S["last"] = last
@@ -347,7 +375,7 @@ def first_setup(P, S):
 
 def login_start(P, S):
     if not L.OWN_KEY: L.bind_f8()
-    close_shell(S.get("tty")); L.restart(); watch_notices(); pid = L.ready(90); time.sleep(22)
+    close_shell(S.get("tty")); L.restart(); watch_notices(); awake(); pid = L.ready(90); time.sleep(22)
     L.check("VOCO starts at sign-in with its speech worker", bool(pid), L.me("pgrep -af '[s]tream_worker.py' | cut -c1-120; ls ~/.config/autostart/")[1])
     L.q.shot("after-sign-in"); bars("after-sign-in"); t = tree(); f = frame(t); ev = this_run()
     L.check("a start at sign-in opens no window", not on_screen("Hide to tray") and "interactive_surface_shown" not in ev and not (f and f[2] > 250), f"window {f}; events {ev[-12:]}")
@@ -363,13 +391,15 @@ def login_start(P, S):
     else: L.check("VOCO's tray icon is with the desktop's tray", bool(tr.get("host") and v.get("registered")), json.dumps(tr)[:500])
     if X11: L.note("the recorder an X11 session chose at sign-in", L.me("(journalctl --user -b --no-pager -o cat 2>/dev/null; cat ~/.xsession-errors 2>/dev/null) | grep -a 'PipeWire serials' | tail -3")[1])
     L.note("notices since signing in", notices())
-    # The first dictation of the session, into the desktop's terminal, with the tray or panel photographed while VOCO listens.
+    # The first dictation of the session, into the desktop's terminal, with nothing disturbing it: a screenshot in the middle
+    # of speech stops the virtual computer for a moment. The tray or panel while VOCO listens is photographed in the next one.
     if L.open_terminal():
         before = L.terminal_text(); L.toggle(); time.sleep(1.2); live = L.recording(); who = L.me("pactl list source-outputs | grep -E 'application.name|application.process.binary' | tr -s ' \\t\\n' ' '")[1]
-        speech = L.play(L.clip(L.SHORT[0])); time.sleep(1.2); bars("listening"); speech.wait(); time.sleep(.7); L.toggle()
+        L.say(L.SHORT); time.sleep(.7); L.toggle()
         got = L.settle(L.terminal_text, before)[len(before):]
         L.check("the first dictation after signing in arrives", live and L.good(L.reference(L.SHORT), got), f"live={live} got={got!r} recorder: {who}")
-        if not (live and L.good(L.reference(L.SHORT), got)): L.q.shot("first-dictation"); L.log("VOCO said:\n" + L.voco_log(30))
+        if not (live and L.good(L.reference(L.SHORT), got)): L.q.shot("first-dictation"); L.log("VOCO said:\n" + L.voco_log(30)); L.log("its timing log", L.perf_events("dictation_|speech_quality", 40))
+        L.toggle(); time.sleep(.8); speech = L.play(L.clip(L.LONGER[0])); time.sleep(1.1); bars("listening"); time.sleep(1); bars("listening-later"); speech.wait(); time.sleep(.7); L.toggle(); time.sleep(3)
         L.close_terminal()
 
 
@@ -389,8 +419,8 @@ def popover(P, S):
     for i in range(n):
         m = mark(); by = menu_launch() if real else None
         if by and not happened(m, "launcher_activation_requested", 8):
-            L.q.shot(f"launcher-missed-{i}"); L.q.chord("esc"); time.sleep(.5); L.q.chord("esc"); L.note("the desktop's launcher didn't reach VOCO", f"{by}, try {i}; gio launch stands in from here"); real = False; by = None
-        if not by: gio_launch(); by = "gio launch"
+            L.q.shot(f"launcher-missed-{i}"); L.q.chord("esc"); time.sleep(.5); L.q.chord("esc"); L.note("the desktop's launcher didn't reach VOCO", f"{by}, try {i}; GIO's own launch stands in from here"); real = False; by = None
+        if not by: gio_launch(); by = "GIO's launch"
         happened(m, "interactive_surface_shown", 12); time.sleep(1.3); st = popover_state(m)
         if i == 0: look("popover"); crop("popover-full")
         way = "Escape" if i % 2 == 0 else "a click elsewhere"; m2 = mark()
@@ -410,7 +440,7 @@ def popover(P, S):
     L.check("after the popover closes the keyboard is in the terminal again", all(r["keys"] for r in rows), count(lambda r: r["keys"]))
     # The command a second time, from the terminal: "present the existing idle app".
     m = mark(); typed("voco\n"); shown = happened(m, "interactive_surface_shown", 12); time.sleep(1.3); m2 = mark(); L.q.chord("esc"); closed = happened(m2, "interactive_surface_dismissed", 6)
-    L.check("voco typed in a terminal while it runs presents the popover, and Escape closes it", shown and closed, f"shown={shown} closed={closed} keys after={keys_reach_shell('pop-cmd')}")
+    L.check("voco typed in a terminal while it runs presents the popover, and Escape closes it", shown and closed, f"shown={shown} closed={closed} keys after={keys_reach_shell('pop-cmd')}"); typed("clear\n")   # the word voco must not stay on the screen: OCR would find it instead of the menu's
     # Open VOCO, in the tray's menu; Hide to tray, in the popover.
     v = (tray() or {}).get("voco") or {}
     if any(l[1] == "Open VOCO" for l in v.get("labels", [])):
@@ -418,10 +448,11 @@ def popover(P, S):
         L.check("Open VOCO in the tray menu shows the popover, and Hide to tray hides it", shown and hid and closed, f"{st} hid={hid} closed={closed} keys after={keys_reach_shell('pop-tray')}")
     # VOCO not running: the launcher starts it with the popover (on Xfce's menu, in the tray, and a second click opens it).
     L.quit_voco(); time.sleep(1.5); m = mark(); by = menu_launch() if real else None
-    if not by: gio_launch(); by = "gio launch"
+    if not by: gio_launch(); by = "GIO's launch"
     pid = L.wait("VOCO from the launcher", L.voco_pid, 25); shown = happened(m, "interactive_surface_shown", 40); time.sleep(1.5); st = popover_state(m); L.q.shot("popover-at-start")
-    xfce_menu = L.DE == "xfce" and by != "gio launch"
-    if xfce_menu: L.check("Xfce's menu starts VOCO in the tray without a window, as the docs say", bool(pid) and not shown, f"{by}: {st}")
+    xfce_menu = L.DE == "xfce" and by == "the Applications menu"
+    if L.DE == "xfce" and by == "Xfce's application finder": L.note("Xfce's application finder while VOCO isn't running", f"pid={pid} popover={shown} {st}")
+    elif xfce_menu: L.check("Xfce's menu starts VOCO in the tray without a window, as the docs say", bool(pid) and not shown, f"{by}: {st}")
     else: L.check("a launcher click while VOCO isn't running starts it with the popover", bool(pid) and shown and (st["seen"] or st["has"]), f"{by}: {st}")
     if xfce_menu and not shown:
         L.ready(60); time.sleep(3); m = mark(); menu_launch(); shown = happened(m, "interactive_surface_shown", 15); time.sleep(1.3)
@@ -430,6 +461,15 @@ def popover(P, S):
         m2 = mark(); L.q.chord("esc"); closed = happened(m2, "interactive_surface_dismissed", 6)
         L.check("Escape closes the popover VOCO started with", closed, f"keys after={keys_reach_shell('pop-start')}")
         if not closed: L.q.shot("popover-at-start-stayed"); L.press("Hide to tray", 4)
+    L.ready(60); time.sleep(4)
+    # The same cold start again and again, as GIO's launchers do it.
+    n, shown_n, slow = P.get("cold", 5), 0, []
+    for i in range(n):
+        L.quit_voco(); time.sleep(1.5); m = mark(); t = time.monotonic(); gio_launch()
+        if happened(m, "interactive_surface_shown", 30): shown_n += 1; slow.append(round(time.monotonic() - t, 1)); time.sleep(1); shown_now = has(tree(), "Hide to tray"); L.q.chord("esc")
+        else: shown_now = False; L.q.shot(f"cold-start-{i}")
+        if not shown_now: L.log("cold start", i, events(m)[-14:])
+    if n: L.check("started by a launcher that names VOCO's entry, the popover opens every time", shown_n == n, f"{shown_n} of {n}, after {slow} s")
     L.ready(60); time.sleep(4)
 
 
@@ -440,7 +480,10 @@ def settings(P, S, tag="light"):
     time.sleep(2.5); t = look(f"settings-{tag}-help"); f = frame(t)
     L.check(f"Settings opens from the popover's Help ({tag})", has(t, "Run setup again") and bool(f and f[2] > 500), f"window {f}")
     if tag == "light":
-        for d in ("My shortcut is not working", "Technical details", "Diagnostic details"): L.press(d, 5); time.sleep(.8)
+        for d in ("How to dictate", "My microphone is not", "My shortcut is not", "Technical details"):   # Technical details stays open
+            if not L.click_words(d, 5): continue
+            time.sleep(.9); crop("help-" + d.lower().replace(" ", "-"), quality=70)
+            if d != "Technical details": L.click_words(d, 5); time.sleep(.5)
         t = look("settings-light-help-open"); L.note("what Help says of this session", said(t)[-2200:])
     for page in ("Settings", "My words", "Shortcut", "Updates"):
         if L.press(page, 8): time.sleep(1.5); t = look(f"settings-{tag}-{page.lower().replace(' ', '-')}")
