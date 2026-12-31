@@ -3,6 +3,7 @@ use std::ffi::OsStr;
 use std::io::{ErrorKind, Read};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::Emitter;
@@ -21,6 +22,10 @@ enum Pending {
 
 static PENDING: Mutex<Pending> = Mutex::new(Pending::Nothing);
 
+/// The second start whose request the window hasn't taken yet: it waits for
+/// this connection to close.
+static ASKING: Mutex<Option<UnixStream>> = Mutex::new(None);
+
 fn set_pending(pending: Pending) {
     *PENDING
         .lock()
@@ -34,7 +39,7 @@ fn path() -> std::io::Result<std::path::PathBuf> {
 /// How long the VOCO that holds the instance lock has to listen, since it may
 /// have started a moment ago itself.
 const LISTENS_WITHIN: Duration = Duration::from_secs(2);
-/// How long it then has to take the request. Its listener's thread does so at once.
+/// How long it then has to take the request. A window that has loaded does so at once.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 
 /// Takes the instance lock with `lock`, or asks the VOCO that holds it to present
@@ -59,7 +64,12 @@ fn lock_or_ask_at<L>(
         let answer = crate::trigger_socket::connect_trigger(&path)
             .and_then(|stream| wait_until_taken(stream, answers_within));
         match answer.map_err(|error| error.kind()) {
-            Ok(()) => return Ok(None),
+            // Or it ended before its window could, and this start is the one. The
+            // kernel frees the lock up to some milliseconds after the connection.
+            Ok(()) => {
+                std::thread::sleep(Duration::from_millis(100));
+                return lock();
+            }
             // It ended with the request still waiting, so this start is the one.
             Err(ErrorKind::ConnectionReset) => deadline = Instant::now() + LISTENS_WITHIN,
             Err(ErrorKind::NotFound | ErrorKind::ConnectionRefused)
@@ -72,8 +82,9 @@ fn lock_or_ask_at<L>(
 }
 
 /// The kernel accepts a connection for a VOCO that is frozen, or that is ending
-/// and still holds its sockets. A running one closes the connection when it has
-/// taken the request, every released VOCO too.
+/// and still holds its sockets, and VOCO's listener does while its window hangs.
+/// A running VOCO closes the connection when its window has taken the request,
+/// an earlier one as soon as it has accepted it.
 fn wait_until_taken(mut stream: UnixStream, answers_within: Duration) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(answers_within))?;
@@ -95,12 +106,24 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
                 crate::say_window_closed();
                 continue;
             }
-            set_pending(Pending::Click);
+            request(
+                stream,
+                crate::FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst),
+            );
             crate::trace_hotkey_event("launcher_activation_requested", None);
             let _ = app.emit_to("main", "voco:activate", ());
         }
     });
     Ok(())
+}
+
+/// Leaves a second start's request for the window. One that is still loading
+/// can take longer than that start waits, and asks once it is there.
+fn request(stream: UnixStream, window_loaded: bool) {
+    *ASKING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = window_loaded.then_some(stream);
+    set_pending(Pending::Click);
 }
 
 /// A click on VOCO's own launcher opens VOCO even when it wasn't running, as a
@@ -210,6 +233,12 @@ pub fn take_launcher_activation() -> bool {
     });
     if click && pending == Pending::StartupId {
         crate::trace_hotkey_event("launcher_activation_requested", Some("launch"));
+    }
+    if click {
+        ASKING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
     }
     click
 }
@@ -410,6 +439,59 @@ mod tests {
             },
         );
         assert!(outcome.unwrap_err().contains("doesn't answer"));
+    }
+
+    #[test]
+    fn a_second_start_ends_once_the_window_has_taken_its_request() {
+        // A window that is still loading takes it later, however long that is.
+        let loading = second_start(
+            "loading",
+            |listener| request(listener.accept().unwrap().0, false),
+            || false,
+        );
+        assert_eq!(loading, Ok(None));
+        assert!(take_launcher_activation());
+
+        let loaded = second_start(
+            "loaded",
+            |listener| {
+                request(listener.accept().unwrap().0, true);
+                assert!(take_launcher_activation());
+            },
+            || false,
+        );
+        assert_eq!(loaded, Ok(None));
+
+        // It has loaded, and hangs until the second start has ended.
+        let (ended, hangs) = std::sync::mpsc::channel::<()>();
+        let hung = second_start(
+            "hung",
+            move |listener| {
+                request(listener.accept().unwrap().0, true);
+                let _ = hangs.recv();
+                assert!(take_launcher_activation());
+            },
+            move || {
+                let _ = &ended;
+                false
+            },
+        );
+        assert!(hung.unwrap_err().contains("doesn't answer"));
+
+        // It ends instead, as when the person ends a VOCO whose window hangs.
+        let mut asked = 0;
+        let ended = second_start(
+            "ended",
+            |listener| {
+                request(listener.accept().unwrap().0, true);
+                ASKING.lock().unwrap().take();
+            },
+            || {
+                asked += 1;
+                asked > 1
+            },
+        );
+        assert_eq!(ended, Ok(Some(())));
     }
 
     #[test]
