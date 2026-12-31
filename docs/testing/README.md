@@ -266,14 +266,15 @@ own test hook (`XDG_DESKTOP_PORTAL_TEST_APP_INFO_KIND`) from the metadata
 `snap routine portal-info` gives the `voco` snap, under the app ID
 `voco_voco`, with a stand-in for the desktop entry snapd installs.
 
-The suite answers GNOME's one dialog over AT-SPI: Allow Remote Interaction,
-then Share. The probe's Clutter keyboard inside the Shell presses Super+X,
+The suite answers GNOME's dialog over AT-SPI: Allow Remote Interaction, then
+Share. The probe's Clutter keyboard inside the Shell presses Super+X,
 VOCO's default, so the tester's keys open no remote desktop session of their
 own, and GNOME's daemon runs the shortcut's real command, which calls the
 fixture's `Toggle`. Each paste goes to `fixtures/paste-field.py` on Wayland
 and under XWayland and must land exactly, from one Shift+Insert. It checks, in
 order: dictation without GNOME's permission opens no session and types
-nothing; Allow typing shows GNOME's dialog once; each dictation restores the
+nothing; Allow typing with Remember This Selection cleared keeps nothing and
+says to leave it ticked; Allow typing shows GNOME's dialog once; each dictation restores the
 permission without a dialog and closes its session when it ends; the
 remote-access icon's Stop stops the dictation, and the next paste sends no
 key; a session no dictation reports needing closes by itself; VOCO's shortcut

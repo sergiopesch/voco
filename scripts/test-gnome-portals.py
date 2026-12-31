@@ -30,6 +30,7 @@ WAYLAND = 'voco-portal-test'
 FIELD = 'VOCO paste fixture'
 # Evdev codes for the probe's keyboard: Shift, Control, and Super+X, VOCO's default.
 SHIFT, CONTROL, SUPER, X = 42, 29, 125, 45
+SPACE = 57
 # Control+Alt+K, the shortcut Settings changes to, and Control+Alt+J,
 # which another custom shortcut already uses.
 ALT, K, J = 56, 37, 36
@@ -41,6 +42,8 @@ VOCO_SHORTCUT, SHIFTED_SHORTCUT, OTHER_SHORTCUT = (CUSTOM_ROOT + name for name i
 # The refusals: the paste preflight's or portal_keys.rs's remedy without
 # GNOME's permission, and portal_keys.rs's after GNOME's Stop.
 NOT_ALLOWED, CLOSED_BY_GNOME = 'Choose Allow typing', "GNOME's Stop ended VOCO's typing"
+# The box in GNOME's dialog that keeps the permission; it starts ticked.
+REMEMBER = 'Remember This Selection'
 # What `snap routine portal-info` reports for VOCO's snap and its one app.
 SNAP_INFO = '[Snap Info]\nInstanceName=voco\nAppName=voco\nDesktopFile=voco_voco.desktop\nHasNetworkStatus=false\n'
 report = {'passed': False, 'checks': {}}
@@ -173,7 +176,15 @@ def toggle(app, name):
     return False
 
 
-def answer(label, approve, switch=None):
+def remembers(app):
+    """Whether the box that keeps the permission is ticked. It offers no action
+    over AT-SPI and is named with its mnemonic's underscore."""
+    boxes = find_all(app, lambda n: n.get_role_name() == 'check box' and n.get_name().replace('_', '') == REMEMBER and showing(n))
+    assert len(boxes) == 1, f'no {REMEMBER} box'
+    return boxes[0].get_state_set().contains(Atspi.StateType.CHECKED)
+
+
+def answer(label, approve, switch=None, forget=False):
     """Waits for GNOME's dialog, switches on what approving needs, then approves."""
     # VOCO answering first means its request ended without one.
     found = wait_for(lambda: button(approve) or (not voco.replies.empty() and 'answered'), 30, step=.1)
@@ -189,6 +200,12 @@ def answer(label, approve, switch=None):
         assert not sensitive(node), f'{approve} must wait for {switch}'
         assert toggle(app, switch), f'no {switch} switch'
         record['switchedOn'] = switch
+    if forget:
+        # The box has the dialog's focus from the start, so Space clears it.
+        assert remembers(app), f'{REMEMBER} starts unticked'
+        press(SPACE)
+        assert wait_for(lambda: not remembers(app), 3), f'{REMEMBER} stayed ticked'
+        record['cleared'] = REMEMBER
     assert wait_for(lambda: sensitive(node), 5), f'{approve} stayed insensitive'
     node.get_action_iface().do_action(0)
     return record
@@ -411,6 +428,18 @@ try:
         voco.ask('end')
         return {'refused': refusal}
     check('withoutPermission', without_permission)
+
+    def allow_without_remembering():
+        # Shared for once only: VOCO keeps nothing and says how to do it again.
+        voco.send('allow-typing')
+        dialog = answer('dialog-not-remembered', 'Share', switch='Allow Remote Interaction', forget=True)
+        message = voco.reply(30).get('error', '')
+        assert message.startswith("GNOME didn't remember the permission."), message
+        assert 'Choose Allow typing again' in message and REMEMBER in message, message
+        assert not voco.ask('status')['typingAllowed']
+        assert wait_for(lambda: not typing_sessions(), 3), typing_sessions()
+        return {'dialog': dialog, 'message': message}
+    check('allowWithoutRemembering', allow_without_remembering)
 
     def allow_typing():
         # Setup's Allow typing: GNOME asks once, and VOCO keeps its answer.
