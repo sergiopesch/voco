@@ -1959,25 +1959,42 @@ fn start_refused_locked(event: &str, backend_used: &str) -> bool {
     true
 }
 
+/// Whether a press goes on to the renderer. Two routes can hear one press, and
+/// the first two checks drop the second copy. `refused` may tell the person why
+/// nothing starts, so it is asked last, for the one that is left.
+fn admit_press(
+    last: &AtomicI64,
+    now: i64,
+    backend_used: &str,
+    suppressed: impl FnOnce() -> bool,
+    refused: impl FnOnce() -> bool,
+) -> bool {
+    if suppressed() {
+        return false;
+    }
+    if !shortcut_arbitration::admit_toggle(last, now, TOGGLE_DEBOUNCE_MS) {
+        trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
+        return false;
+    }
+    !refused()
+}
+
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
     // A passive listener still hears the chord on the lock screen; never start
     // a dictation behind it. The lock itself stopped any dictation in progress.
     #[cfg(target_os = "linux")]
-    if start_refused_locked("eval_toggle_suppressed_locked", backend_used) {
-        return;
-    }
-
-    if suppress_passive_shortcut(app_handle, backend_used) {
-        return;
-    }
-    if !shortcut_arbitration::admit_toggle(
+    let refused = || start_refused_locked("eval_toggle_suppressed_locked", backend_used);
+    #[cfg(not(target_os = "linux"))]
+    let refused = || false;
+    if !admit_press(
         &LAST_TOGGLE_MS,
         shortcut_monotonic_ms(),
-        TOGGLE_DEBOUNCE_MS,
+        backend_used,
+        || suppress_passive_shortcut(app_handle, backend_used),
+        refused,
     ) {
-        trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
         return;
     }
     if backend_used == "evdev" {
@@ -3301,6 +3318,26 @@ mod tests {
             Some("evdev")
         );
         assert_eq!(take_pending_toggle(&pending, false), None);
+    }
+
+    #[test]
+    fn a_press_two_routes_hear_is_refused_once() {
+        // Where VOCO says why nothing starts, each refusal is a notification.
+        let (last, said) = (AtomicI64::new(-1), std::cell::Cell::new(0));
+        let refused = || {
+            said.set(said.get() + 1);
+            true
+        };
+        let press = |now, suppressed| admit_press(&last, now, "test", || suppressed, refused);
+        // The second copy is dropped by its route's lease, or by the debounce.
+        assert!(!press(1_000, true) && !press(1_000, false) && !press(1_005, false));
+        assert_eq!(said.get(), 1);
+        // The next press gets its own answer.
+        assert!(!press(1_000 + TOGGLE_DEBOUNCE_MS, false));
+        assert_eq!(said.get(), 2);
+        // Nothing refuses it: one copy goes on.
+        let free = |now| admit_press(&last, now, "test", || false, || false);
+        assert!(free(5_000) && !free(5_005));
     }
 
     #[test]

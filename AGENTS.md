@@ -701,7 +701,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   behind the lock while it followed none. While any of these logins is locked,
   or none is in front, nothing starts and no keys go out, and because the
   person may sit at another desktop, a refused start says why in a
-  notification (`UNSURE_DETAIL`). A login logind calls `closing` has no desktop
+  notification (`UNSURE_DETAIL`), once for a press: a shortcut asks for the
+  lock last, when the lease and the debounce have dropped another route's copy
+  (`admit_press`). A login logind calls `closing` has no desktop
   any more: it stays listed while a process of it lives. A followed login that
   VOCO isn't bound to and that leaves logind takes its lock with it, and with
   the last one gone VOCO looks again: nothing would ever say that it is
