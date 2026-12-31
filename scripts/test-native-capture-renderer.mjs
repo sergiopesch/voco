@@ -389,6 +389,22 @@ try {
       await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
       await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
       assert.deepEqual(await settingsSize(),['fixWindowSize',800,600,'while-settling'],'Settings forgot the size the person gave it');
+      // Hidden on Wayland, the window keeps the scale of the monitor it was last on, while GTK names the
+      // monitor at the layout's origin. Where the two scales differ, a size in that monitor's device pixels
+      // gave a popover and Settings half or twice their size.
+      for (const [monitorScale,windowScale] of [[1,2],[2,1]]) for (const [surface,width,height] of [['popover',420,380],['settings',800,600]]) {
+        await page.evaluate(()=>window.store.getState().setSurface('hidden'));
+        await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+        await page.evaluate(([scaleFactor,windowScale,surface])=>{
+          window.monitor={scaleFactor,position:{x:0,y:0},size:{width:1920*scaleFactor,height:1080*scaleFactor},workArea:{position:{x:0,y:0},size:{width:1920*scaleFactor,height:1080*scaleFactor}}};
+          window.windowScale=windowScale;window.windowSize=null;
+          window.store.getState().setSurface(surface);
+        },[monitorScale,windowScale,surface]);
+        await page.waitForFunction(()=>window.windowSize,null,{timeout:5000});
+        assert.deepEqual(await page.evaluate(()=>window.windowSize),{width,height},`The ${surface} opens at its own size at scale ${windowScale} beside a monitor at scale ${monitorScale}`);
+      }
+      results.push({case:'windows-keep-their-size-between-monitors-of-different-scales',passed:true});
+      await page.evaluate(()=>{window.windowScale=undefined;});
       await page.evaluate(()=>{window.monitor=undefined;window.activationPending=true;window.store.getState().setSurface('hidden');window.listeners['voco:activate']({payload:null});});
       await page.waitForFunction(()=>window.store.getState().surface==='popover');
       await page.getByText('Ready',{exact:true}).waitFor();

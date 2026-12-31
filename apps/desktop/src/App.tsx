@@ -117,6 +117,14 @@ async function shownWorkArea(): Promise<PhysicalMonitorBounds> {
   };
 }
 
+/** A placement's size as the window is asked for it: in logical pixels, with
+ * the scale of the monitor it was placed on. tao divides device pixels by the
+ * window's own scale. A hidden Wayland window keeps the one of the monitor it
+ * was last on, while GTK names the monitor at the layout's origin. */
+function windowSize(placed: { width: number; height: number }, on: PhysicalMonitorBounds): LogicalSize {
+  return new PhysicalSize(placed.width, placed.height).toLogical(on.scaleFactor);
+}
+
 function cleanupDeferredListener(
   registration: Promise<() => void>,
   label: string,
@@ -1039,8 +1047,9 @@ export function App() {
         if (!isCurrentRequest()) {
           return;
         }
+        const workArea = await shownWorkArea();
         const placement = placeTrayPopover(
-          await shownWorkArea(),
+          workArea,
           { width: POPOVER_SIZE.width, height: POPOVER_SIZE.height },
         );
         if (!isCurrentRequest()) return;
@@ -1054,7 +1063,7 @@ export function App() {
           // on X11 the resize alone can be lost to the move that follows it.
           resize: async () => {
             await fixWindowSize(placement.width, placement.height, "while-shown").catch(() => {});
-            await currentWindow.setSize(new PhysicalSize(placement.width, placement.height));
+            await currentWindow.setSize(windowSize(placement, workArea));
           },
           position: () => currentWindow.setPosition(new PhysicalPosition(placement.x, placement.y)).catch(() => {}),
           show: () => currentWindow.show(),
@@ -1080,7 +1089,8 @@ export function App() {
       }
       // The place comes from the size asked for, never from the window's own centre():
       // on X11 that reads the size the window still has, the popover's or the hidden one's.
-      const panel = placePanel(await shownWorkArea(), wanted, PANEL_MIN_SIZE);
+      const workArea = await shownWorkArea();
+      const panel = placePanel(workArea, wanted, PANEL_MIN_SIZE);
       if (!isCurrentRequest()) return;
       await showInteractiveWindow({
         request: syncVersion,
@@ -1093,7 +1103,7 @@ export function App() {
         resize: async () => {
           panelSettlesAtRef.current = performance.now() + PANEL_SETTLING_MS;
           await fixWindowSize(panel.width, panel.height, "while-settling").catch(() => {});
-          await currentWindow.setSize(new PhysicalSize(panel.width, panel.height));
+          await currentWindow.setSize(windowSize(panel, workArea));
         },
         position: () => currentWindow.setPosition(new PhysicalPosition(panel.x, panel.y)).catch(() => {}),
         show: () => currentWindow.show(),

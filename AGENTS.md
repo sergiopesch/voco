@@ -212,6 +212,13 @@ first grows to Settings' minimum, and that size, remembered as chosen, was
 now and then the one Settings asked for. The full-app `launcher` case covers
 the window, with the harness sending the window manager's answers, and the
 native-capture renderer suite what the renderer remembers.
+The renderer asks for a window's size in logical pixels, worked out with the
+scale of the monitor it placed the window on, never in device pixels: tao
+divides those by the window's own scale. A hidden Wayland window keeps the
+scale of the monitor it was last on, while GTK names the monitor at the
+layout's origin for it. With a 100% monitor there and VOCO on a 200% one, the
+popover opened at half its size and Settings at its minimum; the other way
+round both could open at twice their size.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain
