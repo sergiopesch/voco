@@ -41,6 +41,7 @@ try {
         } });
         window.nativeCommands=[];window.auditUploads=[];
         window.captureScenario=new URL(location.href).searchParams.get('scenario')||'enabled';
+        window.catalogError=new URL(location.href).searchParams.get('catalogError');
         // A launch noted before the renderer loads, as a cold launch from the launcher has.
         if(new URL(location.href).searchParams.get('onboarded')==='1')window.config.onboardingCompleted=true;
         if(new URL(location.href).searchParams.get('launcher')==='pending')window.activationPending=true;
@@ -580,6 +581,12 @@ try {
     await page.evaluate(()=>{window.catalogError=null;window.catalog=window.catalogBefore;});await page.getByRole('button',{name:'Refresh devices'}).click();await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
     await page.evaluate(()=>window.catalogError='Existing per-user Pulse socket unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);
     assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),true);await noCapture();expected.push('chosen-microphone-dropped-with-an-unreadable-list-is-a-lost-choice');record(expected.at(-1));
+    // Listening for devices starts WebKitGTK's own monitor of them, which blocks the page while a sound server doesn't answer: never before that server's first list.
+    await page.addInitScript(()=>{const add=EventTarget.prototype.addEventListener;window.deviceListeners=0;EventTarget.prototype.addEventListener=function(type,...rest){if(type==='devicechange')window.deviceListeners++;return add.call(this,type,...rest);};});
+    await load('enabled&catalogError=Source enumeration unavailable');await page.getByText(plainWords.noServer,{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.deviceListeners),0);
+    await page.evaluate(()=>window.catalogError=null);await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.deviceListeners>0);
+    const listed=(await state()).commands.filter(x=>x.name==='native_capture_list_sources').length;await page.evaluate(()=>navigator.mediaDevices.dispatchEvent(new Event('devicechange')));await page.waitForFunction(listed=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>listed,listed);
+    await noCapture();expected.push('no-device-listener-before-the-sound-server-answers');record(expected.at(-1));
     expected.push('native-settings-without-preview');record('native-settings-without-preview');
     const originalExpected=[...expected];
     const readinessCases = [];

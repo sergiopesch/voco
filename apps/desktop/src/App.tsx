@@ -598,13 +598,20 @@ export function App() {
     }
   }, [setAvailableDevices, setMicrophonePermission, nativeMicrophone.refresh]);
 
+  // Listening for devices starts the browser engine's own monitor of them, which
+  // blocks this page for as long as a sound server that is there doesn't answer.
+  // With VOCO's own recorder that server has listed its microphones first.
+  const [listensForDevices, setListensForDevices] = useState(false);
+  useEffect(() => {
+    if (nativeMicrophone.mode === "webkit" || nativeMicrophone.sources) setListensForDevices(true);
+  }, [nativeMicrophone.mode, nativeMicrophone.sources]);
   useEffect(() => {
     const mediaDevices = navigator.mediaDevices;
-    if (!mediaDevices?.addEventListener) return;
+    if (!listensForDevices || !mediaDevices?.addEventListener) return;
     const refresh = () => { void refreshDevices().catch(() => {}); };
     mediaDevices.addEventListener("devicechange", refresh);
     return () => mediaDevices.removeEventListener("devicechange", refresh);
-  }, [refreshDevices]);
+  }, [listensForDevices, refreshDevices]);
 
   const requestMicrophoneAccess = useCallback(async (): Promise<boolean> => {
     if (useStore.getState().captureBackendMode !== "webkit") return false;
