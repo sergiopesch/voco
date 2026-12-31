@@ -45,7 +45,8 @@ KEY_SETTINGS_TESTS = ('a_left_shift_that_switches_layouts_gives_way_to_the_right
                       'a_shift_that_bounce_keys_ignores_gets_no_insert_from_a_real_server',
                       'a_whole_paste_outwaits_bounce_keys_and_names_slow_keys_on_a_real_server')
 # Each gives the server other layouts and puts the first back.
-SHORTCUT_TESTS = ('a_shortcut_takes_the_key_it_names_on_a_real_server',)
+SHORTCUT_TESTS = ('a_shortcut_takes_the_key_it_names_on_a_real_server',
+                  'a_shortcut_follows_its_letter_to_another_layout_on_a_real_server')
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -182,7 +183,7 @@ def key_settings():
 
 
 def shortcut_keys():
-    """VOCO's own shortcut grab, on several layouts."""
+    """VOCO's own shortcut grab, on several layouts and as the layout changes."""
     for name in SHORTCUT_TESTS: real_server_test(name)
 
 

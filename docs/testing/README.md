@@ -199,7 +199,7 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
   the program, and are recorded as unavailable otherwise. On `x11` with
   `VOCO_FIXTURE_PASTE_BINARY`, three more cases press a modifier under VOCO's Shift,
   turn on a layout option, Slow Keys and Bounce Keys in the X server, and press
-  shortcuts VOCO grabbed there on several layouts.
+  shortcuts VOCO grabbed there, on several layouts and as the layout changes.
   `VOCO_APP_CASE` picks cases by name. The run passes when one case passes and
   none fails.
 - `browser`: a Chromium input, a textarea, empty editors, a placeholder, a

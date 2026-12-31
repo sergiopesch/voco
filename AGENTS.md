@@ -866,7 +866,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   with a letter. Passive evdev and the IBus engine match the shortcut with
   exactly its own modifiers held, on any keyboard: Super+X never with Alt, Control or
   Shift, Alt+D never with Super or Shift. The engine alone also takes it with
-  Shift while VOCO's polls say it dictates (below).
+  Shift while VOCO's polls say it dictates (below). Evdev reads keys and never
+  the layout, unlike every other route: it takes the letter where QWERTY has it,
+  so on Dvorak Super+X is the key marked Q, and either Alt key as Alt, also
+  where the right one is AltGr.
 - Every route that VOCO itself holds also takes the shortcut with Shift while a
   dictation is under way: the X11 grab (`sync_shifted_shortcut`), the companion's
   grab, the IBus engine and, in the snap on GNOME Wayland, a second custom
@@ -995,6 +998,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   the root grab decides whether a registration succeeded; the others' errors
   are ignored, and unregistering removes them all. The full-app `super-key`
   case covers it with a stand-in that keeps Super the same way.
+- That grab is on the key the layout gives the shortcut's letter or symbol, and
+  the actor moves it when a layout is loaded (`follow_keyboard_mapping`); one
+  without that symbol, such as Greek alone, leaves it where it was. With several
+  layouts loaded together it is the first key that has the letter in any of
+  them, whichever is active. The X11 delivery suite covers it on a real server.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,

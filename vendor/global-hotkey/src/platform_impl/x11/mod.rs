@@ -176,6 +176,61 @@ fn follow_top_level_window(
     }
 }
 
+/// VOCO: moves each hotkey to the key that has its symbol now, once the
+/// keyboard mapping changed. A grab names a key code, looked up when the hotkey
+/// is registered: after a change to Dvorak Super+X stayed on the key that types
+/// Q there, and the key marked X did nothing. A hotkey stays on its key where
+/// the new layout doesn't have its symbol, as a Greek or Russian one alone
+/// doesn't, or where another client holds the new key.
+fn follow_keyboard_mapping(
+    conn: &RustConnection,
+    root: Window,
+    hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
+) {
+    let mut moved = Vec::new();
+    for (&from, states) in hotkeys.iter_mut() {
+        states.retain(|state| match keysym_to_keycode(conn, state.keysym) {
+            Ok(Some(to)) if to != from => {
+                moved.push((from, to, *state));
+                false
+            }
+            _ => true,
+        });
+    }
+    if moved.is_empty() {
+        return;
+    }
+    // All of them are released first: two hotkeys can trade keys.
+    let mut windows = top_level_windows(conn, root);
+    windows.push(root);
+    for (from, _, state) in &moved {
+        for window in &windows {
+            ungrab_on(conn, *window, *from, state.mods);
+        }
+    }
+    for (from, to, state) in moved {
+        let free = ignored_mods().into_iter().all(|m| {
+            conn.grab_key(
+                false,
+                root,
+                state.mods | m,
+                to,
+                GrabMode::ASYNC,
+                GrabMode::ASYNC,
+            )
+            .is_ok_and(|cookie| cookie.check().is_ok())
+        });
+        if !free {
+            ungrab_on(conn, root, to, state.mods);
+        }
+        let keycode = if free { to } else { from };
+        for window in &windows {
+            grab_on(conn, *window, keycode, state.mods);
+        }
+        hotkeys.entry(keycode).or_default().push(state);
+    }
+}
+
 #[inline]
 fn register_hotkey(
     conn: &RustConnection,
@@ -241,6 +296,7 @@ fn register_hotkey(
         None => {
             let state = HotKeyState {
                 id: hotkey.id(),
+                keysym: key,
                 mods,
                 pressed: false,
             };
@@ -270,7 +326,16 @@ fn unregister_hotkey(
         return Err(Error::FailedToUnRegister(hotkey));
     };
 
-    let keycode = keysym_to_keycode(conn, key).map_err(|_err| Error::FailedToUnRegister(hotkey))?;
+    // VOCO: the key code it is grabbed on. The layout may have changed since, and
+    // looking the symbol up again would leave the grab behind on that key.
+    let grabbed = hotkeys
+        .iter()
+        .find(|(_, states)| states.iter().any(|state| state.id == hotkey.id()))
+        .map(|(keycode, _)| *keycode);
+    let keycode = match grabbed {
+        Some(keycode) => Some(keycode),
+        None => keysym_to_keycode(conn, key).map_err(|_err| Error::FailedToUnRegister(hotkey))?,
+    };
 
     let Some(keycode) = keycode else {
         return Err(Error::FailedToUnRegister(hotkey));
@@ -298,8 +363,10 @@ fn unregister_hotkey(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
 struct HotKeyState {
     id: u32,
+    keysym: RawKeysym,
     pressed: bool,
     mods: ModMask,
 }
@@ -327,6 +394,23 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
     .map_err(|err| format!("Unable to send xkb_per_client_flags request to x11 server: {err}"))?
     .reply()
     .map_err(|err| format!("xkb_per_client_flags request to x11 server has failed: {err}"))?;
+
+    // VOCO: hear of a changed keyboard mapping, to keep each hotkey on the key
+    // that has its symbol (follow_keyboard_mapping). A client that uses XKB gets
+    // no core MappingNotify when a whole layout is loaded, so it asks for these.
+    let mapping_events = xkb::EventType::NEW_KEYBOARD_NOTIFY | xkb::EventType::MAP_NOTIFY;
+    if let Ok(cookie) = xkb::ConnectionExt::xkb_select_events(
+        &conn,
+        xkb::ID::USE_CORE_KBD.into(),
+        xkb::EventType::default(),
+        mapping_events,
+        xkb::MapPart::KEY_SYMS,
+        xkb::MapPart::KEY_SYMS,
+        &xkb::SelectEventsAux::new(),
+    ) {
+        cookie.ignore_error();
+    }
+    let mut mapping_changed = false;
 
     let root = conn.setup().roots[screen].root;
 
@@ -395,8 +479,19 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                 Event::ReparentNotify(event) if event.event == root => {
                     follow_top_level_window(&conn, &hotkeys, event.window, event.parent == root);
                 }
+                Event::XkbNewKeyboardNotify(_) | Event::XkbMapNotify(_) => {
+                    mapping_changed = true;
+                }
                 _ => {}
             }
+        }
+
+        // Not while a hotkey is held: its release comes from the key it is on.
+        if mapping_changed && !hotkeys.values().flatten().any(|state| state.pressed) {
+            mapping_changed = false;
+            follow_keyboard_mapping(&conn, root, &mut hotkeys);
+            // Its replies can have brought events into x11rb's queue.
+            events_drained = false;
         }
 
         // Recheck the queue after draining wake bytes. A sender queues first,

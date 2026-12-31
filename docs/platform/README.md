@@ -255,12 +255,16 @@ bar and it takes the pastes that follow. A lone Super opens nothing in an app.
 | GNOME 46, 48, 50 or 51 on Wayland, [companion](../../integrations/gnome/README.md) attached | Shell grabs Super+X, Alt+D or Alt+Shift+D, so the focused app never sees it. |
 | Wayland with Super+X, Alt+D or Alt+Shift+D, no companion | Passive evdev. The focused app also acts on the chord. |
 | Wayland with any other shortcut | A desktop keybinding that runs `voco --toggle`. |
-| X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. |
+| X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. The shortcut is the key your layout marks with its letter, also after you change the layout. |
 | Any session, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
 
 With passive evdev, few apps act on Super+X, but browsers move the cursor to
 the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
 shortcut also reached the app" once per launch, with the fix for your desktop.
+Passive evdev reads keys, not your keyboard layout: it takes the shortcut's
+letter where a QWERTY keyboard has it, so on Dvorak Super+X is Super and the key
+marked Q, and where the right Alt key is AltGr, AltGr+D counts as Alt+D. X and D
+are in the same place on QWERTY, QWERTZ and AZERTY.
 When VOCO can read no keyboard and no companion or input source takes the
 chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
 shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that

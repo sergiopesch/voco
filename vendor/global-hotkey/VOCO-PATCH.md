@@ -50,6 +50,16 @@ took F1, or on many layouts B, V, F or 9. A symbol that one key types plainly or
 with Shift and another only with AltGr is grabbed on the first of these; upstream
 took the lower key code, so on a UK keyboard a shortcut with ] took the 9.
 
+A grab names a key code, looked up when the hotkey is registered. The actor
+selects XKB's NewKeyboardNotify and MapNotify, and once no hotkey is held it moves
+each one to the key that has its symbol now, on the root and on its children. A
+hotkey keeps its key where the new layout doesn't have the symbol or another
+client holds the new key. Unregistering releases the key a hotkey is on: upstream
+looks the symbol up again, which after a change of layout left the old key
+grabbed, reported success, and refused the hotkey the next time it was registered
+there.
+
 Tests live beside the new module and in the X11 actor. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
-that keeps Super as Mutter does.
+that keeps Super as Mutter does, and its X11 delivery suite presses hotkeys on
+several layouts, changed while they are registered.

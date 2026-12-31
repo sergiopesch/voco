@@ -624,6 +624,8 @@ mod tests {
             .status()
             .expect("setxkbmap");
         assert!(set.success(), "setxkbmap {layout} {variant}");
+        // The shortcut's own connection hears of it a moment later.
+        std::thread::sleep(Duration::from_millis(100));
     }
 
     /// Whether a shortcut answers this key, pressed and released under
@@ -681,5 +683,88 @@ mod tests {
             assert_eq!(answers, [true, false], "{shortcut} on {layout}");
         }
         set_layout("us", "");
+    }
+    /// The real server and VOCO's own grab, as the layout changes under it:
+    /// the shortcut moves to the key that has its letter, and back.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_shortcut_follows_its_letter_to_another_layout_on_a_real_server() {
+        use x11rb::protocol::xproto::{GrabMode, ModMask};
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        const SUPER: u8 = 133;
+        // The keys marked X on QWERTY and on Dvorak.
+        const QWERTY: u8 = 53;
+        const DVORAK: u8 = 56;
+        let person = connect().expect("a second connection to the X server");
+        let window = focused_window(&person);
+        let grab = |window, key| {
+            let (mods, mode) = (ModMask::M4, GrabMode::ASYNC);
+            let grab = person
+                .connection
+                .grab_key(false, window, mods, key, mode, mode);
+            grab.unwrap().check().is_ok()
+        };
+        let release = |window, key| {
+            let ungrab = person.connection.ungrab_key(key, window, ModMask::M4);
+            ungrab.unwrap().check().unwrap();
+        };
+        let keys = [QWERTY, DVORAK];
+        let answers = || keys.map(|key| shortcut_answers(&person, SUPER, key));
+        // Where another client can't grab the shortcut, VOCO holds it.
+        let held_on_the_window = || {
+            keys.map(|key| {
+                let free = grab(window, key);
+                release(window, key);
+                !free
+            })
+        };
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        let shortcut = "Super+X".parse().unwrap();
+
+        set_layout("us", "");
+        manager.register(shortcut).unwrap();
+        assert_eq!(answers(), [true, false], "QWERTY");
+        assert_eq!(held_on_the_window(), [true, false], "QWERTY");
+        set_layout("us", "dvorak");
+        assert_eq!(answers(), [false, true], "Dvorak");
+        assert_eq!(held_on_the_window(), [false, true], "Dvorak");
+        // French, German and Russian beside English have X where QWERTY does,
+        // and Greek alone has none: the shortcut stays on the key it had.
+        for layout in ["fr", "de", "ru,us", "gr"] {
+            set_layout(layout, "");
+            assert_eq!(answers(), [true, false], "{layout}");
+        }
+
+        // Another program holds the new key: the shortcut stays where it was.
+        set_layout("us", "");
+        assert!(grab(person.root, DVORAK));
+        set_layout("us", "dvorak");
+        release(person.root, DVORAK);
+        assert_eq!(answers(), [true, false], "a new key that is taken");
+        set_layout("us", "");
+
+        // A change while the shortcut is held waits for its release.
+        person.key(SUPER, true).unwrap();
+        person.key(QWERTY, true).unwrap();
+        set_layout("us", "dvorak");
+        person.key(QWERTY, false).unwrap();
+        person.key(SUPER, false).unwrap();
+        let events = global_hotkey::GlobalHotKeyEvent::receiver();
+        let heard = [(); 2].map(|()| events.recv_timeout(Duration::from_secs(1)).unwrap().state);
+        use global_hotkey::HotKeyState::{Pressed, Released};
+        assert_eq!(heard, [Pressed, Released], "held through the change");
+        assert_eq!(answers(), [false, true], "Dvorak after the release");
+
+        // Given back, it is held on neither layout's key.
+        manager.unregister(shortcut).unwrap();
+        assert_eq!(answers(), [false, false], "given back on Dvorak");
+        manager.register(shortcut).unwrap();
+        assert_eq!(answers(), [false, true], "taken on Dvorak");
+        set_layout("us", "");
+        manager.unregister(shortcut).unwrap();
+        assert_eq!(answers(), [false, false], "given back on QWERTY");
     }
 }

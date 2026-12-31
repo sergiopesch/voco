@@ -113,6 +113,10 @@ it, before DNF started. After a manual install, the checks in
    reaches VOCO and whether that works.
 4. On Wayland outside GNOME 46, 48, 50 and 51, bind a key to `voco --toggle`, as
    described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts).
+5. On Wayland without the GNOME panel, the `.deb` and RPM look for the
+   shortcut's letter where a QWERTY keyboard has it. If your layout puts it
+   elsewhere, as Dvorak does, press that key, or bind a key of your own to
+   `voco --toggle`.
 
 If `voco --toggle` prints `Could not reach VOCO's private control socket`, VOCO
 isn't running in this desktop session. Open VOCO, then try again. To record key
