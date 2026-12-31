@@ -607,8 +607,8 @@ it doesn't know, so a load takes them back from that copy, unless a Reset, by
 this VOCO or an earlier one, renamed the file after the copy was saved; that copy
 is then deleted. Restored
 taught versions that clash with the list are dropped. If the file doesn't
-exist, VOCO copies `$XDG_CONFIG_HOME/voice/config.json` when present. When the
-file can't be read, the recovery panel offers Retry, Open and Reset, and the
+exist, VOCO copies `$XDG_CONFIG_HOME/voice/config.json` when present, whole or
+not at all. When the file can't be read, the recovery panel offers Retry, Open and Reset, and the
 copy never replaces it. Only Reset keeps a backup copy, and it deletes
 `config.json.last` and the backups of earlier resets.
 

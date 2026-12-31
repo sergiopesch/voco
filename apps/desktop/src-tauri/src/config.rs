@@ -1111,9 +1111,11 @@ fn migrate_legacy_config(
         return Ok(());
     }
 
-    secure_private_regular_file(&old_config_path)?;
-    fs::copy(&old_config_path, &new_config_path)?;
-    secure_private_regular_file(&new_config_path)?;
+    // Copied whole or not at all: a file cut short by a full disk would pass for
+    // VOCO's own, and the older settings would never be read again.
+    let settings = read_settings(&old_config_path)?;
+    atomic_write(&new_config_path, &settings)
+        .map_err(|error| unwritable(&new_config_path, &error))?;
     Ok(())
 }
 
@@ -1893,6 +1895,54 @@ mod tests {
         migrate_legacy_config(&test_root, &config_dir).unwrap();
         assert_eq!(fs::read_to_string(&destination).unwrap(), legacy_settings);
         let _ = fs::remove_dir_all(test_root);
+    }
+
+    /// The copy in a process whose files hold a few bytes at most, like a disk
+    /// with almost no room. The test below runs it.
+    #[cfg(unix)]
+    #[test]
+    fn legacy_migration_without_room_child() {
+        let Some(root) = std::env::var_os("VOCO_LEGACY_COPY_FIXTURE").map(PathBuf::from) else {
+            return;
+        };
+        let limit = libc::rlimit {
+            rlim_cur: 8,
+            rlim_max: 8,
+        };
+        // SAFETY: both only change how this process treats a write past the limit.
+        unsafe {
+            libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+            assert_eq!(libc::setrlimit(libc::RLIMIT_FSIZE, &limit), 0);
+        }
+        assert!(migrate_legacy_config(&root, &root.join(APP_DIR_NAME)).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_migration_without_room_leaves_nothing_and_copies_all_once_there_is() {
+        let root = test_directory("legacy-without-room");
+        let config_dir = root.join(APP_DIR_NAME);
+        let settings = r#"{"hotkey":"Super+F12","selectedMic":"legacy-device"}"#;
+        fs::create_dir(&config_dir).unwrap();
+        fs::create_dir(root.join(LEGACY_APP_DIR_NAME)).unwrap();
+        fs::write(root.join(LEGACY_APP_DIR_NAME).join("config.json"), settings).unwrap();
+        let copied = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "config::tests::legacy_migration_without_room_child",
+            ])
+            .env("VOCO_LEGACY_COPY_FIXTURE", &root)
+            .output()
+            .unwrap();
+        assert!(copied.status.success(), "{copied:?}");
+        assert_eq!(fs::read_dir(&config_dir).unwrap().count(), 0);
+
+        migrate_legacy_config(&root, &config_dir).unwrap();
+        assert_eq!(
+            fs::read_to_string(config_dir.join("config.json")).unwrap(),
+            settings
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
