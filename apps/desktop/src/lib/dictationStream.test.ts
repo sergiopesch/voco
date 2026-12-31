@@ -1,6 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 const transport=vi.hoisted(()=>vi.fn().mockResolvedValue({}));
 vi.mock('@tauri-apps/api/core',()=>({invoke:transport}));
+import speechStream from '../../src-tauri/src/speech_stream.rs?raw';
 import {appendOnlySuffix,DictationStream,endsSentence,packSamples,RecognitionFailure,textLengths} from './dictationStream';
 const worker=vi.fn();
 const quality=()=>transport.mock.calls.map(c=>c[1].request).filter(r=>r.op==='quality');
@@ -440,6 +441,32 @@ describe('append-only dictation stream',()=>{
    expect(failure).toHaveBeenCalledOnce();
    expect(requests().map(r=>r.op)).toEqual(['start']);
    expect(transport).toHaveBeenCalledWith('speech_stream',{request:expect.objectContaining({op:'diagnostic',reason:'backlog_limit'})});
+  });
+  it.each([['worker warm-up timed out',30],['worker response timed out',10]])('says in words that the model was too slow when Rust gives up: %s',async(reason,seconds)=>{
+   vi.useFakeTimers();
+   try{
+    // Tauri rejects with Rust's string itself, not with an Error.
+    worker.mockImplementation(()=>new Promise((_done,reject)=>setTimeout(()=>reject(reason),seconds*1000)));
+    const {queue,failure}=make();
+    for(let packet=0;packet<seconds*10;packet++){queue.pushAudio(new Float32Array(1600),16000);await vi.advanceTimersByTimeAsync(100);}
+    expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({message:'The speech model took too long to start, so VOCO stopped transcribing.'}),'recognition');
+    await expect(queue.finish()).rejects.toMatchObject({name:'RecognitionFailure',message:'The speech model took too long to start, so VOCO stopped transcribing.',undelivered:''});
+    expect(requests().map(r=>r.op)).toEqual(['start']);
+   }finally{vi.useRealTimers();}
+  });
+  it('never shows a person Rust\'s own name for a worker that did not start',async()=>{
+   const rust=speechStream.split('#[cfg(test)]\nmod tests')[0]!;
+   const reasons=[...new Set([...rust.matchAll(/"((?:invalid )?worker [^"]+)"/g)].map(([,reason])=>reason!))];
+   expect(reasons).toEqual(expect.arrayContaining(['worker spawn failed','worker did not become ready','worker closed output','invalid worker response']));
+   for(const reason of [...reasons,'VOCO_STREAM_WORKER must name an absolute local file']){
+    worker.mockImplementation(()=>Promise.reject(reason));
+    await expect(make().queue.finish(),reason).rejects.toThrow(/^The speech model (?:couldn't start\.|took too long to start, so VOCO stopped transcribing\.)$/);
+   }
+  });
+  it('passes on a refused start that is already a sentence',async()=>{
+   const refusal='VOCO is installing an update and will restart. Dictate again once it has.';
+   worker.mockImplementation(()=>Promise.reject(refusal));
+   await expect(make().queue.finish()).rejects.toThrow(refusal);
   });
  });
  it('ignores an in-flight response after cancellation',async()=>{

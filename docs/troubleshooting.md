@@ -244,6 +244,7 @@ the rest of the recording:
 | VOCO missed part of the audio | Close busy programs, then start again. |
 | Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
 | The speech model took too long to start | Wait a moment and start again. |
+| The speech model couldn't start | Start again. If it happens again, quit and reopen VOCO. |
 | Recognition revised words it had already given | Start again. |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |
 

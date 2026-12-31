@@ -299,6 +299,10 @@ pub async fn speech_stream(request: Value) -> Result<Value, String> {
     .await
     .map_err(|_| "worker task failed".to_string())
     .and_then(|result| result);
+    if let (true, Err(error)) = (op == "start", &result) {
+        // The page says it in words; the log keeps the reason.
+        log::warn!("Speech session could not start: {error}");
+    }
     if (op == "start" && result.is_err()) || op == "finish" || op == "cancel" {
         crate::update_install::session_ended(&session);
     }

@@ -54,6 +54,20 @@ const QUIET_RELEASE_S = 0.75;
  * worker that has to start first 30 s to report ready and 10 s to answer. */
 const START_BACKLOG_S = 40;
 
+const SLOW_START = "The speech model took too long to start, so VOCO stopped transcribing.";
+
+/** Why the session's start was refused, as a person reads it. speech_stream.rs
+ * names what went wrong with the worker in short lines, such as "worker spawn
+ * failed", which only the log keeps; any other refusal is already a sentence
+ * and stays. */
+function startFailure(error: unknown): Error {
+  const reason = errorMessage(error);
+  const said = /^worker (?:warm-up|response) timed out$/.test(reason) ? SLOW_START
+    : /^(?:(?:invalid )?worker |VOCO_STREAM_)/.test(reason) ? "The speech model couldn't start."
+    : reason;
+  return new Error(said, { cause: error });
+}
+
 /** Whether text ends a sentence: its last character is . ? ! or …, perhaps
  * followed by closing quotes or brackets. Stop leaves a space after one; a text
  * that already ends in a blank, as a space or a control is pasted, gets none. */
@@ -259,7 +273,7 @@ export class DictationStream {
     // the three-second bound counts from what the start left.
     if (this.startBacklog === null) {
       if (this.queuedSeconds > START_BACKLOG_S) {
-        this.fail(new Error("The speech model took too long to start, so VOCO stopped transcribing."), "backlog_limit");
+        this.fail(new Error(SLOW_START), "backlog_limit");
         return;
       }
     } else if (this.queuedSeconds > this.startBacklog + 3) {
@@ -319,7 +333,7 @@ export class DictationStream {
         this.deliver();
       } catch (error) {
         if (phase === "prefix_revision") this.onPreview("revised");
-        this.fail(error, phase);
+        this.fail(op === "start" ? startFailure(error) : error, phase);
       } finally {
         this.queuedSeconds -= seconds;
         if (this.startBacklog !== null) this.startBacklog = Math.max(0, Math.min(this.startBacklog, this.queuedSeconds));
