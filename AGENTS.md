@@ -1106,7 +1106,10 @@ and the update check. [The snap](#the-snap) lists its rules.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
   in five minutes. `renderer_replaced` runs on every main page load and on a
   refused reload: toggles wait for the next renderer, the active entry moves to
-  Review, and native capture and the Chromium exact-field session end. The
+  Review, and native capture and the Chromium exact-field session end. After a
+  refused reload no renderer comes: the tray's status is `WindowClosed`, whose
+  label and status line say to quit VOCO and open it again, and the shortcut and
+  a second start repeat the notification. The
   full-app `web-process` case covers it, with the shortcut pressed while the
   window loads.
 - The journal is owner-only, bounded, local and text only, never audio. Keep

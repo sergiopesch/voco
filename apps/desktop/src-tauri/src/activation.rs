@@ -91,6 +91,10 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
             if crate::trigger_socket::validate_peer(&stream).is_err() {
                 continue;
             }
+            if crate::tray::window_is_closed(&app) {
+                crate::say_window_closed();
+                continue;
+            }
             set_pending(Pending::Click);
             crate::trace_hotkey_event("launcher_activation_requested", None);
             let _ = app.emit_to("main", "voco:activate", ());

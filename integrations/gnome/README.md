@@ -13,8 +13,10 @@ follows a recording.
 
 The pill sits at the start of the top bar's right side and shows VOCO's icon.
 It appears once VOCO answers, and stays hidden while VOCO isn't running. It adds
-"Starting VOCO" while VOCO loads and runs its first checks, and "Check setup"
-when something needs attention, such as the microphone or the paste helpers.
+"Starting VOCO" while VOCO loads and runs its first checks, "Check setup"
+when something needs attention, such as the microphone or the paste helpers,
+and "Quit and reopen VOCO" when VOCO's window crashed so often that VOCO gave up
+on it. The words are VOCO's own, the label beside its tray icon.
 While you record, seven bars follow the microphone level; while VOCO processes,
 they rest at about a third of their height and pulse. The pill takes a light
 tint whenever VOCO isn't idle.
@@ -111,7 +113,7 @@ bus name.
 
 `GetState` returns `version` (1), `status` (`initializing`, `starting`,
 `recording`, `processing`, `attention` or `idle`), `description` (the tray
-menu's status line), `token`, `stopSession`, `canStop`, `canOpen`, `canQuit`, `level` (0
+menu's status line), `label` (the pill's words, empty for none), `token`, `stopSession`, `canStop`, `canOpen`, `canQuit`, `level` (0
 to 1, only while recording, 0 after 250 ms without a new level),
 and `shortcutAccelerator`. The accelerator is `<Super>x`, `<Alt>d`,
 `<Alt><Shift>d` or null, and null on X11; a companion from before version 23

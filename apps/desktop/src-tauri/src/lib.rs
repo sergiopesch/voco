@@ -1539,18 +1539,24 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         );
                         // No page load follows to end what the window held.
                         renderer_replaced(&handle);
-                        if let Err(error) = tray::begin_runtime_status_session(&handle) {
+                        if let Err(error) = tray::window_closed(&handle) {
                             warn!("{error}");
                         }
-                        send_notification(
-                            "VOCO stopped working",
-                            "Its window keeps closing. Quit VOCO from its menu and open it again.",
-                        );
+                        say_window_closed();
                     }
                 });
             })
             .ok();
     }
+}
+
+/// Said when VOCO gives up on its window, and again when the person then asks
+/// for something only the window could do, which would otherwise do nothing.
+pub(crate) fn say_window_closed() {
+    send_notification(
+        "VOCO stopped working",
+        "Its window keeps closing. Quit VOCO from its menu and open it again.",
+    );
 }
 
 // --- Bundled speech-runtime readiness ---
@@ -1964,7 +1970,11 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     }
 
     if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) {
-        buffer_toggle_until_frontend_ready(backend_used);
+        if tray::window_is_closed(app_handle) {
+            say_window_closed();
+        } else {
+            buffer_toggle_until_frontend_ready(backend_used);
+        }
         return;
     }
 
