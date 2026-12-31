@@ -33,7 +33,7 @@ const PKEXEC_NOT_AUTHORIZED: i32 = 127;
 const HELPER_REFUSED: i32 = 10;
 const HELPER_INSTALL_FAILED: i32 = 11;
 const HELPER_NOT_INSTALLED: i32 = 12;
-/// The most of the helper's error output kept for the message.
+/// The most of the helper's error output kept for the message and the log.
 const HELPER_ERROR_BYTES: usize = 4096;
 const MANUAL: &str = "You can still update with the installer command on the release page.";
 /// After a failure that left the new release's program on disk.
@@ -578,15 +578,23 @@ fn stage_event(line: &str, version: &str) -> Option<InstallEvent> {
     }
 }
 
-/// What the user reads for the helper's exit, with its own words when it refused.
-fn helper_failure(code: Option<i32>, detail: &str) -> String {
-    let detail = detail
+/// What the user reads for the helper's exit, with its own words when it refused
+/// and APT's when APT did.
+fn helper_failure(code: Option<i32>, output: &str) -> String {
+    let detail = output
         .lines()
         .rev()
         .find_map(|line| line.strip_prefix("voco-update-helper: "))
         .map(str::trim)
         .filter(|detail| !detail.is_empty());
-    let with_detail = |lead: &str| match detail {
+    // APT starts each of its errors with "E: ", and the first names the cause.
+    // DNF's output is only logged.
+    let apt_error = output
+        .lines()
+        .find_map(|line| line.strip_prefix("E: "))
+        .map(str::trim);
+    let with_detail = |lead: &str, detail: Option<&str>| match detail {
+        Some(detail) if detail.ends_with(['.', '?']) => format!("{lead}: {detail}"),
         Some(detail) => format!("{lead}: {detail}."),
         None => format!("{lead}."),
     };
@@ -599,13 +607,14 @@ fn helper_failure(code: Option<i32>, detail: &str) -> String {
         }
         Some(HELPER_REFUSED) => format!(
             "{} Nothing was installed.",
-            with_detail("The update was refused")
+            with_detail("The update was refused", detail)
         ),
-        Some(HELPER_INSTALL_FAILED) => {
-            with_detail("The package manager couldn't install the update")
-        }
-        Some(HELPER_NOT_INSTALLED) => with_detail("The update didn't take"),
-        _ => with_detail("The update stopped"),
+        Some(HELPER_INSTALL_FAILED) => with_detail(
+            "The package manager couldn't install the update",
+            apt_error.or(detail),
+        ),
+        Some(HELPER_NOT_INSTALLED) => with_detail("The update didn't take", detail),
+        _ => with_detail("The update stopped", detail),
     }
 }
 
@@ -639,7 +648,7 @@ fn run_helper_with(
         .map_err(|error| format!("VOCO couldn't ask for the administrator's password: {error}."))?;
     let stderr = child.stderr.take();
     // Read to the end, so the package manager never writes into a closed
-    // pipe, and keep only the tail, where the helper's own reason is.
+    // pipe, and keep only the tail, where its reason and the helper's are.
     let errors = std::thread::spawn(move || {
         let mut tail: Vec<u8> = Vec::new();
         if let Some(mut stderr) = stderr {
@@ -671,6 +680,7 @@ fn run_helper_with(
     if status.success() {
         Ok(())
     } else {
+        log::warn!("Install update stopped with {status}:\n{detail}");
         Err(helper_failure(status.code(), &detail))
     }
 }
@@ -868,6 +878,51 @@ mod tests {
         assert_eq!(
             result.unwrap_err(),
             "The package manager couldn't install the update: apt-get exited with 100."
+        );
+    }
+
+    #[test]
+    fn the_package_managers_own_reason_is_shown_and_its_output_logged() {
+        // The package manager's output, then the helper's line and exit.
+        let fail = |output: &str| {
+            let script = "printf '%s\\n' \"$1\" 'voco-update-helper: the package manager exited with exit status: 100' >&2; exit 11";
+            let arguments = ["-c", script, "sh", output].map(std::ffi::OsStr::new);
+            crate::config::tests::logged(|| {
+                run_helper_with("/bin/sh", &arguments, &mut |_: &str| {}).unwrap_err()
+            })
+        };
+        // APT's words for a package on hold, a broken-off dpkg and a lock.
+        for (error, shown) in [
+            (
+                "E: Held packages were changed and -y was used without --allow-change-held-packages.",
+                "Held packages were changed and -y was used without --allow-change-held-packages.",
+            ),
+            (
+                "E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem. ",
+                "dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.",
+            ),
+            (
+                "E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?",
+                "Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?",
+            ),
+        ] {
+            let (message, _) = fail(&format!("Reading package lists...\n{error}"));
+            assert_eq!(
+                message,
+                format!("The package manager couldn't install the update: {shown}")
+            );
+        }
+        // Output with no such line, as DNF's: the log has what it said.
+        let (message, logged) = fail("Problem: nothing provides libexample");
+        assert_eq!(
+            message,
+            "The package manager couldn't install the update: the package manager exited with exit status: 100."
+        );
+        assert!(
+            logged
+                .iter()
+                .any(|line| line.contains("Problem: nothing provides libexample")),
+            "{logged:?}"
         );
     }
 

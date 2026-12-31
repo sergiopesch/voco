@@ -240,8 +240,8 @@ fn install_command(kind: PackageKind, package: &Path) -> Command {
 }
 
 fn install(kind: PackageKind, package: &Path) -> Outcome {
-    // The package manager's own output goes to VOCO's log, never to stdout,
-    // which carries only the stages.
+    // The package manager's own output goes to stderr, whose end VOCO logs when
+    // the install fails, never to stdout, which carries only the stages.
     let status = install_command(kind, package)
         .stdout(Stdio::from(io::stderr()))
         .status()

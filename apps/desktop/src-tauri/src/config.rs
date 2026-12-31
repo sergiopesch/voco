@@ -1029,7 +1029,7 @@ fn migrate_legacy_config(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1235,7 +1235,7 @@ mod tests {
     }
 
     /// What `run` logs on this thread, after what it returns.
-    fn logged<T>(run: impl FnOnce() -> T) -> (T, Vec<String>) {
+    pub(crate) fn logged<T>(run: impl FnOnce() -> T) -> (T, Vec<String>) {
         struct Capture;
         thread_local! {
             static MESSAGES: std::cell::RefCell<Option<Vec<String>>> =
