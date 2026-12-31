@@ -906,6 +906,7 @@ def keyboard():
             if not open_terminal(): continue
             hits = {k: probe(k) for k in dict.fromkeys((x_key, "x"))}; key = x_key if hits[x_key] else next((k for k, v in hits.items() if v), None)
             got, e, live = "", 1.0, False
+            if DE == "kde" and len(hits) > 1: q.chord("esc"); time.sleep(1); q.click(640, 420); time.sleep(.6)   # Super and the key marked X is Plasma's activity switcher under Dvorak
             if key:
                 time.sleep(1); before = terminal_text(); chord(key); time.sleep(.8); live = recording(); play(clip(SHORT[0])).wait(); time.sleep(.6); chord(key)
                 got = delta(before, settle(terminal_text, before)); e = wer(CLIPS[SHORT[0]]["reference"], got)
