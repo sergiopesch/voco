@@ -26,8 +26,7 @@ import {
 } from "@/lib/dictationSession";
 import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
-import { microphoneAccessFailure } from "@/lib/microphoneRefresh";
-import { microphoneFailure,recognitionFailure } from "@/lib/plainFailure";
+import { MICROPHONE_FAILED,microphoneFailure,recognitionFailure } from "@/lib/plainFailure";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
 import type { useStore as appStore } from "@/store/useStore";
 import type { CursorDeliveryState,DesktopPasteStatus,DictationStatus } from "@/types";
@@ -677,7 +676,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       const message = !(err instanceof DOMException) ? errorMessage(err) : told(err, () =>
         err.name === "NotAllowedError" ? "Microphone access denied. Check system permissions, then try recording again."
         : err.name === "NotFoundError" ? "No microphone found. Connect a microphone, then try recording again."
-        : microphoneAccessFailure(err).message);
+        : err.name === "NotReadableError" ? "Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings."
+        : MICROPHONE_FAILED);
       setError(message);
       // A Say it check says why where it was asked.
       if (!localTest || onboardingTest) void showNotification(startFailureTitle, message).catch(() => {});

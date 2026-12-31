@@ -33,7 +33,7 @@ const MICROPHONE_FAILURES: Record<string, string[]> = {
     "Native stop boundary was not acknowledged", "Native capture tail unconfirmed", "Native capture stop/drain deadline exceeded",
   ],
 };
-const MICROPHONE_FAILED = "VOCO couldn't record from the microphone. Try again. If it happens again, choose the microphone again in Settings.";
+export const MICROPHONE_FAILED = "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings.";
 
 // The speech worker's failures (speech_stream.rs). None says "try again": what
 // follows it in setup does.

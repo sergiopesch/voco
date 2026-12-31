@@ -19,7 +19,7 @@ const plainWords = {
     listChanged: 'The microphone list has changed. Choose Refresh devices, then pick the microphone again.',
     silence: "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.",
     field: "VOCO couldn't use the text field in your browser. Click in the field, then start again.",
-    failed: "VOCO couldn't record from the microphone. Try again. If it happens again, choose the microphone again in Settings.",
+    failed: "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings.",
 };
 const chooseNative = async value => {
     await page.getByRole('combobox', { name: 'Microphone', exact: true }).click();

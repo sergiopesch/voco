@@ -413,7 +413,7 @@ it.each([
   ["audio-server-disconnected", "VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in."],
   ["capture-duration-deficit", "Some of the microphone's audio was lost. Close busy programs, then try again."],
   ["Native microphone stopped delivering audio", "The microphone sent no audio. Check its connection and your sound settings, then try again."],
-  ["a-reason-added-later", "VOCO couldn't record from the microphone. Try again. If it happens again, choose the microphone again in Settings."],
+  ["a-reason-added-later", "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings."],
 ])("says in plain words why the recorder ended a dictation: %s", async (reason, words) => {
   const h = harness();
   (await nativeRecording(h)).onInterrupted(reason);
@@ -527,7 +527,11 @@ it.each([
   ["NotAllowedError", "The request is not allowed by the user agent or the platform in the current context.",
     "Microphone access denied. Check system permissions, then try recording again."],
   ["NotFoundError", "Invalid constraint", "No microphone found. Connect a microphone, then try recording again."],
-  ["NotReadableError", "Could not start audio source", "Microphone could not be read; it may be busy. Could not start audio source"],
+  ["NotReadableError", "Could not start audio source",
+    "Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings."],
+  // An error no name tells apart, in a sentence of the browser engine's.
+  ["OperationError", "The operation failed for an operation-specific reason.",
+    "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings."],
 ])("notifies in the words VOCO's window shows when the window can't open the microphone: %s", async (name, browserWords, words) => {
   const h = harness();
   h.env.captureSelectionRef.current = () => ({ backend: "webkit" });

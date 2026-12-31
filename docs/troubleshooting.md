@@ -267,6 +267,7 @@ the rest, the text is in [Review](everyday-use.md#review).
 | --- | --- |
 | **No microphone found.** | Connect a microphone, or choose one on the **Settings** page. |
 | **Microphone could not be read; it may be busy.** | Close other programs that use the microphone, or choose another one. |
+| **VOCO couldn't record from the microphone.** | Try again, then choose a microphone on the **Settings** page. If it still happens, tell us with Help's **Report a problem**. |
 | **Microphone changed** | The microphone you chose was disconnected or stopped working, or your system's sound server restarted, so VOCO uses the system default. Choose it again when it's connected. |
 | `VOCO requires a microphone sample rate from 8 to 96 kHz.` | Choose a supported format in your sound settings, then restart VOCO. |
 | **Microphone setup required**, with **No default microphone is available.** | Connect a microphone, or choose one on the **Settings** page. If your system's default input is a speaker monitor, choose a microphone instead. |
