@@ -1,56 +1,102 @@
 [
  {
-  "name": "Sway valgrind 1",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 2,
-  "minutes": 50,
-  "valgrind": 1
- },
- {
-  "name": "Sway valgrind 2",
+  "name": "Sway heap 1",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 1,
-  "minutes": 50,
-  "valgrind": 1
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
  },
  {
-  "name": "Sway valgrind 3",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 2,
-  "minutes": 50,
-  "valgrind": 1
- },
- {
-  "name": "Sway valgrind 4",
+  "name": "Sway heap 2",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 1,
-  "minutes": 50,
-  "valgrind": 1
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
  },
  {
-  "name": "Sway valgrind 5",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 2,
-  "minutes": 50,
-  "valgrind": 1
- },
- {
-  "name": "Sway valgrind 6",
+  "name": "Sway heap 3",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 1,
-  "minutes": 50,
-  "valgrind": 1
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway heap 4",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway heap 5",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway heap 6",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway heap 7",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway heap 8",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway heap 9",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
+ },
+ {
+  "name": "Sway heap 10",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 45,
+  "check": 1,
+  "log": "info,voco_lib=debug"
  }
 ]

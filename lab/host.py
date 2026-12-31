@@ -497,7 +497,7 @@ def stress():
     env = "LD_PRELOAD=/usr/local/lib/noseccomp.so" if LAB.get("valgrind") else "ASAN_OPTIONS=detect_leaks=0:detect_odr_violation=0:quarantine_size_mb=512:abort_on_error=1:symbolize=1" if LAB.get("asan") else "MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.check=3 LD_PRELOAD=libc_malloc_debug.so.0" if LAB.get("check") else "A=1"
     tool = "valgrind --log-file=/home/tester/valgrind.%p --num-callers=30 --max-stackframe=4000000 --fair-sched=yes --error-limit=no" if LAB.get("valgrind") else ""
     # The tray library's fallback for a desktop without a tray host reads past an array, so the bar comes first.
-    (W / "start-voco").write_text(f"#!/bin/bash\nsleep 6\n{env} VOCO_PERFORMANCE_LOG=1 RUST_LOG=info {tool} voco >> ~/voco.log 2>&1\necho \"voco ended with $?\" >> ~/voco.log\n"); (W / "start-voco").chmod(0o755)
+    (W / "start-voco").write_text(f"#!/bin/bash\nsleep 6\n{env} VOCO_PERFORMANCE_LOG=1 RUST_LOG={LAB.get('log', 'info')} {tool} voco >> ~/voco.log 2>&1\necho \"voco ended with $?\" >> ~/voco.log\n"); (W / "start-voco").chmod(0o755)
     copy(W / "start-voco", "tester@127.0.0.1:start-voco"); sh("sync; cat ~/start-voco", "tester", quiet=False)
     restart(); wait("VOCO", voco_pid, 90); wait("worker", worker_ready, 90); time.sleep(8); first = voco_pid()
     log("voco runs with", sh(f"tr '\\0' '\\n' < /proc/{first}/environ | grep -E '^(ASAN|MALLOC|LD_|GLIBC)'")[1])
@@ -517,6 +517,7 @@ def stress():
     sh(r"""f=$(find ~tester/.local/state/voco -name performance.jsonl); tail -c 3000000 $f | grep -vE 'resource_sample|audio_level' | cut -c1-420 | sed -E 's/"(run_id|schema|stream_session_hash|writer_observed_us|dropped_events|clock_domain|destination_content_observation|sample_observation_scope)":[^,}]*,?//g' | tail -160""", quiet=False, timeout=60, keep=60000)
     for c in ("tail -170 ~tester/voco.log | cut -c1-240", "tail -60 ~tester/session.log", "tail -40 /root/trace", "coredumpctl list --no-pager | tail", "coredumpctl info --no-pager | head -150", "dmesg | grep -v audit | tail", "journalctl -b --no-pager | grep -iE 'voco|sway|oom|killed' | tail -40"):
         sh(c, quiet=False, timeout=200, keep=30000)
+    if not alive: sh("""coredumpctl dump -o /root/core voco >/dev/null 2>&1; export DEBUGINFOD_URLS=https://debuginfod.debian.net; gdb -batch -iex "set debuginfod enabled on" -x /home/tester/guest/heap.py /usr/bin/voco /root/core 2>&1 | grep -vE "^\\[New LWP|Downloading" | tail -400 | cut -c1-200""", quiet=False, timeout=900, keep=60000)
     if not alive: sh("DEBUGINFOD_URLS=https://debuginfod.debian.net coredumpctl gdb -A '-batch -iex \"set debuginfod enabled on\" -ex \"thread apply all bt 25\"' 2>/dev/null | tail -330 | cut -c1-260", quiet=False, timeout=900, keep=60000)
 
 
