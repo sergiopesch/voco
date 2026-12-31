@@ -105,6 +105,22 @@ fn a_start_without_a_desktop_says_so_and_starts_nothing() {
 }
 
 #[test]
+fn a_login_without_a_desktop_leaves_the_one_on_the_default_socket_alone() {
+    // The person's Wayland desktop at the computer, which GTK would take.
+    let login = Login::new("default");
+    let wayland = std::os::unix::net::UnixListener::bind(login.0.join("wayland-0")).unwrap();
+    wayland.set_nonblocking(true).unwrap();
+    for variables in [&[("XDG_SESSION_TYPE", "tty")][..], &[]] {
+        let mut asked = false;
+        let output = ended(login.start(variables), || asked |= wayland.accept().is_ok());
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{variables:?}: {said}");
+        assert_eq!(said.trim_end(), SENTENCE, "{variables:?}");
+        assert!(!asked, "{variables:?}");
+    }
+}
+
+#[test]
 fn a_running_voco_is_reached_without_a_desktop() {
     let login = Login::new("hand");
     let runtime = login.0.join("voco");
