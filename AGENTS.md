@@ -166,14 +166,20 @@ window that asks for no keyboard: when it has the keyboard as it hides, and
 when the keyboard arrives while it is hidden. GTK writes that zero only when
 focus-on-map changes and a present leaves its own time there, so VOCO writes
 it before each map, and asks for the hidden place again, since a window
-mapped again is placed anew. Never during a dictation, which needs the
-window mapped, and once for each time it hides (`Surface`): a window manager
-that gives it the keyboard all the same is left alone. Never refuse the
+mapped again is placed anew. It gives the keyboard back every time it
+arrives: when the window in use closes, Marco and Muffin pass the keyboard to
+the window on top, which the hidden one is, and KWin and Mutter to the next
+in line, which it is right after it was mapped, so with one hand-back for
+each time it hides, the second stayed with VOCO. Never while the window
+records a dictation, which needs it mapped: then as the dictation ends. A
+window manager that gives it the keyboard whenever it is mapped is left alone
+after five in a row (`Surface`). Never refuse the
 keyboard instead (`accept_focus`): KWin counts a window it asked to take the
 keyboard as the last one activated and ignores that window's own request
 after it, so a popover opened next got no keyboard and never closed when the
 person turned away. The full-app `launcher` case covers the hand-back at
-Escape, where no window manager runs and the X server passes the keyboard on.
+Escape and when the keyboard arrives later, where no window manager runs and
+the X server passes the keyboard on.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings

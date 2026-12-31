@@ -78,7 +78,7 @@ tray menu and the Ready popover through AT-SPI.
 launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and this
 process, and must open the Ready popover by itself once it is ready, with no second launch.
 Escape must hide that popover and the hidden window, which stays mapped, must give the
-keyboard back.
+keyboard back, then and each time it arrives there later.
 A window manager's answer that carries the hidden window's size, as its answer to VOCO's
 move does, must leave the popover telling the X server its own size and no other.
 Settings, opened from that popover while such answers carry the popover's size, must keep
@@ -574,6 +574,12 @@ try:
             subprocess.run(['xdotool', 'key', 'Escape'], check=True)
             wait_for(lambda: not popover_shown(), 'Escape to hide the popover', timeout=10)
             wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back', timeout=5)
+            # The person works on, and a window manager passes the hidden window the keyboard when
+            # another window closes. It kept that one: it gave the keyboard back once for each hide.
+            for arrival in ('next', 'one after'):
+                pump(.5)
+                subprocess.run(['xdotool', 'windowfocus', popup['window']], check=True)
+                wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back the %s time it arrived' % arrival, timeout=5)
             harness_window = subprocess.check_output(['xdotool', 'search', '--name', '^VOCO private full application acceptance$'], text=True).split()[0]
             subprocess.run(['xdotool', 'windowfocus', '--sync', harness_window], check=True)
             wait_for(lambda: not popover_shown(), 'the popover to close when another window took the keyboard', timeout=10)

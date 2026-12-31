@@ -481,6 +481,7 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
         return;
     };
 
+    let dictated = dictation_is_active(tray_state.runtime.dictation_status);
     if !apply_runtime_snapshot(&mut tray_state.runtime, snapshot) {
         return;
     }
@@ -499,10 +500,15 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
         let app = app.clone();
         crate::desktop_session::watch_lockers(move || dictation_active(&app));
     }
+    // The hidden window may have got the keyboard while it recorded.
+    #[cfg(target_os = "linux")]
+    if dictated && !dictating {
+        crate::window_focus::dictation_over(app);
+    }
     // While it dictates, VOCO takes the shortcut under its own Shift too.
     crate::follow_shifted_shortcut(app);
     #[cfg(not(target_os = "linux"))]
-    let _ = dictating;
+    let _ = (dictated, dictating);
     refresh_tray(app);
 }
 
