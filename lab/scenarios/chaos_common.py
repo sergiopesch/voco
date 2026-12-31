@@ -1,6 +1,6 @@
 """Shared by the chaos scenarios (not one itself): finding and signalling VOCO's processes, a guest-side probe that
 ends a process at the instant VOCO holds Shift, what a dead VOCO left behind, what Review holds, and what the person was told."""
-import json, re, time, traceback
+import json, re, threading, time, traceback
 import vmlib as L
 
 UUID = "voco-panel@sergiopesch.com"
@@ -129,8 +129,55 @@ def strike(mode, pid, action, seconds):
             print(json.dumps({"hit": True, "polls": polls, "acted_in_ms": round(took * 1000, 2), "after": after})); return
         time.sleep(.0003)
     print(json.dumps({"hit": False, "polls": polls}))
+def info(pid):
+    """A process's state letter, with +dump while the kernel writes its core; None once it has ended (a zombie has)."""
+    s = read(f"/proc/{pid}/status"); state = re.search(r"State:\s+(\S)", s); dump = re.search(r"CoreDumping:\s+(\d)", s)
+    if not state or state[1] in "ZX": return None
+    return state[1] + ("+dump" if dump and dump[1] == "1" else "")
+def micpids():
+    """The programs that hold a microphone stream, by process id; None when the sound server doesn't answer."""
+    try: r = subprocess.run(["pactl", "list", "source-outputs"], capture_output=True, text=True, timeout=10)
+    except Exception: return None
+    return re.findall(r'application\.process\.id = "(\d+)"', r.stdout) if r.returncode == 0 else None
+def crash(pid, name, seconds):
+    """Ends a process with a signal and says when it, its microphone and its children were gone. Rust's runtime and
+    WebKit take a first SIGSEGV or SIGBUS themselves and put the default back, for a real fault comes again: so it is
+    sent twice."""
+    kids = {f"{p['kind']} {p['pid']}": p["pid"] for p in procs() if p["owner"] == pid and p["kind"] in ("worker", "web", "net")}
+    was = str(pid) in (micpids() or []); number = getattr(signal, "SIG" + name); t0 = time.monotonic(); os.kill(pid, number)
+    if name in ("SEGV", "BUS"):
+        time.sleep(.05)
+        try: os.kill(pid, number)
+        except ProcessLookupError: pass
+    seen, last, gone, mic, left = [], "", None, None, {}
+    while True:
+        at, state = round(time.monotonic() - t0, 2), info(pid)
+        if state is None and gone is None: gone = at
+        if was and mic is None:
+            now = micpids()
+            if now is not None and str(pid) not in now: mic = round(time.monotonic() - t0, 2)
+        for k, p in kids.items():
+            if k not in left and info(p) is None: left[k] = at
+        if state != last: seen.append((at, state)); last = state
+        if gone is not None and (mic is not None or not was) and len(left) == len(kids) or at > seconds: break
+        time.sleep(.1)
+    print(json.dumps({"gone": gone, "microphone was open": was, "microphone": mic, "children": left, "children left": [k for k in kids if k not in left], "states": seen[:12]}))
+def masks(pid):
+    """The threads of a process that would take a SIGTERM themselves, with the default action: its end, there and then."""
+    out = []
+    for t in os.listdir(f"/proc/{pid}/task"):
+        m = re.search(r"SigBlk:\s+(\w+)", read(f"/proc/{pid}/task/{t}/status"))
+        if m and not int(m[1], 16) >> 14 & 1: out.append(read(f"/proc/{pid}/task/{t}/comm").strip())
+    print(json.dumps(sorted(out)))
+def xtest_up():
+    """Lets go of Shift on the X server's own test keyboard, which is the one VOCO types with."""
+    X, T = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXtst.so.6"); X.XOpenDisplay.restype = ctypes.c_void_p; d = ctypes.c_void_p(X.XOpenDisplay(None))
+    code = X.XKeysymToKeycode(d, ctypes.c_ulong(0xffe1)); T.XTestFakeKeyEvent(d, code, 0, ctypes.c_ulong(0)); X.XSync(d, 0); print(json.dumps({"released": code}))
 cmd = sys.argv[1]
-if cmd == "strike": strike(sys.argv[2], int(sys.argv[3]), sys.argv[4], float(sys.argv[5]))
+if cmd == "crash": crash(int(sys.argv[2]), sys.argv[3], float(sys.argv[4]))
+elif cmd == "masks": masks(int(sys.argv[2]))
+elif cmd == "xtest-up": xtest_up()
+elif cmd == "strike": strike(sys.argv[2], int(sys.argv[3]), sys.argv[4], float(sys.argv[5]))
 elif cmd == "shift": print(json.dumps({"x11": x11_shift()() if sys.argv[2] == "x11" else None, "uinput": uinput_shift()() if sys.argv[2] == "uinput" else None}))
 else: print(json.dumps({"procs": procs, "vkbd": vkbd, "mic": mic, "state": state, "journal": journal}[cmd]()))
 '''
@@ -141,8 +188,21 @@ exec busctl --user monitor --match "$M"
 """
 
 
+def dialogs(on):
+    """Ubuntu asks about a crash in a window that takes the keyboard from the app: turned off, except where that is the question."""
+    if L.FAMILY != "ubuntu": return
+    L.me(f"gsettings set com.ubuntu.update-notifier show-apport-crashes {'true' if on else 'false'} 2>/dev/null; systemctl --user {'unmask' if on else 'mask --now'} update-notifier-crash.path update-notifier-crash.service 2>/dev/null; {'systemctl --user start update-notifier-crash.path 2>/dev/null;' if on else ''} true")
+def dismiss():
+    """Closes a crash window and forgets the reports, so that the next crash is a first one again."""
+    L.me("pkill -f '[a]pport-gtk'; true"); L.sh("rm -f /var/crash/*")
+def target():
+    """Makes sure the lab's terminal is open and has the keyboard before a step."""
+    dismiss()
+    if L.me("pgrep -f '[g]uest/term.py'")[0] != 0: L.log("the terminal had gone"); L.open_terminal(); return
+    L.focused(L.terminal_text, "the lab's terminal")
 def setup():
     """Puts the probe in the computer and starts listening for what the desktop is asked to tell the person."""
+    dialogs(False); dismiss()
     L.me("mkdir -p ~/chaos && cat > ~/chaos/probe.py", stdin=PROBE.replace("@STATE@", STATE).replace("@CONFIG@", CONFIG).replace("@UUID@", UUID))
     L.me("cat > ~/chaos/notify.sh && chmod +x ~/chaos/notify.sh", stdin=NOTIFY)
     if L.me("systemctl --user is-active lab-chaos-notify")[0] != 0:
@@ -159,12 +219,16 @@ def probe(cmd, args="", root=False, timeout=60):
 
 # ── What the person is told ─────────────────────────────────────────────
 def told():
-    """Every notification the desktop was asked to show since setup(): [(application, title, text)]."""
-    out = L.me("cat /tmp/chaos-notify.log 2>/dev/null", timeout=30)[1]; found = []
-    for block in re.split(r"(?i)member=Notify", out)[1:]:
-        s = re.findall(r'(?is)\bstring "((?:[^"\\]|\\.)*)"', block)
-        if len(s) >= 4: found.append((s[0], s[2], s[3].replace("\n", " ")))
-    return found
+    """Every notification the desktop was asked to show since setup(): [(application, title, text)]. GNOME's daemon hands
+    each one on to the Shell with the same call, so there two in a row from different senders are one."""
+    parts = re.split(r"(?i)member=Notify\b", L.me("cat /tmp/chaos-notify.log 2>/dev/null", timeout=30)[1]); found = []
+    for head_, block in zip(parts, parts[1:]):
+        s = re.findall(r'(?is)\bstring "((?:[^"\\]|\\.)*)"', block); by = re.findall(r"(?i)sender=(\S+)", head_)
+        if len(s) >= 4: found.append((by[-1] if by else "", (s[0], s[2], s[3].replace("\n", " "))))
+    out, i = [], 0
+    while i < len(found):
+        out.append(found[i][1]); i += 2 if L.DE == "gnome" and i + 1 < len(found) and found[i + 1][1] == found[i][1] and found[i + 1][0] != found[i][0] else 1
+    return out
 def mark(): return len(told())
 def since(n): return [f"{title}: {text}" for app, title, text in told()[n:]]
 def said(n, *words):
@@ -184,6 +248,21 @@ def kids(kind, all_=None):
     return [p["pid"] for p in all_ if p["kind"] == kind and p["owner"] == v and v]
 def others(kind): return [p["pid"] for p in ps() if p["kind"] == kind]
 def sig(pid, s, root=False): return (L.sh if root else L.me)(f"kill -{s} {pid}")[0] == 0
+class Later(threading.Thread):
+    """Runs a function beside the scenario; get() waits for what it returns."""
+    def __init__(s, f, *a): super().__init__(daemon=True); s.f, s.a, s.value = f, a, None; s.start()
+    def run(s):
+        try: s.value = s.f(*s.a)
+        except Exception: traceback.print_exc()
+    def get(s, seconds=160): s.join(seconds); return s.value
+def crash(pid, s, seconds=100):
+    """Ends a process with a signal as a fault of its own would, and says when it, its microphone and its children were
+    gone, in seconds after the signal (see PROBE)."""
+    return probe("crash", f"{pid} {s} {seconds}", timeout=int(seconds) + 40) or {}
+def newer(old):
+    """A running VOCO other than the process old, or None."""
+    v = [p["pid"] for p in ps() if p["kind"] == "voco" and " --" not in p["args"] and p["parent"] != "voco" and p["pid"] != old]
+    return v[0] if v else None
 def gone(pid, seconds=10): return bool(L.wait(f"process {pid} to end", lambda: L.me(f"test -e /proc/{pid}")[0] != 0, seconds, .3))
 
 
@@ -224,8 +303,17 @@ def clean(left):
 def journal(): return probe("journal") or {}
 def review():
     """The texts Review holds, newest first."""
+    return [t for _, t in entries()]
+def entries():
     r = journal().get("recovered.json")
-    return [e.get("text", "") for e in r] if isinstance(r, list) else []
+    return [(e.get("id"), e.get("text", "")) for e in r] if isinstance(r, list) else []
+def ids(): return {i for i, _ in entries()}
+def kept_since(before):
+    """The newest text Review gained since ids(), by its id: the same sentence twice is two entries."""
+    new = [t for i, t in entries() if i not in before]; return new[0] if new else ""
+def reports():
+    """The crash reports the desktop holds, by name (Ubuntu's Apport)."""
+    return L.sh("ls /var/crash 2>/dev/null | tr '\\n' ' '")[1].split()
 
 
 # ── Dictating ───────────────────────────────────────────────────────────
@@ -272,7 +360,7 @@ def private_logs(since):
 
 def step(name, f, *a):
     """One experiment. Whatever it raises is recorded, and VOCO is brought back for the next one."""
-    L.log("──", name)
+    L.log("──", name); target()
     try: f(*a)
     except Exception as e:
         traceback.print_exc(); L.check(f"{name}: ran to its end", False, repr(e))
@@ -282,7 +370,7 @@ def step(name, f, *a):
     except Exception as e: traceback.print_exc(); L.check(f"{name}: VOCO could be brought back", False, repr(e))
 def finish(name, since):
     """What must hold after a chaos scenario: VOCO runs, the microphone is closed, a dictation arrives, the logs hold no words."""
-    L.close_targets(); restore(name); time.sleep(1.5)
+    dismiss(); L.close_targets(); restore(name); time.sleep(1.5)
     L.check(f"{name}: the microphone is closed at rest", not L.recording(), str(probe("mic")))
     logs = private_logs(since)
     L.check(f"{name}: no dictated word in any log", all(str(v).split()[-1] == "0" for v in logs.values()), logs)
