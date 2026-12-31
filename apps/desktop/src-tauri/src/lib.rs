@@ -2855,7 +2855,7 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
-    !panel::is_attached() && status_notifier_host_present() == Some(false)
+    !panel::is_attached() && tray_shown() == Some(false)
 }
 
 #[cfg(target_os = "linux")]
@@ -2878,9 +2878,9 @@ fn tray_starts_dictation() -> bool {
     true
 }
 
-/// Without the companion or a StatusNotifier host, which stock Debian and
-/// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
-/// usual attach time, say so once and how to add one.
+/// Without the companion or anything that shows tray icons, which stock Debian
+/// and Fedora GNOME both lack, VOCO has nothing in the top bar. After the
+/// panel's usual attach time, say so once and how to add one.
 #[cfg(target_os = "linux")]
 fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -3357,8 +3357,10 @@ mod tests {
     fn on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons() {
         assert_eq!(status_notifier_host_present(), Some(false));
         assert!(!tray_starts_dictation(), "no icon has a menu to open");
+        assert!(top_bar_is_empty(), "nothing shows VOCO's icon");
         let _bar = x11_tray();
         assert!(tray_starts_dictation(), "the X11 icon has the menu");
+        assert!(!top_bar_is_empty(), "the X11 icon is there");
     }
 
     #[test]
