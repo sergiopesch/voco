@@ -560,10 +560,10 @@ Review, which keeps up to five entries and evicts the oldest. An orderly exit
 (`clean_exit`) closes the journal before it stops the microphone, so the
 interruption that causes can't delete the entry, and deletes an entry only when
 it has no words or its dictation is over. The start that moves an entry
-notifies "Dictation saved in Review". Review opens only from VOCO's menu, in the
-tray or the GNOME panel. It lets you copy or discard each transcript, and never
-pastes or retries by itself. If the journal can't be created, dictation
-continues and VOCO notifies you.
+notifies "Dictation saved in Review", once the desktop has a notification
+service. Review opens only from VOCO's menu, in the tray or the GNOME panel. It
+lets you copy or discard each transcript, and never pastes or retries by itself.
+If the journal can't be created, dictation continues and VOCO notifies you.
 
 WebKit runs the window in a separate web process. If that process crashes,
 VOCO loads the window again. Like any new page, the new renderer gets a new

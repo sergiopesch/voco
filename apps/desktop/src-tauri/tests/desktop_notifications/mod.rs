@@ -29,8 +29,28 @@ fn connect(address: &str) -> gio::DBusConnection {
     .unwrap()
 }
 
+fn ask_bus(connection: &gio::DBusConnection, method: &str, about: glib::Variant) -> glib::Variant {
+    connection
+        .call_sync(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            method,
+            Some(&about),
+            None,
+            gio::DBusCallFlags::NONE,
+            1_000,
+            gio::Cancellable::NONE,
+        )
+        .unwrap()
+}
+
 impl Fixture {
     fn new() -> Self {
+        Self::start(true)
+    }
+
+    fn start(served: bool) -> Self {
         let mut daemon = Command::new("dbus-daemon")
             .args(["--session", "--nofork", "--print-address=1"])
             .stdout(Stdio::piped())
@@ -74,19 +94,9 @@ impl Fixture {
             context
                 .with_thread_default(|| {
                     let connection = connect(&address);
-                    connection
-                        .call_sync(
-                            Some("org.freedesktop.DBus"),
-                            "/org/freedesktop/DBus",
-                            "org.freedesktop.DBus",
-                            "RequestName",
-                            Some(&(SERVICE, 0u32).to_variant()),
-                            None,
-                            gio::DBusCallFlags::NONE,
-                            1_000,
-                            gio::Cancellable::NONE,
-                        )
-                        .unwrap();
+                    if served {
+                        ask_bus(&connection, "RequestName", (SERVICE, 0u32).to_variant());
+                    }
                     let info = gio::DBusNodeInfo::for_xml(
                         r#"
                     <node><interface name="org.freedesktop.Notifications">
@@ -160,19 +170,7 @@ impl Fixture {
     }
 
     fn sender_alive(&self, sender: &str) -> bool {
-        self.observer
-            .call_sync(
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                "org.freedesktop.DBus",
-                "NameHasOwner",
-                Some(&(sender,).to_variant()),
-                None,
-                gio::DBusCallFlags::NONE,
-                1_000,
-                gio::Cancellable::NONE,
-            )
-            .unwrap()
+        ask_bus(&self.observer, "NameHasOwner", (sender,).to_variant())
             .get::<(bool,)>()
             .unwrap()
             .0
@@ -283,4 +281,44 @@ fn unavailable_connection_returns_a_fixed_error() {
         ))
     });
     assert_eq!(result, Err(NotificationError::ConnectionUnavailable));
+}
+
+#[test]
+fn a_notice_that_must_not_be_lost_waits_for_the_service_and_is_sent_once() {
+    let fixture = Fixture::start(false);
+    let client = connect(&fixture.address);
+    let sent = Arc::new(AtomicU32::new(0));
+    let context = glib::MainContext::new();
+    let sent_after = |wait: Duration, enough: u32| {
+        let deadline = Instant::now() + wait;
+        while sent.load(Ordering::SeqCst) < enough && Instant::now() < deadline {
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        sent.load(Ordering::SeqCst)
+    };
+    context
+        .with_thread_default(|| {
+            let count = sent.clone();
+            when_served_on(&client, move || {
+                count.fetch_add(1, Ordering::SeqCst);
+            });
+            // VOCO is up before the notification service, as early in a login.
+            assert_eq!(sent_after(Duration::from_millis(300), 1), 0);
+            ask_bus(
+                &fixture.observer,
+                "RequestName",
+                (SERVICE, 0u32).to_variant(),
+            );
+            assert_eq!(sent_after(Duration::from_secs(5), 1), 1);
+            // A service that restarts gets no second one.
+            ask_bus(&fixture.observer, "ReleaseName", (SERVICE,).to_variant());
+            ask_bus(
+                &fixture.observer,
+                "RequestName",
+                (SERVICE, 0u32).to_variant(),
+            );
+            assert_eq!(sent_after(Duration::from_millis(300), 2), 1);
+        })
+        .unwrap();
 }

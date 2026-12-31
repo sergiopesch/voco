@@ -251,8 +251,10 @@ again. If it happens again, quit and reopen VOCO.
 
 If VOCO or its window closed during a dictation, whether it crashed or you quit
 or signed out, or VOCO couldn't paste or copy the rest, the text is in
-[Review](everyday-use.md#review). VOCO shows **Dictation saved in Review**, the
-next time it starts if it closed.
+[Review](everyday-use.md#review). VOCO tells you so. If VOCO closed, it shows
+**Dictation saved in Review** the next time it starts. If only its window
+crashed, it shows **Dictation interrupted** or **VOCO stopped working** at once,
+and the notice names Review.
 
 ## Microphone problems
 

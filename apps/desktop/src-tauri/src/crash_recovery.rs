@@ -39,8 +39,9 @@ struct Journal {
     directory: File,
     active: Option<(Entry, u64)>,
     recovered: Vec<Entry>,
-    /// Whether opening it moved a dictation cut short by an exit to Review.
-    cut_short: bool,
+    /// Whether a dictation has moved to Review that nobody was told about: the
+    /// VOCO or the window that ran it is gone.
+    unannounced: bool,
 }
 
 fn safe_id(id: &str) -> bool {
@@ -107,7 +108,7 @@ impl Journal {
             directory,
             active: None,
             recovered: Vec::new(),
-            cut_short: false,
+            unannounced: false,
         };
         let _ = journal.remove(PENDING);
         // Keep every valid entry of a damaged collection.
@@ -118,21 +119,16 @@ impl Journal {
             .filter(valid_entry)
             .take(MAX_RECOVERIES)
             .collect();
-        match journal.recover_active() {
-            Ok(moved) => journal.cut_short = moved,
-            Err(error) => {
-                log::warn!("Interrupted dictation could not be moved to Review: {error}");
-            }
+        if let Err(error) = journal.recover_active() {
+            log::warn!("Interrupted dictation could not be moved to Review: {error}");
         }
         Ok(journal)
     }
 
-    /// Moves an unfinished session's text into Review, and says whether it had
-    /// any. The active slot is always released, so a failure here cannot block
-    /// the next session.
-    fn recover_active(&mut self) -> Result<bool, String> {
+    /// Moves an unfinished session's text into Review. The active slot is always
+    /// released, so a failure here cannot block the next session.
+    fn recover_active(&mut self) -> Result<(), String> {
         self.active = None;
-        let mut moved = false;
         if let Some(entry) = self.read(ACTIVE) {
             if !entry.text.trim().is_empty() && !self.recovered.iter().any(|old| old.id == entry.id)
             {
@@ -142,11 +138,10 @@ impl Journal {
                 // The checkpoint is removed only once its text is safely in Review.
                 self.save(RECOVERED, &recovered)?;
                 self.recovered = recovered;
-                moved = true;
+                self.unannounced = true;
             }
         }
-        self.remove(ACTIVE)?;
-        Ok(moved)
+        self.remove(ACTIVE)
     }
 
     /// Opens a file we own for reading and tightens a loose mode. Anything else
@@ -319,7 +314,11 @@ impl Journal {
             .as_ref()
             .is_some_and(|(entry, _)| entry.id == id)
         {
-            self.recover_active()?;
+            // The window that asks for this tells the person itself.
+            let unannounced = self.unannounced;
+            let moved = self.recover_active();
+            self.unannounced = unannounced;
+            moved?;
         }
         Ok(())
     }
@@ -356,9 +355,16 @@ impl State {
         self.journal()
     }
 
-    fn initialize(&mut self, root: &Path) -> Result<bool, String> {
+    fn initialize(&mut self, root: &Path) -> Result<(), String> {
         self.root = Some(root.into());
-        Ok(self.journal()?.cut_short)
+        self.journal()?;
+        Ok(())
+    }
+
+    fn take_unannounced(&mut self) -> bool {
+        self.journal
+            .as_mut()
+            .is_some_and(|journal| std::mem::take(&mut journal.unannounced))
     }
 
     /// Whether the session under way has text that Review would show.
@@ -395,7 +401,7 @@ impl State {
         self.epoch = epoch;
         // The replaced renderer cannot finish its session; keep its text for Review.
         match self.open_journal() {
-            Some(journal) => journal.recover_active().map(|_| ()),
+            Some(journal) => journal.recover_active(),
             None => Ok(()),
         }
     }
@@ -424,10 +430,14 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether VOCO last ended during a dictation whose text this start moved to
-/// Review: nobody was there to say so then, so the start does.
-pub fn initialize(root: &Path) -> Result<bool, String> {
+pub fn initialize(root: &Path) -> Result<(), String> {
     state().initialize(root)
+}
+
+/// Whether a dictation has moved to Review and the person hasn't been told: once
+/// for each, for the caller to say.
+pub fn take_unannounced() -> bool {
+    state().take_unannounced()
 }
 
 /// Before anything of VOCO stops: stopping the microphone interrupts a running
@@ -460,7 +470,10 @@ pub async fn dismiss_crash_recovery(id: String) -> Result<(), String> {
 }
 #[tauri::command]
 pub async fn begin_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    state().current(epoch)?.begin(id)
+    let begun = state().current(epoch).and_then(|journal| journal.begin(id));
+    // A journal that couldn't be opened as VOCO started may have opened here.
+    crate::announce_review();
+    begun
 }
 #[tauri::command]
 pub async fn update_crash_journal(
@@ -598,18 +611,51 @@ mod tests {
     #[test]
     fn only_the_start_that_moves_a_dictation_to_review_says_so() {
         let root = root();
-        let mut state = State::new();
-        assert!(!state.initialize(&root).unwrap());
+        let mut state = opened(&root);
+        assert!(!state.take_unannounced());
         // Nothing was recognized before this one ended.
         state.current(0).unwrap().begin(ID.into()).unwrap();
-        assert!(!State::new().initialize(&root).unwrap());
+        let mut state = opened(&root);
+        assert!(!state.take_unannounced());
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Cut short".into()).unwrap();
+        let mut state = opened(&root);
+        assert!(state.take_unannounced());
+        assert!(!state.take_unannounced());
+        // Another start finds it in Review, and has nothing to add.
+        assert!(!opened(&root).take_unannounced());
+        assert_eq!(Journal::open(&root).unwrap().recovered.len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_move_to_review_is_told_of_whatever_went_wrong_beside_it() {
+        let root = root();
+        let directory = root.join("voco/crash-recovery");
+        let active = directory.join("active.json");
         let mut state = opened(&root);
         let journal = state.current(0).unwrap();
         journal.begin(ID.into()).unwrap();
         journal.update(ID, 1, "Cut short".into()).unwrap();
-        assert!(State::new().initialize(&root).unwrap());
-        assert!(!State::new().initialize(&root).unwrap());
-        assert_eq!(Journal::open(&root).unwrap().recovered.len(), 1);
+        // The journal can't be opened as VOCO starts, and can a little later.
+        fs::rename(&directory, root.join("elsewhere")).unwrap();
+        fs::write(&directory, b"").unwrap();
+        let mut state = State::new();
+        assert!(state.initialize(&root).is_err());
+        assert!(!state.take_unannounced());
+        fs::remove_file(&directory).unwrap();
+        fs::rename(root.join("elsewhere"), &directory).unwrap();
+        state.current(0).unwrap();
+        assert!(state.take_unannounced());
+        // A Stop that keeps its text there says so by itself.
+        let journal = state.current(0).unwrap();
+        journal.begin(OTHER.into()).unwrap();
+        journal.update(OTHER, 1, "Kept at Stop".into()).unwrap();
+        state.keep(OTHER, 0).unwrap();
+        assert!(!state.take_unannounced());
+        assert_eq!(state.journal().unwrap().recovered.len(), 2);
+        assert!(!active.exists());
         fs::remove_dir_all(root).unwrap();
     }
 
