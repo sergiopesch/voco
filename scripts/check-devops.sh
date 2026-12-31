@@ -327,7 +327,7 @@ if "run: npm run test:private-ibus" in workflow:
     raise SystemExit(f"{workflow_path} bypasses the hosted IBus namespace wrapper")
 if "rustsec/audit-check@" in workflow:
     raise SystemExit(f"{workflow_path} uses the non-reproducible Node audit action")
-if workflow.count('cargo install cargo-audit --version "0.22.2" --locked') != 1:
+if workflow.count('cargo install cargo-audit --version "0.23.0" --locked') != 1:
     raise SystemExit(f"{workflow_path} must install one lockfile-pinned cargo-audit tool")
 if workflow.count("\n          cargo audit\n") != 1:
     raise SystemExit(f"{workflow_path} must run one Rust dependency audit")
