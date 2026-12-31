@@ -364,12 +364,12 @@ it("still notifies when an interruption ends a noticed session before Stop", asy
   await h.startRecording();
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation won't be typed", expect.any(String));
   appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([0.125, -0.25]));
-  await h.cancelRecording("The microphone disconnected or stopped capturing audio.");
+  await h.cancelRecording("The microphone was disconnected or stopped working. Check its connection, then try again.");
   expect(h.current.current.phase).toBe("idle");
-  expect(h.setError).toHaveBeenLastCalledWith("The microphone disconnected or stopped capturing audio.");
+  expect(h.setError).toHaveBeenLastCalledWith("The microphone was disconnected or stopped working. Check its connection, then try again.");
   // Without this, the next shortcut press would start a new recording
   // while the user still expects it to stop this one.
-  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Nothing was typed. The microphone disconnected or stopped capturing audio.");
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Nothing was typed. The microphone was disconnected or stopped working. Check its connection, then try again.");
   expect(h.notify).toHaveBeenCalledTimes(2);
 });
 
