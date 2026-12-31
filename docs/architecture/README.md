@@ -176,7 +176,12 @@ numbers, in a quarter of the bytes, with nothing to print or parse per sample
 in the renderer, in Rust or in the worker. The worker still takes that list
 (`audio`), which fixtures and the evaluation tools send. `DictationStream`
 accepts only results that extend the previous one. If the recognizer revises earlier words, or falls more than three seconds
-behind, recognition stops for that recording.
+behind, recognition stops for that recording. While the start waits for a worker
+that loads the model, as VOCO starts or after a worker died, speech waits
+instead: at most 60 seconds of it, about 12 MB at 48 kHz, and at most 60 seconds
+after the start, Stop or not. After three seconds VOCO notifies that the model is
+loading. The three seconds then count from the least that was still waiting, so
+recognition may catch up on the rest but not fall behind it.
 
 Each start carries `spelling`: `british`, `american` or `as-recognised`.
 `speech_stream.rs` sets it from the saved settings, read without the writer lock

@@ -587,9 +587,18 @@ export function createDictationRecording(env: DictationRecordingEnv) {
             }
           }
         }, (event, durationMs) => {
-          if (!isCurrentSession(startingSessionId) || cancelledRef.current || localTest) return;
+          if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
+          if (event === "loading") {
+            // Listening with no words coming would look broken, and a dictation's
+            // words go to whatever has the keyboard once they do.
+            void showNotification("Speech model is loading", localTest
+              ? "VOCO keeps what you say and shows it once the model has loaded."
+              : "VOCO keeps what you say and types it once the model has loaded. Stay in your text field.").catch(() => {});
+          }
+          if (localTest) return;
           const name = event === "appended" ? "dictation_desktop_live_prefix_dispatched"
             : event === "deferred" ? "dictation_desktop_paste_deferred"
+            : event === "loading" ? "dictation_speech_model_loading"
             : `dictation_desktop_snapshot_${event}`;
           traceDictationEvent(name, durationMs === undefined ? null : { durationMs }).catch(() => {});
         }, startingSessionId, !localTest && performanceLogMayBeOn(), localTest && !onboardingTest, !localTest && !browserDeliveryRef.current);

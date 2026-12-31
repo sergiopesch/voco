@@ -250,6 +250,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   as a JSON list of numbers in a quarter of the bytes; the worker still takes
   that list (`audio`) from fixtures and research tools, and a push names
   exactly one of the two.
+- The three-second bound says recognition can't keep up, so it counts only once
+  the worker answered the start. A worker that loads the speech model first, as
+  VOCO starts or after one died, has at most a minute of speech wait for it, and
+  VOCO says so after three seconds. Recognition may then catch up on what waited,
+  but not fall three seconds further behind.
 - Native Pulse ticks drain ready transport events within bounded work and time.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;

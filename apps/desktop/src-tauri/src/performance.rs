@@ -114,6 +114,7 @@ pub fn speech_queue_failure(request: &Value) -> Result<(), String> {
                 *s,
                 "transport_failed"
                     | "backlog_limit"
+                    | "loading_limit"
                     | "response_invalid"
                     | "prefix_revision"
                     | "insertion_failed"
@@ -787,6 +788,9 @@ mod tests {
             &serde_json::json!({"reason":"private dictated words"})
         )
         .is_err());
+        for reason in ["backlog_limit", "loading_limit"] {
+            assert!(super::speech_queue_failure(&serde_json::json!({ "reason": reason })).is_ok());
+        }
         assert!(super::speech_queue_failure(&serde_json::json!({"reason":"prefix_revision", "session":"fixture", "text":"ignored content"})).is_ok());
     }
 

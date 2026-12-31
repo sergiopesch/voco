@@ -10,6 +10,8 @@ const sent=()=>transport.mock.calls.map(c=>c[1].request).map(r=>typeof r.audio_f
 const requests=()=>sent().filter(r=>!['quality','diagnostic'].includes(r.op));
 const noMutation={outcome:'no-mutation',message:'Physical modifiers are still held.',clipboardChanged:true};
 const make=()=>{const paste=vi.fn(async(_s:string)=>{}),observed=vi.fn(),failure=vi.fn();return {paste,observed,failure,queue:new DictationStream(paste,observed,failure,vi.fn())};};
+// Lets the start's answer arrive.
+const settle=async()=>{for(let n=0;n<10;n++)await Promise.resolve();};
 beforeEach(()=>{worker.mockReset().mockResolvedValue({});transport.mockReset().mockImplementation((c,args)=>['quality','diagnostic'].includes(args.request.op)?Promise.resolve({logged:true}):worker(c,args));});
 describe('append-only dictation stream',()=>{
  it('knows a sentence end: . ? ! or …, perhaps before closing quotes or brackets',()=>{
@@ -359,8 +361,68 @@ describe('append-only dictation stream',()=>{
   expect(requests().filter(r=>r.op==='push')).toHaveLength(2);
  });
  it('bounds queued audio and retains recovery without sending a partial backlog',async()=>{
-  const {queue,failure}=make();queue.pushAudio(new Float32Array(16000*4),16000);
+  worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:null}));
+  const {queue,failure}=make();await settle();queue.pushAudio(new Float32Array(16000*4),16000);
   await expect(queue.finish()).rejects.toThrow('three seconds');expect(failure).toHaveBeenCalledOnce();expect(transport).toHaveBeenCalledWith('speech_stream',{request:expect.objectContaining({op:'diagnostic',reason:'backlog_limit'})});
+ });
+ describe('while the worker loads the speech model',()=>{
+  // The start waits in Rust until a worker has loaded the model; every push after it is answered by `push`.
+  const loading=(push:(r:{seq:number})=>Promise<unknown>|unknown)=>{
+   let ready!:()=>void;const loaded=new Promise<void>(done=>{ready=done;});
+   worker.mockImplementation(async(_c,{request:r})=>{if(r.op==='start')await loaded;return {...r,mode:'append-only',text:null,...(r.op==='push'?await push(r) as object:r.op==='finish'?{text:'Every word is kept.'}:{})};});
+   return ()=>ready();
+  };
+  const speak=(queue:DictationStream,seconds:number)=>{for(let n=0;n<seconds*10;n++)queue.pushAudio(new Float32Array(1600),16000);};
+  it('keeps the words said meanwhile, every sample once and in order',async()=>{
+   const ready=loading(()=>({}));const {queue,paste,failure}=make();await settle();
+   speak(queue,10);expect(failure).not.toHaveBeenCalled();expect(requests().map(r=>r.op)).toEqual(['start']);
+   ready();speak(queue,1);queue.enqueue();await queue.finish();
+   expect(paste.mock.calls.map(c=>c[0]).join('')).toBe('Every word is kept.');
+   const pushed=sent().filter(r=>r.op==='push');
+   expect(pushed.map(r=>r.sample_start)).toEqual(Array.from({length:110},(_,n)=>n*1600));
+   expect(failure).not.toHaveBeenCalled();
+  });
+  it('gives up after a minute and says what to do, so waiting speech stays bounded',async()=>{
+   loading(()=>({}));const {queue,failure}=make();await settle();
+   speak(queue,59);expect(failure).not.toHaveBeenCalled();
+   speak(queue,2);expect(failure).toHaveBeenCalledOnce();
+   await expect(queue.finish()).rejects.toThrow('The speech model is still loading. Wait a minute, then start again.');
+   expect(transport).toHaveBeenCalledWith('speech_stream',{request:expect.objectContaining({op:'diagnostic',reason:'loading_limit'})});
+  });
+  it('still ends when recognition then falls three seconds further behind, and forgets what it caught up on',async()=>{
+   // It answers `quick` pushes, then none: 8 s waited, and 5 s of that is caught up on.
+   const quick=50;const ready=loading(r=>r.seq<=quick?{}:new Promise(()=>{}));
+   const {queue,failure}=make();await settle();speak(queue,8);ready();
+   await vi.waitFor(()=>expect(requests().filter(r=>r.op==='push')).toHaveLength(quick+1));
+   speak(queue,3);expect(failure).not.toHaveBeenCalled();
+   speak(queue,.2);expect(failure).toHaveBeenCalledOnce();
+   await expect(queue.finish()).rejects.toThrow('three seconds');
+  });
+  it('tells the person after three seconds that the words wait, and ends the wait after Stop too',async()=>{
+   vi.useFakeTimers();
+   try{
+    loading(()=>({}));const seen=vi.fn(),failure=vi.fn();
+    const queue=new DictationStream(vi.fn(),vi.fn(),failure,seen);
+    queue.pushAudio(new Float32Array(16000),16000);queue.enqueue();
+    const ended=expect(queue.finish()).rejects.toThrow('still loading');
+    await vi.advanceTimersByTimeAsync(2900);expect(seen).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);expect(seen.mock.calls).toEqual([['loading']]);
+    await vi.advanceTimersByTimeAsync(56000);expect(failure).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);expect(failure).toHaveBeenCalledOnce();await ended;
+   }finally{vi.useRealTimers();}
+  });
+  it('says nothing about loading once the worker answered, or after a cancel',async()=>{
+   vi.useFakeTimers();
+   try{
+    const seen=vi.fn();
+    const ready=loading(()=>({}));ready();
+    new DictationStream(vi.fn(),vi.fn(),vi.fn(),seen);
+    await vi.advanceTimersByTimeAsync(70000);
+    loading(()=>({}));const cancelled=new DictationStream(vi.fn(),vi.fn(),vi.fn(),seen);cancelled.cancel();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(seen).not.toHaveBeenCalled();
+   }finally{vi.useRealTimers();}
+  });
  });
  it('ignores an in-flight response after cancellation',async()=>{
   let resolve!:(x:unknown)=>void;let inflight:Record<string,unknown>={};

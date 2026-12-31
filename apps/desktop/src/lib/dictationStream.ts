@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
-export type DesktopStreamEvent = "appended" | "revised" | "deferred";
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -49,6 +49,18 @@ export function desktopChunk(suffix: string): string {
  * cadence of recognition. Counted in audio, so it can't fire while the worker
  * catches up on speech it hasn't recognized yet. */
 const QUIET_RELEASE_S = 0.75;
+
+/** Recognition that falls this far behind the voice isn't keeping up with it. */
+const BACKLOG_LIMIT_S = 3;
+
+/** A worker answers the start at once, unless it must load the speech model
+ * first: VOCO has just started, or the last worker died. Speech waits for that
+ * this long, at most 12 MB of samples at 48 kHz: the computer is reading a
+ * file, not falling behind. */
+const LOADING_LIMIT_S = 60;
+
+/** When the person is told that their words wait for the model. */
+const LOADING_NOTICE_S = 3;
 
 /** Whether text ends a sentence: its last character is . ? ! or …, perhaps
  * followed by closing quotes or brackets. Stop leaves a space after one; a text
@@ -125,6 +137,12 @@ export class DictationStream {
   private rate = 16000;
   private captureRate: number | null = null;
   private queuedSeconds = 0;
+  // Until the worker answers the start. The speech that waited for that answer
+  // may still be queued: `carried` is how much of it recognition hasn't caught
+  // up on, and never rises again.
+  private loading = true;
+  private carried = 0;
+  private loadingTimers: ReturnType<typeof setTimeout>[] = [];
   private session = crypto.randomUUID();
   private seq = 0;
   private ending = false;
@@ -207,6 +225,15 @@ export class DictationStream {
     private spacesInsidePastes = false,
   ) {
     this.schedule("start");
+    this.loadingTimers = [
+      setTimeout(() => { if (!this.cancelled && !this.failure) this.onPreview("loading"); }, LOADING_NOTICE_S * 1000),
+      // After Stop no more speech comes, so the backlog alone would never end the wait.
+      setTimeout(() => this.failLoading(), LOADING_LIMIT_S * 1000),
+    ];
+  }
+
+  private failLoading() {
+    this.fail(new Error("The speech model is still loading. Wait a minute, then start again."), "loading_limit");
   }
 
   private fail(error: unknown, reason = "transport_failed", kind: "recognition" | "delivery" = "recognition") {
@@ -246,7 +273,11 @@ export class DictationStream {
     const queuedAt = performance.now();
     const seconds = (audio?.length ?? 0) / rate;
     this.queuedSeconds += seconds;
-    if (this.queuedSeconds > 3) {
+    if (this.loading && this.queuedSeconds > LOADING_LIMIT_S) {
+      this.failLoading();
+      return;
+    }
+    if (!this.loading && this.queuedSeconds > this.carried + BACKLOG_LIMIT_S) {
       this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
       return;
     }
@@ -271,6 +302,10 @@ export class DictationStream {
           throw new Error("Unexpected recognizer response");
         }
         this.respondedSamples += audio?.length ?? 0;
+        if (op === "start") {
+          this.loading = false;
+          this.carried = this.queuedSeconds;
+        }
         if (op === "finish") this.finishResponded = true;
         if (op === "push" && (response.text === null || response.text === this.latest)) this.quiet(audio?.length ?? 0);
         if (response.text === null) return;
@@ -305,6 +340,8 @@ export class DictationStream {
         this.fail(error, phase);
       } finally {
         this.queuedSeconds -= seconds;
+        this.carried = Math.min(this.carried, this.queuedSeconds);
+        if (op === "start") this.loadingTimers.forEach(clearTimeout);
       }
     });
   }
