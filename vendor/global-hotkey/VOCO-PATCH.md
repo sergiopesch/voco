@@ -44,6 +44,12 @@ succeeded; errors from the other windows are ignored, since a window can vanish
 and another client may hold the same grab on it. Unregistering removes the
 grabs from the root and from its children.
 
+NumLock and the apostrophe are looked up by their own symbols: upstream has F1 for
+NumLock and the typographic quotation mark for the apostrophe, so those shortcuts
+took F1, or on many layouts B, V, F or 9. A symbol that one key types plainly or
+with Shift and another only with AltGr is grabbed on the first of these; upstream
+took the lower key code, so on a UK keyboard a shortcut with ] took the 9.
+
 Tests live beside the new module and in the X11 actor. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
 that keeps Super as Mutter does.

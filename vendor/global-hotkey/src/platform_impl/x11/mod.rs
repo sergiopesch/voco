@@ -489,7 +489,9 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::Equal => xkeysym::key::equal,
         Code::Minus => xkeysym::key::minus,
         Code::Period => xkeysym::key::period,
-        Code::Quote => xkeysym::key::leftsinglequotemark,
+        // VOCO: upstream has the typographic quotation mark here, which many
+        // layouts put under AltGr on a letter or a digit.
+        Code::Quote => xkeysym::key::apostrophe,
         Code::Semicolon => xkeysym::key::semicolon,
         Code::Slash => xkeysym::key::slash,
         Code::Backspace => xkeysym::key::BackSpace,
@@ -525,7 +527,8 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::Escape => xkeysym::key::Escape,
         Code::PrintScreen => xkeysym::key::Print,
         Code::ScrollLock => xkeysym::key::Scroll_Lock,
-        Code::NumLock => xkeysym::key::F1,
+        // VOCO: upstream has F1 here.
+        Code::NumLock => xkeysym::key::Num_Lock,
         Code::F1 => xkeysym::key::F1,
         Code::F2 => xkeysym::key::F2,
         Code::F3 => xkeysym::key::F3,
@@ -594,13 +597,21 @@ fn keysym_to_keycode(conn: &RustConnection, keysym: RawKeysym) -> Result<Option<
 
     let keysyms_per_keycode = mapping.keysyms_per_keycode as usize;
 
-    for (i, keysyms) in mapping.keysyms.chunks(keysyms_per_keycode).enumerate() {
-        if keysyms.contains(&keysym) {
-            return Ok(Some(min_keycode + i as u8));
-        }
-    }
+    Ok(row_of(&mapping.keysyms, keysyms_per_keycode, keysym).map(|row| min_keycode + row as u8))
+}
 
-    Ok(None)
+// VOCO: a shortcut never has AltGr, so a key that has the symbol only under it
+// is not the key the shortcut names while another types it plainly or with
+// Shift: UK has ] on a key of its own and under AltGr and 9, and upstream took
+// the 9. The first four symbols of a key code are the plain and Shift ones of
+// two layouts; AltGr's follow. A letter is under AltGr on no layout, only in a
+// third one, and stays with the first key that has it.
+fn row_of(keysyms: &[RawKeysym], per_keycode: usize, keysym: RawKeysym) -> Option<usize> {
+    let letter = (xkeysym::key::A..=xkeysym::key::Z).contains(&keysym);
+    let rows = || keysyms.chunks(per_keycode);
+    rows()
+        .position(|row| !letter && row.iter().take(4).any(|symbol| *symbol == keysym))
+        .or_else(|| rows().position(|row| row.contains(&keysym)))
 }
 
 #[cfg(test)]
@@ -636,5 +647,49 @@ mod actor_shutdown_tests {
         });
         assert!(manager.register("Alt+D".parse().unwrap()).is_err());
         worker.join().unwrap();
+    }
+}
+
+#[cfg(test)]
+mod key_lookup_tests {
+    use super::*;
+
+    #[test]
+    fn num_lock_and_the_apostrophe_are_looked_up_by_their_own_symbols() {
+        assert_eq!(
+            keycode_to_x11_keysym(Code::NumLock),
+            Some(xkeysym::key::Num_Lock)
+        );
+        assert_eq!(
+            keycode_to_x11_keysym(Code::Quote),
+            Some(xkeysym::key::apostrophe)
+        );
+    }
+    #[test]
+    fn a_symbol_is_taken_from_the_key_that_types_it_without_altgr() {
+        use xkeysym::key;
+        // A row as a server maps a key code: two layouts' plain and Shift
+        // symbols, here the same, then the ones under AltGr.
+        let row = |plain, shift, altgr| [plain, shift, plain, shift, altgr, 0, 0];
+        let nine = row(key::_9, key::parenleft, key::bracketright);
+        let brackets = row(key::bracketright, key::braceright, 0);
+        let section = row(key::section, key::apostrophe, 0);
+        let j = row(key::j, key::J, key::apostrophe);
+        // UK: ] has a key of its own and is also under AltGr and 9.
+        let uk = [nine, brackets].concat();
+        assert_eq!(row_of(&uk, 7, key::bracketright), Some(1));
+        assert_eq!(row_of(&uk, 7, key::_9), Some(0));
+        // Czech types the apostrophe with Shift, and with AltGr and J.
+        let czech = [j, section].concat();
+        assert_eq!(row_of(&czech, 7, key::apostrophe), Some(1));
+        // German has ] nowhere but under AltGr.
+        assert_eq!(row_of(&nine, 7, key::bracketright), Some(0));
+        assert_eq!(row_of(&uk, 7, key::F1), None);
+        // Three layouts, the third's symbols after the first two's: a letter
+        // stays with the first key that has it in any of them.
+        let us_ru_fr_q = [key::q, key::Q, 0x6ca, 0x6ea, key::a, key::A, 0];
+        let us_ru_fr_a = [key::a, key::A, 0x6c6, 0x6e6, key::q, key::Q, 0];
+        let three = [us_ru_fr_q, us_ru_fr_a].concat();
+        assert_eq!(row_of(&three, 7, key::A), Some(0));
     }
 }

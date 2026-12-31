@@ -3,8 +3,8 @@
 Every case pastes with the one production chord through fixtures/focused-paste.py
 and reads the result back from the application itself. On x11 with
 VOCO_FIXTURE_PASTE_BINARY the keys are VOCO's own, through XTEST on the private
-Xvfb, and two more cases press a modifier under VOCO's Shift and change what the
-X server does with its keys. On gnome-wayland the
+Xvfb, and three more cases press a modifier under VOCO's Shift, change what the
+X server does with its keys, and press shortcuts VOCO grabbed. On gnome-wayland the
 applications are clients of a nested GNOME Shell, whose private probe reports
 their windows. Never run this on the owner desktop.
 """
@@ -44,6 +44,8 @@ KEY_SETTINGS_TESTS = ('a_left_shift_that_switches_layouts_gives_way_to_the_right
                       'a_paste_that_slow_keys_drops_is_not_counted_as_typed_by_a_real_server',
                       'a_shift_that_bounce_keys_ignores_gets_no_insert_from_a_real_server',
                       'a_whole_paste_outwaits_bounce_keys_and_names_slow_keys_on_a_real_server')
+# Each gives the server other layouts and puts the first back.
+SHORTCUT_TESTS = ('a_shortcut_takes_the_key_it_names_on_a_real_server',)
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -177,6 +179,11 @@ def real_server_test(name):
 def key_settings():
     """A layout option, Slow Keys and Bounce Keys, on a window of each test's own."""
     for name in KEY_SETTINGS_TESTS: real_server_test(name)
+
+
+def shortcut_keys():
+    """VOCO's own shortcut grab, on several layouts."""
+    for name in SHORTCUT_TESTS: real_server_test(name)
 
 
 def modifier_under_shift():
@@ -328,6 +335,7 @@ try:
     if not wayland:
         trial("A modifier pressed under VOCO's Shift", modifier_under_shift, 'VOCO_FIXTURE_PASTE_BINARY')
         trial('Keyboard settings of the X server', key_settings, 'VOCO_FIXTURE_PASTE_BINARY')
+        trial('Shortcut keys on the X server', shortcut_keys, 'VOCO_FIXTURE_PASTE_BINARY')
     trial('GNOME Text Editor', text_editor)
     trial('GNOME Terminal / Bash', lambda: bash('VOCO-bash-fixture', gnome_terminal('VOCO-bash-fixture')))
     trial('GNOME Terminal / nano', lambda: nano('VOCO-nano-fixture', gnome_terminal('VOCO-nano-fixture')))

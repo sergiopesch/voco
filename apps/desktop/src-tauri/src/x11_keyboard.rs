@@ -617,4 +617,69 @@ mod tests {
         assert!(!refused.clipboard_changed, "{refused:?}");
         assert!(refused.message.contains("Slow Keys"), "{refused:?}");
     }
+    /// Gives the X server this layout, as a desktop's settings do.
+    fn set_layout(layout: &str, variant: &str) {
+        let set = std::process::Command::new("setxkbmap")
+            .args(["-layout", layout, "-variant", variant])
+            .status()
+            .expect("setxkbmap");
+        assert!(set.success(), "setxkbmap {layout} {variant}");
+    }
+
+    /// Whether a shortcut answers this key, pressed and released under
+    /// `modifier`: once, with its press and its release.
+    fn shortcut_answers(person: &Server, modifier: u8, key: u8) -> bool {
+        use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
+        for (keycode, pressed) in [
+            (modifier, true),
+            (key, true),
+            (key, false),
+            (modifier, false),
+        ] {
+            person.key(keycode, pressed).unwrap();
+        }
+        let mut heard = Vec::new();
+        while let Ok(event) = GlobalHotKeyEvent::receiver().recv_timeout(Duration::from_millis(150))
+        {
+            heard.push(event.state);
+        }
+        assert!(
+            heard.is_empty() || heard == [HotKeyState::Pressed, HotKeyState::Released],
+            "{heard:?}"
+        );
+        !heard.is_empty()
+    }
+
+    /// The real server and VOCO's own grab: the key a shortcut names starts it
+    /// on each layout, and no other key of that layout is taken for it.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_shortcut_takes_the_key_it_names_on_a_real_server() {
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        const CONTROL: u8 = 37;
+        let person = connect().expect("a second connection to the X server");
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        // Each layout's key code for the shortcut's key, and for the key that
+        // was taken in its place.
+        for (layout, shortcut, key, other) in [
+            ("us", "Ctrl+NumLock", 77, 67), // F1
+            ("us", "Ctrl+'", 48, 56),
+            ("gb", "Ctrl+'", 48, 56), // B
+            ("pl", "Ctrl+'", 48, 55), // V
+            ("hr", "Ctrl+'", 20, 18), // 9, which types it with AltGr
+            ("gb", "Ctrl+]", 35, 18), // 9, which types it with AltGr
+            ("de", "Ctrl+]", 18, 35), // only 9 with AltGr types it
+        ] {
+            set_layout(layout, "");
+            let hotkey = shortcut.parse().unwrap();
+            manager.register(hotkey).unwrap();
+            let answers = [key, other].map(|key| shortcut_answers(&person, CONTROL, key));
+            manager.unregister(hotkey).unwrap();
+            assert_eq!(answers, [true, false], "{shortcut} on {layout}");
+        }
+        set_layout("us", "");
+    }
 }

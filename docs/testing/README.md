@@ -197,8 +197,9 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
   and GNOME Terminal with Bash and with nano. Ghostty, Firefox and VS Code run
   when `VOCO_GHOSTTY_BINARY`, `VOCO_FIREFOX_BINARY` or `VOCO_VSCODE_BINARY` names
   the program, and are recorded as unavailable otherwise. On `x11` with
-  `VOCO_FIXTURE_PASTE_BINARY`, two more cases press a modifier under VOCO's Shift,
-  and turn on a layout option, Slow Keys and Bounce Keys in the X server.
+  `VOCO_FIXTURE_PASTE_BINARY`, three more cases press a modifier under VOCO's Shift,
+  turn on a layout option, Slow Keys and Bounce Keys in the X server, and press
+  shortcuts VOCO grabbed there on several layouts.
   `VOCO_APP_CASE` picks cases by name. The run passes when one case passes and
   none fails.
 - `browser`: a Chromium input, a textarea, empty editors, a placeholder, a
