@@ -118,10 +118,12 @@ On Wayland, VOCO sends the keys through its
 [virtual keyboard](#wayland-paste-keys), except where the GNOME companion,
 Hyprland or Sway sends them for it. On X11 it sends them through the
 X server's XTEST extension, on its own connection, and reads the held
-modifiers once more just before Insert. On GNOME and Cinnamon under
-Wayland with `DISPLAY` set, the clipboard goes through `xclip` and XWayland,
-because they lack the data-control protocol and `wl-copy` would need a temporary
-window that takes focus.
+modifiers once more just before Insert. Where your layout gives the left Shift
+another job, such as switching layouts, it uses the right one.
+
+On GNOME and Cinnamon under Wayland with `DISPLAY` set, the clipboard goes
+through `xclip` and XWayland, because they lack the data-control protocol and
+`wl-copy` would need a temporary window that takes focus.
 
 Desktop dictation starts only when [desktop input](#check-desktop-input) is
 ready. Otherwise VOCO notifies "Dictation setup incomplete" with the reason, the
@@ -141,7 +143,7 @@ message under **My words are not appearing**.
 | Desktop input helpers are ready. VOCO pastes into whichever app has keyboard focus. | Everything VOCO can check is in place. |
 | VOCO can't open /dev/uinput, so it can't send the paste keys. … | VOCO can't open `/dev/uinput` for reading and writing, usually because your session doesn't have [access](#access-to-devuinput) yet. |
 | Pasting on … requires: … | A helper program is missing. Install its package. |
-| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. |
+| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. |
 | With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | The same, but only while that lock is on. |
 | Desktop paste is not enabled. | `VOCO_DESKTOP_PASTE=0` is set in VOCO's environment. |
 

@@ -41,7 +41,8 @@ results = []; processes = []; windows = []
 HELD_BACK_TEST = 'a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
 LAYOUT_TESTS = ('the_shortcut_is_the_key_that_types_it_on_a_real_server',
                 'the_shortcut_follows_a_change_of_layout_on_a_real_server',
-                'a_shortcut_given_up_in_another_layout_leaves_no_key_held_on_a_real_server')
+                'a_shortcut_given_up_in_another_layout_leaves_no_key_held_on_a_real_server',
+                'a_paste_is_shift_insert_whatever_a_shift_key_does_on_a_real_server')
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -173,7 +174,7 @@ def x11_test(name):
 
 
 def keyboard_layouts():
-    """VOCO's X11 shortcut in the layouts a person can choose. No field needs the focus."""
+    """VOCO's X11 shortcut and paste keys in the layouts a person can choose. No field needs the focus."""
     try:
         for name in LAYOUT_TESTS:
             x11_test(name)

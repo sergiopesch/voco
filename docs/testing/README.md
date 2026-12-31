@@ -204,7 +204,8 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
 With the production paste, `applications` on `x11` also gives its Xvfb one
 keyboard layout after another with `setxkbmap`, and VOCO's shortcut grab must
 take the key that types the shortcut in each, follow a change, and leave no key
-held once it is given up.
+held once it is given up. A paste must be Shift+Insert under each option that
+gives a Shift key another job, or send nothing and say why.
 
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
