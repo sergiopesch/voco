@@ -578,6 +578,29 @@ fn stage_event(line: &str, version: &str) -> Option<InstallEvent> {
     }
 }
 
+/// Why the install failed, in dpkg's or APT's own words. DNF's output is only
+/// logged.
+fn apt_reason(output: &str) -> Option<&str> {
+    // dpkg gives its reason on the line under this one.
+    let mut lines = output.lines();
+    if lines.any(|line| line.starts_with("dpkg: error processing ")) {
+        return lines.next().map(str::trim);
+    }
+    // APT starts each of its errors with "E: ". That dpkg returned an error code
+    // says no more than the helper's exit status.
+    let error = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("E: "))
+        .map(str::trim)
+        .find(|error| !error.contains("returned an error code"))?;
+    // APT 3 can go on after a colon on more lines, which only the log has.
+    if error.ends_with(':') {
+        error.rfind(". ").map(|end| &error[..=end])
+    } else {
+        Some(error)
+    }
+}
+
 /// What the user reads for the helper's exit, with its own words when it refused
 /// and APT's when APT did.
 fn helper_failure(code: Option<i32>, output: &str) -> String {
@@ -587,12 +610,6 @@ fn helper_failure(code: Option<i32>, output: &str) -> String {
         .find_map(|line| line.strip_prefix("voco-update-helper: "))
         .map(str::trim)
         .filter(|detail| !detail.is_empty());
-    // APT starts each of its errors with "E: ", and the first names the cause.
-    // DNF's output is only logged.
-    let apt_error = output
-        .lines()
-        .find_map(|line| line.strip_prefix("E: "))
-        .map(str::trim);
     let with_detail = |lead: &str, detail: Option<&str>| match detail {
         Some(detail) if detail.ends_with(['.', '?']) => format!("{lead}: {detail}"),
         Some(detail) => format!("{lead}: {detail}."),
@@ -611,7 +628,7 @@ fn helper_failure(code: Option<i32>, output: &str) -> String {
         ),
         Some(HELPER_INSTALL_FAILED) => with_detail(
             "The package manager couldn't install the update",
-            apt_error.or(detail),
+            apt_reason(output).or(detail),
         ),
         Some(HELPER_NOT_INSTALLED) => with_detail("The update didn't take", detail),
         _ => with_detail("The update stopped", detail),
@@ -891,7 +908,8 @@ mod tests {
                 run_helper_with("/bin/sh", &arguments, &mut |_: &str| {}).unwrap_err()
             })
         };
-        // APT's words for a package on hold, a broken-off dpkg and a lock.
+        // APT's words for a package on hold, a broken-off dpkg and a lock, then
+        // dpkg's for a full disk and APT 3's for a missing dependency.
         for (error, shown) in [
             (
                 "E: Held packages were changed and -y was used without --allow-change-held-packages.",
@@ -905,6 +923,14 @@ mod tests {
                 "E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?",
                 "Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?",
             ),
+            (
+                "dpkg: error processing archive /var/cache/voco-update/9/voco_2_amd64.deb (--unpack):\r\n cannot copy extracted data for './usr/share/voco/blob' to '/usr/share/voco/blob.dpkg-new': failed to write (No space left on device)\r\nErrors were encountered while processing:\r\n /var/cache/voco-update/9/voco_2_amd64.deb\r\nE: Sub-process /usr/bin/dpkg returned an error code (1)",
+                "cannot copy extracted data for './usr/share/voco/blob' to '/usr/share/voco/blob.dpkg-new': failed to write (No space left on device).",
+            ),
+            (
+                "E: Unable to satisfy dependencies. Reached two conflicting assignments:\n   1. voco:amd64=2 is selected as an upgrade\n   2. voco:amd64=2 Depends libexample9 (>= 2)\n      but none of the choices are installable:\n      [no choices]",
+                "Unable to satisfy dependencies.",
+            ),
         ] {
             let (message, _) = fail(&format!("Reading package lists...\n{error}"));
             assert_eq!(
@@ -912,18 +938,22 @@ mod tests {
                 format!("The package manager couldn't install the update: {shown}")
             );
         }
-        // Output with no such line, as DNF's: the log has what it said.
-        let (message, logged) = fail("Problem: nothing provides libexample");
-        assert_eq!(
-            message,
-            "The package manager couldn't install the update: the package manager exited with exit status: 100."
-        );
-        assert!(
-            logged
-                .iter()
-                .any(|line| line.contains("Problem: nothing provides libexample")),
-            "{logged:?}"
-        );
+        // Output with no such line, as DNF's, or a dpkg that gave no reason
+        // where VOCO looks for it: the log has what it said.
+        for output in [
+            "Problem: nothing provides libexample",
+            "dpkg: error: 1 expected program not found in PATH or not executable\nE: Sub-process /usr/bin/dpkg returned an error code (2)",
+        ] {
+            let (message, logged) = fail(output);
+            assert_eq!(
+                message,
+                "The package manager couldn't install the update: the package manager exited with exit status: 100."
+            );
+            assert!(
+                logged.iter().any(|line| line.contains(output)),
+                "{logged:?}"
+            );
+        }
     }
 
     #[test]
