@@ -998,7 +998,30 @@ def suspend():
     q.click(640, 420); time.sleep(.6); good("suspend: a dictation works after sleeping in the middle of one") or good("suspend: the second dictation after that sleep")
 
 
-SCENARIOS = dict(hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access, fixes=fixes,
+def capslock():
+    """Caps Lock on during a dictation: do the last words come at once? On Debian 13's X11 session twice they came only after it was off again."""
+    traced = lambda on: me(f"systemctl --user {'set' if on else 'unset'}-environment VOCO_HOTKEY_TRACE{'=1' if on else ''} VOCO_PERFORMANCE_LOG{'=1' if on else ''}")
+    quit_voco(); traced(True); start_voco()
+    if not open_terminal(): return
+    now = lambda: float(me("python3 -c 'import time; print(time.monotonic())'")[1].split()[-1])
+    lines = lambda t: "\n".join(f"  {json.loads(l)['t']:.2f} {json.loads(l)['b']!r}" for l in me("cat /tmp/lab-term.jsonl 2>/dev/null")[1].splitlines() if l.startswith("{") and json.loads(l)["t"] >= t)
+    if SESSION == "x11": app("sh -c 'exec python3 /home/tester/guest/xmask.py > /tmp/lab-mask 2>&1'", "lab-mask")
+    for n, on in enumerate((False, True, True, False, True)):
+        me(f"rm -f {STATE}/hotkey-trace.jsonl")
+        if on: q.chord("caps_lock"); time.sleep(.6)
+        before = terminal_text(); t = now(); got, ref, live = dictate(terminal_text, SHORT); stopped = now(); time.sleep(5); late = terminal_text()[len(before):]
+        if on: q.chord("caps_lock")
+        time.sleep(4); later = terminal_text()[len(before):]; ok = live and wer(ref, got) <= .34 and got == later
+        check(f"capslock: with Caps Lock {'on' if on else 'off'} every word is there after Stop, dictation {n + 1}", ok, f"live={live} at once={got!r} 5 s later={late!r} and 4 s after that={later!r}")
+        if not ok or n < 2:
+            log(f"from {t:.2f}, read until {stopped:.2f}, what the terminal got:\n" + lines(t))
+            if SESSION == "x11": log("the X server's modifiers:\n" + "\n".join("  " + l for l in me("cat /tmp/lab-mask")[1].splitlines() if l[:1].isdigit() and float(l.split()[0]) >= t - 1))
+            me(f"tail -n 40 {STATE}/hotkey-trace.jsonl | cut -c1-260; ls -la {STATE}; tail -n 6 {STATE}/performance.jsonl | cut -c1-1500", quiet=False)
+            me("journalctl --user -b --no-pager --since '-40 s' | grep -i voco | grep -v libEGL | tail -25 | cut -c1-260", quiet=False)
+    me("systemctl --user stop lab-mask 2>/dev/null"); traced(False); close_terminal(); quit_voco(); start_voco()
+
+
+SCENARIOS = dict(capslock=capslock, hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access, fixes=fixes,
     held=lambda: held_key(), stops=lambda: busy_stops())
 
 

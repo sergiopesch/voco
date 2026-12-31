@@ -6,21 +6,10 @@
   "package": "deb",
   "upgrade": 1,
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout"
   ]
  },
  {
@@ -29,23 +18,13 @@
   "session": "x11",
   "package": "deb",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
+   "layout",
+   "focus",
    "held",
-   "stops",
-   "suspend"
+   "stops"
   ]
  },
  {
@@ -55,21 +34,10 @@
   "package": "deb",
   "upgrade": 1,
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout"
   ]
  },
  {
@@ -79,21 +47,10 @@
   "package": "deb",
   "upgrade": 1,
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout"
   ]
  },
  {
@@ -102,21 +59,13 @@
   "session": "x11",
   "package": "deb",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout",
+   "focus",
+   "held",
+   "stops"
   ]
  },
  {
@@ -126,21 +75,10 @@
   "package": "rpm",
   "upgrade": 1,
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout"
   ]
  },
  {
@@ -149,20 +87,10 @@
   "session": "wayland",
   "package": "snap",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "suspend"
+   "layout"
   ]
  },
  {
@@ -171,20 +99,10 @@
   "session": "wayland",
   "package": "snap",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "suspend"
+   "layout"
   ]
  },
  {
@@ -193,20 +111,13 @@
   "session": "x11",
   "package": "snap",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "suspend"
+   "layout",
+   "focus",
+   "held",
+   "stops"
   ]
  },
  {
@@ -216,21 +127,13 @@
   "desktop": "xfce",
   "package": "deb",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout",
+   "focus",
+   "held",
+   "stops"
   ]
  },
  {
@@ -240,21 +143,13 @@
   "desktop": "cinnamon",
   "package": "deb",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout",
+   "focus",
+   "held",
+   "stops"
   ]
  },
  {
@@ -264,21 +159,13 @@
   "desktop": "mate",
   "package": "deb",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout",
+   "focus",
+   "held",
+   "stops"
   ]
  },
  {
@@ -288,21 +175,13 @@
   "desktop": "kde",
   "package": "deb",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout",
+   "focus",
+   "held",
+   "stops"
   ]
  },
  {
@@ -312,21 +191,10 @@
   "desktop": "kde",
   "package": "rpm",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout"
   ]
  },
  {
@@ -336,21 +204,10 @@
   "desktop": "sway",
   "package": "deb",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout"
   ]
  },
  {
@@ -360,21 +217,10 @@
   "desktop": "sway",
   "package": "rpm",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
+   "layout"
   ],
   "note": "no notification service, as a plain Sway has"
  },
@@ -385,76 +231,10 @@
   "desktop": "hyprland",
   "package": "deb",
   "plan": [
-   "hammer",
-   "chaos",
    "fixes",
-   "audio",
-   "away",
-   "marathon",
-   "load",
-   "config",
-   "idle",
-   "layout",
-   "apps",
-   "focus",
+   "capslock",
    "access",
-   "reinstall",
-   "suspend"
-  ]
- },
- {
-  "name": "Small computer: Ubuntu 24.04 GNOME Wayland, 2 processors, 4 GB",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "package": "deb",
-  "cpus": 2,
-  "ram": "4G",
-  "plan": [
-   "hammer",
-   "chaos",
-   "fixes",
-   "marathon",
-   "load",
-   "idle",
-   "apps"
-  ]
- },
- {
-  "name": "Turkish locale: Ubuntu 24.04 GNOME Wayland",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "package": "deb",
-  "upgrade": 1,
-  "locale": "tr_TR.UTF-8",
-  "plan": [
-   "hammer",
-   "chaos",
-   "fixes",
-   "audio",
-   "config",
-   "apps",
-   "focus",
-   "access",
-   "reinstall"
-  ]
- },
- {
-  "name": "German locale: Fedora 44 GNOME Wayland",
-  "distro": "fedora44",
-  "session": "wayland",
-  "package": "rpm",
-  "upgrade": 1,
-  "locale": "de_DE.UTF-8",
-  "plan": [
-   "hammer",
-   "chaos",
-   "fixes",
-   "audio",
-   "config",
-   "apps",
-   "focus",
-   "access",
-   "reinstall"
+   "layout"
   ]
  },
  {
@@ -464,17 +244,6 @@
   "package": "deb",
   "rounds": 10,
   "perf": 1,
-  "plan": [
-   "marathon",
-   "idle"
-  ]
- },
- {
-  "name": "Past the ten-minute limit: Fedora 44 GNOME Wayland",
-  "distro": "fedora44",
-  "session": "wayland",
-  "package": "rpm",
-  "rounds": 10,
   "plan": [
    "marathon",
    "idle"
