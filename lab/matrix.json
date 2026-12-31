@@ -1,173 +1,18 @@
 [
  {
-  "name": "Sway fixed 1",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug",
-  "check": 1
- },
- {
-  "name": "Sway fixed 2",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug",
-  "check": 1
- },
- {
-  "name": "Sway fixed 3",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug",
-  "check": 1
- },
- {
-  "name": "Sway fixed 4",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug",
-  "check": 1
- },
- {
-  "name": "Sway fixed 5",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug",
-  "check": 1
- },
- {
-  "name": "Sway fixed 6",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug",
-  "check": 1
- },
- {
-  "name": "Sway fixed 7",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug",
-  "check": 1
- },
- {
-  "name": "Sway fixed 8",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug",
-  "check": 1
- },
- {
-  "name": "Sway fixed 9",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway fixed 10",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway fixed 11",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway fixed 12",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "stop_at_bad": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Soak Ubuntu 24.04 GNOME Wayland",
+  "name": "Snap Ubuntu 24.04 GNOME Wayland",
   "distro": "ubuntu2404",
   "session": "wayland",
-  "soak": 1,
-  "minutes": 30
+  "package": "snap",
+  "only_branch": 1,
+  "stops": 60
  },
  {
-  "name": "Soak Ubuntu 24.04 GNOME X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "soak": 1,
-  "minutes": 30
- },
- {
-  "name": "Soak Ubuntu 26.04 GNOME",
+  "name": "Snap Ubuntu 26.04 GNOME Wayland",
   "distro": "ubuntu2604",
   "session": "wayland",
-  "soak": 1,
-  "minutes": 30
- },
- {
-  "name": "Soak Debian 13 GNOME",
-  "distro": "debian13",
-  "session": "wayland",
-  "soak": 1,
-  "minutes": 30
- },
- {
-  "name": "Soak Fedora 44 GNOME",
-  "distro": "fedora44",
-  "session": "wayland",
-  "soak": 1,
-  "minutes": 30
- },
- {
-  "name": "Soak Ubuntu 24.04 Xfce",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "desktop": "xfce",
-  "soak": 1,
-  "minutes": 30
+  "package": "snap",
+  "only_branch": 1,
+  "stops": 60
  }
 ]

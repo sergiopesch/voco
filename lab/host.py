@@ -533,14 +533,14 @@ def stress():
 def journey_snap():
     """The Snap Store's VOCO, then the same snap with this branch's program mounted over its own."""
     rc, out = sh("snap install voco 2>&1; snap list voco; snap connections voco", timeout=600, quiet=False); check("snap install voco", rc == 0, out[-300:])
-    for label in ("store", "branch"):
+    for label in ("store", "branch")[LAB.get("only_branch", 0):]:
         if label == "branch":
             subprocess.run(["scp", "-q", *[x if x != "-p" else "-P" for x in SSH[1:]], f"{REPO}/out/voco", "root@127.0.0.1:/root/"], check=True)
             quit_voco(); me("rm -rf ~/snap/voco"); rc, out = sh("install -m755 /root/voco /var/lib/lab-voco; mount --bind /var/lib/lab-voco $(readlink -f /snap/voco/current)/usr/bin/voco; /usr/lib/snapd/snap-discard-ns voco; snap run --shell voco -c 'sha256sum $SNAP/usr/bin/voco'; sha256sum /root/voco", quiet=False)
             check("this branch's program runs in the snap", len(set(re.findall(r"[0-9a-f]{64}", out))) == 1, out)
         launch("/var/lib/snapd/desktop/applications/voco_voco.desktop", 40); setup(started=False)
         if SESSION == "wayland": time.sleep(2); me("dconf dump /org/gnome/settings-daemon/plugins/media-keys/", quiet=False)
-        suite("snap " + label, ("terminal", "editor", "browser")); suite(f"snap {label} long", ("terminal",), clips=([i for i in CLIPS][1:6],)); held_key(); busy_stops(); lock_test(); check("idle use", None, usage())
+        suite("snap " + label, ("terminal", "editor", "browser")); suite(f"snap {label} long", ("terminal",), clips=([i for i in CLIPS][1:6],)); held_key(); busy_stops(n=LAB.get("stops", 14)); rc, out = me("sleep 2; dconf dump /org/gnome/settings-daemon/plugins/media-keys/"); check("no shortcut with Shift is left", "voco-shift" not in out, out); lock_test(); check("idle use", None, usage())
     restart(); check("the snap starts at login", bool(wait("VOCO at login", voco_pid, 60))); time.sleep(8); suite("snap after a restart", ("terminal",))
     sh("journalctl -b --no-pager | grep -E 'apparmor=.DENIED.*voco' | tail -8; coredumpctl list --no-pager 2>/dev/null | tail -5", quiet=False)
 
