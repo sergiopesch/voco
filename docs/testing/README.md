@@ -195,7 +195,8 @@ has fifteen cases:
   size, stand in the middle of its work area, and accept its minimum size again
   a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
-  must stay in the tray.
+  must stay in the tray, and VOCO's window must ask for no keyboard from the
+  first time it is mapped.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; the two launch cases don't dictate.

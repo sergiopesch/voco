@@ -2977,6 +2977,21 @@ fn retire_legacy_input_service() {
     });
 }
 
+/// Tauri maps a visible window as it creates it, before the setup above it can
+/// say that the window asks for no keyboard. Where the hidden window stays
+/// mapped, it is created unmapped, and setup maps it.
+fn app_context() -> tauri::Context<tauri::Wry> {
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut context = tauri::generate_context!();
+    #[cfg(target_os = "linux")]
+    if !hidden_window_unmaps() {
+        for window in &mut context.config_mut().app.windows {
+            window.visible = false;
+        }
+    }
+    context
+}
+
 pub fn run() -> Result<(), String> {
     let single_instance_guard = match single_instance::acquire() {
         Ok(guard) => guard,
@@ -3193,6 +3208,8 @@ pub fn run() -> Result<(), String> {
 
             // Force WebView to load eagerly (required for Wayland)
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "linux")]
+                window_focus::before_first_map(&window);
                 let _ = window.show();
                 let _ = window.set_always_on_top(true);
                 let _ = set_click_through(&window, true);
@@ -3264,7 +3281,7 @@ pub fn run() -> Result<(), String> {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(app_context())
         .map_err(|error| error.to_string())?
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {

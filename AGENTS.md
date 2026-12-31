@@ -171,7 +171,13 @@ window that asks for no keyboard: when it has the keyboard as it hides, and
 when the keyboard arrives while it is hidden. GTK writes that zero only when
 focus-on-map changes and a present leaves its own time there, so VOCO writes
 it before each map, and asks for the hidden place again, since a window
-mapped again is placed anew. It does so every time the keyboard arrives:
+mapped again is placed anew. The first map is one of them: Tauri maps a
+visible window as it creates it, before setup, so on X11 VOCO creates the
+window unmapped (`app_context`) and setup maps it (`before_first_map`).
+Mapped by Tauri, it took the keyboard for 90 to 460 ms at every start under
+xfwm4, Marco, Muffin, Metacity, KWin, Openbox and Mutter alike, and what the
+person typed meanwhile was lost.
+The window gives the keyboard back every time it arrives:
 Mutter puts the hidden window next in line behind the window in front, and
 gives it the keyboard whenever that one closes. Never during a dictation,
 which needs the window mapped: a keyboard that arrived then is given back when
@@ -189,8 +195,8 @@ ignores that window's own request after it, so a popover opened next got no
 keyboard and never closed when the person turned away. The full-app
 `launcher` case covers the hand-back at Escape and at the arrivals after it,
 and what the window asks for once mapped, where no window manager runs and
-the X server passes the keyboard on, and `held-command` the one after a
-dictation.
+the X server passes the keyboard on, `held-command` the one after a
+dictation, and `autostart` the first map.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings

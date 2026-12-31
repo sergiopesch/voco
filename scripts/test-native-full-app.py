@@ -98,7 +98,8 @@ move does, must leave the popover telling the X server its own size and no other
 Settings, opened from that popover while such answers carry the popover's size, must keep
 its own size, stand in the middle of its workarea, and accept its minimum again a second later.
 autostart: the same start with DESKTOP_AUTOSTART_ID, as a login autostart has, must stay in
-the tray. Neither dictates.
+the tray, and VOCO's window must ask for no keyboard from the first time it is mapped.
+Neither dictates.
 """
 import collections
 import ctypes
@@ -395,12 +396,27 @@ def popover_shown():
     # least 200 px square; the popover is larger, and inside a workarea.
     return any(w['width'] * w['height'] >= 40000 and inside(w) for w in app_windows('--onlyvisible'))
 
+def user_time(xid):
+    """The time a window gives the window manager for the keyboard it asks for: 0 asks for none, None says nothing."""
+    def run(xlib, display):
+        xlib.XInternAtom.restype, xlib.XInternAtom.argtypes = ctypes.c_ulong, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        xlib.XGetWindowProperty.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_long, ctypes.c_long, ctypes.c_int,
+                                            ctypes.c_ulong] + [ctypes.c_void_p] * 5
+        kind, width, items, left = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong(), ctypes.c_ulong()
+        value = ctypes.POINTER(ctypes.c_ulong)()
+        # As an XA_CARDINAL (6).
+        xlib.XGetWindowProperty(display, int(xid), xlib.XInternAtom(display, b'_NET_WM_USER_TIME', 0), 0, 1, 0, 6, ctypes.byref(kind),
+                                ctypes.byref(width), ctypes.byref(items), ctypes.byref(left), ctypes.byref(value))
+        return int(value[0]) if items.value else None
+    return with_x_display(run)
+
 window_history = []
 def note_windows():
     """Record each change of VOCO's visible windows, for a launch case's evidence."""
-    windows = sorted((w['x'], w['y'], w['width'], w['height']) for w in app_windows('--onlyvisible'))
+    shown = app_windows('--onlyvisible')
+    windows = sorted((w['x'], w['y'], w['width'], w['height']) for w in shown)
     if not window_history or window_history[-1]['windows'] != windows:
-        window_history.append(dict(t=round(time.monotonic() - t0, 3), windows=windows))
+        window_history.append(dict(t=round(time.monotonic() - t0, 3), windows=windows, userTimes=[user_time(w['window']) for w in shown]))
     return False
 
 def check_ready_popover(description):
@@ -724,6 +740,10 @@ try:
             assert not requested and not counts()['launcher_activation_presented'], 'A login autostart was taken as a launcher click'
             assert not popover_shown(), 'A login autostart opened the popover'
             assert not counts()['interactive_surface_shown'], 'A login autostart showed a window'
+            # The window stays mapped, off-screen. Until it asked for no keyboard before its first map, every start
+            # took the person's keyboard for up to half a second under every window manager (window_focus.rs).
+            asked = [value for change in window_history for value in change['userTimes']]
+            assert asked and not any(value != 0 for value in asked), 'VOCO\'s window asked for the keyboard as it started: %r' % (window_history,)
             wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
             tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         # No idle recording: opening VOCO, or starting it in the tray, never captures.
