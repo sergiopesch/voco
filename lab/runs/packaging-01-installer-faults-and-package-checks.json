@@ -1,0 +1,9 @@
+{
+ "about": "Installing, updating and removing, first round. One computer has no VOCO: the guided installer meets missing tools, every kind of terminal, GitHub refused, silent, slow and cut off, full disks, a locked or broken package manager, unreachable package sources, a wrong password, no sudo rights and Ctrl+C; then it is run as a person does, and over an earlier release. The other has this branch's package: file modes, libraries, the distribution's checkers, removal while VOCO runs and dictates, purge, install again.",
+ "vms": [
+  {"name": "installer, Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland", "package": "none", "minutes": 115,
+   "packages": "nftables", "scenarios": ["packaging_install_faults", "packaging_install_journey", "packaging_install_upgrade"]},
+  {"name": "package, Fedora 44 GNOME Wayland", "distro": "fedora44", "session": "wayland", "package": "branch", "minutes": 80,
+   "packages": "nftables rpmlint desktop-file-utils appstream cpio", "scenarios": ["packaging_package"]}
+ ]
+}
