@@ -315,8 +315,10 @@ safely load `~/.config/voco/config.json`, or in the snap
 `~/snap/voco/current/.config/voco/config.json`. This happens when the file
 isn't valid JSON or has a value VOCO doesn't accept, or when the file or its
 folder is a symbolic link, even one that leads nowhere, or belongs to another
-user. If you keep your settings with your dotfiles, copy the file into place
-rather than linking it. VOCO fixes the permissions itself. On a first start
+user. It also happens when VOCO can't make the folder, as when your disk is full
+or `~/.config` belongs to another user. The panel names the file or folder, and
+for a mistake in the file its line. If you keep your settings with your
+dotfiles, copy the file into place rather than linking it. VOCO fixes the permissions itself. On a first start
 VOCO copies an older `~/.config/voice/config.json` if it finds one, and shows
 the panel when that file is a symbolic link, isn't a regular file or belongs to
 another user, or when `~/.config/voice` is a link to a folder that isn't there.

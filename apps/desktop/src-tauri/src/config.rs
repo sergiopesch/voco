@@ -677,7 +677,12 @@ fn load_at(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::error::Erro
     if !is_missing(path) {
         secure_private_regular_file(path)?;
         let content = fs::read_to_string(path)?;
-        let mut config: AppConfig = serde_json::from_str(&content)?;
+        let mut config: AppConfig = serde_json::from_str(&content).map_err(|error| {
+            format!(
+                "VOCO can't read {}: {error}. Correct that line, then try again.",
+                path.display()
+            )
+        })?;
         let read = serde_json::from_str::<serde_json::Value>(&content)?;
         // Retired settings are ignored on read and dropped by this save;
         // the microphone, shortcut and other current settings are kept, and
@@ -707,7 +712,8 @@ fn load_at(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::error::Erro
 }
 
 fn save_at(config: &AppConfig, path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    atomic_write(path, &serde_json::to_string_pretty(config)?)?;
+    atomic_write(path, &serde_json::to_string_pretty(config)?)
+        .map_err(|error| unwritable(path, &error))?;
     if let Err(error) = keep_copy(config, path) {
         warn!("Saved VOCO settings, but could not keep their copy: {error}");
     }
@@ -820,7 +826,7 @@ fn reset_config_file(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::e
                 "{RECOVERY_BACKUP}{}-{suffix}.json",
                 std::process::id()
             ));
-            fs::rename(path, &backup)?;
+            fs::rename(path, &backup).map_err(|error| unwritable(path, &error))?;
             Some(backup)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -838,7 +844,7 @@ fn reset_config_file(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::e
                 .into());
             }
         }
-        return Err(error.into());
+        return Err(unwritable(path, &error).into());
     }
 
     // The saved copy and the backups of earlier resets hold old settings too,
@@ -940,11 +946,34 @@ pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), 
 fn config_dir_in(base_dir: &std::path::Path) -> Result<PathBuf, std::io::Error> {
     let config_dir = base_dir.join(APP_DIR_NAME);
     // Of a link that leads nowhere, `create_dir_all` says only "File exists".
-    if is_missing(&config_dir) {
-        fs::create_dir_all(&config_dir)?;
+    if fs::symlink_metadata(&config_dir).is_err() {
+        fs::create_dir_all(&config_dir).map_err(|error| unwritable(&config_dir, &error))?;
     }
     secure_private_directory(&config_dir)?;
     Ok(config_dir)
+}
+
+/// Settings or their folder that VOCO couldn't write, as the person reads it.
+fn unwritable(path: &std::path::Path, cause: &std::io::Error) -> std::io::Error {
+    let why = why_unwritable(path.parent().unwrap_or(path), cause);
+    std::io::Error::new(
+        cause.kind(),
+        format!("VOCO can't write {}: {why}", path.display()),
+    )
+}
+
+/// Why VOCO couldn't write in `folder` and what to do, to follow a colon. The
+/// system's own words, "Permission denied (os error 13)", say neither where nor
+/// what to do. VOCO's own stay as they are.
+pub(crate) fn why_unwritable(folder: &std::path::Path, cause: &std::io::Error) -> String {
+    match cause.raw_os_error() {
+        Some(_) => format!(
+            "{}. Check that your disk has room and that {} belongs to you, then try again.",
+            cause.kind(),
+            folder.display()
+        ),
+        None => format!("{cause}."),
+    }
 }
 
 fn secure_private_directory(path: &std::path::Path) -> Result<(), std::io::Error> {
@@ -1487,6 +1516,67 @@ mod tests {
             0o600
         );
         let _ = fs::remove_dir_all(&test_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_voco_cannot_read_or_write_name_the_file_and_what_to_do() {
+        let root = std::env::temp_dir().join(format!("voco-config-words-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        // A file where a folder must go fails for root too, as a folder of
+        // root's or a full disk fails for the person.
+        let file = root.join("file");
+        fs::write(&file, "").unwrap();
+        let unwritable = |path: &std::path::Path, why: &str| {
+            format!(
+                "VOCO can't write {}: {why}. Check that your disk has room and that {} belongs \
+                 to you, then try again.",
+                path.display(),
+                path.parent().unwrap().display()
+            )
+        };
+        let path = file.join("config.json");
+        let saved = save_at(&AppConfig::default(), &path).unwrap_err();
+        assert_eq!(
+            saved.to_string(),
+            unwritable(&path, "entity already exists")
+        );
+        let unmounted = root.join("unmounted");
+        std::os::unix::fs::symlink(root.join("gone"), &unmounted).unwrap();
+        for (base_dir, why) in [
+            (&file, "not a directory"),
+            (&unmounted, "entity already exists"),
+        ] {
+            let folder = config_dir_in(base_dir).unwrap_err();
+            assert_eq!(
+                folder.to_string(),
+                unwritable(&base_dir.join(APP_DIR_NAME), why)
+            );
+        }
+        for (code, why) in [
+            (libc::EACCES, "permission denied"),
+            (libc::ENOSPC, "no storage space"),
+        ] {
+            let told = super::unwritable(&path, &std::io::Error::from_raw_os_error(code));
+            assert_eq!(told.to_string(), unwritable(&path, why));
+        }
+
+        let path = root.join("config.json");
+        fs::write(
+            &path,
+            "{\"hotkey\": \"Alt+D\",\n \"myWords\": [\"A\" \"B\"]}",
+        )
+        .unwrap();
+        assert_eq!(
+            load_at(&path).unwrap_err().to_string(),
+            format!(
+                "VOCO can't read {}: expected `,` or `]` at line 2 column 18. Correct that line, \
+                 then try again.",
+                path.display()
+            )
+        );
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[cfg(unix)]

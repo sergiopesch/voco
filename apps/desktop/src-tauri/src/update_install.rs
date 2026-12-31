@@ -12,9 +12,7 @@ use crate::update_verify::{self, PackageKind, VerifyError, Version};
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
-#[cfg(test)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -401,15 +399,10 @@ fn run(app: &tauri::AppHandle, kind: PackageKind, version: Version, cancel: &Can
         version: name.clone(),
         message: format!("{message} Nothing was installed. {MANUAL}"),
     };
-    let folder = match update_download::folder(&crate::xdg_state_home())
-        .and_then(|folder| update_download::clear(&folder).map(|()| folder))
-    {
+    let folder = match empty_folder(&crate::xdg_state_home()) {
         Ok(folder) => folder,
-        Err(error) => {
-            emit(
-                app,
-                failed(format!("VOCO couldn't prepare its update folder: {error}.")),
-            );
+        Err(message) => {
+            emit(app, failed(message));
             with_gate(Gate::abandon);
             return false;
         }
@@ -507,6 +500,16 @@ fn program_replaced(running: &Path, installed: &Path) -> bool {
     std::fs::metadata(installed).map_or(true, |installed| {
         (installed.dev(), installed.ino()) != (running.dev(), running.ino())
     })
+}
+
+/// The download's private folder with nothing in it, or why there is none.
+fn empty_folder(state_home: &Path) -> Result<PathBuf, String> {
+    update_download::folder(state_home)
+        .and_then(|folder| update_download::clear(&folder).map(|()| folder))
+        .map_err(|error| {
+            let why = crate::config::why_unwritable(&state_home.join("voco"), &error);
+            format!("VOCO couldn't prepare its update folder: {why}")
+        })
 }
 
 enum Stop {
@@ -757,6 +760,24 @@ mod tests {
             assert!(unavailable_reason(false, build, Some(PackageKind::Deb)).is_some());
         }
         assert!(unavailable_reason(false, installed, None).is_some());
+    }
+
+    #[test]
+    fn an_update_folder_voco_cannot_use_says_which_and_what_to_do() {
+        // A file where a folder must go fails for root too, as a folder of
+        // root's fails for the person.
+        let state = std::env::temp_dir().join(format!("voco-no-update-{}", std::process::id()));
+        std::fs::write(&state, "").unwrap();
+        let told = empty_folder(&state);
+        std::fs::remove_file(&state).unwrap();
+        assert_eq!(
+            told.unwrap_err(),
+            format!(
+                "VOCO couldn't prepare its update folder: not a directory. Check that your disk \
+                 has room and that {}/voco belongs to you, then try again.",
+                state.display()
+            )
+        );
     }
 
     #[test]
