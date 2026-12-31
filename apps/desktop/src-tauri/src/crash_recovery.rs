@@ -52,6 +52,21 @@ fn valid_entry(entry: &Entry) -> bool {
     safe_id(&entry.id) && entry.text.len() <= MAX_TEXT && entry.created_at <= 8_640_000_000_000_000
 }
 
+/// Opens the state root. It may be a link `user` made, as to another volume;
+/// one another user planted there is never followed.
+fn open_root(root: &Path, user: u32) -> std::io::Result<File> {
+    let link = fs::symlink_metadata(root)?;
+    let follow = if link.is_symlink() && link.uid() == user {
+        0
+    } else {
+        libc::O_NOFOLLOW
+    };
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(follow | libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(root)
+}
+
 fn private_child(parent: &File, name: &CStr) -> Result<File, String> {
     // All child operations stay anchored to an open directory and never follow links.
     let made = unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) };
@@ -94,10 +109,7 @@ impl Journal {
         // through their parent's descriptor without following links, must be ours
         // and are kept 0700; another writer can only remove or replace one, and a
         // replacement is refused.
-        let parent = fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC)
-            .open(root)
+        let parent = open_root(root, crate::browser_socket::effective_uid())
             .map_err(|_| "Cannot open state directory")?;
         let app = private_child(&parent, c"voco")?;
         let directory = private_child(&app, c"crash-recovery")?;
@@ -660,6 +672,50 @@ mod tests {
         fs::remove_file(&directory).unwrap();
         fs::write(&directory, b"").unwrap();
         assert!(Journal::open(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_state_home_the_person_linked_elsewhere_keeps_the_journal() {
+        let root = root();
+        let (target, link) = (root.join("volume"), root.join("state"));
+        fs::create_dir(&target).unwrap();
+        symlink(&target, &link).unwrap();
+        let mut journal = Journal::open(&link).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal
+            .update(ID, 1, "Linked state fixture".into())
+            .unwrap();
+        drop(journal);
+        assert_eq!(
+            Journal::open(&link).unwrap().recovered[0].text,
+            "Linked state fixture"
+        );
+        let app = target.join("voco");
+        let directory = app.join("crash-recovery");
+        for path in [&app, &directory] {
+            assert_eq!(fs::symlink_metadata(path).unwrap().mode() & 0o777, 0o700);
+        }
+        // Inside it, a link in place of either of VOCO's own folders is refused.
+        for path in [&directory, &app] {
+            let elsewhere = root.join("elsewhere");
+            fs::rename(path, &elsewhere).unwrap();
+            symlink(&elsewhere, path).unwrap();
+            assert!(Journal::open(&link).is_err());
+            fs::remove_file(path).unwrap();
+            fs::rename(&elsewhere, path).unwrap();
+        }
+        assert_eq!(Journal::open(&link).unwrap().recovered.len(), 1);
+        // To anyone but the link's owner, it is a link another user planted.
+        let user = fs::symlink_metadata(&link).unwrap().uid();
+        assert!(open_root(&link, user).is_ok());
+        assert!(open_root(&link, user + 1).is_err());
+        assert!(open_root(&target, user + 1).is_ok());
+        // A link to nothing, or to a file, is no state home.
+        fs::remove_dir_all(&target).unwrap();
+        assert!(Journal::open(&link).is_err());
+        fs::write(&target, b"").unwrap();
+        assert!(Journal::open(&link).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

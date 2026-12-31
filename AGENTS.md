@@ -1155,7 +1155,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   window loads.
 - The journal is owner-only, bounded, local and text only, never audio. Keep
   earlier entries until the user discards them: at most five, the oldest evicted
-  by a sixth. Without a checkpoint dictation continues and notifies.
+  by a sixth. Without a checkpoint dictation continues and notifies. The state
+  home that holds it may be a link the user made, as to another volume; a link
+  another user made there, or any link inside it, is refused.
 
 ### Privacy and logs
 
