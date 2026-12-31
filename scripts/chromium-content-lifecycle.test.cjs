@@ -109,6 +109,25 @@ function fixture(clock = Date) {
   assert.notEqual(triggers[1].token, triggers[0].token);
   assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [triggers[0].token]);
 }
+{
+  // A press in another tab before VOCO claims this field takes its place, and VOCO never answers this one.
+  let now = Date.now();
+  const { messages, hotkey, receive } = fixture({ now: () => now });
+  const sent = type => messages.filter(message => message.type === type).map(message => message.token);
+  hotkey();
+  const [first] = sent('trigger');
+  now += 2_000; hotkey();
+  assert.deepEqual(sent('stop'), [first], 'a press stops a start that VOCO can still claim');
+  now += 1; hotkey();
+  assert.equal(sent('trigger').length, 2, 'a press starts a new dictation once the unanswered one can no longer be claimed');
+  const [, second] = sent('trigger');
+  const { documentId } = messages.find(message => message.type === 'trigger');
+  assert.equal(receive({ protocol: 1, type: 'claim', token: second, documentId, sequence: 0, expectedCommittedCharacters: 0,
+    expiresAt: now + 1500 }).outcome, 'applied');
+  now += 60_000; hotkey();
+  assert.deepEqual(sent('stop'), [first, second], 'a press stops a claimed dictation however long it has run');
+  assert.equal(sent('trigger').length, 2);
+}
 console.log('Chromium content lifecycle regression passed');
 
 {

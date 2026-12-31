@@ -61,7 +61,9 @@
     if (!armed || !event.isTrusted || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || !typesV(event)) return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (event.repeat) return;
-    if (session && !session.finished) { send({type: 'stop', token: session.token}); return; }
+    // Past its time an unclaimed trigger can't become a recording, and VOCO never answers one that another
+    // tab's followed before the claim: every press here would then ask to stop a recording that isn't there.
+    if (session && !session.finished && (session.claimed || Date.now() <= session.expires)) { send({type: 'stop', token: session.token}); return; }
     const element = document.activeElement;
     if (!document.hasFocus() || !eligible(element) || element.value.length > MAX_TOTAL) return;
     observer.takeRecords(); // This shortcut authorizes the current tree, not earlier edits.
