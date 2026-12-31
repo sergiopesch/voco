@@ -138,6 +138,10 @@ worker doesn't start. The worker gets only the variables it reads (`ENVIRONMENT`
 in `worker_sandbox.rs`), none of the session's bus, display or agent addresses;
 the full-application test checks the running worker's environment and filter. The worker has 30 seconds to report ready and 10 seconds for each response, and a response line
 may be at most 1 MiB. VOCO warms the worker at startup before it reports ready.
+When that fails, the tray and panel read **Speech model needs attention**, and
+dictation stays available: the next start creates a worker, and one that works
+clears the warning. Each is reported while its exchange holds the mutex, so a
+start that waited behind the failed warm-up has the last word.
 The runtime needs AVX2, FMA and F16C, so `processor.rs` reads the first
 `flags` line of `/proc/cpuinfo` once. When one is missing, no worker starts:
 startup notifies once, the tray and panel read **Processor not supported**, and

@@ -97,8 +97,9 @@ pub struct RuntimeStatusSnapshot {
     pub cursor_delivery: CursorDeliveryState,
     pub cursor_required: bool,
     pub cursor_setup_state: String,
-    // Rust's startup thread owns model readiness. A renderer snapshot always
-    // arrives as Checking, so both runtime transitions keep this field.
+    // Rust owns model readiness: the startup warm-up sets it, and any later
+    // start that works. A renderer snapshot always arrives as Checking, so both
+    // runtime transitions keep this field.
     #[serde(skip)]
     model_download_status: ModelDownloadStatus,
 }
@@ -738,6 +739,10 @@ pub fn update_model_download_status(app: &tauri::AppHandle, status: ModelDownloa
         error!("Failed to lock tray state while updating model download status");
         return;
     };
+    // Every start that works reports Ready: only a change needs a refresh.
+    if tray_state.runtime.model_download_status == status {
+        return;
+    }
     tray_state.runtime.model_download_status = status;
     drop(tray_state);
     refresh_tray(app);

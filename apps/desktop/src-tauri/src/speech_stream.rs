@@ -1,4 +1,5 @@
 //! Speech worker bridge: an explicit local executable, bounded IPC and reaping.
+use crate::tray::{update_model_download_status, ModelDownloadStatus};
 use serde_json::Value;
 use std::time::Instant;
 use std::{
@@ -189,13 +190,32 @@ fn with_configured_settings(
     request
 }
 
-fn exchange(request: Value) -> Result<Value, String> {
+fn exchange(request: Value, report: impl FnOnce(ModelDownloadStatus)) -> Result<Value, String> {
     // Never start a worker the processor can't run.
     if let Some(problem) = crate::processor::speech_problem() {
         return Err(problem.into());
     }
-    let mut guard = WORKER.lock().map_err(|_| "worker lock failed")?;
-    exchange_with_worker(request, &mut guard, Worker::start)
+    exchange_in_slot(request, &WORKER, Worker::start, report)
+}
+
+fn exchange_in_slot(
+    request: Value,
+    slot: &Mutex<Option<Worker>>,
+    create_worker: impl FnOnce() -> Result<Worker, String>,
+    report: impl FnOnce(ModelDownloadStatus),
+) -> Result<Value, String> {
+    let warmup = request["op"] == "warmup";
+    let start = request["op"] == "start";
+    let mut guard = slot.lock().map_err(|_| "worker lock failed")?;
+    let result = exchange_with_worker(request, &mut guard, create_worker);
+    // Still holding the slot: a start waiting behind a failed warm-up creates
+    // the next worker, and its Ready must come after this Failed.
+    match &result {
+        Ok(_) if warmup || start => report(ModelDownloadStatus::Ready),
+        Err(_) if warmup => report(ModelDownloadStatus::Failed),
+        _ => {}
+    }
+    result
 }
 
 fn exchange_with_worker(
@@ -260,17 +280,17 @@ fn exchange_with_worker(
 }
 // Backend startup owns eager warmup. Session starts use the same serialized
 // worker slot, so an early recording cannot create a second model process.
-pub(crate) fn warmup() -> Result<(), String> {
+pub(crate) fn warmup(app: &tauri::AppHandle) -> Result<(), String> {
     let request = serde_json::json!({"op": "warmup"});
     let metadata = request_metadata(&request);
     let started = Instant::now();
-    let result = exchange(request);
+    let result = exchange(request, |status| update_model_download_status(app, status));
     crate::performance::speech_exchange(&metadata, &result, started.elapsed());
     result.map(|_| ())
 }
 
 #[tauri::command]
-pub async fn speech_stream(request: Value) -> Result<Value, String> {
+pub async fn speech_stream(app: tauri::AppHandle, request: Value) -> Result<Value, String> {
     if request["op"] == "quality" {
         crate::performance::speech_quality(&request)?;
         return Ok(serde_json::json!({"logged":true}));
@@ -294,7 +314,7 @@ pub async fn speech_stream(request: Value) -> Result<Value, String> {
         );
         let metadata = request_metadata(&request);
         let started = Instant::now();
-        let result = exchange(request);
+        let result = exchange(request, |status| update_model_download_status(&app, status));
         crate::performance::speech_exchange(&metadata, &result, started.elapsed());
         result
     })
@@ -509,6 +529,44 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn a_start_that_works_after_a_failed_warmup_reports_the_model_ready() {
+        let slot = Mutex::new(None);
+        let statuses = std::cell::RefCell::new(Vec::new());
+        let report = |status| statuses.borrow_mut().push(status);
+        let timed_out = || Err("worker warm-up timed out".into());
+        let start = serde_json::json!({"op":"start", "session":"fixture", "seq":0});
+
+        let warmup = serde_json::json!({"op":"warmup"});
+        assert!(exchange_in_slot(warmup, &slot, timed_out, report).is_err());
+        assert!(exchange_in_slot(start.clone(), &slot, timed_out, report).is_err());
+        assert_eq!(*statuses.borrow(), [ModelDownloadStatus::Failed]);
+
+        let create = || Ok(live_worker(Default::default(), false));
+        exchange_in_slot(start, &slot, create, report).unwrap();
+        assert_eq!(
+            *statuses.borrow(),
+            [ModelDownloadStatus::Failed, ModelDownloadStatus::Ready]
+        );
+    }
+
+    #[test]
+    fn a_failed_warmup_is_reported_before_a_waiting_start_gets_the_worker_slot() {
+        let slot = Mutex::new(None);
+        let mut slot_was_held = false;
+        let result = exchange_in_slot(
+            serde_json::json!({"op":"warmup"}),
+            &slot,
+            || Err("worker warm-up timed out".into()),
+            |status| {
+                assert_eq!(status, ModelDownloadStatus::Failed);
+                slot_was_held = slot.try_lock().is_err();
+            },
+        );
+        assert!(result.is_err());
+        assert!(slot_was_held, "a start could report Ready before Failed");
     }
 
     #[test]

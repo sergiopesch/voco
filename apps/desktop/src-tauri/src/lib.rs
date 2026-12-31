@@ -1594,9 +1594,8 @@ fn prepare_model_at_startup(app: &tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
     info!("Preparing bundled Nemotron streaming model at startup");
-    speech_stream::warmup()?;
+    speech_stream::warmup(app)?;
     info!("Bundled Nemotron streaming model ready");
-    tray::update_model_download_status(app, tray::ModelDownloadStatus::Ready);
     Ok(())
 }
 
@@ -3182,10 +3181,6 @@ pub fn run() -> Result<(), String> {
             let model_handle = app.handle().clone();
             std::thread::spawn(move || {
                 if let Err(error) = prepare_model_at_startup(&model_handle) {
-                    tray::update_model_download_status(
-                        &model_handle,
-                        tray::ModelDownloadStatus::Failed,
-                    );
                     error!("Selected speech model startup failed: {error}");
                 }
             });
