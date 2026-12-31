@@ -208,7 +208,12 @@ decoding, adds a bias to the pieces that continue a listed phrase. Without
 entries the start goes through `bench_start` as before, so recognition is
 unchanged. The worker then writes each listed occurrence as listed, comparing
 words without case or accents and joining words the recognizer split, before
-spelling, which never converts a listed occurrence. A taught version matches
+spelling, which never converts a listed occurrence. Words heard apart that the
+entry has as one stay as said when one of them is a small everyday word, such as
+the "a" in "a very" with Avery listed, and so does "am" with a.m. listed. Single
+letters, "A I" for AI, are still joined, and so are words with a capital the
+start of a sentence doesn't explain, as in "Linked In": there the recognizer
+wrote a name. A taught version matches
 the same way and writes its entry, or the one word of it it was taught for; it
 is never boosted, and full stops never join its words. Of the versions a list
 can't hold, a hand-edited one or one that matches an entry or an earlier

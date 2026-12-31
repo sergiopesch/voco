@@ -21,6 +21,13 @@ class WorkerMyWordsTests(unittest.TestCase):
         self.assertFalse(any({'text', 'transcript', 'audio', 'words', 'phrases', 'my_words'} & row.keys() for row in rows))
         self.assertFalse(any('GitHub' in str(value) for row in rows for value in row.values()))
 
+    def test_an_everyday_phrase_is_pasted_as_said_not_as_a_listed_name(self):
+        responses, _ = session(['That is a', 'That is a very', 'That is a very good idea', 'That is a very good idea Av'],
+                               'That is a very good idea, Avery.', words=['Avery'])
+        self.assertEqual([response['text'] for response in responses],
+                         [None, 'That is ', None, 'That is a very good idea', 'That is a very good idea ',
+                          'That is a very good idea, Avery.'])
+
     def test_a_start_without_words_is_as_recognised(self):
         responses, rows = session(self.HYPOTHESES, self.FINAL)
         self.assertEqual(session.model.phrases, [])

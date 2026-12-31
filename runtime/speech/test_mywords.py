@@ -1,4 +1,7 @@
 """My words: listed spellings, the list rules and append-only pushes."""
+import json
+import lzma
+from pathlib import Path
 import random
 import sys
 import unicodedata
@@ -62,6 +65,54 @@ class RestoreTests(unittest.TestCase):
                 self.assertEqual(written(words, heard), expected)
         restored, _, settled = words.restore('we met at St.', final=False)
         self.assertEqual(restored[:settled], 'we met at ')
+
+    def test_everyday_phrases_are_not_run_together_into_an_entry(self):
+        cases = {
+            'Avery': ('That is a very good idea.', 'A very good idea.', "It's a very's"),
+            'Justin': ('Keep it just in case, it arrived just in time.', 'Just in case.'),
+            'Isa': ('This is a test and it is a good one.', 'Is a test due?'),
+            'Asher': ('Ask her as her manager.',),
+            'Landon': ('We land on Friday.', 'Land on it.'),
+            'Usher': ('Tell us her name.',),
+            'Ami': ('Where am I? Am I late?',),
+            'WeWork': ('This is where we work.', 'We work late.'),
+            'setup': ('I set up the printer.',),
+            'Justin Case': ('Keep it just in case.',),
+            'Ina.': ('It is in a box.',),
+            # Full stops missing from the words heard run them together too.
+            'a.m.': ('I am sure I am free.', 'Am I late?'),
+            'U.S.': ('Let us know. Us too.',),
+        }
+        for term, phrases in cases.items():
+            for heard in phrases:
+                with self.subTest(term=term, heard=heard):
+                    self.assertEqual(Words([term]).restore(heard, final=True), (heard, [], len(heard)))
+
+    def test_an_entry_heard_as_a_name_or_a_compound_is_still_joined(self):
+        cases = {
+            # VOCO's recognizer splits the compounds it doesn't know this way.
+            'schooldays': ('my school days ended', 'my schooldays ended'),
+            'Tunafish': ('a tuna fish salad', 'a Tunafish salad'),
+            'Tailscale': ('we run tail scale here', 'we run Tailscale here'),
+            'PipeWire': ('we run pipe wire here', 'we run PipeWire here'),
+            'plugin': ('a plug-in and a Plug-in', 'a plugin and a plugin'),
+            # A capital the sentence doesn't explain is the recognizer writing a name.
+            'LinkedIn': ('we use Linked In. Linked In too', 'we use LinkedIn. LinkedIn too'),
+            'MySQL': ('fix my SQL', 'fix MySQL'),
+            'Avery': ('I met Avery, avery and A Very', 'I met Avery, Avery and Avery'),
+            # Letters said one by one.
+            'AI': ('A I is here, so is A I', 'AI is here, so is AI'),
+            'Paris': ('p a r i s', 'Paris'),
+            # The entry's own words are heard as they are listed.
+            'Isle of Man': ('the isle of man', 'the Isle of Man'),
+            'On-call': ('I am on call', 'I am On-call'),
+            'House of Wayland': ('the house of way land', 'the House of Wayland'),
+            'a.m.': ('nine a.m., nine a. m., nine A M and nine AM', 'nine a.m., nine a.m., nine a.m. and nine a.m.'),
+            'U.S.': ('the US, the U S. US news', 'the U.S., the U.S. U.S. news'),
+        }
+        for term, (heard, expected) in cases.items():
+            with self.subTest(term=term, heard=heard):
+                self.assertEqual(written(Words([term]), heard), expected)
 
     def test_an_apostrophe_after_a_listed_word_waits_for_what_follows(self):
         words = Words(['can', 'GitHub'])
@@ -149,6 +200,13 @@ class TaughtTests(unittest.TestCase):
         words = Words(['José', 'José García'], [{'heard': 'Hosay', 'writes': 'José'}])
         self.assertEqual(written(words, 'Hosay Garcia and Hosay'), 'José García and José')
 
+    def test_a_taught_version_is_not_run_together_from_an_everyday_phrase(self):
+        words = Words(['Aoife', 'Aoife Byrne'], [{'heard': 'Ifa', 'writes': 'Aoife'}])
+        self.assertEqual(written(words, 'Ask if a friend of Ifa knows Ifa Byrne'), 'Ask if a friend of Aoife knows Aoife Byrne')
+        # Taught as an everyday phrase, it is written wherever that is heard.
+        words = Words(['Aoife', 'Aoife Byrne'], [{'heard': 'if a', 'writes': 'Aoife'}])
+        self.assertEqual(written(words, 'Ask if a friend of if a Byrne knows'), 'Ask Aoife friend of Aoife Byrne knows')
+
     def test_a_version_belongs_to_the_entry_it_writes_whole(self):
         # "Siobhán" is a word of the first entry, but the version was taught for the second.
         versions = [{'heard': f'version{index}', 'writes': 'Siobhán'} for index in range(MAX_HEARD)]
@@ -235,8 +293,11 @@ class StabilityTests(unittest.TestCase):
         punctuation = ['', '', '', ',', '.', '?']
         vocabulary += ["can't", "github's", "can"]
         vocabulary += ['shi', 'von', 'Shivon']
+        vocabulary += ['very', 'Very', 'is', 'in', 'am', 'AM', 'A', 'I', 'plug-in']
         taught = [{'heard': 'Shi von', 'writes': 'Siobhán'}, {'heard': 'new zeal', 'writes': 'New Zealand'}]
-        for words in (self.words, Words(LIST + ['St. Ives', 'Acme Inc.', 'can']), Words(LIST, taught)):
+        everyday = ['Avery', 'Isa', 'Ina', 'a.m.', 'AI', 'Isaac Avery', 'plugin']
+        for words in (self.words, Words(LIST + ['St. Ives', 'Acme Inc.', 'can']), Words(LIST, taught),
+                      Words(LIST + everyday, taught + [{'heard': 'is in', 'writes': 'Isaac'}])):
             for _ in range(400):
                 final = ' '.join(rng.choice(vocabulary) + rng.choice(punctuation) for _ in range(rng.randint(1, 9)))
                 done = written(words, final)
@@ -245,6 +306,39 @@ class StabilityTests(unittest.TestCase):
                     self.assertTrue(pushed.startswith(previous), (final, previous, pushed))
                     self.assertTrue(done.startswith(pushed), (final, pushed, done))
                     previous = pushed
+
+
+class BenchmarkTests(unittest.TestCase):
+    """Nemotron's own hypotheses from the October 2026 benchmark at VOCO's step."""
+    # Nobody in the benchmark says these names, and each is two words somebody says.
+    NAMES = ['Avery', 'Justin', 'Isa', 'Ina', 'Asa', 'Ona', 'Ora', 'Bea', 'Asher', 'Landon', 'Weston', 'a.m.', 'U.S.']
+    # Words somebody does say, each of which Nemotron writes as two.
+    COMPOUNDS = ['crosstrees', 'snubnosed', 'schooldays', 'roomfellow', 'tunafish']
+
+    def setUp(self):
+        run = Path(__file__).resolve().parents[2] / 'research/engine-benchmark-2026-10/results/runs/nemo-en-r6.jsonl.xz'
+        if not run.is_file():
+            self.skipTest('the benchmark results are not beside this runtime')
+        with lzma.open(run, 'rt') as rows:
+            self.utterances = [row for row in map(json.loads, rows) if 'steps' in row]
+
+    def test_ordinary_speech_stays_as_said_and_split_compounds_are_still_joined(self):
+        self.assertEqual(len(self.utterances), 311)
+        names, compounds, joined = Words(self.NAMES), Words(self.COMPOUNDS), []
+        for utterance in self.utterances:
+            final = utterance['final']
+            self.assertEqual(written(names, final), final)
+            previous = ''
+            for step in utterance['steps']:
+                if len(step) < 4:
+                    continue
+                restored, _, settled = names.restore(step[2], final=False)
+                self.assertTrue(restored[:settled].startswith(previous) and final.startswith(restored[:settled]),
+                                (previous, restored[:settled], final))
+                previous = restored[:settled]
+            restored, listed, _ = compounds.restore(final, final=True)
+            joined += [restored[start:end] for start, end in listed]
+        self.assertEqual(sorted(joined), sorted(self.COMPOUNDS))
 
 
 class ListRuleTests(unittest.TestCase):

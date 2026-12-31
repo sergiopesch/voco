@@ -37,8 +37,11 @@ setup and pull requests.
 - My words is the user's list of up to 100 names and terms, each at most four
   words. The recognizer leans toward the listed words, and the worker writes
   each occurrence the way it is listed, matching without case, accents, or the
-  spaces and hyphens inside a term. Spelling never converts a listed word. An
-  empty list leaves recognition exactly as it is without the feature.
+  spaces and hyphens inside a term. It joins the pieces of a word the recognizer
+  split, such as "pipe wire" for PipeWire, but leaves an everyday phrase with a
+  small word in it, such as "a very" with Avery listed, as said. Spelling never
+  converts a listed word. An empty list leaves recognition exactly as it is
+  without the feature.
 - Say it checks one entry: VOCO listens once and shows, in its own window only,
   what it heard. When it heard the entry wrong, the user can teach VOCO that
   version, without the punctuation around it: up to five for each entry, each at
