@@ -21,7 +21,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `virtual_keyboard.rs` — VOCO's uinput keyboard for Wayland paste keys: one device per process with only Shift and Insert, 12 ms between key events, and on Cinnamon Shift held until the app has read the paste, the right one where the layout calls for it.
 - `hyprland_keys.rs` — Paste keys sent by Hyprland itself: `sendshortcut` over its command socket, in its hyprlang or Lua form.
 - `wayland_keyboard.rs` — VOCO's keyboard inside Sway, of the virtual keyboard protocol, with the seat's keymap and its own modifiers; and, on Cinnamon, the seat's keymap for `paste_keymap.rs`.
-- `paste_keymap.rs` — which Shift key makes Shift+Insert in a keymap, if either does, asked of libxkbcommon, and which lock keys are on, from the keyboards' lights.
+- `paste_keymap.rs` — Which Shift key makes Shift+Insert in a keymap, if either does, asked of libxkbcommon, and which lock keys are on, from the keyboards' lights.
 - `kwin_keystate.rs` — The modifiers KWin says are held, from one object of `org_kde_kwin_keystate` and a thread that keeps its last state.
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.
 - `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the held modifiers, once more just before Insert.
@@ -433,8 +433,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `package-lock.json`, `.nvmrc` — Pinned npm dependencies, and Node 24.
 - `.editorconfig`, `.gitattributes`, `.gitignore` — Editor settings, LF line endings with byte-exact vendored files and notices, and ignored paths.
 - `.github/workflows/ci.yml` — CI on pull requests and pushes to the default branch.
-- `.github/dependabot.yml` — Weekly Cargo, npm and GitHub Actions updates, holding x11rb at the version global-hotkey builds.
+- `.github/dependabot.yml` — Weekly Cargo, npm and GitHub Actions updates, holding x11rb at the version global-hotkey builds and soup3 at the one webkit2gtk uses.
 - `.github/CODEOWNERS`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/*` — Review owner, pull request template and issue forms.
+- `.claude/commands/` — `/triage` and `/fix-issue`, the routines for [feedback and issues](../issue-process.md).
 - `docs/` — Documentation; the [index](../README.md) lists every guide.
 
 ## Command line

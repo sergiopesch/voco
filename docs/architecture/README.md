@@ -882,10 +882,10 @@ the model.
   the 99th percentile. Elsewhere on Wayland VOCO's own keyboard types, or
   Hyprland's keys, or VOCO's keyboard in Sway, and in the snap GNOME's portal,
   whenever the companion isn't attached.
-- **xclip on GNOME's XWayland.** GNOME lacks the wlroots data-control protocol,
-  and `wl-copy`'s temporary focus surface can stall under focus-stealing
-  prevention. XWayland bridges the clipboard without a focus-taking surface, so
-  on GNOME with a `DISPLAY` VOCO sets both selections through xclip. Keys still
+- **xclip through XWayland on GNOME and Cinnamon.** Both lack the wlroots
+  data-control protocol, and `wl-copy`'s temporary focus surface can stall under
+  focus-stealing prevention. XWayland bridges the clipboard without a focus-taking
+  surface, so on either, with a `DISPLAY`, VOCO sets both selections through xclip. Keys still
   go through the companion, GNOME's portal in the snap, or VOCO's virtual
   keyboard.
 - **No focus probe or per-app routing.** Each chunk goes to whatever has focus

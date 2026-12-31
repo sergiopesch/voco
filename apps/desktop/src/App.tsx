@@ -183,7 +183,7 @@ function ResizeHandles() {
 }
 
 /** How long after the popover is shown an X11 focus loss doesn't close it. */
-export const POPOVER_FOCUS_SETTLE_MS = 600;
+const POPOVER_FOCUS_SETTLE_MS = 600;
 
 export function App() {
   const nativeMicrophone = useNativeCaptureSettings();
