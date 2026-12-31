@@ -364,7 +364,10 @@ pub fn update_install_availability() -> Availability {
     }
 }
 
-/// Start installing `version`. Returns at once; events report the rest.
+/// Start installing `version`; events report the rest. It runs on the GTK main
+/// thread, as `cancel_update_install` does, although `package_kind` can ask two
+/// package databases: off it, a Cancel chosen right after could be answered
+/// before the install began, and be lost.
 #[tauri::command]
 pub fn install_update(app: tauri::AppHandle, version: String) -> Result<(), String> {
     let executable = std::env::current_exe().ok();
