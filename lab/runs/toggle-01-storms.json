@@ -1,0 +1,20 @@
+{
+ "about": "The shortcut pressed in storms, doubled, tripled and held, pressed between Stop and the last words and while VOCO starts, mixed with voco --toggle and the tray and panel, with VOCO started again and ended mid-dictation: is every press accounted for, does nothing leak into the app, and does VOCO end at rest with its words whole?",
+ "defaults": {
+  "minutes": 100,
+  "scenarios": ["toggle_intervals", "toggle_bursts", "toggle_stopping", "toggle_cli", "toggle_mix", "toggle_startup", "toggle_instances", "toggle_quit"],
+  "params": {
+   "toggle_intervals": {"presses": 12, "intervals": [30, 60, 100, 140, 200, 300, 450, 700, 1100, 2200]},
+   "toggle_bursts": {"double_reps": 2, "triple_reps": 2, "held_reps": 2, "order_reps": 2, "held_speech_reps": 1},
+   "toggle_cli": {"bursts": 4, "pairs": 50, "mixed_reps": 2, "both_reps": 4},
+   "toggle_mix": {"reps": 1, "both_reps": 2},
+   "toggle_startup": {"delays": [0.3, 1.0, 2.0, 3.5], "speak_delays": [1.0, 3.0]},
+   "toggle_instances": {"cold_starts": 2, "popovers": 10, "open_presses": 3},
+   "toggle_quit": {"terms": 6, "kills": 2, "tray_quits": 2}
+  }
+ },
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland"},
+  {"name": "Ubuntu 24.04 Xfce X11", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce"}
+ ]
+}

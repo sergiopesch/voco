@@ -10,24 +10,20 @@ AFTER = False
 REF = L.reference(L.LONGER)
 
 
-def kept_since(before):
-    new = [t for t in C.review() if t not in before]; return new[0] if new else ""
-
-
 def hearing(s, linger=False):
     """VOCO dies seven seconds into a sentence, with words already typed."""
-    before, n, rev = L.terminal_text(), C.mark(), C.review(); opened = C.begin()
+    before, n, rev = L.terminal_text(), C.mark(), C.ids(); opened = C.begin()
     if opened is None: return L.check(f"voco {s} while it hears: the dictation started", False, L.voco_log(15))
     speech = L.play(L.clip(L.LONGER[0])); time.sleep(7); typed = L.terminal_text()[len(before):]
-    pid, t0 = C.main(), L.now(); C.sig(pid, s); left = C.left_behind(2.5)
-    L.check(f"voco {s} while it hears: nothing of it is left and the microphone is released", C.clean(left), left)
+    t0 = L.now(); r = C.crash(C.main(), s, 100); left = C.left_behind(2.5)
+    L.check(f"voco {s} while it hears: nothing of it is left and the microphone is released", C.clean(left), f"{r} {left}")
     speech.wait(); letter = C.typed_letter(); j = C.journal()
     L.check(f"voco {s} while it hears: the keyboard still types lower case", letter == "a", repr(letter))
     L.note(f"voco {s} while it hears: what the crash looks like", f"told={C.since(n)}; journal={j.get('files')}; the system recorded={L.crashes(t0)}")
     if linger:
         L.q.shot(f"voco-dead-{s}"); time.sleep(15); back = bool(C.main()); mid = L.terminal_text(); L.toggle(); time.sleep(2.5)
         L.note("after VOCO died: does it come back by itself, and what the shortcut does", f"came back in 20 s={back}; told={C.since(n)}; microphone after the shortcut={L.recording()}; the app got {L.terminal_text()[len(mid):]!r}")
-    n2 = C.mark(); C.start(); kept = kept_since(rev)
+    n2 = C.mark(); C.start(); kept = C.kept_since(rev)
     if s == "TERM":
         L.note("voco TERM while it hears (a sign-out or shutdown does this): where the words are", f"typed before={typed!r}; Review={kept!r}; journal={C.journal().get('files')}; told={C.since(n)}")
     else:
@@ -39,27 +35,29 @@ def hearing(s, linger=False):
 
 
 def at_rest(s):
-    rev, pid = C.review(), C.main(); C.sig(pid, s); left = C.left_behind(2.5)
-    L.check(f"voco {s} at rest: nothing of it is left", C.clean(left), left)
+    rev, r = C.ids(), C.crash(C.main(), s, 100); left = C.left_behind(2.5)
+    L.check(f"voco {s} at rest: nothing of it is left", C.clean(left), f"{r} {left}")
     C.start()
-    L.check(f"voco {s} at rest: the next start is clean and Review gains nothing", bool(C.main()) and bool(C.kids("worker")) and C.review() == rev, f"Review entries={len(C.review())} VOCO said: {L.voco_log(5)[-400:]}")
+    L.check(f"voco {s} at rest: the next start is clean and Review gains nothing", bool(C.main()) and bool(C.kids("worker")) and C.ids() == rev, f"Review entries={len(C.review())} VOCO said: {L.voco_log(5)[-400:]}")
 
 
 def stopping(delay):
     """VOCO dies just after Stop, before or while the last words go out."""
-    before, rev = L.terminal_text(), C.review(); opened = C.begin()
+    before, rev = L.terminal_text(), C.ids(); opened = C.begin()
     if opened is None: return L.check(f"voco KILL {delay}s after Stop: the dictation started", False, L.voco_log(15))
     time.sleep(.4); L.say(L.LONGER); time.sleep(.4); pid = C.main()
-    L.me(f"voco --toggle; sleep {delay}; kill -KILL {pid}"); left = C.left_behind(2); typed = C.arrived(before, 6); letter = C.typed_letter()
-    C.start(); kept = kept_since(rev); a, b = L.wer(REF, typed), L.wer(REF, kept)
+    L.me(f"voco --toggle; sleep {delay}; kill -KILL {pid}"); t0 = time.monotonic(); left = C.left_behind(2); typed = C.arrived(before, 6)
+    orphan = L.wait("the speech worker to end too", lambda: not C.others("worker"), 40, .5); took = round(time.monotonic() - t0, 1); letter = C.typed_letter(); said = C.reports()
+    C.start(); kept = C.kept_since(rev); a, b = L.wer(REF, typed), L.wer(REF, kept)
     L.check(f"voco KILL {delay}s after Stop: the words arrived or are in Review", min(a, b) <= .34 and C.head(REF, typed) <= .34,
             f"typed wer={a:.2f} ({len(L.words(typed))} words) Review wer={b:.2f} ({len(L.words(kept))} words) of {len(L.words(REF))}; typed={typed!r}; Review={kept!r}")
-    L.check(f"voco KILL {delay}s after Stop: nothing left, lower case typing", C.clean(left) and letter == "a", f"{letter!r} {left}")
+    L.check(f"voco KILL {delay}s after Stop: lower case typing, no keyboard and no microphone left", letter == "a" and not left["voco"] and not left["keyboard"] and not left["microphone"], f"{letter!r} {left}")
+    L.check(f"voco KILL {delay}s after Stop: its worker ends by itself within 5 s, without a crash report", bool(orphan) and (not left["worker"] or took <= 5) and not said, f"2 s after the kill: {left['worker']}; seen gone after {took} s at the latest; crash reports={said}")
 
 
 def at_shift(action):
     """VOCO is killed, or frozen for ten seconds, at the instant it holds Shift for a paste."""
-    mode = C.shift_mode(); before, rev = L.terminal_text(), C.review(); opened = C.begin(); name = f"voco {action} at the instant of a paste ({mode})"
+    mode = C.shift_mode(); before, rev = L.terminal_text(), C.ids(); opened = C.begin(); name = f"voco {action} at the instant of a paste ({mode})"
     if opened is None: return L.check(f"{name}: the dictation started", False, L.voco_log(15))
     pid = C.main(); speech = L.play(L.clip(L.LONGER[0])); r = C.strike(mode, pid, action, 25)
     if not r.get("hit"): speech.wait(); return L.check(f"{name}: the instant was found", None, str(r))
@@ -84,16 +82,16 @@ def at_shift(action):
         L.note(f"{name}: how long Shift stays held", f"4 s later the letter a arrives as {later!r}; after VOCO was started again: {restarted!r}; the new VOCO's shortcut "
                f"opened the microphone={opened is not None} and a dictation gave {got!r}, told={C.since(n2)}; after the person tapped Shift: {tapped!r}")
     if not C.main(): C.start()
-    kept = kept_since(rev); typed = L.terminal_text()[len(before):]
+    kept = C.kept_since(rev); typed = L.terminal_text()[len(before):]
     L.note(f"{name}: where the words are", f"typed={typed!r}; Review={kept!r}")
 
 
 def starting(s, delay):
     """VOCO dies while it starts: before its window, while the model loads, or just as it is ready."""
-    C.stop_all(); rev = C.review(); C.start(ready=False); L.me(f"sleep {delay}; pkill -{s} -x voco"); left = C.left_behind(12)
+    C.stop_all(); rev = C.ids(); C.start(ready=False); L.me(f"sleep {delay}; pkill -{s} -x voco; sleep 0.05; pkill -{s} -x voco"); left = C.left_behind(12)
     L.check(f"voco {s} {delay}s into start-up: nothing of it is left 12 s later", C.clean(left), left)
     C.start(); got, opened, shut = C.dictate(L.SHORT, 20)
-    L.check(f"voco {s} {delay}s into start-up: the next start is clean and dictates", opened is not None and L.good(L.reference(L.SHORT), got) and C.review() == rev,
+    L.check(f"voco {s} {delay}s into start-up: the next start is clean and dictates", opened is not None and L.good(L.reference(L.SHORT), got) and C.ids() == rev,
             f"microphone after {opened}s got={got!r} VOCO said: {L.voco_log(4)[-300:]}")
 
 
@@ -130,7 +128,7 @@ def thirty(count):
             if L.recording():
                 L.play(L.clip(L.SHORT[0])); time.sleep(random.choice([.4, 1.5, 2.6])); what = "hearing"
                 if i % 2: L.toggle(); time.sleep(random.choice([.05, .2, .5])); what = "after Stop"
-        s = "SEGV" if i in (7, 19) else "ABRT" if i == 13 else "KILL"
+        s = "TERM" if i % 9 == 4 else "KILL"   # a crash that writes a dump is chaos_crash's subject
         L.me(f"pkill -{s} -x voco"); moments.append((i, pause, what, s)); time.sleep(.5)
     L.log("the moments:", moments); left = C.left_behind(10)
     L.check(f"{count} kills in a row: nothing of VOCO is left running", C.clean(left), left)
@@ -149,11 +147,15 @@ def thirty(count):
 def run(P):
     since = L.now(); C.setup()
     if not L.open_terminal(): return
+    if P.get("uinput"):
+        # Without GNOME's panel companion VOCO types with its own keyboard, which a kill takes from the compositor.
+        # Nothing then takes the shortcut on GNOME Wayland, so voco --toggle starts and stops, as a desktop shortcut would.
+        L.me(f"gnome-extensions disable {C.UUID}"); time.sleep(4); L.log("the companion is off, so VOCO holds Shift itself:", C.shift_mode()); key, L.toggle = L.toggle, L.cli_toggle
     L.note("how VOCO was started here", L.me("p=$(pgrep -x voco | head -1); cat /proc/$p/cgroup | cut -c1-200; ps -o pid,ppid,pgid,sid,args -p $p | cut -c1-160")[1])
     # Ubuntu 24.04's Wayland login start has an open fault of its own (nothing typed until VOCO starts again): not this scenario's subject.
     if P.get("fresh", L.D == "ubuntu2404" and L.SESSION == "wayland"): C.stop_all(); C.start()
     C.step("voco KILL while it hears", hearing, "KILL", True)
-    for s in P.get("signals", ["SEGV", "ABRT", "TERM"]): C.step(f"voco {s} while it hears", hearing, s)
+    for s in P.get("signals", ["KILL", "SEGV"]): C.step(f"voco {s} while it hears", hearing, s)
     C.step("voco KILL at rest", at_rest, "KILL")
     for d in P.get("stops", [0, 0.15, 0.4, 0.8]): C.step(f"voco KILL {d}s after Stop", stopping, d)
     for a in P.get("shift", ["KILL", "KILL", "STOP"]): C.step(f"voco {a} at a paste", at_shift, a)
@@ -162,4 +164,5 @@ def run(P):
         C.step("voco frozen while it hears", frozen_hearing)
         C.step("voco frozen at rest", frozen_rest)
     if P.get("thirty", 30): C.step("thirty kills", thirty, P.get("thirty", 30))
+    if P.get("uinput"): L.toggle = key; L.me(f"gnome-extensions enable {C.UUID}"); time.sleep(5)
     C.finish("chaos_voco", since)

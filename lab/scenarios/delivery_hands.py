@@ -58,7 +58,7 @@ def through_stop(P, target, key="ctrl"):
     whole = got if got.rstrip(" ") == words or clip == "PERSON-COPIED-THIS" else got + clip
     L.check(f"{target.name}: {key} held through Stop, the words are in the app or on the clipboard, none twice", live and whole.rstrip(" ") == words and not L.recording(),
             f"{len(got)} characters typed, clipboard {clip[:120]!r} | {C.explain(whole.rstrip(' '), words)[:400]} | {C.pastes(perf)}")
-    L.note(f"{target.name}: {key} held through Stop, what VOCO recorded", ", ".join(str(e.get("event")) for e in perf if "dictation_desktop" in str(e.get("event")))[-500:])
+    L.note(f"{target.name}: {key} held through Stop, what VOCO recorded", ", ".join(C.names_of(perf))[-600:])
     time.sleep(1)
 
 
