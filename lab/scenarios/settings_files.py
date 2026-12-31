@@ -25,6 +25,7 @@ UNREADABLE = [
     ("a link to a settings file kept elsewhere", f"printf '%s' '{GOOD}' > ~/voco-dotfile.json; ln -s ~/voco-dotfile.json config.json", False, None),
     ("a link to nothing", "ln -s /home/tester/nowhere/config.json config.json", False, None),
     ("a named pipe in its place", "mkfifo config.json", False, None),
+    ("the settings folder itself a link to a folder kept elsewhere", f"cd ..; rm -rf voco ~/dotfiles-voco; mkdir -m 700 ~/dotfiles-voco; printf '%s' '{GOOD}' > ~/dotfiles-voco/config.json; ln -s ~/dotfiles-voco voco", False, "reset-refused"),
     ("a file that belongs to root and is readable", f"printf '%s' '{GOOD}' > config.json; chown root:root config.json; chmod 644 config.json", True, None),
     ("a file that belongs to root and is unreadable", f"printf '%s' '{GOOD}' > config.json; chown root:root config.json; chmod 600 config.json", True, "reset"),
 ]
@@ -40,9 +41,9 @@ def panel(): return any("settings need attention" in (r["text"] + r["name"]).low
 def unreadable(label, prep, root, then):
     S.stop_voco(); L.me(f"rm -rf {C} ~/.config/voice ~/voco-dotfile.json; mkdir -p {C}; chmod 700 {C}")
     (L.sh if root else L.me)(f"cd /home/tester/.config/voco && {{ {prep}; }}")
-    before, t0 = state(), L.now()
+    before, t0 = state() if "folder itself" not in label else state("~/.config/voco") + " | " + state("~/dotfiles-voco/config.json"), L.now()
     S.notices_start(); S.start_voco(wait=False); time.sleep(7)
-    pid, after = L.voco_pid(), state()
+    pid, after = L.voco_pid(), state() if "folder itself" not in label else state("~/.config/voco") + " | " + state("~/dotfiles-voco/config.json")
     L.log("the person is told:", S.notices()[:500])
     L.check(f"{label}: VOCO starts and leaves it exactly as it was", bool(pid) and before == after, f"before: {before}\nafter: {after}\n{folder()}")
     S.present(); shown = bool(S.shows("settings need attention", 20)); got = S.dump(label)
@@ -63,6 +64,10 @@ def unreadable(label, prep, root, then):
         S.hide(); time.sleep(1); L.toggle(); time.sleep(2.5); rec = L.recording()
         if rec: L.toggle(); time.sleep(3)
         L.check(f"{label}: after Retry the shortcut opens the microphone again", rec, L.voco_log(8)[-500:])
+    if then == "reset-refused":
+        ok = S.press("Reset to defaults", "push button", 0, 6) and S.shows("Confirm reset", 6) and S.press("Confirm reset", "push button", 0, 6); time.sleep(3); got = S.dump(label + ", after Reset")
+        L.note(f"{label}: what Reset does", f"pressed={bool(ok)}; panel still shown={panel()}; says {S.alerts(got)} | {S.said(got)[:400]} | {L.me('ls -la ~/.config/ | grep voco; ls -la ~/dotfiles-voco')[1][-400:]}")
+        L.q.shot("files-linked-folder")
     if then == "reset":
         ok = S.press("Reset to defaults", "push button", 0, 6) and S.shows("Confirm reset", 6) and S.press("Confirm reset", "push button", 0, 6)
         went = S.gone("settings need attention", 15); time.sleep(1); ls, c = folder(), S.read_config()
@@ -71,6 +76,7 @@ def unreadable(label, prep, root, then):
         L.check(f"{label}: Reset keeps the old file as a backup and writes defaults", bool(ok and went and same and c is not None and not c.get("onboardingCompleted")), f"pressed={bool(ok)} panel gone={went}\nwas: {before}\nbackup: {kept}\nconfig: {json.dumps(c)[:300]}\n{ls}")
         L.check(f"{label}: after Reset the settings are owner-only", not S.loose(S.modes(C)), S.modes(C))
         L.q.shot("files-reset-" + label[:16])
+    L.me("[ -L ~/.config/voco ] && rm -f ~/.config/voco; rm -rf ~/dotfiles-voco")
     (L.sh if root else L.me)("rm -rf /home/tester/.config/voco/config.json /home/tester/.config/voco/config.recovery-backup-*")
 
 

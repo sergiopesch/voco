@@ -36,56 +36,65 @@ def login_switch():
     L.me(f"rm -f {AUTOSTART}")
 
 
-def options(got, name):
-    """The options of a list (a combo box) as AT-SPI gives them, and which is selected."""
-    at = next((i for i, r in enumerate(got) if r["role"] == "combo box" and r["name"].startswith(name)), None)
-    if at is None: return None, []
-    d, out = got[at]["d"], []
-    for r in got[at + 1:]:
-        if r["d"] <= d: break
-        if r["role"] in ("menu item", "list item", "option"): out.append((r["name"] or r["text"], "selected" in r["st"] or "checked" in r["st"]))
-    return got[at], out
+def combo(label, got=None):
+    return next((r for r in (got if got is not None else S.rows()) if r["role"] == "combo box" and r["name"].startswith(label)), None)
+def value(label):
+    """What a list shows as chosen: WebKit names a list by its label and its value."""
+    r = combo(label)
+    return None if not r else (r["text"] or r["name"][len(label):]).strip()
+def other(label):
+    """Chooses another option of a list with the arrow keys, as a keyboard user does. Returns (was, now)."""
+    was = value(label)
+    for key in ("down", "up"):
+        if not S.focus(label + "*", "combo box"): break
+        time.sleep(.3); L.q.chord(key); time.sleep(1.2)
+        if value(label) != was: break
+    return was, value(label)
 
 
-def choose(name, want, tries=12):
-    """Chooses an option of a list with the keyboard: the list gets the keyboard, then Up or Down until it shows want."""
-    def shown():
-        box, opts = options(S.rows(True), name)
-        return (box or {}).get("text") or next((o for o, sel in opts if sel), ""), [o for o, _ in opts]
-    now, names = shown()
-    if want not in names: L.log("choose", name, "has no", want, "in", names); return False
-    if not S.focus(name + "*", "combo box"): return False
-    for _ in range(tries):
-        now, names = shown()
-        if now == want: return True
-        cur = names.index(now) if now in names else 0
-        L.q.chord("down" if names.index(want) > cur else "up"); time.sleep(.6)
-    return shown()[0] == want
+MICS = ("Input device", "Microphone")
+def mic_options(leave_open=False):
+    """Opens the microphone list as a click does and returns (the list's name, [(option, chosen)])."""
+    box = next((r for r in S.rows() if r["role"] == "combo box" and r["name"] in MICS), None)
+    if not box: return None, []
+    if "expanded" not in box["st"]: S.press(box["name"], "combo box"); time.sleep(1)
+    got = S.rows(); opts = [(r["name"] or r["text"], "selected" in r["st"] or "checked" in r["st"]) for r in got if r["role"] in ("list item", "option", "menu item")]
+    if not opts: L.log("the open list:\n" + "\n".join(S.line(r) for r in got if r["d"] >= box["d"] - 1)[:1500])
+    if not leave_open: S.press(box["name"], "combo box"); time.sleep(.6)
+    return box, opts
 
 
 def microphone():
-    got = S.dump("microphone", True)
-    box = next((r for r in got if r["role"] == "combo box"), None)
-    if not box: return L.check("Microphone: Settings lists the input devices", False, S.said(got)[:400])
-    name = box["name"].split(" ")[0] if box["name"] else ""
-    _, before = options(got, box["name"])
+    box, before = mic_options()
+    if not box: return L.check("Microphone: Settings lists the input devices", False, S.said()[:400])
     L.check("Microphone: Settings lists the input devices", len(before) >= 1, f"{box['name']!r} shows {box['text']!r}; options {before}")
+    L.q.shot("tour-microphones")
     L.q.plug_usb_mic(); time.sleep(6)
     L.me("pactl list short sources", quiet=False)
-    auto = options(S.rows(True), box["name"])[1]
+    _, auto = mic_options()
     S.press("Refresh devices", "push button"); time.sleep(2.5)
-    _, plugged = options(S.dump("microphone, a USB microphone plugged in", True), box["name"])
+    _, plugged = mic_options(True); L.q.shot("tour-usb-mic-listed")
     new = [o for o, _ in plugged if o not in [b for b, _ in before]]
-    L.check("Microphone: a USB microphone plugged in is listed after Refresh devices", bool(new), f"before refresh {auto}; after {plugged}")
+    L.check("Microphone: a USB microphone plugged in is listed after Refresh devices", bool(new), f"before the refresh {auto}; after {plugged}")
     if new:
-        picked = choose(box["name"], new[0]); time.sleep(1.5); c = S.read_config() or {}
-        L.check("Microphone: the USB microphone can be chosen from the list", picked, f"selectedMic={c.get('selectedMic')!r} list shows {options(S.rows(True), box['name'])}")
-        L.q.shot("tour-usb-mic")
-    L.q.unplug_usb_mic(); time.sleep(6)
-    auto = S.dump("microphone, the chosen USB microphone unplugged", True)
+        ok = S.press(new[0], "-", 0, 5); time.sleep(1.5); got = S.dump("microphone, the USB microphone chosen"); c = S.read_config() or {}
+        box2 = combo(box["name"], got)
+        L.check("Microphone: the USB microphone can be chosen from the list", ok and box2 is not None and new[0].split(" (")[0][:12] in (box2["text"] + S.said(got)), f"list shows {box2 and box2['text']!r}; selectedMic={c.get('selectedMic')!r}; {S.alerts(got)}")
+        S.hide(); time.sleep(1)
+        if L.open_terminal():
+            before_text = L.terminal_text(); L.toggle(); time.sleep(.9); live = L.recording(); L.say(L.SHORT, mic=2); time.sleep(.7); L.toggle()
+            got_text = L.settle(L.terminal_text, before_text)[len(before_text):]
+            L.check("Microphone: a dictation spoken into the chosen USB microphone arrives", live and L.good(L.reference(L.SHORT), got_text), f"live={live} got={got_text!r}")
+            L.q.unplug_usb_mic(); time.sleep(6)
+            S.dictate(L.SHORT, "Microphone: with the chosen microphone unplugged, dictation goes on with the system's default")
+            L.close_terminal()
+        else: L.q.unplug_usb_mic(); time.sleep(6)
+        S.open_settings()
+    else:
+        S.press(box["name"], "combo box"); L.q.unplug_usb_mic(); time.sleep(6)
     S.press("Refresh devices", "push button"); time.sleep(2.5)
-    got = S.dump("microphone, after Refresh devices", True); _, after = options(got, box["name"])
-    L.check("Microphone: an unplugged microphone leaves the list", not any(o in [a for a, _ in after] for o in new), f"{after} | alerts {S.alerts(got)} | selectedMic={(S.read_config() or {}).get('selectedMic')!r}")
+    box3, after = mic_options(); got = S.rows()
+    L.check("Microphone: an unplugged microphone leaves the list", not any(o in [a for a, _ in after] for o in new), f"{after} | list shows {box3 and box3['text']!r} | alerts {S.alerts(got)} | selectedMic={(S.read_config() or {}).get('selectedMic')!r}")
     L.q.shot("tour-usb-mic-gone")
 
 
@@ -169,13 +178,9 @@ def updates():
     took = time.monotonic() - t; got = S.dump("Updates: after Check for updates")
     status = [r["text"] for r in got if r["role"] == "status bar"]
     L.check("Updates: Check for updates ends with an answer", ok and took < 38 and bool(status), f"{took:.0f} s: {status} | cache before: {before[:200]} | now: " + L.me(f"cat {S.C}/update-cache.json 2>&1 | head -c 500")[1])
-    for name, key in (("Update channel", "updateChannel"), ("Update checks", "automaticUpdateChecks")):
-        box, opts = options(S.rows(True), name)
-        L.log(name, box and box["text"], opts)
-        other = next((o for o, sel in opts if not sel and o != (box or {}).get("text")), None)
-        if not other: L.note(f"Updates: {name} has no other option to choose", f"{box} {opts}"); continue
-        was = (S.read_config() or {}).get(key); picked = choose(name, other); time.sleep(1.5); now = (S.read_config() or {}).get(key)
-        L.check(f"Updates: choosing {other!r} for {name} is saved", picked and now != was, f"{key}: {was!r} -> {now!r}")
+    for name, key in (("Update channel", "updateChannel"), ("Update checks", "automaticUpdateChecks"), ("Installation method", "installChannel")):
+        before = (S.read_config() or {}).get(key); was, now = other(name); time.sleep(1); after = (S.read_config() or {}).get(key)
+        L.check(f"Updates: another choice for {name} is saved", was != now and before != after, f"the list: {was!r} -> {now!r}; {key}: {before!r} -> {after!r}")
     L.q.shot("tour-updates-changed")
 
 
