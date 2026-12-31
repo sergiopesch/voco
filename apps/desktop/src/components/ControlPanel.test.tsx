@@ -173,7 +173,7 @@ describe("ControlPanel", () => {
     expect(bound).not.toContain("Change shortcut");
     // Said before they have bound one too, so never that they did.
     expect(bound).toContain("The key you bind in your desktop&#x27;s keyboard settings");
-    expect(bound).toContain("Press your desktop&#x27;s shortcut to dictate at your cursor.");
+    expect(bound).toContain("Press the key you bind to voco --toggle to dictate at your cursor.");
     expect(bound).not.toContain("The shortcut above");
     // How to assign the command stays, for someone who wants another key.
     expect(bound).toContain("Desktop shortcut");

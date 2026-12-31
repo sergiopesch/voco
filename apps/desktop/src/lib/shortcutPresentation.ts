@@ -65,10 +65,10 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
     byHand,
     instruction: desktopInput?.available === false
       ? `Desktop setup needed. ${desktopInput.detail}`
-      : desktopBinding
-      ? available ? "Press your desktop's shortcut to dictate at your cursor." : start
       : available
-      ? `Press ${hotkey} to dictate at your cursor.`
+      ? `Press ${keys ?? BOUND_KEY} to dictate at your cursor.`
+      : desktopBinding
+      ? start
       : `Shortcut configured: ${hotkey}. ${start}`,
     /** The notice after Hide to tray: what starts a dictation now. Null where
      *  nothing does yet, which Rust's own notice says with what it waits for. */
@@ -81,7 +81,8 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
     setup: current.state === "focus-required"
       ? `The optional VOCO Dictation input source handles this shortcut only in supported text fields. ${anyApp}`
       : available
-      ? null
+      // Rust's detail there ends with "or whether you have set one."
+      ? desktopBinding ? `If you haven't, ${bindStep(byHand)}.` : null
       // The route's own detail already says how to bind a key.
       : desktopBinding
       ? trayStart ? "You can also start dictation from the tray." : null

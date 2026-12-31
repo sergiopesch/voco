@@ -202,7 +202,8 @@ impl Observations {
             Some(true) => status(
                 Some("desktop-binding"),
                 "available",
-                "Your desktop's own shortcut for voco --toggle starts and stops dictation. VOCO can't see which keys you gave it.",
+                // Typed in a terminal, the command leaves the same note.
+                "The command voco --toggle has reached VOCO, so a key you gave it in your desktop starts and stops dictation. VOCO can't see which key, or whether you have set one.",
             ),
             Some(false) => status(
                 Some("desktop-binding"),
@@ -279,6 +280,11 @@ mod tests {
             (bound.route, bound.state),
             (Some("desktop-binding"), "available")
         );
+        // The command typed once in a terminal gets here too, with no key bound.
+        assert!(bound
+            .detail
+            .starts_with("The command voco --toggle has reached VOCO"));
+        assert!(bound.detail.ends_with("or whether you have set one."));
         // A route of VOCO's own that works is still the one reported.
         let readable = o.status(Snapshot {
             evdev_keyboards: Some(1),

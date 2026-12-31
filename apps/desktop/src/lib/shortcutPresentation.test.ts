@@ -133,8 +133,11 @@ describe("shortcut presentation", () => {
     const bound = shortcutPresentation("Super+X", { ...available, hotkey: "Super+X", route: "desktop-binding" });
     expect(bound.available).toBe(true);
     expect(bound.keys).toBeNull();
-    expect(bound.instruction).toBe("Press your desktop's shortcut to dictate at your cursor.");
-    expect(bound.setup).toBeNull();
+    expect(bound.instruction).toBe("Press the key you bind to voco --toggle to dictate at your cursor.");
+    // The command typed in a terminal reads the same to VOCO, so how to bind a key stays, after "or whether you have set one."
+    expect(bound.setup).toBe("If you haven't, assign the command voco --toggle to a shortcut in your desktop's keyboard settings.");
+    expect(shortcutPresentation("Super+X", { ...available, hotkey: "Super+X", route: "desktop-binding", byHand: "sway" }).setup)
+      .toBe("If you haven't, add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration.");
     const waiting = shortcutPresentation("Super+X", { ...available, hotkey: "Super+X", route: "desktop-binding", state: "unavailable" });
     expect(waiting.unavailable).toBe(true);
     expect(waiting.keys).toBeNull();

@@ -107,13 +107,16 @@ it, before DNF started. After a manual install, the checks in
 1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is.
    If VOCO didn't start when you signed in, check
    [Start when you sign in](everyday-use.md#start-when-you-sign-in).
-2. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
+2. Open **Help**, then **My shortcut is not working**. It says how the shortcut
+   reaches VOCO and whether that works.
+3. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
    you can choose **Start dictation** there instead; the GNOME panel's menu has
    no such item. If dictation starts, the problem is the shortcut.
-3. Open **Help**, then **My shortcut is not working**. It says how the shortcut
-   reaches VOCO and whether that works.
 4. On Wayland outside GNOME 46, 48, 50 and 51, bind a key to `voco --toggle`, as
    described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts).
+   VOCO can't tell the command you typed in step 3 from a key that runs it, so
+   from then on Help says the command has reached VOCO, whether you have bound
+   a key or not.
 
 If `voco --toggle` prints `Could not reach VOCO's private control socket`, VOCO
 isn't running in this desktop session. Open VOCO, then try again. To record key
