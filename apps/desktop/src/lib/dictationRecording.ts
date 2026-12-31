@@ -26,6 +26,7 @@ import {
 } from "@/lib/dictationSession";
 import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
+import { microphoneAccessFailure } from "@/lib/microphoneRefresh";
 import { microphoneFailure,recognitionFailure } from "@/lib/plainFailure";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
 import type { useStore as appStore } from "@/store/useStore";
@@ -656,27 +657,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       }
       setStatus("error");
       sessionRef.current = failSession(sessionRef.current);
+      // The browser engine's own message says neither what happened nor what to do.
+      const message = !(err instanceof DOMException) ? errorMessage(err)
+        : err.name === "NotAllowedError" ? "Microphone access denied. Check system permissions, then try recording again."
+        : err.name === "NotFoundError" ? "No microphone found. Connect a microphone, then try recording again."
+        : microphoneAccessFailure(err).message;
+      setError(message);
       // A Say it check says why where it was asked.
-      if (!localTest || onboardingTest) {
-        showNotification(
-          startFailureTitle,
-          errorMessage(err),
-        ).catch(() => {});
-      }
-
-      if (err instanceof DOMException) {
-        if (err.name === "NotAllowedError") {
-          setError(
-            "Microphone access denied. Check system permissions, then try recording again.",
-          );
-        } else if (err.name === "NotFoundError") {
-          setError("No microphone found. Connect a microphone, then try recording again.");
-        } else {
-          setError(`Microphone error: ${err.message}`);
-        }
-      } else {
-        setError(errorMessage(err));
-      }
+      if (!localTest || onboardingTest) void showNotification(startFailureTitle, message).catch(() => {});
     }
   }
 

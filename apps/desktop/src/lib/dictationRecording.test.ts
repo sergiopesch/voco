@@ -518,6 +518,21 @@ it.each([
   expect(h.setError).not.toHaveBeenCalledWith(heardNothing);
 });
 
+it.each([
+  ["NotAllowedError", "The request is not allowed by the user agent or the platform in the current context.",
+    "Microphone access denied. Check system permissions, then try recording again."],
+  ["NotFoundError", "Invalid constraint", "No microphone found. Connect a microphone, then try recording again."],
+  ["NotReadableError", "Could not start audio source", "Microphone could not be read; it may be busy. Could not start audio source"],
+])("notifies in the words VOCO's window shows when the window can't open the microphone: %s", async (name, browserWords, words) => {
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
+  vi.mocked(h.env.ensureAudioContext).mockResolvedValue({ sampleRate: 44100 } as AudioContext);
+  vi.mocked(h.env.openTracedMicrophoneStream).mockRejectedValue(new DOMException(browserWords, name));
+  await h.startRecording();
+  expect(h.setError).toHaveBeenLastCalledWith(words);
+  expect(h.notify.mock.calls).toEqual([["Microphone could not start", words]]);
+});
+
 it("does not query desktop input for an explicit browser recording", async () => {
   const h = harness();
   await h.startRecording("browser:test");
