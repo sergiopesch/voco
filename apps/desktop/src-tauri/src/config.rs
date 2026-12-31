@@ -273,10 +273,7 @@ impl AppConfig {
     /// into it. The recovery panel's Open and Reset use it, and so does the update
     /// cache, which is read and written without the config lock.
     pub fn config_dir_without_migration() -> Result<PathBuf, Box<dyn std::error::Error>> {
-        let config_dir = xdg_config_home()?.join(APP_DIR_NAME);
-        fs::create_dir_all(&config_dir)?;
-        secure_private_directory(&config_dir)?;
-        Ok(config_dir)
+        Ok(config_dir_in(&xdg_config_home()?)?)
     }
 
     pub fn config_dir() -> Result<PathBuf, Box<dyn std::error::Error>> {
@@ -670,12 +667,14 @@ fn my_words_at(path: &std::path::Path) -> (Vec<String>, Vec<HeardVersion>) {
 const SAVED_COPY: &str = "config.json.last";
 const RECOVERY_BACKUP: &str = "config.recovery-backup-";
 
+/// Whether nothing is at `path`. `exists` would follow a link and take one that
+/// leads nowhere for nothing.
+fn is_missing(path: &std::path::Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 fn load_at(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::error::Error>> {
-    // `exists` would follow a link and take one that leads nowhere for no
-    // settings yet, and the defaults would replace it.
-    let missing =
-        fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
-    if !missing {
+    if !is_missing(path) {
         secure_private_regular_file(path)?;
         let content = fs::read_to_string(path)?;
         let mut config: AppConfig = serde_json::from_str(&content)?;
@@ -935,6 +934,17 @@ pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), 
     }
 
     Ok(())
+}
+
+/// VOCO's settings folder in `base_dir`, made private, and created if need be.
+fn config_dir_in(base_dir: &std::path::Path) -> Result<PathBuf, std::io::Error> {
+    let config_dir = base_dir.join(APP_DIR_NAME);
+    // Of a link that leads nowhere, `create_dir_all` says only "File exists".
+    if is_missing(&config_dir) {
+        fs::create_dir_all(&config_dir)?;
+    }
+    secure_private_directory(&config_dir)?;
+    Ok(config_dir)
 }
 
 fn secure_private_directory(path: &std::path::Path) -> Result<(), std::io::Error> {
@@ -1538,6 +1548,33 @@ mod tests {
             r#"{"hotkey":"Super+F12"}"#
         );
         let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_place_of_the_settings_folder_is_named_even_when_it_leads_nowhere() {
+        let base_dir = test_directory("linked-folder");
+        let folder = base_dir.join(APP_DIR_NAME);
+        let elsewhere = base_dir.join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+
+        for target in [&elsewhere, &base_dir.join("missing/voco")] {
+            std::os::unix::fs::symlink(target, &folder).unwrap();
+            assert_eq!(
+                config_dir_in(&base_dir).unwrap_err().to_string(),
+                format!(
+                    "{} is a symbolic link, which VOCO doesn't follow. Put the folder itself in \
+                     its place.",
+                    folder.display()
+                )
+            );
+            assert_eq!(&fs::read_link(&folder).unwrap(), target);
+            fs::remove_file(&folder).unwrap();
+        }
+
+        assert_eq!(config_dir_in(&base_dir).unwrap(), folder);
+        assert!(folder.is_dir());
+        let _ = fs::remove_dir_all(&base_dir);
     }
 
     #[cfg(unix)]
