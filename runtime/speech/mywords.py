@@ -55,18 +55,19 @@ JOINABLE = re.compile(r'[ \t-]+')
 # A full stop between words joins them only into a term listed with one.
 DOTTED = re.compile(r'\.[ \t]*')
 SENTENCE_START = re.compile(r'(?:^|[.?!…]\s+)$')
-# The words that hold an English sentence together: heard as part of a listed
-# name, one is the sentence's own, as in "is a" for Isa and "we work" for WeWork.
+# The words that hold an English sentence together. Nearly every ordinary phrase
+# that spells a name has one, as in "is a" for Isa, and the pieces the recognizer
+# splits a name into ("pipe wire") seldom do.
 SENTENCE_WORDS = frozenset("""
-    a an the this that these those he him his her it its me my our she their them
-    they us we you your am are be been did do does had has have is was were and but
-    if nor or than
+    a an the this that these those who i me my we us our you your he him his she her
+    it its they them their and as but if no nor not or so than am are be been being
+    is was were do does did had has have can could may might must shall should will
+    would
 """.split())
-# Names are made with these too, and the recognizer splits them there: "proton up"
-# for ProtonUp, "by word" for Byword. They are the sentence's own only among
-# themselves, as in "in to".
-NAME_WORDS = frozenset("""
-    as at by for from i in into no not of off on out over so to up with
+# These are the sentence's own after another word, "just in" for Justin or "set up"
+# for setup. Before one the recognizer has split a name: "by word" for Byword.
+PREPOSITIONS = frozenset("""
+    at by for from in into of off on onto out over to under up upon with
 """.split())
 
 
@@ -82,7 +83,14 @@ def key(term):
 
 
 def own_words(term):
-    return {plain(word) for word in SPELLED.findall(term)}
+    """A term's words, and those a capital inside one shows: "we" and "work" in WeWork.
+
+    ToDo shows none: "to do" is small words alone, which sentences are full of.
+    """
+    shown = ''.join(f' {letter}' if before.islower() and letter.isupper() else letter
+                    for before, letter in zip(' ' + term, term))
+    listed, shown = ({plain(word) for word in SPELLED.findall(text)} for text in (term, shown))
+    return listed if shown <= SENTENCE_WORDS | PREPOSITIONS else listed | shown
 
 
 def stops(term):
@@ -266,20 +274,28 @@ class Words:
 
     def sentence_has(self, text, spans, matched):
         """Whether the words heard for the matched key are the sentence's own: one of
-        SENTENCE_WORDS is among them, or all are of NAME_WORDS.
+        SENTENCE_WORDS is among them, or of PREPOSITIONS with no other word after it.
 
-        A word the key was listed or taught with isn't, nor letters spelled out, nor a
-        word with a capital its place in the sentence doesn't give it: "the U S A",
-        "the US office", "a desk at We work".
+        A word the key was listed or taught with isn't, nor letters spelled out, all
+        in one case ("A I" but not "I a"), nor a word with a capital its place in the
+        sentence doesn't give it: "the US office", "I met A Very".
         """
-        if all(end - start == 1 for start, end in spans):
-            return False
-        own = []
+        words = []
         for start, end in spans:
-            word = text[start:end]
-            plainly = word.islower() or word == 'I' or (word.istitle() and SENTENCE_START.search(text[:start]))
-            own.append(plain(word) if plainly and plain(word) not in self.words[matched] else None)
-        return any(word in SENTENCE_WORDS for word in own) or all(word in NAME_WORDS for word in own)
+            # A hyphen makes one word of two ("plug-in").
+            if words and text[words[-1][1]:start] == '-':
+                start = words.pop()[0]
+            words.append((start, end))
+        apart = [(start, text[start:end]) for start, end in words if plain(text[start:end]) not in self.words[matched]]
+        letters = ''.join(word for _, word in apart)
+        if len(letters) == len(apart) and (letters.isupper() or letters.islower()):
+            return False
+        for index, (start, word) in enumerate(apart):
+            before_another = index == 0 and len(apart) > 1
+            if (plain(word) in SENTENCE_WORDS or plain(word) in PREPOSITIONS and not before_another) and (
+                    word.islower() or word == 'I' or word.istitle() and SENTENCE_START.search(text[:start])):
+                return True
+        return False
 
     def open_from(self, text, spans, index):
         """Whether the words from index to the end could still become a listed term."""

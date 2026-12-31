@@ -237,11 +237,13 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
 - A word that sounds exactly like another, such as Stephen and Steven, can still
   come out as the other. The list makes VOCO lean toward your words, and a
   taught version covers what VOCO heard; neither can guarantee them.
-- An entry made of everyday words run together, such as OneNote or LinkedIn, is
-  also written when you say those words: "linked in the appendix" becomes
-  "LinkedIn the appendix". Remove the entry if you say them more than the name.
-- VOCO leaves small words such as "we", "is" and "a" as you said them, so a name
-  it hears as such words, like "we work" for WeWork, stays that way.
+- An entry made of everyday words run together, such as OneNote, LinkedIn or
+  WeWork, is also written when you say those words: "linked in the appendix"
+  becomes "LinkedIn the appendix". Remove the entry if you say them more than the
+  name.
+- VOCO leaves small words such as "is", "a" and "up" as you said them, so a word
+  it hears with one in it, like "is a" for Isa or "stand up" for standup, stays
+  that way. Listed with a hyphen, as "stand-up", it is written every time.
 - A word VOCO heard as everyday words, and you taught anyway, also changes
   those words when you mean them. Forget that version under **Heard as**.
 - A change applies from your next dictation, not one already running.

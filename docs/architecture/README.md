@@ -248,12 +248,14 @@ entries the start goes through `bench_start` as before, so recognition is
 unchanged. The worker then writes each listed occurrence as listed, comparing
 words without case or accents and joining words the recognizer split, before
 spelling, which never converts a listed occurrence. It leaves the words that
-hold a sentence together, such as "is a" with Isa listed or "I am" with "a.m.",
-unless the entry or version has them as words of its own. A taught version
-matches the same way and writes its entry, or the one word of it it was taught
-for; it is never boosted, and full stops never join its words. Of the versions
-a list can't hold, a hand-edited one or one that matches an entry or an earlier
-version, the worker skips each. A push holds back any tail
+hold a sentence together, such as "is a" with Isa listed, "just in" with Justin
+or "I am" with "a.m.", unless the entry or version has them as words of its own.
+A capital inside an entry gives it the words it shows, "we" and "work" for
+WeWork, but not small words alone, as in ToDo. A taught version matches the same
+way and writes its entry, or the one word of it it was taught for; it is never
+boosted, and full stops never join its words. Of the versions a list can't hold,
+a hand-edited one or one that matches an entry or an earlier version, the worker
+skips each. A push holds back any tail
 that later text could still turn into a listed term or a taught version, and
 the open last word while it could grow into one; finish writes the final text,
 which extends every push.

@@ -187,10 +187,13 @@ one, after the voice test; you can change it, add more, or skip it.
   out, so "G T K" becomes GTK, and it writes the accents you typed, so "Zoe"
   becomes Zoë.
 - The small words every sentence uses stay as you said them. With Isa on your
-  list, "this is a test" keeps its "is a", and with WeWork, "we work from home"
-  stays too. Other everyday words that spell an entry are written as listed,
-  even when you mean the words: with OneNote on your list, "one note" becomes
-  OneNote.
+  list, "this is a test" keeps its "is a", and with Justin, "just in time" stays
+  too. So does "stand up", even when you mean the standup on your list. To have
+  VOCO join the two every time, list the word with a hyphen: "stand-up".
+- Other everyday words that spell an entry are written as listed, even when you
+  mean the words: "one note" becomes OneNote. A capital inside an entry does the
+  same for a small word beside another one, so "we work" becomes WeWork, but not
+  for small words alone: with ToDo on your list, "to do" stays.
 - Type an ordinary word in lower case, like "router", so it keeps its usual
   capitals. VOCO still capitalises it at the start of a sentence.
 - A word that sounds exactly like another, such as Stephen and Steven, can still
@@ -217,8 +220,9 @@ is typed or copied, and your spelling choice doesn't apply.
 - If what VOCO heard is made only of everyday words, such as "tiger" for Tadhg,
   VOCO asks you to say it again first: teaching it would change those words every
   time you say them. **Teach anyway** teaches it.
-- If VOCO heard your word as small words every sentence uses, such as "we work"
-  for WeWork, it leaves them as they are, and there is nothing to teach.
+- If VOCO heard your word as words every sentence uses, such as "is a" for Isa
+  or "stand up" for standup, it leaves them as they are, and there is nothing to
+  teach.
 - VOCO keeps up to five versions of each word, under **Heard as**. Choose ×
   beside one to forget it. Removing a word removes its versions.
 - VOCO can't learn a version that is one of your other words, or another

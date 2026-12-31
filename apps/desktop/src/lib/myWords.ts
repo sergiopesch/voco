@@ -123,7 +123,7 @@ export type CheckOutcome =
   /** `pause` when VOCO heard the entry's words with a pause between them. */
   | { kind: "unclear"; heard: string; pause?: boolean }
   /** VOCO heard the entry's letters as words that hold a sentence together,
-   * such as "we work" for WeWork, which the worker leaves as they are. */
+   * such as "is a" for Isa, which the worker leaves as they are. */
   | { kind: "kept"; heard: string }
   /** VOCO heard only some words of a longer entry. */
   | { kind: "partial"; heard: string }
