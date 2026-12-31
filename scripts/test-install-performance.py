@@ -487,11 +487,18 @@ voco_ui_pause
             env.pop('NO_COLOR',None)
             code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
             self.assertEqual(code,0,output)
-            self.assertIn(b'ORDINARY APT: apt-get install -y -o DPkg::Lock::Timeout=120 -- /synthetic.deb',output)
+            self.assertIn(b'ORDINARY APT: apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- /synthetic.deb',output)
 
     def test_every_apt_run_waits_for_another_programs_lock(self):
         # apt-get, unlike apt, gives up at once while another program, such as an
         # automatic update, holds dpkg's lock, and the verified download is lost.
+        self.every_apt_run_needs('-o DPkg::Lock::Timeout=120','Could not get lock /var/lib/dpkg/lock-frontend.')
+
+    def test_every_apt_run_may_go_back_to_an_earlier_release(self):
+        self.every_apt_run_needs('--allow-downgrades','Packages were downgraded and -y was used without --allow-downgrades.')
+
+    def every_apt_run_needs(self,option,refusal):
+        """Run APT on every route the installer has, with an APT that refuses without OPTION."""
         runs={'animated':1,'plain':1,'policy':1,'sudo-rs':2}
         for route,expected in runs.items():
             with self.subTest(route=route), tempfile.TemporaryDirectory() as folder:
@@ -502,13 +509,14 @@ voco_ui_pause
                 # Under sudo-rs the first run fails, so APT runs again on the terminal.
                 (root/'apt-get').write_text('''#!/bin/bash
 printf '%s\n' "$*" >> "$FIXTURE_CALLS"
-[[ " $* " == *" -o DPkg::Lock::Timeout=120 "* ]] || { echo "E: Could not get lock /var/lib/dpkg/lock-frontend." >&2; exit 100; }
+[[ " $* " == *" $FIXTURE_OPTION "* ]] || { echo "E: $FIXTURE_REFUSAL" >&2; exit 100; }
 [[ "$FIXTURE_SUDO" != sudo-rs* || -t 0 ]]
 ''')
                 for path in root.iterdir():
                     path.chmod(0o755)
                 calls=root/'calls'
                 env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color',
+                     'FIXTURE_OPTION':option,'FIXTURE_REFUSAL':refusal,
                      'FIXTURE_CALLS':str(calls),'FIXTURE_REFUSED':'1' if route=='policy' else '0',
                      'FIXTURE_SUDO':'sudo-rs 0.2.13-0ubuntu1.2' if route=='sudo-rs' else 'Sudo version 1.9.15p5',
                      'VOCO_INSTALL_PLAIN':'1' if route=='plain' else '0'}
@@ -516,7 +524,7 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
                 code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
                 self.assertEqual(code,0,output.decode(errors='replace'))
                 self.assertEqual(len(calls.read_text().splitlines()),expected,calls.read_text())
-                self.assertNotIn(b'Could not get lock',output)
+                self.assertNotIn(refusal.encode(),output)
 
     def test_the_wait_for_another_programs_lock_is_said(self):
         # Behind the display APT waits without a word.

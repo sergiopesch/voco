@@ -57,6 +57,7 @@ you set it, and only your account can read it.
 | `The download stopped.` | Check your connection and run the installer again. If the release file is unavailable, check that the release exists. |
 | A key, signature, signer or checksum error | Nothing was installed. Run the installer again. If the check fails again, don't install the file another way, and report it as described in [SECURITY.md](../SECURITY.md). |
 | `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. After `Could not get lock`, wait for the program it names to finish first. |
+| `Packages were downgraded and -y was used without --allow-downgrades.` | The installers of 2026.0.82 and earlier can't replace a newer VOCO. Run `sudo apt remove voco`, which keeps your settings, then run the installer again. |
 
 On Ubuntu 26.04, the installer of 2026.0.62 or earlier can stop at **Package
 setup** and stay there. Ubuntu 26.04's `sudo`, sudo-rs, stops APT when APT reads

@@ -1225,6 +1225,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   lock (`DPkg::Lock::Timeout`), as the update helper's does: `apt-get` alone
   fails at once, and the verified download is lost. Behind the progress display
   APT waits without a word, so the installer first says that it waits.
+  The person may go back to an earlier release (`--allow-downgrades`), and the
+  installer says so before the download.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
