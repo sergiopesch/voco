@@ -13,11 +13,13 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-/// The cards of virtual machines. Few pass OpenGL on to the host's, and VOCO's
-/// window needs none.
-const VIRTUAL_CARDS: [&str; 2] = ["virtio_gpu", "vmwgfx"];
+/// The drivers a virtual machine's card names. Few pass OpenGL on to the
+/// host's, and VOCO's window needs none. The virtio card names its own driver up
+/// to Linux 6.0, and since 6.1 the bus's.
+const VIRTUAL_CARDS: [&str; 3] = ["virtio-pci", "virtio_gpu", "vmwgfx"];
 
 /// Whether the kernel lists a card that renders. True where VOCO can't tell.
+/// The snap can: snapd lets every snap list what is under /sys/class.
 fn has_card(drm: &Path) -> bool {
     let cards = match fs::read_dir(drm) {
         Ok(cards) => cards,
@@ -60,21 +62,19 @@ mod tests {
         let add = |node: &str, driver: &str| {
             let device = drm.join(node).join("device");
             fs::create_dir_all(&device).unwrap();
-            symlink(
-                format!("../../../bus/drivers/{driver}"),
-                device.join("driver"),
-            )
-            .unwrap();
+            symlink(driver, device.join("driver")).unwrap();
         };
-        add("renderD128", "virtio_gpu");
-        add("renderD129", "vmwgfx");
+        // As Linux links them, a virtio card since 6.1 and before it.
+        add("renderD128", "../../../bus/pci/drivers/virtio-pci");
+        add("renderD129", "../../../../bus/virtio/drivers/virtio_gpu");
+        add("renderD130", "../../../bus/pci/drivers/vmwgfx");
         assert!(!has_card(&drm));
         // One passed through to the virtual machine counts.
-        add("renderD130", "amdgpu");
+        add("renderD131", "../../../../bus/pci/drivers/amdgpu");
         assert!(has_card(&drm));
         // So does one that names no driver, and a list VOCO can't read.
-        fs::remove_dir_all(drm.join("renderD130")).unwrap();
-        fs::create_dir(drm.join("renderD131")).unwrap();
+        fs::remove_dir_all(drm.join("renderD131")).unwrap();
+        fs::create_dir(drm.join("renderD132")).unwrap();
         assert!(has_card(&drm));
         fs::write(drm.join("version"), "").unwrap();
         assert!(has_card(&drm.join("version")));
