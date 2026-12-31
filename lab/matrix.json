@@ -20,5 +20,27 @@
    "starve"
   ],
   "timeout": 170
+ },
+ {
+  "name": "Snap, Ubuntu 26.04: load, journey",
+  "distro": "ubuntu2604",
+  "session": "wayland",
+  "package": "snap",
+  "plan": [
+   "starve",
+   "journey"
+  ],
+  "timeout": 90
+ },
+ {
+  "name": "Snap, Ubuntu 24.04 Wayland: load, journey",
+  "distro": "ubuntu2404",
+  "session": "wayland",
+  "package": "snap",
+  "plan": [
+   "starve",
+   "journey"
+  ],
+  "timeout": 90
  }
 ]
