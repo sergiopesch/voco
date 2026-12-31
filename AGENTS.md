@@ -1052,10 +1052,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   press and toggles at once; one in between is a press or a held key's first
   repeat, and toggles 150 ms later unless a repeat follows it. So one key
   toggles once however long it is held, and only a press within 2 s of the
-  last call waits those 150 ms. That holds while the keyboard repeats faster
-  than every 150 ms and starts within 2 s, as every desktop's default does;
-  one set slower toggles at those repeats, and `docs/install.md` says to tap
-  the key there. Longer bounds would hold back more presses, and for longer.
+  last call waits those 150 ms. That holds while the calls for its repeats
+  come less than 150 ms apart and the first within 2 s, as at every desktop's
+  default; a keyboard set slower toggles at those repeats, and
+  `docs/install.md` says to tap the key there. The docs name ten repeats a
+  second, not seven: each run of the command takes its own time to start, and
+  a busy computer spreads repeats 143 ms apart past the 150. Longer bounds
+  would hold back more presses, and for longer.
   A press is taken for a repeat only within 150 ms of a held key's last one: a
   repeat can run that late on a busy desktop, and one taken for a press would
   start or stop a dictation by itself, where a press lost that way is pressed

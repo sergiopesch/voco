@@ -430,6 +430,13 @@ mod tests {
                 "{delay} ms, then every {interval} ms"
             );
         }
+        // The docs name ten repeats a second: a call may then start 49 ms
+        // later than the one before it and still read as a repeat.
+        let mut late = held(0, 600, 100, 3_000);
+        for call in late.iter_mut().skip(1).step_by(2) {
+            *call += 49;
+        }
+        assert_eq!(command_toggles(&late), [0]);
         // Beyond them each repeat, or the first, reads as a press.
         assert_eq!(
             command_toggles(&held(0, 500, 150, 1_000)),

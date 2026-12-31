@@ -349,8 +349,8 @@ own bar shows VOCO's icon and its meter while you dictate, but no menu.
 
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those. If you slowed your keyboard's
-repeat to fewer than seven a second, or set it to start after 2 seconds or more,
-tap the key instead: VOCO takes those repeats for new presses.
+repeat to fewer than ten a second, or set it to start after 2 seconds or more,
+tap the key instead: VOCO can take those repeats for new presses.
 
 A key bound with Super or Alt works too. On Hyprland and Sway the compositor
 sends VOCO's paste keys, which a modifier you still hold can't change. On other
