@@ -1555,7 +1555,8 @@ fn reload_when_web_process_stops(app: &tauri::App) {
 pub(crate) fn say_window_closed() {
     send_notification(
         "VOCO stopped working",
-        "Its window keeps closing. Quit VOCO from its menu and open it again.",
+        // GNOME without the panel or a tray shows no menu.
+        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again.",
     );
 }
 
