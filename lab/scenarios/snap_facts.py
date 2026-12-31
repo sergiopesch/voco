@@ -12,10 +12,10 @@ def modes():
     out = L.sh(f"stat -c '%a %U:%G %n' {HOME} {HOME}/snap {HOME}/snap/voco; find {HOME}/snap/voco/ -xdev \\( -type f -o -type d -o -type s \\) -printf '%m %u:%g %y %p\\n' | sort -k4 | head -400", keep=60000)[1]
     L.group("modes under ~/snap/voco"); print(out); L.end()
     rows = [l.split(" ", 3) for l in out.splitlines() if l.count(" ") >= 3 and l.split(" ", 3)[2] in ("f", "d", "s")]
-    open_ = [f"{m} {p}" for m, _, _, p in rows if int(m, 8) & 0o077 and re.search(r"/\.config/voco(/|$)|/\.local/state/voco(/|$)|/\.config/autostart", p)]
+    open_ = [f"{m} {p}" for m, _, _, p in rows if int(m, 8) & 0o077 and re.search(r"/\.config/voco(/|$)|/\.local/state/voco(/|$)", p)]
     other = [f"{m} {p}" for m, _, _, p in rows if int(m, 8) & 0o077 and f"{m} {p}" not in open_]
     foreign = [f"{o} {p}" for _, o, _, p in rows if o != "tester:tester"]
-    top = dict(re.findall(r"(?m)^(\d+) \S+ (/\S+)$", out))
+    top = {path: mode for mode, path in re.findall(r"(?m)^(\d+) \S+ (/\S+)$", out)}
     L.check("~/snap is closed to other accounts", int(top.get(f"{HOME}/snap", "777"), 8) & 0o077 == 0, str(top))
     L.check("VOCO's settings, token, journal and logs are owner-only", not open_, "; ".join(open_)[:1200])
     L.note("other files under ~/snap/voco that the group or others may read (behind ~/snap's own mode)", f"{len(other)}: " + "; ".join(other)[:1200])

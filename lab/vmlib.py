@@ -256,6 +256,7 @@ systemctl disable --now apport 2>/dev/null; true""", timeout=200)
     sh("""mkdir -p ~/.config; echo yes > ~/.config/gnome-initial-setup-done
 g() { dbus-run-session gsettings set "$@"; }
 g org.gnome.desktop.session idle-delay 0; g org.gnome.shell welcome-dialog-last-shown-version 99.0; g org.cinnamon.desktop.session idle-delay 0; g org.cinnamon.desktop.interface toolkit-accessibility true; g org.mate.screensaver idle-activation-enabled false; g org.mate.interface accessibility true
+g com.ubuntu.update-notifier show-apport-crashes false 2>/dev/null; systemctl --user mask update-notifier-crash.path update-notifier-crash.service 2>/dev/null   # its window takes the keyboard after any crash
 g org.gnome.desktop.interface toolkit-accessibility true; g org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing""", "tester", quiet=False)
     put(REPO / "lab/guest", ""); put(REPO / "scripts/report-performance.py", "")
     restart()

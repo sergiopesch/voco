@@ -11,8 +11,12 @@ MK = "org.gnome.settings-daemon.plugins.media-keys"
 BASE = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings"
 
 
-def words(label):
-    w = L.screen_words(); L.q.shot(label); L.log(f"{label}: {w[:900]}"); return w
+# What VOCO says after each way to refuse (portal_keys.rs), and where its page has the button once a refusal stands.
+SAYS = {"cancel": "GNOME didn't allow VOCO to type", "escape": "GNOME didn't allow VOCO to type", "share-without-switch": "GNOME didn't allow VOCO to type", "share-without-remember": "GNOME didn't remember the permission"}
+ALLOW = (169, 405)
+
+
+def words(label): return S.eyes(label)
 
 
 def fresh(keep_gnome=False):
@@ -30,39 +34,38 @@ def other_shortcut(binding="<Super>x", name="My notes"):
 
 def refusals():
     """Each way to refuse GNOME's dialog on the step before the voice test. Returns whether setup is still on that step."""
-    fresh(); L.launch(); time.sleep(7); w = words("setup-first")
+    fresh(); L.launch(); time.sleep(8); w = words("setup-first")
     if not L.press("Continue", 40): return L.check("setup's first screen has Continue", False, w[:300])
     time.sleep(2.5); w = words("setup-typing-step")
-    L.check("setup asks for GNOME's permission and says what GNOME will show", "allow typing" in w.lower() and "remote interaction" in w.lower() and "share" in w.lower(), w[:500])
+    L.check("setup asks for GNOME's permission and says what GNOME will show", S.near(w, "Allow typing") and S.near(w, "turn on Allow Remote Interaction, then choose Share"), w[:500])
     for how in ("cancel", "escape", "share-without-switch", "share-without-remember"):
-        t = S.clock()
-        if not S.press_button("Allow typing", 20): L.check(f"{how}: Allow typing is offered", False, L.screen_words()[:400]); continue
-        time.sleep(3); d = S.dialog()
-        if not d: L.check(f"{how}: GNOME's dialog opens", False, words(f"setup-{how}-no-dialog")[:300]); continue
+        t = S.clock(); sessions = S.typing_sessions()
+        S.press_button("Allow typing", 12, at=ALLOW); time.sleep(3); d = S.dialog()
+        if not L.check(f"{how}: Allow typing opens GNOME's dialog", bool(d), "" if d else words(f"setup-{how}-no-dialog")[:300]): continue
         L.q.shot(f"setup-{how}-dialog")
         if how == "cancel": S.dialog_cancel(d)
         elif how == "escape": L.q.chord("esc"); time.sleep(2.5)
-        elif how == "share-without-switch": S.dialog_allow(d, switch=False)
+        elif how == "share-without-switch":
+            S.dialog_allow(d, switch=False); still = S.has_dialog(); w = words("setup-share-without-switch-pressed")
+            L.check("Share without the switch: GNOME's dialog stays, and VOCO says it waits for it", still and S.near(w, "Waiting for GNOME", .75), w[:400])
+            L.q.chord("esc"); time.sleep(2.5)
         else:
             # The dialog's own "Remember This Selection", which starts ticked: without it GNOME gives VOCO nothing to keep.
-            box = L.click_words("Remember This Selection", 6, find=True)
+            box = L.click_words("Remember This Selection", 8, find=True)
             if not box: L.log("no Remember This Selection on this GNOME's dialog"); L.q.chord("esc"); time.sleep(2.5); continue
             L.q.click(*box); time.sleep(1); S.dialog_allow(d)
-        time.sleep(2); w = words(f"setup-after-{how}"); low = w.lower()
-        L.check(f"{how}: the step stays, says what happened and offers the button again",
-                "allow typing" in low and any(x in low for x in ("didn't allow", "didn’t allow", "closed its typing dialog", "choose allow typing again", "remember")), w[:700])
+        time.sleep(2); w = words(f"setup-after-{how}"); S.crop(f"setup-after-{how}-words", 90, 320, 960, 150, 120)
+        L.check(f"{how}: the step stays, says what happened and offers the button again", S.near(w, "Allow typing") and S.near(w, SAYS[how], .7), w[-500:])
+        L.check(f"{how}: the refusal says what to do next", S.near(w, "Choose Allow typing again", .75) or S.near(w, "Remember This Selection", .75), w[-300:])
         L.check(f"{how}: no permission is saved", L.me(f"test -s {L.CONFIG_DIR}/remote-desktop-token")[0] != 0, L.me(f"ls -la {L.CONFIG_DIR}")[1])
-        L.note(f"{how}: notifications, GNOME typing sessions", f"{S.notes(t)} sessions={S.typing_sessions()}")
-        if S.has_dialog(): L.q.shot(f"setup-{how}-dialog-still-open"); L.q.chord("esc"); time.sleep(2.5)
+        L.note(f"{how}: notifications, GNOME typing sessions", f"{S.notes(t)} sessions {sessions} -> {S.typing_sessions()} (GNOME keeps one for each dialog that was refused; no icon shows for it)")
+        if S.has_dialog(): L.check(f"{how}: GNOME's dialog is gone", False, ""); L.q.shot(f"setup-{how}-dialog-still-open"); L.q.chord("esc"); time.sleep(2.5)
     return True
 
 
 def rest_of_setup():
     """From the voice test to the last screen. Returns the last screen's words, or None."""
-    if not L.press("Start test", 40): return None
-    time.sleep(1.2); L.play(L.clip(L.LONGER[0])).wait(); time.sleep(.5)
-    if not L.press("Finish test"): L.q.shot("no-finish-test"); return None
-    time.sleep(3)
+    if not S.voice_test(): return None
     if not (L.press("Continue", 30) and L.press("Skip for now", 30)): L.q.shot("no-continue"); return None
     time.sleep(3); return words("setup-last")
 
@@ -72,14 +75,14 @@ def taken():
     w = rest_of_setup()
     if w is None: return L.check("setup reaches its last screen", False, L.screen_words()[:400])
     low = w.lower()
-    L.check("typing not allowed yet: the last screen offers Allow typing and names no shortcut to press", "allow typing" in low and "press again to finish" not in low, w[:800])
+    L.check("typing not allowed yet: the last screen offers Allow typing and names no shortcut to press", S.near(w, "Allow typing") and "press again to finish" not in low, w[:800])
     if "done" in low.split() and L.press("Done", 6): time.sleep(3); w = words("setup-done-without-typing")
     L.check("setup doesn't complete while typing isn't allowed", (L.config() or {}).get("onboardingCompleted") is not True, f"{L.config()} | {w[:300]}")
     other_shortcut()
-    if not S.press_button("Allow typing", 20): return L.check("the last screen's Allow typing can be pressed", False, L.screen_words()[:400])
+    S.press_button("Allow typing", 15, at=(169, 345))
     time.sleep(3); S.dialog_allow(); time.sleep(4); w = words("setup-last-allowed"); low = w.lower()
     L.check("allowed: GNOME's answer is saved", L.me(f"test -s {L.CONFIG_DIR}/remote-desktop-token")[0] == 0, L.me(f"ls -la {L.CONFIG_DIR}")[1])
-    L.check("Super+X taken: setup says what uses it", "my notes" in low and "already" in low, w[:800])
+    L.check("Super+X taken: setup says what uses it", S.near(w, "is already your custom shortcut My notes", .7), w[-400:])
     L.check("Super+X taken: setup offers VOCO's other shortcuts", "alt+d" in low and "alt+shift+d" in low, w[:800])
     L.check("Super+X taken: setup names no shortcut to press yet", "press again to finish" not in low, w[:800])
     L.note("the config while the shortcut is refused", L.me(f"cat {L.CONFIG_DIR}/config.json; ls {L.CONFIG_DIR}")[1])
@@ -110,5 +113,5 @@ def run(P):
     finally:
         cfg = L.config() or {}
         if not (cfg.get("onboardingCompleted") and cfg.get("hotkey", "Super+X") == "Super+X" and L.me(f"test -s {L.CONFIG_DIR}/remote-desktop-token")[0] == 0 and "voco/" in S.shortcuts()):
-            L.log("setup is walked again the lab's proven way, so what follows has a working VOCO"); L.q.shot("before-repair"); fresh(); L.setup(required=False); time.sleep(3)
+            L.log("setup is walked again the lab's proven way, so what follows has a working VOCO"); L.q.shot("before-repair"); fresh(); S.walk_setup() or L.setup(required=False); time.sleep(3)
         L.note("after setup: config, GNOME's shortcuts", f"{L.config()}\n{S.shortcuts()}")
