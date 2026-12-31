@@ -30,7 +30,7 @@ const LOCKED_DETAIL: &str = "The screen is locked, so VOCO sent no paste keys.";
 /// Why VOCO starts nothing where the login that is locked may not be its own.
 /// Shown when the person presses the shortcut: they may sit at another desktop
 /// than the locked one, where nothing else would say why VOCO stays silent.
-pub const UNSURE_DETAIL: &str = "One of your desktops on this computer is locked or not in front, and VOCO can't tell whether it runs there, so it neither listens nor types. Unlock that desktop, or quit VOCO and open it from the desktop you are using.";
+pub const UNSURE_DETAIL: &str = "One of your desktops on this computer is locked or not in front, and VOCO can't tell whether it runs there, so it neither listens nor types. Unlock that desktop or sign out of it. If you started VOCO over SSH, quit it and open it from the desktop you are using instead.";
 pub const LOGIND_DENIED_DETAIL: &str = "The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
 /// A snap receives no session signals, so it reads its login this often. A
 /// locker's process tells nobody either, so VOCO looks for one as often while

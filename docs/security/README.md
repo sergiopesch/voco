@@ -122,7 +122,10 @@ without one your text consoles'. It then neither listens nor types while any of
 them is locked or while none is in front, and it says so when it refuses to
 start. Only in a desktop that belongs to no such session, such as a VNC server
 you started by hand over SSH, does VOCO follow no session's lock; its log says
-so. The `.deb` and
+so. Logind has to tell VOCO that the server runs in another session: the snap
+can't ask, and for a VNC server that runs as your systemd user service logind
+names no session. There VOCO goes by the desktop at the computer as well, and
+refuses while that one is locked. The `.deb` and
 RPM also stop a dictation when logind asks the session to lock, as
 `loginctl lock-session` and idle tools do; that request alone refuses nothing
 afterwards, because logind sends it whether or not a locker answers.

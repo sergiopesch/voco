@@ -334,8 +334,11 @@ may have been started from. It then starts nothing while any of them is locked
 or while none is in front, and a notification gives that reason for each start
 it refuses. A display server that you started by hand in another session, such
 as a VNC server over SSH, is covered by no session's lock, so VOCO follows none
-there and logs that. When a session VOCO follows this way ends, VOCO forgets
-its lock, and with the last one it looks again. While logind doesn't
+there and logs that. The snap can't ask logind for a process's session, and
+logind names none for a VNC server that runs in the user manager: there VOCO's
+window could be in the session at the computer too, so it follows that one,
+unless logind knows it by another X display. When a session VOCO follows this
+way ends, VOCO forgets its lock, and with the last one it looks again. While logind doesn't
 answer, it keeps trying, up to every 30 s. GNOME and KDE Plasma set
 `LockedHint`. A session that is no longer active, after a switch to another
 user or a console or behind light-locker's greeter, counts as locked until it

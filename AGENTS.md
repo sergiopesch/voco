@@ -692,7 +692,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   else the one whose `Display` in logind is VOCO's. A display server in some
   other login, as one started by hand over SSH, is a desktop no other login's
   lock covers: follow none, or the lock of the desktop at the computer refuses
-  every dictation in it. Past that nothing is certain, and the privacy promise
+  every dictation in it. That cost stays where logind names no login for the
+  server, as for the snap, which may not ask, and for a VNC server in the user
+  manager: nothing tells such a desktop from the one at the computer.
+  Past that nothing is certain, and the privacy promise
   decides (`Followed::Perhaps`): follow every login the window could be in, the
   user's graphical ones that name no other display, or without one their
   consoles on seat0, where a compositor was started from. GNOME Shell and KWin

@@ -123,8 +123,10 @@ VOCO started outside the desktop it types in, as over SSH, follows the lock of
 the login it finds its window in, or of each login that could be the one, and
 names them when you run `voco` in a terminal. When you press the shortcut and
 one of those is locked, it shows **Dictation could not start** with **One of
-your desktops on this computer is locked or not in front**: unlock that desktop,
-or quit VOCO and open it from the desktop you are using.
+your desktops on this computer is locked or not in front**: unlock that desktop
+or sign out of it. If you started VOCO over SSH, you can also quit it and open it
+from the desktop you are using. In a VNC desktop, the locked one can be yours at
+the computer: see [Known limits](platform/README.md#known-limits).
 
 ## Dictation stopped by itself
 
