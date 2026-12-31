@@ -54,7 +54,8 @@ super-key: the shortcut is Super+X, no VOCO input source is active, and a stand-
 manager (fixtures/x11-modifier-grab.py) keeps the Super key as Mutter does, replaying the
 keys pressed under it. A replayed key skips grabs on the root window, so VOCO's shortcut
 must also be grabbed on the top-level windows: Super+X must start and stop the dictation,
-and no x may reach the field (#334). The press that stops it comes with Shift down, as when
+and no x may reach the field (#334). The window in front closes while the press that starts
+it is down, as VOCO's popover does, which ends the grab on it. The press that stops it comes with Shift down, as when
 it lands while VOCO holds Shift for a paste. Otherwise it delivers as in delivery.
 default-microphone: the sound server lists a silent microphone before the fixture's, the
 fixture's is the system default, no microphone is chosen in VOCO and nothing in VOCO's
@@ -82,7 +83,8 @@ to and back, then Dvorak and Russian after it. The shortcut must be the key that
 in the layout in use, and no other: a grab names a key by its number, and stayed on the key
 that typed d when VOCO started. Under Russian, which has no d, it must be the key marked D
 on a US keyboard, whichever key it was before. Every top-level window must have the grab on
-the same key as the root before the press. It dictates nothing.
+the same key as the root before the press. Last, a desktop's own shortcut leaves the new key
+half a second after the layout changed, and VOCO's must still move there. It dictates nothing.
 Every other dictation case fails on IBus preedit or commit, a non-append field change, paste
 refusal or failure, a copied remainder, recovery or fallback capture, then checks the real
 tray menu and the Ready popover through AT-SPI.
@@ -982,6 +984,17 @@ try:
         press(40, 'Russian after Dvorak, which has no d', True)
         press(43, 'Russian after Dvorak, which has no d', False)
         keyboard('set', 'us')
+        # The desktop has a shortcut of its own on the key that types d in the next layout,
+        # and moves it there half a second after the layout changed.
+        desktop = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-keyboard-layout.py'), 'hold', '43', '8'],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        assert desktop.stdout.readline().strip() == 'held'
+        keyboard('set', 'us', 'dvorak')
+        desktop.communicate('')
+        pump(1.5)
+        press(43, 'Dvorak, on a key the desktop held a moment longer', True)
+        press(40, 'Dvorak, on a key the desktop held a moment longer', False)
+        keyboard('set', 'us')
         (root / 'evidence/layout-change.json').write_text(json.dumps(results, indent=2) + '\n')
         wrong = [r for r in results if r['toggled'] != r['wanted']]
         assert not wrong, 'The shortcut did not follow the keyboard layout: %r' % wrong
@@ -1154,7 +1167,23 @@ try:
         note_focus('before-start')
         # The lock case already ran one recording: wait for this one's events.
         before = counts()
-        subprocess.run(['xdotool', 'key', '--clearmodifiers', SHORTCUT['keys']], check=True)
+        if case == 'super-key':
+            # The window in front closes while the keys are down, as VOCO's own popover does: the X
+            # server ends the grab on it, and nobody hears the shortcut's release.
+            closing = Gtk.Window(title='VOCO window that closes')
+            closing.set_default_size(320, 200)
+            closing.show()
+            pump(.3)
+            subprocess.run(['xdotool', 'windowfocus', '--sync', str(closing.get_window().get_xid())], check=True)
+            subprocess.run(['xdotool', 'keydown', 'super', 'keydown', 'x'], check=True)
+            closing.destroy()
+            pump(.3)
+            subprocess.run(['xdotool', 'windowfocus', '--sync', window_id], check=True)
+            subprocess.run(['xdotool', 'keyup', 'x', 'keyup', 'super'], check=True)
+            pump(.3)
+            field.grab_focus()
+        else:
+            subprocess.run(['xdotool', 'key', '--clearmodifiers', SHORTCUT['keys']], check=True)
         wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'actual capture')
     note_focus('recording')
     if case == 'default-microphone':

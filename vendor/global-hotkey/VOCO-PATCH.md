@@ -17,7 +17,9 @@ with `libc::poll`; idle operation has no periodic wakeup. Command senders queue
 before signaling, and the actor rechecks the queue after draining bounded wake
 bytes. A full signal buffer is already readable. Buffered x11rb events are drained
 before any fd wait; X events therefore do not wait for a 50 ms timer. The actor
-schedules no wait deadline, and fd error/hangup closes the actor. The direct libc
+sets a wait deadline only while a key is down whose release the server won't
+report, and for a few seconds after a hotkey's new key was taken (both below),
+and fd error/hangup closes the actor. The direct libc
 dependency is pinned to the application's existing locked 0.2.183, with no library
 version upgrade.
 
@@ -38,11 +40,18 @@ Mutter grabs Super for the overview, replays the keys pressed under it, and the 
 server delivers a replayed key ignoring passive grabs on the grab's own window
 and its ancestors, which is the root: a Super chord grabbed only there never
 fires. The actor selects SubstructureNotify on the root, grabs on a window that
-becomes a child of the root, and ungrabs on one that leaves it for a frame,
-whose own grab covers it. Only the root grab decides whether a registration
+becomes a child of the root, and gives up all its grabs on one that leaves it for
+a frame, whose own grab covers it. Only the root grab decides whether a registration
 succeeded; errors from the other windows are ignored, since a window can vanish
 and another client may hold the same grab on it. Unregistering removes the
 grabs from the root and from its children.
+
+The server ends a grab when its window is unmapped or destroyed, and then the
+hotkey's release reaches nobody: the press was lost, and the next one was taken
+for its release. Each hotkey therefore remembers the window its press came
+through (`Held`). When that window goes, the actor asks the server every 20 ms
+whether the key is still down, and reports the release once it is up. A key that
+repeats meanwhile through another window's grab is no second press.
 
 A grab names a key by its number, and upstream finds that number once, when the
 hotkey is registered, in the core keyboard mapping. The key that types a
@@ -66,7 +75,9 @@ them moves every hotkey to the key that types it then (`follow_keyboard`), on
 the root and on its children. The actor sends what moved before it waits for
 the next event, or the windows would keep the grab of the layout before. A
 hotkey that has no such key, or whose new key another client holds, stays where
-it is, and one held down through a move is reported released. Unregistering
+it is; in the second case the actor tries again four times over some four
+seconds, since a desktop moves its own shortcuts on the same events and may
+leave that key a moment later (`TRY_AGAIN`). One held down through a move is reported released. Unregistering
 removes a hotkey from the key it is grabbed on, found by its id, where upstream
 looked the key up again and so left the old grab behind after a layout change.
 

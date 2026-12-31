@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::os::fd::AsFd;
+use std::time::{Duration, Instant};
 
 mod wake;
 
@@ -12,8 +13,8 @@ use keyboard_types::{Code, Modifiers};
 use x11rb::connection::Connection;
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
-    ChangeWindowAttributesAux, ConnectionExt, EventMask, GrabMode, KeyButMask, Keycode, ModMask,
-    Window,
+    ChangeWindowAttributesAux, ConnectionExt, EventMask, Grab, GrabMode, KeyButMask, Keycode,
+    ModMask, Window,
 };
 use x11rb::protocol::{xkb, ErrorKind, Event};
 use x11rb::rust_connection::RustConnection;
@@ -157,22 +158,27 @@ fn top_level_windows(conn: &RustConnection, root: Window) -> Vec<Window> {
         .unwrap_or_default()
 }
 
-/// Every registered hotkey, on a window that has just become a child of the
-/// root, or off one that has just left it for a frame, whose own grab covers it.
-fn follow_top_level_window(
+/// Every registered hotkey, on a window that has just become a child of the root.
+fn grab_all_on(
     conn: &RustConnection,
     hotkeys: &BTreeMap<Keycode, Vec<HotKeyState>>,
     window: Window,
-    top_level: bool,
 ) {
     for (keycode, states) in hotkeys {
         for state in states {
-            if top_level {
-                grab_on(conn, window, *keycode, state.mods);
-            } else {
-                ungrab_on(conn, window, *keycode, state.mods);
-            }
+            grab_on(conn, window, *keycode, state.mods);
         }
+    }
+}
+
+/// Every grab this client has on a window that has just left the root for a
+/// frame, whose own grab covers it. Whatever the key: the hotkey may have
+/// moved or gone since the window left, when it was no longer found below the
+/// root.
+fn ungrab_all_on(conn: &RustConnection, window: Window) {
+    let any_key = Keycode::from(Grab::ANY);
+    if let Ok(cookie) = conn.ungrab_key(any_key, window, ModMask::ANY) {
+        cookie.ignore_error();
     }
 }
 
@@ -296,7 +302,7 @@ fn register_hotkey(
                 id: hotkey.id(),
                 mods,
                 keysym,
-                pressed: false,
+                held: Held::No,
             };
             entry.push(state);
             for window in top_level_windows(conn, root) {
@@ -374,13 +380,15 @@ fn forget(
 // it is.
 // A hotkey held down through the move is reported released: its release
 // would come from a key that is no longer its own.
+/// Returns whether another program held a hotkey's new key.
 fn follow_keyboard(
     conn: &RustConnection,
     root: Window,
     hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
-) {
+) -> bool {
+    let mut taken = false;
     let Some(layout) = Layout::read(conn) else {
-        return;
+        return taken;
     };
     let moves: Vec<(Keycode, u32, Keycode)> = hotkeys
         .iter()
@@ -403,7 +411,11 @@ fn follow_keyboard(
         let occupied = hotkeys
             .get(&to)
             .is_some_and(|states| states.iter().any(|state| state.mods == mods));
-        if occupied || grab_on_root(conn, root, to, mods).is_err() {
+        if occupied {
+            continue;
+        }
+        if let Err(refusal) = grab_on_root(conn, root, to, mods) {
+            taken |= matches!(refusal, RootGrab::Taken);
             continue;
         }
         for m in ignored_mods() {
@@ -418,15 +430,50 @@ fn follow_keyboard(
         let Some(mut state) = forget(hotkeys, from, id) else {
             continue;
         };
-        if state.pressed {
-            GlobalHotKeyEvent::send(GlobalHotKeyEvent {
-                id: state.id,
-                state: crate::HotKeyState::Released,
-            });
-            state.pressed = false;
-        }
+        state.release();
         hotkeys.entry(to).or_default().push(state);
     }
+    taken
+}
+
+/// When to try a taken key again, each time after the one before. A desktop
+/// moves its own shortcuts on the same events as this actor, and one of them
+/// can still be on the hotkey's new key a moment longer.
+const TRY_AGAIN: [Duration; 4] = [
+    Duration::from_millis(50),
+    Duration::from_millis(250),
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+];
+
+/// How often to ask whether a key is up whose release nobody will report.
+const ASK_FOR_RELEASE: Duration = Duration::from_millis(20);
+
+/// Reports the release of each hotkey the server no longer reports itself.
+/// Returns whether one of them is still down.
+fn find_releases(conn: &RustConnection, hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>) -> bool {
+    let unheard = |state: &HotKeyState| state.held == Held::Unheard;
+    if !hotkeys.values().flatten().any(unheard) {
+        return false;
+    }
+    let keymap = conn.query_keymap().ok().and_then(|it| it.reply().ok());
+    let is_down = |key: Keycode| {
+        let bits = keymap
+            .as_ref()
+            .map_or(0, |map| map.keys[usize::from(key / 8)]);
+        bits & (1 << (key % 8)) != 0
+    };
+    let mut still_down = false;
+    for (keycode, states) in hotkeys {
+        for state in states.iter_mut().filter(|state| unheard(state)) {
+            if is_down(*keycode) {
+                still_down = true;
+            } else {
+                state.release();
+            }
+        }
+    }
+    still_down
 }
 
 /// The keyboard's symbols as XKB holds them, and which of its layouts is in use.
@@ -551,13 +598,48 @@ fn key_layout(group_info: u8, group: u8) -> Option<u8> {
     })
 }
 
+/// Whether a hotkey's key is down, and who will say that it is up again.
+#[derive(Clone, Copy, PartialEq)]
+enum Held {
+    No,
+    /// The server, through the grab on this window.
+    On(Window),
+    /// Nobody: the server ends a grab with the window it is on, when that is
+    /// unmapped or destroyed. find_releases asks for the key instead.
+    Unheard,
+}
+
 struct HotKeyState {
     id: u32,
-    pressed: bool,
+    held: Held,
     mods: ModMask,
     /// What the hotkey's key types (typed_keysym), to find that key again in
     /// another layout.
     keysym: RawKeysym,
+}
+
+impl HotKeyState {
+    /// `window` is the one whose grab reported the press. A key held down
+    /// repeats, and may do so through another window's grab.
+    fn press(&mut self, window: Window) {
+        if self.held == Held::No {
+            GlobalHotKeyEvent::send(GlobalHotKeyEvent {
+                id: self.id,
+                state: crate::HotKeyState::Pressed,
+            });
+        }
+        self.held = Held::On(window);
+    }
+
+    fn release(&mut self) {
+        if self.held != Held::No {
+            GlobalHotKeyEvent::send(GlobalHotKeyEvent {
+                id: self.id,
+                state: crate::HotKeyState::Released,
+            });
+        }
+        self.held = Held::No;
+    }
 }
 
 fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), String> {
@@ -620,6 +702,10 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
     // X11 sends masks for Lock keys as well, and we only care about the 4 below
     let full_mask = KeyButMask::CONTROL | KeyButMask::SHIFT | KeyButMask::MOD4 | KeyButMask::MOD1;
 
+    // A hotkey whose key another program held (TRY_AGAIN): when to try it
+    // next, and how often that was done.
+    let mut try_again: Option<(Instant, usize)> = None;
+
     loop {
         conn.flush()
             .map_err(|_| "X11 output connection failed".to_string())?;
@@ -643,12 +729,8 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
 
                     if let Some(entry) = hotkeys.get_mut(&keycode) {
                         for state in entry {
-                            if event_mods == state.mods && !state.pressed {
-                                GlobalHotKeyEvent::send(GlobalHotKeyEvent {
-                                    id: state.id,
-                                    state: crate::HotKeyState::Pressed,
-                                });
-                                state.pressed = true;
+                            if event_mods == state.mods {
+                                state.press(event.event);
                             }
                         }
                     }
@@ -658,23 +740,30 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
 
                     if let Some(entry) = hotkeys.get_mut(&keycode) {
                         for state in entry {
-                            if state.pressed {
-                                GlobalHotKeyEvent::send(GlobalHotKeyEvent {
-                                    id: state.id,
-                                    state: crate::HotKeyState::Released,
-                                });
-                                state.pressed = false;
-                            }
+                            state.release();
                         }
                     }
                 }
                 Event::CreateNotify(event) if event.parent == root => {
-                    follow_top_level_window(&conn, &hotkeys, event.window, true);
+                    grab_all_on(&conn, &hotkeys, event.window);
                     grabs_moved = true;
                 }
                 Event::ReparentNotify(event) if event.event == root => {
-                    follow_top_level_window(&conn, &hotkeys, event.window, event.parent == root);
+                    if event.parent == root {
+                        grab_all_on(&conn, &hotkeys, event.window);
+                    } else {
+                        ungrab_all_on(&conn, event.window);
+                    }
                     grabs_moved = true;
+                }
+                // A window that is destroyed or taken into a frame while it
+                // is mapped is unmapped first.
+                Event::UnmapNotify(event) => {
+                    for state in hotkeys.values_mut().flatten() {
+                        if state.held == Held::On(event.window) {
+                            state.held = Held::Unheard;
+                        }
+                    }
                 }
                 Event::XkbNewKeyboardNotify(_)
                 | Event::XkbMapNotify(_)
@@ -684,10 +773,19 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
             }
         }
         // Once for a burst: a new layout arrives as several events.
-        if keyboard_changed {
-            follow_keyboard(&conn, root, &mut hotkeys);
+        let now = Instant::now();
+        let tries = match try_again {
+            _ if keyboard_changed => Some(0),
+            Some((at, tries)) if at <= now => Some(tries),
+            _ => None,
+        };
+        if let Some(tries) = tries {
+            let taken = follow_keyboard(&conn, root, &mut hotkeys);
+            let next = TRY_AGAIN.get(tries).filter(|_| taken);
+            try_again = next.map(|after| (now + *after, tries + 1));
             grabs_moved = true;
         }
+        let still_down = find_releases(&conn, &mut hotkeys);
 
         // Recheck the queue after draining wake bytes. A sender queues first,
         // then signals: arriving between this check and poll still wakes us.
@@ -725,8 +823,10 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                 // the grabs moved above are on their way: the flush at the top
                 // of the loop sends them, and may buffer events as it writes.
                 if events_drained && !grabs_moved {
+                    let ask = still_down.then(|| Instant::now() + ASK_FOR_RELEASE);
+                    let deadline = ask.into_iter().chain(try_again.map(|(at, _)| at)).min();
                     thread_rx
-                        .wait(conn.stream().as_fd(), None)
+                        .wait(conn.stream().as_fd(), deadline)
                         .map_err(|_| "X11 event wait failed".to_string())?;
                 }
             }
@@ -1001,7 +1101,7 @@ mod layout_tests {
             let hotkey: HotKey = name.parse().unwrap();
             let state = HotKeyState {
                 id: hotkey.id(),
-                pressed: false,
+                held: Held::No,
                 mods: modifiers_to_x11_mods(hotkey.mods),
                 keysym: typed_keysym(&BTreeMap::new(), hotkey).unwrap(),
             };
@@ -1054,7 +1154,7 @@ mod layout_tests {
     fn a_forgotten_hotkey_leaves_no_empty_key() {
         let state = |id| HotKeyState {
             id,
-            pressed: false,
+            held: Held::No,
             mods: ModMask::M1,
             keysym: D,
         };

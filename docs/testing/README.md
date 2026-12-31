@@ -150,8 +150,10 @@ has fifteen cases:
   a stand-in (`fixtures/x11-modifier-grab.py`) keeps the Super key as GNOME's
   window manager does on X11, replaying the keys pressed under it. Super+X
   must still start and stop the dictation through VOCO's own grab, and no `x`
-  may reach the field. The press that stops it comes with Shift down, as one
-  that lands during a paste does; otherwise it delivers as in `delivery`.
+  may reach the field. The window in front closes while the press that starts
+  it is down, as VOCO's popover does. The press that stops it comes with Shift
+  down, as one that lands during a paste does; otherwise it delivers as in
+  `delivery`.
 - **`default-microphone`:** no source carries a PipeWire serial, as with
   PulseAudio itself, so VOCO must leave the recording to its window. The sound
   server lists a silent microphone before the clip's, the clip's is the system
@@ -181,7 +183,9 @@ has fifteen cases:
   in the layout in use and no other, and under Russian, which has no `d`, the
   key marked D on a US keyboard. Before each press, every top-level window must
   have the grab on that key too, since GNOME delivers the shortcut through those
-  alone. It dictates nothing.
+  alone. Last, a stand-in for a desktop's own shortcut leaves that key half a
+  second after the layout changed, and VOCO's must still move there. It dictates
+  nothing.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
   itself once it's ready, with no second launch. Escape must hide it, and the

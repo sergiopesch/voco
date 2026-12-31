@@ -1058,8 +1058,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   delivers a replayed key ignoring grabs on the root: with the root grab alone,
   Super+X did nothing in GNOME's X11 session and its x reached the app. Only
   the root grab decides whether a registration succeeded; the others' errors
-  are ignored, and unregistering removes them all. The full-app `super-key`
-  case covers it with a stand-in that keeps Super the same way.
+  are ignored, and unregistering removes them all. The X server ends a grab with
+  its window: when VOCO's own popover closed under Super+X, nobody heard the
+  release, and the press did nothing. So the actor remembers the window a press
+  came through, and asks for the key itself once that window has gone (`Held`).
+  The full-app `super-key` case covers both with a stand-in that keeps Super the
+  same way.
 - That grab names a key by its number, so on X11 the shortcut follows the
   keyboard: it is the key that types its letter, with Shift only when the
   shortcut has Shift, in the layout in use, else in any of the keyboard's
@@ -1082,8 +1086,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   mapping's events alone: a client that uses XKB gets none for a new keyboard.
   Flush the moved grabs before the actor waits again: left in its buffer, the
   windows kept the key of the layout before while the root had the new one, and
-  in GNOME, which delivers through the windows, neither key worked. The full-app
-  `layout-change` case covers it.
+  in GNOME, which delivers through the windows, neither key worked. A key another
+  program holds is tried again for a few seconds (`TRY_AGAIN`): a desktop moves
+  its own shortcuts on the same events, and one may leave that key a moment
+  later. The full-app `layout-change` case covers it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
