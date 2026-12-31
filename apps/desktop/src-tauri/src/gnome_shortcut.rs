@@ -46,6 +46,14 @@ const FIRST_REPEAT_LATE: Duration = Duration::from_millis(250);
 /// takes a held chord for a second press, which can open the microphone by
 /// itself; a longer one only holds a press back.
 const NEXT_REPEAT_LATE: Duration = Duration::from_millis(250);
+/// An ordinary press of the shortcut can last about this long, and a second
+/// one hardly comes sooner. So with a shorter repeat delay a call that comes
+/// when the first repeat is due is that repeat: left open, a press let go
+/// right after it, 200 to 230 ms long with a delay of 200 ms, read as two and
+/// stopped the dictation it had started. This is a choice, not a measurement
+/// of how people press: GNOME's default of 500 ms lies above it, and the 200
+/// to 300 ms that people who type fast set lie below.
+const ORDINARY_PRESS: Duration = Duration::from_millis(400);
 
 /// Where the `Toggle` calls of GNOME's shortcut stand, a held chord's
 /// repeats included. `specs/tla/ShortcutPresses.tla` models these states and
@@ -107,7 +115,9 @@ impl Presses {
     /// The time alone can't tell a first repeat from a second press about as
     /// long after the first, as when a dictation is stopped half a second
     /// after it started. So it leaves that call open: a chord still held
-    /// repeats again an interval later, and nothing follows a press.
+    /// repeats again an interval later, and nothing follows a press. But a
+    /// call within the margin of the first repeat's time is that repeat with
+    /// a repeat delay as short as an ordinary press (`ORDINARY_PRESS`).
     fn classify(self, now: Instant, repeat: Repeat) -> Call {
         let train = repeat.train();
         match self {
@@ -123,8 +133,12 @@ impl Presses {
                     } else {
                         Call::SamePress
                     }
-                } else if gap + FIRST_REPEAT_EARLY >= repeat.delay
-                    && gap < repeat.delay.max(repeat.interval) + FIRST_REPEAT_LATE
+                } else if (repeat.delay < ORDINARY_PRESS || !repeat.settles())
+                    && repeat.first(gap, REPEAT_MARGIN, REPEAT_MARGIN)
+                {
+                    Call::Repeat
+                } else if repeat.settles()
+                    && repeat.first(gap, FIRST_REPEAT_EARLY, FIRST_REPEAT_LATE)
                 {
                     Call::Unsettled
                 } else {
@@ -214,6 +228,19 @@ impl Repeat {
         (self.interval + NEXT_REPEAT_LATE)
             .min(self.delay.saturating_sub(REPEAT_MARGIN))
             .max(self.train())
+    }
+
+    /// Whether what follows a call can tell what it was: with a repeat delay
+    /// no longer than the hold-back, a second press's own first repeat would
+    /// come first and make both calls repeats.
+    fn settles(self) -> bool {
+        self.hold_back() < self.delay
+    }
+
+    /// Whether a call `gap` after a press comes when a held chord's first
+    /// repeat would, or up to `early` before or `late` after it.
+    fn first(self, gap: Duration, early: Duration, late: Duration) -> bool {
+        gap + early >= self.delay && gap < self.delay.max(self.interval) + late
     }
 }
 
@@ -780,13 +807,46 @@ mod tests {
     fn a_chord_let_go_right_after_its_first_repeat_reads_as_two_presses() {
         // The one hold that still toggles twice: let go within one repeat
         // interval of the repeat delay, 500 to 530 ms after the press. Its
-        // calls are those of two presses half a second apart, which people
-        // make far more often, and taking those for one left a microphone
-        // open. The next repeat settles it.
+        // calls are those of two presses half a second apart, and taking
+        // those for one left a microphone open. The next repeat settles it.
         let repeat = repeat_after(500);
         assert_eq!(held(0, 500, 30, 529), [0, 500]);
         assert_eq!(toggles(&held(0, 500, 30, 529), repeat, None), [0, 780]);
         assert_eq!(toggles(&held(0, 500, 30, 530), repeat, None), [0]);
+    }
+
+    #[test]
+    fn a_press_of_any_length_toggles_once_with_a_short_repeat_delay() {
+        // With the delay as short as an ordinary press, one let go right
+        // after its first repeat is no rare case: with 200 ms, each press of
+        // 200 to 230 ms started a dictation and stopped it again, or stopped
+        // one and opened the microphone for another. GNOME Settings offers
+        // delays from 100 ms and repeats up to 110 ms apart.
+        for delay in [100, 130, 150, 200, 250, 300, 350, 399] {
+            for interval in [10, 30, 110] {
+                let repeat = Some(Repeat {
+                    delay: Duration::from_millis(delay),
+                    interval: Duration::from_millis(interval),
+                });
+                for hold in 20..=1_000 {
+                    let calls = held(0, delay, interval, hold);
+                    for lifted in [None, Some(false)] {
+                        assert_eq!(
+                            toggles(&calls, repeat, lifted),
+                            [0],
+                            "{delay} ms, then every {interval} ms, held {hold} ms"
+                        );
+                    }
+                }
+            }
+            // The first repeat as early and as late as GNOME 46 sent one on
+            // a computer at work, and a chord let go right after it.
+            for first in [delay - 19, delay + 16] {
+                assert_eq!(toggles(&[0, first], repeat_after(delay), None), [0]);
+            }
+        }
+        // On a busy one it comes later than that, and the next still says.
+        assert_eq!(toggles(&[0, 420, 450, 480], repeat_after(200), None), [0]);
     }
 
     #[test]
@@ -848,23 +908,24 @@ mod tests {
                 [0],
                 "{name}"
             );
-            // A second press counts once it can't be the first one again.
+            // A second press counts once it can't be the first one again,
+            // held or not: its own first repeat is no sign that it was one.
+            // At the first repeat's time only a repeat delay longer than an
+            // ordinary press, and than the wait for what follows, tells it.
+            let told = delay >= 400 && delay > interval + 100;
             for gap in (interval + 100..=4_000).step_by(50) {
-                assert_eq!(
-                    toggles(&[0, gap], repeat, None).len(),
-                    2,
-                    "{name}, {gap} ms apart"
-                );
-                // Held as well, its own first repeat is no sign that it was
-                // one, unless the two follow each other as closely as the
-                // calls of one chord do.
-                if delay > interval + 100 {
-                    let mut calls = vec![0];
-                    calls.extend(held(gap, delay, interval, 6_000));
+                if !told && delay <= gap + 100 && gap < delay.max(interval) + 100 {
+                    assert_eq!(toggles(&[0, gap], repeat, None), [0], "{name}, {gap} ms");
+                    continue;
+                }
+                let mut calls = vec![0];
+                calls.extend(held(gap, delay, interval, 6_000));
+                for calls in [&[0, gap][..], &calls] {
                     assert_eq!(
-                        toggles(&calls, repeat, None).len(),
+                        toggles(calls, repeat, None).len(),
                         2,
-                        "{name}, {gap} ms apart, the second held"
+                        "{name}, {gap} ms apart, {} calls",
+                        calls.len()
                     );
                 }
             }
@@ -989,6 +1050,25 @@ mod tests {
                     state.call(at(ms), repeat, None)
                 );
             }
+        }
+
+        // The repeat delay is as short as an ordinary press: a call within
+        // 100 ms of the first repeat's time is that repeat. The timing
+        // decides every other.
+        let short = repeat_after(200);
+        for (ms, call, next) in [
+            (1_129, Held, repeating(1_129)),
+            (1_130, Held, repeating(1_130)),
+            (1_299, Held, repeating(1_299)),
+            (1_300, Open, open(1_300)),
+            (1_449, Open, open(1_449)),
+            (1_450, Press, pressed(1_450)),
+        ] {
+            assert_eq!(
+                pressed(1_000).call(at(ms), short, None),
+                (next, false, call),
+                "{ms} ms"
+            );
         }
     }
 
@@ -1130,7 +1210,9 @@ mod tests {
             })
         );
         // With that delay a press held 250 ms repeats, and is one press.
-        assert_eq!(toggles(&[0, 250, 280], repeat(), None), [0]);
+        for calls in [&[0, 250][..], &[0, 250, 280]] {
+            assert_eq!(toggles(calls, repeat(), None), [0]);
+        }
         keyboard.set_uint("repeat-interval", 60).unwrap();
         assert_eq!(
             changed().map(|repeat| repeat.interval),

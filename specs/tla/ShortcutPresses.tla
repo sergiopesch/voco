@@ -12,7 +12,9 @@
 (* A second press can come just when a held chord's first repeat would.    *)
 (* Such a call is left open: a timer, HoldBack later, takes it for a press *)
 (* unless another call followed it, since a chord still held repeats again *)
-(* an interval later.                                                      *)
+(* an interval later.  With a repeat delay as short as an ordinary press,  *)
+(* one that comes at the first repeat's time is that repeat: there the     *)
+(* second press is the one that is lost.                                   *)
 (*                                                                         *)
 (* A first repeat can also come later than that timing allows: a slow      *)
 (* command, or a repeat delay changed after VOCO read it.  Timing alone    *)
@@ -29,6 +31,7 @@ CONSTANTS Delay,     \* the keyboard's repeat delay
           Early,     \* FIRST_REPEAT_EARLY
           Later,     \* FIRST_REPEAT_LATE
           NextLate,  \* NEXT_REPEAT_LATE
+          Ordinary,  \* ORDINARY_PRESS
           Jitter,    \* how far a repeat may run early or late
           TimerLate, \* how late the timer of a call left open may run
           Late,      \* how much later than that a press's first repeat may come
@@ -41,14 +44,19 @@ Minus(a, b) == IF a > b THEN a - b ELSE 0
 Train == Interval + Margin
 \* Repeat::hold_back
 HoldBack == Max(Min(Interval + NextLate, Minus(Delay, Margin)), Train)
+\* Repeat::first
+First(gap, early, afterIt) == gap + early >= Delay /\ gap < Max(Delay, Interval) + afterIt
+\* A call at the first repeat's time is that repeat.
+Short == Delay < Ordinary
 
 ASSUME /\ Delay \in Nat /\ Interval \in Nat /\ Margin \in Nat /\ Jitter \in Nat
-       /\ Early \in Nat /\ Later \in Nat /\ NextLate \in Nat
+       /\ Early \in Nat /\ Later \in Nat /\ NextLate \in Nat /\ Ordinary \in Nat
        /\ TimerLate \in Nat /\ Late \in Nat
        /\ 0 < Interval /\ Interval <= Delay
        /\ Jitter < Margin /\ Jitter <= Early /\ Jitter < Later
        \* A repeat follows a held chord's first within the hold-back, and the
-       \* timer runs before the first repeat of the press it decides.
+       \* timer runs before the first repeat of the press it decides, so
+       \* Repeat::settles holds.
        /\ Interval + Jitter < HoldBack
        /\ HoldBack + TimerLate + Jitter < Delay
 
@@ -82,7 +90,8 @@ Classify ==
          LET gap == now - presses.at IN
          IF now - presses.seen < Train
          THEN IF gap + Margin >= Delay THEN "Repeat" ELSE "SamePress"
-         ELSE IF gap + Early >= Delay /\ gap < Max(Delay, Interval) + Later THEN "Unsettled"
+         ELSE IF Short /\ First(gap, Margin, Margin) THEN "Repeat"
+         ELSE IF First(gap, Early, Later) THEN "Unsettled"
          ELSE "Press"
     [] presses.state = "Repeating" ->
          IF now - presses.at < Max(Minus(Delay, Margin), Train) THEN "Repeat" ELSE "Press"
@@ -116,11 +125,14 @@ Init ==
   /\ calls = 0
 
 (* When a new press can be told from the calls before it: not at once after
-   them, not while one of them is still open, and after a held chord's repeats
+   them, not while one of them is still open, with a short repeat delay not at
+   the time of the last one's first repeat, and after a held chord's repeats
    only once those have gone silent. *)
 CanPress ==
   CASE presses.state = "Idle" -> TRUE
-    [] presses.state = "Pressed" -> now - lastCall >= Train
+    [] presses.state = "Pressed" ->
+         /\ now - lastCall >= Train
+         /\ Short => ~First(now - presses.at, Margin, Margin)
     [] presses.state = "Repeating" -> now - lastCall >= Max(Minus(Delay, Margin), Train)
     [] presses.state = "Unsettled" -> FALSE
 
@@ -208,10 +220,11 @@ Owed == IF open = "press" THEN 1 ELSE 0
    twice, and however soon after the last one it is pressed, each press
    toggles once: with every repeat on time, `late` is 0.  Only a chord let go
    right after its first repeat, before a second could follow, may toggle once
-   more: its calls are those of two presses. *)
+   more: its calls are those of two presses.  With a short repeat delay, where
+   that is a press like any other, not even that one does. *)
 EveryPressTogglesOnce ==
   /\ pressed + late <= toggled + Owed
-  /\ toggled + Owed <= pressed + late + brief
+  /\ toggled + Owed <= pressed + late + (IF Short THEN 0 ELSE brief)
 
 (* A first repeat that came late may toggle once more, and the train behind
    it never does: a held chord can't toggle for as long as it is held. *)

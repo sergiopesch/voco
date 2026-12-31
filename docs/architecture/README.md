@@ -780,7 +780,9 @@ the press and for each repeat GNOME makes while the chord is held, about every
 repeat by its timing: one that comes when a held chord's first repeat would,
 from 150 ms before to 250 ms after the repeat delay, is left open, and a timer
 takes it for a press 280 ms later (`Repeat::hold_back`) unless another call
-followed it. After a repeat, a call sooner than a first repeat could come is the
+followed it. With a repeat delay under 400 ms (`ORDINARY_PRESS`) one within
+100 ms of that delay is the repeat at once: an ordinary press lasts as long.
+After a repeat, a call sooner than a first repeat could come is the
 next. `note_bus_call` first asks
 `portal_keys::modifiers_lifted_since`: while a dictation's typing session is
 open, GNOME's keyboard connection says from GNOME 50 whether every modifier
@@ -879,7 +881,7 @@ cases are easy to miss, each checked with TLC by `scripts/check-specs.sh`:
 | `UpdateCheck` | `updateCheckCoordinator.ts` | "Checking" is never left on screen once every check has ended, whatever order they end in |
 | `UpdateInstall` | `Install` and `Gate` in `update_install.rs` | An accepted Cancel stops the install, no recognition starts at the prompt or after, and installed is final |
 | `CommandCalls` | `CommandTrain` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, and no call toggles twice |
-| `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | Every press of the snap's GNOME shortcut toggles once, however soon after the last and however long it is held, also when GNOME delivers it twice; at most once more when its first repeat comes late or it is let go right after one |
+| `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | Every press of the snap's GNOME shortcut toggles once, however soon after the last and however long it is held, also when GNOME delivers it twice; at most once more when its first repeat comes late or, unless the repeat delay is as short as an ordinary press, it is let go right after one |
 
 A model covers the decisions of its state machine, not the code around it:
 timers, IPC and the desktop are its environment, written down as assumptions in

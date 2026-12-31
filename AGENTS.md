@@ -853,19 +853,23 @@ and the update check. [The snap](#the-snap) lists its rules.
   the next. Any other is a press, and VOCO answers the call whatever it did, so
   a repeat never falls back. A press 0.4 to 0.6 s after the last once read as
   its repeat and did nothing, so a microphone stayed open or a dictation didn't
-  start. Three errors remain, each rarer or milder than the one that would
-  replace it. A chord let go within one interval of its first repeat, held for
-  500 to 530 ms by default, reads as two presses. A press that comes while the
-  one before it is still open reads as a repeat, with that one, and so does a
-  press within 400 ms of a held chord's last repeat. And on a computer so busy
-  that a call comes later than all this allows, a held chord can still toggle
-  again.
+  start. With a repeat delay under 400 ms a call within 100 ms of that delay
+  after a press is its repeat at once, never left open: an ordinary press lasts
+  that long, and one let go right after its first repeat read as two, so it
+  stopped the dictation it had started. A second press that soon is rare, and
+  lost there. Three other errors remain, each rarer or milder than the one that
+  would replace it. With a longer delay, a chord let go within one interval of
+  its first repeat, held for 500 to 530 ms by default, reads as two presses. A
+  press that comes while the one before it is still open reads as a repeat, with
+  that one, and so does a press within 400 ms of a held chord's last repeat. And
+  on a computer so busy that a call comes later than all this allows, a held
+  chord can still toggle again.
   While a dictation's typing session is open, GNOME's keyboard connection says
   from GNOME 50 whether every modifier was up since the last call, and one
   that was makes the call a press whatever its timing: a dictation stopped
-  half a second after it started still stops. Where the keyboard doesn't
-  repeat, every call is a press: no repeat can come, and this route reports no
-  release that would end a held one. The times are named in
+  half a second after it started still stops. Where the keyboard
+  doesn't repeat, every call is a press: no repeat can come, and this route
+  reports no release that would end a held one. The times are named in
   `gnome_shortcut.rs`, with what they were measured from. In the snap a
   `voco --toggle` within the
   keyboard's repeat delay plus 400 ms of the last one is a repeat and toggles
