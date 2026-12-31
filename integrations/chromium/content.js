@@ -94,7 +94,8 @@
     }
     if (message.type === 'claim') {
       if (sequence !== 0 || session.claimed) { respond(receipt); return; }
-      session.claimed = true; session.expires = Date.now() + 600_000; session.next = 1;
+      // The recording's 600 seconds start after this, and its final words follow its end.
+      session.claimed = true; session.expires = Date.now() + 660_000; session.next = 1;
       receipt.outcome = 'applied';
     } else {
       const text = message.text;

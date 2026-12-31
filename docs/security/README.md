@@ -384,7 +384,7 @@ Alt+Shift+V. It skips password fields and fields marked for one-time codes or
 payment details, and gives up on a field once its focus, selection, content or
 page changes. Chromium starts `/usr/libexec/voco-browser-host` only for the
 extension's fixed origin, and the host refuses any other. VOCO expires each
-request after 1.5 seconds and each field session after 600 seconds, and never
+request after 1.5 seconds and each field session after 660 seconds, and never
 repeats text the field didn't confirm. The
 [Chromium guide](../../integrations/chromium/README.md) covers the protocol.
 

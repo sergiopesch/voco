@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync('integrations/chromium/content.js', 'utf8');
 
-function fixture() {
+function fixture(clock = Date) {
   const messages = [];
   const documentEvents = new Map();
   const windowEvents = new Map();
@@ -24,6 +24,10 @@ function fixture() {
     matches() { return false; }
     closest() { return null; }
     dispatchEvent() { return true; }
+    setRangeText(text, start, end) {
+      this.value = this.value.slice(0, start) + text + this.value.slice(end);
+      this.selectionStart = this.selectionEnd = start + text.length;
+    }
   }
   class Input extends Textarea {}
   const element = new Textarea();
@@ -42,7 +46,7 @@ function fixture() {
     takeRecords() { return []; }
   }
   vm.runInNewContext(source, { chrome, crypto: webcrypto, document, window, MutationObserver,
-    HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
+    Date: clock, HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
   const hotkey = () => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
@@ -134,3 +138,20 @@ console.log('Chromium content lifecycle regression passed');
     'a repeated final request gets its first receipt');
 }
 console.log('Chromium mutation observer lifecycle regressions passed');
+
+{
+  // The field is claimed before the microphone opens. A recording ends 600
+  // seconds after that, and its final words follow the Stop.
+  let now = Date.now();
+  const { messages, hotkey, receive } = fixture({ now: () => now });
+  hotkey();
+  const { token, documentId } = messages.find(message => message.type === 'trigger');
+  const request = extra => receive({ protocol: 1, token, documentId, expiresAt: now + 1500, expectedCommittedCharacters: 0, ...extra });
+  assert.equal(request({ type: 'claim', sequence: 0 }).outcome, 'applied');
+  now += 630_000;
+  assert.equal(request({ type: 'append', sequence: 1, text: 'last words', final: false }).outcome, 'applied',
+    'the final words of the longest recording reach the field');
+  now += 31_000;
+  assert.equal(request({ type: 'append', sequence: 2, expectedCommittedCharacters: 10, text: ' too late', final: false }).outcome, 'rejected');
+}
+console.log('Chromium field session limit regression passed');

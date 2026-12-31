@@ -25,7 +25,8 @@ with no host permissions and no automatic content script.
    field, its value and its caret, and sends a trigger with a random token.
    VOCO cancels the trigger if it is busy or its window doesn't respond.
 3. **Claim.** Before it opens the microphone, VOCO claims the field for up to
-   600 seconds. The claim must come within 2 seconds, with focus, value and
+   660 seconds, a minute more than the longest recording, for its start and its
+   final words. The claim must come within 2 seconds, with focus, value and
    caret unchanged.
 4. **Append.** Each new phrase carries the count of characters VOCO has written
    so far and a 1.5-second deadline. `content.js` checks the field, dispatches a

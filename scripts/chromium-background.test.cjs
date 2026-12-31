@@ -147,4 +147,12 @@ function enableFixture() {
   assert.deepEqual(f.after(),stopped);
  }
  console.log('Chromium page change regressions passed');
+ {
+  // A field session lasts 660 seconds from its claim, which follows its trigger.
+  const f=recording(); vm.runInContext("routes.get('token20').created=Date.now()-665_000; tabs.set(21,'"+'f'.repeat(48)+"');",f.state);
+  f.chrome.runtime.onMessage.listeners[0]({protocol:1,type:'trigger',token:'1'.repeat(48),documentId:'f'.repeat(48)},{frameId:0,tab:{id:21},documentId:'browser21'});
+  assert.deepEqual(f.after(),['trigger '+'1'.repeat(48)]);
+  assert.equal(vm.runInContext("routes.has('token20')",f.state),true,"another tab's trigger keeps the route of a field session that can still be open");
+ }
+ console.log('Chromium route lifetime regression passed');
 })();

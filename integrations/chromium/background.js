@@ -75,7 +75,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (!ready || !native || sender.frameId !== 0 || sender.tab?.incognito || !sender.documentId || tabs.get(sender.tab?.id) !== message.documentId || message.protocol !== 1) return;
   if (!/^[a-f0-9]{48}$/.test(message.token || '') || !/^[a-f0-9]{48}$/.test(message.documentId || '')) return;
   if (message.type === 'trigger') {
-    for (const [token, route] of routes) if (Date.now() - route.created > 660_000) routes.delete(token);
+    // Longer than a field session can last after its trigger.
+    for (const [token, route] of routes) if (Date.now() - route.created > 720_000) routes.delete(token);
     if (routes.size >= 1000) return;
     routes.set(message.token, {created: Date.now(), tabId: sender.tab.id, browserDocumentId: sender.documentId, documentId: message.documentId});
     native.postMessage({protocol: 1, type: 'trigger', token: message.token, documentId: message.documentId, mode: 'dictation'});
