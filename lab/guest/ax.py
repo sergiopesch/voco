@@ -40,7 +40,7 @@ elif cmd == "text":
     for n in nodes(who):
         try:
             t = n.get_text_iface() if hasattr(n, "get_text_iface") else n
-            if n.get_role_name() in ("text", "text box", "entry", "document text", "terminal") and n.get_state_set().contains(Atspi.StateType.EDITABLE):
+            if n.get_role_name() in ("text", "text box", "entry", "document text", "terminal", "paragraph") and n.get_state_set().contains(Atspi.StateType.EDITABLE):
                 c = Atspi.Text.get_character_count(n); s = Atspi.Text.get_text(n, 0, c)
                 if len(s) > len(best): best = s
         except (GLib.Error, TypeError): pass

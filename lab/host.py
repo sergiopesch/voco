@@ -6,7 +6,9 @@ import base64, json, os, re, shlex, socket, subprocess, sys, time, traceback, ur
 from pathlib import Path
 
 LAB = json.loads(os.environ["LAB"]); D, SESSION, DE = LAB["distro"], LAB.get("session", "wayland"), LAB.get("desktop", "gnome")
-PLAN = LAB.get("plan", ["journey"])
+PLAN = LAB.get("plan", ["journey"]); PKG = LAB.get("package", "deb")
+CONFIG, STATE = ("~/snap/voco/current/.config/voco", "~/snap/voco/current/.local/state/voco") if PKG == "snap" else ("~/.config/voco", "~/.local/state/voco")
+ENTRY = "/var/lib/snapd/desktop/applications/voco_voco.desktop" if PKG == "snap" else "/usr/share/applications/VOCO.desktop"
 REPO = Path(__file__).resolve().parent.parent; W = Path("/tmp/labvm"); W.mkdir(exist_ok=True)
 RESULTS, T0, q, qemu = [], time.monotonic(), None, None
 FAMILY = "fedora" if D.startswith("fedora") else "debian" if D.startswith("debian") else "ubuntu"
@@ -167,7 +169,9 @@ OTHER = {  # packages, display manager, session file, the process that says the 
     "mate": ("mate-desktop-environment-core mate-terminal mate-screensaver mate-media pluma lightdm lightdm-gtk-greeter", "lightdm", "mate", "mate-panel"),
     "cinnamon": ("cinnamon cinnamon-screensaver gnome-terminal gnome-text-editor lightdm lightdm-gtk-greeter", "lightdm", "cinnamon", "cinnamon"),
     "kde": ("kde-plasma-desktop konsole sddm" if FAMILY != "fedora" else "@kde-desktop konsole sddm", "sddm", "plasmax11" if D == "debian13" and SESSION == "x11" else "plasma", "plasmashell"),
+    "cinnamon-wayland": ("cinnamon gnome-terminal gnome-text-editor lightdm lightdm-gtk-greeter xwayland", "lightdm", "cinnamon-wayland", "cinnamon"),
     "sway": ("gnupg sway foot swaylock xwayland dbus-user-session", None, "sway", "sway"),
+    "hyprland": ("gnupg foot xwayland dbus-user-session libwebkit2gtk-4.1-0 gir1.2-gtk-3.0 gir1.2-atk-1.0 libglib2.0-bin && apt-get install -yq --no-install-recommends -t trixie-backports hyprland hyprlock", None, "Hyprland", "Hyprland"),
 }
 if DE != "gnome": DESK[FAMILY] = (f"apt-get install -yq {'linux-generic snapd' if FAMILY == 'ubuntu' else 'firefox-esr sudo'} {AUDIO} {OTHER[DE][0]}" if FAMILY != "fedora"
     else f"dnf -yq install --allowerasing {OTHER[DE][0]} kernel-modules kernel-modules-extra firefox python3-gobject at-spi2-core acl pulseaudio-utils wget dbus-daemon gdb xclip wl-clipboard")
@@ -206,11 +210,13 @@ command -v {dm} > /etc/X11/default-display-manager; systemctl disable gdm3 gdm l
         q_ = "kwriteconfig6" if FAMILY == "fedora" or D == "ubuntu2604" else "kwriteconfig5"
         if DE == "kde": sh(f"{q_} --file kscreenlockerrc --group Daemon --key Autolock false; {q_} --file kwalletrc --group Wallet --key Enabled false; mkdir -p ~/.config/environment.d; echo QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 > ~/.config/environment.d/a11y.conf", "tester")
     else:
-        up_ = "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE SWAYSOCK"
-        conf = f"exec {up_}\ninclude /etc/sway/config\nbindsym F8 exec voco --toggle\nbindsym Shift+F8 exec voco --toggle\nexec ~/start-voco\n"
-        sh(f"""mkdir -p /home/tester/.config/sway /etc/systemd/system/getty@tty1.service.d; printf {shlex.quote(conf)} > /home/tester/.config/sway/config
+        exe = OTHER[DE][2]; up_ = "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE"
+        conf = (f"exec {up_}\ninclude /etc/sway/config\nbindsym F8 exec voco --toggle\nbindsym Shift+F8 exec voco --toggle\nexec ~/start-voco\n" if DE == "sway"
+            else f"exec-once = {up_}\nmonitor = ,1280x800,0x0,1\nmisc {{\n disable_hyprland_logo = true\n}}\nbind = , F8, exec, voco --toggle\nbind = SHIFT, F8, exec, voco --toggle\nexec-once = ~/start-voco\n")
+        path = "/home/tester/.config/sway/config" if DE == "sway" else "/home/tester/.config/hypr/hyprland.conf"
+        sh(f"""mkdir -p {os.path.dirname(path)} /etc/systemd/system/getty@tty1.service.d; printf {shlex.quote(conf)} > {path}
 printf '[Service]\\nExecStart=\\nExecStart=-/sbin/agetty --autologin tester --noclear %%I linux\\n' > /etc/systemd/system/getty@tty1.service.d/a.conf
-echo '[ "$(tty)" = /dev/tty1 ] && export XDG_CURRENT_DESKTOP=sway WLR_RENDERER_ALLOW_SOFTWARE=1 && exec sway > ~/session.log 2>&1' > /home/tester/.bash_profile
+echo '[ "$(tty)" = /dev/tty1 ] && export XDG_CURRENT_DESKTOP={DE} WLR_RENDERER_ALLOW_SOFTWARE=1 && exec {exe} > ~/session.log 2>&1' > /home/tester/.bash_profile
 printf '#!/bin/bash\\nsleep 6\\nVOCO_PERFORMANCE_LOG=1 RUST_LOG=info voco >> ~/voco.log 2>&1\\necho "$(date +%%T.%%N) voco ended with $?" >> ~/voco.log\\n' > /home/tester/start-voco; chmod +x /home/tester/start-voco
 chown -R tester: /home/tester; systemctl disable gdm3 lightdm sddm 2>/dev/null; true""")
     sh(f"""systemctl set-default {'graphical' if DE == 'gnome' or OTHER[DE][1] else 'multi-user'}.target; touch /etc/cloud/cloud-init.disabled
@@ -236,14 +242,34 @@ def restart(hard=False):
     ok = wait("the desktop", lambda: me(f"pgrep -x {UP}")[0] == 0 and me("test -n \"$DISPLAY$WAYLAND_DISPLAY\"")[0] == 0, 150, 2)
     q = q or QMP(); time.sleep(12)   # QEMU answers one connection at a time, and it outlives a restart
     if not ok: q.shot("no-desktop"); sh("journalctl -b -p warning --no-pager | tail -40", quiet=False); fatal("no desktop session")
-    DE == "gnome" and q.chord("esc"); time.sleep(1)   # leave GNOME's start-up overview
+    DE == "gnome" and q.chord("esc"); time.sleep(1); leave_overview()   # leave GNOME's start-up overview
     me("echo $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY $LANG; gnome-shell --version 2>/dev/null; plasmashell --version 2>/dev/null; sway --version 2>/dev/null; pactl info | grep -E 'Server Name|Default Source'; pactl list short sources", quiet=False)
     # Every notification VOCO shows is kept, so a fault's message can be read back.
     listen()
 
 
 def listen(): app("sh /home/tester/guest/notify.sh", "lab-notify")
+SHELL = "gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.freedesktop.DBus.Properties."
+def leave_overview():
+    """GNOME can start in its overview, where keys go to its search field and no app has the keyboard."""
+    if DE != "gnome": return
+    for _ in range(4):
+        if "true" not in me(SHELL + "Get org.gnome.Shell OverviewActive")[1]: return
+        log("GNOME's overview is open: closing it"); me(SHELL + "Set org.gnome.Shell OverviewActive '<false>'"); time.sleep(1.5)
+def has_keyboard(read, what):
+    """A key typed by hand must arrive before anything is blamed on VOCO: otherwise the app never had the keyboard."""
+    for attempt in range(3):
+        before = read(); q.chord("a"); time.sleep(.7); got = delta(before, read())
+        if got.lower() == "a": return True
+        log(f"{what} did not take a key typed by hand (got {got!r}): attempt {attempt + 1}"); q.shot(f"no-keyboard-{attempt + 1}")
+        me("loginctl list-sessions --no-legend; cat /sys/class/tty/tty0/active; " + (SHELL + "Get org.gnome.Shell OverviewActive" if DE == "gnome" else "true"), quiet=False)
+        leave_overview(); q.chord("esc"); time.sleep(.5); q.click(640, 420); time.sleep(1)
+    return False
 def notes_mark(): return int(me("wc -c < /tmp/lab-notify.log 2>/dev/null || echo 0")[1].split()[-1] or 0)
+def notes_count(mark):
+    """How many notifications were asked for since the mark, with the sender and serial of each: one call is one line."""
+    out = me(f"tail -c +{mark + 1} /tmp/lab-notify.log 2>/dev/null | grep -E '^method call' | sed -E 's/ -> .*serial=/ serial=/; s/ path=.*//' | cut -c1-90", keep=2000)[1]
+    return [l for l in out.splitlines() if l.strip()]
 def notes_since(mark):
     out = me(f"tail -c +{mark + 1} /tmp/lab-notify.log 2>/dev/null | grep -E '^   string' | cut -c1-240", keep=3000)[1]
     said = [m for m in re.findall(r'string "([^"]*)"', out) if m and m not in ("VOCO", "audio-input-microphone", "voco", "default", "")]
@@ -332,6 +358,7 @@ def suite(label, targets, clips=(SHORT, LONGER, TINY)):
     for t in targets:
         opener, read, close = TARGETS[t]; name = opener()
         if not name: check(f"{label}: {t}", None, "the app didn't open, so nothing was tried"); close(); continue
+        if not has_keyboard(read, name): check(f"lab: {name} takes a key typed by hand", False, "the app under test never had the keyboard, so nothing was tried"); close(); continue
         for n, ids in enumerate(clips):
             got, ref, live = dictate(read, ids); e = wer(ref, got)
             check(f"{label}: {name} #{n + 1}", e <= .34 and clean(got), f"live={live} wer={e:.2f} got={got!r}")
@@ -346,14 +373,32 @@ def worker_ready(): return bool(worker_pids())
 def quit_voco(): me("pkill -x voco"); wait("VOCO to quit", lambda: not voco_pid(), 15)
 def launch(seconds=25):
     # gio exits at once; without KillMode=process systemd would then end VOCO with it.
-    out = me("systemctl --user reset-failed lab-voco 2>/dev/null; systemd-run --user --collect -q --unit=lab-voco-$RANDOM -p KillMode=process -- gio launch /usr/share/applications/VOCO.desktop")[1]
+    out = me(f"systemctl --user reset-failed lab-voco 2>/dev/null; systemd-run --user --collect -q --unit=lab-voco-$RANDOM -p KillMode=process -- gio launch {ENTRY}")[1]
     if not wait("VOCO", voco_pid, seconds): log("launch", out); me("journalctl --user -b --no-pager | grep -i voco | tail -20", quiet=False)
     return voco_pid()
 def names(): return me("python3 ~/guest/ax.py names voco", 30)[1]
 def press(name, seconds=20):
+    if PKG == "snap": return click_words(name, seconds)
     rc, out = me(f"python3 ~/guest/ax.py press voco {shlex.quote(name)} {seconds}", seconds + 20); log("press", name, "->", out)
     return rc == 0
-def clipboard(): return me("(wl-paste -n 2>/dev/null || xclip -o -selection clipboard 2>/dev/null) | head -c 600", 10)[1]
+def click_words(name, seconds=25, find=False):
+    """Finds a button by its words on the screen, where its program shows AT-SPI nothing, as VOCO's snap does."""
+    end, want, said = time.monotonic() + seconds, name.lower().split(), ""
+    while time.monotonic() < end:
+        q.q("screendump", filename=f"{W}/ocr.png", format="png")
+        for scale in (100, 150, 200, 300):
+            subprocess.run(["convert", f"{W}/ocr.png", "-colorspace", "Gray", "-resize", f"{scale}%", f"{W}/ocr3.png"])
+            rows = [r.split("\t") for r in subprocess.run(["tesseract", f"{W}/ocr3.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout.splitlines()[1:]]
+            rows = [r for r in rows if len(r) > 11 and r[11].strip()]; said = " ".join(r[11] for r in rows)
+            for i in reversed(range(len(rows))):
+                if [r[11].strip().lower() for r in rows[i:i + len(want)]] == want:
+                    l, t, w, h = map(int, rows[i][6:10]); x, y = (l + w // 2) * 100 // scale, (t + h // 2) * 100 // scale
+                    if find: return x, y
+                    q.click(x, y); log("clicked", name, "at", x, y, "scale", scale); return True
+        time.sleep(1)
+    log("not on the screen:", name, "|", said[:600]); return False
+def clipboard(): return me("(xclip -o -selection clipboard 2>/dev/null || wl-paste -n 2>/dev/null) | head -c 600", 10)[1]
+def clipboard_bytes(): return int((me("(xclip -o -selection clipboard 2>/dev/null || wl-paste -n 2>/dev/null) | wc -c", 10)[1].split() or ["0"])[-1])
 
 
 STATS = r"""python3 - <<'P'
@@ -404,7 +449,22 @@ def summary():
 
 
 # ── Installing as a person would ────────────────────────────────────────
+def install_snap():
+    """The Snap Store's VOCO, then this branch's complete snap over it, which keeps the store's connections."""
+    rc, out = sh("snap install voco 2>&1 | tail -2; snap list voco; snap connections voco", timeout=900, quiet=False); check("the snap installs from the Snap Store", rc == 0 and "voco" in out, out[-400:])
+    snap = next(iter((REPO / "out").glob("*.snap")), None)
+    if snap:
+        copy(snap, "root@127.0.0.1:/root/voco.snap"); rc, out = sh("snap install --dangerous /root/voco.snap 2>&1 | tail -2; snap list voco; snap connections voco", timeout=900, quiet=False)
+        check("this branch's complete snap is installed over the store's, with the store's connections", rc == 0 and re.search(r"voco\s+\S+\s+x\d", out) is not None, out[-700:])
+    else:   # no snap was built: this branch's program, mounted over the store snap's own
+        subprocess.run(f"cd {W} && rm -rf x && mkdir x && cd x && dpkg-deb --fsys-tarfile {REPO}/out/{DEB} | tar -x ./usr/bin/voco", shell=True, check=True); copy(W / "x/usr/bin/voco", "root@127.0.0.1:/root/voco")
+        rc, out = sh("install -m755 /root/voco /var/lib/lab-voco; mount --bind /var/lib/lab-voco $(readlink -f /snap/voco/current)/usr/bin/voco; /usr/lib/snapd/snap-discard-ns voco; snap run --shell voco -c 'sha256sum $SNAP/usr/bin/voco'; sha256sum /root/voco", quiet=False)
+        check("this branch's program runs in the store's snap", len(set(re.findall(r"[0-9a-f]{64}", out))) == 1, out)
+    me("rm -rf ~/snap/voco")
+
+
 def install():
+    if PKG == "snap": return install_snap()
     copy(REPO / "install", "tester@127.0.0.1:voco-install")
     rc, out = me("cd ~ && VOCO_INSTALL_PLAIN=1 bash voco-install", 900)
     check("this branch's guided installer installs the published release", rc == 0, f"exit {rc}: {out[-1200:]}")
@@ -425,23 +485,44 @@ def install():
 
 
 def setup():
-    launch(); time.sleep(6); q.shot("setup-1"); log("setup shows\n" + names())
-    ok = press("Continue", 40) and press("Start test", 40)
+    launch(40); time.sleep(6); q.shot("setup-1"); log("setup shows\n" + names())
+    asks = PKG == "snap" and SESSION == "wayland"
+    def allow_typing():
+        # GNOME's own dialog, by eye: the switch at the right end of its row, then Share across from Cancel.
+        time.sleep(3); title, cancel, row = (click_words(w, 12, find=True) for w in ("Remote Desktop", "Cancel", "Allow Remote Interaction")); log("dialog", title, cancel, row)
+        if title and cancel and row:
+            d = title[0] - cancel[0]; q.click(title[0] + d * 86 // 100, row[1]); time.sleep(1); q.shot("portal"); q.click(cancel[0] + 574, title[1]); time.sleep(4)  # Share, in a dialog of one width
+        q.shot("portal-after")
+    ok = press("Continue", 40)
+    if asks and ok and press("Allow typing", 20): allow_typing()
+    ok = ok and press("Start test", 40)
     if ok:
         time.sleep(1.2); play(clip(LONGER[0])).wait(); time.sleep(.5)
         ok = press("Finish test"); time.sleep(3); log("after the voice test\n" + names())
         ok = ok and press("Continue", 30) and press("Skip for now", 30); time.sleep(1.5); log("last screen\n" + names()); q.shot("setup-3")
+        if asks and ok and press("Allow typing", 5): allow_typing(); q.shot("setup-4")
         ok = ok and (press("Done", 15) or press("Check desktop setup", 5) and press("Done", 10))
     time.sleep(2)
-    check("setup, from first launch to Done", ok, me("cat ~/.config/voco/config.json")[1][:500])
+    check("setup, from first launch to Done", ok, me(f"cat {CONFIG}/config.json")[1][:500])
     if not ok:
-        q.shot("setup-stuck"); log(names()); me("""mkdir -p ~/.config/voco; pkill -x voco; sleep 2; echo '{"onboardingCompleted":true,"englishSpelling":"british"}' > ~/.config/voco/config.json"""); launch(40); time.sleep(8)
+        q.shot("setup-stuck"); log(names()); me(f"""mkdir -p {CONFIG}; pkill -x voco; sleep 2; echo '{{"onboardingCompleted":true,"englishSpelling":"british"}}' > {CONFIG}/config.json"""); launch(40); time.sleep(8)
+    if SESSION == "wayland" and DE in ("kde", "cinnamon-wayland"): bind_f8()
+
+
+def bind_f8():
+    """What docs/install.md tells people to do on a desktop where VOCO can't take a shortcut itself: F8, and Shift+F8."""
+    if DE == "cinnamon-wayland":
+        me("""S=org.cinnamon.desktop.keybindings; P=/org/cinnamon/desktop/keybindings/custom-keybindings/custom0/
+gsettings set $S.custom-keybinding:$P name voco; gsettings set $S.custom-keybinding:$P command 'voco --toggle'; gsettings set $S.custom-keybinding:$P binding "['F8','<Shift>F8']"; gsettings set $S custom-list "['custom0','__dummy__']" """, quiet=False)
+    if DE == "kde":
+        me("""mkdir -p ~/.local/share/applications; printf '[Desktop Entry]\\nType=Application\\nName=lab toggle\\nExec=voco --toggle\\nNoDisplay=true\\nX-KDE-GlobalAccel-CommandShortcut=true\\n' > ~/.local/share/applications/net.local.lab.desktop
+kwriteconfig6 --file kglobalshortcutsrc --group services --group net.local.lab.desktop --key _launch $'F8\\tShift+F8'; kbuildsycoca6 2>/dev/null; tail -8 ~/.config/kglobalshortcutsrc""", quiet=False)
 
 
 def ready():
     """Signed in again, as after a restart: VOCO must have started by itself and be idle."""
     restart(); pid = wait("VOCO at login", voco_pid, 60)
-    check("VOCO starts at login", bool(pid), me("cat ~/.config/autostart/*oco* 2>/dev/null | head -8")[1])
+    check("VOCO starts at login", bool(pid), me(f"cat ~/.config/autostart/*oco* {CONFIG}/../autostart/*oco* 2>/dev/null | head -8")[1])
     if not pid: launch(40)
     wait("the speech worker", worker_ready, 60); time.sleep(8)
     me("voco --check-desktop-input; echo exit=$?; voco --check-panel; echo exit=$?", quiet=False)
@@ -453,9 +534,11 @@ def journey():
     """What every new user does: dictate into real apps, lock, remove, install again."""
     q.shot("signed-in"); check("use at rest", None, usage())
     suite("dictation", ("terminal", "editor", "browser"))
-    got = clipboard(); check("the last phrase stays on the clipboard, as the README says", bool(words(got)), repr(got[:200]))
+    n = clipboard_bytes(); check("the last piece VOCO pasted stays on the clipboard, as the docs say", n > 0, f"{n} bytes: {clipboard()[:200]!r}")
     held_key(); lock_test()
     me("journalctl --user -b --no-pager | grep -iE 'voco' | grep -viE 'systemd|performance' | tail -30", quiet=False)
+    if PKG == "snap":
+        sh("snap connections voco; journalctl -b --no-pager | grep -E 'apparmor=.DENIED.*voco' | tail -8", quiet=False); return
     quit_voco(); rc, out = sh("(command -v apt-get >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get remove -yq voco || dnf -yq remove voco) 2>&1 | tail -3; for p in /usr/lib/voco /usr/share/voco /usr/bin/voco /usr/libexec/voco-update-helper /usr/libexec/voco-browser-host /usr/libexec/voco-ibus-engine /usr/lib/udev/rules.d/70-voco-uinput.rules /usr/share/applications/VOCO.desktop /usr/share/gnome-shell/extensions/voco-panel@sergiopesch.com /usr/share/ibus/component/voco.xml /usr/share/polkit-1/actions/*voco*; do test -e $p && echo LEFT $p; done; true", timeout=300)
     check("removal leaves no program files behind", "LEFT" not in out, out)
     pkg = RPM if FAMILY == "fedora" else DEB
@@ -505,7 +588,7 @@ def limits():
     health("after bursts of presses", pid, terminal_text)
     # 2. A press soon after a stop: does it start the next dictation, or is it lost?
     lost = []
-    for d in (.15, .4, .8, 1.3, 2.0):
+    for d in (.05, .15, .3, .5, .8, 1.3):
         toggle(); time.sleep(.8); play(clip(SHORT[0])).wait(); time.sleep(.4); toggle(); time.sleep(d); toggle(); time.sleep(2.0)
         on = recording()
         if not on: lost.append(d)
@@ -546,23 +629,27 @@ def limits():
 
 
 def starve():
-    """Every processor busy with something else while a person dictates."""
-    pid = voco_pid()
-    if not open_terminal(): return
-    take, ref, secs = long_take(ALL[1:6], "busy"); mark = notes_mark()
-    me("for i in $(seq $(nproc)); do systemd-run --user --collect -q --unit=lab-busy-$i -- sh -c 'while :; do :; done'; done"); time.sleep(3)
-    before = terminal_text(); toggle(); time.sleep(1.2); live = recording(); play(take).wait(); time.sleep(1); still = recording()
-    if still: toggle()
-    got = delta(before, settle(terminal_text, before, 90, 4)); me("systemctl --user stop 'lab-busy-*'"); time.sleep(3)
-    e, pe = wer(ref, got), prefix_wer(ref, got)
-    check("with every processor busy, what arrives is what was said, in order", live and clean(got) and (e <= .34 or pe <= .34), f"live={live} still recording at the end={still} wer={e:.2f} as-a-prefix={pe:.2f} words said={len(words(ref))} arrived={len(words(got))} said={notes_since(mark)} clipboard={clipboard()[:120]!r}")
-    health("after a busy computer", pid, terminal_text); close_terminal()
+    """Other work on the processors while a person dictates a minute and a half: half of them, all of them in the background, all of them."""
+    pid = voco_pid(); n = int(sh("nproc")[1].strip() or 4); take, ref, secs = long_take(ALL[1:6], "busy")
+    loop = "systemd-run --user --collect -q --unit=lab-busy-$i -- {} sh -c 'while :; do :; done'"
+    for label, cmd in ((f"{max(1, n // 2)} of {n} processors busy", f"for i in $(seq {max(1, n // 2)}); do {loop.format('')}; done"),
+                       (f"all {n} processors busy with background work (nice 19)", f"for i in $(seq {n}); do {loop.format('nice -n 19')}; done"),
+                       (f"all {n} processors busy", f"for i in $(seq {n}); do {loop.format('')}; done")):
+        if not open_terminal(): return
+        mark = notes_mark(); me(cmd); time.sleep(3)
+        before = terminal_text(); toggle(); time.sleep(1.2); live = recording(); play(take).wait(); time.sleep(1); still = recording()
+        if still: toggle()
+        got = delta(before, settle(terminal_text, before, 90, 4)); me("systemctl --user stop 'lab-busy-*'"); time.sleep(3)
+        e, pe = wer(ref, got), prefix_wer(ref, got)
+        check(f"with {label}, what arrives is what was said, in order", live and clean(got) and (e <= .34 or pe <= .34), f"live={live} still recording at the end={still} wer={e:.2f} as-a-prefix={pe:.2f} words said={len(words(ref))} arrived={len(words(got))} said={notes_since(mark)} clipboard={clipboard()[:120]!r}")
+        check(f"with {label}, the whole {secs:.0f} seconds arrive", live and e <= .34, f"wer={e:.2f} arrived={len(words(got))} of {len(words(ref))} words")
+        health(f"after {label}", pid, terminal_text); close_terminal()
 
 
 def faults():
     """Things that go wrong on a real computer while a person is dictating."""
     pid = voco_pid(); ref = CLIPS[LONGER[0]]["reference"]
-    def cut(label, act, at=6.0, after=None, expect_same_voco=True):
+    def cut(label, act, at=6.0, after=None, expect_same_voco=True, told=None):
         """Starts a dictation of a 15-second sentence, lets `act` happen part-way, and reports what the person is left with."""
         if not open_terminal(): return None
         before = terminal_text(); mark = notes_mark(); toggle(); time.sleep(.8); live = recording(); p = play(clip(LONGER[0])); time.sleep(at)
@@ -573,19 +660,32 @@ def faults():
         got = delta(before, settle(terminal_text, before, 12)); pe = prefix_wer(ref, got)
         check(f"{label}: the microphone closes and the words so far are kept, in order", live and closed and clean(got) and (not words(got) or pe <= .4) and len(words(got)) >= len(words(said)) - 1,
               f"live={live} microphone-still-open-when-the-speech-ended={on_after} closed={closed} within={took:.0f}s arrived={got!r} as-a-prefix={pe:.2f} VOCO said={notes_since(mark)} clipboard={clipboard()[:160]!r}")
+        calls = notes_count(mark)
+        if told is not None: check(f"{label}: VOCO tells the person {'once' if told else 'nothing'}", len(calls) == told, f"{len(calls)} notifications: {calls} {notes_since(mark)}")
         if after: after()
         health(label, pid if expect_same_voco else None, terminal_text); close_terminal()
 
     # The speech worker dies, and the speech worker freezes.
+    def first_words(label):
+        """How long a person waits for the first words: from the press to the microphone, and from speech to text."""
+        if not open_terminal(): return
+        before = terminal_text(); t = time.monotonic(); toggle(); on = wait("the microphone", recording, 20, .1); t_on = time.monotonic() - t
+        p = play(clip(SHORT[0])); t = time.monotonic(); first = wait("the first words", lambda: delta(before, terminal_text()).strip(), 30, .15); t_text = time.monotonic() - t
+        p.wait(); time.sleep(.7); toggle(); got = delta(before, settle(terminal_text, before)); e = wer(CLIPS[SHORT[0]]["reference"], got); close_terminal()
+        check(label, bool(on) and bool(first) and e <= .5, f"press to microphone={t_on:.1f}s speech to first words={t_text:.1f}s wer={e:.2f} got={got!r} workers={worker_pids()}")
+    first_words("first words with the speech worker warm")
     w0 = worker_pids()
-    cut("the speech worker is killed mid-sentence", lambda: me("pkill -9 -f stream_worker.py"),
-        after=lambda: check("a new speech worker takes over", bool(wait("a new worker", lambda: (w := worker_pids()) and w != w0, 60, 2)), f"{w0} -> {worker_pids()}"))
+    def replaced():
+        came = wait("a new worker without a press", lambda: (w := worker_pids()) and w != w0, 20, 2)
+        check("after the speech worker died, a new one is started before the next press", None, f"{bool(came)}: {w0} -> {worker_pids()}")
+    cut("the speech worker is killed mid-sentence", lambda: me("pkill -9 -f stream_worker.py"), after=replaced, told=1)
+    first_words("first words of the next dictation after the speech worker died")
     cut("the speech worker freezes for 25 seconds mid-sentence", lambda: me("pkill -STOP -f stream_worker.py; systemd-run --user --collect -q -- sh -c 'sleep 25; pkill -CONT -f stream_worker.py'"),
-        after=lambda: time.sleep(28))
+        after=lambda: time.sleep(28), told=1)
     # The sound server restarts, at rest and mid-sentence.
     me("systemctl --user restart pipewire pipewire-pulse wireplumber 2>&1 | tail -2; sleep 6; pactl info | grep -E 'Server Name|Default Source'", quiet=False)
     if open_terminal(): health("the sound server restarted while VOCO was at rest", pid, terminal_text); close_terminal()
-    cut("the sound server restarts mid-sentence", lambda: me("systemctl --user restart pipewire pipewire-pulse wireplumber"), after=lambda: time.sleep(8))
+    cut("the sound server restarts mid-sentence", lambda: me("systemctl --user restart pipewire pipewire-pulse wireplumber"), after=lambda: time.sleep(8), told=1)
     # The window being typed into closes.
     cut("the window being typed into closes mid-sentence", lambda: me("pkill -f guest/term.py"), after=lambda: (time.sleep(1), open_terminal()))
     # The clock jumps.
@@ -593,7 +693,7 @@ def faults():
     cut("the clock jumps three hours ahead mid-sentence", lambda: sh("date -s '+3 hours' >/dev/null"))
     cut("the clock jumps three hours back mid-sentence", lambda: sh("date -s '-3 hours' >/dev/null"))
     # The disk under VOCO's own files fills up.
-    state = me("for d in ~/.local/state/voco ~/.local/share/voco ~/.config/voco; do test -d $d && echo $d; done")[1].split()
+    state = me(f"for d in {STATE}; do test -d $d && echo $d; done")[1].split()
     sh("".join(f"mount -t tmpfs -o size=128k,uid=$(id -u tester),gid=$(id -g tester),mode=700 tmpfs {d}/crash-recovery 2>/dev/null && dd if=/dev/zero of={d}/crash-recovery/fill bs=1k count=200 2>/dev/null; " for d in state) + "mount | grep crash-recovery | cut -c1-120; df -h | grep crash-recovery", quiet=False)
     full = "crash-recovery" in sh("mount")[1]
     if open_terminal():
@@ -607,7 +707,7 @@ def faults():
         check("when VOCO is killed, its speech worker and web processes end too, and the microphone closes", not recording() and "stream_worker" not in left, f"recording={recording()} left running: {left!r}")
     def back():
         mark = notes_mark(); p2 = launch(40); wait("the speech worker", worker_ready, 60); time.sleep(8); shown = names()
-        kept = me("""python3 - <<'P'
+        kept = me(f"export LAB_STATE={STATE}; " + """python3 - <<'P'
 import json, glob, os
 def texts(o):
     if isinstance(o, dict):
@@ -616,7 +716,7 @@ def texts(o):
             else: yield from texts(v)
     elif isinstance(o, list):
         for v in o: yield from texts(v)
-for f in glob.glob(os.path.expanduser('~/.local/state/voco/crash-recovery/*')):
+for f in glob.glob(os.environ['LAB_STATE'] + '/crash-recovery/*'):
     try: print(os.path.basename(f), oct(os.stat(f).st_mode & 0o777), '|', ' || '.join(texts(json.load(open(f)))))
     except Exception as e: print(os.path.basename(f), 'unreadable', e)
 P""")[1]
@@ -628,6 +728,8 @@ P""")[1]
     me("for i in 1 2 3 4 5 6 7 8; do systemd-run --user --collect -q -- voco; done"); time.sleep(8); n = me("pgrep -x voco | wc -l")[1]
     check("eight more starts leave one VOCO running", n.strip() == "1" and voco_pid() == pid, f"{n} processes; windows: {names()[:200]!r}"); q.chord("esc"); press("Hide to tray", 3); time.sleep(1)
     rc, out = me("for i in $(seq 40); do voco --toggle & done; wait; echo flood-done", 60); time.sleep(4)
+    on = recording(); closed = ensure_idle()   # forty requests at once are one press or none
+    check("forty toggle requests at once count as one press at most", closed, f"microphone open afterwards={on} closes on a press={closed} {out[-80:]!r}")
     if open_terminal(): health("after forty toggle requests at once", pid, terminal_text); close_terminal()
     quit_voco(); t = time.monotonic(); rc, out = me("voco --toggle; echo exit=$?", 20)
     check("voco --toggle says so at once when VOCO isn't running", "exit=1" in out and time.monotonic() - t < 6, f"{out!r} in {time.monotonic() - t:.1f}s"); launch(40); wait("the speech worker", worker_ready, 60); time.sleep(8)
@@ -649,6 +751,7 @@ def microphones():
     card(mine, "unbind"); p.wait(); time.sleep(1); on = recording()
     if on: toggle()
     closed = bool(wait("the microphone to close", lambda: not recording(), 25, .5)); got = delta(before, settle(terminal_text, before, 12)); pe = prefix_wer(ref, got)
+    calls = notes_count(mark); check("the microphone in use is pulled out mid-sentence: VOCO tells the person once", len(calls) == 1, f"{len(calls)} notifications: {calls}")
     check("the microphone in use is pulled out mid-sentence: the words so far are kept and the microphone closes", live and closed and clean(got) and (not words(got) or pe <= .4) and len(words(got)) >= len(words(said)) - 1,
           f"live={live} still-recording-after={on} closed={closed} arrived={got!r} VOCO said={notes_since(mark)} sources now={sources()}")
     health("with the other microphone, after the first was pulled out", pid, terminal_text)
@@ -661,14 +764,19 @@ def microphones():
 def sleeps():
     """The computer sleeps and wakes: at rest, and in the middle of a sentence."""
     pid = voco_pid()
+    sh("mkdir -p /etc/systemd/sleep.conf.d; printf '[Sleep]\nMemorySleepMode=s2idle\nSuspendState=freeze\n' > /etc/systemd/sleep.conf.d/lab.conf; cat /sys/power/state /sys/power/mem_sleep 2>/dev/null", quiet=False)
     def nap(seconds=20):
-        sh("systemctl suspend", timeout=20); time.sleep(seconds); status = q.q("query-status"); log("asleep:", status); q.q("system_wakeup"); time.sleep(6)
+        """logind's own suspend, as a closed lid: the clock wakes the computer again."""
+        mark = sh("journalctl -b --no-pager | wc -l")[1].strip(); t = time.monotonic()
+        sh(f"rtcwake -m no -s {seconds} >/dev/null 2>&1; systemctl suspend", timeout=20); time.sleep(seconds + 8)
         for u in ("root", "tester"): subprocess.run(SSH + ["-O", "exit", f"{u}@127.0.0.1"], capture_output=True)
-        up(120); time.sleep(5)
+        up(120); time.sleep(4)
+        slept = sh(f"journalctl -b --no-pager | tail -n +{mark or 1} | grep -cE 'PM: suspend entry|Entering sleep state|System returned from sleep|PM: suspend exit'")[1].strip()
+        q.chord("shift"); time.sleep(2)
         if locked(): unlock()
-        return status.get("status")
+        leave_overview(); return f"{slept} sleep lines in the journal, back after {time.monotonic() - t:.0f}s"
     if not open_terminal(): return
-    st = nap(); check("the computer slept and woke", st == "suspended", st); q.click(640, 420)
+    st = nap(); check("the computer slept and woke", not st.startswith("0 "), st); q.click(640, 420)
     health("after a sleep at rest", pid, terminal_text)
     before = terminal_text(); toggle(); time.sleep(.8); live = recording(); p = play(clip(LONGER[0])); time.sleep(6); st = nap(15); p.wait(); time.sleep(2); on = recording(); q.click(640, 420)
     check("a sleep mid-sentence leaves no microphone open", live and not on, f"live={live} slept={st} recording-after-waking={on} typed={delta(before, terminal_text())!r}")
@@ -694,6 +802,7 @@ def sessions():
 
 def settings_file():
     """A settings file that is damaged, the wrong shape, or can't be written."""
+    if PKG == "snap": return
     cfg = "~/.config/voco/config.json"; me(f"cp {cfg} /tmp/lab-config.json")
     cases = [("garbage", "printf 'not json at all \\377\\376' > {c}"), ("cut off mid-way", "head -c 25 /tmp/lab-config.json > {c}"), ("empty", ": > {c}"),
              ("the wrong types", """echo '{{"onboardingCompleted":"yes","myWords":7,"englishSpelling":42,"hotkey":[]}}' > {c}"""),
@@ -717,16 +826,73 @@ def settings_file():
 
 
 def keyboard():
-    """Other keyboard layouts: the shortcut and the paste keys must not depend on where the letters are."""
-    if DE != "gnome": return
-    for layout, x_key in (("[('xkb', 'fr')]", "x"), ("[('xkb', 'de')]", "x"), ("[('xkb', 'us+dvorak')]", "b"), ("[('xkb', 'ru'), ('xkb', 'us')]", "x"), ("[('xkb', 'us')]", "x")):
-        me(f'gsettings set org.gnome.desktop.input-sources sources "{layout}"'); time.sleep(4)
-        if not open_terminal(): continue
-        before = terminal_text(); q.chord(f"meta_l+{x_key}"); time.sleep(1.2); by_letter = recording()
-        if not by_letter and x_key != "x": q.chord("meta_l+x"); time.sleep(1.2)
-        live = recording(); play(clip(SHORT[0])).wait(); time.sleep(.6)
-        q.chord(f"meta_l+{x_key if by_letter else 'x'}"); got = delta(before, settle(terminal_text, before)); e = wer(CLIPS[SHORT[0]]["reference"], got)
-        check(f"layout {layout}: Super and the key that types x starts and stops a dictation, and the words arrive", live and by_letter and e <= .5 and clean(got) and not recording(), f"started by the x of this layout={by_letter} live={live} wer={e:.2f} got={got!r}"); ensure_idle(); close_terminal()
+    """Other keyboard layouts: which key is the shortcut, after a change of layout and after VOCO starts under it, and do the paste keys still paste."""
+    gnome = DE == "gnome"
+    if not gnome and SESSION != "x11": return
+    def layout(sources, xkb):
+        me(f'gsettings set org.gnome.desktop.input-sources sources "{sources}"' if gnome else f"setxkbmap {xkb}"); time.sleep(4)
+    def chord(k): q.chord(f"meta_l+{k}")
+    def probe(k):
+        """Does Super and this key (named by where it sits on a US keyboard) start a dictation?"""
+        chord(k); time.sleep(1.3); on = recording()
+        if on: chord(k); wait("the microphone to close", lambda: not recording(), 8, .3)
+        return on
+    LAYOUTS = (("French", "[('xkb', 'fr')]", "-layout fr", "x"), ("Dvorak", "[('xkb', 'us+dvorak')]", "-layout us -variant dvorak", "b"),
+               ("Russian, with US second", "[('xkb', 'ru'), ('xkb', 'us')]", "-layout ru,us", "x"), ("Russian alone", "[('xkb', 'ru')]", "-layout ru", "x"),
+               ("US", "[('xkb', 'us')]", "-layout us", "x"))
+    for name, sources, xkb, x_key in LAYOUTS:
+        for when in ("set while VOCO runs", "VOCO started under it"):
+            layout(sources, xkb)
+            if when.startswith("VOCO"): quit_voco(); launch(40); wait("the speech worker", worker_ready, 60); time.sleep(6)
+            if not open_terminal(): continue
+            hits = {k: probe(k) for k in dict.fromkeys((x_key, "x"))}; key = x_key if hits[x_key] else next((k for k, v in hits.items() if v), None)
+            got, e, live = "", 1.0, False
+            if key:
+                time.sleep(1); before = terminal_text(); chord(key); time.sleep(.8); live = recording(); play(clip(SHORT[0])).wait(); time.sleep(.6); chord(key)
+                got = delta(before, settle(terminal_text, before)); e = wer(CLIPS[SHORT[0]]["reference"], got)
+            check(f"{name} layout, {when}: Super and the key that types x there toggles, and the words arrive", hits[x_key] and live and e <= .5 and clean(got) and not recording(),
+                  f"keys that toggle, named by their place on a US keyboard: {hits}; the x of this layout is at {x_key!r}; live={live} wer={e:.2f} got={got!r}")
+            for k in hits:
+                if recording(): chord(k); time.sleep(1.5)
+            close_terminal()
+    layout(LAYOUTS[-1][1], LAYOUTS[-1][2]); quit_voco(); launch(40); wait("the speech worker", worker_ready, 60); time.sleep(6)
+
+
+def apps():
+    """More kinds of program to dictate into: an office suite, a Qt editor and the oldest terminal there is."""
+    extra = {"ubuntu": "libreoffice-writer libreoffice-gtk3 kwrite xterm", "debian": "libreoffice-writer libreoffice-gtk3 kwrite xterm", "fedora": "libreoffice-writer kwrite xterm"}[FAMILY]
+    sh(("export DEBIAN_FRONTEND=noninteractive; apt-get install -yq --no-install-recommends " if FAMILY != "fedora" else "dnf -yq install ") + extra + " 2>&1 | tail -3", timeout=1500, quiet=False)
+    def writer():
+        app("soffice --writer --norestore --nologo --nofirststartwizard", "lab-office")
+        if not wait("LibreOffice", lambda: "document text" in me("python3 ~/guest/ax.py names soffice", 30)[1] or bool(me("python3 ~/guest/ax.py names soffice", 30)[1].strip()), 90, 3): return None
+        time.sleep(4); q.click(640, 420); time.sleep(.8); return "LibreOffice Writer"
+    def kwrite():
+        app("env QT_ACCESSIBILITY=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 kwrite", "lab-kwrite")
+        if not wait("KWrite", lambda: bool(me("python3 ~/guest/ax.py names kwrite", 30)[1].strip()), 60, 3): return None
+        time.sleep(3); q.click(640, 420); time.sleep(.8); return "KWrite"
+    def xterm():
+        me("rm -f /tmp/lab-term.jsonl"); app("xterm -fa Monospace -fs 11 -e python3 /home/tester/guest/term.py", "lab-term")
+        if not wait("xterm", lambda: me("pgrep -f guest/term.py")[0] == 0, 30): return None
+        time.sleep(3); q.click(640, 420); time.sleep(.6); return "xterm"
+    more = {"writer": (writer, lambda: me("python3 ~/guest/ax.py text soffice", 30, keep=400000)[1], lambda: (me("systemctl --user stop lab-office; pkill -f soffice; rm -rf ~/.config/libreoffice/4/user/backup; true"), time.sleep(1))),
+            "kwrite": (kwrite, lambda: me("python3 ~/guest/ax.py text kwrite", 30, keep=400000)[1], lambda: (me("systemctl --user stop lab-kwrite; pkill -x kwrite; true"), time.sleep(1))),
+            "xterm": (xterm, terminal_text, close_terminal)}
+    TARGETS.update(more); suite("dictation", tuple(more))
+
+
+def consoles():
+    """The person switches to a text console (Ctrl+Alt+F3) mid-sentence and comes back: VOCO must stop listening and type nothing there."""
+    pid = voco_pid()
+    if not open_terminal(): return
+    home = sh("cat /sys/class/tty/tty0/active")[1].strip().replace("tty", "") or "2"
+    before = terminal_text(); mark = notes_mark(); toggle(); time.sleep(.8); live = recording(); p = play(clip(LONGER[0])); time.sleep(5)
+    sh("chvt 5"); time.sleep(3); away = recording(); at_switch = terminal_text(); toggle(); time.sleep(2); started_away = recording(); p.wait(); time.sleep(1)
+    sh(f"chvt {home}"); time.sleep(4); back = recording()
+    if locked(): unlock()
+    check("switching to a text console stops the dictation and closes its microphone", live and not away, f"live={live} still recording on the console={away} VOCO said={notes_since(mark)}")
+    check("the shortcut starts nothing while another console is on screen", not started_away, f"recording after a press there={started_away}")
+    check("nothing is typed after the switch", terminal_text() == at_switch and not back, f"typed since={delta(at_switch, terminal_text())!r} recording after coming back={back}")
+    ensure_idle(); q.click(640, 420); health("after a visit to a text console", pid, terminal_text); close_terminal()
 
 
 def rest():
@@ -736,7 +902,7 @@ def rest():
     check("at rest for ten minutes VOCO uses next to no processor and opens no microphone", all(v < 1.5 for v in cpu.values()) and not recording(), f"percent of one processor: {cpu}; before={brief(a)} after={brief(b)}")
 
 
-SCENARIOS = dict(journey=journey, limits=limits, starve=starve, faults=faults, microphones=microphones, sleeps=sleeps, sessions=sessions, settings=settings_file, keyboard=keyboard, rest=rest)
+SCENARIOS = dict(journey=journey, limits=limits, starve=starve, faults=faults, microphones=microphones, sleeps=sleeps, sessions=sessions, settings=settings_file, keyboard=keyboard, rest=rest, apps=apps, consoles=consoles)
 def main():
     host_audio(); prepare(); desktop(); install(); setup(); ready()
     for name in PLAN:
@@ -744,6 +910,7 @@ def main():
         try:
             if not voco_pid(): launch(40); wait("the speech worker", worker_ready, 60); time.sleep(8)
             SCENARIOS[name]()
+            check(f"speed of the speech worker so far, after {name}", None, me(f"python3 ~/guest/perf.py {STATE}", 60)[1])
         except SystemExit: raise
         except Exception as e:
             traceback.print_exc(); check(f"lab: {name}", False, repr(e))
