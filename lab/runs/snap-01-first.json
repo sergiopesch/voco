@@ -1,0 +1,10 @@
+{
+ "about": "The snap of this branch on GNOME Wayland: who may read its files and what the system refused it after setup, its two permissions taken away and given back, presses of the GNOME shortcut at every distance and held down, GNOME's Stop on the orange icon, GNOME's permission lost behind VOCO's back, and each way to answer GNOME's dialog in setup.",
+ "defaults": {"package": "snap-branch", "session": "wayland", "minutes": 85,
+  "scenarios": ["snap_facts", "snap_plugs", "snap_timing", "snap_portal", "snap_setup", "snap_denials"],
+  "params": {"snap_portal": {"unanswered": true}}},
+ "vms": [
+  {"name": "Snap, Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404"},
+  {"name": "Snap, Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604"}
+ ]
+}
