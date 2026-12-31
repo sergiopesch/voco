@@ -1,0 +1,15 @@
+{
+ "about": "The snap, second round. What tells a person's second press from GNOME's repeat of a held key (VOCO drops the second of two presses 0.4 to 0.6 s apart); how many refusals VOCO logs at rest and what a screen reader sees; GNOME's repeat and layout settings changed under a running VOCO; setup with every answer to GNOME's dialog, read by better eyes; the Snap Store's VOCO asked the same questions, then refreshed to this branch while it runs and dictates; the rudest endings, snapd not answering, hundreds of dictations, the GNOME panel, the Debian package beside the snap, and the snap removed in the middle of a dictation; and the snap on GNOME X11 for the first time.",
+ "defaults": {"package": "snap-branch", "session": "wayland"},
+ "vms": [
+  {"name": "Snap, Ubuntu 24.04 Wayland: evidence, the store's snap, refresh", "distro": "ubuntu2404", "minutes": 115,
+   "scenarios": ["snap_setup", "snap_evidence", "snap_quiet", "snap_keys", "snap_store", "snap_released", "snap_refresh", "snap_denials"],
+   "params": {"snap_store": {"setup": true}}},
+  {"name": "Snap, Ubuntu 26.04 Wayland: rude endings, panel, package beside it, removal", "distro": "ubuntu2604", "minutes": 125,
+   "scenarios": ["snap_evidence", "snap_quiet", "snap_plugs", "snap_stall", "snap_rude", "snap_elsewhere", "snap_many", "snap_panel", "snap_both", "snap_denials", "snap_remove"],
+   "params": {"snap_evidence": {"edges": false}, "snap_quiet": {"watcher": false, "seconds": 60}, "snap_elsewhere": {"pretend": true}, "snap_many": {"quick": 120, "spoken": 30}, "snap_panel": {"keep": false}}},
+  {"name": "Snap, Ubuntu 24.04 GNOME X11", "distro": "ubuntu2404", "session": "x11", "minutes": 95,
+   "scenarios": ["snap_facts", "snap_plugs", "lock", "snap_stall", "snap_quiet", "snap_rude", "snap_many", "snap_denials"],
+   "params": {"snap_quiet": {"watcher": false, "seconds": 60}, "snap_many": {"quick": 120, "spoken": 30}}}
+ ]
+}

@@ -1,0 +1,8 @@
+{
+ "about": "Settings, files and My words, a first round on two computers: every page of the Settings window read and pressed through AT-SPI (spelling, start at login, microphone list with a USB microphone, shortcut editor, Report a problem, Check for updates), config.json in a dozen unreadable and a dozen readable states with the recovery panel, Retry and Reset, and My words typed into the window up to the 101st entry, then real dictations with listed terms, spelling choices and a taught version.",
+ "defaults": {"minutes": 95, "scenarios": ["settings_tour", "settings_files", "settings_words"]},
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland, settings", "distro": "ubuntu2404", "session": "wayland", "packages": "dbus-bin"},
+  {"name": "Fedora 44 GNOME Wayland, settings", "distro": "fedora44", "session": "wayland", "packages": "dbus-tools"}
+ ]
+}

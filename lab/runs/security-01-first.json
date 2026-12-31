@@ -1,0 +1,9 @@
+{
+ "about": "Security round 1: does VOCO keep its privacy promises on a real desktop? What it exposes when idle, the speech worker's confinement, every network connection with update checks on and off, where dictated words end up after finished and crashed dictations, who may speak to its sockets and bus names, and whether any route records behind the lock.",
+ "vms": [
+  {"name": "Security: Ubuntu 24.04 GNOME Wayland, worker, network, words", "distro": "ubuntu2404", "session": "wayland", "packages": "nftables tcpdump",
+   "scenarios": ["security_base", "security_worker", "security_network", "security_leaks", "security_final"], "minutes": 100},
+  {"name": "Security: Fedora 44 GNOME Wayland, interfaces and the lock", "distro": "fedora44", "session": "wayland", "packages": "nftables tcpdump",
+   "scenarios": ["security_base", "security_ifaces", "security_locked", "security_final"], "minutes": 90}
+ ]
+}
