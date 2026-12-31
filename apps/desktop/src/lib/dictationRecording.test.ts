@@ -688,7 +688,7 @@ it("keeps the dictation in Review when the Stop clipboard copy fails", async () 
   expect(journalCalls("keep_crash_journal")).toEqual(journalCalls("begin_crash_journal"));
   expect(journalDeletions()).toEqual([]);
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_kept");
-  expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review", expect.stringContaining("Review in VOCO's menu"));
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review", "VOCO couldn't paste or copy it. Open VOCO from the app menu and choose Review to copy it.");
   expect(h.setError).not.toHaveBeenCalledWith(expect.any(String));
   expect(h.state.recovery).toBeNull();
   expect(h.current.current.phase).toBe("idle");

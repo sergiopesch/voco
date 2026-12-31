@@ -143,7 +143,8 @@ shortcut, and one cue:
 
 The popover never opens during a dictation. The main button is Hide to tray,
 and the footer holds the microphone, which opens microphone settings, and
-Help. Escape hides the popover.
+Help, with Review beside it while Review holds something. Escape hides the
+popover.
 
 **Settings** is 1040 × 760 and at least 760 × 560. Its sidebar has two groups:
 Settings and Shortcut, then Updates and Help. The microphone controls are on the

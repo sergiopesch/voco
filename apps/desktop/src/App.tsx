@@ -1165,18 +1165,18 @@ export function App() {
     );
   }, [openSettings]);
 
-  useEffect(() => {
-    return cleanupDeferredListener(
-      getCurrentWindow().listen("voco:open-review", () => {
-        const state = useStore.getState();
-        if (startRequestRef.current || isDictationActive(state.status) || dictationInProgress()) return;
-        if (!dismissInteractiveSurface()) return;
-        setSurface("review");
-        setActivationRequest(value => value + 1);
-      }),
-      "review event listener",
-    );
+  // The tray's menu, the GNOME panel's and VOCO's own window all open Review here.
+  const openReview = useCallback(() => {
+    const state = useStore.getState();
+    if (startRequestRef.current || isDictationActive(state.status) || dictationInProgress()) return;
+    if (!dismissInteractiveSurface()) return;
+    setSurface("review");
+    setActivationRequest(value => value + 1);
   }, [dictationInProgress, dismissInteractiveSurface, setSurface]);
+
+  useEffect(() => {
+    return cleanupDeferredListener(getCurrentWindow().listen("voco:open-review", openReview), "review event listener");
+  }, [openReview]);
 
   useEffect(() => {
     if (!initComplete) return;
@@ -1336,6 +1336,7 @@ export function App() {
         onOpenReleasePage={(url) => openExternalUrl(url)}
         onRefreshRuntimeDiagnostics={refreshRuntimeDiagnostics}
         onOpenSettings={openSettings}
+        onOpenReview={openReview}
       />
       {surface === "settings" || surface === "onboarding" ? <ResizeHandles /> : null}
     </>

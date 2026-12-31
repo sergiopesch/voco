@@ -536,7 +536,7 @@ mod tests {
         let unsupported = missing_top_bar_detail(panel("unsupported"));
         assert!(unsupported.contains("GNOME 46, 48, 50 and 51"));
         assert!(!unsupported.contains("Enable"), "{unsupported}");
-        // Only the tray's menu and the panel's open Review, so the window doesn't.
+        // VOCO's popover shows Review only while it holds something.
         for status in ["other-desktop", "unsupported"] {
             let detail = missing_top_bar_detail(panel(status));
             assert!(!detail.contains("Review"), "{detail}");
