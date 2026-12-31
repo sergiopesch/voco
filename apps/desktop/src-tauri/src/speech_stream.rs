@@ -272,8 +272,24 @@ pub(crate) fn warmup() -> Result<(), String> {
     result.map(|_| ())
 }
 
+/// What a request says about the speech model, for the tray and the panel. A
+/// start loads the model when no worker has it, so its outcome replaces what the
+/// load before it left there. The processor's own status stays.
+fn readiness_after(
+    op: &str,
+    result: &Result<Value, String>,
+) -> Option<crate::tray::ModelDownloadStatus> {
+    use crate::tray::ModelDownloadStatus::{Failed, Ready};
+    match result {
+        _ if op != "start" => None,
+        Ok(_) => Some(Ready),
+        Err(error) => (crate::performance::worker_error_code(error) != "processor_unsupported")
+            .then_some(Failed),
+    }
+}
+
 #[tauri::command]
-pub async fn speech_stream(request: Value) -> Result<Value, String> {
+pub async fn speech_stream(app: tauri::AppHandle, request: Value) -> Result<Value, String> {
     if request["op"] == "quality" {
         crate::performance::speech_quality(&request)?;
         return Ok(serde_json::json!({"logged":true}));
@@ -304,6 +320,9 @@ pub async fn speech_stream(request: Value) -> Result<Value, String> {
     .await
     .map_err(|_| "worker task failed".to_string())
     .and_then(|result| result);
+    if let Some(status) = readiness_after(&op, &result) {
+        crate::tray::update_model_download_status(&app, status);
+    }
     if (op == "start" && result.is_err()) || op == "finish" || op == "cancel" {
         crate::update_install::session_ended(&session);
     }
@@ -526,6 +545,21 @@ mod tests {
         .unwrap();
         assert_eq!(slot.as_ref().unwrap().child.id(), pid);
         assert_eq!(seen.lock().unwrap().as_slice(), &[request]);
+    }
+
+    #[test]
+    fn readiness_follows_the_last_start() {
+        use crate::tray::ModelDownloadStatus::{Failed, Ready};
+        let lost = || Err("worker closed output".to_string());
+        assert_eq!(readiness_after("start", &Ok(Value::Null)), Some(Ready));
+        assert_eq!(readiness_after("start", &lost()), Some(Failed));
+        // The next start replaces a worker that died in a session.
+        for op in ["push", "finish", "cancel"] {
+            assert_eq!(readiness_after(op, &lost()), None);
+            assert_eq!(readiness_after(op, &Ok(Value::Null)), None);
+        }
+        let unsupported = Err(crate::processor::tests::LACKS_F16C.to_string());
+        assert_eq!(readiness_after("start", &unsupported), None);
     }
 
     #[test]

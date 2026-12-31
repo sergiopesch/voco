@@ -100,6 +100,16 @@ it, before DNF started. After a manual install, the checks in
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
 | **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Quit VOCO from its menu and open it again. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 
+## The tray says Speech model needs attention
+
+VOCO couldn't load its speech model when it started, or for your last
+dictation. Start a dictation: VOCO loads the model again, and the message goes
+once that works. If it stays:
+
+- Close programs you don't need. The model takes about 1 GB of memory, and
+  Linux ends programs when memory runs out.
+- Install VOCO again. It refuses to run a model file that is damaged.
+
 ## The shortcut does nothing
 
 1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is.

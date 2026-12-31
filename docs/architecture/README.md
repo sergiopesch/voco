@@ -139,6 +139,9 @@ in `worker_sandbox.rs`), none of the session's bus, display or agent addresses;
 the full-application test checks the running worker's environment and filter. The worker has five minutes to report ready, since a slow or busy disk takes
 that long to read the model, and 10 seconds for each response, and a response line
 may be at most 1 MiB. VOCO warms the worker at startup before it reports ready.
+Every session start then sets the model's status in the tray and the panel
+again, since it loads the model when no worker has it: **Speech model needs
+attention** goes as soon as a start works.
 The runtime needs AVX2, FMA and F16C, so `processor.rs` reads the first
 `flags` line of `/proc/cpuinfo` once. When one is missing, no worker starts:
 startup notifies once, the tray and panel read **Processor not supported**, and
