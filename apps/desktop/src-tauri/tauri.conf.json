@@ -87,7 +87,14 @@
           "/usr/share/gnome-shell/extensions/voco-panel@sergiopesch.com/voco-symbol.png": "../../../integrations/gnome/voco-panel@sergiopesch.com/voco-symbol.png",
           "/usr/lib/udev/rules.d/70-voco-uinput.rules": "../../../packaging/udev/70-voco-uinput.rules",
           "/usr/lib/modules-load.d/voco-uinput.conf": "../../../packaging/udev/voco-uinput.conf",
-          "/usr/share/polkit-1/actions/com.sergiopesch.voco.update.policy": "../../../packaging/polkit/com.sergiopesch.voco.update.policy"
+          "/usr/share/polkit-1/actions/com.sergiopesch.voco.update.policy": "../../../packaging/polkit/com.sergiopesch.voco.update.policy",
+          "/usr/lib/systemd/user/app-gnome-VOCO-.scope.d/voco.conf": "../../../packaging/systemd/voco-scope.conf",
+          "/usr/lib/systemd/user/app-gnome-voco\\x2dlogin-.scope.d/voco.conf": "../../../packaging/systemd/voco-scope.conf",
+          "/usr/lib/systemd/user/app-cinnamon-VOCO-.scope.d/voco.conf": "../../../packaging/systemd/voco-scope.conf",
+          "/usr/lib/systemd/user/app-cinnamon-voco\\x2dlogin-.scope.d/voco.conf": "../../../packaging/systemd/voco-scope.conf",
+          "/usr/lib/systemd/user/app-VOCO-.scope.d/voco.conf": "../../../packaging/systemd/voco-scope.conf",
+          "/usr/lib/systemd/user/app-VOCO@.service.d/voco.conf": "../../../packaging/systemd/voco-service.conf",
+          "/usr/lib/systemd/user/app-voco\\x2dlogin@.service.d/voco.conf": "../../../packaging/systemd/voco-service.conf"
         }
       }
     }

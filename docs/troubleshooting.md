@@ -132,6 +132,18 @@ If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it
 sees and gives a lock script for any other.
 
+## VOCO is gone
+
+When memory runs out, Linux ends programs. VOCO's speech recognition holds about
+1 GB, so it is often the one. With the `.deb` and RPM, VOCO stays: a dictation
+that was running ends with **Dictation interrupted**, and the next one loads the
+speech model again, which takes a few seconds. If all of VOCO is gone, close
+programs you don't need, then open VOCO again.
+
+All of VOCO goes when `systemd-oomd` ends it, which many systems run to act before
+memory is quite gone, when you started VOCO from a terminal, and in the snap,
+which can't change what systemd does with it.
+
 ## The shortcut also reaches your app, or does nothing
 
 On Wayland without the GNOME panel, the `.deb` and RPM watch for `Super+X`,

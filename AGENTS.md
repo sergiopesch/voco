@@ -1176,13 +1176,26 @@ and the update check. [The snap](#the-snap) lists its rules.
   Every Debian dependency needs its Fedora name in `DEBIAN_TO_FEDORA`
   (`scripts/rpm_package.py`), and the spec requires exactly those. The RPM's
   only scriptlet is `packaging/rpm/post.sh`, the same best-effort rule
-  application as the Debian `postinst`. It owns only VOCO's folders and the
+  application as the Debian `postinst`, which also has the systemd of everyone
+  signed in read the drop-ins below; Fedora's systemd does that for every
+  package. It owns only VOCO's folders and the
   shared ones no dependency creates, declares no weak dependencies or
   configuration files, and keeps automatic requires and provides off for the
   private speech runtime. `check-devops.sh` checks the spec and the mapping, and
   `verify-rpm-package.sh` the built package. CI's Debian 13 and Fedora 44 jobs
   install the dependencies by those names (`scripts/distro-dependencies.py`) and
   run the speech runtime there; hosted CI never builds a package.
+- GNOME, KDE Plasma, and Cinnamon from 6.8 start VOCO in a systemd unit of its
+  own, and systemd's default for a user's units, `OOMPolicy=stop`, ends the whole
+  unit once Linux's memory killer takes one of its processes: VOCO was gone
+  without a word where it would have replaced a lost speech worker or window
+  itself. The packages carry drop-ins with `OOMPolicy=continue` for exactly those
+  units ([When memory runs out](docs/linux-packaging.md#when-memory-runs-out)).
+  systemd takes the setting only from a unit's creator or its files, never for a
+  unit that runs, and a scope VOCO made for itself would lose the name the
+  desktop and `activation.rs` know it by. Their names follow the names of
+  `VOCO.desktop` and `voco-login.desktop`: rename either entry and
+  `scripts/unit_drop_ins.py` together.
 
 ### The snap
 
