@@ -289,7 +289,7 @@ def installer(P, S):
         r2, o2 = L.me("cd ~ && VOCO_INSTALL_PLAIN=1 bash voco-install", 900); L.check("the installer in plain lines over the session, as a fallback", r2 == 0, o2[-1200:])
     # Its last step opens VOCO for the voice test.
     pid = L.wait("VOCO, opened by the installer", L.voco_pid, 25); time.sleep(8); t = look("installer-opened-voco")
-    L.check("the installer opens VOCO on its first setup screen", bool(pid) and has(t, "Continue"), f"pid {pid}; " + lines(t)[:500])
+    L.check("the installer opens VOCO on its first setup screen", bool(pid) and (has(t, "Continue") or on_screen("Continue")), f"pid {pid}; " + lines(t)[:500])
     out = L.me("voco --version; voco --check-desktop-input; echo check-desktop-input=$?; voco --check-panel; echo check-panel=$?; getfacl -p /dev/uinput 2>/dev/null | grep -v '^#' | tr '\\n' ' '", quiet=False)[1]
     L.check("after the installer, voco --check-desktop-input passes", "check-desktop-input=0" in out and READY in out, out[-600:])
     if GNOME: L.check("the installer turned the GNOME panel on, for the next sign-in", "Sign out and back in" in out or "sign out and back in" in out or "loads the next time you sign in" in out, out[-500:])
@@ -297,7 +297,7 @@ def installer(P, S):
 
 
 def branch_over(P, S):
-    S["released"] = L.sh("sha256sum /usr/bin/voco | cut -c1-16")[1]; L.quit_voco()
+    S["released"] = L.sh("sha256sum /usr/bin/voco | cut -c1-16")[1]; L.quit_voco(); time.sleep(1.5); crop("installer-last-words")   # the terminal again, without VOCO's window over it
     rc, out = L.pm_install(PKGFILE, reinstall=True); now = L.sh("sha256sum /usr/bin/voco | cut -c1-16")[1]
     if now != S.get("branch") and L.FAMILY == "fedora":
         L.note("dnf reinstall left the released program", out[-600:]); rc, out = L.sh("rpm -Uvh --replacepkgs --replacefiles /root/voco.rpm 2>&1 | tail -5", timeout=600); now = L.sh("sha256sum /usr/bin/voco | cut -c1-16")[1]
@@ -326,7 +326,7 @@ def first_setup(P, S):
     typed("clear\n"); time.sleep(.5); S["shell-before"] = keys_reach_shell("before-setup")
     how = menu_launch(); pid = L.wait("VOCO from the launcher", L.voco_pid, 20)
     if not pid: L.q.shot("launcher-opened-nothing"); L.note("opening VOCO from the desktop's launcher", f"{how}: nothing started, so gio launch stands in"); gio_launch(); pid = L.wait("VOCO", L.voco_pid, 25)
-    shown = L.wait("setup's first screen", lambda: has(tree(), "Continue"), 45, 2)
+    shown = L.wait("setup's first screen", lambda: has(tree(), "Continue") or on_screen("Continue"), 45, 2)
     L.check("a first start from the launcher shows setup", bool(pid and shown), f"by {how}")
     ok, last = walk_setup("light"); S["last"] = last
     L.check("setup, from first launch to Done", ok, L.me(f"cat {L.CONFIG_DIR}/config.json")[1][:600]); L.note("setup's last screen says", last[:1500])
@@ -403,7 +403,8 @@ def popover(P, S):
     detail = "; ".join(f"{r['by']}: shown={r['shown']} seen={r['seen']} focus={r['focus']} size={r['size']} {r['way']}: closed={r['closed']} gone={r['gone']} keys={r['keys']}" for r in rows)
     esc, away = [r for r in rows if r["way"] == "Escape"], [r for r in rows if r["way"] != "Escape"]
     L.check("a launcher click opens the popover while VOCO runs", all(r["shown"] and (r["seen"] or r["has"]) for r in rows), count(lambda r: r["shown"] and (r["seen"] or r["has"])) + "; " + detail)
-    L.check("the popover has its own size, 420 by 380", all(r["size"] and abs(r["size"][0] - 420) <= 4 and abs(r["size"][1] - 380) <= 4 for r in rows), str([r["size"] for r in rows]))
+    if any(r["size"] for r in rows): L.check("the popover has its own size, 420 by 380", all(r["size"] and abs(r["size"][0] - 420) <= 4 and abs(r["size"][1] - 380) <= 4 for r in rows), str([r["size"] for r in rows]))
+    else: L.note("the popover's size", "AT-SPI shows nothing of VOCO's window here, so it wasn't measured")
     L.check("Escape closes the popover", all(r["closed"] and r["gone"] for r in esc), count(lambda r: r["closed"] and r["gone"], esc))
     L.check("a click elsewhere closes the popover", all(r["closed"] and r["gone"] for r in away), count(lambda r: r["closed"] and r["gone"], away))
     L.check("after the popover closes the keyboard is in the terminal again", all(r["keys"] for r in rows), count(lambda r: r["keys"]))
