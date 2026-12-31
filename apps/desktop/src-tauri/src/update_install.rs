@@ -461,7 +461,9 @@ fn emit(app: &tauri::AppHandle, event: InstallEvent) {
 /// VOCO starts: remove the download of an install that Quit, a crash or the
 /// end of the session interrupted. Only the installed VOCO installs, and it
 /// calls this with the instance lock held and before a window can ask for an
-/// install, so none is running.
+/// install, so none of its own is running. A helper that an earlier VOCO left
+/// at the password prompt then finds no package and refuses, instead of
+/// replacing the files under this VOCO.
 pub fn clear_interrupted_install() {
     if std::env::current_exe().ok().as_deref() != Some(Path::new(INSTALLED_APP)) {
         return;
