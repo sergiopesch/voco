@@ -17,9 +17,11 @@ with `libc::poll`; idle operation has no periodic wakeup. Command senders queue
 before signaling, and the actor rechecks the queue after draining bounded wake
 bytes. A full signal buffer is already readable. Buffered x11rb events are drained
 before any fd wait; X events therefore do not wait for a 50 ms timer. The actor
-schedules no wait deadline, and fd error/hangup closes the actor. The direct libc
+schedules a wait deadline only while a hotkey waits for a key another client
+holds (below), and fd error/hangup closes the actor. The direct libc
 dependency is pinned to the application's existing locked 0.2.183, with no library
-version upgrade.
+version upgrade. The direct log dependency, the application's own, reports such a
+hotkey.
 
 Event draining is bounded so a continuous backlog cannot starve command handling
 indefinitely. Registration/unregistration propagate actor send or reply-channel
@@ -51,11 +53,13 @@ reads the keymap and the layout in use through XKB instead. It takes the key tha
 types the symbol in that layout, the one that needs the fewest modifiers where
 several do, then the first other layout that has it, and for a letter or digit
 that none has without AltGr, its place on a US keyboard. Upstream also reads the
-keymap only as it registers a hotkey, and again to unregister it. The actor selects XKB's
-events for a new or changed keymap and for the layout in use, and moves each
-hotkey, with its grabs, when another key types it. A move ignores the server's
-errors: on a key another client holds, the hotkey does nothing until the layout
-changes again.
+keymap only as it registers a hotkey, and again to unregister it. The actor
+selects XKB's events for a new or changed keymap and for the layout in use, and
+moves each hotkey, with its grabs, when another key types it. It moves one only
+once it has the root grab on the new key. Where another client holds that key,
+the hotkey stays on its old one, a warning is logged, and the actor asks again
+after 250 ms, then twice as long after each refusal, up to a minute.
+
 Unregistering ungrabs the key the hotkey is on, so none stays grabbed after the
 layout changed.
 

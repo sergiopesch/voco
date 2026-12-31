@@ -498,7 +498,32 @@ mod tests {
         assert!(status.expect("setxkbmap").success(), "{arguments}");
         use_layout(person, in_use, ModMask::default());
         // Time for the programs that follow it.
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        std::thread::sleep(FOLLOWED);
+    }
+
+    const FOLLOWED: Duration = Duration::from_millis(200);
+
+    /// Whether another program holds Super with `key`, as VOCO does its shortcut.
+    fn is_held(person: &Server, key: u8) -> bool {
+        let refused = hold(person, key).is_err();
+        if !refused {
+            let connection = &person.connection;
+            connection
+                .ungrab_key(key, person.root, ModMask::M4)
+                .unwrap()
+                .check()
+                .unwrap();
+        }
+        refused
+    }
+
+    fn hold(person: &Server, key: u8) -> Result<(), x11rb::errors::ReplyError> {
+        use x11rb::protocol::xproto::GrabMode;
+        let (window, mode) = (person.root, GrabMode::ASYNC);
+        let connection = &person.connection;
+        connection
+            .grab_key(false, window, ModMask::M4, key, mode, mode)?
+            .check()
     }
 
     /// Put the keyboard in one of its layouts, with the modifiers `locked` on.
@@ -806,6 +831,34 @@ mod tests {
             assert!(takes(&person, SUPER_X.1, its_key), "{case}: not its key");
             assert!(!takes(&person, SUPER_X.1, another), "{case}: another key");
         }
+        choose_layout(&person, "us", 0);
+    }
+
+    /// Another program can hold the key that types it now, for good or until it
+    /// has followed the change too. The shortcut stays where it works until then.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn the_shortcut_keeps_its_key_until_it_gets_the_new_one_on_a_real_server() {
+        let person = private_server();
+        choose_layout(&person, "us", 0);
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        manager.register(SUPER_X.0.parse().unwrap()).unwrap();
+        let another = private_server();
+        hold(&another, DVORAK_X).unwrap();
+        choose_layout(&person, "us -variant dvorak", 0);
+        assert!(takes(&person, SUPER_X.1, US_X), "no key is left to it");
+        assert!(
+            !takes(&person, SUPER_X.1, DVORAK_X),
+            "it took another's key"
+        );
+        drop(another);
+        // No key and no change of layout from here on.
+        let started = Instant::now();
+        while is_held(&person, US_X) && started.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(FOLLOWED);
+        }
+        assert!(takes(&person, SUPER_X.1, DVORAK_X), "it never moved");
+        assert!(!takes(&person, SUPER_X.1, US_X), "it kept the old key too");
         choose_layout(&person, "us", 0);
     }
 

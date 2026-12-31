@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::os::fd::AsFd;
+use std::time::{Duration, Instant};
 
 mod layout;
 mod wake;
@@ -177,29 +178,71 @@ fn follow_top_level_window(
     }
 }
 
+/// The root grab, which decides whether the hotkey is this client's. Refused,
+/// nothing of it is left.
+fn grab_root(
+    conn: &RustConnection,
+    root: Window,
+    keycode: Keycode,
+    mods: ModMask,
+) -> Result<(), ReplyError> {
+    let mode = GrabMode::ASYNC;
+    for m in ignored_mods() {
+        let result = conn.grab_key(false, root, mods | m, keycode, mode, mode)?;
+        if let Err(err) = result.check() {
+            ungrab_on(conn, root, keycode, mods);
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+/// VOCO: how long to wait before asking again for a key another client holds. A
+/// desktop moves its own grabs to a new layout about when the actor does; a
+/// program that keeps the key is asked twice as long after each time.
+const ASK_AGAIN: Duration = Duration::from_millis(250);
+const ASK_AGAIN_AT_MOST: Duration = Duration::from_secs(60);
+
 /// VOCO: the keymap has changed, or which of its layouts is in use. A grab stays
 /// on the key it was made for, which can type another letter now, so each hotkey
 /// moves to the key that types its own, with its grabs. One pressed as it moves
-/// is released here: the key that comes up is no longer its key.
+/// is released here: the key that comes up is no longer its key. Where another
+/// client holds the new key, the hotkey stays on the old one, which still works.
+/// Returns whether any did.
 fn follow_layout(
     conn: &RustConnection,
     root: Window,
     hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
-) {
+) -> bool {
     let Ok(layout) = layout::Layout::read(conn) else {
-        return;
+        return false;
     };
+    let mut refused = false;
     let mut moving = Vec::new();
     for (&from, states) in hotkeys.iter_mut() {
-        for state in std::mem::take(states) {
-            match layout.keycode(state.keysym).filter(|to| *to != from) {
-                Some(to) => moving.push((from, to, state)),
-                None => states.push(state),
+        for mut state in std::mem::take(states) {
+            let Some(to) = layout.keycode(state.keysym).filter(|to| *to != from) else {
+                state.refused = None;
+                states.push(state);
+                continue;
+            };
+            if grab_root(conn, root, to, state.mods).is_ok() {
+                state.refused = None;
+                moving.push((from, to, state));
+                continue;
             }
+            refused = true;
+            if state.refused.replace(to) != Some(to) {
+                log::warn!(
+                    "Another program holds the shortcut's key in this keyboard layout, \
+                     keycode {to}: the shortcut stays on keycode {from} until it lets go"
+                );
+            }
+            states.push(state);
         }
     }
     if moving.is_empty() {
-        return;
+        return refused;
     }
     let mut windows = top_level_windows(conn, root);
     windows.push(root);
@@ -221,6 +264,7 @@ fn follow_layout(
         }
         hotkeys.entry(to).or_default().push(state);
     }
+    refused
 }
 
 #[inline]
@@ -253,37 +297,13 @@ fn register_hotkey(
         )));
     };
 
-    for m in ignored_mods() {
-        let result = conn
-            .grab_key(
-                false,
-                root,
-                mods | m,
-                keycode,
-                GrabMode::ASYNC,
-                GrabMode::ASYNC,
-            )
-            .map_err(|err| Error::FailedToRegister(err.to_string()))?;
-
-        if let Err(err) = result.check() {
-            return match err {
-                ReplyError::ConnectionError(err) => Err(Error::FailedToRegister(err.to_string())),
-                ReplyError::X11Error(err) => {
-                    if let ErrorKind::Access = err.error_kind {
-                        for m in ignored_mods() {
-                            if let Ok(result) = conn.ungrab_key(keycode, root, mods | m) {
-                                result.ignore_error();
-                            }
-                        }
-
-                        Err(Error::AlreadyRegistered(hotkey))
-                    } else {
-                        Err(Error::FailedToRegister(format!("{err:?}")))
-                    }
-                }
-            };
+    grab_root(conn, root, keycode, mods).map_err(|err| match err {
+        ReplyError::X11Error(err) if err.error_kind == ErrorKind::Access => {
+            Error::AlreadyRegistered(hotkey)
         }
-    }
+        ReplyError::X11Error(err) => Error::FailedToRegister(format!("{err:?}")),
+        ReplyError::ConnectionError(err) => Error::FailedToRegister(err.to_string()),
+    })?;
 
     let entry = hotkeys.entry(keycode).or_default();
     match entry.iter().find(|e| e.mods == mods) {
@@ -293,6 +313,7 @@ fn register_hotkey(
                 keysym: key,
                 mods,
                 pressed: false,
+                refused: None,
             };
             entry.push(state);
             for window in top_level_windows(conn, root) {
@@ -348,6 +369,8 @@ struct HotKeyState {
     keysym: RawKeysym,
     pressed: bool,
     mods: ModMask,
+    /// The key that types it now, where another client holds that one.
+    refused: Option<Keycode>,
 }
 
 fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), String> {
@@ -410,6 +433,9 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         cookie.ignore_error();
     }
     let mut layout_changed = false;
+    // Set only while a hotkey waits for a key another client holds.
+    let mut ask_again = None;
+    let mut wait = ASK_AGAIN;
 
     // X11 sends masks for Lock keys as well, and we only care about the 4 below
     let full_mask = KeyButMask::CONTROL | KeyButMask::SHIFT | KeyButMask::MOD4 | KeyButMask::MOD1;
@@ -468,7 +494,10 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                 }
                 Event::XkbStateNotify(_)
                 | Event::XkbNewKeyboardNotify(_)
-                | Event::XkbMapNotify(_) => layout_changed = true,
+                | Event::XkbMapNotify(_) => {
+                    layout_changed = true;
+                    wait = ASK_AGAIN;
+                }
                 _ => {}
             }
         }
@@ -476,7 +505,8 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         // One change of layout is many events: follow it once they are all in.
         // Reading the keymap can buffer events, so drain them again first.
         if events_drained && std::mem::take(&mut layout_changed) {
-            follow_layout(&conn, root, &mut hotkeys);
+            let refused = follow_layout(&conn, root, &mut hotkeys);
+            ask_again = refused.then(|| Instant::now() + wait);
             continue;
         }
 
@@ -514,9 +544,13 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                 // the socket. Do not block merely because the raw fd is empty
                 // while an already-buffered X event remains unprocessed.
                 if events_drained {
-                    thread_rx
-                        .wait(conn.stream().as_fd(), None)
+                    let ready = thread_rx
+                        .wait(conn.stream().as_fd(), ask_again)
                         .map_err(|_| "X11 event wait failed".to_string())?;
+                    if ready == wake::Ready::Deadline {
+                        layout_changed = true;
+                        wait = (wait * 2).min(ASK_AGAIN_AT_MOST);
+                    }
                 }
             }
             Err(crossbeam_channel::TryRecvError::Disconnected) => return Ok(()),

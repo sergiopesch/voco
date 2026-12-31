@@ -43,6 +43,7 @@ ENDING_TEST = 'a_voco_that_ends_in_a_paste_leaves_no_key_down_on_a_real_server'
 LAYOUT_TESTS = ('the_shortcut_is_the_key_that_types_it_on_a_real_server',
                 'the_shortcut_follows_a_change_of_layout_on_a_real_server',
                 'a_shortcut_given_up_in_another_layout_leaves_no_key_held_on_a_real_server',
+                'the_shortcut_keeps_its_key_until_it_gets_the_new_one_on_a_real_server',
                 'a_paste_is_shift_insert_whatever_a_shift_key_does_on_a_real_server')
 SCREENSHOT = """import sys
 import gi
