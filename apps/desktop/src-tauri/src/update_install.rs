@@ -26,7 +26,8 @@ const HELPER: &str = "/usr/libexec/voco-update-helper";
 /// The packages' VOCO: the one Install update restarts, and the one a login
 /// start's `Exec=voco` finds (`login_start.rs`).
 pub(crate) const INSTALLED_APP: &str = "/usr/bin/voco";
-/// pkexec's own exit codes: the prompt dismissed, or the action not allowed.
+/// pkexec's own exit codes: the prompt dismissed; or the action not allowed,
+/// or no way to ask for the password, as on a desktop with no polkit agent.
 const PKEXEC_DISMISSED: i32 = 126;
 const PKEXEC_NOT_AUTHORIZED: i32 = 127;
 /// The helper's, from `voco-update-helper.rs`.
@@ -669,7 +670,7 @@ fn helper_failure(code: Option<i32>, detail: &str) -> String {
             "The password prompt was dismissed, so nothing was installed.".into()
         }
         Some(PKEXEC_NOT_AUTHORIZED) => {
-            "This account isn't allowed to install updates, so nothing was installed.".into()
+            "Your system didn't allow the update, or couldn't ask for a password, so nothing was installed.".into()
         }
         Some(HELPER_REFUSED) => format!(
             "{} Nothing was installed.",
@@ -874,7 +875,12 @@ mod tests {
         );
         assert_eq!(stage_event("Reading package lists...", "2026.0.66"), None);
         assert!(helper_failure(Some(126), "").contains("dismissed"));
-        assert!(helper_failure(Some(127), "").contains("allowed"));
+        // pkexec exits 127 for an account that may not, and as well where
+        // the desktop runs nothing that could ask for a password.
+        assert_eq!(
+            helper_failure(Some(127), ""),
+            "Your system didn't allow the update, or couldn't ask for a password, so nothing was installed."
+        );
         assert_eq!(
             helper_failure(Some(10), "noise\nvoco-update-helper: VOCO 2026.0.66 is installed, not older than 2026.0.66\n"),
             "The update was refused: VOCO 2026.0.66 is installed, not older than 2026.0.66. Nothing was installed."

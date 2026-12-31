@@ -396,7 +396,7 @@ downloaded. The message says which step stopped:
 | `The release's signature didn't verify with VOCO's release key.` | Don't install this download. Choose **Try again**; if it repeats, use the installer from the release page, which checks the same signature, and report it. |
 | `Dictation didn't end within 15 minutes` | VOCO installs an update only while you aren't dictating. Finish dictating, then choose **Try again**. |
 | `The password prompt was dismissed` | Choose **Try again** and enter an administrator's password. |
-| `This account isn't allowed to install updates` | Your account isn't an administrator, or the session isn't local and active. Ask an administrator, or run the installer. |
+| `Your system didn't allow the update, or couldn't ask for a password` | Your account isn't an administrator, the session isn't local and active, or your desktop has no polkit authentication agent, the program that asks for passwords: Sway and Hyprland start none by themselves. Ask an administrator, or start an agent and choose **Try again**, or run the installer. |
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The package manager couldn't install the update: …` | Another install may be running. Wait for it to finish, then try again. |
 | `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, then open VOCO again. |

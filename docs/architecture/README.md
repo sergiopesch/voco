@@ -737,7 +737,8 @@ ended install when it opens again, until **Close** calls
 prints `VOCO-UPDATE` stage lines, which VOCO reads, and exits 10 when it
 refuses, 11 when the package manager fails and 12 when the package manager
 then reports another version; pkexec exits 126 when the prompt is dismissed and
-127 when the action isn't allowed. [Security](../security/README.md#install-update)
+127 when the action isn't allowed or nothing could ask for the password.
+[Security](../security/README.md#install-update)
 lists what the helper checks. After a successful install, VOCO waits for any
 dictation to end, then starts a detached shell in a new session that waits up to
 10 seconds for this process to exit and runs `/usr/bin/voco`, and exits. The
