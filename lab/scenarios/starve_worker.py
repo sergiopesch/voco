@@ -1,7 +1,8 @@
 """The speech worker starved alone, while the rest of the computer is free: frozen for seconds in the middle of a
 dictation (shorter and longer than VOCO's three-second limit and its ten-second timeout), killed while idle and in
 the middle (what the kernel's out-of-memory killer does), at the lowest priority beside busy programs, and held to
-a share of a processor. After each: what arrived, what VOCO said, and whether the very next dictation works.
+a share of a processor. The same for VOCO's window process, which carries the sound from the recorder to the
+worker and renews the recorder's five-second lease, and for VOCO itself. After each: what arrived, what VOCO said, and whether the very next dictation works.
 Params: freezes [seconds], shares [fraction of the time the worker may run], skip [part names]."""
 import time
 import vmlib as L
@@ -77,7 +78,21 @@ def quota(P):
     K.trial("after the quota was lifted", L.SHORT, must="whole")
 
 
-PARTS = {"frozen": frozen, "killed": killed, "low_priority": low_priority, "share": share, "quota": quota}
+def others(P):
+    """VOCO's window process and VOCO itself frozen, then held to a share of the time, while the worker is free."""
+    for what, pid_of in (("window process", K.web_pid), ("own process", L.voco_pid)):
+        for s in P.get("other_freezes", [2, 4.5, 8]):
+            p = pid_of()
+            K.trial(f"VOCO's {what} frozen for {s} s in the middle", L.LONGER, during=lambda: K.freeze(p, s), at=4, settle=30, tail=2)
+            follow(f"VOCO's {what} was frozen for {s} s")
+        for part in P.get("other_shares", [.25, .1, .05]):
+            p = pid_of(); K.throttle(p, part, 150); time.sleep(1)
+            K.trial(f"VOCO's {what} held to {int(part * 100)} % of the time", L.LONGER, open_wait=25, settle=45)
+            K.unthrottle(p); time.sleep(2)
+            follow(f"VOCO's {what} was held to {int(part * 100)} %", L.SHORT)
+
+
+PARTS = {"others": others, "frozen": frozen, "killed": killed, "low_priority": low_priority, "share": share, "quota": quota}
 def run(P):
     K.watch(); K.restart()   # with its debug log, so the status VOCO shows is in the journal
     if not L.open_terminal(): return

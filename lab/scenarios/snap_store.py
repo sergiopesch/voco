@@ -1,6 +1,8 @@
 """Puts the Snap Store's VOCO in place of this branch's snap, as a new user gets it: snap remove --purge, then
 snap install voco. The store must connect the microphone and the session checks itself (docs/install.md, Snap Store).
-Setup is left to the next scenario; this branch's snap stays in /root/voco.snap for the refresh that follows."""
+Setup is walked on the screen with the param "setup"; this branch's snap stays in /root/voco.snap for the refresh
+that follows."""
+import time
 import vmlib as L
 from scenarios import snap_lib as S
 
@@ -18,3 +20,12 @@ def run(P):
     L.check("the store connects audio-record and login-session-observe itself", all(connected.values()), f"{connected}\n{plugs}")
     L.me("voco --version; voco --check-desktop-input; echo check-desktop-input=$?", quiet=False)
     L.note("processes in the snap's cgroups before the first launch", S.scope())
+    if not P.get("setup"): return
+    if L.SESSION == "wayland":
+        ok = S.walk_setup() or S.walk_setup(started=False)
+        L.check("the store's VOCO: setup, from first launch to Done", ok, L.me(f"cat {L.CONFIG_DIR}/config.json; ls {L.CONFIG_DIR}")[1][:600])
+        if not ok: L.quit_voco(); time.sleep(2); L.seed_config()
+    else: L.seed_config()
+    L.quit_voco(); time.sleep(1); L.start_voco(); L.ready(90); time.sleep(8)
+    if not L.open_terminal(): return
+    got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.check("the store's VOCO dictates", live and L.good(ref, got), f"live={live} got={got!r}"); S.rest(); L.close_terminal()

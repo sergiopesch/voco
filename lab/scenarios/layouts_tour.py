@@ -1,7 +1,7 @@
 """Each keyboard layout in turn, set as the desktop's own settings set it: which key starts and stops dictation (the
 key in X's place, or the key that types x), and whether every word, apostrophe and comma arrives as recognised, with
-no layout-mangled character and no escape sequence. Then two layouts with a switch in the middle of a dictation, a
-layout that changes while VOCO runs, and a layout with no Latin letters at all."""
+no layout-mangled character and no escape sequence. Then two layouts with a switch in the middle of a dictation, each
+layout chosen while VOCO runs, and on Xfce the same through its own Keyboard settings."""
 import time
 import vmlib as L
 import scenarios.layouts_lib as K
@@ -86,23 +86,60 @@ def switching(P):
     L.close_terminal()
 
 
-def changed_while_running(P):
-    """VOCO started under the US layout, and the layout changes afterwards, as when a person adds one in the settings."""
+def by_letter_first(letter):
+    """The keys to try after a change of layout, the one that now types x first: that one should have the shortcut."""
+    place = ("the key in X's place", "meta_l+x")
+    return [(f"the key that types x (in {letter.upper()}'s place)", f"meta_l+{letter}"), place] if letter and letter != "x" else [place]
+
+
+def live(P):
+    """VOCO started under the US layout, and the layout changes afterwards, as when a person changes it in the settings:
+    the shortcut must be on the key that types X now (X's place where the layout has no X), and every word arrive."""
     K.set_layout(["us"]); K.restart_voco()
     if not L.open_terminal(): return
-    for name, xkb, letter in (("Dvorak", "us+dvorak", "b"), ("Russian alone", "ru", None)):
-        K.set_layout([xkb]); K.refocus()
-        r = K.dictation(L.terminal_text, K.SHORT, keys_for(letter)); bad = K.problems(r["got"], K.SHORT)
-        L.check(f"{name}, chosen while VOCO runs: the shortcut starts and stops dictation", (r["start"] not in (None, "voco --toggle") and r["stop"] == "the shortcut") if L.OWN_KEY else None, f"started by {r['start']}, stopped by {r['stop']}")
+    for name, xkb, probe, expect, letter in LAYOUTS[1:] + LAYOUTS[:1]:
+        if P.get("live") and xkb not in P["live"]: continue
+        K.set_layout([xkb]); K.refocus(); on = K.typed(probe, wait=.5)
+        r = K.dictation(L.terminal_text, K.SHORT, by_letter_first(letter)); bad = K.problems(r["got"].lstrip("xqчχء' "), K.SHORT)
+        want = by_letter_first(letter)[0][0]
+        L.check(f"{name}, chosen while VOCO runs: the shortcut is on the key that types X (its place where there is none)", r["start"] == want and r["stop"] == "the shortcut",
+                f"started by {r['start']}, stopped by {r['stop']}; keys {probe} typed {on!r}")
         L.check(f"{name}, chosen while VOCO runs: the words arrive as recognised", not bad, f"{'; '.join(bad) or 'exact'} | {r['got']!r}")
+        if bad: K.explain(8)
     L.close_terminal()
+
+
+def xfce_settings(P):
+    """The Keyboard settings' Layout page of Xfce, by the settings it writes (xfconf's keyboard-layout, which xfsettingsd
+    applies), with VOCO running throughout: English and Russian with Alt+Shift, then French added, then English alone."""
+    if L.DE != "xfce": return
+    q = "xfconf-query -c keyboard-layout -n"
+    def page(layouts, group="grp:alt_shift_toggle"):
+        n = layouts.count(",")
+        rc, out = L.me(f"{q} -p /Default/XkbDisable -t bool -s false; {q} -p /Default/XkbLayout -t string -s '{layouts}'; {q} -p /Default/XkbVariant -t string -s '{',' * n}'; "
+                       f"{q} -p /Default/XkbOptions/Group -t string -s '{group}'; sleep 2; xfconf-query -c keyboard-layout -lv; setxkbmap -query")
+        L.log("Xfce's Layout page:", layouts, "->", rc, out.replace("\n", " | ")[-420:])
+    K.set_layout(["us"]); K.restart_voco()
+    if not L.open_terminal(): return
+    def one(what, letter, clip=K.SHORT):
+        K.refocus(); q_ = K.typed("q", wait=.5); r = K.dictation(L.terminal_text, clip, by_letter_first(letter)); bad = K.problems(r["got"], clip)
+        L.check(f"Xfce's settings, {what}: the shortcut starts and stops dictation", r["start"] == by_letter_first(letter)[0][0] and r["stop"] == "the shortcut", f"started by {r['start']}, stopped by {r['stop']}; Q typed {q_!r}")
+        L.check(f"Xfce's settings, {what}: the words arrive as recognised", not bad, f"{'; '.join(bad) or 'exact'} | {r['got']!r}")
+        if bad: K.explain(8)
+    page("us,ru"); one("English and Russian, English in use", "x")
+    L.q.chord("alt+shift"); time.sleep(1); one("English and Russian, Russian in use", "x", K.MID)
+    L.q.chord("alt+shift"); time.sleep(1); one("English and Russian, back to English", "x")
+    page("us,fr"); one("English and French, English in use", "x"); L.q.chord("alt+shift"); time.sleep(1); one("English and French, French in use", "x")
+    page("ru"); one("Russian alone", None)
+    page("us"); one("English alone again", "x")
+    L.me("xfconf-query -c keyboard-layout -p /Default/XkbDisable -t bool -n -s true"); L.close_terminal()
 
 
 def run(P):
     try:
-        for part in (tour, switching, changed_while_running):
+        for part in (tour, switching, live, xfce_settings):
             if P.get("parts") and part.__name__ not in P["parts"]: continue
-            if part is changed_while_running and not K.X11: continue   # elsewhere the tour itself changes it while VOCO runs
+            if part is live and not K.X11: continue   # elsewhere the tour itself changes it while VOCO runs
             try: part(P)
             except Exception as e:
                 import traceback; traceback.print_exc(); L.check(f"layouts tour, {part.__name__}: ran to its end", False, repr(e)); L.q.shot(f"tour-{part.__name__}")

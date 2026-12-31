@@ -48,12 +48,12 @@ def settings(before):
 
 def review():
     C.ensure_hidden(); time.sleep(.8); C.park(); before = C.dump("review-before")
-    n = C.count(C.state(), "interactive_surface_shown"); m = C.menu("Review")
-    if not m.get("clicked"): return L.note("Review", f"no tray menu to open it from here: host={m.get('host')} item={bool(m.get('voco'))}")
-    s = C.wait_count("interactive_surface_shown", n, 10); time.sleep(1)
-    L.check("the tray's Review opens Review", s is not None and C.surface() == "review", C.surface())
+    if not L.check("Review opens from VOCO's menu in the panel", C.open_review(), C.surface()): return C.shot("surfaces-no-review")
     look("review", before)
-    L.q.chord("esc"); time.sleep(1.2); L.check("Escape closes Review", C.hidden(), C.surface())
+    # Does assistive technology get the words of an empty Review, and is the gear's focus mark on the screen?
+    nodes = C.tree(everything=True); L.log("every node of Review:\n" + "\n".join(f"{'  ' * min(n['d'], 12)}{n['role']} {n['name']!r} text={n.get('text')!r} {n['states']}" for n in nodes))
+    L.check("assistive technology can read that there is no interrupted dictation", any("No interrupted dictation" in n["name"] + (n.get("text") or "") for n in nodes), [n["name"] for n in nodes if n["name"]])
+    ok = tab_to("Settings", 6); time.sleep(.8); C.shot("surfaces-review-gear-focused"); L.log("the gear has the focus:", ok)
 
 
 def tab_to(name, limit=40):

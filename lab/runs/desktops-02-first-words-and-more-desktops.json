@@ -1,0 +1,14 @@
+{
+ "about": "Two questions and ten desktops. Does the first dictation after signing in lose words (seen once on Fedora 44, at the moment the lab took two screenshots)? Fifteen sign-ins, dictating 0, 5, 10, 20 and 40 s after VOCO is ready, with the sound compared at the lab's player, another recorder and VOCO's own capture; then the same dictation with and without a screenshot in its middle. And the whole journey, everyday use, stops and the lock on Ubuntu 26.04 and Debian 13 GNOME, with more desktops installed beside the first: Plasma 6 and Xfce on Fedora 44, Cinnamon Wayland and Plasma 6 on Ubuntu 26.04, GNOME X11, Xfce and MATE on Debian 13.",
+ "defaults": {"minutes": 95},
+ "vms": [
+  {"name": "Fedora 44 first words, then Plasma and Xfce", "distro": "fedora44", "session": "wayland", "scenarios": ["desktops_firstwords", "desktops_next"],
+   "params": {"desktops_firstwords": {"rounds": 3, "pairs": 10, "long_pairs": 3, "released": true},
+    "desktops_next": {"steps": [{"desktop": "kde", "session": "wayland"}, {"desktop": "xfce", "session": "x11"}]}}},
+  {"name": "Ubuntu 26.04 GNOME, then Cinnamon and Plasma", "distro": "ubuntu2604", "session": "wayland", "setup": "none", "scenarios": ["desktops_journey", "basics", "stops", "desktops_lock", "desktops_firstwords", "desktops_next"],
+   "params": {"desktops_firstwords": {"rounds": 1, "offsets": [0, 10, 40], "pairs": 4, "long_pairs": 1},
+    "desktops_next": {"steps": [{"desktop": "cinnamon-wayland", "session": "wayland"}, {"desktop": "kde", "session": "wayland"}]}}},
+  {"name": "Debian 13 GNOME, then X11, Xfce and MATE", "distro": "debian13", "session": "wayland", "setup": "none", "scenarios": ["desktops_journey", "basics", "stops", "desktops_lock", "desktops_next"],
+   "params": {"desktops_next": {"steps": [{"desktop": "gnome", "session": "x11"}, {"desktop": "xfce", "session": "x11"}, {"desktop": "mate", "session": "x11"}]}}}
+ ]
+}

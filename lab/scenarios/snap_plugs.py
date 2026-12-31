@@ -1,5 +1,5 @@
 """The snap's two permissions taken away and given back: audio-record and login-session-observe, while VOCO runs,
-in the middle of a dictation, and before VOCO starts. VOCO must say which one it needs with the documented words
+in the middle of a dictation (then the screen locked as well), and before VOCO starts. VOCO must say which one it needs with the documented words
 (docs/troubleshooting.md, The VOCO snap), type nothing meanwhile, and work again once it is connected: on Wayland
 with no restart."""
 import time
@@ -25,6 +25,20 @@ def refused(label, plug, command, restart_needed=False):
     got, ref, live = L.dictate(L.terminal_text, L.SHORT); time.sleep(1)
     L.check(f"{label}: connected again, the next dictation works with no restart", live and L.good(ref, got), f"live={live} got={got!r} notifications={S.notes(t)[len(n):]}")
     S.rest()
+
+
+def lock_unseen():
+    """The session permission goes in the middle of a dictation, so VOCO can no longer see the lock; then the person
+    locks the screen. "Locking your screen stops a dictation" (docs/everyday-use.md): does the microphone close?"""
+    for plugged in (True, False):
+        t = S.clock(); before = L.terminal_text(); L.toggle(); time.sleep(1); live = L.recording(); speech = L.play(L.clip(L.LONGER[0])); time.sleep(3)
+        if not plugged: L.sh("snap disconnect voco:login-session-observe"); time.sleep(2)
+        locked = L.lock(); time.sleep(4); behind = L.recording(); sessions = S.typing_sessions(); speech.wait(); time.sleep(3); later = L.recording(); L.q.shot(f"locked-{'with' if plugged else 'without'}-permission")
+        L.unlock(); time.sleep(1); back = L.recording(); typed = L.terminal_text()[len(before):]
+        how = "with the session permission" if plugged else "with the session permission taken away in the middle"
+        L.note(f"locked while dictating, {how}", f"locked={locked} recording before={live}, 4 s into the lock={behind}, 15 s in={later}, after the unlock={back}; typing sessions={sessions}; typed={typed!r}; notifications={S.notes(t)}")
+        L.check(f"locked while dictating, {how}: the microphone closes", live and locked and not behind and not later, f"4 s in: {behind}, 15 s in: {later}")
+        L.q.click(640, 420); time.sleep(.5); S.rest(); L.sh("snap connect voco:login-session-observe"); time.sleep(3.5)
 
 
 def run(P):
@@ -63,14 +77,29 @@ def run(P):
     L.launch(); time.sleep(5); L.q.shot("popover-without-permissions"); L.note("VOCO's window with neither permission", L.screen_words()[:900])
     L.q.chord("esc"); time.sleep(1); L.q.click(640, 420); time.sleep(.6)
     L.note("notifications at a start with neither permission", S.notes(t))
-    refused("login-session-observe away before VOCO started", "login-session-observe", SESSION, restart_needed=True)
-    refused("audio-record away before VOCO started", "audio-record", MIC, restart_needed=L.SESSION == "x11")
+    # The person follows what VOCO says: one press names one permission, the next press the other.
+    order = []
+    for turn in (1, 2):
+        t = S.clock(); before = L.terminal_text(); L.toggle(); time.sleep(4); live = L.recording(); n = S.notes(t); L.q.shot(f"neither-permission-press-{turn}")
+        named = [p for p, c in (("audio-record", MIC), ("login-session-observe", SESSION)) if S.said(t, c)]
+        L.check(f"neither permission, press {turn}: VOCO names one it needs and its command, opens no microphone and types nothing", bool(named) and not live and L.terminal_text() == before, f"named {named}, microphone={live}, {n}")
+        if not named: break
+        order += named; S.rest()
+        for p in named: L.sh(f"snap connect voco:{p}", quiet=False)
+        time.sleep(3.5)
+        if len(set(order)) == 2: break
+    L.note("the order in which VOCO asked for the two", order)
+    L.sh("snap connect voco:audio-record; snap connect voco:login-session-observe"); time.sleep(3)
+    if L.SESSION != "x11":
+        got, ref, live = L.dictate(L.terminal_text, L.SHORT)
+        L.check("both connected as VOCO asked: dictation works with no restart", live and L.good(ref, got), f"live={live} got={got!r}"); S.rest()
     if L.SESSION == "x11":
         # The documented exception: an X11 VOCO that couldn't record as it started lists microphones once.
         t = S.clock(); before = L.terminal_text(); L.toggle(); time.sleep(3.5); live = L.recording(); n = S.notes(t)
         L.check("X11: connected after the start, VOCO asks for a restart and opens no microphone", not live and S.said(t, "quit VOCO and open it again"), f"live={live} {n}")
         S.rest(); L.quit_voco(); L.start_voco(); L.ready(90); time.sleep(8)
         got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.check("X11: after that restart dictation works", live and L.good(ref, got), repr(got)); S.rest()
+    if P.get("lock", True): lock_unseen()
     L.sh("snap connections voco", quiet=False); L.close_terminal()
     # What follows starts from a VOCO that had both permissions from its start.
     L.quit_voco(); time.sleep(1); L.start_voco(); L.ready(90); time.sleep(6)

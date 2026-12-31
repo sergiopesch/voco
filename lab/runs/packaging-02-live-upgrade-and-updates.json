@@ -1,0 +1,15 @@
+{
+ "about": "Installing, updating and removing, second round. First what every present user will do: the published 2026.0.82 running with its GNOME panel loaded, this branch's package put over it without signing out, and what still works, what is lost and what the person is told until the next sign-in. Then Install update from 2026.0.81 with its password dialog, dismissed, mistyped, cut off and killed; the root helper with hostile input, races, two at once and its caller gone; the guided installer with the fixes that are ready for it (lab/installers) on Debian 13 and Fedora 44; a dozen interruptions of the package's installation on Ubuntu 24.04 and how much of the download each leaves; the Debian package under lintian, removed while VOCO runs and dictates; and the installer over the Snap Store's VOCO.",
+ "defaults": {"package": "branch", "session": "wayland"},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland: live upgrade, Install update, installer", "distro": "fedora44", "minutes": 125, "packages": "nftables cpio dbus-tools",
+   "scenarios": ["packaging_live_upgrade", "packaging_update_journey", "packaging_update_helper", "packaging_install_faults", "packaging_install_journey", "packaging_install_upgrade", "packaging_install_interrupts"],
+   "params": {"packaging_common": {"installer": "lab/installers/fix-63f2eda3"}, "packaging_update_helper": {"races": 6, "delays": [0.3, 4, 9]}, "packaging_install_interrupts": {"times": 8}}},
+  {"name": "Debian 13 GNOME Wayland: live upgrade, the package, Install update, installer", "distro": "debian13", "minutes": 125, "packages": "nftables lintian desktop-file-utils appstream dbus-bin",
+   "scenarios": ["packaging_live_upgrade", "packaging_package", "packaging_update_journey", "packaging_update_helper", "packaging_install_faults", "packaging_install_journey", "packaging_install_upgrade"],
+   "params": {"packaging_common": {"installer": "lab/installers/fix-63f2eda3"}, "packaging_package": {"skip": ["over the published release"]}, "packaging_update_helper": {"only": ["polkit", "real path", "parent dies", "locked"], "delays": [0.3, 4]}}},
+  {"name": "Ubuntu 24.04 GNOME Wayland: live upgrade, Install update, interruptions, snap", "distro": "ubuntu2404", "minutes": 125, "packages": "nftables dbus-bin",
+   "scenarios": ["packaging_live_upgrade", "packaging_update_journey", "packaging_update_helper", "packaging_install_upgrade", "packaging_install_interrupts", "packaging_install_snap"],
+   "params": {"packaging_common": {"installer": "lab/installers/fix-63f2eda3"}, "packaging_update_helper": {"races": 8, "delays": [0.3, 2, 5, 9]}, "packaging_install_interrupts": {"times": 12}}}
+ ]
+}

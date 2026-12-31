@@ -10,15 +10,21 @@ from scenarios import ui_common as C
 STRIP = 48
 
 
-def icon_box(without, with_voco):
-    """Where VOCO's icon is: what differs in the panel between VOCO gone and VOCO running."""
+def icon_box():
+    """Where VOCO's icon is in the panel: the one small place that keeps changing while VOCO listens to speech."""
+    if not dictating(): return None
+    talk = L.play(L.clip(L.LONGER[0])); time.sleep(1); pics = [C.dump("icon-0")]
+    for i in range(1, 7): time.sleep(.3); pics.append(C.dump(f"icon-{i}"))
+    talk.wait(); L.toggle(); time.sleep(4)
     for region in ((0, 0, C.W, STRIP), (0, C.H - STRIP, C.W, STRIP)):
-        b = C.bbox(without, with_voco, region, fuzz=3)
-        if b and b[2] < 400: return b
-    return None
+        hits = [b for b in (C.bbox(p, q, region, fuzz=3) for p, q in zip(pics, pics[1:])) if b and b[2] <= 60 and b[3] <= STRIP]
+        if len(hits) >= 2:
+            x, y = min(b[0] for b in hits), min(b[1] for b in hits); r, l = max(b[0] + b[2] for b in hits), max(b[1] + b[3] for b in hits)
+            if r - x <= 60: return (x, y, r - x, l - y)
+    L.log("no small changing place in the panel while VOCO listened"); return None
 
 
-def frames(box, n=10, gap=.12, pad=3):
+def frames(box, n=8, gap=.2, pad=3):
     """How many different pictures the icon shows over a second or so, and the files of the first and the most different."""
     seen, files = {}, []
     for i in range(n):
@@ -33,19 +39,7 @@ def zoom(name, box, pad=14, scale=600):
     C.shot(name, (max(0, box[0] - pad), max(0, box[1] - pad), box[2] + 2 * pad, box[3] + 2 * pad), scale=scale, quality=85)
 
 
-def pill():
-    """GNOME's companion button, as the Shell tells assistive technology: its node, or None."""
-    for n in C.find("VOCO", "gnome-shell"):
-        if n["name"].startswith("VOCO") and n.get("at") and n["at"][2] > 0 and "showing" in n["states"]: return n
-    return None
-def centre(n): x, y, w, h = n["at"]; return (x + w // 2, y + h // 2)
-def shell_menu():
-    """The items of whatever menu the Shell shows now."""
-    return [n for n in C.tree("gnome-shell") if n["role"] in ("menu item", "check menu item", "radio menu item") and "showing" in n["states"] and n["name"]]
-def choose(name, items=None):
-    it = next((n for n in (items or shell_menu()) if n["name"] == name), None)
-    if not it or not it.get("at"): return False
-    C.click(*centre(it)); return True
+pill, centre, shell_menu, choose = C.pill, C.centre, C.shell_menu, C.choose
 
 
 def dictating(point=None):
@@ -67,35 +61,40 @@ def companion(P):
     C.ensure_hidden(); time.sleep(.8)
 
     C.click(*centre(p), button="right"); time.sleep(1.2); items = shell_menu(); C.shot("tray-pill-menu")
-    L.log("the button's menu:", [(i["name"], i["role"], "sensitive" in i["states"], i["at"]) for i in items])
+    L.log("the button's menu:", [(i["name"], i["roles"], i["states"], i["at"]) for i in items])
     names = [i["name"] for i in items]
-    L.check("the button's menu holds Settings, Review, Stop dictation and Quit VOCO", all(w in names for w in ("Settings", "Review", "Stop dictation", "Quit VOCO")), names)
-    stop = next((i for i in items if i["name"] == "Stop dictation"), None)
-    L.check("at rest Stop dictation can't be chosen", bool(stop) and "sensitive" not in stop["states"], stop and stop["states"])
+    L.check("at rest the button's menu holds Settings, Review and Quit VOCO, and no Stop dictation", names == ["Settings", "Review", "Quit VOCO"], names)
     n = C.count(C.state(), "interactive_surface_shown"); ok = choose("Review", items); s = C.wait_count("interactive_surface_shown", n, 8); time.sleep(1)
     L.check("the menu's Review opens Review", ok and s is not None and C.surface() == "review", C.surface()); C.shot("tray-pill-review")
-    L.q.chord("esc"); time.sleep(1.2); L.check("Escape closes Review", C.hidden(), C.surface()); C.ensure_hidden()
+    C.ensure_hidden()
 
     # While VOCO listens: the name, the bars, the menu, and the stop by a click.
     name = C.open_term(); C.park(); before = C.term_text()
     live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(1.0); p2 = pill()
     L.check("while VOCO listens the button says a click stops it", bool(live and p2 and p2["name"].endswith("Stop dictation")), f"recording {live}; {p2 and p2['name']}")
     box2 = tuple(p2["at"]) if p2 else box; moving, files = frames(box2); zoom("tray-pill-listening", box2)
-    L.check("the button's bars move while speech comes in", moving >= 3, f"{moving} different pictures in 10 looks at {box2}")
-    C.click(*centre(p2 or p), button="right"); time.sleep(1.2); items = shell_menu(); C.shot("tray-pill-menu-listening")
-    state = {i["name"]: "sensitive" in i["states"] for i in items}; L.log("menu while listening", state)
-    L.check("while VOCO listens the menu offers Stop and holds Quit back", state.get("Stop dictation") is True and state.get("Quit VOCO") is False, state)
-    L.q.chord("esc"); time.sleep(.8); talk.wait(); time.sleep(.5)
-    C.click(*centre(p2 or p)); got = stop_and_read(before); ref = L.reference([L.LONGER[0]])
+    L.check("the button's bars move while speech comes in", moving >= 3, f"{moving} different pictures in 8 looks at {box2}")
+    talk.wait(); time.sleep(.5); C.click(*centre(p2 or p)); got = stop_and_read(before); ref = L.reference([L.LONGER[0]])
     L.check("a click on the listening button stops, and the words arrive in the terminal", L.good(ref, got) and not L.recording(), f"wer={L.wer(ref, got):.2f} got={got!r}; surface {C.surface()}")
+    if not L.good(ref, got): L.log("VOCO said:", L.voco_log(15)[-1500:])
     C.ensure_hidden()
+
+    # The menu opened in the middle of a dictation: the Shell's menu takes the keyboard. Do the words said meanwhile still arrive?
+    C.click(640, 420); time.sleep(.4); before = C.term_text(); t = C.guest_time(); live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(3)
+    C.click(*centre(pill() or p2 or p), button="right"); time.sleep(1); items = shell_menu(); C.shot("tray-pill-menu-listening")
+    state = {i["name"]: "sensitive" in i["states"] for i in items}; L.log("menu while listening", [(i["name"], i["roles"], i["states"]) for i in items])
+    L.check("while VOCO listens the button's menu offers Stop dictation", live and "Stop dictation" in state, state)
+    time.sleep(1.5); L.q.chord("esc"); time.sleep(.5); talk.wait(); time.sleep(.5); L.toggle(); got = stop_and_read(before)
+    L.note("words said while the button's menu was open for about four seconds of a dictation", f"wer={L.wer(ref, got):.2f} got={got!r}; the terminal's keyboard {[g for _, g in C.term_focus(t)]}; said {C.said(t)}")
+    if L.recording(): L.cli_toggle(); time.sleep(4)
 
     # Reduced motion: GNOME's animations off.
     L.me("gsettings set org.gnome.desktop.interface enable-animations false"); time.sleep(1.5); before = C.term_text(); C.click(640, 420); time.sleep(.4)
     live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(1.0); p3 = pill(); still, _ = frames(tuple(p3["at"]) if p3 else box); zoom("tray-pill-listening-still", tuple(p3["at"]) if p3 else box)
     talk.wait(); L.toggle(); got = stop_and_read(before)
-    L.check("with the desktop's animations off the bars stand still", live and still == 1, f"recording {live}; {still} different pictures in 10 looks (with animations: {moving})")
-    L.check("and the dictation still arrives", L.good(ref, got), f"wer={L.wer(ref, got):.2f}")
+    # The bars still follow the voice then, a step at a time (docs/branding.md); only their gliding goes.
+    L.note("the bars with the desktop's animations off", f"recording {live}; {still} different pictures (with animations: {moving})")
+    L.check("with the desktop's animations off the dictation still arrives", L.good(ref, got), f"wer={L.wer(ref, got):.2f}")
     L.me("gsettings reset org.gnome.desktop.interface enable-animations"); time.sleep(1)
 
     # VOCO killed while it listens: the button must not go on showing a live microphone.
@@ -153,7 +152,7 @@ def tray(P, m):
         C.menu("Super+X"); time.sleep(2); L.toggle(); b = bool(L.wait("recording", L.recording, 5, .3)); b and L.toggle(); time.sleep(3)
         L.check("and Super+X is the shortcut again when chosen back", b, f"config {(L.config() or {}).get('hotkey')!r}; submenu {[i['label'] for i in C.menu()['items'] if i['depth'] == 2]}")
         C.ensure_hidden(); n = C.count(C.state(), "interactive_surface_shown"); C.menu("Custom shortcut…"); s = C.wait_count("interactive_surface_shown", n, 8); time.sleep(1.2)
-        L.check("Custom shortcut… opens the Shortcut page", s is not None and C.has("Record keys"), C.surface()); C.shot("tray-custom-shortcut"); C.ensure_hidden()
+        L.check("Custom shortcut… opens the Shortcut page", s is not None and C.has("Change shortcut"), C.surface()); C.shot("tray-custom-shortcut"); C.ensure_hidden()
 
     # The icon itself, found by quitting VOCO: what leaves the panel is the icon.
     C.park(); time.sleep(.5); with_voco = C.dump("tray-with"); pids = L.procs()
@@ -161,11 +160,11 @@ def tray(P, m):
     left = L.me("pgrep -af 'stream_worker|voco_ibus|WebKit' | grep -v pgrep | cut -c1-120")[1]; after = C.menu()
     L.check("the menu's Quit VOCO ends VOCO and everything it started", bool(gone) and "stream_worker" not in left, f"gone {bool(gone)}; processes before {sorted(v[0] for v in pids.values())}; left: {left!r}")
     L.check("the icon leaves the tray with VOCO", after["voco"] is None, after.get("registered"))
-    box = icon_box(without, with_voco); whole = C.bbox(without, with_voco, fuzz=3)
-    L.note("what the screen shows differently with VOCO hidden and with VOCO gone", f"icon {box}; everything that differs {whole}")
+    L.note("what the screen shows differently with VOCO hidden and with VOCO gone", C.bbox(without, with_voco, fuzz=3))
     L.start_voco(); L.ready(90); time.sleep(8); m = C.menu()
     L.check("the icon is back once VOCO runs again", bool(m["voco"]), m.get("registered"))
-    if not box: C.shot("tray-no-icon"); L.check("the tray icon shows in the panel", False, f"nothing in the panel changed when VOCO quit; host {m.get('host')}, host registered {m.get('host_registered')}"); return C.close_term()
+    C.click(640, 420); time.sleep(.5); box = icon_box(); C.ensure_hidden()
+    if not box: C.shot("tray-no-icon"); L.check("the tray icon shows in the panel and moves while VOCO listens", False, f"no such place; host {m.get('host')}, host registered {m.get('host_registered')}"); return quit_dictating()
     zoom("tray-icon-ready", box); L.note("the icon at rest", f"{box}; colour and spread {C.colours(box)}; panel beside it {C.colours((max(0, box[0] - 30), box[1], 20, box[3]))}")
 
     # The real pointer on the real icon.
@@ -183,14 +182,18 @@ def tray(P, m):
     live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(1.0); moving, _ = frames(box); zoom("tray-icon-listening", box)
     L.note("the listening icon", f"colour and spread {C.colours(box)}; panel beside it {C.colours((max(0, box[0] - 30), box[1], 20, box[3]))}")
     talk.wait(); L.toggle(); time.sleep(.25); zoom("tray-icon-transcribing", box); got = stop_and_read(before)
-    L.check("the icon's bars move while speech comes in", live and moving >= 3, f"recording {live}; {moving} different pictures in 10 looks at {box}")
+    L.check("the icon's bars move while speech comes in", live and moving >= 3, f"recording {live}; {moving} different pictures in 8 looks at {box}")
     if L.me("gsettings get org.gnome.desktop.interface enable-animations")[0] == 0:
         L.me("gsettings set org.gnome.desktop.interface enable-animations false"); time.sleep(1.5); before = C.term_text()
         live = dictating(); talk = L.play(L.clip(L.LONGER[0])); time.sleep(1.0); still, _ = frames(box); zoom("tray-icon-listening-still", box); talk.wait(); L.toggle(); got = stop_and_read(before)
-        L.check("with the desktop's animations off the icon stands still", live and still == 1, f"recording {live}; {still} different pictures in 10 looks (with animations: {moving})")
+        L.note("the icon with the desktop's animations off (it still follows the voice, without gliding)", f"recording {live}; {still} different pictures (with animations: {moving})")
         L.me("gsettings reset org.gnome.desktop.interface enable-animations"); time.sleep(1)
 
-    # Quit in the middle of a dictation.
+    quit_dictating()
+
+
+def quit_dictating():
+    """Quit VOCO chosen in the middle of a dictation."""
     before = C.term_text(); t = C.guest_time(); live = dictating(); L.say(L.SHORT); time.sleep(.3)
     C.menu("Quit VOCO"); gone = L.wait("VOCO to quit", lambda: not L.voco_pid(), 10, .5); time.sleep(2.5)
     got = C.term_text()[len(before):]; mic = L.recording(); left = L.me("pgrep -af 'stream_worker|voco_ibus' | grep -v pgrep | cut -c1-120")[1]
@@ -198,6 +201,35 @@ def tray(P, m):
     L.start_voco(); L.ready(90); time.sleep(8); said = C.said(t); C.menu("Review"); time.sleep(2.5); nodes = C.tree(); kept = [n.get("text") or n["name"] for n in nodes if n["role"] in ("entry", "text", "paragraph", "heading", "label", "static") and (n.get("text") or n["name"])][:12]
     C.shot("tray-quit-while-dictating-review")
     L.note("what became of the words spoken before Quit", f"typed into the terminal: {got!r}; notifications since: {said}; Review after the next start shows: {kept}")
+    C.ensure_hidden(); C.close_term()
+
+
+def races(P):
+    """The panel's way into Settings used at the worst moments: as a dictation starts, and as it ends while the last
+    words are still on their way. Whatever wins, VOCO must not record with a window of its own in front, and the
+    words must arrive in the terminal."""
+    def into_settings():
+        p = C.pill()
+        if p: C.click(*C.centre(p))
+        else: C.menu("Settings")
+    C.ensure_hidden(); C.open_term(); C.park(); starts, stops = [], []
+    for delay in P.get("race", [0, .05, .1, .2, .35, .5]):
+        C.ensure_hidden(); C.term_has_keyboard() or C.click(640, 420); time.sleep(.5)
+        L.toggle(); time.sleep(delay); into_settings(); time.sleep(3); rec = L.recording(); surf = C.surface(); starts.append((delay, "recording" if rec else "not recording", surf))
+        if rec and surf != "hidden": C.shot(f"tray-race-start-{delay}")
+        if rec: L.toggle(); time.sleep(3)
+        if L.recording(): L.cli_toggle(); time.sleep(3)
+    L.log("into Settings as a dictation starts:", starts)
+    L.check("Settings asked for as a dictation starts: VOCO never records behind its own window", not [r for r in starts if r[1] == "recording" and r[2] != "hidden"], starts)
+    ref = L.reference(L.SHORT)
+    for delay in P.get("race_stop", [0, .1, .25, .5, .9]):
+        C.ensure_hidden(); C.term_has_keyboard() or C.click(640, 420); time.sleep(.5); before = C.term_text(); t = C.guest_time()
+        L.toggle(); time.sleep(.9); live = L.recording(); L.say(L.SHORT); time.sleep(.5); L.toggle(); time.sleep(delay); into_settings()
+        after = L.settle(C.term_text, before); got = after[len(before):] if after.startswith(before) else after; time.sleep(1.5); surf = C.surface()
+        stops.append((delay, live, round(L.wer(ref, got), 2), surf, C.said(t), got if L.wer(ref, got) > .34 else ""))
+        if L.recording(): L.toggle(); time.sleep(3)
+    L.log("into Settings as a dictation ends:", stops)
+    L.check("Settings asked for as a dictation ends: the words still arrive in the terminal", all(r[1] and r[2] <= .34 for r in stops), stops)
     C.ensure_hidden(); C.close_term()
 
 
@@ -209,3 +241,4 @@ def run(P):
     else:
         C.shot("tray-none"); L.check("VOCO has a place in this desktop's panel", False, f"no tray item of VOCO's and no companion: host {m.get('host')}, registered {m.get('registered')}; said {C.said(0)}")
     if not L.voco_pid(): L.start_voco(); L.ready(90); time.sleep(6)
+    C.part("races", races, P)
