@@ -397,9 +397,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   told from the app's and a read only ever lengthens the wait: the next copy
   waits 150 ms after the keys and then for the first request a helper answers
   since the keys were started, at most 300 ms after that. An app that reads
-  later than 150 ms would otherwise paste the next copy's text. Helpers that
+  later than 150 ms would otherwise paste the next copy's text. An app that
+  starts to read only then, on X11 or GNOME, gets another 150 ms from there:
+  GTK 3's text view asks for its own format and then for the text, and after a
+  stall the second question got the next copy's text. Helpers that
   lost their selection hold back nothing. A read is not proof of insertion,
-  and never changes a paste's outcome. All of that is xclip 0.13 as released,
+  and never changes its paste's outcome. All of that is xclip 0.13 as released,
   which Ubuntu and Debian ship. Fedora builds xclip from later source, which
   never says it waits for request number 1, the line 0.13 prints before any
   request arrives, and counts TARGETS queries as answered requests. So a
@@ -409,6 +412,23 @@ and the update check. [The snap](#the-snap) lists its rules.
   a read: each of its pastes is followed by the 150 ms wait alone, on GNOME
   Wayland and on X11. Waiting for request 1 from an xclip that never names it
   timed out every copy after 5 s, and nothing was typed on Fedora.
+- Keep at most one paste of a dictation unread (`Delivery::hold`). A busy app
+  pastes whatever the clipboard holds when it gets to the keys, so copying on
+  lost one paste's words and typed the next one's twice; with nothing that takes
+  text focused, every paste counted as typed and the dictation was gone. While
+  the helpers say that nobody has read the last paste, the next one waits until
+  3 s after its keys and is then refused, `no-mutation` with `heldBack`
+  `unread`; every later try looks once, without a wait, and the words go out
+  once somebody has read it. Never send the unread paste again: a busy app would
+  paste it twice. The compositor's own read of a copy on GNOME and Cinnamon
+  isn't an app's. When only a program that reads copies by itself, such as a
+  clipboard manager, read one before its keys, the app may have it from there:
+  VOCO waits only if an earlier paste of the dictation was read both before its
+  keys and after them, which shows the app beside the manager, and only once, so
+  no manager stalls every paste. After a manager's read since the
+  keys or a lost selection, and with `wl-copy` or Fedora's xclip, nothing tells,
+  and the next paste goes out as above: a busy app can still lose words there,
+  as can one that stops between asking for the text and taking it.
 - Never paste what somebody else copied. The person's Ctrl+C while VOCO typed
   replaced VOCO's copy, and Shift+Insert then pasted theirs in place of the
   words. So the wait for modifiers (below) comes before the copy too, since a
@@ -775,7 +795,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 - Start is refused while paste is unavailable, and when `VOCO_DESKTOP_PASTE=0` or
   `VOCO_DESKTOP_STREAM=0` is set.
 - Only a `no-mutation` failure, which typed nothing, keeps its text pending for the
-  next chunk, a quiet release, or Stop's bounded retries (three, 250 ms apart). A rejected or
+  next chunk, a quiet release, tried again after each quiet stretch, or Stop's
+  bounded retries (three, 250 ms apart). A rejected or
   uncertain paste stops automatic delivery; recognition keeps running until Stop.
   A paste rejection keeps microphone readiness; only a capture failure clears it.
 - Stop copies the undelivered remainder, what waited included, with

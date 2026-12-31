@@ -5,11 +5,13 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::process_runner;
-use crate::selection_owner::{OwnerError, Selection, SelectionOwners};
+use crate::selection_owner::{OwnerError, Selection, SelectionOwners, SelectionRead};
 
 // One clipboard transaction at a time, with what the next one must know.
 static DELIVERY: Mutex<Delivery> = Mutex::new(Delivery {
     last: None,
+    dictation: None,
+    app_reads: AppReads::Unseen,
     keyboard_kept: false,
 });
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
@@ -19,6 +21,13 @@ const READ_TIMEOUT: Duration = Duration::from_millis(300);
 // How long a GNOME paste waits before its keys for Mutter's read of the new
 // CLIPBOARD, which shows the X server has made the copy current.
 const MUTTER_READ_WAIT: Duration = Duration::from_millis(100);
+// How often GNOME's or Cinnamon's compositor reads each new CLIPBOARD. On X11
+// nothing reads a copy by itself unless a clipboard manager runs.
+const COMPOSITOR_READS: usize = 1;
+// How long after its keys VOCO waits for an app to read a paste of the same
+// dictation before it copies the next one (hold). A busy app reads a paste only
+// once it gets to the keys, and by then the clipboard must still hold that text.
+const UNREAD_WAIT: Duration = Duration::from_secs(3);
 // How often one paste copies its text: again after another program took a
 // selection between the copy and the keys. A program that takes over every
 // copy, as some clipboard managers do, holds the same text, so after the second
@@ -84,7 +93,7 @@ pub fn correlated_desktop_paste(
     correlation: Option<&PasteCorrelation>,
 ) -> Result<InsertionResult, InsertionError> {
     let started = Instant::now();
-    let result = desktop_paste(text);
+    let result = paste(text, correlation.map(|paste| paste.session.as_str()));
     if let Some(correlation) = correlation.filter(|_| crate::performance::enabled()) {
         let mut record = serde_json::json!({"event":"native_dispatch", "session":correlation.session,
             "dictation_session_id":correlation.dictation_session_id,
@@ -135,16 +144,19 @@ pub struct InsertionError {
     pub clipboard_changed: bool,
     /// Why VOCO sent no paste keys though it could have: the text stays
     /// pending, as after a wait for a modifier.
-    #[serde(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub held_back: Option<HeldBack>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum HeldBack {
     /// The keyboard sent no Insert, as when a modifier went down under its Shift.
     Keyboard,
     /// Another program took a selection after VOCO's copy.
     Replaced,
+    /// No app has read the paste before, and a busy one still may.
+    Unread,
 }
 
 impl InsertionError {
@@ -309,22 +321,108 @@ fn validate_text(text: &str) -> Result<(), InsertionError> {
 
 struct Delivery {
     /// The latest paste whose keys went out while VOCO doesn't know that the
-    /// app has read it: the next copy first waits for it (settle), so it can't
-    /// replace the clipboard before a slow app reads it. On GNOME the helpers
-    /// report the app's read (selection_owner.rs), and the next copy follows it
-    /// at once.
+    /// app has read it: the next copy first waits for it (settle, hold), so it
+    /// can't replace the clipboard before a slow app reads it. On GNOME the
+    /// helpers report the app's read (selection_owner.rs), and the next copy
+    /// follows it at once.
     last: Option<Unread>,
+    /// The dictation `app_reads` is about, by its stream's session.
+    dictation: Option<String>,
+    app_reads: AppReads,
     /// On X11, a program kept the keyboard for as long as VOCO waits for it.
     keyboard_kept: bool,
+}
+
+/// Whether the app a dictation goes to reads its pastes besides a program that
+/// reads every copy by itself, whose reads hide whether the app has read one.
+/// Seen by a paste that was read both before its keys and after them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AppReads {
+    Unseen,
+    Seen,
+    /// It stopped: VOCO waited for it once and doesn't again.
+    Stopped,
 }
 
 /// A paste whose keys went out, and whose read by the app VOCO doesn't know of.
 struct Unread {
     /// The earliest that the next copy may replace its text.
     ready: Instant,
-    /// On X11, the helpers that hold its text, with the time its keys were
-    /// started: they report each read, though not whose.
-    held: Option<(SelectionOwners, Instant)>,
+    /// The helpers that hold its text, where they tell of reads.
+    held: Option<Held>,
+    /// The stream session of the dictation it belongs to.
+    dictation: Option<String>,
+}
+
+/// A paste's helpers, which report each read, though not whose.
+struct Held {
+    owners: SelectionOwners,
+    /// When its keys were started: the app can only have read it after that.
+    keys: Instant,
+    /// How many reads the desktop itself makes of each copy, whatever runs.
+    own_reads: usize,
+}
+
+/// Who has read a paste's text, as far as its helpers tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextRead {
+    /// Somebody, since its keys: the app, or a program VOCO can't tell from it.
+    /// Says whether a program that reads copies by itself had read it before.
+    SinceKeys { again: bool },
+    /// Only a program that reads copies by itself, before the keys: a clipboard
+    /// manager, or an app that passes each copy on, as a remote desktop's does.
+    BeforeKeys,
+    /// Nobody, so no app can have it: the app is still busy, or the keys went
+    /// where nothing pastes.
+    Never,
+    /// The helpers can't tell, as when somebody copied something else.
+    Unknown,
+}
+
+/// How long after the keys an app that began to read a paste `after` them keeps
+/// its text. An app may ask more than once for one paste, as GTK 3 does, first
+/// for its own format and then for the text. One that starts late is busy, so it
+/// gets as long from then as every app gets from the keys.
+fn late_read_settle(after: Duration) -> Duration {
+    if after > PASTE_SETTLE {
+        after + PASTE_SETTLE
+    } else {
+        Duration::ZERO
+    }
+}
+
+impl Held {
+    /// The first read of the text by `timeout` after its keys, once a late
+    /// reader has had time for all of it.
+    fn read_since_keys(&self, timeout: Duration) -> Option<SelectionRead> {
+        let read = self.owners.read_after(self.keys, timeout)?;
+        std::thread::sleep(late_read_settle(read.after).saturating_sub(self.keys.elapsed()));
+        Some(read)
+    }
+
+    /// Who has read the text by `timeout` after its keys. A read since the keys
+    /// ends the wait, and so does another copy.
+    fn read_within(&self, timeout: Duration) -> TextRead {
+        // In steps, since a lost selection alone doesn't end read_after's wait.
+        const STEP: Duration = Duration::from_millis(50);
+        loop {
+            let until = (self.keys.elapsed() + STEP).min(timeout);
+            if let Some(read) = self.read_since_keys(until) {
+                let again = read.earlier > self.own_reads;
+                return TextRead::SinceKeys { again };
+            }
+            let Some(reads) = self.owners.reads() else {
+                return TextRead::Unknown;
+            };
+            if self.keys.elapsed() >= timeout {
+                return if reads > self.own_reads {
+                    TextRead::BeforeKeys
+                } else {
+                    TextRead::Never
+                };
+            }
+        }
+    }
 }
 
 fn delivery_slot() -> MutexGuard<'static, Delivery> {
@@ -341,8 +439,9 @@ fn elapsed_ms(started: Instant) -> u64 {
 
 /// Give the previous recipient time to read the clipboard before replacing it:
 /// until `ready` (settle_from), and on X11 also until a helper has answered a
-/// request since those keys were started, at most READ_TIMEOUT after that. An
-/// app that reads later would otherwise paste the next copy's text. On X11 a
+/// request since those keys were started, at most READ_TIMEOUT after that, and
+/// a late one has had time for the rest (late_read_settle). An app that reads
+/// later would otherwise paste the next copy's text. On X11 a
 /// read only ever lengthens the wait: no compositor reads each new CLIPBOARD
 /// once there, so a clipboard manager's read can't be told from the app's.
 /// Helpers that lost their selection hold nothing left to read.
@@ -355,16 +454,71 @@ fn settle(last_paste: Option<&Unread>) -> u64 {
     if !wait.is_zero() {
         std::thread::sleep(wait);
     }
-    if let Some((owners, keys_started)) = &unread.held {
-        owners.read_after(*keys_started, READ_TIMEOUT);
+    if let Some(held) = &unread.held {
+        held.read_since_keys(READ_TIMEOUT);
     }
     elapsed_ms(started)
+}
+
+impl Delivery {
+    /// The last paste, where it belongs to `dictation` and its helpers tell of
+    /// reads.
+    fn last_of(&self, dictation: Option<&str>) -> Option<&Held> {
+        let last = self.last.as_ref()?;
+        (dictation.is_some() && last.dictation.as_deref() == dictation)
+            .then_some(last.held.as_ref())
+            .flatten()
+    }
+
+    /// After settle: holds the next words of `dictation` back while no app has
+    /// read its last paste. A busy app still has that paste's keys to come, and
+    /// pastes whatever the clipboard holds by then: with the next words there,
+    /// the last ones would be lost and the next ones typed twice. So VOCO waits
+    /// up to `timeout` after the keys, and then:
+    /// - where nobody has read the text, it refuses the next words, which stay
+    ///   pending, until somebody does. It never sends that text again, since a
+    ///   busy app would paste it twice.
+    /// - where only a program that reads by itself has, the app may have it from
+    ///   there, so the next words go out. VOCO waits for the app only where it
+    ///   saw it read this dictation's pastes, and only once.
+    fn hold(&mut self, dictation: Option<&str>, timeout: Duration) -> Result<(), InsertionError> {
+        if self.dictation.as_deref() != dictation {
+            self.dictation = dictation.map(str::to_owned);
+            self.app_reads = AppReads::Unseen;
+        }
+        let Some(held) = self.last_of(dictation) else {
+            return Ok(());
+        };
+        let mut read = held.read_within(Duration::ZERO);
+        if read == TextRead::Never
+            || (read == TextRead::BeforeKeys && self.app_reads == AppReads::Seen)
+        {
+            read = held.read_within(timeout);
+        }
+        match (read, self.app_reads) {
+            (TextRead::Never, _) => {
+                return Err(InsertionError {
+                    held_back: Some(HeldBack::Unread),
+                    ..InsertionError::no_mutation(
+                        "No app has taken VOCO's last words yet, so it sent no more.",
+                    )
+                })
+            }
+            (TextRead::SinceKeys { again: true }, AppReads::Unseen) => {
+                self.app_reads = AppReads::Seen
+            }
+            (TextRead::BeforeKeys, AppReads::Seen) => self.app_reads = AppReads::Stopped,
+            _ => {}
+        }
+        Ok(())
+    }
 }
 
 /// Paste into whichever application has keyboard focus. Shift+Insert is the
 /// paste key shared by GTK, Qt, Chromium, Firefox, Electron and terminal
 /// emulators. Terminals paste PRIMARY, so both selections get the same text.
-pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
+/// `dictation` is the stream session the text belongs to, if any.
+fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, InsertionError> {
     validate_text(text)?;
     let mut slot = delivery_slot();
     let delivery = &mut *slot;
@@ -407,7 +561,10 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     let payload = routed.as_str();
     let helper = desktop_clipboard_helper();
     let preflight_ms = elapsed_ms(started);
-    let settle_ms = settle(delivery.last.as_ref());
+    let settled = Instant::now();
+    settle(delivery.last.as_ref());
+    delivery.hold(dictation, UNREAD_WAIT)?;
+    let settle_ms = elapsed_ms(settled);
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
     // until the shortcut is released, and VOCO's Shift would turn a shortcut
@@ -450,18 +607,9 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
         match reads_for(preflight.session, helper) {
             Reads::Told => observed_transaction(helper, payload, &mut keys_free, |owners| {
                 send_paste_keys(keys, Some(owners), again)
-            })
-            .map(|(clipboard_ms, keyboard_ms, read)| (clipboard_ms, keyboard_ms, read, None)),
+            }),
             Reads::Seen => seen_transaction(helper, payload, &mut keys_free, |owners| {
                 send_paste_keys(keys, Some(owners), again)
-            })
-            .map(|(clipboard_ms, keyboard_ms, helpers)| {
-                (
-                    clipboard_ms,
-                    keyboard_ms,
-                    PasteRead::Unobserved,
-                    Some(helpers),
-                )
             }),
             Reads::Unseen => {
                 let (mut clipboard, mut primary) = copy_commands();
@@ -496,7 +644,15 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
             return Err(error);
         }
     };
-    delivery.last = settle_from(Some(read), held, cinnamon);
+    if matches!(read, PasteRead::Read(read) if read.earlier > COMPOSITOR_READS)
+        && delivery.app_reads == AppReads::Unseen
+    {
+        delivery.app_reads = AppReads::Seen;
+    }
+    delivery.last = settle_from(Some(read), held, cinnamon).map(|last| Unread {
+        dictation: dictation.map(str::to_owned),
+        ..last
+    });
     Ok(InsertionResult {
         paste_metrics: PasteMetrics {
             preflight_ms,
@@ -519,7 +675,7 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
 /// What VOCO saw of the app reading a paste.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum PasteRead {
-    Read(crate::selection_owner::SelectionRead),
+    Read(SelectionRead),
     /// No read within READ_TIMEOUT: the focused widget may not paste.
     None,
     /// These helpers can't tell when the app reads, or, on X11, whose read
@@ -544,24 +700,36 @@ impl PasteRead {
     }
 }
 
-/// What the next copy must wait for. Once the app has read the paste, or
-/// READ_TIMEOUT has passed since its Insert press, nothing is left to wait for;
-/// after a failure some keys may have been sent. On Cinnamon a read ends no
-/// wait: it can be a clipboard history's, and an app that reads after it would
-/// paste the next copy's text, losing this one. The next copy there waits as
-/// long as it would without a read. `held` is an X11 paste's helpers with the
-/// time its keys were started.
-fn settle_from(
-    read: Option<PasteRead>,
-    held: Option<(SelectionOwners, Instant)>,
-    cinnamon: bool,
-) -> Option<Unread> {
+/// What the next copy must wait for. Once the app has read the paste, and a
+/// late reader had time for all of it, or READ_TIMEOUT has passed since its
+/// Insert press, nothing is left to wait for; after a failure some keys may
+/// have been sent. On Cinnamon a read ends no wait: it can be a clipboard
+/// history's, and an app that reads after it would paste the next copy's text,
+/// losing this one. The next copy there waits as long as it would without a
+/// read. `held` has a paste's helpers where VOCO didn't see them read: the next
+/// copy may have more to wait for (hold).
+fn settle_from(read: Option<PasteRead>, held: Option<Held>, cinnamon: bool) -> Option<Unread> {
     let ready = match read {
-        Some(PasteRead::Read(read)) if cinnamon => read.inserted + READ_TIMEOUT,
-        Some(PasteRead::Read(_) | PasteRead::None) => return None,
+        Some(PasteRead::Read(read)) => {
+            let least = if cinnamon {
+                READ_TIMEOUT
+            } else {
+                Duration::ZERO
+            };
+            let wait = late_read_settle(read.after).max(least);
+            if wait.is_zero() {
+                return None;
+            }
+            read.inserted + wait
+        }
+        Some(PasteRead::None) => held.as_ref().map(|_| Instant::now())?,
         Some(PasteRead::Unobserved) | None => Instant::now() + PASTE_SETTLE,
     };
-    Some(Unread { ready, held })
+    Some(Unread {
+        ready,
+        held,
+        dictation: None,
+    })
 }
 
 /// What the clipboard helpers say about an app reading a paste.
@@ -585,6 +753,12 @@ fn reads_for(session: SessionKind, helper: &str) -> Reads {
         (SessionKind::X11OrOther, "xclip") => Reads::Seen,
         _ => Reads::Unseen,
     }
+}
+
+/// A paste of no dictation, for the fixtures.
+#[cfg(test)]
+pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
+    paste(text, None)
 }
 
 /// Put undelivered dictation on the clipboard without sending keys, so the
@@ -1401,6 +1575,7 @@ struct Transaction<T> {
     copied: T,
     clipboard_ms: u64,
     keyboard_ms: u64,
+    keys_started: Instant,
     /// When the Insert press went out, where the keys report it.
     inserted: Option<Instant>,
 }
@@ -1442,22 +1617,28 @@ fn paste_transaction<T>(
         copied,
         clipboard_ms,
         keyboard_ms: elapsed_ms(keys_started),
+        keys_started,
         inserted,
     })
 }
+
+/// How long the copy and the keys took, what VOCO saw of the app's read, and
+/// the helpers while it saw none and they can still tell of one.
+type Observed = (u64, u64, PasteRead, Option<Held>);
 
 /// The GNOME and Cinnamon paste: xclip helpers that keep both selections and
 /// report what they answer, then the keys, then a wait of up to READ_TIMEOUT for
 /// the app's read, the first answer after the Insert press. A read before it, during the
 /// wait for a young keyboard or the gap after Shift, can't be the app's paste.
 /// Mutter's clipboard manager reads each new CLIPBOARD once; until that read is
-/// in, by the Insert press, another read can't be told from the app's.
+/// in, by the Insert press, another read can't be told from the app's. Without
+/// the app's read it returns the helpers, for the next paste to wait on.
 fn observed_transaction(
     program: &str,
     text: &str,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
     send_keys: impl FnOnce(&SelectionOwners) -> Result<Option<Instant>, InsertionError>,
-) -> Result<(u64, u64, PasteRead), InsertionError> {
+) -> Result<Observed, InsertionError> {
     let transaction = paste_transaction(
         || {
             let mut owners = SelectionOwners::new();
@@ -1488,28 +1669,37 @@ fn observed_transaction(
         before_paste,
         send_keys,
     )?;
-    let owners = &transaction.copied;
+    let owners = transaction.copied;
     let read = match transaction.inserted {
         Some(inserted) if owners.clipboard_served_by(inserted) > 0 => owners
             .read_after(inserted, READ_TIMEOUT)
             .map_or(PasteRead::None, PasteRead::Read),
         _ => PasteRead::Unobserved,
     };
-    Ok((transaction.clipboard_ms, transaction.keyboard_ms, read))
+    let held = (read == PasteRead::None).then_some(Held {
+        owners,
+        keys: transaction.keys_started,
+        own_reads: COMPOSITOR_READS,
+    });
+    Ok((
+        transaction.clipboard_ms,
+        transaction.keyboard_ms,
+        read,
+        held,
+    ))
 }
 
 /// The X11 paste: xclip helpers that keep both selections and report what they
 /// answer, CLIPBOARD first and PRIMARY best effort as with forked helpers, then
 /// the keys. It returns the helpers with the time the keys were started; the
-/// next copy waits for a read after it (settle): a read before the keys were
-/// started can't be the app's paste.
+/// next copy waits for a read after it (settle, hold): a read before the keys
+/// were started can't be the app's paste.
 fn seen_transaction(
     program: &str,
     text: &str,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
     send_keys: impl FnOnce(&SelectionOwners) -> Result<Option<Instant>, InsertionError>,
-) -> Result<(u64, u64, (SelectionOwners, Instant)), InsertionError> {
-    let mut keys_started = Instant::now();
+) -> Result<Observed, InsertionError> {
     let transaction = paste_transaction(
         || {
             let mut owners = SelectionOwners::new();
@@ -1529,15 +1719,18 @@ fn seen_transaction(
             Ok(owners)
         },
         before_paste,
-        |owners| {
-            keys_started = Instant::now();
-            send_keys(owners)
-        },
+        send_keys,
     )?;
+    let held = Held {
+        owners: transaction.copied,
+        keys: transaction.keys_started,
+        own_reads: 0,
+    };
     Ok((
         transaction.clipboard_ms,
         transaction.keyboard_ms,
-        (transaction.copied, keys_started),
+        PasteRead::Unobserved,
+        Some(held),
     ))
 }
 
@@ -1700,7 +1893,11 @@ mod tests {
 
     #[test]
     fn next_copy_waits_only_for_the_remaining_settle_interval() {
-        let unread = |ready| Unread { ready, held: None };
+        let unread = |ready| Unread {
+            ready,
+            held: None,
+            dictation: None,
+        };
         assert_eq!(settle(None), 0);
         assert_eq!(settle(Some(&unread(Instant::now()))), 0);
         let started = Instant::now();
@@ -1904,6 +2101,15 @@ mod tests {
 
     #[test]
     fn structured_outcome_serialization_is_stable() {
+        assert_eq!(
+            serde_json::to_value(InsertionError {
+                held_back: Some(HeldBack::Unread),
+                ..InsertionError::no_mutation("held")
+            })
+            .unwrap(),
+            serde_json::json!({"outcome":"no-mutation", "message":"held",
+                "clipboardChanged":false, "heldBack":"unread"})
+        );
         let error = InsertionError::uncertain("partial delivery");
         let json = serde_json::to_value(error).unwrap();
         assert_eq!(json["outcome"], "uncertain");
@@ -2206,7 +2412,7 @@ mod tests {
     fn a_gnome_paste_ends_when_the_app_reads_it_not_after_a_fixed_settle() {
         let program = fake_xclip("observed-paste");
         let started = Instant::now();
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || {
@@ -2236,6 +2442,13 @@ mod tests {
             settle(settle_from(Some(PasteRead::Read(read)), None, false).as_ref()),
             0
         );
+        // One that began to read late may ask again, so it gets the settle once more.
+        let late = SelectionRead {
+            after: PASTE_SETTLE + Duration::from_millis(30),
+            ..read
+        };
+        let settled = settle_from(Some(PasteRead::Read(late)), None, false).unwrap();
+        assert_eq!(settled.ready, late.inserted + late.after + PASTE_SETTLE);
         assert_eq!(
             std::fs::read(program.with_file_name("primary.text")).unwrap(),
             b"Synthetic phrase."
@@ -2249,7 +2462,7 @@ mod tests {
         let program = fake_xclip("other-reader-paste");
         let _folder = Folder::of(&program);
         let mut inserted = Instant::now();
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || {
@@ -2276,7 +2489,7 @@ mod tests {
     #[test]
     fn without_mutters_read_before_the_keys_the_next_copy_waits_the_settle() {
         let program = fake_xclip("unobserved-paste");
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || Ok(()),
@@ -2302,7 +2515,7 @@ mod tests {
         let program = later_xclip("later-xclip-paste");
         let _folder = Folder::of(&program);
         let started = Instant::now();
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || {
@@ -2337,7 +2550,7 @@ mod tests {
     fn a_gnome_paste_nobody_reads_ends_at_the_read_timeout() {
         let program = fake_xclip("unread-paste");
         let started = Instant::now();
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, held) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || {
@@ -2351,7 +2564,10 @@ mod tests {
         assert_eq!(read.label(), "none");
         assert!(started.elapsed() >= READ_TIMEOUT);
         // It waited as long as an app gets, on Cinnamon too.
-        assert!(settle_from(Some(read), None, false).is_none());
+        let settled = settle_from(Some(read), held, false);
+        assert_eq!(settle(settled.as_ref()), 0);
+        // The next words wait for a read all the same (hold).
+        assert!(settled.is_some_and(|last| last.held.is_some()));
         assert!(settle_from(Some(read), None, true).is_none());
         release(&program);
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
@@ -2367,7 +2583,8 @@ mod tests {
             || panic!("no checks may follow a failed copy"),
             |_| panic!("no key may follow a failed copy"),
         )
-        .unwrap_err();
+        .err()
+        .unwrap();
         assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
         assert!(error.clipboard_changed);
         let error = observed_transaction(
@@ -2376,7 +2593,8 @@ mod tests {
             || panic!("no checks may follow a failed copy"),
             |_| panic!("no key may follow a failed copy"),
         )
-        .unwrap_err();
+        .err()
+        .unwrap();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
         assert!(!error.clipboard_changed);
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
@@ -2385,7 +2603,7 @@ mod tests {
     #[test]
     fn a_read_before_the_insert_press_never_ends_the_paste() {
         let program = fake_xclip("pre-insert-read");
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || {
@@ -2410,7 +2628,7 @@ mod tests {
     #[test]
     fn keys_that_report_no_insert_press_leave_the_read_unobserved() {
         let program = fake_xclip("no-insert-instant");
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || {
@@ -2447,7 +2665,7 @@ mod tests {
             })
         };
         let app = std::sync::Mutex::new(None);
-        let (_, _, read) = observed_transaction(
+        let (_, _, read, _) = observed_transaction(
             program.to_str().unwrap(),
             "text",
             || Ok(()),
@@ -2518,7 +2736,8 @@ mod tests {
             || panic!("no checks may follow a failed copy"),
             |_| panic!("no key may follow a failed copy"),
         )
-        .unwrap_err();
+        .err()
+        .unwrap();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
         assert!(error.clipboard_changed);
         assert!(error
@@ -2538,7 +2757,7 @@ mod tests {
 
     /// An X11 paste of `text` through the stand-in, whose keys do `keys`.
     fn x11_paste(program: &Path, keys: impl FnOnce()) -> Option<Unread> {
-        let (_, _, helpers) = seen_transaction(
+        let (_, _, read, held) = seen_transaction(
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || Ok(()),
@@ -2548,7 +2767,7 @@ mod tests {
             },
         )
         .unwrap();
-        settle_from(Some(PasteRead::Unobserved), Some(helpers), false)
+        settle_from(Some(read), held, false)
     }
 
     #[test]
@@ -2570,9 +2789,12 @@ mod tests {
         let started = Instant::now();
         let waited = settle(unread.as_ref());
         let elapsed = started.elapsed();
-        assert!(elapsed >= Duration::from_millis(175), "{elapsed:?}");
-        assert!(elapsed < READ_TIMEOUT, "{elapsed:?}");
-        assert!(waited >= 175, "{waited}");
+        // It may ask again for the same paste, so it gets the settle once more.
+        assert!(elapsed >= Duration::from_millis(325), "{elapsed:?}");
+        assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
+        assert!(waited >= 325, "{waited}");
+        // Later than that, nothing more is waited for.
+        assert!(settle(unread.as_ref()) < 50);
         release(&program);
     }
 
@@ -2617,7 +2839,7 @@ mod tests {
         let _folder = Folder::of(&program);
         // A clipboard manager's read before the keys isn't the app's paste.
         let unread = {
-            let (_, _, helpers) = seen_transaction(
+            let (_, _, read, held) = seen_transaction(
                 program.to_str().unwrap(),
                 "text",
                 || {
@@ -2627,10 +2849,9 @@ mod tests {
                 |_| Ok(None),
             )
             .unwrap();
-            settle_from(Some(PasteRead::Unobserved), Some(helpers), false)
+            settle_from(Some(read), held, false)
         };
-        let (_, keys_started) = unread.as_ref().unwrap().held.as_ref().unwrap();
-        let keys_started = *keys_started;
+        let keys_started = unread.as_ref().unwrap().held.as_ref().unwrap().keys;
         settle(unread.as_ref());
         let since_keys = keys_started.elapsed();
         assert!(since_keys >= READ_TIMEOUT, "{since_keys:?}");
@@ -2652,6 +2873,176 @@ mod tests {
         settle(unread.as_ref());
         let elapsed = started.elapsed();
         assert!(elapsed < Duration::from_millis(250), "{elapsed:?}");
+    }
+
+    /// The state after `paste`, in a dictation whose app has `app_reads` so far.
+    fn after(paste: Option<Unread>, app_reads: AppReads) -> Delivery {
+        let mut paste = paste.unwrap();
+        settle(Some(&paste));
+        paste.dictation = Some("this".into());
+        Delivery {
+            last: Some(paste),
+            dictation: Some("this".into()),
+            app_reads,
+            keyboard_kept: false,
+        }
+    }
+
+    /// In place of UNREAD_WAIT, a little longer than settle's own wait.
+    const TEST_WAIT: Duration = Duration::from_millis(600);
+
+    fn held_back(result: Result<(), InsertionError>) -> Option<HeldBack> {
+        let error = result.err()?;
+        // Nothing was typed, so the renderer keeps the words and tries again.
+        assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+        error.held_back
+    }
+
+    /// A paste whose copy a clipboard manager read before the keys.
+    fn managed_paste(program: &Path) -> Option<Unread> {
+        let (_, _, read, held) = seen_transaction(
+            program.to_str().unwrap(),
+            "Synthetic phrase.",
+            || {
+                served_once(program);
+                Ok(())
+            },
+            |_| Ok(None),
+        )
+        .unwrap();
+        settle_from(Some(read), held, false)
+    }
+
+    #[test]
+    fn a_paste_nobody_has_read_holds_the_next_words_back_until_an_app_reads_it() {
+        let program = fake_xclip("held-words");
+        let _folder = Folder::of(&program);
+        let paste = x11_paste(&program, || {});
+        let mut delivery = after(paste, AppReads::Seen);
+        for waits in [true, false, false] {
+            // The wait ends that long after the keys, so later tries add none.
+            let started = Instant::now();
+            assert_eq!(
+                held_back(delivery.hold(Some("this"), TEST_WAIT)),
+                Some(HeldBack::Unread)
+            );
+            let elapsed = started.elapsed();
+            assert_eq!(elapsed >= Duration::from_millis(200), waits, "{elapsed:?}");
+            assert!(elapsed < TEST_WAIT, "{elapsed:?}");
+        }
+        // The busy app gets to the keys: it has the text once, so more may go.
+        served_once(&program);
+        assert_eq!(held_back(delivery.hold(Some("this"), TEST_WAIT)), None);
+        release(&program);
+    }
+
+    #[test]
+    fn the_next_words_go_out_as_soon_as_a_busy_app_reads_the_last_ones() {
+        // Only beside a clipboard manager does a later read show the app: alone,
+        // it can be a program's that reads every copy by itself, only later.
+        for (manager, app_reads) in [(false, AppReads::Unseen), (true, AppReads::Seen)] {
+            let program = fake_xclip("busy-app");
+            let _folder = Folder::of(&program);
+            let paste = if manager {
+                managed_paste(&program)
+            } else {
+                x11_paste(&program, || {})
+            };
+            let mut delivery = after(paste, AppReads::Unseen);
+            let app = program.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                signal(&app, Selection::Clipboard, "serve");
+            });
+            if manager {
+                // Its read hides that the app hasn't read yet.
+                assert_eq!(held_back(delivery.hold(Some("this"), UNREAD_WAIT)), None);
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            let started = Instant::now();
+            assert_eq!(held_back(delivery.hold(Some("this"), UNREAD_WAIT)), None);
+            let elapsed = started.elapsed();
+            assert!(
+                manager || elapsed >= Duration::from_millis(280),
+                "{elapsed:?}"
+            );
+            assert!(elapsed < Duration::from_millis(1500), "{elapsed:?}");
+            assert_eq!(delivery.app_reads, app_reads);
+            release(&program);
+        }
+    }
+
+    #[test]
+    fn a_clipboard_managers_read_holds_words_back_once_and_only_where_the_app_read_before() {
+        for (app_reads, waits) in [
+            (AppReads::Unseen, false),
+            (AppReads::Seen, true),
+            (AppReads::Stopped, false),
+        ] {
+            let program = fake_xclip("managers-read");
+            let _folder = Folder::of(&program);
+            let mut delivery = after(managed_paste(&program), app_reads);
+            let started = Instant::now();
+            // The app may have the text from the manager, so nothing is refused.
+            assert_eq!(held_back(delivery.hold(Some("this"), TEST_WAIT)), None);
+            let elapsed = started.elapsed();
+            assert_eq!(elapsed >= Duration::from_millis(200), waits, "{elapsed:?}");
+            let now = if waits { AppReads::Stopped } else { app_reads };
+            assert_eq!(delivery.app_reads, now);
+            release(&program);
+        }
+    }
+
+    #[test]
+    fn mutters_own_read_of_a_copy_is_no_apps() {
+        let program = fake_xclip("mutters-read");
+        let _folder = Folder::of(&program);
+        let (_, _, read, held) = observed_transaction(
+            program.to_str().unwrap(),
+            "text",
+            || {
+                served_once(&program);
+                Ok(())
+            },
+            |_| Ok(Some(Instant::now())),
+        )
+        .unwrap();
+        let paste = settle_from(Some(read), held, false);
+        let mut delivery = after(paste, AppReads::Unseen);
+        assert_eq!(
+            held_back(delivery.hold(Some("this"), TEST_WAIT)),
+            Some(HeldBack::Unread)
+        );
+        release(&program);
+    }
+
+    #[test]
+    fn nothing_holds_words_back_where_helpers_cannot_tell_or_another_dictation_pasted() {
+        // Another program has copied something else since.
+        let replaced = fake_xclip("held-replaced");
+        let _replaced = Folder::of(&replaced);
+        let paste = x11_paste(&replaced, || {});
+        release(&replaced);
+        let later = later_xclip("held-later-xclip");
+        let _later = Folder::of(&later);
+        let counts_queries = x11_paste(&later, || {});
+        let other = fake_xclip("held-other");
+        let _other = Folder::of(&other);
+        for (paste, dictation) in [
+            (paste, Some("this")),
+            (counts_queries, Some("this")),
+            // The words of another dictation, and those of none, as Stop's space.
+            (x11_paste(&other, || {}), Some("next")),
+            (x11_paste(&other, || {}), None),
+        ] {
+            let mut delivery = after(paste, AppReads::Seen);
+            let started = Instant::now();
+            assert_eq!(held_back(delivery.hold(dictation, UNREAD_WAIT)), None);
+            let elapsed = started.elapsed();
+            assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
+        }
+        release(&later);
+        release(&other);
     }
 
     /// The runs of a paste whose selections another program takes before the

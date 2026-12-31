@@ -589,7 +589,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         }, (event, durationMs) => {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current || localTest) return;
           const name = event === "appended" ? "dictation_desktop_live_prefix_dispatched"
-            : event === "deferred" ? "dictation_desktop_paste_deferred"
+            : event === "deferred" || event === "unread" ? "dictation_desktop_paste_deferred"
             : `dictation_desktop_snapshot_${event}`;
           traceDictationEvent(name, durationMs === undefined ? null : { durationMs }).catch(() => {});
         }, startingSessionId, !localTest && performanceLogMayBeOn(), localTest && !onboardingTest, !localTest && !browserDeliveryRef.current);

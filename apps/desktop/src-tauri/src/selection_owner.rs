@@ -70,6 +70,8 @@ pub(crate) struct SelectionRead {
     pub selection: Selection,
     pub inserted: Instant,
     pub after: Duration,
+    /// How many reads the helpers answered before it, up to `inserted`.
+    pub earlier: usize,
 }
 
 #[derive(Default)]
@@ -329,6 +331,18 @@ impl SelectionOwners {
             .any(|progress| progress.owned && progress.finished)
     }
 
+    /// How many reads of the text the helpers have answered, by any program,
+    /// or None where that can't be told: a helper that has gone, or one whose
+    /// counts include TARGETS queries.
+    pub(crate) fn reads(&self) -> Option<usize> {
+        let progress = self.progress();
+        let all_tell = progress
+            .iter()
+            .all(|progress| progress.reads_only && !progress.finished);
+        (all_tell && !progress.is_empty())
+            .then(|| progress.iter().map(|progress| progress.served.len()).sum())
+    }
+
     /// The first read either helper answered after `inserted`, the Insert
     /// press, waiting up to `timeout` from then. A helper whose counts include
     /// TARGETS queries tells of no read, and nothing waits for one.
@@ -347,10 +361,12 @@ impl SelectionOwners {
                 })
                 .min_by_key(|(served, _)| *served);
             if let Some((served, selection)) = first {
+                let answers = progress.iter().flat_map(|progress| &progress.served);
                 return Some(SelectionRead {
                     selection,
                     inserted,
                     after: served - inserted,
+                    earlier: answers.filter(|&&t| t <= inserted).count(),
                 });
             }
             let left = deadline.saturating_duration_since(Instant::now());

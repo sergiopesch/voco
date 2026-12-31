@@ -150,6 +150,9 @@ export interface InsertionError {
   outcome: "no-mutation" | "uncertain" | "rejected";
   message: string;
   clipboardChanged: boolean;
+  /** Why VOCO sent no keys though it could have; "unread" while no app has
+   * read the paste before. */
+  heldBack?: "keyboard" | "replaced" | "unread";
 }
 
 export interface DesktopPasteMetrics {
