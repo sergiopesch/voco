@@ -1017,12 +1017,25 @@ fn migrate_legacy_config(
     base_dir: &std::path::Path,
     new_config_dir: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let old_config_path = base_dir.join(LEGACY_APP_DIR_NAME).join("config.json");
+    let old_config_dir = base_dir.join(LEGACY_APP_DIR_NAME);
+    let old_config_path = old_config_dir.join("config.json");
     let new_config_path = new_config_dir.join("config.json");
 
-    if fs::symlink_metadata(&new_config_path).is_ok()
-        || fs::symlink_metadata(&old_config_path).is_err()
-    {
+    if fs::symlink_metadata(&new_config_path).is_ok() {
+        return Ok(());
+    }
+    // The settings may be on a disk that isn't mounted, and VOCO looks for them
+    // only until it has written its own.
+    if old_config_dir.is_symlink() && !old_config_dir.exists() {
+        return Err(format!(
+            "{}, where an earlier VOCO kept your settings, is a symbolic link to a folder that \
+             isn't there. Put the folder back, or delete the link if you don't need those \
+             settings.",
+            old_config_dir.display()
+        )
+        .into());
+    }
+    if fs::symlink_metadata(&old_config_path).is_err() {
         return Ok(());
     }
 
@@ -1708,6 +1721,50 @@ mod tests {
         migrate_legacy_config(&test_root, &config_dir).unwrap();
         assert_eq!(fs::read_to_string(&destination).unwrap(), legacy_settings);
         let _ = fs::remove_dir_all(test_root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_migration_follows_a_linked_legacy_folder_only_where_it_leads_somewhere() {
+        use std::os::unix::fs::symlink;
+
+        let base_dir = test_directory("linked-legacy-folder");
+        let config_dir = base_dir.join(APP_DIR_NAME);
+        fs::create_dir(&config_dir).unwrap();
+        let destination = config_dir.join("config.json");
+        let legacy_dir = base_dir.join(LEGACY_APP_DIR_NAME);
+        let elsewhere = base_dir.join("dotfiles/voice");
+        symlink(&elsewhere, &legacy_dir).unwrap();
+
+        // As while a disk isn't mounted.
+        assert_eq!(
+            migrate_legacy_config(&base_dir, &config_dir)
+                .unwrap_err()
+                .to_string(),
+            format!(
+                "{}, where an earlier VOCO kept your settings, is a symbolic link to a folder \
+                 that isn't there. Put the folder back, or delete the link if you don't need \
+                 those settings.",
+                legacy_dir.display()
+            )
+        );
+        assert!(fs::symlink_metadata(&destination).is_err());
+
+        // Once the folder is there: first without settings, then with them.
+        fs::create_dir_all(&elsewhere).unwrap();
+        migrate_legacy_config(&base_dir, &config_dir).unwrap();
+        assert!(fs::symlink_metadata(&destination).is_err());
+        fs::write(elsewhere.join("config.json"), r#"{"hotkey":"Super+F12"}"#).unwrap();
+        migrate_legacy_config(&base_dir, &config_dir).unwrap();
+        assert_eq!(
+            fs::read_to_string(&destination).unwrap(),
+            r#"{"hotkey":"Super+F12"}"#
+        );
+
+        // With settings of its own, VOCO no longer looks at the old folder.
+        fs::remove_dir_all(&elsewhere).unwrap();
+        migrate_legacy_config(&base_dir, &config_dir).unwrap();
+        let _ = fs::remove_dir_all(&base_dir);
     }
 
     #[cfg(unix)]

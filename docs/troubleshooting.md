@@ -317,7 +317,8 @@ user. If you keep your settings with your dotfiles, copy the file into place
 rather than linking it. VOCO fixes the permissions itself. On a first start
 VOCO copies an older `~/.config/voice/config.json` if it finds one, and shows
 the panel when that file is a symbolic link, isn't a regular file or belongs to
-another user. A **Dictation paused** notification may ask you to open VOCO.
+another user, or when `~/.config/voice` is a link to a folder that isn't there.
+A **Dictation paused** notification may ask you to open VOCO.
 
 - **Retry loading settings** tries again after you correct the file.
 - **Open config directory** opens the folder that holds the file.
