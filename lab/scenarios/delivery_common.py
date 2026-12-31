@@ -1,0 +1,427 @@
+"""What the delivery scenarios share: VOCO with a scripted speech worker (the words are known exactly, the pace is
+chosen), targets that say exactly what arrived and when, and the comparisons. Not a test by itself."""
+import csv, difflib, io, json, re, shlex, time
+import vmlib as L
+
+WORKER = "/home/tester/guest/delivery_stream_worker.py"
+PLAN, WLOG = "/home/tester/lab-delivery-plan.json", "/tmp/lab-delivery-worker.jsonl"
+PERF = f"$(find {L.STATE_DIR} -name performance.jsonl 2>/dev/null | head -1)"
+TILING = L.DE in ("sway", "hyprland")
+X11 = L.SESSION == "x11"
+# How the lab itself reads and sets the selections, as another program of the person's would.
+XCLIP = X11 or L.DE in ("gnome", "cinnamon-wayland")
+
+PLAIN = ("It's a quiet morning, and the kettle's on. Dr. O'Neil said we'd meet at 9:30, wouldn't we? "
+         "Twenty-five people came; three left early! The total was $1,250.75, about 40% more than last year's. "
+         "Send it to the well-known editor-in-chief, then wait.")
+UNICODE = ("Zoë and Søren met François at the café in Kraków — naïve, perhaps… "
+           "but the crème brûlée was 5 € well spent, said Åsa Þórsdóttir.")
+FRAGMENT = "and after that we walked along the river towards the old mill"
+HOSTILE = ("Run rm -rf ~/* now; echo $HOME && `whoami` | tee \"x\" > /dev/null # done! {a,b} \\ ~ *.txt $(id) <end> "
+           "it's 100% fine.")
+LETTERS = ("the quick brown fox jumps over the lazy dog while a small grey cat watches from under an old oak tree "
+           "and every bird in the hedge keeps very still until the long afternoon turns slowly into a calm blue evening")
+
+
+def run(P): L.note("delivery_common", "helpers only")
+
+
+def br(pattern):
+    """A pgrep -f pattern that can't match the shell that runs pgrep, whose own command line holds the pattern."""
+    return re.sub(r"([A-Za-z0-9])", r"[\1]", pattern, count=1)
+def running(pattern): return L.me(f"pgrep -f {shlex.quote(br(pattern))}")[0] == 0
+def kill(pattern, signal=""): L.me(f"pkill {signal} -f {shlex.quote(br(pattern))}; true")
+
+
+def ends_sentence(text): return re.search(r"[.?!…][”’\"')\]]*$", text) is not None
+def expected(text): return text + (" " if ends_sentence(text) else "")
+def many(n, words=LETTERS):
+    """n numbered words, so a lost, doubled or moved one is named: w1 the w2 quick ..."""
+    w = words.split(); return " ".join(f"{w[i % len(w)]}{i + 1}" for i in range(n))
+
+
+# ── VOCO with the scripted worker ────────────────────────────────────────
+def scripted_voco():
+    """Restarts VOCO with the scripted worker in place of the recognizer. Returns whether it runs."""
+    L.quit_voco(); kill("stream_worker.py", "-9"); time.sleep(1); L.me(f"rm -f {WLOG}")
+    if TILING:
+        L.me("cat > ~/start-voco-scripted; chmod +x ~/start-voco-scripted", stdin=f"#!/bin/bash\nexport VOCO_PERFORMANCE_LOG=1 RUST_LOG={L.LOGLEVEL} VOCO_STREAM_WORKER={WORKER}\nvoco >> ~/voco.log 2>&1\n")
+        L.me("swaymsg exec /home/tester/start-voco-scripted" if L.DE == "sway" else "hyprctl dispatch exec /home/tester/start-voco-scripted", quiet=False)
+    else:
+        L.me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
+        L.me(f"systemd-run --user --collect -q --unit=lab-voco -E VOCO_PERFORMANCE_LOG=1 -E VOCO_STREAM_WORKER={WORKER} -- voco", quiet=False)
+    pid = L.ready(90); ok = bool(pid) and bool(L.wait("the scripted worker", lambda: running("delivery_stream_worker.py"), 40)); time.sleep(6)
+    L.check("VOCO runs with the scripted worker", ok, L.me("pgrep -af 'voco|stream_worker' | cut -c1-150; voco --check-desktop-input 2>&1 | tail -2")[1])
+    if not ok: L.log(L.voco_log(30))
+    return ok
+
+
+def real_voco():
+    """Restarts VOCO with its own recognizer, as the lab's other scenarios expect to find it."""
+    L.quit_voco(); kill("stream_worker.py", "-9"); time.sleep(1)
+    if TILING: L.me("swaymsg exec /home/tester/start-voco" if L.DE == "sway" else "hyprctl dispatch exec /home/tester/start-voco")
+    else: L.start_voco()
+    pid = L.ready(90); time.sleep(8); return pid
+
+
+def steps_for(text, every=3, burst=1, pauses=None, start=4):
+    """The worker's hypotheses: `burst` more words every `every` packets (100 ms each); pauses is
+    {index of a word: packets of silence before it}."""
+    words, steps, at, i = text.split(" "), [], start, 0
+    while i < len(words):
+        at += max((pauses or {}).get(j, 0) for j in range(i, min(len(words), i + burst)))
+        i = min(len(words), i + burst); steps.append([at, " ".join(words[:i])]); at += every
+    return steps
+
+
+def write_plan(text, final=None, slow_ms=0, **cadence):
+    steps = steps_for(text, **cadence)
+    L.me(f"cat > {PLAN}", stdin=json.dumps({"steps": steps, "final": text if final is None else final, "slow_ms": slow_ms}))
+    return steps[-1][0] / 10
+
+
+def worker_log(): return [json.loads(l) for l in L.me(f"cat {WLOG} 2>/dev/null")[1].splitlines() if l.startswith("{")]
+def worker_count(op): return int(L.me(f"grep -c {shlex.quote(op)} {WLOG} 2>/dev/null")[1].strip() or 0)
+
+
+def perf_mark(): return int(L.me(f'f={PERF}; [ -n "$f" ] && wc -l < "$f" || echo 0')[1].strip() or 0)
+def perf_since(mark, pattern="native_dispatch|delivery_failed|\"terminal\"|dictation_desktop|recording_|interrupt|notification"):
+    out = L.me(f'f={PERF}; [ -n "$f" ] && tail -n +{mark + 1} "$f" | grep -E {shlex.quote(pattern)} | cut -c1-1200', 40)[1]
+    events = []
+    for l in out.splitlines():
+        try: events.append(json.loads(l))
+        except ValueError: pass
+    return events
+
+
+def pastes(perf):
+    """One line on what VOCO says it did: how many pastes by which keyboard, their outcomes, bytes and waits."""
+    d = [e for e in perf if e.get("event") == "native_dispatch"]
+    if not d: return "no paste recorded; events: " + ",".join(sorted({str(e.get("event")) for e in perf}))[:300]
+    outcomes, keys, reads = {}, {}, {}
+    for e in d:
+        outcomes[e.get("outcome")] = outcomes.get(e.get("outcome"), 0) + 1
+        if e.get("paste_keys"): keys[e["paste_keys"]] = keys.get(e["paste_keys"], 0) + 1
+        if e.get("selection_read"): reads[e["selection_read"]] = reads.get(e["selection_read"], 0) + 1
+    ok = [e for e in d if e.get("outcome") == "dispatched"]
+    settle = sorted(e.get("settle_ms", 0) for e in ok); wait = max((e.get("modifier_wait_ms", 0) for e in ok), default=0)
+    took = sorted(round(e.get("duration_ms", 0)) for e in ok)
+    other = sorted({str(e.get("event")) for e in perf if e.get("event") not in ("native_dispatch",) and "paste_" not in str(e.get("event"))})
+    return (f"{len(d)} pastes {outcomes} keys={keys} reads={reads} bytes={sum(e.get('payload_utf8_bytes', 0) for e in ok)} "
+            f"settle_ms median={settle[len(settle) // 2] if settle else 0} max={settle[-1] if settle else 0} modifier_wait_max={wait} "
+            f"duration_ms median={took[len(took) // 2] if took else 0} max={took[-1] if took else 0} other={other}")[:900]
+def dispatched_bytes(perf): return sum(e.get("payload_utf8_bytes", 0) for e in perf if e.get("event") == "native_dispatch" and e.get("outcome") == "dispatched")
+
+
+def start_dictation(key=False):
+    (L.toggle if key else L.cli_toggle)()
+    live = L.wait("the microphone", L.recording, 8, .25)
+    began = L.wait("the worker's session", lambda: worker_count('"op": "start"') > 0, 8, .25)
+    if not (live and began): L.log("dictation didn't start: live", live, "session", began, "|", L.voco_log(12))
+    return bool(live and began)
+
+
+def stop_dictation(key=False, wait_finish=10):
+    (L.toggle if key else L.cli_toggle)()
+    closed = L.wait("the microphone to close", lambda: not L.recording(), 12, .3)
+    L.wait("the worker's finish", lambda: worker_count('"op": "finish"') + worker_count('"op": "cancel"') > 0, wait_finish, .3)
+    return bool(closed)
+
+
+def said_all(seconds):
+    return L.wait("the worker to say its last words", lambda: worker_count('"last": true') > 0, seconds, .3)
+
+
+def dictate(text, target, key=False, linger=1.3, tail=3.0, during=None, **plan):
+    """One scripted dictation into a target that is open and focused. Returns (what arrived since, facts)."""
+    L.me(f": > {WLOG}"); seconds = write_plan(text, **plan); before = target.read(); mark = perf_mark()
+    live = start_dictation(key); t0 = time.monotonic()
+    if during:
+        try: during(t0, seconds)
+        except Exception as e: L.log("during() failed:", repr(e))
+    said = said_all(max(4, seconds - (time.monotonic() - t0)) + 12)
+    time.sleep(linger); closed = stop_dictation(key)
+    if target.passive: after = L.settle(target.read, before, 15, max(1.5, tail - 1))
+    else: time.sleep(tail); after = target.read()
+    got = after[len(before):] if after.startswith(before) else after
+    perf = perf_since(mark)
+    return got, {"live": live, "said": bool(said), "closed": closed, "perf": perf, "summary": pastes(perf), "before": before, "kept": after.startswith(before)}
+
+
+def explain(got, want):
+    """Where two texts differ, by word."""
+    g, w = got.split(" "), want.split(" "); parts = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, w, g, autojunk=False).get_opcodes():
+        if tag != "equal": parts.append(f"{tag} want[{i1}:{i2}]={' '.join(w[i1:i2])!r} got[{j1}:{j2}]={' '.join(g[j1:j2])!r}")
+    return f"want {len(want)} chars, got {len(got)}: " + "; ".join(parts)[:700]
+
+
+def exact(name, got, want, facts=None, fail=True):
+    """PASS when the text that arrived is exactly the text that was said. A mismatch is a FAIL, or a NOTE when fail is False."""
+    ok = got == want
+    said = "" if facts is None else f" | live={facts['live']} said={facts['said']} | {facts['summary']}"
+    if facts is not None and ok and dispatched_bytes(facts["perf"]) not in (0, len(want.encode()), len(want.rstrip(" ").encode())):
+        said += f" | VOCO's own count differs: {dispatched_bytes(facts['perf'])} bytes pasted, {len(want.encode())} arrived"
+    detail = (f"{len(got)} chars exact" if ok else explain(got, want) + f" | got={got[:500]!r}") + said
+    L.check(name, True if ok else False if fail else None, detail)
+    return ok
+
+
+def losses(got, want):
+    """(words missing, words extra) of got against want, by word sequence."""
+    g, w = got.split(), want.split(); miss = extra = 0
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, w, g, autojunk=False).get_opcodes():
+        if tag in ("delete", "replace"): miss += i2 - i1
+        if tag in ("insert", "replace"): extra += j2 - j1
+    return miss, extra
+
+
+# ── The person's own clipboard ───────────────────────────────────────────
+def get_clip(primary=False):
+    """What a program that asks now would paste, or a note in <> when nothing owns the selection."""
+    tool = f"xclip -selection {'primary' if primary else 'clipboard'} -o" if XCLIP else f"wl-paste -n {'-p' if primary else ''}"
+    out = L.me(f"printf '<<<'; timeout 5 {tool} 2>/dev/null; rc=$?; printf '>>>%s' $rc", 20)[1]
+    if "<<<" not in out or ">>>" not in out: return f"<unreadable: {out[:80]}>"
+    text, status = out.split("<<<", 1)[1].rsplit(">>>", 1)
+    return text if status.strip() == "0" else f"<nothing, status {status.strip()}: {text[:80]}>"
+def set_clip(text, primary=False):
+    if XCLIP: L.me(f"printf %s {shlex.quote(text)} | xclip -selection {'primary' if primary else 'clipboard'} -in >/dev/null 2>&1")
+    else: L.me(f"wl-copy {'-p' if primary else ''} {shlex.quote(text)} >/dev/null 2>&1 </dev/null")
+
+
+# ── Packages a target needs ──────────────────────────────────────────────
+def have(binary): return L.me(f"command -v {binary}")[0] == 0
+def install(binary, deb, rpm=None):
+    """Installs one of the distribution's packages unless its program is there. Returns whether the program is."""
+    if have(binary): return True
+    pkg = (rpm or deb) if L.FAMILY == "fedora" else deb
+    if not pkg: return False
+    cmd = f"dnf -yq install {pkg}" if L.FAMILY == "fedora" else f"DEBIAN_FRONTEND=noninteractive apt-get install -yq {pkg}"
+    rc, out = L.sh(f"set -o pipefail; {cmd} </dev/null 2>&1 | tail -3", timeout=900)
+    L.log("install", pkg, "->", rc, out[-200:].replace("\n", " ⏎ "))
+    return have(binary)
+
+
+# ── Targets ──────────────────────────────────────────────────────────────
+N = [0]
+def unit(tag):
+    N[0] += 1; return f"lab-d{N[0]}-{tag}"
+def script(name, body):
+    """A small program in the person's home, for a terminal to run."""
+    path = f"/home/tester/lab-d-{name}.sh"; L.me(f"cat > {path}; chmod +x {path}", stdin="#!/bin/bash\n" + body + "\n"); return path
+def in_terminal(program, tag):
+    t, run = L.terminal_command(program)
+    if not run: return None
+    u = unit(tag); L.app(run, u); return t, u
+def click_window(where=None):
+    x, y = where or (640, 420); L.q.click(x, y); time.sleep(.6)
+TERMINALS = "gnome-terminal-|kgx|ptyxis|xfce4-terminal|mate-terminal|konsole|foot"
+def terminal_pids(): return L.me(f"pgrep -x '{TERMINALS}'")[1].split()
+
+
+class Target:
+    passive = True     # reading it sends no keys and takes no focus
+    name = "target"
+    def focus(s): click_window()
+    def close(s): pass
+
+
+class RawTerm(Target):
+    """The desktop's terminal on a program that logs every byte it is given (PRIMARY, pasted by Shift+Insert)."""
+    def __init__(s, tag="a", bracketed=False, tmux=False):
+        s.tag, s.bracketed, s.tmux, s.log = tag, bracketed, tmux, f"/tmp/lab-dterm-{tag}.jsonl"; s.name = f"raw terminal {tag}"
+    def open(s):
+        L.me(f"rm -f {s.log}; tmux kill-server 2>/dev/null; true")
+        prog = f"python3 /home/tester/guest/delivery_term.py {s.log}" + (" --bracketed" if s.bracketed else "")
+        if s.tmux: prog = script(f"tmux-{s.tag}", f"exec tmux new-session {shlex.quote(prog)}")
+        got = in_terminal(prog, f"term-{s.tag}")
+        if not got: return False
+        s.term, s.unit = got; s.name = f"{s.term}{' in tmux' if s.tmux else ''}{' (bracketed paste)' if s.bracketed else ''}"
+        ok = L.wait("the terminal's program", lambda: L.me(f"test -s {s.log}")[0] == 0, 30, .5); time.sleep(2.5); s.focus(); return bool(ok)
+    def events(s): return [json.loads(l) for l in L.me(f"cat {s.log} 2>/dev/null")[1].splitlines() if l.startswith("{")]
+    def read(s): return "".join(e["b"] for e in s.events()).encode("latin-1", "replace").decode("utf-8", "replace")
+    def close(s): kill(f"delivery_term.py {s.log}"); L.me(f"tmux kill-server 2>/dev/null; systemctl --user stop {s.unit} 2>/dev/null; true"); time.sleep(1)
+
+
+class GtkLogger(Target):
+    """A GTK 3 text widget that logs each insertion (CLIPBOARD, pasted by Shift+Insert)."""
+    def __init__(s, tag="g", kind="textview"):
+        s.tag, s.kind, s.log = tag, kind, f"/tmp/lab-dgtk-{tag}.jsonl"; s.name = f"GTK 3 {kind} {tag}"
+    def open(s):
+        L.me(f"rm -f {s.log} {s.log}.txt"); s.unit = unit(f"gtk-{s.tag}")
+        L.app(f"python3 /home/tester/guest/delivery_gtk.py {s.log} {s.kind} lab-gtk-{s.tag}", s.unit)
+        ok = L.wait("the GTK window", lambda: L.me(f"grep -q ready {s.log}")[0] == 0, 30, .5); time.sleep(2); s.focus()
+        if not ok: L.log(L.me(f"journalctl --user -u {s.unit} --no-pager | tail -8")[1])
+        return bool(ok)
+    def events(s): return [json.loads(l) for l in L.me(f"cat {s.log} 2>/dev/null")[1].splitlines() if l.startswith("{")]
+    def pid(s): return next((str(e["ready"]) for e in s.events() if "ready" in e), "")
+    def read(s): return _cat(f"{s.log}.txt")
+    def close(s): L.me(f"systemctl --user stop {s.unit} 2>/dev/null; true"); kill(f"delivery_gtk.py {s.log}"); time.sleep(1)
+
+
+def _cat(path):
+    """A file's text exactly, with the spaces at its ends (the lab's shell helper strips them)."""
+    out = L.me(f"printf '<<<'; cat {path} 2>/dev/null; printf '>>>'")[1]
+    return out.split("<<<", 1)[1].rsplit(">>>", 1)[0] if "<<<" in out and ">>>" in out else ""
+
+
+class Prompt(Target):
+    """A shell's own prompt: bash with readline, zsh or fish. Ctrl+G writes the line being edited to a file."""
+    passive = False
+    def __init__(s, shell): s.shell = shell; s.name = f"{shell} prompt"
+    def open(s):
+        if not install(s.shell, s.shell): return False
+        if s.shell == "bash":
+            L.me("cat > ~/lab-d-bashrc", stdin="PS1='lab$ '\nbind -x '\"\\C-g\": printf %s \"$READLINE_LINE\" > /tmp/lab-dline.txt'\n")
+            prog = script("bash", "exec bash --rcfile /home/tester/lab-d-bashrc -i")
+        elif s.shell == "zsh":
+            L.me("mkdir -p ~/lab-d-zsh; cat > ~/lab-d-zsh/.zshrc", stdin="PS1='lab%% '\nlab-dump() { print -rn -- \"$BUFFER\" > /tmp/lab-dline.txt }\nzle -N lab-dump\nbindkey '^G' lab-dump\n")
+            prog = script("zsh", "export ZDOTDIR=/home/tester/lab-d-zsh\nexec zsh -i")
+        else:
+            L.me("cat > ~/lab-d-fish.fish", stdin="function lab_dump\n  commandline > /tmp/lab-dline.txt\nend\nbind \\cg lab_dump\n")
+            prog = script("fish", "exec fish -C 'source /home/tester/lab-d-fish.fish'")
+        got = in_terminal(prog, s.shell)
+        if not got: return False
+        s.term, s.unit = got; s.name = f"{s.shell} prompt in {s.term}"
+        ok = L.wait("the shell", lambda: L.me(f"pgrep -x {s.shell}")[0] == 0, 30, .5); time.sleep(4); s.focus()
+        L.me(f"{s.shell} --version 2>&1 | head -1", quiet=False); return bool(ok)
+    def read(s):
+        L.me("rm -f /tmp/lab-dline.txt"); L.q.chord("ctrl+g"); L.wait("the shell's line", lambda: L.me("test -e /tmp/lab-dline.txt")[0] == 0, 6, .3); time.sleep(.3)
+        text = _cat("/tmp/lab-dline.txt"); return text[:-1] if s.shell == "fish" and text.endswith("\n") else text
+    def close(s): L.me(f"systemctl --user stop {s.unit} 2>/dev/null; true"); kill(f"lab-d-{s.shell}"); kill("lab-d-bashrc"); time.sleep(1)
+
+
+class Vim(Target):
+    """vim in insert mode in the desktop's terminal; :w writes what it holds."""
+    passive = False; name = "vim"
+    def open(s):
+        if not install("vim", "vim", "vim-enhanced"): return False
+        L.me("rm -f /tmp/lab-dvim.txt /tmp/.lab-dvim.txt.swp; : > /tmp/lab-dvim.txt")
+        got = in_terminal(script("vim", "exec vim /tmp/lab-dvim.txt"), "vim")
+        if not got: return False
+        s.term, s.unit = got; s.name = f"vim (insert mode) in {s.term}"
+        ok = L.wait("vim", lambda: running("vim /tmp/lab-dvim.txt"), 30, .5); time.sleep(3); s.focus(); L.q.type("i"); time.sleep(.5)
+        L.me("vim --version | head -2", quiet=False); return bool(ok)
+    def read(s):
+        L.q.chord("esc"); time.sleep(.4); L.q.chord("shift+semicolon"); L.q.type("w\n"); time.sleep(1); text = _cat("/tmp/lab-dvim.txt")
+        L.q.chord("shift+a"); time.sleep(.3)   # back to insert mode, at the end of the line
+        return text[:-1] if text.endswith("\n") else text
+    def close(s): kill("vim /tmp/lab-dvim.txt"); L.me(f"systemctl --user stop {s.unit} 2>/dev/null; true"); time.sleep(1)
+
+
+class Nano(Target):
+    """nano in the desktop's terminal; Ctrl+O writes what it holds."""
+    passive = False; name = "nano"
+    def open(s):
+        if not install("nano", "nano"): return False
+        L.me("rm -f /tmp/lab-dnano.txt; : > /tmp/lab-dnano.txt")
+        got = in_terminal(script("nano", "exec nano /tmp/lab-dnano.txt"), "nano")
+        if not got: return False
+        s.term, s.unit = got; s.name = f"nano in {s.term}"
+        ok = L.wait("nano", lambda: running("nano /tmp/lab-dnano.txt"), 30, .5); time.sleep(3); s.focus()
+        L.me("nano --version | head -1", quiet=False); return bool(ok)
+    def read(s):
+        L.q.chord("ctrl+o"); time.sleep(.5); L.q.chord("ret"); time.sleep(1); text = _cat("/tmp/lab-dnano.txt")
+        return text[:-1] if text.endswith("\n") else text
+    def close(s): kill("nano /tmp/lab-dnano.txt"); L.me(f"systemctl --user stop {s.unit} 2>/dev/null; true"); time.sleep(1)
+
+
+EDITORS = {  # program: (Debian-family package, Fedora package, command line for a file)
+    "gedit": ("gedit", "gedit", "gedit {}"), "pluma": ("pluma", "pluma", "pluma {}"), "mousepad": ("mousepad", "mousepad", "mousepad {}"),
+    "kate": ("kate", "kate", "kate -b {}"), "kwrite": ("kwrite", "kwrite", "kwrite {}"),
+    "gnome-text-editor": ("gnome-text-editor", "gnome-text-editor", "gnome-text-editor --ignore-session --new-window {}"),
+}
+class Editor(Target):
+    """A real text editor on a file; Ctrl+S saves what it holds."""
+    passive = False
+    def __init__(s, program): s.program = program; s.name = program; s.file = f"/tmp/lab-ddoc-{program}.txt"
+    def open(s):
+        deb, rpm, line = EDITORS[s.program]
+        if not install(s.program, deb, rpm): return False
+        L.me(f"rm -f {s.file}; : > {s.file}"); s.unit = unit(s.program); L.app(line.format(s.file), s.unit)
+        ok = L.wait(s.program, lambda: running(s.file) or L.me(f"pgrep -x {s.program[:15]}")[0] == 0, 40, .5); time.sleep(7); s.focus(); return bool(ok)
+    def read(s):
+        L.q.chord("ctrl+s"); time.sleep(1.5); text = _cat(s.file); return text[:-1] if text.endswith("\n") else text
+    def close(s): L.me(f"systemctl --user stop {s.unit} 2>/dev/null; pkill -x {s.program[:15]}; rm -rf ~/.local/share/org.gnome.TextEditor; true"); kill(s.file); time.sleep(1.5)
+
+
+class Web(Target):
+    """A page in Firefox or Chromium with an input, a password field, a search field, a textarea and a
+    contenteditable; focus(field) puts the caret in one, read() says what it holds."""
+    def __init__(s, browser): s.browser = browser; s.name = browser; s.field = "textarea"
+    def open(s):
+        L.me("rm -f /tmp/lab-dweb.*; echo textarea > /tmp/lab-dweb.focus"); s.server = unit("web"); L.app("python3 /home/tester/guest/delivery_web.py", s.server); time.sleep(1)
+        if s.browser == "firefox":
+            exe = L.me("command -v firefox || command -v firefox-esr")[1].strip()
+            if not exe: return False
+            L.me("mkdir -p ~/ffprof-d; printf '%s\\n' 'user_pref(\"browser.aboutwelcome.enabled\", false);' 'user_pref(\"browser.shell.checkDefaultBrowser\", false);' 'user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);' 'user_pref(\"termsofuse.bypassNotification\", true);' 'user_pref(\"browser.startup.homepage_override.mstone\", \"ignore\");' > ~/ffprof-d/user.js")
+            line = f"{exe} --no-remote --profile /home/tester/ffprof-d http://127.0.0.1:8766/"
+        else:
+            exe = L.me("command -v chromium || command -v chromium-browser")[1].strip()
+            if not exe:
+                if L.FAMILY == "ubuntu": L.sh("snap install chromium 2>&1 | tail -1", timeout=900, quiet=False)
+                else: install("chromium", "chromium", "chromium")
+                exe = L.me("command -v chromium || command -v chromium-browser")[1].strip()
+            if not exe: return False
+            line = f"{exe} --user-data-dir=/home/tester/crprof-d --no-first-run --no-default-browser-check --password-store=basic --disable-features=Translate http://127.0.0.1:8766/"
+        s.unit = unit(s.browser); L.app(line, s.unit)
+        if not L.wait(s.browser, lambda: L.me("test -s /tmp/lab-dweb.loaded")[0] == 0, 120, 2): L.q.shot(f"no-{s.browser}"); return False
+        time.sleep(6); click_window(); L.me(f"{exe} --version 2>/dev/null | head -1", quiet=False); return True
+    def focus(s, field=None):
+        s.field = field or s.field; L.me(f"echo {s.field} > /tmp/lab-dweb.focus"); click_window(); time.sleep(1.2)
+    def events(s): return [json.loads(l) for l in L.me("cat /tmp/lab-dweb.jsonl 2>/dev/null")[1].splitlines() if l.startswith("{")]
+    def read(s):
+        v = [e["v"] for e in s.events() if e.get("id") == s.field and e.get("what") == "/v"]
+        text = v[-1] if v else ""
+        return text[:-1] if s.field == "editable" and text.endswith("\n") else text
+    def close(s): L.me(f"systemctl --user stop {s.unit} {s.server} 2>/dev/null; true"); kill("ffprof-d"); kill("crprof-d"); kill("delivery_web.py"); time.sleep(1.5)
+
+
+OFFICE = """<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="ShowTipOfTheDay" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="FirstRun" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Office.Common/Save/Document"><prop oor:name="WarnAlienFormat" oor:op="fuse"><value>false</value></prop></item>
+<item oor:path="/org.openoffice.Setup/Office"><prop oor:name="ooSetupInstCompleted" oor:op="fuse"><value>true</value></prop></item>
+</oor:items>
+"""
+class Office(Target):
+    """LibreOffice Writer on a text file, or Calc on a one-cell sheet; Ctrl+S saves what it holds."""
+    passive = False
+    def __init__(s, app): s.app = app; s.name = f"LibreOffice {app.capitalize()}"; s.file = "/tmp/lab-dwriter.txt" if app == "writer" else "/tmp/lab-dcalc.csv"
+    def open(s):
+        if not (install("soffice", f"libreoffice-{s.app} libreoffice-gtk3", f"libreoffice-{s.app}") or have("libreoffice")): return False
+        L.me("mkdir -p ~/.config/libreoffice/4/user; [ -e ~/.config/libreoffice/4/user/registrymodifications.xcu ] || cat > ~/.config/libreoffice/4/user/registrymodifications.xcu", stdin=OFFICE)
+        L.me(f"rm -f {s.file} /tmp/.~lock.lab-d*; printf '%s' {'start' if s.app == 'calc' else ''} > {s.file}")
+        s.unit = unit(s.app); L.app(f"soffice --{s.app} --norestore --nologo {s.file}", s.unit)
+        ok = L.wait("LibreOffice", lambda: L.me("pgrep -x soffice.bin")[0] == 0, 60, 1); time.sleep(14)
+        if s.app == "calc": L.q.chord("ret"); time.sleep(4)      # the text import question
+        L.q.shot(f"office-{s.app}"); click_window((640, 500)); time.sleep(1)
+        L.me("soffice --version 2>/dev/null | head -1", quiet=False); return bool(ok)
+    def edit(s):
+        """Calc: a fresh cell below, opened for editing as F2 or a double click does."""
+        L.q.chord("down"); time.sleep(.3); L.q.chord("f2"); time.sleep(.5)
+    def commit(s): L.q.chord("ret"); time.sleep(.5)
+    def read(s):
+        L.q.chord("ctrl+s"); time.sleep(2.5); text = _cat(s.file).lstrip("\ufeff")
+        if s.app == "calc": return "\n".join(r[0] if r else "" for r in csv.reader(io.StringIO(text)))
+        return text[:-1] if text.endswith("\n") else text
+    def close(s): L.me(f"systemctl --user stop {s.unit} 2>/dev/null; pkill -x soffice.bin; true"); time.sleep(2)
+
+
+def opened(target):
+    """Opens a target and says whether it can be tried; a NOTE when it can't."""
+    try: ok = target.open()
+    except Exception as e: ok = False; L.log("open failed", target.name, repr(e))
+    if not ok:
+        L.note(f"{target.name}: not opened", "the program isn't here or didn't start, so nothing was tried"); L.q.shot(f"not-opened-{target.name}")
+        try: target.close()
+        except Exception: pass
+    return ok
+
+
+def busy(n=None):
+    """Makes the computer busy with n spinning programs (all its processors by default). Returns the command that ends them."""
+    n = n or int(L.sh("nproc")[1].strip() or 4)
+    L.me(f"for i in $(seq {n}); do systemd-run --user --collect -q --unit=lab-busy-$i -- sh -c 'while :; do :; done'; done")
+    return f"for i in $(seq {n}); do systemctl --user stop lab-busy-$i 2>/dev/null; done; true"
