@@ -42,6 +42,9 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
 
 - Text follows focus. If you switch windows while you speak, the next phrase
   goes to the new window.
+- In an X11 session your words wait while no app has the keyboard, as before the
+  first window opens or after the last one closes. They go to the next window
+  that gets it, and Stop copies what still waits.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep

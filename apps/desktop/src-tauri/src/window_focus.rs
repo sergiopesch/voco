@@ -33,16 +33,16 @@
 //! dictation ends: unmapped, it would record nothing.
 //!
 //! While it has the keyboard, for whichever of these reasons, a paste would go
-//! into it and be lost, so none is sent ([`nobody_would_see_a_paste`]). Given
-//! back when the window that closed was the only one, the keyboard is with no
-//! window, and a paste would be lost there too, so none is sent then either.
+//! into it and be lost, so none is sent ([`nobody_would_see_a_paste`]). Nor is
+//! one sent while no app's window has the keyboard, as before the first one
+//! opens or once the only one has closed, whether or not the hidden window had
+//! it in between: on another workspace it never does.
 //!
 //! A window manager may forget the state of a window that is unmapped, as
 //! Mutter does. The window is to be in no list of windows while it is hidden,
 //! so each time it is mapped again it asks to be left out of the taskbar and
 //! the pager.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -96,9 +96,6 @@ static SURFACE: Mutex<Surface> = Mutex::new(Surface::Shown);
 
 /// The X server's number for the window that stays mapped while hidden.
 static WINDOW: OnceLock<u32> = OnceLock::new();
-
-/// The hidden window gave the keyboard back during the dictation that runs.
-static GAVE_BACK: AtomicBool = AtomicBool::new(false);
 
 /// What the window is after this, and what it does about the keyboard now.
 /// Never anything while it records: the microphone needs the window mapped.
@@ -200,21 +197,17 @@ pub(crate) fn hidden(window: &tauri::WebviewWindow<tauri::Wry>) {
     look(window);
 }
 
-/// Whether a paste would be lost because of the hidden window: it has the
-/// keyboard, or it gave it back during this dictation and no window took it.
-/// Shown, the window takes a paste as any other does. The X server says who
-/// has the keyboard, since it sends the keys: GTK hears of a change later.
+/// Whether a paste would be lost where the keyboard is: at the hidden window,
+/// or at no window of any app. Shown, VOCO's window takes a paste as any other
+/// does. The X server says who has the keyboard, since it sends the keys: GTK
+/// hears of a change later.
 pub(crate) fn nobody_would_see_a_paste() -> bool {
     use crate::x11_keyboard::{keyboard, Keyboard};
-    let hidden = SURFACE
-        .lock()
-        .is_ok_and(|surface| *surface != Surface::Shown);
-    if !hidden {
-        return false;
-    }
     match WINDOW.get().and_then(|window| keyboard(*window)) {
-        Some(Keyboard::Own) => true,
-        Some(Keyboard::Nobody) => GAVE_BACK.load(Ordering::SeqCst),
+        Some(Keyboard::Own) => SURFACE
+            .lock()
+            .is_ok_and(|surface| *surface != Surface::Shown),
+        Some(Keyboard::Nobody) => true,
         Some(Keyboard::Another) | None => false,
     }
 }
@@ -232,7 +225,6 @@ fn look(window: &tauri::WebviewWindow<tauri::Wry>) {
 pub(crate) fn dictation_ended(app: &tauri::AppHandle) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
-        GAVE_BACK.store(false, Ordering::SeqCst);
         if let Some(window) = handle.get_webview_window("main") {
             look(&window);
         }
@@ -248,9 +240,9 @@ fn give_back(window: &tauri::WebviewWindow<tauri::Wry>, has_keyboard: bool) {
     let Some(x11_window) = x11_window(&gtk_window) else {
         return;
     };
-    let dictating = crate::tray::dictation_active(window.app_handle());
     // VOCO's own recorder needs no window.
-    let recording = dictating && crate::native_capture_commands::window_may_record();
+    let recording = crate::tray::dictation_active(window.app_handle())
+        && crate::native_capture_commands::window_may_record();
     let answer = SURFACE.lock().map_or(Answer::Nothing, |mut surface| {
         let (next, answer) = step(*surface, has_keyboard, recording, Instant::now());
         *surface = next;
@@ -264,9 +256,6 @@ fn give_back(window: &tauri::WebviewWindow<tauri::Wry>, has_keyboard: bool) {
             return;
         }
         Answer::GiveBack => {}
-    }
-    if dictating {
-        GAVE_BACK.store(true, Ordering::SeqCst);
     }
     gtk_window.hide();
     // GTK writes the zero only when focus-on-map changes, and a present
