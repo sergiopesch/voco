@@ -313,15 +313,17 @@ VOCO panel to the left. This is expected.
 VOCO pauses dictation and shows **VOCO settings need attention** when it can't
 safely load `~/.config/voco/config.json`, or in the snap
 `~/snap/voco/current/.config/voco/config.json`. This happens when the file
-isn't valid JSON or has a value VOCO doesn't accept, or when the file or its
-folder is a symbolic link, even one that leads nowhere, or belongs to another
-user. It also happens when VOCO can't make the folder, as when your disk is full
-or `~/.config` belongs to another user. The panel names the file or folder, and
-for a mistake in the file its line. If you keep your settings with your
-dotfiles, copy the file into place rather than linking it. VOCO fixes the permissions itself. On a first start
-VOCO copies an older `~/.config/voice/config.json` if it finds one, and shows
-the panel when that file is a symbolic link, isn't a regular file or belongs to
-another user, or when `~/.config/voice` is a link to a folder that isn't there.
+isn't valid JSON in UTF-8 or has a value VOCO doesn't accept, or when the file
+or its folder is a symbolic link, even one that leads nowhere, or belongs to
+another user. It also happens when VOCO can't make the folder, as when your disk
+is full, or `~/.config` belongs to another user or is a link to a folder that
+isn't there. The panel names the file or folder, the line of a mistake in the
+file, or the shortcut VOCO can't use. If you keep your settings with your
+dotfiles, copy the file into place rather than linking it. VOCO fixes the
+permissions itself. On a first start VOCO copies an older
+`~/.config/voice/config.json` if it finds one, and shows the panel when that
+file is a symbolic link, isn't a regular file or belongs to another user, or
+when `~/.config/voice` is a link to a folder that isn't there.
 A **Dictation paused** notification may ask you to open VOCO.
 
 - **Retry loading settings** tries again after you correct the file.

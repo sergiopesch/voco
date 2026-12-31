@@ -507,7 +507,7 @@ fn empty_folder(state_home: &Path) -> Result<PathBuf, String> {
     update_download::folder(state_home)
         .and_then(|folder| update_download::clear(&folder).map(|()| folder))
         .map_err(|error| {
-            let why = crate::config::why_unwritable(&state_home.join("voco"), &error);
+            let why = crate::config::why_unusable(&state_home.join("voco/update"), &error);
             format!("VOCO couldn't prepare its update folder: {why}")
         })
 }
@@ -764,20 +764,27 @@ mod tests {
 
     #[test]
     fn an_update_folder_voco_cannot_use_says_which_and_what_to_do() {
-        // A file where a folder must go fails for root too, as a folder of
-        // root's fails for the person.
         let state = std::env::temp_dir().join(format!("voco-no-update-{}", std::process::id()));
-        std::fs::write(&state, "").unwrap();
-        let told = empty_folder(&state);
-        std::fs::remove_file(&state).unwrap();
-        assert_eq!(
-            told.unwrap_err(),
-            format!(
-                "VOCO couldn't prepare its update folder: not a directory. Check that your disk \
-                 has room and that {}/voco belongs to you, then try again.",
-                state.display()
-            )
-        );
+        let folder = state.join("voco/update");
+        std::fs::create_dir_all(state.join("voco")).unwrap();
+        let link = |target: &Path| std::os::unix::fs::symlink(target, &folder).unwrap();
+        let told = |why: &str| {
+            assert_eq!(
+                empty_folder(&state).unwrap_err(),
+                format!(
+                    "VOCO couldn't prepare its update folder: {} {why}, then try again.",
+                    folder.display()
+                )
+            );
+            std::fs::remove_file(&folder).unwrap();
+        };
+        std::fs::write(&folder, "").unwrap();
+        told("isn't a folder. Move it somewhere else");
+        link(&state.join("gone"));
+        told("is a symbolic link to a folder that isn't there. Put the folder back, or delete the link");
+        link(&state);
+        told("is a symbolic link or belongs to another user. Delete it");
+        std::fs::remove_dir_all(&state).unwrap();
     }
 
     #[test]

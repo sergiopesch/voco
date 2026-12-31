@@ -673,10 +673,26 @@ fn is_missing(path: &std::path::Path) -> bool {
     fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
+/// The text of the settings file at `path`, or why VOCO can't read it and what
+/// to do.
+fn read_settings(path: &std::path::Path) -> Result<String, std::io::Error> {
+    secure_private_regular_file(path)?;
+    fs::read_to_string(path).map_err(|error| {
+        // Only bytes that aren't UTF-8 fail with no error of the system's.
+        let why = match error.raw_os_error() {
+            Some(_) => why_unusable(path.parent().unwrap_or(path), &error),
+            None => "it isn't UTF-8 text. Save it as UTF-8 in your editor, then try again.".into(),
+        };
+        std::io::Error::new(
+            error.kind(),
+            format!("VOCO can't read {}: {why}", path.display()),
+        )
+    })
+}
+
 fn load_at(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::error::Error>> {
     if !is_missing(path) {
-        secure_private_regular_file(path)?;
-        let content = fs::read_to_string(path)?;
+        let content = read_settings(path)?;
         let mut config: AppConfig = serde_json::from_str(&content).map_err(|error| {
             format!(
                 "VOCO can't read {}: {error}. Correct that line, then try again.",
@@ -955,25 +971,51 @@ fn config_dir_in(base_dir: &std::path::Path) -> Result<PathBuf, std::io::Error> 
 
 /// Settings or their folder that VOCO couldn't write, as the person reads it.
 fn unwritable(path: &std::path::Path, cause: &std::io::Error) -> std::io::Error {
-    let why = why_unwritable(path.parent().unwrap_or(path), cause);
+    let why = why_unusable(path.parent().unwrap_or(path), cause);
     std::io::Error::new(
         cause.kind(),
         format!("VOCO can't write {}: {why}", path.display()),
     )
 }
 
-/// Why VOCO couldn't write in `folder` and what to do, to follow a colon. The
+/// Why VOCO couldn't use `folder` and what to do, to follow a colon. The
 /// system's own words, "Permission denied (os error 13)", say neither where nor
 /// what to do. VOCO's own stay as they are.
-pub(crate) fn why_unwritable(folder: &std::path::Path, cause: &std::io::Error) -> String {
-    match cause.raw_os_error() {
-        Some(_) => format!(
-            "{}. Check that your disk has room and that {} belongs to you, then try again.",
-            cause.kind(),
-            folder.display()
-        ),
-        None => format!("{cause}."),
+pub(crate) fn why_unusable(folder: &std::path::Path, cause: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    if cause.raw_os_error().is_none() {
+        return format!("{cause}.");
     }
+    // The folder may not be there yet: what stops VOCO is then further up.
+    let place = folder
+        .ancestors()
+        .find(|path| fs::symlink_metadata(path).is_ok())
+        .unwrap_or(folder);
+    let named = place.display();
+    let (why, remedy) = match (fs::metadata(place), cause.kind()) {
+        (Err(error), _) if error.kind() == ErrorKind::NotFound => (
+            format!("{named} is a symbolic link to a folder that isn't there"),
+            "Put the folder back, or delete the link".into(),
+        ),
+        (Ok(found), _) if !found.is_dir() => (
+            format!("{named} isn't a folder"),
+            "Move it somewhere else".into(),
+        ),
+        (_, ErrorKind::PermissionDenied) => (
+            "permission denied".into(),
+            format!("Check that {named} belongs to you and that you can write in it"),
+        ),
+        (_, ErrorKind::StorageFull | ErrorKind::QuotaExceeded) => (
+            "there's no room left on your disk".into(),
+            "Make some".into(),
+        ),
+        (_, ErrorKind::ReadOnlyFilesystem) => (
+            format!("{named} is on a disk that is read-only"),
+            "Make the disk writable".into(),
+        ),
+        _ => (cause.to_string(), format!("Check your disk and {named}")),
+    };
+    format!("{why}. {remedy}, then try again.")
 }
 
 fn secure_private_directory(path: &std::path::Path) -> Result<(), std::io::Error> {
@@ -1025,7 +1067,8 @@ fn secure_private_entry(path: &std::path::Path, directory: bool) -> Result<(), s
         if metadata.mode() & 0o7777 == private_mode {
             return Ok(());
         }
-        fs::set_permissions(path, fs::Permissions::from_mode(private_mode))?;
+        fs::set_permissions(path, fs::Permissions::from_mode(private_mode))
+            .map_err(|error| unwritable(path, &error))?;
         let secured = fs::symlink_metadata(path)?;
         if secured.uid() != crate::browser_socket::effective_uid()
             || secured.mode() & 0o777 != private_mode
@@ -1524,45 +1567,84 @@ mod tests {
         let root = std::env::temp_dir().join(format!("voco-config-words-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        // A file where a folder must go fails for root too, as a folder of
-        // root's or a full disk fails for the person.
+        let there = root.display();
+
+        // What stands where a folder must go, which stops root as well.
         let file = root.join("file");
         fs::write(&file, "").unwrap();
-        let unwritable = |path: &std::path::Path, why: &str| {
-            format!(
-                "VOCO can't write {}: {why}. Check that your disk has room and that {} belongs \
-                 to you, then try again.",
-                path.display(),
-                path.parent().unwrap().display()
-            )
-        };
-        let path = file.join("config.json");
-        let saved = save_at(&AppConfig::default(), &path).unwrap_err();
-        assert_eq!(
-            saved.to_string(),
-            unwritable(&path, "entity already exists")
-        );
         let unmounted = root.join("unmounted");
         std::os::unix::fs::symlink(root.join("gone"), &unmounted).unwrap();
         for (base_dir, why) in [
-            (&file, "not a directory"),
-            (&unmounted, "entity already exists"),
+            (
+                &file,
+                format!("{there}/file isn't a folder. Move it somewhere else, then try again."),
+            ),
+            (
+                &unmounted,
+                format!(
+                    "{there}/unmounted is a symbolic link to a folder that isn't there. Put the \
+                     folder back, or delete the link, then try again."
+                ),
+            ),
         ] {
-            let folder = config_dir_in(base_dir).unwrap_err();
+            let folder = base_dir.join(APP_DIR_NAME);
             assert_eq!(
-                folder.to_string(),
-                unwritable(&base_dir.join(APP_DIR_NAME), why)
+                config_dir_in(base_dir).unwrap_err().to_string(),
+                format!("VOCO can't write {}: {why}", folder.display())
+            );
+            let path = base_dir.join("config.json");
+            assert_eq!(
+                save_at(&AppConfig::default(), &path)
+                    .unwrap_err()
+                    .to_string(),
+                format!("VOCO can't write {}: {why}", path.display())
             );
         }
+
+        // What stops only the person, or a disk no test has. The folder to look
+        // at is the nearest one that is there.
+        let nearest = root.join("autostart").join("deeper");
         for (code, why) in [
-            (libc::EACCES, "permission denied"),
-            (libc::ENOSPC, "no storage space"),
+            (
+                libc::EACCES,
+                format!(
+                    "permission denied. Check that {there} belongs to you and that you can write \
+                     in it, then try again."
+                ),
+            ),
+            (
+                libc::ENOSPC,
+                "there's no room left on your disk. Make some, then try again.".into(),
+            ),
+            (
+                libc::EROFS,
+                format!(
+                    "{there} is on a disk that is read-only. Make the disk writable, then try \
+                     again."
+                ),
+            ),
+            (
+                libc::EIO,
+                format!(
+                    "Input/output error (os error 5). Check your disk and {there}, then try again."
+                ),
+            ),
         ] {
-            let told = super::unwritable(&path, &std::io::Error::from_raw_os_error(code));
-            assert_eq!(told.to_string(), unwritable(&path, why));
+            let error = std::io::Error::from_raw_os_error(code);
+            assert_eq!(why_unusable(&nearest, &error), why);
         }
 
+        // Settings an editor saved in an older encoding, and a mistake in them.
         let path = root.join("config.json");
+        fs::write(&path, b"{\"myWords\": [\"Siobh\xe1n\"]}").unwrap();
+        assert_eq!(
+            load_at(&path).unwrap_err().to_string(),
+            format!(
+                "VOCO can't read {}: it isn't UTF-8 text. Save it as UTF-8 in your editor, then \
+                 try again.",
+                path.display()
+            )
+        );
         fs::write(
             &path,
             "{\"hotkey\": \"Alt+D\",\n \"myWords\": [\"A\" \"B\"]}",

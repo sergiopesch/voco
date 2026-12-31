@@ -143,9 +143,10 @@ pub fn folder(state_home: &Path) -> io::Result<PathBuf> {
     let info = std::fs::symlink_metadata(&folder)?;
     // SAFETY: getuid has no preconditions.
     if !info.is_dir() || info.uid() != unsafe { libc::getuid() } {
-        return Err(io::Error::other(
-            "the update folder isn't a folder of this user's",
-        ));
+        return Err(io::Error::other(format!(
+            "{} is a symbolic link or belongs to another user. Delete it, then try again",
+            folder.display()
+        )));
     }
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700))?;
     Ok(folder)

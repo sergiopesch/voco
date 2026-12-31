@@ -159,7 +159,7 @@ fn sync_with(
     };
     let directory = directory().map_err(|error| failed(&error))?;
     sync_at(&directory, wanted)
-        .map_err(|error| failed(&crate::config::why_unwritable(&directory, &error)))
+        .map_err(|error| failed(&crate::config::why_unusable(&directory, &error)))
 }
 
 /// Writes or removes `directory/voco-login.desktop`. Like the settings file,
@@ -380,8 +380,8 @@ mod tests {
         assert_eq!(
             error,
             format!(
-                "VOCO couldn't set itself to start when you sign in: not a directory. Check that \
-                 your disk has room and that {} belongs to you, then try again.",
+                "VOCO couldn't set itself to start when you sign in: {} isn't a folder. Move it \
+                 somewhere else, then try again.",
                 file.display()
             )
         );
