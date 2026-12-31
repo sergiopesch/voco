@@ -420,15 +420,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   3 s after its keys and is then refused, `no-mutation` with `heldBack`
   `unread`; every later try looks once, without a wait, and the words go out
   once somebody has read it. Never send the unread paste again: a busy app would
-  paste it twice. The compositor's own read of a copy on GNOME and Cinnamon
+  paste it twice. Nor tell the person to paste where the app hangs, which does
+  the same: the notice says to wait there, and to paste only where no text field
+  had the keyboard. It shows once. The
+  compositor's own read of a copy on GNOME and Cinnamon
   isn't an app's. When only a program that reads copies by itself, such as a
   clipboard manager, read one before its keys, the app may have it from there:
   VOCO waits only if an earlier paste of the dictation was read both before its
   keys and after them, which shows the app beside the manager, and only once, so
-  no manager stalls every paste. After a manager's read since the
-  keys or a lost selection, and with `wl-copy` or Fedora's xclip, nothing tells,
-  and the next paste goes out as above: a busy app can still lose words there,
-  as can one that stops between asking for the text and taking it.
+  no manager stalls every paste. After a manager's read since the keys or a lost
+  selection, and with `wl-copy` or Fedora's xclip, nothing tells, and the next paste goes out as
+  above: a busy app can still lose words there, as can one that stops between
+  asking for the text and taking it.
 - Never paste what somebody else copied. The person's Ctrl+C while VOCO typed
   replaced VOCO's copy, and Shift+Insert then pasted theirs in place of the
   words. So the wait for modifiers (below) comes before the copy too, since a

@@ -621,7 +621,7 @@ it("says once that it waits to type while no app takes the last words", async ()
     stream.pushAudio!(new Float32Array(1600), 16000);
     await vi.waitFor(() => expect(waiting()).toBe(tries));
   }
-  expect(h.notify).toHaveBeenCalledExactlyOnceWith("VOCO is waiting to type", expect.stringContaining("VOCO then types the rest, or copies it all if you stop."));
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("VOCO is waiting to type", "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO then types the rest, or copies it all if you stop.");
 });
 
 it("copies the words no app has taken with the rest, and says they may still appear", async () => {
@@ -630,7 +630,7 @@ it("copies the words no app has taken with the rest, and says they may still app
   h.copy.mockResolvedValue(true);
   await h.stopRecording();
   expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.", "stream");
-  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If they don't appear, click where you want them"));
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one"));
   expect(h.unread).not.toHaveBeenCalled();
 });
 
@@ -643,7 +643,7 @@ it("says when no app took the last words, and pastes no space over them", async 
   // They are still on the clipboard, which a copy or the space would replace.
   expect(h.copy).not.toHaveBeenCalled();
   expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
-  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If they don't appear, click where you want them"));
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one"));
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
   expect(h.current.current.phase).toBe("idle");
 });

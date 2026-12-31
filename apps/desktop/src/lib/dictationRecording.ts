@@ -33,8 +33,9 @@ import type { Ref } from "./desktopCaptureTail";
 
 /** Unverified capture is never typed; Stop explains that with this sentence. */
 const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your audio, so it didn't type this recording. Try again.";
-// A busy app may still take the words, so the person checks before pasting them.
-const UNREAD_COPY = "No app has taken your last words yet. If they don't appear, click where you want them and press Shift+Insert or Ctrl+V.";
+// A busy app still has the keys to come, so a paste there would type the words
+// twice: only where nothing took the keys does the person paste them.
+const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
 
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
@@ -751,6 +752,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       }
       dictationStreamRef.current = null;
       let lastUnread = false;
+      let copiedNotice: string | null = null;
       if (undelivered.trim() && (desktopPasteSessionRef.current || browser)) {
         // Text the app did not take (or may not have taken) is never replayed;
         // the clipboard lets the user paste it themselves, and Review keeps
@@ -768,20 +770,21 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           finalizeIdleState();
           return;
         }
-        traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
-        useStore.getState().setCaptureNotice(null);
-        void showNotification("Dictation copied to clipboard", uncertain
+        copiedNotice = uncertain
           ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
-          : unread ? UNREAD_COPY : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.").catch(() => {});
+          : unread ? UNREAD_COPY : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.";
       } else if (desktopPasteSessionRef.current && !browser && await desktopPasteUnread(queue.session).catch(() => false)) {
         // Every word went out, but nobody took the last ones, which for a short
         // dictation is all of it. They are still on the clipboard, and the
         // space below would replace them.
         assertOutputAllowed(stoppingSessionId);
         lastUnread = true;
+        copiedNotice = UNREAD_COPY;
+      }
+      if (copiedNotice) {
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
         useStore.getState().setCaptureNotice(null);
-        void showNotification("Dictation copied to clipboard", UNREAD_COPY).catch(() => {});
+        void showNotification("Dictation copied to clipboard", copiedNotice).catch(() => {});
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.

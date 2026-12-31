@@ -318,15 +318,18 @@ dictation unread. Where its xclip helpers say that nobody has read the last one
 (on GNOME and Cinnamon Wayland, nobody but the compositor), the next paste
 waits until 3 seconds after those keys (`UNREAD_WAIT`). Then `Delivery::hold`
 refuses it, the words stay pending, and VOCO notifies "VOCO is waiting to type"
-once. Each new result and each quiet stretch tries again without a wait, so the
-words go out soon after the app reads. VOCO never sends the unread text again:
-the app would paste it twice. [Stop](#stop) copies it with the words held back.
+once. Each new result and each quiet stretch tries again without a
+wait, so the words go out soon after the app reads. VOCO never sends the unread
+text again: a busy app would paste it twice, and so would a person who pasted it
+there, which is why the notice says to wait for a busy app and to paste only
+where no text field had the keyboard. [Stop](#stop) copies the unread text with
+the words held back.
 
 VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
 Sway and Hyprland), with Fedora's xclip, once another program has taken the
-selection, or when a clipboard manager reads the copy after the keys. There the
-next paste goes out as in step 3, and an app that stays busy for longer than
-that can lose words and get others twice. When a manager reads a copy before
+selection, or when a clipboard manager reads the copy after the keys. There the next paste goes out as in step 3, and an app that
+stays busy for longer than that can lose words and get others twice. When a
+manager reads a copy before
 the keys, VOCO waits the 3 seconds only if an earlier paste of the dictation was
 read again after its keys, by the app then, and only once.
 
@@ -474,8 +477,8 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - If every word was typed, VOCO first makes sure somebody has read the last
   paste, where it can tell, and waits for a busy app until 3 seconds after its
   keys (`desktop_paste_unread`). If nobody has, the words are still on the
-  clipboard: VOCO notifies "Dictation copied to clipboard", asks you to paste
-  them if they don't appear, and pastes no space over them. Then it clears the
+  clipboard: VOCO notifies "Dictation copied to clipboard", asks you to wait for
+  a busy app and otherwise to paste them, and pastes no space over them. Then it clears the
   audio and deletes the journal entry.
   When the text ends a sentence, it first pastes one space on its own after it,
   so the next dictation or typing starts apart. That paste carries no
