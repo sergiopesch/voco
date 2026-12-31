@@ -819,7 +819,9 @@ command. Until logind answers without refusing, each paste check finds out
 again: it asks `snapctl` whether `login-session-observe` is connected, and logind
 only once it is, so a refusal logs no AppArmor denial at each poll. So
 `voco --check-desktop-input` sees the refusal, and a plug connected a moment
-ago counts at once.
+ago counts at once. The once-a-second read stops at its first refusal for the
+same reason, and goes on once a paste check, or a look at the plug every ten
+seconds, finds logind answering again.
 
 Until the store auto-connects `login-session-observe` and `audio-record`, a user
 connects them. So before each recording, the voice test and Say it included, the snap
