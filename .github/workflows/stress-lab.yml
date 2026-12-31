@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
       - id: key
-        run: echo "src=$(git ls-tree -r HEAD -- apps vendor package.json package-lock.json scripts/build-desktop.sh packaging/tauri | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+        run: echo "src=$(git ls-tree -r HEAD -- apps vendor integrations runtime packaging scripts install package.json package-lock.json | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: base
         with:
@@ -76,6 +76,13 @@ jobs:
           bash scripts/verify-deb-package.sh "out/voco_${LAB_VERSION}_amd64.deb" "${LAB_VERSION}"
           bash scripts/verify-rpm-package.sh "out/voco-${LAB_VERSION}-1.x86_64.rpm" "${LAB_VERSION}" "out/voco_${LAB_VERSION}_amd64.deb"
           sha256sum out/*
+          # The package under test carries this checkout's own files.
+          for f in worker_main.py mywords.py streaming.py; do
+            dpkg-deb --fsys-tarfile out/*.deb | tar -xO "./usr/lib/voco/speech/$f" | cmp - "runtime/speech/$f"
+          done
+          for f in extension.js paster.js shortcut.js; do
+            dpkg-deb --fsys-tarfile out/*.deb | tar -xO "./usr/share/gnome-shell/extensions/voco-panel@sergiopesch.com/$f" | cmp - "integrations/gnome/voco-panel@sergiopesch.com/$f"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with: { name: pkg-deb, path: 'out/*.deb', retention-days: 2, compression-level: 0, if-no-files-found: error }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

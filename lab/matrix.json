@@ -16,6 +16,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -36,6 +38,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend",
    "held",
@@ -59,6 +63,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -80,6 +86,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -100,6 +108,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -121,6 +131,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -141,6 +153,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "suspend"
   ]
  },
@@ -160,6 +174,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "suspend"
   ]
  },
@@ -179,6 +195,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "suspend"
   ]
  },
@@ -199,6 +217,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -220,6 +240,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -241,6 +263,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -262,6 +286,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -283,6 +309,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -304,6 +332,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -325,9 +355,12 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
-  ]
+  ],
+  "note": "no notification service, as a plain Sway has"
  },
  {
   "name": "Debian 13 Hyprland",
@@ -346,6 +379,8 @@
    "idle",
    "layout",
    "apps",
+   "focus",
+   "access",
    "reinstall",
    "suspend"
   ]
@@ -379,6 +414,8 @@
    "audio",
    "config",
    "apps",
+   "focus",
+   "access",
    "reinstall"
   ]
  },
@@ -395,6 +432,8 @@
    "audio",
    "config",
    "apps",
+   "focus",
+   "access",
    "reinstall"
   ]
  },
