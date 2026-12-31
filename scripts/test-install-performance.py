@@ -218,6 +218,28 @@ kill -0 "$DOWNLOAD_PID"
             with self.assertRaises(ProcessLookupError):
                 os.kill(int((Path(folder) / 'tracked.pid').read_text()), 0)
 
+    def test_a_frame_that_stops_its_animator_at_once_prints_nothing_of_bash(self):
+        # Killed before it has set its own traps, the animator runs the installer's,
+        # and Bash then says there "wait_for: No record of process 123".
+        with tempfile.TemporaryDirectory() as folder:
+            env = art_env(folder, VOCO_INSTALL_ART='quadrant', VOCO_INSTALL_NO_MOTION='0')
+            body = r'''
+VOCO_INSTALL_LOG="$TMPDIR/voco-install.log"
+voco_ui_init
+voco_ui_begin 'Checking your download.' ''
+for (( round = 0; round < 300; round++ )); do
+  voco_ui_now_ms; VOCO_UI_SHINE_START=$VOCO_UI_NOW
+  voco_ui_animate 'Checking your download.' '' '—'
+  voco_ui_pause
+done
+voco_ui_release
+'''
+            code, output = terminal(['bash', '-c', PREFIX + body], env)
+            self.assertEqual(code, 0, output)
+            self.assertNotIn(b'environment:', output)
+            self.assertNotIn(b'wait_for', output)
+            self.assertNotIn(b'line ', output)
+
     def test_wordmark_fits_and_canvas_release_matches_its_height(self):
         # The card needs 24-bit colour and 23 rows; everything else gets the compact canvas.
         for columns, rows, colour, height in ((80, 24, 'truecolor', 21), (64, 23, '24bit', 21), (64, 22, 'truecolor', 10),
