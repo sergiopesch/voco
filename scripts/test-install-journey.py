@@ -409,6 +409,15 @@ voco_ui_close
             self.assertIn('bash voco-install', run.stderr)
             self.assertEqual(run.returncode, 1)
 
+    def test_the_install_page_explains_every_exit_status(self):
+        # Shell only: the embedded Python ends with sys.exit or SystemExit.
+        ends = set(re.findall(r'(?<![.\w])exit ([1-9]\d*)', (ROOT / 'install').read_text()))
+        self.assertLessEqual({'1', '2', '130', '143'}, ends)
+        page = (ROOT / 'docs/install.md').read_text()
+        table = page.split('| Exit status | Meaning |\n| --- | --- |\n', 1)[1].split('\n\n', 1)[0]
+        explained = {status for row in table.splitlines() for status in re.findall(r'\d+', row.split('|')[1])}
+        self.assertEqual(ends | {'0'}, explained)
+
     def test_unsupported_glibc_or_processor_stops_before_downloading(self):
         for manager in ('apt', 'dnf'):
             for platform_case in ('old-glibc', 'no-avx2'):
