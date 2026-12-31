@@ -92,6 +92,74 @@ pub fn note_launch() {
     }
 }
 
+/// The session managers that start each startup entry themselves, by the names
+/// the kernel gives their processes, at most 15 bytes. Xfce's gives a program
+/// it starts no other sign, and MATE's only an ID that programs pass on.
+const SESSION_MANAGERS: [&str; 4] = [
+    "gnome-session-b",
+    "cinnamon-sessio",
+    "mate-session",
+    "xfce4-session",
+];
+
+/// Whether the session started this very process at login. Where a person keeps
+/// a startup entry of their own beside VOCO's, each login starts VOCO twice, and
+/// the second start opened the popover as a click does. A program that itself
+/// started at login, such as a terminal or a launcher, passes on its entry, IDs
+/// and unit to a `voco` that a person starts from it, so only a sign that names
+/// this process counts, and never DESKTOP_AUTOSTART_ID.
+pub fn started_at_login() -> bool {
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    // A strict snap may not read another program's process.
+    let parent = if crate::confinement::is_snap() {
+        String::new()
+    } else {
+        read(&format!(
+            "/proc/{}/comm",
+            std::os::unix::process::parent_id()
+        ))
+    };
+    at_login(
+        std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE").as_deref(),
+        std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE_PID").as_deref(),
+        std::env::var_os("SYSTEMD_EXEC_PID").as_deref(),
+        std::process::id(),
+        &parent,
+        &read("/proc/self/cgroup"),
+    )
+}
+
+/// The entry GIO started this process for is in an autostart folder, systemd
+/// started it as the program of an autostart unit, as KDE Plasma and newer
+/// GNOME sessions have it do, or a session manager is its parent.
+fn at_login(
+    entry: Option<&OsStr>,
+    entry_pid: Option<&OsStr>,
+    unit_pid: Option<&OsStr>,
+    own_pid: u32,
+    parent: &str,
+    cgroup: &str,
+) -> bool {
+    (names(entry_pid, own_pid) && entry.is_some_and(|entry| in_autostart(Path::new(entry))))
+        || (names(unit_pid, own_pid)
+            && cgroup
+                .lines()
+                .any(|line| line.ends_with("@autostart.service")))
+        || SESSION_MANAGERS.contains(&parent.trim_end())
+}
+
+fn names(pid: Option<&OsStr>, own_pid: u32) -> bool {
+    pid.and_then(OsStr::to_str)
+        .and_then(|pid| pid.parse::<u32>().ok())
+        == Some(own_pid)
+}
+
+fn in_autostart(entry: &Path) -> bool {
+    entry
+        .components()
+        .any(|part| part.as_os_str() == "autostart")
+}
+
 fn at_start(gio_launcher: bool, startup_id: bool, autostart: bool) -> Pending {
     if gio_launcher {
         Pending::Click
@@ -109,18 +177,15 @@ fn opened_by_launcher(
     own_pid: u32,
     confined: bool,
 ) -> bool {
-    let (Some(entry), Some(pid)) = (entry, pid) else {
+    let Some(entry) = entry.map(Path::new) else {
         return false;
     };
-    let entry = Path::new(entry);
     !autostart
-        && pid.to_str().and_then(|pid| pid.parse::<u32>().ok()) == Some(own_pid)
+        && names(pid, own_pid)
         && entry
             .file_name()
             .is_some_and(|name| launcher_entry(name, confined))
-        && !entry
-            .components()
-            .any(|part| part.as_os_str() == "autostart")
+        && !in_autostart(entry)
 }
 
 /// KDE Plasma's launchers start a program through KIO, not GIO, so nothing in
@@ -230,6 +295,53 @@ mod tests {
                 ));
             }
             assert!(!launcher_entry(OsStr::new(entry), confined));
+        }
+    }
+
+    #[test]
+    fn only_a_sign_of_this_very_process_is_a_login_start() {
+        let own = Some(OsStr::new("4242"));
+        let other = Some(OsStr::new("1000"));
+        let slice = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
+        let unit = format!("{slice}/app-voco\\x2dlogin@autostart.service\n");
+        let entry = Some(OsStr::new("/home/u/.config/autostart/mine.desktop"));
+        // systemd starts the entries, VOCO's and any other, whatever its name.
+        assert!(at_login(None, None, own, 4242, "systemd\n", &unit));
+        let mine = format!("{slice}/app-mine@autostart.service\n");
+        assert!(at_login(None, None, own, 4242, "systemd\n", &mine));
+        // A terminal that started that way passes on its unit and its number.
+        assert!(!at_login(None, None, other, 4242, "bash\n", &unit));
+        assert!(!at_login(None, None, None, 4242, "bash\n", &unit));
+        // Plasma can start a click as a service too, and a person's own
+        // service or scope is no autostart unit.
+        for clicked in [
+            "app-VOCO@0123456789abcdef0123456789abcdef.service",
+            "app-VOCO-0123456789abcdef0123456789abcdef.scope",
+            "voco.service",
+        ] {
+            let cgroup = format!("{slice}/{clicked}\n");
+            assert!(!at_login(None, None, own, 4242, "systemd\n", &cgroup));
+        }
+        // GIO names the entry and the process, in GNOME's and Cinnamon's
+        // sessions and in the snap, which sees no parent.
+        assert!(at_login(entry, own, None, 4242, "", ""));
+        assert!(!at_login(entry, other, None, 4242, "", ""));
+        let launcher = Some(OsStr::new("/usr/share/applications/VOCO.desktop"));
+        assert!(!at_login(launcher, own, None, 4242, "gnome-shell\n", ""));
+        for manager in SESSION_MANAGERS {
+            // The kernel cuts a longer name, so one could never match.
+            assert!(manager.len() < 16, "{manager} is no process name");
+            assert!(at_login(
+                None,
+                None,
+                None,
+                4242,
+                &format!("{manager}\n"),
+                ""
+            ));
+        }
+        for parent in ["xfce4-panel\n", "mate-panel\n", "sway\n", "bash\n", ""] {
+            assert!(!at_login(None, None, None, 4242, parent, ""), "{parent}");
         }
     }
 

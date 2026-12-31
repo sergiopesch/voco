@@ -2966,7 +2966,10 @@ pub fn run() -> Result<(), String> {
         Ok(guard) => guard,
         #[cfg(target_os = "linux")]
         Err(single_instance::SingleInstanceError::AlreadyRunning { .. }) => {
-            return activation::request()
+            if activation::started_at_login() {
+                return Ok(());
+            }
+            return activation::request();
         }
         Err(error) => return Err(error.to_string()),
     };

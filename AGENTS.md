@@ -90,7 +90,13 @@ setup and pull requests.
   by a removed package, that started the snap at every sign-in, whatever the
   snap's own switch said. In the snap `XDG_CONFIG_HOME` is the snap's own
   folder, where snapd's `autostart:` app key finds the entry. A login start
-  stays in the tray. Sway
+  stays in the tray, and one that finds VOCO running, as where a person keeps a
+  startup entry of their own too, exits and opens nothing
+  (`activation::started_at_login`). Only a sign that names the process itself
+  counts, since a terminal or launcher that started at login passes on its own:
+  GIO's entry and process, systemd's autostart unit with `SYSTEMD_EXEC_PID`, or
+  a session manager as the parent. A start from a compositor's configuration or
+  by snapd has none, and opens the popover when it comes second. Sway
   and Hyprland, which VOCO tells by the variable each sets for the programs it
   starts, run no startup entries unless a session manager has started systemd's
   `xdg-desktop-autostart.target`: there (`login_start_by_hand`) Settings shows
