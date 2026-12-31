@@ -63,7 +63,8 @@ def idle_lock(seconds):
         on = f"gsettings set org.gnome.desktop.screensaver lock-enabled true; gsettings set org.gnome.desktop.screensaver lock-delay 0; gsettings set org.gnome.desktop.session idle-delay {seconds}"
         off = "gsettings set org.gnome.desktop.session idle-delay 0"
     elif L.DE == "sway":
-        on = f"systemd-run --user --collect -q --unit=lab-idle swayidle -w timeout {seconds} 'swaylock -f -c 000000'"; off = "systemctl --user stop lab-idle"
+        # Sway itself starts the locker: one inside swayidle's unit died with that unit, and Sway then stays locked for good.
+        on = f"systemd-run --user --collect -q --unit=lab-idle swayidle -w timeout {seconds} \"swaymsg exec 'swaylock -c 000000'\""; off = "systemctl --user stop lab-idle"
     elif L.DE == "xfce":
         on = "xfconf-query -c xfce4-screensaver -p /saver/enabled -n -t bool -s true; xfconf-query -c xfce4-screensaver -p /saver/idle-activation/enabled -n -t bool -s true; xfconf-query -c xfce4-screensaver -p /saver/idle-activation/delay -n -t int -s 1; xfconf-query -c xfce4-screensaver -p /lock/enabled -n -t bool -s true; xfconf-query -c xfce4-screensaver -p /lock/saver-activation/enabled -n -t bool -s true; xfconf-query -c xfce4-screensaver -p /lock/saver-activation/delay -n -t int -s 0"
         off = "xfconf-query -c xfce4-screensaver -p /saver/idle-activation/enabled -s false"; seconds = 62
@@ -79,10 +80,33 @@ def idle_lock(seconds):
     L.me(off); L.say(L.SHORT); time.sleep(1.5); open_after = L.recording(); L.q.shot("idle-locked")
     w = S.watched(t0 - .5); tr = S.trace(t0 - .5, "session_locked_stop|paste:|dictation_trigger|dictation_audio"); at_lock = L.terminal_text()
     ok = S.unlock(); time.sleep(1.5); behind = L.terminal_text()[len(at_lock):]
+    if not locked: S.at_rest(); return L.note("idle lock", f"this desktop's idle timer never locked in {seconds + 25} s, so nothing was tried; microphone still open={open_after}")
     L.check("idle lock: the dictation that was listening stops and its microphone closes", live and locked and closed and not open_after,
             f"opened={live} first words={typed!r} locked={locked} after {t_lock - t0:.0f} s closed={closed} open later={open_after}; watcher {S.show(w, t0)}; trace {S.show(tr, t0)}")
     L.check("idle lock: nothing said to the locked screen arrives", ok and not behind.strip(), f"unlocked={ok} arrived={behind!r}")
     S.at_rest()
+
+
+def begun_behind(way, ds):
+    """VOCO started while the screen is already locked, and a press taken by a VOCO that is still starting when the lock
+    comes: that press waits for the window, and must be dropped, never replayed behind the lock."""
+    bad = []; L.quit_voco(); time.sleep(1); S.do_lock(way); locked = bool(S.until(S.is_locked, 10, .2)); S.native_start(); time.sleep(4); opened = 0
+    for _ in range(4): L.cli_toggle(); time.sleep(.8); opened += L.recording()
+    ok = S.unlock(); time.sleep(1); after = L.recording(); S.at_rest(); L.q.click(640, 420); time.sleep(.5); got, ref, live = L.dictate(L.terminal_text, L.SHORT)
+    L.check("VOCO started behind the lock: nothing opens the microphone there, and it dictates after the unlock", locked and ok and not opened and not after and live and L.good(ref, got), f"locked={locked} unlocked={ok} microphone open {opened} of 4 times, after the unlock={after}; then live={live} got={got!r}")
+    for d in ds:
+        L.quit_voco(); time.sleep(1.2); t0 = S.wall(); L.sh("rm -f /tmp/session-took")
+        L.me("(setsid sh -c 'for i in $(seq 200); do voco --toggle 2>/dev/null && { date +%s.%N > /tmp/session-took; break; }; sleep .04; done' >/dev/null 2>&1 &); true")
+        S.native_start(wait=False); S.until(lambda: L.sh("test -s /tmp/session-took")[0] == 0, 20, .1); time.sleep(d)
+        S.do_lock(way); locked = bool(S.until(S.is_locked, 10, .1)); L.ready(60); time.sleep(5); open_ = L.recording(); took = L.sh("cat /tmp/session-took")[1]; w = S.watched(t0); tr = S.trace(t0, "app_start|pending|eval_toggle|session_locked|dictation_trigger|handler_ready")
+        row = f"lock {d} s after a starting VOCO took the press: locked={locked} open={open_}; press taken {float(took) - t0 if took[:1].isdigit() else -1:+.2f}; watcher {S.show([r for r in w if r['what'] in ('mic', 'LockedHint', 'locker-start', 'ActiveChanged')], t0)}; trace {S.show(tr, t0, 20)}"
+        L.log(row); lock_at = next((r["t"] for r in w if (r["what"] in ("LockedHint", "ActiveChanged") and r.get("value")) or r["what"] == "locker-start"), None)
+        late = [round(r["t"] - lock_at, 2) for r in w if lock_at and r["what"] == "mic" and r["value"] == "new" and r["t"] > lock_at + .1]
+        if open_ or late or not locked: bad.append((d, f"locked={locked} open={open_} opened after the lock {late}"))
+        S.unlock(); time.sleep(1)
+        if L.recording(): bad.append((d, "open after the unlock")); S.at_rest()
+    L.check(f"{len(ds)} times a starting VOCO took a press just before the lock: it opens nothing behind it", not bad, f"trouble: {bad}")
+    if not S.voco_pids(): S.native_start(); time.sleep(5)
 
 
 def run(P):
@@ -113,4 +137,8 @@ def run(P):
     L.check(f"a lock by {main} around the instant a dictation starts leaves no microphone open", not bad, f"trouble: {bad}")
     L.q.click(640, 420); at_rest_cycles(main, P.get("cycles", 5))
     if P.get("idle"): L.q.click(640, 420); idle_lock(P.get("idle"))
+    if P.get("begun", [0.0, 0.3, 0.8]): L.q.click(640, 420); begun_behind(main, P.get("begun", [0.0, 0.3, 0.8]))
+    if P.get("storm"):
+        how = {"gnome": "logind", "kde": "logind", "sway": "swaylock"}.get(L.DE)
+        if how: L.q.click(640, 420); S.storm(P["storm"], how); L.q.click(640, 420); time.sleep(.5); got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.check("after the storm a dictation arrives", live and L.good(ref, got), f"live={live} got={got!r}")
     S.at_rest(); S.unlock(); L.close_terminal()

@@ -67,6 +67,24 @@ def show(sid):
     L.sh(f"loginctl activate {sid}"); ok = bool(S.until(lambda: S.prop(sid, "Active") == "yes", 8, .3)); time.sleep(2.5); return ok
 
 
+def switches(n, one, two):
+    """The second person takes the screen at n moments across the first one's flow of words, with VOCO typing through its
+    own uinput keyboard, whose keys go to whoever is in front."""
+    own = L.DE == "gnome"; bad = []
+    if own: L.me("gnome-extensions disable voco-panel@sergiopesch.com"); time.sleep(4)
+    toggle = L.cli_toggle if own else L.toggle
+    if not L.open_terminal(): return
+    for i in range(n):
+        S.at_rest(); before = L.terminal_text(); two_before = term_text(TWO); toggle(); live = bool(S.until(L.recording, 5, .15)); speech = S.Speech(S.TALK[:2]); time.sleep(2.6 + (i * .37) % 3.1)
+        t0 = S.wall(); L.sh(f"loginctl activate {two}"); front = bool(S.until(lambda: S.prop(two, "Active") == "yes", 8, .1)); time.sleep(2); open_ = L.recording(); speech.stop()
+        w = S.watched(t0 - .5); tr = S.trace(t0 - 1.2, "paste:|session_locked_stop"); said = [r["t"] for r in w if r["what"] == "Active" and r.get("value") is False]; m = S.measure(t0, min(said) if said else None, w, tr)
+        crossed = term_text(TWO)[len(two_before):]; show(one); L.q.click(640, 420); time.sleep(.5)
+        L.log(f"person switch {i}: live={live} front={front} open={open_} closed={m['mic']} s, reported {m['said']} s after; keys late {m['keys_late']}; Insert presses in between {m['kernel_keys_in_window']}; pastes in between {m['pastes_in_window']}; crossed {crossed!r}; typed {len(L.terminal_text()[len(before):].split())} words")
+        if not live or not front or open_ or m["keys_late"] or crossed: bad.append((i, dict(live=live, front=front, open=open_, late=m["keys_late"], crossed=crossed)))
+    if own: L.me("gnome-extensions enable voco-panel@sergiopesch.com"); time.sleep(5)
+    L.check(f"{n} switches to the second person across the flow of words: the microphone closes and nothing reaches their session", not bad, f"{n - len(bad)} of {n}; trouble: {bad}"); L.close_terminal()
+
+
 def run(P):
     S.prepare()
     one = S.desk(); make_person()
@@ -118,6 +136,7 @@ def run(P):
         L.check(f"typing {route}: back in front, the first person's dictation works again", back and live and L.good(L.reference(L.SHORT), got), f"back={back} live={live} got={got!r}; arrived while away={at_back[len(before) + len(typed):]!r}")
         if route == "own keyboard": L.me("gnome-extensions enable voco-panel@sergiopesch.com"); time.sleep(5)
         L.close_terminal()
+    if P.get("sweep"): switches(P["sweep"], one, two)
     # The second person leaves; the first must be as before.
     S.as_user(TWO, "pkill -f guest/term.py; true"); show(two); time.sleep(1); S.logout(TWO); S.until(lambda: not S.desk(TWO), 40, 1); time.sleep(4)
     if S.prop(one, "Active") != "yes": show(one)

@@ -1,5 +1,5 @@
-"""VOCO from outside the desktop, and its start at login. `voco --toggle` and `voco` itself from an SSH login must
-refuse sensibly: no crash, no hang, a message that says what to do, and never a dictation behind a locked screen.
+"""VOCO from outside the desktop, and its start at login. `voco --toggle` and `voco` itself from an SSH login or a
+text console must refuse sensibly: no crash, no hang, a message that says what to do, and never a dictation behind a locked screen.
 The Start-at-login switch in Settings must really add and remove the autostart entry, a restart must then start
 VOCO or not as the switch says, and nothing may start at login before setup is finished."""
 import time
@@ -16,7 +16,7 @@ def plain(cmd, timeout=40):
 def ssh_toggle():
     L.note("a bare SSH login has", plain("echo XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR XDG_SESSION_ID=$XDG_SESSION_ID XDG_SESSION_TYPE=$XDG_SESSION_TYPE DISPLAY=$DISPLAY WAYLAND_DISPLAY=$WAYLAND_DISPLAY; loginctl show-session $XDG_SESSION_ID -p Remote -p Type -p Class 2>&1 | tr '\\n' ' '")[1])
     # With VOCO running: the command reaches it, as any program of the person may.
-    S.at_rest(); rc, out = plain("voco --toggle; echo rc=$?"); opened = bool(S.until(L.recording, 4, .2))
+    S.at_rest(); rc, out = plain("voco --toggle; echo rc=$?"); opened = bool(S.until(L.recording, 4, .2)); time.sleep(1.5)   # two within 150 ms count as one held key
     rc2, out2 = plain("voco --toggle; echo rc=$?"); closed = bool(S.until(lambda: not L.recording(), 6, .2))
     L.check("voco --toggle from an SSH login: starts and stops the running VOCO, or refuses with a reason; it never leaves the microphone open",
             closed and ("rc=0" in out or len(out) > 10), f"first: {out!r} microphone opened={opened}; second: {out2!r} closed={closed}")
@@ -29,17 +29,46 @@ def ssh_toggle():
     L.check("voco --toggle from an SSH login opens nothing behind a locked screen", locked and bad == 0 and rested, f"locked={locked} microphone opened {bad} of 8 times; at rest after unlocking={rested}")
 
 
+def released():
+    """The program of the released .deb, unpacked beside the installed one, or None where it can't be had."""
+    if L.sh("test -x /tmp/released/usr/bin/voco")[0] != 0:
+        L.sh(f"mkdir -p /tmp/released && wget -q -O /tmp/released.deb {L.released_url()} && dpkg -x /tmp/released.deb /tmp/released && chmod -R a+rX /tmp/released; ls -l /tmp/released.deb", timeout=300, quiet=False)
+    return "/tmp/released/usr/bin/voco" if L.sh("test -x /tmp/released/usr/bin/voco")[0] == 0 else None
+
+
+def bare_start(place, program="voco"):
+    """VOCO itself, typed where there is no desktop. The guide says what it must answer: "VOCO can't find a desktop
+    session." Where it runs on instead, what does it do meanwhile, and what becomes of a VOCO opened from the desktop?"""
+    if not program: return L.note(f"the released voco from {place}", "its package couldn't be had here")
+    who = f"{'the released ' if program != 'voco' else ''}voco typed at {place}"
+    L.quit_voco(); time.sleep(1.5); since = L.now(); home = S.active_vt(); far = "4" if home != "4" else "5"
+    L.sh(f"rm -f /tmp/bare-voco.log; printf 'env > /tmp/bare-env; {program} > /tmp/bare-voco.log 2>&1; echo rc=$? >> /tmp/bare-voco.log\\n' > /tmp/bare")
+    if place == "an SSH login": plain("(setsid bash /tmp/bare </dev/null >/dev/null 2>&1 &); true")
+    else:
+        S.vt(far); time.sleep(3); L.q.type("tester"); L.q.chord("ret"); time.sleep(2); L.q.type("tester"); L.q.chord("ret"); time.sleep(4); L.q.type("bash /tmp/bare"); L.q.chord("ret")
+    time.sleep(10); said = L.sh("cat /tmp/bare-voco.log 2>/dev/null", keep=10**6)[1]; runs = S.voco_pids(); time.sleep(5); more = L.sh("wc -l < /tmp/bare-voco.log")[1].strip()
+    if place != "an SSH login": L.q.shot("bare-console"); S.vt(home); time.sleep(3)
+    has = L.sh("grep -E '^(XDG|DISPLAY|WAYLAND)' /tmp/bare-env | tr '\\n' ' '")[1]
+    L.log(f"{who}: {has!r}; after 10 s it wrote {len(said.splitlines())} lines, after 15 s {more}:\n{said[:1800]}\n...\n{said[-900:]}")
+    L.check(f"{who}: refuses at once with a reason a person can use", not runs and "panicked" not in said and "desktop session" in said, f"still running after 10 s: {runs}; panicked={'panicked' in said}; {len(said.splitlines())} lines in 10 s, {more} in 15 s; its last words: {said[-420:]!r}; crashes: {str(L.crashes(since))[:200]}")
+    if runs:
+        # The person now goes to the desktop and opens VOCO there: does that work, with the other one holding VOCO's place?
+        L.cli_toggle(); time.sleep(2); opened = L.recording(); S.at_rest(); S.native_start(wait=False); time.sleep(6); L.log("VOCO opened from the desktop meanwhile:", S.voco_pids(), L.voco_log(4)[-400:])
+        if L.open_terminal():
+            got, ref, live = L.dictate(L.terminal_text, L.SHORT); S.at_rest()
+            L.check(f"{who}, still running: a VOCO opened from the desktop dictates", live and L.good(ref, got), f"voco --toggle from the desktop opened the microphone={opened}; processes now {S.voco_pids()}; the shortcut: live={live} got={got!r}"); L.close_terminal()
+    L.sh("pkill -KILL -x voco; pkill -KILL -f stream_worker.py; true"); time.sleep(1)
+    if place != "an SSH login": L.sh(f"for s in $(loginctl list-sessions --no-legend | awk '{{print $1}}'); do [ \"$(loginctl show-session $s -p TTY --value)\" = tty{far} ] && loginctl terminate-session $s; done; true"); time.sleep(2)
+    if S.active_vt() != home: S.vt(home); time.sleep(2)
+
+
 def ssh_start():
     # Without VOCO: the command says so and starts nothing.
     L.quit_voco(); time.sleep(1.5); since = L.now()
     rc, out = plain("voco --toggle; echo rc=$?"); time.sleep(1)
     L.check("voco --toggle with no VOCO running: says so, fails, and starts nothing", "rc=1" in out and "Open VOCO" in out and not S.voco_pids(), f"{out!r} pids={S.voco_pids()}")
-    # VOCO itself from a login that has no desktop.
-    rc, out = plain("timeout -s KILL 25 voco 2>&1 | tail -6; echo rc=${PIPESTATUS[0]}", 60); time.sleep(1.5)
-    crashed = L.crashes(since); left = S.voco_pids()
-    L.check("voco from an SSH login with no desktop: refuses with a reason, at once, without a crash or a process left behind",
-            "rc=137" not in out and "rc=0" not in out and not crashed and not left and ("desktop" in out.lower() or "display" in out.lower()), f"{out[-700:]!r} crashes={crashed} left={left}")
-    if left: L.sh("pkill -KILL -x voco; pkill -KILL -f stream_worker.py; true"); time.sleep(1)
+    for place in ("an SSH login", "a text console"): bare_start(place)
+    if L.FAMILY != "fedora": bare_start("an SSH login", released())
     since = L.now()
     # VOCO from an SSH login that was handed the desktop's variables: it runs in a remote login, which is not the one at the screen.
     L.me("(setsid voco >/tmp/ssh-voco.log 2>&1 </dev/null &) ; sleep 1; true"); pid = L.ready(60); time.sleep(6)
@@ -64,7 +93,7 @@ def login_start():
     if not S.voco_pids(): S.native_start(); time.sleep(5)
     had = entry(); L.note("the autostart entry", had[:400] or "none")
     if L.DE in ("sway", "hyprland"):
-        L.launch(); time.sleep(4); shown = L.names(); L.q.shot("login-start-by-hand")
+        L.me("swaymsg exec voco || hyprctl dispatch exec voco"); time.sleep(5); L.q.shot("login-start-by-hand")   # a second start opens the window
         L.press("Settings", 10); time.sleep(3); shown = L.names(); L.q.shot("login-start-settings")
         L.check("on a compositor that runs no startup entries, Settings offers no switch and gives the line to add", "Start VOCO when you sign in" not in shown and ("exec" in shown.lower()), shown[-900:]); L.q.chord("esc"); time.sleep(1)
         return
