@@ -48,7 +48,7 @@ export function desktopChunk(suffix: string): string {
  * speech, so in 100 ms packets this releases after 0.8 s: a pause, not the
  * cadence of recognition. Counted in audio, so it can't fire while the worker
  * catches up on speech it hasn't recognized yet. */
-export const QUIET_RELEASE_S = 0.75;
+const QUIET_RELEASE_S = 0.75;
 
 /** Whether text ends a sentence: its last character is . ? ! or …, perhaps
  * followed by closing quotes or brackets. Stop leaves a space after one; a text

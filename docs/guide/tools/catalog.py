@@ -1,7 +1,7 @@
 """Build a complete, pinned file map. No working-tree edits or private recordings enter it."""
 
 from pathlib import Path
-import argparse, hashlib, json, re, subprocess
+import argparse, json, re, subprocess
 
 DEFAULT_COMMIT = "de8b72a"
 GROUPS = [
