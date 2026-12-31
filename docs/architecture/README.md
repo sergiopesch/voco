@@ -500,7 +500,7 @@ VOCO couldn't read are back: dictation was paused when it was made.
 | Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. Evdev gives keys and no layout, so the letters are the keys that type them on a QWERTY keyboard. |
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
 | IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter on a US keyboard. |
-| GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that fails; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
+| GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that reaches no VOCO that knows the call; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. A keyboard that repeats every 150 ms or more slowly, or waits 2 s or longer to start, toggles at those repeats. |
 
 While a dictation is under way, the companion, the X11 grab, the IBus engine and,
@@ -834,7 +834,9 @@ whatever its timing. A press toggles through
 `bus_held` keeps it waiting the repeat delay plus 400 ms after the last call,
 and the paste's usual 1.5 s wait sends no keys while the chord counts as held:
 keys under Super or Alt make another chord and paste nothing. Where the call
-fails the command runs `voco --toggle`, and `note_command_press` treats one
+reaches no VOCO that knows it, the command runs `voco --toggle`, but not when
+only the answer is late: VOCO has the call then, and a launch beside it would
+make one press toggle twice. `note_command_press` treats a `voco --toggle`
 within the repeat delay plus 400 ms of the last as a repeat, since each is a
 snap launch that can arrive late; a paste waits as long after the last.
 

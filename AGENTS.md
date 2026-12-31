@@ -874,14 +874,17 @@ and the update check. [The snap](#the-snap) lists its rules.
   carries one with the same IDs, paths and types (`packaging/snap/schemas`).
 - That shortcut's command calls the running VOCO's
   `com.sergiopesch.voco.Panel1.Toggle` with `dbus-send` and waits for the
-  answer, and only where that fails runs `voco --toggle`: a system without
-  `dbus-send`, or a VOCO from before `Toggle` after a revert. A start gives a
-  shortcut an earlier VOCO added, whose command was `voco --toggle` alone,
-  this command, and touches nothing else of it. GNOME runs the command for the
-  press and again for each repeat while the chord is held, about every 30 ms
-  after the keyboard's repeat delay, and reports no release of either key. A
-  `Toggle` call is therefore told from a press by GNOME's repeat timing: after
-  a press, a call within 100 ms of one repeat delay later is its first repeat
+  answer, and only where the call reaches no VOCO that knows it runs
+  `voco --toggle`: a system without `dbus-send`, or a VOCO from before `Toggle`
+  after a revert. Never run it where only the answer is late (`NoReply`): VOCO
+  has that call and toggles once GTK's thread runs, so with the launch too one
+  press toggled twice. A start gives a shortcut that still has a command from
+  an earlier VOCO (`earlier_commands`) this one, and touches nothing else of
+  it. GNOME runs the command for the press and again for each repeat while the
+  chord is held, about every 30 ms after the keyboard's repeat delay, and
+  reports no release of either key. A `Toggle` call is therefore told from a
+  press by GNOME's repeat timing: after a press, a call within 100 ms of one
+  repeat delay later is its first repeat
   and one at once is the same press, which leaves that first repeat due from
   the press itself, and so is each call that follows the last as closely: a
   repeat that came outside its window reads as a press and toggles, and the

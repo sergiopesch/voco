@@ -826,6 +826,113 @@ mod tests {
         }
     }
 
+    /// GNOME's keyboard shortcuts and VOCO's config in a folder of a test's
+    /// own. Each session runs in a process of its own, since GSettings, the
+    /// snap and the kind of session are all read from the environment.
+    struct Desk(std::path::PathBuf);
+
+    impl Desk {
+        fn new(label: &str) -> Self {
+            let folder = std::env::temp_dir()
+                .join(format!("voco-gnome-desk-{label}-{}", std::process::id()));
+            std::fs::create_dir_all(folder.join("config")).unwrap();
+            let schemas = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../packaging/snap/schemas"
+            );
+            let compiled = std::process::Command::new("glib-compile-schemas")
+                .arg(format!("--targetdir={}", folder.display()))
+                .arg(schemas)
+                .status();
+            assert!(compiled.expect("glib-compile-schemas").success());
+            Self(folder)
+        }
+
+        /// Runs `steps` in one session, and returns what GNOME holds after
+        /// them: VOCO's keys, its command, and whether anything else is there.
+        fn session(&self, snap: Option<&str>, kind: &str, steps: &[&str]) -> [String; 3] {
+            let mut session = std::process::Command::new(std::env::current_exe().unwrap());
+            session
+                .args(["--exact", "gnome_shortcut::tests::desk_session"])
+                .arg("--nocapture")
+                .env("VOCO_DESK_STEPS", steps.join("\n"))
+                .env("GSETTINGS_BACKEND", "keyfile")
+                .env("GSETTINGS_SCHEMA_DIR", &self.0)
+                .env("XDG_CONFIG_HOME", self.0.join("config"))
+                .env("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")
+                .env("XDG_SESSION_TYPE", kind)
+                .env_remove("SNAP_INSTANCE_NAME")
+                .env_remove("SNAP_NAME");
+            if let Some(name) = snap {
+                session.env("SNAP_NAME", name);
+            }
+            let output = session.output().unwrap();
+            let printed = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{printed}");
+            let mut held = printed
+                .lines()
+                .filter_map(|line| line.strip_prefix("DESK "))
+                .map(str::to_owned);
+            std::array::from_fn(|_| held.next().expect("what GNOME holds"))
+        }
+    }
+
+    impl Drop for Desk {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// One session of a `Desk`; nothing in an ordinary run of the tests.
+    #[test]
+    fn desk_session() {
+        let Ok(steps) = std::env::var("VOCO_DESK_STEPS") else {
+            return;
+        };
+        for step in steps.lines() {
+            let (step, text) = step.split_once(' ').unwrap_or((step, ""));
+            match step {
+                "setup" => {
+                    hold(text).unwrap();
+                    let config = crate::config::AppConfig {
+                        onboarding_completed: true,
+                        hotkey: text.into(),
+                        ..Default::default()
+                    };
+                    config.save().unwrap();
+                }
+                // An entry's command as another VOCO, or a person, wrote it.
+                "command" => custom::set_command_for_test(text),
+                "start" => {
+                    custom::update_command();
+                    add_once(text);
+                }
+                other => panic!("Unknown step: {other}"),
+            }
+        }
+        println!("DESK {}", custom::binding().unwrap_or_default());
+        println!("DESK {}", custom::command_of_voco().unwrap_or_default());
+        println!("DESK {}", custom::other_paths_for_test());
+    }
+
+    #[test]
+    fn a_start_gives_an_entry_of_an_earlier_voco_the_current_command() {
+        let desk = Desk::new("upgrade");
+        let [_, current, _] = desk.session(Some("voco"), "wayland", &["setup Super+X"]);
+        let earlier = "sh -c 'dbus-send --session --print-reply --reply-timeout=2000 \
+             --dest=com.sergiopesch.voco.Panel /com/sergiopesch/voco/Panel \
+             com.sergiopesch.voco.Panel1.Toggle >/dev/null 2>&1 || /snap/bin/voco --toggle'";
+        for command in [earlier, "/snap/bin/voco --toggle"] {
+            let steps = [&format!("command {command}"), "start Super+X"];
+            let started = desk.session(Some("voco"), "wayland", &steps);
+            assert_eq!(started, ["<Super>x", &current, ""], "{command}");
+        }
+        // One the person wrote stays theirs.
+        let steps = ["command voco-wrapper --toggle", "start Super+X"];
+        let [_, theirs, _] = desk.session(Some("voco"), "wayland", &steps);
+        assert_eq!(theirs, "voco-wrapper --toggle");
+    }
+
     #[test]
     fn a_keyboard_repeat_changed_in_gnome_settings_is_followed() {
         // GNOME's own keyboard schema, which GTK's packages bring, on a
