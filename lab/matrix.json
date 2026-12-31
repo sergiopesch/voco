@@ -43,9 +43,9 @@
    "focus",
    "access",
    "reinstall",
-   "suspend",
    "held",
-   "stops"
+   "stops",
+   "suspend"
   ]
  },
  {

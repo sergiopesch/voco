@@ -294,7 +294,8 @@ def settle(read, before, seconds=20, quiet=1.5):
     return last
 
 
-def recording(): return bool(me("LC_ALL=C pactl list short source-outputs")[1].strip())
+# ssh's own complaints about its shared connection, after a sleep, are no recording.
+def recording(): return any("\t" in l for l in me("LC_ALL=C pactl list short source-outputs")[1].splitlines())
 def toggle_key(): q.chord("meta_l+x")
 KEY = toggle_key
 def dictate(read, ids, toggle=None, lead=.8, tail=.7):
@@ -760,7 +761,7 @@ def config():
     sh(f"mkdir -p /home/tester/{STATE[2:]}; chown tester: /home/tester/{STATE[2:]}; mount -t tmpfs -o size=16k,uid=$(id -u tester),gid=$(id -g tester),mode=700 tmpfs /home/tester/{STATE[2:]}; head -c 20000 /dev/zero > /home/tester/{STATE[2:]}/fill 2>/dev/null; df -h /home/tester/{STATE[2:]} | tail -1", quiet=False)
     ok = start_voco(25); open_terminal(); good("config: a dictation works with no room left for VOCO's own files"); close_terminal(); quit_voco(); sh(f"umount /home/tester/{STATE[2:]}")
     start_voco(25); rc, out = me("timeout 15 voco; echo exit $?; pgrep -x voco | wc -l", 40)
-    check("config: a second VOCO steps aside for the first", out.split()[-1] == "1" and "exit 124" not in out, out[-200:]); q.chord("esc"); time.sleep(1)
+    check("config: a second VOCO steps aside for the first", out.split()[-1] == "1" and "exit 124" not in out, out[-200:]); time.sleep(4); q.chord("esc"); time.sleep(1)   # the popover takes the keyboard a moment after it shows
     open_terminal(); good("config: a dictation works with the settings back")
 
 
