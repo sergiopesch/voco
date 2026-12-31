@@ -15,7 +15,7 @@ Claude-Session: https://claude.ai/code/session_01LnrRxLbhXHmt7oL6ASQisT"
 fi
 for attempt in 1 2 3 4 5 6 7 8; do
   git fetch -q origin "$BRANCH"
-  if ! git merge -q --no-edit FETCH_HEAD >/dev/null 2>&1; then
+  if ! git -c user.name=Claude -c user.email=noreply@anthropic.com merge -q --no-edit FETCH_HEAD >/dev/null 2>&1; then
     echo "submit: others changed the same lines. Resolve the conflict (git status), commit, and run submit again." >&2
     exit 1
   fi
