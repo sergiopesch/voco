@@ -459,9 +459,11 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 A press of the shortcut while the person's own Stop still finishes asks for the
 next dictation. It waits in the session (`queuedAction`) and starts once this one
 is over and Rust has heard so; each further press flips it, and a Stop from the
-tray or panel or the screen lock drops it. When words were copied to the
-clipboard it is refused, as the next dictation's first paste would replace them,
-and the notification says so. When VOCO ends a recording by itself, at its limit
+tray or panel or the screen lock drops it. When this Stop ends in one of the
+notifications above it is refused, and the notification says so: the next
+dictation's first paste would replace words on the clipboard, Review can't open
+while VOCO dictates, and after an interruption the person is asked to check
+their text first. When VOCO ends a recording by itself, at its limit
 or for a failure, a press that comes meanwhile was meant to stop it, so it
 starts nothing.
 

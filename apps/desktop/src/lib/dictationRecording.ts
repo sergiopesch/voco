@@ -219,6 +219,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     primedStreamRef.current = null;
   }
 
+  /** Refuses the start that waits for this Stop. A Stop that ends in a notice
+   * asks the person to see to their words first, which VOCO listening again
+   * would belie. Returns what the notice adds, so that the press is answered. */
+  function refuseQueuedStart(next = ": press the shortcut again when you're ready.") {
+    if (sessionRef.current.queuedAction !== "start") return "";
+    sessionRef.current = dropQueuedStart(sessionRef.current);
+    return ` VOCO hasn't started the next dictation${next}`;
+  }
+
   function interruptRecording(reason: string) {
     if (disposedRef.current) return;
     releasePrimedStream();
@@ -237,6 +246,13 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       interruptionNotifiedSession = null;
       // Typed text is part of the transcript: without one nothing is missing.
       const typedNothing = !current.transcript;
+      const body = reason === new CrashJournalCleanupError().message ? reason
+        : alreadyNotified ? null
+        : reason === UNVERIFIED_CAPTURE_REASON ? reason
+        : typedNothing ? `Nothing was typed. ${sentence(reason)}`
+        : "Some words may be missing. Check your text field before starting again.";
+      // Asked live to stop and try again, the person did: that start goes on.
+      const notStarted = body ? refuseQueuedStart() : "";
       dictationStreamRef.current = null;
       clearCapturedAudio();
       clearTranscript();
@@ -248,12 +264,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       setError(reason);
       setCursorDelivery("inactive");
       traceDictationEvent("dictation_interrupted").catch(() => {});
-      const body = reason === new CrashJournalCleanupError().message ? reason
-        : alreadyNotified ? null
-        : reason === UNVERIFIED_CAPTURE_REASON ? reason
-        : typedNothing ? `Nothing was typed. ${sentence(reason)}`
-        : "Some words may be missing. Check your text field before starting again.";
-      if (body) void showNotification("Dictation interrupted", body).catch(() => {});
+      if (body) void showNotification("Dictation interrupted", body + notStarted).catch(() => {});
       return;
     }
     if (current.dictationPurpose === "words") {
@@ -763,21 +774,17 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           assertOutputAllowed(stoppingSessionId);
           traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
           useStore.getState().setCaptureNotice(null);
-          void showNotification("Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it.").catch(() => {});
+          void showNotification("Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it." + refuseQueuedStart()).catch(() => {});
           finalizeIdleState();
           return;
         }
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
         useStore.getState().setCaptureNotice(null);
-        // The next dictation's first paste would replace the copy, so a start
-        // that waits is refused, and the person hears that VOCO isn't listening.
-        const waiting = sessionRef.current.queuedAction === "start"
-          ? " VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again."
-          : "";
-        sessionRef.current = dropQueuedStart(sessionRef.current);
+        // The next dictation's first paste would replace the copy.
+        const notStarted = refuseQueuedStart(", which would replace these words: paste them, then press the shortcut again.");
         void showNotification("Dictation copied to clipboard", (uncertain
           ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
-          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.") + waiting).catch(() => {});
+          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.") + notStarted).catch(() => {});
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.

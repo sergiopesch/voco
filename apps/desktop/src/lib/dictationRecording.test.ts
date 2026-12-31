@@ -598,19 +598,62 @@ it("refuses the next dictation a press asked for while the words it would replac
   }
 });
 
-it("keeps the next dictation a press asked for through every other end of a Stop", async () => {
-  for (const [label, finish] of [
-    ["typed", async () => ({ undelivered: "" })],
-    ["interrupted", async () => { throw new Error("Recognition stopped responding."); }],
+const NOT_STARTED = " VOCO hasn't started the next dictation: press the shortcut again when you're ready.";
+
+it("refuses the next dictation a press asked for when the Stop is interrupted, and says so", async () => {
+  // Listening again would belie a notice that VOCO stopped and to check first.
+  for (const [transcript, body] of [
+    ["", "Nothing was typed. Recognition stopped responding."],
+    ["the first words", "Some words may be missing. Check your text field before starting again."],
   ] as const) {
     const h = harness(), held = deferred();
-    h.recordingWith(async () => { await held.promise; return finish(); });
+    h.state.transcript = transcript;
+    h.recordingWith(async () => { await held.promise; throw new Error("Recognition stopped responding."); });
     const stopping = h.stopRecording();
     h.current.current = session.requestToggle(h.current.current).state;
     held.resolve();
     await stopping;
-    expect(h.current.current.phase, label).toBe("idle");
-    expect(session.consumeQueuedStart(h.current.current).shouldStart, label).toBe(true);
+    expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation interrupted", body + NOT_STARTED);
+    expect(h.current.current).toMatchObject({ phase: "idle", queuedAction: null });
+  }
+});
+
+it("refuses the next dictation a press asked for when the words go to Review, which can't open meanwhile", async () => {
+  const h = harness(), finished = deferred<{ undelivered: string }>();
+  await journaledRecording(h, () => finished.promise);
+  h.copy.mockRejectedValue({ outcome: "no-mutation", message: "Clipboard helper is unavailable.", clipboardChanged: false });
+  const stopping = h.stopRecording();
+  h.current.current = session.requestToggle(h.current.current).state;
+  finished.resolve({ undelivered: "Uncopied fixture words." });
+  await stopping;
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review",
+    `VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it.${NOT_STARTED}`);
+  expect(h.current.current).toMatchObject({ phase: "idle", queuedAction: null });
+});
+
+it("starts the next dictation a press asked for after a Stop with nothing new to tell", async () => {
+  const typed = harness();
+  typed.recordingWith(async () => ({ undelivered: "" }));
+  // Told at its start that this recording won't be typed, and to stop and try
+  // again, the person did just that.
+  const noticed = harness();
+  noticed.env.captureSelectionRef.current = () => ({ backend: "webkit" });
+  vi.mocked(noticed.env.ensureAudioContext).mockResolvedValue({
+    sampleRate: 16000, createMediaStreamSource: vi.fn(() => ({})),
+  } as unknown as AudioContext);
+  vi.mocked(noticed.env.openTracedMicrophoneStream).mockResolvedValue({
+    getTracks: () => [], getAudioTracks: () => [],
+  } as unknown as MediaStream);
+  vi.mocked(noticed.env.connectWorklet).mockResolvedValue(false);
+  await noticed.startRecording();
+  appendAudioSamples(noticed.env.audioBufferRef.current, new Float32Array([0.125, -0.25]));
+  for (const [h, told] of [[typed, 0], [noticed, 1]] as const) {
+    const stopping = h.stopRecording();
+    h.current.current = session.requestToggle(h.current.current).state;
+    await stopping;
+    expect(h.current.current.phase).toBe("idle");
+    expect(h.notify).toHaveBeenCalledTimes(told);
+    expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(true);
   }
 });
 

@@ -798,8 +798,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   press flips it. While VOCO ends a recording by itself (`ending`: its limit, a
   failure, a cancel), the first press is the Stop the person didn't know was
   over, and starts nothing. A Stop from the tray or panel, or the screen lock,
-  drops a start that waits. So does a remainder copied to the clipboard, which
-  the next dictation would replace, and that notification says so.
+  drops a start that waits. A Stop that ends in a notification refuses it, and
+  the notification says so (`refuseQueuedStart`): words copied to the clipboard,
+  which the next dictation would replace, words kept in Review, which can't open
+  while VOCO dictates, and an interruption. Each asks the person to see to
+  their words first, and VOCO listening again would belie it.
 - One toggle that comes before the renderer takes them waits for it and is
   replayed (`PENDING_TOGGLE_BACKEND`); more that come meanwhile change nothing.
   While the renderer reports that it can't load the settings, no toggle waits:

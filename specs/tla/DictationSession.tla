@@ -162,30 +162,37 @@ Cancel ==
   /\ IF phase = "recording" THEN BeginStop("ending") ELSE UNCHANGED <<phase, status, queued>>
   /\ UNCHANGED <<asked, sessions, locked>>
 
-(* The words a Stop couldn't type went to the clipboard, where the next
-   dictation would replace them, so a start that waits is refused and said. *)
-WordsCopied ==
+(* refuseQueuedStart: the Stop has to say that words went to the clipboard or
+   to Review, so the start that waits is refused, and the notice says so.  A
+   press may still come before the session is over. *)
+WordsLeft ==
   /\ phase \in {"stopping", "ending"} /\ queued = "start"
   /\ DropQueuedStart /\ UNCHANGED locked
 
-(* Stop finished: finalizeIdleState, or interruptRecording.  Only setup's voice
-   test and Say it end in error, and no press queues a start in those. *)
+(* Stop finished with nothing new to tell: finalizeIdleState. *)
 StopCompletes ==
   /\ phase \in {"stopping", "ending"}
-  /\ \E end \in {"idle", "error"} :
-       /\ end = "error" => queued # "start"
-       /\ phase' = end /\ status' = end
+  /\ phase' = "idle" /\ status' = "idle"
   /\ UNCHANGED <<queued, cancelled, asked, sessions, locked>>
+
+(* interruptRecording: the notice refuses the start that waits.  Only setup's
+   voice test and Say it end in error. *)
+StopInterrupted ==
+  /\ phase \in {"stopping", "ending"}
+  /\ \E end \in {"idle", "error"} : phase' = end /\ status' = end
+  /\ queued' = "none"
+  /\ UNCHANGED <<cancelled, asked, sessions, locked>>
 
 Next ==
   \/ Toggle \/ StopOnly \/ StartQueued \/ StartShown \/ StartSucceeds \/ StartFails
-  \/ Lock \/ Unlock \/ EndsByItself \/ Cancel \/ WordsCopied \/ StopCompletes
+  \/ Lock \/ Unlock \/ EndsByItself \/ Cancel
+  \/ WordsLeft \/ StopCompletes \/ StopInterrupted
 
 Spec ==
   /\ Init /\ [][Next]_vars
   /\ WF_vars(StartShown)
   /\ WF_vars(StartSucceeds \/ StartFails)
-  /\ WF_vars(StopCompletes)
+  /\ WF_vars(StopCompletes \/ StopInterrupted)
   /\ WF_vars(StartQueued)
 
 -----------------------------------------------------------------------------
@@ -228,7 +235,7 @@ AStopEndsItsSession == (asked /\ Active) ~> (~Active \/ ~asked)
 ACancelEndsItsSession == (cancelled /\ Active) ~> ~Active
 
 (* A press while stopping is never forgotten: its dictation starts, unless
-   another press, a Stop, the lock or words left on the clipboard drop it.
+   another press, a Stop, the lock or a notice of how the Stop went drops it.
    The bound on sessions ends the model, not a start that waits. *)
 AStartNeverWaitsForEver ==
   (queued = "start" /\ sessions < MaxSessions) ~> (queued # "start")
