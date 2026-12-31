@@ -640,10 +640,11 @@ copy never replaces it. Only Reset keeps a backup copy, and it deletes
 `$XDG_CONFIG_HOME/autostart`: present while `startAtLogin` is on and
 `onboardingCompleted` is true, absent otherwise. It runs `voco` with no
 arguments, with `TryExec=voco`, so a session skips it once the package is
-removed. Only the packages' `/usr/bin/voco` and the snap keep one;
-`login_start_available` tells the renderer, which otherwise hides the switch
-and doesn't say at setup's end that VOCO starts at login. A source build's
-entry would start the packaged VOCO, or nothing.
+removed. Only the packages' `/usr/bin/voco`, even once an upgrade has replaced
+its file, and the snap keep one; `login_start_available` tells the renderer,
+which otherwise hides the switch and doesn't say at setup's end that VOCO
+starts at login. A source build's entry would start the packaged VOCO, or
+nothing.
 
 Sway and Hyprland run no startup entries. `login_start_by_hand` names the one
 VOCO runs in, by the variable it sets for the programs it starts (`SWAYSOCK`,

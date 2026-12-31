@@ -55,7 +55,7 @@ pub fn supported() -> bool {
 }
 
 fn supported_for(snap: bool, executable: Option<&Path>) -> bool {
-    snap || executable == Some(Path::new(crate::update_install::INSTALLED_APP))
+    snap || crate::update_install::from_the_package(executable)
 }
 
 /// Whether Settings offers the switch, and setup says VOCO starts at login.
@@ -303,6 +303,11 @@ mod tests {
     #[test]
     fn only_the_packages_and_the_snap_start_at_login() {
         assert!(supported_for(false, Some(Path::new("/usr/bin/voco"))));
+        // Still the package once an upgrade replaced the file it runs from.
+        assert!(supported_for(
+            false,
+            Some(Path::new("/usr/bin/voco (deleted)"))
+        ));
         assert!(supported_for(
             true,
             Some(Path::new("/snap/voco/3/usr/bin/voco"))
@@ -311,6 +316,7 @@ mod tests {
         for build in [
             "/home/u/voco/apps/desktop/src-tauri/target/release/voco",
             "/usr/local/bin/voco",
+            "/usr/local/bin/voco (deleted)",
         ] {
             assert!(!supported_for(false, Some(Path::new(build))), "{build}");
         }

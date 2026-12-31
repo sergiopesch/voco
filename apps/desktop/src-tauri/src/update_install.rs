@@ -265,6 +265,16 @@ pub fn unavailable_reason(
     None
 }
 
+/// Whether this process, whose `current_exe` is `executable`, came from the
+/// package. The kernel adds " (deleted)" to that path once an upgrade or a
+/// reinstall has replaced the file under a running VOCO. Such a copy still
+/// can't install an update (`unavailable_reason`).
+pub(crate) fn from_the_package(executable: Option<&Path>) -> bool {
+    executable
+        .and_then(Path::to_str)
+        .is_some_and(|path| path.strip_suffix(" (deleted)").unwrap_or(path) == INSTALLED_APP)
+}
+
 /// The guided installer's choice, as the helper makes it.
 pub fn package_kind() -> Option<PackageKind> {
     let present = |path: &str| Path::new(path).is_file();
