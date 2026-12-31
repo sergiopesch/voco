@@ -43,7 +43,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `portal.rs` — The thread and main context that hold every GNOME portal request, session and signal for the snap.
 - `portal_keys.rs` — The snap's paste keys through GNOME's RemoteDesktop portal: the saved permission, a session per desktop dictation and Shift+Insert.
 - `portal_eis.rs` — That session's keyboard connection to GNOME (libei's protocol): the paste keys, and the modifiers GNOME reports down.
-- `gnome_shortcut.rs` — The snap's shortcut on GNOME Wayland: keeping VOCO's entry in GNOME's keyboard shortcuts in step with the saved chord, telling its presses from a held chord's repeats, and its paste wait.
+- `gnome_shortcut.rs` — The snap's shortcut on GNOME Wayland: keeping VOCO's entry in GNOME's keyboard shortcuts in step with the saved chord, telling its presses from a held chord's repeats, holding it with Shift during a dictation, and its paste wait.
 - `gnome_custom_shortcut.rs` — VOCO's entry in GNOME's custom keyboard shortcuts for the snap, read and written through GSettings; added or moved only when no GNOME window shortcut or other custom shortcut uses the chord.
 - `shortcut_chord.rs` — A shortcut in GNOME's spelling: a GTK accelerator, and back from one.
 - `portal_fixture.rs` — Test-only: the portal suite's VOCO, an ignored test that runs the portal code and production paste one command at a time.

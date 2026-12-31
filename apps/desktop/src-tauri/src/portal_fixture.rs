@@ -90,6 +90,11 @@ fn run(command: &Value) -> Value {
         "hold-shortcut" => outcome(crate::gnome_shortcut::hold(&text())),
         "keep-shortcut" => outcome(crate::gnome_shortcut::keep_in_step(&text())),
         "shortcut-present" => json!({ "present": crate::gnome_shortcut::present(&text()) }),
+        // A dictation starts, or ends.
+        "dictating" => {
+            crate::gnome_shortcut::hold_shifted(text() == "yes");
+            json!({ "ok": true })
+        }
         "forget-shortcut" => {
             crate::gnome_shortcut::forget();
             json!({ "ok": true })

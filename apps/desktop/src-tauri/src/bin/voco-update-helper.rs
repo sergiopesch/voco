@@ -210,7 +210,7 @@ fn installed_text(kind: PackageKind) -> Option<String> {
 
 /// Exactly `apt-get install` or `dnf install` on the staged copy. APT waits up
 /// to two minutes for another program's lock, such as an automatic update's.
-fn install(kind: PackageKind, package: &Path) -> Outcome {
+fn install_command(kind: PackageKind, package: &Path) -> Command {
     let mut command = match kind {
         PackageKind::Deb => {
             let mut command = system_command("/usr/bin/apt-get");
@@ -229,14 +229,20 @@ fn install(kind: PackageKind, package: &Path) -> Outcome {
         }
         PackageKind::Rpm => {
             let mut command = system_command("/usr/bin/dnf");
-            command.args(["install", "--assumeyes", "--"]);
+            // No "--": DNF 5 refuses it as an unknown argument. The staged
+            // copy's path is absolute, so it can't be read as an option.
+            command.args(["install", "--assumeyes"]);
             command
         }
     };
+    command.arg(package);
+    command
+}
+
+fn install(kind: PackageKind, package: &Path) -> Outcome {
     // The package manager's own output goes to VOCO's log, never to stdout,
     // which carries only the stages.
-    let status = command
-        .arg(package)
+    let status = install_command(kind, package)
         .stdout(Stdio::from(io::stderr()))
         .status()
         .map_err(|error| {
@@ -387,6 +393,15 @@ mod tests {
 
     fn arguments(values: &[&str]) -> Vec<std::ffi::OsString> {
         values.iter().map(Into::into).collect()
+    }
+
+    #[test]
+    fn dnf_gets_no_double_dash() {
+        let command = install_command(PackageKind::Rpm, Path::new("/staged/voco.rpm"));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["install", "--assumeyes", "/staged/voco.rpm"]
+        );
     }
 
     #[test]

@@ -905,5 +905,6 @@ voco_run_dnf() {
   if ! sudo -n -v >/dev/null 2>&1; then
     dim "VOCO · $(voco_system_name) needs your permission to install."
   fi
-  sudo dnf install -y -- "$@"
+  # Absolute paths only: DNF 5 refuses the "--" that would end the options.
+  sudo dnf install -y "$@"
 }

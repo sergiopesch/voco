@@ -135,7 +135,9 @@ voco_install_rpm_package() {
 
   VOCO_INSTALL_ERROR=""
   rpm_file="$(realpath -- "${rpm_file}")" || return 1
-  local -a install_command=(sudo dnf install -y --)
+  # No "--" here: DNF 5 refuses it as an unknown argument. The path is absolute,
+  # so DNF can't read it as an option.
+  local -a install_command=(sudo dnf install -y)
   if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf); fi
   if ! "${install_command[@]}" "${rpm_file}"; then
     VOCO_INSTALL_ERROR="DNF could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."

@@ -52,7 +52,8 @@ super-key: the shortcut is Super+X, no VOCO input source is active, and a stand-
 manager (fixtures/x11-modifier-grab.py) keeps the Super key as Mutter does, replaying the
 keys pressed under it. A replayed key skips grabs on the root window, so VOCO's shortcut
 must also be grabbed on the top-level windows: Super+X must start and stop the dictation,
-and no x may reach the field (#334). Otherwise it delivers as in delivery.
+and no x may reach the field (#334). The press that stops it comes with Shift down, as when
+it lands while VOCO holds Shift for a paste. Otherwise it delivers as in delivery.
 default-microphone: the sound server lists a silent microphone before the fixture's, the
 fixture's is the system default, no microphone is chosen in VOCO and nothing in VOCO's
 environment names a source. No source carries a PipeWire serial, so VOCO must leave the
@@ -1020,7 +1021,7 @@ try:
     note_focus('before-stop')
     stop_gesture = json.loads(subprocess.check_output([
         '/usr/bin/python3', str(repo / 'scripts/fixtures/x11-shortcut.py')
-    ], text=True, env={**os.environ, 'VOCO_NATIVE_SHORTCUT': SHORTCUT['name']}))
+    ], text=True, env={**os.environ, 'VOCO_NATIVE_SHORTCUT': SHORTCUT['name'] + (' under Shift' if case == 'super-key' else '')}))
     wait_for(lambda: counts()['dictation_stop_to_idle'] > before['dictation_stop_to_idle'], 'successful recording returned to idle', timeout=35)
     wait_for(lambda: quiet(.5), 'the last paste to land', timeout=5)
     note_focus('delivered')

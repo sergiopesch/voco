@@ -465,6 +465,29 @@ class SessionControlHotkeyTests(unittest.TestCase):
         self.assertFalse(coordinator.consume_shortcut(engine, d, alt | mod4))
         self.assertTrue(coordinator.consume_shortcut(engine, d, alt))
 
+    def test_a_press_under_vocos_own_shift_counts_only_while_it_dictates(self) -> None:
+        coordinator = VocoCoordinator()
+        engine = FakeEngine()
+        coordinator.activate_engine(engine)
+        capital = IBus.keyval_from_name("X")
+        mod4 = int(IBus.ModifierType.MOD4_MASK)
+        shifted = mod4 | int(IBus.ModifierType.SHIFT_MASK)
+        coordinator.poll_trigger("Super+X", True)
+        for extra in (IBus.ModifierType.MOD1_MASK, IBus.ModifierType.CONTROL_MASK):
+            self.assertFalse(coordinator.consume_shortcut(engine, capital, shifted | int(extra)))
+        self.assertTrue(coordinator.consume_shortcut(engine, capital, shifted))
+        # The key repeats once VOCO's Shift is up again: still one press.
+        first = coordinator.poll_trigger("Super+X", True)["trigger"]
+        self.assertIsNotNone(first)
+        x = IBus.keyval_from_name("x")
+        self.assertTrue(coordinator.consume_shortcut(engine, x, mod4))
+        self.assertIsNone(coordinator.poll_trigger("Super+X", True)["trigger"])
+        self.assertTrue(coordinator.consume_shortcut(engine, x, mod4 | int(IBus.ModifierType.RELEASE_MASK)))
+        # Idle, and with a VOCO that says nothing, the chord is the desktop's.
+        for poll in (("Super+X", False), ("Super+X",)):
+            coordinator.poll_trigger(*poll)
+            self.assertFalse(coordinator.consume_shortcut(engine, capital, shifted))
+
     def test_supported_non_shift_modifier_aliases_are_preserved(self) -> None:
         controls = {
             name: session_control_hotkey_specs(f"{name}+D")[0][0]

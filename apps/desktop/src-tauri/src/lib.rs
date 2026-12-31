@@ -107,7 +107,7 @@ use config::{
 use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 use tauri::{Emitter, Manager};
 
@@ -142,8 +142,9 @@ static TRACE_MODES: LazyLock<(bool, bool)> = LazyLock::new(|| {
 });
 static CONFIG_WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 static CONFIG_REVISION: AtomicU64 = AtomicU64::new(0);
-static REGISTERED_PLUGIN_SHORTCUT: LazyLock<Mutex<Option<String>>> =
-    LazyLock::new(|| Mutex::new(None));
+static REGISTERED_PLUGIN_SHORTCUT: Mutex<Option<PluginShortcut>> = Mutex::new(None);
+/// The binding version and the chord grabbed for it under VOCO's own Shift.
+static SHIFTED_PLUGIN_SHORTCUT: Mutex<Option<(u64, String)>> = Mutex::new(None);
 #[cfg(target_os = "linux")]
 static EVDEV_WATCHED_PATHS: LazyLock<Mutex<std::collections::HashSet<std::path::PathBuf>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
@@ -1250,7 +1251,7 @@ fn shortcut_runtime_status(
                 now,
             ),
         consuming_lease: IBUS_SHORTCUT_LEASE.has_authority(now),
-        plugin_hotkey: plugin.as_deref(),
+        plugin_hotkey: plugin.as_ref().map(|binding| binding.hotkey.as_str()),
         use_evdev: USE_EVDEV_HOTKEY.load(Ordering::SeqCst),
         evdev_preset,
         evdev_keyboards: evdev_preset.and_then(evdev_keyboards_for),
@@ -1788,7 +1789,8 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             let state = app_handle.state::<ibus_shortcut::IbusShortcutService>();
             let observation_started = shortcut_monotonic_ms();
             SHORTCUT_OBSERVATIONS.begin_poll(observation_ticket);
-            let result = state.poll_trigger(&snapshot.config.hotkey, || {
+            let dictating = tray::dictation_active(&app_handle);
+            let result = state.poll_trigger(&snapshot.config.hotkey, dictating, || {
                 IBUS_SHORTCUT_LEASE.begin_poll();
             });
             let outcome = ibus_poll_outcome(&result);
@@ -2031,16 +2033,31 @@ fn configured_hotkey() -> ConfiguredHotkey {
     }
 }
 
-fn register_global_shortcut_listener(app: &tauri::AppHandle, hotkey: &str) -> Result<(), String> {
+/// VOCO's X11 grab of the saved shortcut.
+struct PluginShortcut {
+    hotkey: String,
+    /// The binding this registration made; a newer one voids its callbacks.
+    version: u64,
+    /// Shared with the grab of the same chord under VOCO's Shift, so a press
+    /// that starts under one and ends under the other toggles once.
+    gesture: Arc<shortcut_arbitration::PluginGesture>,
+}
+
+/// Grabs `chord` for the shortcut `binding` holds.
+fn listen_for_plugin_shortcut(
+    app: &tauri::AppHandle,
+    chord: &str,
+    binding: &PluginShortcut,
+) -> Result<(), String> {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
-    let shortcut = hotkey
+    let shortcut = chord
         .parse::<Shortcut>()
-        .map_err(|e| format!("Invalid hotkey '{hotkey}': {e}"))?;
+        .map_err(|e| format!("Invalid hotkey '{chord}': {e}"))?;
     let handle = app.clone();
-    let label = hotkey.to_string();
-    let binding_version = HOTKEY_BINDING_VERSION.fetch_add(1, Ordering::SeqCst) + 1;
-    let gesture = shortcut_arbitration::PluginGesture::new();
+    let label = chord.to_string();
+    let binding_version = binding.version;
+    let gesture = Arc::clone(&binding.gesture);
     // A root X11 passive grab sends keyboard input to VOCO while the chord is
     // held. Toggle on release so the following paste keys reach the focused app.
     let complete_on_release = cfg!(target_os = "linux");
@@ -2068,11 +2085,22 @@ fn register_global_shortcut_listener(app: &tauri::AppHandle, hotkey: &str) -> Re
             );
             eval_toggle_with_backend(&handle, "global_shortcut");
         })
-        .map_err(|e| format!("Failed to register global shortcut {hotkey}: {e}"))?;
+        .map_err(|e| format!("Failed to register global shortcut {chord}: {e}"))?;
     Ok(())
 }
 
 fn sync_global_shortcut_binding(
+    app: &tauri::AppHandle,
+    hotkey: &str,
+    enable_plugin_shortcut: bool,
+) -> Result<(), String> {
+    let result = bind_plugin_shortcut(app, hotkey, enable_plugin_shortcut);
+    // Whatever changed, the chord under VOCO's Shift follows it.
+    follow_shifted_shortcut(app);
+    result
+}
+
+fn bind_plugin_shortcut(
     app: &tauri::AppHandle,
     hotkey: &str,
     enable_plugin_shortcut: bool,
@@ -2083,7 +2111,7 @@ fn sync_global_shortcut_binding(
         .lock()
         .map_err(|_| "Failed to lock shortcut binding state".to_string())?;
 
-    if let Some(existing) = current.clone() {
+    if let Some(existing) = current.as_ref().map(|binding| binding.hotkey.clone()) {
         if !enable_plugin_shortcut || existing != hotkey {
             if app.global_shortcut().is_registered(existing.as_str()) {
                 app.global_shortcut()
@@ -2100,15 +2128,84 @@ fn sync_global_shortcut_binding(
         return Ok(());
     }
 
-    if current.as_deref() == Some(hotkey) {
+    if current
+        .as_ref()
+        .is_some_and(|binding| binding.hotkey == hotkey)
+    {
         return Ok(());
     }
 
-    register_global_shortcut_listener(app, hotkey)?;
-    *current = Some(hotkey.to_string());
+    let binding = PluginShortcut {
+        hotkey: hotkey.to_string(),
+        version: HOTKEY_BINDING_VERSION.fetch_add(1, Ordering::SeqCst) + 1,
+        gesture: Arc::new(shortcut_arbitration::PluginGesture::new()),
+    };
+    listen_for_plugin_shortcut(app, hotkey, &binding)?;
+    *current = Some(binding);
     info!("Registered global shortcut {hotkey}");
     trace_hotkey_event("global_shortcut_registered", Some("global_shortcut"));
     Ok(())
+}
+
+/// The shortcut as the X server reports it while VOCO holds Shift for a paste.
+/// None for a shortcut that has Shift itself: that one is the same chord.
+fn shifted_shortcut(hotkey: &str) -> Option<String> {
+    let shortcut = hotkey
+        .parse::<tauri_plugin_global_shortcut::Shortcut>()
+        .ok()?;
+    (!shortcut
+        .mods
+        .contains(tauri_plugin_global_shortcut::Modifiers::SHIFT))
+    .then(|| format!("Shift+{hotkey}"))
+}
+
+/// Holds the shortcut with Shift too while a dictation is under way. A press
+/// that lands as words go out finds VOCO's own Shift down, which made it a
+/// chord nobody grabbed: the app got its letter, and the microphone stayed on.
+/// Only then, so the chord stays the desktop's own the rest of the time.
+pub(crate) fn follow_shifted_shortcut(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    let follow = move || {
+        sync_shifted_shortcut(&handle);
+        #[cfg(target_os = "linux")]
+        gnome_shortcut::hold_shifted(tray::dictation_active(&handle));
+    };
+    if let Err(error) = app.run_on_main_thread(follow) {
+        warn!("Could not follow the dictation with the shortcut: {error}");
+    }
+}
+
+fn sync_shifted_shortcut(app: &tauri::AppHandle) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+    // Registering marshals to this thread, so never wait here for a writer,
+    // which may be waiting for it: a writer calls this again when it is done.
+    let Ok(plugin) = REGISTERED_PLUGIN_SHORTCUT.try_lock() else {
+        return;
+    };
+    let Ok(mut shifted) = SHIFTED_PLUGIN_SHORTCUT.try_lock() else {
+        return;
+    };
+    let wanted = plugin
+        .as_ref()
+        .filter(|_| tray::dictation_active(app))
+        .and_then(|binding| Some((binding.version, shifted_shortcut(&binding.hotkey)?)));
+    if *shifted == wanted {
+        return;
+    }
+    if let Some((_, previous)) = shifted.take() {
+        if let Err(error) = app.global_shortcut().unregister(previous.as_str()) {
+            warn!("Failed to unregister global shortcut {previous}: {error}");
+        }
+    }
+    let (Some(binding), Some((version, chord))) = (plugin.as_ref(), wanted) else {
+        return;
+    };
+    match listen_for_plugin_shortcut(app, &chord, binding) {
+        Ok(()) => *shifted = Some((version, chord)),
+        // Another program holds it: the plain shortcut still works.
+        Err(error) => debug!("{error}"),
+    }
 }
 
 fn apply_hotkey_runtime_state(app: &tauri::AppHandle, new_hotkey: &str) -> Result<(), String> {
@@ -3121,6 +3218,26 @@ pub fn run() -> Result<(), String> {
 mod tests {
     use super::*;
     use config::PatchField;
+
+    #[test]
+    fn the_shortcut_under_vocos_shift_is_the_same_chord_with_shift() {
+        for (hotkey, shifted) in [
+            ("Super+X", Some("Shift+Super+X")),
+            ("Alt+D", Some("Shift+Alt+D")),
+            ("Ctrl+F8", Some("Shift+Ctrl+F8")),
+            // Shift is in these already.
+            ("Alt+Shift+D", None),
+            ("not a shortcut", None),
+        ] {
+            let chord = shifted_shortcut(hotkey);
+            assert_eq!(chord.as_deref(), shifted, "{hotkey}");
+            if let Some(chord) = chord {
+                assert!(chord
+                    .parse::<tauri_plugin_global_shortcut::Shortcut>()
+                    .is_ok());
+            }
+        }
+    }
 
     #[test]
     fn a_lock_drops_the_toggle_that_waited_for_the_renderer() {

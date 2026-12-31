@@ -13,30 +13,65 @@ export class Shortcut {
         this._onPressed = onPressed;
         this._reserve = reserve;
         this._onLost = onLost;
-        // The grab held now: {accelerator, action, heartbeatId, reserving}, or null.
+        // The grab held now: {accelerator, action, shiftedAction, heartbeatId,
+        // reserving}, or null.
         this._grab = null;
         this._activatedId = global.display.connect('accelerator-activated', (_display, action) => {
-            if (this._grab && action === this._grab.action)
+            if (this._grab && (action === this._grab.action || action === this._grab.shiftedAction))
                 this._onPressed();
         });
     }
 
-    // Grabs accelerator, or releases the grab for null.
-    hold(accelerator) {
+    // Grabs accelerator, or releases the grab for null. While VOCO dictates it
+    // is grabbed with Shift too: a press that lands during a paste finds the
+    // paste's own Shift down, which made it a chord nobody held, so the app got
+    // the letter and the microphone stayed on. Only then, so that chord stays
+    // the desktop's own the rest of the time.
+    hold(accelerator, dictating = false) {
         const held = this._grab ? this._grab.accelerator : null;
-        if (accelerator === held)
+        if (accelerator !== held) {
+            this.release();
+            this._grabPlain(accelerator);
+        }
+        this._followShift(dictating);
+    }
+
+    _followShift(dictating) {
+        const grab = this._grab;
+        if (!grab || grab.accelerator.includes('<Shift>'))
             return;
-        this.release();
+        if (dictating && grab.shiftedAction === Meta.KeyBindingAction.NONE) {
+            grab.shiftedAction = this._take(`<Shift>${grab.accelerator}`);
+        } else if (!dictating && grab.shiftedAction !== Meta.KeyBindingAction.NONE) {
+            this._give(grab.shiftedAction);
+            grab.shiftedAction = Meta.KeyBindingAction.NONE;
+        }
+    }
+
+    // Returns the new grab's action, or NONE when another program holds it.
+    _take(accelerator) {
+        const action = global.display.grab_accelerator(accelerator, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
+        // Ordinary and fullscreen windows and the overview; Shell modals filter it.
+        if (action !== Meta.KeyBindingAction.NONE)
+            Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action),
+                Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
+        return action;
+    }
+
+    _give(action) {
+        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action), Shell.ActionMode.NONE);
+        global.display.ungrab_accelerator(action);
+    }
+
+    _grabPlain(accelerator) {
         if (!accelerator)
             return;
-        const action = global.display.grab_accelerator(accelerator, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT);
+        const action = this._take(accelerator);
         if (action === Meta.KeyBindingAction.NONE)
             return;
-        const grab = {accelerator, action, heartbeatId: 0, reserving: false};
+        const grab = {accelerator, action, shiftedAction: Meta.KeyBindingAction.NONE,
+            heartbeatId: 0, reserving: false};
         this._grab = grab;
-        // Ordinary and fullscreen windows and the overview; Shell modals filter it.
-        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(action),
-            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW);
         this._renew(grab);
         grab.heartbeatId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
             this._renew(grab);
@@ -69,8 +104,9 @@ export class Shortcut {
             return;
         this._grab = null;
         GLib.Source.remove(grab.heartbeatId);
-        Main.wm.allowKeybinding(Meta.external_binding_name_for_action(grab.action), Shell.ActionMode.NONE);
-        global.display.ungrab_accelerator(grab.action);
+        this._give(grab.action);
+        if (grab.shiftedAction !== Meta.KeyBindingAction.NONE)
+            this._give(grab.shiftedAction);
     }
 
     destroy() {

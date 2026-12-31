@@ -169,7 +169,7 @@ export class Companion {
             this._state = state;
             // Consumed whenever attached, idle included, so the focused app never
             // also acts on it. X11 keeps VOCO's own exclusive global shortcut.
-            this._shortcut.hold(isWayland() ? state.shortcutAccelerator : null);
+            this._shortcut.hold(isWayland() ? state.shortcutAccelerator : null, state.active);
             this._indicator.update(state);
             // Only recording streams levels; statuses arrive as 'changed' work.
             const delay = this._refreshQueued ? 1 : state.status === 'recording' ? 50 : 1500;

@@ -37,7 +37,7 @@ ALT, K, J = 56, 37, 36
 MEDIA_KEYS = 'org.gnome.settings-daemon.plugins.media-keys'
 CUSTOM = MEDIA_KEYS + '.custom-keybinding'
 CUSTOM_ROOT = '/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/'
-VOCO_SHORTCUT, OTHER_SHORTCUT = CUSTOM_ROOT + 'voco/', CUSTOM_ROOT + 'terminal/'
+VOCO_SHORTCUT, SHIFTED_SHORTCUT, OTHER_SHORTCUT = (CUSTOM_ROOT + name for name in ('voco/', 'voco-shift/', 'terminal/'))
 # The refusals: the paste preflight's or portal_keys.rs's remedy without
 # GNOME's permission, and portal_keys.rs's after GNOME's Stop.
 NOT_ALLOWED, CLOSED_BY_GNOME = 'Choose Allow typing', "GNOME's Stop ended VOCO's typing"
@@ -785,6 +785,31 @@ try:
         assert toggled(before['toggles'] + 2), 'the press after the release did not toggle'
         return {'repeats': repeats}
     check('repeatedShortcut', repeated_shortcut)
+
+    def shortcut_under_shift():
+        # A press that lands during a paste finds VOCO's own Shift down. While
+        # it dictates that press toggles; otherwise those keys aren't VOCO's.
+        field.focus(); field.clear(); time.sleep(.8)
+        toggles = voco.counts()['toggles']
+        voco.ask('dictating', text='yes')
+        assert wait_for(lambda: custom_shortcuts() == [VOCO_SHORTCUT, SHIFTED_SHORTCUT], 5), custom_shortcuts()
+        assert custom(SHIFTED_SHORTCUT, 'binding') == '<Shift><Super>x', custom(SHIFTED_SHORTCUT, 'binding')
+        time.sleep(.5)
+        press(SHIFT, SUPER, X)
+        assert toggled(toggles + 1), 'a press under Shift did not toggle during a dictation'
+        time.sleep(.8)
+        press(SUPER, X)
+        assert toggled(toggles + 2), 'the plain press did not toggle during a dictation'
+        voco.ask('dictating', text='no')
+        assert wait_for(lambda: custom_shortcuts() == [VOCO_SHORTCUT], 5), custom_shortcuts()
+        time.sleep(.8)
+        press(SHIFT, SUPER, X); time.sleep(.8)
+        assert voco.counts()['toggles'] == toggles + 2, 'the keys with Shift still toggled after the dictation'
+        press(SUPER, X)
+        assert toggled(toggles + 3), 'the plain press did not toggle after the dictation'
+        time.sleep(.8); field.clear()
+        return {'toggles': 3}
+    check('shortcutUnderShift', shortcut_under_shift)
 
     def change_shortcut():
         # A saved change of shortcut moves VOCO's entry in GNOME's keyboard

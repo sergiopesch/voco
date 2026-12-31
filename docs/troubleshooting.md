@@ -176,6 +176,10 @@ these ways:
   Ctrl, Alt or Super from before, reaches the app without that modifier:
   Hyprland sends VOCO's paste keys itself and then tells the app no modifier is
   down. Press the modifier again.
+- On Hyprland, if no words arrive in a terminal you opened right after closing
+  another window, move the pointer over it or click it. Until then Hyprland may
+  not give the terminal the text that Shift+Insert pastes there, and your own
+  Shift+Insert does nothing either.
 - With the `.deb` or RPM on Wayland, if VOCO reports that it can't open
   `/dev/uinput`, sign out and back in once, then check again. The snap types on
   Wayland only on GNOME, through GNOME's permission to type or the VOCO panel;

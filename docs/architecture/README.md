@@ -278,7 +278,7 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    every key while the chord is held, so the paste waits for the release. It
    also waits while the X server reports Shift, Control, Alt, Super or AltGr
    held: the Shift of Shift+Insert would turn a shortcut someone is pressing,
-   such as Super+X, into Super+Shift+X, which nothing takes for the shortcut.
+   such as Super+X, into Super+Shift+X.
    Where Hyprland or Sway sends the keys (step 6), no modifier held on a
    keyboard can join them, so VOCO waits only for one it reads on a keyboard.
 6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
@@ -470,6 +470,18 @@ it is.
 | IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. |
 | GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that fails; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. |
+
+While a dictation is under way, the companion, the X11 grab, the IBus engine and,
+for the snap on GNOME Wayland, a second GNOME keyboard shortcut take the shortcut
+with Shift held too. A paste holds Shift for about 36 ms, and
+a press to stop that lands there is Super+Shift+X rather than Super+X: without
+this it was lost, its letter reached the app and VOCO kept recording. The rest
+of the time that chord belongs to the desktop and the app.
+
+`panel.rs` registers the bridge through GIO's C interface (`register`) rather than
+gio's `register_object`, whose route in GLib never releases a call it has
+answered. The companion polls 20 times a second while VOCO records, so VOCO grew
+by about 2 MB for each long dictation.
 
 The companion holds a 2.5-second lease on the exact configured accelerator and
 renews it about once a second. While the lease is fresh, evdev ignores the
@@ -746,7 +758,8 @@ and the process doesn't ask again.
 `gnome_shortcut.rs` keeps the snap's shortcut as VOCO's own entry in GNOME's
 custom keyboard shortcuts, which `gnome_custom_shortcut.rs` reads and writes
 through GSettings: GNOME's media keys daemon grabs the keys in the Shell and
-runs the entry's command. Nothing asks the person, so setup's last screen
+runs the entry's command. `hold_shifted` lists a second entry, the same keys with
+Shift, only while a dictation is under way. Nothing asks the person, so setup's last screen
 calls `hold_gnome_shortcut` by itself, and `persist_config_patch` calls
 `keep_in_step` before it applies a changed shortcut, from Settings, the tray
 or setup: the entry is added or moved first, and GNOME's keys being taken, by
