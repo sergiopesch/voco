@@ -77,6 +77,14 @@ export function versionsOf(words: readonly string[], heard: readonly HeardVersio
   return heard.filter(version => entryOf(words, version.writes) === index);
 }
 
+/** The versions taught for every entry, in the list's order, looking each
+ * version's entry up once. */
+export function versionsByEntry(words: readonly string[], heard: readonly HeardVersion[]): HeardVersion[][] {
+  const versions = words.map((): HeardVersion[] => []);
+  for (const version of heard) versions[entryOf(words, version.writes)]?.push(version);
+  return versions;
+}
+
 /** The versions that still belong to an entry once the list is `words`. */
 export function keptVersions(words: readonly string[], heard: readonly HeardVersion[]): HeardVersion[] {
   return heard.filter(version => entryOf(words, version.writes) !== -1);

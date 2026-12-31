@@ -1,8 +1,8 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { CheckResult, SayItButton, TaughtVersions, focusSayIt } from "./WordCheck";
 import { useWordCheck, type StartWordCheck } from "@/hooks/useWordCheck";
 import {
-  MY_WORDS_MAX_TERMS, myWordProblem, myWordsKey, tidyMyWord, versionsOf, withoutEntry, type Teaching,
+  MY_WORDS_MAX_TERMS, myWordProblem, myWordsKey, tidyMyWord, versionsByEntry, versionsOf, withoutEntry, type Teaching,
 } from "@/lib/myWords";
 import type { HeardVersion } from "@/types";
 
@@ -27,6 +27,8 @@ export function MyWords({ words, heard, disabled, listeningElsewhere, onSave, on
   const check = useWordCheck(onStartCheck, onStopCheck);
   // While a check listens, the list it started with stays as it is.
   const frozen = disabled || check.active;
+  // A letter typed in the field changes neither, and a long list takes a while to look through.
+  const taughtVersions = useMemo(() => versionsByEntry(words, heard), [words, heard]);
 
   async function add() {
     const term = tidyMyWord(draft);
@@ -115,7 +117,7 @@ export function MyWords({ words, heard, disabled, listeningElsewhere, onSave, on
                     disabled={frozen}
                     aria-label={`Remove ${word}`} onClick={() => void remove(index)}>Remove</button>
                 </div>
-                <TaughtVersions versions={versionsOf(words, heard, index)} entry={word} disabled={frozen} onForget={version => void forget(version, word)} />
+                <TaughtVersions versions={taughtVersions[index] ?? []} entry={word} disabled={frozen} onForget={version => void forget(version, word)} />
                 <CheckResult state={check.state} entry={word} words={words} heard={heard} saving={disabled} error={checkError}
                   onTeach={teaching => void teach(word, teaching)} onSayAgain={() => say(word)} />
               </li>
