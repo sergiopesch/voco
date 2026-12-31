@@ -304,6 +304,17 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     setCursorDelivery("inactive");
   }
 
+  /** Notifies, and where the desktop shows no notifications, as Sway and
+   * Hyprland without a notification service, leaves the notice in the popover
+   * until the next dictation: nothing else says where the words are. */
+  function sayWhereWordsAre(title: string, body: string) {
+    const { sessionId } = sessionRef.current;
+    useStore.getState().setCaptureNotice(null);
+    void showNotification(title, body).catch(() => {
+      if (sessionRef.current.sessionId === sessionId) useStore.getState().setCaptureNotice(`${title}. ${body}`);
+    });
+  }
+
   async function startRecording(triggerId?: string) {
     const phase = sessionRef.current.phase;
     if (phase !== "idle" && phase !== "error") {
@@ -750,16 +761,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           if (!(await keepJournal())) throw new Error("VOCO couldn't paste, copy or save this dictation.");
           assertOutputAllowed(stoppingSessionId);
           traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
-          useStore.getState().setCaptureNotice(null);
-          void showNotification("Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it.").catch(() => {});
+          sayWhereWordsAre("Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it.");
           finalizeIdleState();
           return;
         }
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
-        useStore.getState().setCaptureNotice(null);
-        void showNotification("Dictation copied to clipboard", uncertain
+        sayWhereWordsAre("Dictation copied to clipboard", uncertain
           ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
-          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.").catch(() => {});
+          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.");
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.

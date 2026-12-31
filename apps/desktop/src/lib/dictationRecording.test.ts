@@ -598,6 +598,41 @@ it("asks the user to check the app first when a chunk may already be there", asy
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("Some words may already be in the app"));
 });
 
+it("says in the popover where the words are when the desktop shows no notifications", async () => {
+  // Sway and Hyprland often run no notification service, so every notice fails.
+  const copied = "Dictation copied to clipboard. VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.";
+  const h = harness();
+  h.notify.mockRejectedValue("desktop_notification_request_failed");
+  h.recordingWith(async () => ({ undelivered: "Fixture words." }));
+  await h.stopRecording();
+  expect(h.notify).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(h.state.setCaptureNotice).toHaveBeenLastCalledWith(copied));
+
+  const kept = harness();
+  kept.notify.mockRejectedValue("desktop_notification_request_failed");
+  await journaledRecording(kept, async () => ({ undelivered: "Uncopied fixture words." }));
+  kept.copy.mockRejectedValue({ outcome: "no-mutation", message: "Clipboard helper is unavailable.", clipboardChanged: false });
+  await kept.stopRecording();
+  await vi.waitFor(() => expect(kept.state.setCaptureNotice).toHaveBeenLastCalledWith("Dictation saved in Review. VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it."));
+});
+
+it("leaves the popover alone when the notification was shown, or another dictation began first", async () => {
+  const shown = harness();
+  shown.recordingWith(async () => ({ undelivered: "Fixture words." }));
+  await shown.stopRecording();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(shown.state.setCaptureNotice.mock.calls).toEqual([[null]]);
+
+  const later = harness(), answer = deferred();
+  later.notify.mockReturnValue(answer.promise);
+  later.recordingWith(async () => ({ undelivered: "Fixture words." }));
+  await later.stopRecording();
+  later.current.current = session.startSession(later.current.current);
+  answer.reject(new Error("desktop_notification_request_failed"));
+  await new Promise(resolve => setTimeout(resolve));
+  expect(later.state.setCaptureNotice.mock.calls).toEqual([[null]]);
+});
+
 it("keeps the dictation in Review when the Stop clipboard copy fails", async () => {
   const h = harness();
   await journaledRecording(h, async () => ({ undelivered: "Uncopied fixture words." }));

@@ -284,3 +284,60 @@ fn unavailable_connection_returns_a_fixed_error() {
     });
     assert_eq!(result, Err(NotificationError::ConnectionUnavailable));
 }
+
+/// The work of the test below, in a process of its own on a private bus.
+#[test]
+fn no_notification_service_child() {
+    if std::env::var_os("VOCO_NO_NOTIFICATIONS_FIXTURE").is_none() {
+        return;
+    }
+    assert_eq!(
+        tauri::async_runtime::block_on(crate::show_notification(
+            "Synthetic".into(),
+            "Synthetic notification".into()
+        )),
+        Err("desktop_notification_request_failed".into())
+    );
+}
+
+#[test]
+fn the_window_hears_that_no_service_shows_notifications() {
+    // As in a Sway or Hyprland session without mako or dunst: a session bus on
+    // which nobody owns the name, and that knows no program to start for it.
+    let folder = std::env::temp_dir().join(format!("voco-no-notices-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let config = folder.join("bus.conf");
+    std::fs::write(
+        &config,
+        r#"<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>
+<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/>
+<allow own="*"/></policy></busconfig>"#,
+    )
+    .unwrap();
+    let mut daemon = Command::new("dbus-daemon")
+        .arg("--config-file")
+        .arg(&config)
+        .args(["--nofork", "--print-address=1"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("private notification fixture needs dbus-daemon");
+    let mut address = String::new();
+    BufReader::new(daemon.stdout.take().unwrap())
+        .read_line(&mut address)
+        .unwrap();
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "desktop_notifications::tests::no_notification_service_child",
+            "--nocapture",
+        ])
+        .env("VOCO_NO_NOTIFICATIONS_FIXTURE", "1")
+        .env("DBUS_SESSION_BUS_ADDRESS", address.trim())
+        .stdout(Stdio::null())
+        .status();
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    let _ = std::fs::remove_dir_all(folder);
+    assert!(status.unwrap().success(), "the window heard nothing");
+}

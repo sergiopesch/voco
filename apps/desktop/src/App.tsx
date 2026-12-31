@@ -464,7 +464,12 @@ export function App() {
     }
     const stopped = toggle(triggerId, action);
     if (triggerId === "session:locked" && stopped) {
-      await showNotification("Dictation stopped", STOPPED_AT_LOCK).catch(() => {});
+      await showNotification("Dictation stopped", STOPPED_AT_LOCK).catch(() => {
+        // Where the desktop shows no notifications the popover says it, unless
+        // it already says where the words are.
+        const state = useStore.getState();
+        if (!state.captureNotice) state.setCaptureNotice(STOPPED_AT_LOCK);
+      });
     }
     return true;
   }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle]);

@@ -781,7 +781,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   `copy_desktop_text`, then notifies. It never replays that text as keys. If the
   copy fails too, `keep_crash_journal` moves the text into Review; only if the
   journal can't keep it does Stop report an interruption. A Chromium exact-field
-  session whose field stopped taking text ends the same way.
+  session whose field stopped taking text ends the same way. Where the desktop
+  shows no notifications, as Sway and Hyprland without a notification service,
+  the popover keeps the notice that the words are copied or in Review, or that
+  the lock stopped the dictation, until the next one starts.
 - A recognition failure ends the dictation as a Stop does, and only then is
   reported. What the pushes had returned before it is final, so the part still
   untyped, at least the letter each live paste holds back, goes out first as
