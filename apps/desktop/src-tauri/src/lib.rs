@@ -2287,6 +2287,8 @@ fn install_socket_cleanup_signal_handler() {
 
             native_capture_commands::shutdown();
             crash_recovery::clean_exit();
+            #[cfg(target_os = "linux")]
+            x11_keyboard::finish();
             cleanup_socket_files();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
@@ -2937,6 +2939,8 @@ pub fn run() -> Result<(), String> {
                 warn!("{detail}");
             }
         }
+    } else {
+        x11_keyboard::release_left_keys();
     }
     #[cfg(target_os = "linux")]
     install_socket_cleanup_signal_handler();
@@ -3205,6 +3209,8 @@ pub fn run() -> Result<(), String> {
                     .shutdown(|| {
                         IBUS_SHORTCUT_LEASE.channel_closed(shortcut_monotonic_ms());
                     });
+                #[cfg(target_os = "linux")]
+                x11_keyboard::finish();
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
                 confinement::end_clipboard_helpers();

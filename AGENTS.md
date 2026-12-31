@@ -594,6 +594,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   nothing: `no-mutation`, and the paste check, which sends no key, refuses
   Start there. A key that fails after Shift went out is uncertain, and VOCO
   then releases Shift and drops the connection.
+- The X server keeps an XTEST key down after the program that pressed it ends:
+  VOCO's Shift would hold back every later paste, and its Insert would paste over
+  and over. So both of VOCO's exits, the app's and the signal thread's, call
+  `x11_keyboard::finish`, which lets a paste end, for 500 ms at most, and no
+  other start. Each paste notes its keycodes in the root window's
+  `_VOCO_PASTE_KEYS_DOWN` property, and the app, as it starts on X11, releases
+  those a killed VOCO left there. Only the app does that, since
+  `voco --check-desktop-input` may run beside a paste.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with

@@ -10,19 +10,25 @@
 //!
 //! XTEST keys are the server's own input: they reach whichever window has the
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
-//! as a helper's XTEST keys did.
+//! as a helper's XTEST keys did. They also outlive the program that pressed
+//! them: a Shift left down types capitals and holds back every later paste, and
+//! an Insert left down pastes over and over. So a VOCO that ends lets its paste
+//! finish first (`finish`), and one that starts lets go of the keys that a
+//! killed VOCO left down (`release_left_keys`).
 
-use std::sync::{Mutex, MutexGuard};
-use std::time::Instant;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 use evdev::KeyCode;
 use x11rb::connection::Connection;
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    ConnectionExt as _, KeyButMask, ModMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    Atom, AtomEnum, ConnectionExt as _, KeyButMask, ModMask, PropMode, Window, KEY_PRESS_EVENT,
+    KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
 
 use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP, LOCKED, NO_SHIFT};
 
@@ -47,9 +53,15 @@ pub enum PasteError {
     Uncertain(String),
 }
 
+/// The root window's note of the keycodes a paste has down.
+const KEYS_DOWN: &[u8] = b"_VOCO_PASTE_KEYS_DOWN";
+/// How long VOCO's end waits for a paste, which takes about 50 ms.
+const FINISH_TIMEOUT: Duration = Duration::from_millis(500);
+
 struct Server {
     connection: RustConnection,
     root: Window,
+    keys_down: Atom,
 }
 
 static SERVER: Mutex<Option<Server>> = Mutex::new(None);
@@ -66,7 +78,16 @@ fn connect() -> Option<Server> {
     // Asked once before any other XKB request. A server without it answers
     // none of them, so VOCO finds no keys to paste with there.
     let _ = connection.xkb_use_extension(1, 0).ok()?.reply();
-    Some(Server { connection, root })
+    let keys_down = connection
+        .intern_atom(false, KEYS_DOWN)
+        .ok()?
+        .reply()
+        .ok()?;
+    Some(Server {
+        connection,
+        root,
+        keys_down: keys_down.atom,
+    })
 }
 
 /// Control, Alt (Mod1), Super (Mod4) and AltGr (Mod5): with one of them down,
@@ -235,6 +256,19 @@ impl Server {
         keymap.paste_keys(locked)
     }
 
+    /// Note on the server which keys go down next, or that none is.
+    fn note_keys_down(&self, keys: &[u8]) {
+        let (window, note) = (self.root, self.keys_down);
+        let _ = self.connection.change_property8(
+            PropMode::REPLACE,
+            window,
+            note,
+            AtomEnum::CARDINAL,
+            keys,
+        );
+        let _ = self.connection.flush();
+    }
+
     /// One key event, answered by the server before this returns.
     fn key(&self, keycode: u8, pressed: bool) -> Result<(), String> {
         let kind = if pressed {
@@ -281,6 +315,44 @@ pub fn check() -> Result<(), String> {
     keys.map(|_| ()).map_err(String::from)
 }
 
+/// Let a paste finish its keys as VOCO ends, and no other start: this keeps the
+/// connection for good.
+pub fn finish() {
+    let started = Instant::now();
+    loop {
+        match SERVER.try_lock() {
+            Err(TryLockError::WouldBlock) if started.elapsed() < FINISH_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            taken => return std::mem::forget(taken),
+        }
+    }
+}
+
+/// Let go of the keys a VOCO killed in its paste left down. Only for the app as
+/// it starts, when no other VOCO can be pasting.
+pub fn release_left_keys() {
+    let mut server = slot();
+    *server = connect();
+    let Some(connected) = server.as_ref() else {
+        return;
+    };
+    let note = connected.connection.get_property(
+        true,
+        connected.root,
+        connected.keys_down,
+        AtomEnum::CARDINAL,
+        0,
+        1,
+    );
+    let Some(Ok(note)) = note.ok().map(|note| note.reply()) else {
+        return;
+    };
+    for keycode in note.value {
+        let _ = connected.key(keycode, false);
+    }
+}
+
 /// Send one paste gesture: Shift+Insert, each event answered by the server,
 /// 12 ms apart. The caller has already copied the text and waited for the
 /// modifiers to be released; `also_held` is its other source for them, the
@@ -304,6 +376,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
             return Err(PasteError::NoMutation(message.into()));
         }
     };
+    connected.note_keys_down(&[insert, shift]);
     let result = gesture(
         KeyCode::KEY_LEFTSHIFT,
         |key, value| {
@@ -318,6 +391,9 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
         |_| gap(),
     );
+    if !matches!(result, Err(GestureError::Uncertain(_))) {
+        connected.note_keys_down(&[]);
+    }
     match result {
         Ok(inserted) => Ok(inserted),
         Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),
@@ -590,6 +666,78 @@ mod tests {
             assert_eq!(at_rest(&person), before, "{case}: something stayed changed");
         }
         choose_layout(&person, "us", 0);
+    }
+
+    fn is_down(person: &Server, key: u8) -> bool {
+        let keys = person.connection.query_keymap().unwrap().reply().unwrap();
+        keys.keys[usize::from(key / 8)] & (1 << (key % 8)) != 0
+    }
+
+    /// As another process: a VOCO whose paste is slow enough to end in.
+    #[test]
+    #[ignore = "Needs a private X server; the next test runs it and ends it"]
+    fn a_voco_in_a_slow_paste() {
+        if std::env::var_os("VOCO_TEST_SLOW_PASTE").is_none() {
+            return;
+        }
+        private_server();
+        crate::install_socket_cleanup_signal_handler();
+        let pasted = paste_with(|| Some(false), || std::thread::sleep(KEY_GAP * 10));
+        pasted.expect("the whole paste");
+    }
+
+    /// VOCO ends in each part of a paste, by its own exit and killed. No key may
+    /// stay down once it has ended, or once the next VOCO has started.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_voco_that_ends_in_a_paste_leaves_no_key_down_on_a_real_server() {
+        use std::os::unix::process::CommandExt;
+        const SHIFT: u8 = 50;
+        const INSERT: u8 = 118;
+        let person = private_server();
+        for (signal, key) in [
+            (libc::SIGTERM, SHIFT),
+            (libc::SIGTERM, INSERT),
+            (libc::SIGKILL, SHIFT),
+            (libc::SIGKILL, INSERT),
+        ] {
+            let case = format!("signal {signal} with key {key} down");
+            let slow = "x11_keyboard::tests::a_voco_in_a_slow_paste";
+            let mut voco = std::process::Command::new(std::env::current_exe().unwrap());
+            voco.args(["--ignored", "--exact", slow])
+                .env("VOCO_TEST_SLOW_PASTE", "1")
+                .stdout(std::process::Stdio::null());
+            // The app blocks these in its first thread. The test runner has one
+            // already, which must not end the process instead.
+            // SAFETY: only async-signal-safe calls, on a local set.
+            unsafe {
+                voco.pre_exec(|| {
+                    let mut signals = std::mem::zeroed();
+                    libc::sigemptyset(&mut signals);
+                    libc::sigaddset(&mut signals, libc::SIGTERM);
+                    libc::sigprocmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+                    Ok(())
+                });
+            }
+            let mut voco = voco.spawn().unwrap();
+            let started = Instant::now();
+            while !is_down(&person, key) && started.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(is_down(&person, key), "{case}: the paste never got there");
+            // SAFETY: this process's own child, not yet waited for.
+            assert_eq!(unsafe { libc::kill(voco.id() as i32, signal) }, 0);
+            voco.wait().unwrap();
+            if signal == libc::SIGKILL {
+                assert!(is_down(&person, key), "{case}: the server let it go");
+                release_left_keys();
+            }
+            for key in [SHIFT, INSERT] {
+                assert!(!is_down(&person, key), "{case}: key {key} stayed down");
+            }
+            assert_eq!(modifiers_held(), Some(false), "{case}");
+            assert_eq!(paste(|| Some(false)).map(|_| ()), Ok(()), "{case}");
+        }
     }
 
     /// The keys by their place, as keycodes: what they type is the layout's.
