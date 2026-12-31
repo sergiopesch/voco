@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createCaptureDescriptor, type CaptureDescriptor } from "@/lib/captureDescriptor";
-import type { NativeCaptureSource } from "@/lib/nativeCaptureSettings";
+import { errorMessage } from "@/lib/dictationRecovery";
+import { captureReason, type NativeCaptureSource } from "@/lib/nativeCaptureSettings";
 
 export interface NativeCaptureIdentity { captureId: string; sessionId: number; generation: number }
 // Rust's protocol::MAX_FRAMES; parseBegin rejects a capture that reports another value.
@@ -140,7 +141,7 @@ export async function beginNativeCapture(options: {
     });
   let reply: BeginReply;
   try { reply = await bounded(starting, timeoutMs); }
-  catch (error) { expired = true; throw error; }
+  catch (error) { expired = true; throw new Error(captureReason(errorMessage(error)), { cause: error }); }
   const identity = Object.freeze({ captureId: reply.captureId, sessionId: reply.sessionId, generation: reply.generation });
   const descriptor = createCaptureDescriptor({ backend: "native", sessionId: identity.sessionId, generation: identity.generation,
     sourceSampleRate: reply.sampleRate, sourceChannels: 2, deliveredChannels: 1,
@@ -160,7 +161,7 @@ export async function beginNativeCapture(options: {
   let lastSampleAt = performance.now();
   function interrupt(error: unknown) {
     if (failure || cancelled()) return;
-    failure = error instanceof Error ? error.message : String(error);
+    failure = captureReason(errorMessage(error));
     options.onInterrupted(failure);
   }
   async function drain(budgetMs = timeoutMs): Promise<NativeCaptureReceipt> {

@@ -240,6 +240,8 @@ the rest of the recording:
 | Cause | What to do |
 | --- | --- |
 | The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
+| The sound server stopped or restarted | Start again. If you had chosen a microphone on the **Settings** page, choose it again. |
+| VOCO missed part of the audio | Close busy programs, then start again. |
 | Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
 | The speech model took too long to start | Wait a moment and start again. |
 | Recognition revised words it had already given | Start again. |

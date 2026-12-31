@@ -429,6 +429,8 @@ impl<B: CaptureBackend> Worker<B> {
                 let (revision, sources, connection_default) = match catalog {
                     Ok(catalog) => catalog,
                     Err(error) => {
+                        // The page says it in words; the log keeps the code.
+                        log::warn!("Native capture could not list the sources: {error}");
                         self.disconnect();
                         return Err(error);
                     }
@@ -496,6 +498,7 @@ impl<B: CaptureBackend> Worker<B> {
                 };
                 let request_deadline = self.request_deadline;
                 if let Err(error) = Self::start(self.pulse()?, &source, request_deadline) {
+                    log::warn!("Native capture could not start: {error}");
                     if let Some(pulse) = self.pulse.as_mut() {
                         pulse.cancel();
                     }

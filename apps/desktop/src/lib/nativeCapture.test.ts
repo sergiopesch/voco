@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import recorder from "../../src-tauri/native/native_capture_pulse.c?raw";
+import { errorMessage } from "./dictationRecovery";
+import { listNativeCaptureSources } from "./nativeCaptureSettings";
 import { beginNativeCapture, nativeStereoToMono, parseNativeBatch, type NativeCaptureApi, type NativeCaptureIdentity, type NativeCaptureReceipt } from "./nativeCapture";
+const invoked=vi.hoisted(()=>vi.fn());
+vi.mock("@tauri-apps/api/core",()=>({invoke:invoked}));
 const identity: NativeCaptureIdentity = {captureId:"capture-1",sessionId:1,generation:0};
 const source = {selectionToken:"chosen",name:"source",label:"Microphone",index:4,objectSerial:"99",isMonitor:false};
 const descriptor = {...identity,source,format:"s16le",sampleRate:44100,channels:2,channelMap:["front-left","front-right"],frameBytes:4,maxFrames:26460000};
@@ -67,6 +72,32 @@ describe("native capture protocol and ownership",()=>{
     opts.onSamples.mockImplementation(samples=>{events.push('samples');return samples.length;});
     const session=await beginNativeCapture(opts);await expect(session.stopAndDrain()).rejects.toThrow('source moved');
     expect(events).toEqual(['invalid','samples']);expect(api.cancel).not.toHaveBeenCalled();
+  });
+  it("says why the sound server ended a capture in words, never as the recorder's code",async()=>{
+    // Every short code the C recorder can fail with; the log keeps them.
+    const codes=[...new Set([...recorder.matchAll(/\bfail\([^,"]+,\s*"([a-z-]+)"\)/g)].map(match=>match[1]!))];
+    expect(codes).toEqual(expect.arrayContaining(["source-removed","audio-server-disconnected","capture-duration-deficit"]));
+    expect(codes.length).toBeGreaterThan(30);
+    const said=async(code:string)=>{
+      const during=mockApi();during.stop=vi.fn(async()=>({...receipt(),health:{healthy:false,reason:code}}));
+      const opts=callbacks(during),session=await beginNativeCapture(opts);
+      const ended=await session.stopAndDrain().then(()=>"",errorMessage);
+      expect(opts.onInterrupted).toHaveBeenCalledExactlyOnceWith(ended);
+      // A command that fails rejects with Rust's plain string.
+      const refused=mockApi();refused.begin=vi.fn(()=>Promise.reject(code));
+      expect(await beginNativeCapture(callbacks(refused)).then(()=>"",errorMessage)).toBe(ended);
+      invoked.mockRejectedValueOnce(code);
+      expect(await listNativeCaptureSources().then(()=>"",errorMessage)).toBe(ended);
+      return ended;
+    };
+    for(const code of codes)expect(await said(code)).toMatch(/^(The|VOCO) [^-]+\.$/);
+    expect(await said("source-removed")).toBe("The microphone disconnected or stopped capturing audio.");
+    expect(await said("capture-first-audio-timeout")).toBe("The microphone sent no audio.");
+    expect(await said("audio-server-disconnected")).toBe("The sound server stopped or restarted.");
+    expect(await said("capture-duration-deficit")).toBe("VOCO missed part of the audio.");
+    // What the recorder already says in a sentence stays as it is.
+    const sentence="VOCO couldn't verify the selected microphone. Choose it again in Settings.";
+    expect(await said(sentence)).toBe(sentence);
   });
   it("rejects delivery gaps and future ACKs",async()=>{
     for(const bad of [packet(1),packet(0,true,{blocks:[{sequence:2,frameStart:2,frames:2,byteOffset:0,byteLength:8}],receipt:{...receipt(),lastSequence:2,producedFrames:4}})]){
