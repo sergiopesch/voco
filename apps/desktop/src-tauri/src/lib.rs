@@ -2969,6 +2969,7 @@ pub fn run() -> Result<(), String> {
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
         warn!("Crash recovery is unavailable: {error}");
     }
+    update_install::clear_interrupted_install();
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
     confinement::note_startup();

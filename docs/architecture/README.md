@@ -706,6 +706,8 @@ install runs at a time, on its own thread, and reports each stage through
 `update_download.rs` fetches the three assets with libsoup, the HTTP client
 WebKit already links, following redirects by hand (`allowed_redirect`), with a
 30-second idle timeout and size limits, into `$XDG_STATE_HOME/voco/update/`.
+Every ending clears that folder, and `clear_interrupted_install` clears it as
+the installed VOCO starts, for an install that a quit or a crash interrupted.
 `cancel_update_install` cancels the `gio::Cancellable` under a waiting read,
 and counts until the password prompt: a Cancel chosen while the release is
 checked stops the install too, and from the prompt on it is refused. `update_verify.rs` holds the checks shared

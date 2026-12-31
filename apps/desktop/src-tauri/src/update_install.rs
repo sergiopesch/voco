@@ -404,6 +404,19 @@ fn emit(app: &tauri::AppHandle, event: InstallEvent) {
     }
 }
 
+/// VOCO starts: remove the download of an install that Quit, a crash or the
+/// end of the session interrupted. Only the installed VOCO installs, and it
+/// calls this with the instance lock held and before a window can ask for an
+/// install, so none is running.
+pub fn clear_interrupted_install() {
+    if std::env::current_exe().ok().as_deref() != Some(Path::new(INSTALLED_APP)) {
+        return;
+    }
+    if let Err(error) = update_download::clear_interrupted(&crate::xdg_state_home()) {
+        log::warn!("Couldn't remove the download of an interrupted update: {error}");
+    }
+}
+
 /// The whole install. True when it succeeded and VOCO should restart.
 fn run(app: &tauri::AppHandle, kind: PackageKind, version: Version, cancel: &Cancel) -> bool {
     let name = version.to_string();
