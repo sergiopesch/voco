@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { CheckResult, SayItButton, TaughtVersions, focusSayIt } from "./WordCheck";
 import { useWordCheck, type StartWordCheck } from "@/hooks/useWordCheck";
 import {
-  MY_WORDS_MAX_TERMS, myWordProblem, myWordsKey, tidyMyWord, versionsOf, withoutEntry, type Teaching,
+  MY_WORDS_MAX_TERMS, myWordProblem, rowKeys, tidyMyWord, versionsOf, withoutEntry, type Teaching,
 } from "@/lib/myWords";
 import type { HeardVersion } from "@/types";
 
@@ -27,6 +27,7 @@ export function MyWords({ words, heard, disabled, listeningElsewhere, onSave, on
   const check = useWordCheck(onStartCheck, onStopCheck);
   // While a check listens, the list it started with stays as it is.
   const frozen = disabled || check.active;
+  const keys = rowKeys(words);
 
   async function add() {
     const term = tidyMyWord(draft);
@@ -105,7 +106,7 @@ export function MyWords({ words, heard, disabled, listeningElsewhere, onSave, on
         {words.length ? (
           <ul className="voco-my-words__list" ref={listRef} aria-label="My words">
             {words.map((word, index) => (
-              <li key={myWordsKey(word)} data-checking={"entry" in check.state && check.state.entry === word}>
+              <li key={keys[index]} data-checking={"entry" in check.state && check.state.entry === word}>
                 <div className="voco-my-words__row">
                   <span className="voco-my-words__word">{word}</span>
                   <SayItButton state={check.state} entry={word} compact

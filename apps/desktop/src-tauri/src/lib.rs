@@ -756,19 +756,40 @@ fn apply_and_validate_patch(
     previous: &AppConfig,
     patch: AppConfigPatch,
 ) -> Result<AppConfig, String> {
+    // Normalize to NFC at the boundary where config enters Rust. The file's own
+    // list too: an accent it holds as a character of its own is no change.
+    let mut previous = previous.clone();
+    config::normalize_my_words(&mut previous);
     let mut config = previous.clone();
     patch.apply_to(&mut config);
-    // Normalize to NFC at the boundary where config enters Rust
     config::normalize_my_words(&mut config);
-    if previous.my_words != config.my_words {
+    // A list written by hand can break the rules in several places at once, so
+    // an entry or a version can go whatever is wrong with the rest.
+    let only_shorter = is_shortened(&previous.my_words, &config.my_words);
+    if !only_shorter {
         config::validate_my_words(&config.my_words)?;
     }
     // A version belongs to an entry, so removing the entry removes it in the
     // same patch.
     if previous.my_words != config.my_words || previous.my_words_heard != config.my_words_heard {
-        config::validate_my_words_heard(&config.my_words, &config.my_words_heard)?;
+        let only_shorter =
+            only_shorter && is_shortened(&previous.my_words_heard, &config.my_words_heard);
+        let check = |config: &AppConfig| {
+            config::validate_my_words_heard(&config.my_words, &config.my_words_heard)
+        };
+        if let Err(problem) = check(&config) {
+            if !only_shorter || check(&previous).is_ok() {
+                return Err(problem);
+            }
+        }
     }
     Ok(config)
+}
+
+/// Whether `list` is `previous`, or what is left of it with some items taken out.
+fn is_shortened<T: PartialEq>(previous: &[T], list: &[T]) -> bool {
+    let mut previous = previous.iter();
+    list.iter().all(|kept| previous.any(|item| item == kept))
 }
 
 fn persist_config_patch(
@@ -3765,6 +3786,84 @@ mod tests {
         let result = apply_and_validate_patch(&previous, patch).expect("should validate");
         assert_eq!(result.my_words, vec![nfc_expected]);
         assert_eq!(result.my_words_heard[0].writes, nfc_version_expected);
+    }
+
+    #[test]
+    fn a_list_written_by_hand_against_the_rules_can_be_shortened() {
+        let saving = |words: &[&str], heard: &[(&str, &str)]| AppConfigPatch {
+            my_words: PatchField::Set(words.iter().map(|word| word.to_string()).collect()),
+            my_words_heard: PatchField::Set(
+                heard
+                    .iter()
+                    .map(|(heard, writes)| config::HeardVersion {
+                        heard: heard.to_string(),
+                        writes: writes.to_string(),
+                    })
+                    .collect(),
+            ),
+            ..AppConfigPatch::default()
+        };
+        let written = |words: &[&str], heard: &[(&str, &str)]| {
+            let mut config = AppConfig::default();
+            saving(words, heard).apply_to(&mut config);
+            config
+        };
+
+        // Five more than the limit.
+        let names: Vec<String> = (0..105).map(|number| format!("Filler{number}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let long = written(&names, &[]);
+        let shorter = apply_and_validate_patch(&long, saving(&names[1..], &[])).unwrap();
+        assert_eq!(shorter.my_words, names[1..]);
+        let changed = [&names[1..], &["Kubernetes"]].concat();
+        for refused in [[&names[..], &["Kubernetes"]].concat(), changed] {
+            assert_eq!(
+                apply_and_validate_patch(&long, saving(&refused, &[])).unwrap_err(),
+                "My words holds at most 100 entries."
+            );
+        }
+
+        // Two entries and two versions VOCO can't use: each can go while the
+        // other is still there.
+        let entries = ["C++", "Siobhán", "naïve?"];
+        let versions = [
+            ("Shivon", "Siobhán"),
+            ("C plus.", "Siobhán"),
+            ("naive", "Zoë"),
+        ];
+        let wrong = written(&entries, &versions);
+        assert!(apply_and_validate_patch(&wrong, saving(&entries[1..], &versions)).is_ok());
+        assert!(apply_and_validate_patch(&wrong, saving(&entries, &versions[..2])).is_ok());
+        // VOCO still learns a version for an entry it can use.
+        let entries = &entries[..2];
+        assert!(
+            apply_and_validate_patch(&written(entries, &[]), saving(entries, &versions[..1]))
+                .is_ok()
+        );
+
+        // An allowed list stays one: an entry never leaves its versions behind.
+        let allowed = written(&["Siobhán", "GitHub"], &versions[..1]);
+        assert!(apply_and_validate_patch(&allowed, saving(&["Siobhán"], &versions[..1])).is_ok());
+        assert_eq!(
+            apply_and_validate_patch(&allowed, saving(&["GitHub"], &versions[..1])).unwrap_err(),
+            "\u{201c}Siobhán\u{201d} isn't in My words."
+        );
+    }
+
+    #[test]
+    fn my_words_written_by_hand_never_stop_another_setting_from_saving() {
+        // An accent typed as its own character, beside an entry VOCO can't use.
+        let previous = AppConfig {
+            my_words: vec!["Zoe\u{308}".to_string(), "C++".to_string()],
+            ..AppConfig::default()
+        };
+        let patch = AppConfigPatch {
+            onboarding_completed: PatchField::Set(true),
+            ..AppConfigPatch::default()
+        };
+        let saved = apply_and_validate_patch(&previous, patch).unwrap();
+        assert!(saved.onboarding_completed);
+        assert_eq!(saved.my_words, ["Zoë", "C++"]);
     }
 
     #[test]

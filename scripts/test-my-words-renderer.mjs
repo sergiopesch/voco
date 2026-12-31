@@ -228,6 +228,28 @@ try {
     assert.equal((await saves()).length, 0);
     results.push({ case: 'a-full-list', passed: true });
 
+    // A list written into the file by hand can hold what Settings refuses: one
+    // name twice or in two spellings, or a version twice. Each has its own row,
+    // and removing one leaves the others.
+    const byHand = ['Kubernetes', 'GitHub', 'Github', 'GitHub', 'C++'];
+    const twice = ['Gitthub', 'get hub', 'get hub'].map(heard => ({ heard, writes: 'GitHub' }));
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: byHand, myWordsHeard: twice });
+    assert.deepEqual(await entries(), byHand);
+    const learned = page.getByRole('group', { name: 'Versions VOCO learned for GitHub' });
+    await learned.getByRole('button', { name: 'Forget “Gitthub”' }).click();
+    await page.waitForFunction(() => window.store.getState().config.myWordsHeard.length === 2);
+    await learned.getByText('Gitthub', { exact: true }).waitFor({ state: 'detached' });
+    assert.equal(await learned.getByRole('button', { name: 'Forget “get hub”' }).count(), 2);
+    for (const [name, nth] of [['Kubernetes', 0], ['GitHub', 1], ['GitHub', 0]]) {
+        const left = await page.evaluate(() => window.config.myWords.length) - 1;
+        await page.getByRole('button', { name: `Remove ${name}`, exact: true }).nth(nth).click();
+        await page.waitForFunction(left => window.store.getState().config.myWords.length === left, left);
+        await page.waitForTimeout(100);
+        assert.deepEqual(await entries(), await page.evaluate(() => window.config.myWords), `The rows after removing ${name}`);
+    }
+    assert.deepEqual(await entries(), ['Github', 'C++']);
+    results.push({ case: 'a-list-written-by-hand', passed: true });
+
     assert.deepEqual(errors, []);
     await save('RESULTS.json', { passed: true, results, errors, mockedPlatform: true });
 }
