@@ -49,19 +49,21 @@ class UnitDropInTest(unittest.TestCase):
         self.packaged = config["bundle"]["linux"]["deb"]["files"]
         login = re.search(r'ENTRY_NAME: &str = "(.+)\.desktop"',
                           (ROOT / "apps/desktop/src-tauri/src/login_start.rs").read_text())[1]
-        self.launcher, self.login = "VOCO", escaped(login)
+        self.launcher, self.login, self.program = "VOCO", escaped(login), "voco"
 
     def test_the_memory_killer_takes_one_process_and_not_all_of_voco(self):
         for unit in (f"app-gnome-{self.launcher}-4242.scope", f"app-gnome-{self.login}-1430.scope",
                      f"app-cinnamon-{self.launcher}-4242.scope", f"app-cinnamon-{self.login}-1430.scope",
                      f"app-{self.launcher}-{HEX}.scope", f"app-{self.launcher}@{HEX}.service",
-                     f"app-{self.login}@{HEX}.service", f"app-{self.login}@autostart.service"):
+                     f"app-{self.login}@{HEX}.service", f"app-{self.login}@autostart.service",
+                     f"app-{self.program}-4242.scope"):
             with self.subTest(unit=unit):
                 self.assertEqual(policy(unit, self.packaged), "continue")
 
     def test_other_programs_keep_their_policy(self):
         for unit in ("app-gnome-org.example.Notes-4242.scope", f"app-org.example.Notes@{HEX}.service",
                      f"app-gnome-{self.launcher}\\x2dtools-4242.scope", "app-gnome-voco-4242.scope",
+                     f"app-{self.program}\\x2dtools-4242.scope",
                      "session-2.scope", "voco.service"):
             with self.subTest(unit=unit):
                 self.assertEqual(policy(unit, self.packaged), "stop")

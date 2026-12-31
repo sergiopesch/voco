@@ -94,7 +94,8 @@
           "/usr/lib/systemd/user/app-cinnamon-voco\\x2dlogin-.scope.d/voco.conf": "../../../packaging/systemd/voco-scope.conf",
           "/usr/lib/systemd/user/app-VOCO-.scope.d/voco.conf": "../../../packaging/systemd/voco-scope.conf",
           "/usr/lib/systemd/user/app-VOCO@.service.d/voco.conf": "../../../packaging/systemd/voco-service.conf",
-          "/usr/lib/systemd/user/app-voco\\x2dlogin@.service.d/voco.conf": "../../../packaging/systemd/voco-service.conf"
+          "/usr/lib/systemd/user/app-voco\\x2dlogin@.service.d/voco.conf": "../../../packaging/systemd/voco-service.conf",
+          "/usr/lib/systemd/user/app-voco-.scope.d/voco.conf": "../../../packaging/systemd/voco-scope.conf"
         }
       }
     }

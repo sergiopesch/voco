@@ -23,6 +23,9 @@ UNITS = (
     "app-VOCO-.scope", "app-VOCO@.service",
     # The start at login where systemd runs the startup entries, as in Plasma.
     "app-voco\\x2dlogin@.service",
+    # Fedora's Sway, whose helper (sway-systemd's assign-cgroups.py) moves a
+    # program there at its first window, by the name the window has.
+    "app-voco-.scope",
 )
 
 

@@ -96,8 +96,8 @@ runs `voco`. `npm run verify:devops` checks these fields.
 
 ## When memory runs out
 
-GNOME, KDE Plasma, and Cinnamon from 6.8 start each program in a systemd unit
-of its own. When memory runs out, Linux's memory killer ends one process, and
+GNOME, KDE Plasma, Cinnamon from 6.8 and Fedora's Sway put each program in a
+systemd unit of its own. When memory runs out, Linux's memory killer ends one process, and
 for a user's units systemd's `OOMPolicy` is `stop` unless the unit says
 otherwise: it then ends every other process of the unit. The speech worker holds
 about 1 GB, so it is a likely choice, and all of VOCO went with it without a
@@ -114,9 +114,12 @@ up to its `@`:
 | Cinnamon's, from 6.8 | `app-cinnamon-VOCO-<pid>.scope`, `app-cinnamon-voco\x2dlogin-<pid>.scope` | `app-cinnamon-VOCO-.scope.d`, `app-cinnamon-voco\x2dlogin-.scope.d` |
 | KDE Plasma's launchers | `app-VOCO-<id>.scope` or `app-VOCO@<id>.service` | `app-VOCO-.scope.d`, `app-VOCO@.service.d` |
 | systemd's startup entries, as in Plasma at login | `app-voco\x2dlogin@autostart.service` | `app-voco\x2dlogin@.service.d` |
+| Fedora's Sway, whose `sway-systemd` moves a program there at its first window | `app-voco-<pid>.scope` | `app-voco-.scope.d` |
 
 `scripts/unit_drop_ins.py` holds the list, `packaging/systemd/` the two files.
-Other sessions start VOCO in the login session's own scope, which systemd keeps.
+Xfce, MATE, Hyprland and Sway without that helper leave VOCO in the login
+session's own scope, which systemd keeps. A wrapper such as `uwsm app` names its
+units after the desktop too, and those have no drop-in.
 A VOCO started from a terminal is in the terminal's unit. The drop-ins don't
 reach `systemd-oomd`, which ends every process of a unit whatever its policy
 says, or the snap: snapd names the snap's scope and systemd reads no drop-in

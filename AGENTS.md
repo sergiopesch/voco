@@ -1192,8 +1192,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   `verify-rpm-package.sh` the built package. CI's Debian 13 and Fedora 44 jobs
   install the dependencies by those names (`scripts/distro-dependencies.py`) and
   run the speech runtime there; hosted CI never builds a package.
-- GNOME, KDE Plasma, and Cinnamon from 6.8 start VOCO in a systemd unit of its
-  own, and systemd's default for a user's units, `OOMPolicy=stop`, ends the whole
+- GNOME, KDE Plasma, Cinnamon from 6.8 and Fedora's Sway put VOCO in a systemd unit
+  of its own, and systemd's default for a user's units, `OOMPolicy=stop`, ends the whole
   unit once Linux's memory killer takes one of its processes: VOCO was gone
   without a word where it would have replaced a lost speech worker or window
   itself. The packages carry drop-ins with `OOMPolicy=continue` for exactly those
@@ -1201,7 +1201,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   systemd takes the setting only from a unit's creator or its files, never for a
   unit that runs, and a scope VOCO made for itself would lose the name the
   desktop and `activation.rs` know it by. Their names follow the names of
-  `VOCO.desktop` and `voco-login.desktop`: rename either entry and
+  `VOCO.desktop`, `voco-login.desktop` and the program: rename any of them and
   `scripts/unit_drop_ins.py` together.
 
 ### The snap
