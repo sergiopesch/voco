@@ -146,10 +146,8 @@ act on `Super+X`. On `Alt+D`, browsers jump to the address bar, so your words
 land there, and terminals delete a word. VOCO warns once per launch with
 **Your shortcut also reached the app**. If VOCO can't read any keyboard either, the shortcut does nothing, and shortly after VOCO starts
 it says **Your shortcut can't reach VOCO yet**. The snap can't read keyboards,
-so on Wayland its shortcut works only once GNOME holds it. Where VOCO watches
-the keys itself, it goes by a QWERTY keyboard: with a layout that has X or D
-elsewhere, such as Dvorak, its shortcut does nothing and another key starts
-dictation. Fix any of these in one of these ways:
+so on Wayland its shortcut works only once GNOME holds it. Fix either one of
+these ways:
 
 - On GNOME 46, 48, 50 or 51 with the `.deb` or RPM, choose **Enable live panel**
   on the **Help** page, or run `voco --setup-panel`. Then sign out and back in.
@@ -159,11 +157,17 @@ dictation. Fix any of these in one of these ways:
   **Change shortcut** and press other keys.
 - Elsewhere, bind a shortcut to `voco --toggle` in your desktop's keyboard
   settings. Once it has toggled VOCO, VOCO stops saying its shortcut can't
-  reach it. Where your app also receives VOCO's own shortcut, choose another
-  in VOCO first, none of these three, and bind that one.
+  reach it. Where your app also receives VOCO's own shortcut, first choose one
+  in VOCO other than `Super+X`, `Alt+D` and `Alt+Shift+D`, and bind that one.
 - With the `.deb` or RPM, add the
   [VOCO Dictation input source](install.md#ibus-input-source). It keeps the
   shortcut from supported text fields.
+
+Where VOCO watches the keys itself, it goes by their places on a QWERTY
+keyboard. If your layout has the shortcut's letter elsewhere, as Dvorak has X
+and D, the shortcut does nothing, and the key in the letter's QWERTY place starts
+dictation. Use the GNOME panel, or choose a shortcut in VOCO other than those
+three and bind it to `voco --toggle`.
 
 ## Words don't appear
 
