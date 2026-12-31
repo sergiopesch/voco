@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { nativeCaptureProblem } from "@/lib/dictationRecovery";
 
 export type CaptureBackendMode = "pending" | "webkit" | "native";
 
@@ -61,7 +62,8 @@ export async function nativeCaptureEnabled(): Promise<boolean> {
 }
 
 export async function listNativeCaptureSources(): Promise<NativeCaptureSourceList> {
-  const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources");
+  const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources")
+    .catch((error: unknown) => { throw new Error(nativeCaptureProblem(error)); });
   if (!result || typeof result.revision !== "string" || !Array.isArray(result.sources) ||
       result.sources.length > 256 ||
       (result.defaultSelectionToken !== null && typeof result.defaultSelectionToken !== "string")) {

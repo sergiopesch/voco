@@ -93,7 +93,9 @@ renderer stops draining for 5 seconds, and the next start or microphone list
 then takes its place; only VOCO's main page may call it. Rust records from its
 answer to a start on, so the renderer cancels a capture whose answer it
 refuses before it says the microphone didn't start, and one whose answer comes
-too late as soon as it comes.
+too late as soon as it comes. The recorder names its failures by codes, which
+Rust logs; `nativeCaptureProblem` in `dictationRecovery.ts` turns each into the
+sentence the person reads, which says what happened and what to do.
 
 Where the window records, the renderer captures through WebKit with an
 AudioWorklet. Three

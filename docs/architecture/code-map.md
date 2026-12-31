@@ -164,7 +164,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `browserStreamDelivery.test.ts` — Browser delivery and Stop.
 - `crashRecovery.ts` — `CrashJournal` and the Review commands.
 - `crashRecovery.test.ts` — Journal updates and failures.
-- `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit and error text helpers.
+- `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit, error text helpers and the sentence for each failure of native capture.
 - `dictationRecovery.test.ts` — Recovery helpers.
 - `dictationSession.ts` — Session state machine and a queued Stop.
 - `dictationSession.test.ts` — Session state machine.

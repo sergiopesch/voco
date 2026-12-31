@@ -271,7 +271,7 @@ static void stream_state(pa_stream*s,void*data) {
             }
             if(!spec||!map||spec->format!=PA_SAMPLE_S16LE||spec->rate!=44100||spec->channels!=2||
                map->channels!=2||map->map[0]!=PA_CHANNEL_POSITION_FRONT_LEFT||map->map[1]!=PA_CHANNEL_POSITION_FRONT_RIGHT) {
-                fail(p,"The sound server couldn't provide the required audio format (16-bit stereo at 44,100 Hz).");
+                fail(p,"The sound server couldn't provide the required audio format (16-bit stereo at 44,100 Hz). Try another input in Settings.");
                 break;
             }
             const pa_buffer_attr *attrs=pa_stream_get_buffer_attr(s);

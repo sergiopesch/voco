@@ -235,6 +235,8 @@ the rest of the recording:
 | Cause | What to do |
 | --- | --- |
 | The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
+| The sound server stopped or restarted | Check that sound works in other apps, then start again. |
+| VOCO couldn't keep up with the microphone | Close busy programs, then start again. |
 | Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. A program that gets busy while you dictate can still slow it too much. If it happens again, close busy programs. |
 | The speech model took more than 30 seconds to start | Start again. VOCO loads the speech model when it starts, which takes longer on a busy computer. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | Recognition revised words it had already given | Start again. |
@@ -267,6 +269,9 @@ the rest, the text is in [Review](everyday-use.md#review).
 | **Microphone setup required** after a microphone failed or was unplugged | VOCO stopped using the microphone you chose. Choose one again on the **Settings** page. |
 | **Source selection is stale** | The microphone list changed since Settings showed it. Choose **Refresh devices**, then pick the microphone again. |
 | **VOCO couldn't verify the selected microphone.** | VOCO stopped before recording because the sound server didn't confirm the input. In **Settings**, choose **Refresh devices** and select the microphone again. |
+| **The microphone disconnected or changed.** or **The microphone didn't start in time.** | Check its connection and your sound settings, then start again. If VOCO then asks you to choose a microphone, choose one on the **Settings** page. |
+| **The sound server stopped or restarted.** | VOCO couldn't reach PipeWire's PulseAudio service. If sound doesn't work in other apps either, sign out and back in. |
+| **VOCO couldn't use the microphone.** | Start again. If it doesn't help, quit VOCO and open it again. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log), which names the failure. |
 | **The sound server couldn't provide the required audio format** | Try another input in **Settings**. The sound server needs to supply 16-bit stereo at 44,100 Hz to VOCO. It can convert a mono microphone or a different sample rate. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |
 | In an X11 session, VOCO hears nothing or stops listening by itself, and your sound server is PipeWire | VOCO records by itself there. Start it once with `VOCO_WINDOW_CAPTURE=1 voco`, which lets its window record as it does with PulseAudio itself, and tell us what happened with Help's **Report a problem**. |

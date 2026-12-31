@@ -278,12 +278,20 @@ async fn perform(window: WebviewWindow, operation: Operation) -> Result<Response
             let decode_error =
                 |e: serde_json::Error| format!("Invalid native capture request: {e}");
             match operation {
-                Operation::List => json(service.list_sources()?),
+                // The person reads a sentence (dictationRecovery.ts), so the
+                // recorder's own name for a failure is kept here. It names no
+                // audio, text or device.
+                Operation::List => json(service.list_sources().inspect_err(|reason| {
+                    log::warn!("Native capture couldn't list the microphones: {reason}")
+                })?),
                 Operation::Select(token, acknowledged) => {
                     json(service.select_source(token, acknowledged)?)
                 }
                 Operation::Begin(request) => {
-                    json(service.begin(serde_json::from_value(request).map_err(decode_error)?)?)
+                    let request = serde_json::from_value(request).map_err(decode_error)?;
+                    json(service.begin(request).inspect_err(|reason| {
+                        log::warn!("Native capture couldn't start: {reason}")
+                    })?)
                 }
                 Operation::Drain(request) => service
                     .drain(serde_json::from_value(request).map_err(decode_error)?)

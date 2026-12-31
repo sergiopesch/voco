@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { defaultSourceStep, type NativeCaptureSource, type NativeCaptureSourceList } from "@/lib/nativeCaptureSettings";
+import { describe, expect, it, vi } from "vitest";
+const ipc = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc }));
+import { defaultSourceStep, listNativeCaptureSources, type NativeCaptureSource, type NativeCaptureSourceList } from "@/lib/nativeCaptureSettings";
 
 const builtIn: NativeCaptureSource = {
   selectionToken: "token-built-in", name: "built-in", label: "Digital Microphone", index: 1, objectSerial: "59", isMonitor: false,
@@ -38,5 +40,16 @@ describe("the microphone of a start with none chosen", () => {
     expect(defaultSourceStep(list(null), builtIn)).toEqual({ kind: "unavailable" });
     expect(defaultSourceStep(list("token-monitor"), builtIn)).toEqual({ kind: "unavailable" });
     expect(defaultSourceStep(list("token-built-in", [{ ...builtIn, objectSerial: null }, headset]), headset)).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("the microphone list", () => {
+  // Every start asks for it first, and Settings shows it.
+  it("says in a sentence why it can't be read", async () => {
+    ipc.mockRejectedValueOnce("Existing per-user Pulse socket unavailable");
+    await expect(listNativeCaptureSources()).rejects.toThrow(
+      "The sound server stopped or restarted. Check that sound works in other apps, then try again.");
+    ipc.mockRejectedValueOnce("source-list-failed");
+    await expect(listNativeCaptureSources()).rejects.toThrow("VOCO couldn't use the microphone. Try again.");
   });
 });

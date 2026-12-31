@@ -271,6 +271,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   before it says the microphone didn't start, and one whose answer comes too
   late as soon as it comes. One nobody drained for its 5 s lease gives way to
   the next start.
+- Native capture names its failures by codes, for the log. The person reads the
+  sentence `nativeCaptureProblem` (`dictationRecovery.ts`) has for each, which
+  says what happened and what to do: give a new code its sentence there.
 - Audio from the unverified ScriptProcessor fallback never enters automatic
   delivery.
 - VOCO never recognizes audio a second time. A failed recording notifies and

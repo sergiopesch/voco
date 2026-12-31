@@ -63,7 +63,7 @@ try {
           if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};return window.catalog.sources.find(source=>source.selectionToken===args.selectionToken)??window.source;}
           if(name==='native_capture_begin') {
             if(window.deferBegin) await new Promise((resolve,reject)=>{window.rejectBegin=reject;});
-            if(!window.allowBegin)throw Error('Native source unavailable');
+            if(!window.allowBegin)throw Error('source-removed');
             window.captureIdentity={captureId:'capture-'+args.request.sessionId,sessionId:args.request.sessionId,generation:args.request.generation};window.stopped=false;window.ack=0;
             return {...window.captureIdentity,source:window.catalog.sources.find(source=>source.selectionToken===args.request.selectionToken)??window.source,format:'s16le',sampleRate:44100,channels:2,channelMap:['front-left','front-right'],frameBytes:4,maxFrames:26460000};
           }
@@ -553,7 +553,7 @@ try {
     await page.evaluate(()=>{window.catalogBefore=window.catalog;window.catalog={revision:'r2',sources:[],defaultSelectionToken:null};});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);assert.equal(await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),false);await noCapture();record(expected[11]);
     await page.evaluate(()=>window.catalog=window.catalogBefore);await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>=4);await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
     await page.evaluate(()=>window.catalog={revision:'r3',sources:[],defaultSelectionToken:null});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).waitFor();await noCapture();assert.equal((await state()).ready,false);record(expected[12]);
-    await page.evaluate(()=>window.catalogError='Source server unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.getByText('Source server unavailable',{exact:true}).waitFor();assert.equal((await state()).mode,'native');await noCapture();record(expected[13]);
+    await page.evaluate(()=>window.catalogError='audio-server-disconnected');await page.getByRole('button',{name:'Refresh devices'}).click();await page.getByText('The sound server stopped or restarted. Check that sound works in other apps, then try again.',{exact:true}).waitFor();assert.equal((await state()).mode,'native');await noCapture();record(expected[13]);
     expected.push('native-settings-without-preview');record('native-settings-without-preview');
     const originalExpected=[...expected];
     const readinessCases = [];
@@ -604,7 +604,7 @@ try {
         assert.equal(proof.streamRequests - streamsBefore, microphoneFailure && backend === 'webkit' ? 1 : 0);
         assert.equal(proof.selected, backend === 'native' && !microphoneFailure ? 'token-1' : null);
         if (microphoneFailure) {
-          assert.ok(proof.error.includes(backend === 'native' ? 'Native source unavailable' : 'Initial preview failure'));
+          assert.ok(proof.error.includes(backend === 'native' ? 'The microphone disconnected or changed. Check its connection, then try again.' : 'Initial preview failure'));
         } else {
           assert.equal(proof.error, null);
           assert.equal(proof.notice, 'Fixture ' + failure + ' unavailable');
@@ -666,7 +666,7 @@ try {
       }));
       const captureFailure = failure === 'microphone' || failure === 'audio-context';
       const expectedError = { ownership: 'Browser field could not be verified', lease: 'Browser did not issue a field lease',
-        broker: 'Fixture browser connection unavailable', microphone: backend === 'native' ? 'Native source unavailable' : 'Initial preview failure',
+        broker: 'Fixture browser connection unavailable', microphone: backend === 'native' ? 'The microphone disconnected or changed. Check its connection, then try again.' : 'Initial preview failure',
         'audio-context': 'Fixture capture context unavailable' }[failure];
       assert.equal(proof.nativeBegins, failure === 'microphone' && backend === 'native' ? 1 : 0);
       assert.equal(proof.streamRequests - streamsBefore, failure === 'microphone' && backend === 'webkit' ? 1 : 0);
@@ -890,8 +890,8 @@ try {
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>typeof window.rejectBegin==='function');
     // Ownership fault injection, not an enabled UI selection during startup.
-    await page.evaluate(()=>{window.newerSource={...window.source,selectionToken:'token-newer',index:63,objectSerial:'63'};window.store.getState().setNativeCaptureSource(window.newerSource);window.rejectBegin(Error('Late old begin rejection'));});
-    await page.waitForFunction(()=>window.store.getState().error?.includes('Late old begin rejection'));
+    await page.evaluate(()=>{window.newerSource={...window.source,selectionToken:'token-newer',index:63,objectSerial:'63'};window.store.getState().setNativeCaptureSource(window.newerSource);window.rejectBegin(Error('Native startup deadline exceeded'));});
+    await page.waitForFunction(()=>window.store.getState().error?.includes('The microphone didn\'t start in time.'));
     assert.equal((await state()).source.selectionToken,'token-newer');assert.equal((await state()).ready,true);
     assert.equal((await state()).streams,0);assert.equal((await state()).enums,0);
     expected.push('late-begin-rejection-preserves-newer-source-ownership-fault');record(expected.at(-1));
