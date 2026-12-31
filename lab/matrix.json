@@ -438,11 +438,11 @@
   ]
  },
  {
-  "name": "Half-hour dictation: Ubuntu 24.04 GNOME Wayland",
+  "name": "Past the ten-minute limit: Ubuntu 24.04 GNOME Wayland",
   "distro": "ubuntu2404",
   "session": "wayland",
   "package": "deb",
-  "rounds": 25,
+  "rounds": 10,
   "perf": 1,
   "plan": [
    "marathon",
@@ -450,11 +450,11 @@
   ]
  },
  {
-  "name": "Half-hour dictation: Fedora 44 GNOME Wayland",
+  "name": "Past the ten-minute limit: Fedora 44 GNOME Wayland",
   "distro": "fedora44",
   "session": "wayland",
   "package": "rpm",
-  "rounds": 25,
+  "rounds": 10,
   "plan": [
    "marathon",
    "idle"

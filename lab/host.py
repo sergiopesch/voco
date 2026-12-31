@@ -333,6 +333,7 @@ def press(name, seconds=20):
     if LAB.get("package") == "snap": return click_words(name, seconds)
     rc, out = me(f"python3 ~/guest/ax.py press voco {shlex.quote(name)} {seconds}", seconds + 20); log("press", name, "->", out)
     return rc == 0 or click_words(name)
+PLACES = {}
 def click_words(name, seconds=25, find=False):
     """Finds a button by its words on the screen, where its program shows AT-SPI nothing, as VOCO's snap does."""
     end, want, said = time.monotonic() + seconds, name.lower().split(), ""
@@ -346,7 +347,7 @@ def click_words(name, seconds=25, find=False):
                 if [r[11].strip().lower() for r in rows[i:i + len(want)]] == want:
                     l, t, w, h = map(int, rows[i][6:10]); x, y = (l + w // 2) * 100 // scale, (t + h // 2) * 100 // scale
                     if find: return x, y
-                    q.click(x, y); log("clicked", name, "at", x, y, "scale", scale); return True
+                    PLACES[name] = (x, y); q.click(x, y); log("clicked", name, "at", x, y, "scale", scale); return True
             # A picture beside a button's words can hide one of them from the reader: its first word alone, when only one is there.
             first = [r for r in rows if r[11].strip().lower() == want[0]]
             if len(want) > 1 and len(first) == 1 and time.monotonic() > end - seconds / 2:
@@ -374,7 +375,9 @@ def setup(started=True):
     ok = ok and press("Start test", 40)
     if ok:
         time.sleep(1.2); play(REPO / "tests/fixtures/speech" / CLIPS[LONGER[0]]["file"]).wait(); time.sleep(.5)
-        ok = press("Finish test"); time.sleep(3); log("after the voice test\n" + names()); q.shot("setup-2")
+        ok = press("Finish test")
+        if not ok and "Start test" in PLACES: q.click(*PLACES["Start test"]); ok = True; log("clicked where Start test was: the same button") # Its dark words are the ones the reader misses.
+        time.sleep(3); log("after the voice test\n" + names()); q.shot("setup-2")
         ok = ok and press("Continue", 30) and press("Skip for now", 30); time.sleep(1.5); log("last screen\n" + names()); q.shot("setup-3")
         if asks and ok and press("Allow typing", 5): allow_typing(); q.shot("setup-4")
         ok = ok and (press("Done", 15) or press("Check desktop setup", 5) and press("Done", 10))
@@ -628,12 +631,21 @@ def marathon():
     """One dictation far longer than the usual, then words around a long silence and around noise."""
     if not open_terminal(): return
     rounds = LAB.get("rounds", 3); wav, ref = joined(ALL * rounds, "marathon"); seconds = 71 * rounds
+    limit = 600; over = seconds > limit + 60; m0 = mark()
     before = terminal_text(); s0 = stats(); KEY(); time.sleep(.8); live0 = recording(); p = play(wav); t0 = time.monotonic(); trace = []
     while p.poll() is None:
         time.sleep(30); trace.append((int(time.monotonic() - t0), len(terminal_text()) - len(before), recording()))
         if len(trace) % 4 == 0: log("marathon", trace[-1], stats())
-    time.sleep(.7); live1 = recording(); KEY(); t1 = time.monotonic(); after = settle(terminal_text, before, seconds=45); got = after[len(before):]; e = wer(ref, got)
-    check(f"marathon: one dictation of {seconds} s", live0 and live1 and e <= .1 and "[2~" not in got, f"wer={e:.3f} live at the start={live0} at the end={live1} words={len(words(got))} of {len(words(ref))} (seconds, characters, recording)={trace} | before: {s0} | after: {stats()}")
+    time.sleep(.7); live1 = recording()
+    if not over: KEY()
+    after = settle(terminal_text, before, seconds=45); got = after[len(before):]
+    if over: # Ten minutes is VOCO's documented limit: what was said in them must be there, and VOCO must say that it stopped.
+        n = len(words(got)); e = wer(" ".join(words(ref)[:n]), got); told = notices(m0)
+        check(f"marathon: a dictation past the ten-minute limit holds the ten minutes", live0 and not live1 and n > 1000 and e <= .1 and "[2~" not in got, f"wer={e:.3f} words={n} recording at the end={live1} (seconds, characters, recording)={trace[-12:]} | before: {s0} | after: {stats()}")
+        check("marathon: VOCO says that the dictation ended at its limit", any("minutes" in x for x in told), str(told))
+        good("marathon: the next dictation after the limit") or good("marathon: the second dictation after the limit")
+    else:
+        e = wer(ref, got); check(f"marathon: one dictation of {seconds} s", live0 and live1 and e <= .1 and "[2~" not in got, f"wer={e:.3f} live at the start={live0} at the end={live1} words={len(words(got))} of {len(words(ref))} (seconds, characters, recording)={trace} | before: {s0} | after: {stats()}")
     if e > .1: log("marathon tail:", repr(got[-600:]))
     ref2 = CLIPS[SHORT[0]]["reference"] + " " + CLIPS[LONGER[0]]["reference"]
     for label, quiet in (("90 s of silence", None), ("60 s of room noise", "noise")):
@@ -790,10 +802,25 @@ def layout():
         set_(l); time.sleep(4); old = KEY; KEY = lambda: q.chord(chord)
         try: good(f"layout: {label}") or good(f"layout: {label}, second try")
         finally: stop_now(); KEY = old
+    if DE == "gnome": # A shortcut of the desktop's own, to tell VOCO's faults from the desktop's.
+        k = "org.gnome.settings-daemon.plugins.media-keys"; at = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/labcontrol/"; had = me(f"gsettings get {k} custom-keybindings")[1].strip().splitlines()[-1]
+        for a, v in (("name", "lab"), ("command", "sh -c 'echo x >> /tmp/lab-control'"), ("binding", "<Super>y")): me(f"gsettings set {k}.custom-keybinding:{at} {a} {shlex.quote(v)}")
+        me(f"gsettings set {k} custom-keybindings {shlex.quote((had[:-1] + ', ' if had.startswith('[') and had != '[]' else '[') + repr(at) + ']')}"); time.sleep(3)
+    def control(label, chord):
+        if DE != "gnome": return
+        n = lambda: int(me("cat /tmp/lab-control 2>/dev/null | wc -l")[1].split()[-1]); a = n(); q.chord(chord); time.sleep(1.5); b = n()
+        check(f"layout: the desktop's own shortcut Super+Y {label}", None, f"ran {b - a} times; keyboard: {me('gsettings get org.gnome.desktop.input-sources sources; gsettings get org.gnome.desktop.input-sources mru-sources; gsettings get org.gnome.desktop.input-sources xkb-options')[1]!r}")
+    control("on the US layout", "meta_l+y")
     under("Super+X on a German keyboard", ["de"], "meta_l+x")
     under("Super+X on a French keyboard", ["fr"], "meta_l+x")
     under("Super+X on Dvorak, where X is the key marked B", ["us+dvorak"], "meta_l+b")
+    control("on Dvorak, where Y is the key marked T", "meta_l+t")
     under("Super+X with Russian first and English second", ["ru", "us"], "meta_l+x")
+    control("with Russian first and English second", "meta_l+y")
+    under("Super+X with Russian alone", ["ru"], "meta_l+x")
+    if DE == "gnome":
+        set_(["us", "ru"]); time.sleep(3); b = terminal_text(); q.chord("meta_l+spc"); time.sleep(2); q.chord("x"); time.sleep(.6); log("after Super+Space the X key types", repr(terminal_text()[len(b):]))
+        good("layout: Super+X with English first, after switching to Russian") or good("layout: Super+X with English first, after switching to Russian, second try"); control("with English first, after switching to Russian", "meta_l+y"); stop_now()
     set_(["us"]); time.sleep(4); good("layout: a dictation works with the US layout back")
 
 
