@@ -159,6 +159,12 @@ these ways:
   [VOCO Dictation input source](install.md#ibus-input-source). It keeps the
   shortcut from supported text fields.
 
+On Ubuntu 24.04 with GNOME on Wayland, `Super+X` types a letter instead of
+starting VOCO while a layout without Latin letters is on, such as Russian or
+Greek. Ubuntu 24.04's input method takes Super with a letter before GNOME looks
+for a shortcut, so other shortcuts of that kind stop too. Choose `Alt+D` or
+`Alt+Shift+D`, which still work there.
+
 ## Words don't appear
 
 - Click in the field before you start. VOCO pastes into the window that has
