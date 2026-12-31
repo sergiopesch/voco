@@ -188,9 +188,10 @@ the worker's threads that recognize. An app that gets busy during a dictation
 then no longer holds recognition back, however many processors it keeps busy. A
 nice level doesn't count against work that systemd gives a processor share of
 its own, such as a system service; beside that, the single thread keeps up.
-Under KDE Plasma each app has such a share, so VOCO asks the user's systemd to
-move the worker into a unit of its own, `voco-speech-<pid>.scope`, with a share
-ten times as large, which ends with the worker.
+Where each app of the session has such a share too, as on Fedora but
+not on Debian or Ubuntu, VOCO asks the user's systemd to move the worker into a unit
+of its own, `voco-speech-<pid>.scope`, with a share ten times as large, which ends
+with the worker.
 Where RealtimeKit is missing or refuses, and in the snap, which can't reach it,
 the worker runs with the usual priority.
 

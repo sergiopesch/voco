@@ -9,11 +9,11 @@
 //! the same user. Where it is missing or refuses, the worker keeps the usual
 //! priority. The strict snap can't reach it and never asks.
 //!
-//! A priority counts only among the programs of one control group. Where the
-//! desktop gives each app a processor share of its own, as KDE Plasma does,
-//! every app gets the same however urgent its work is: beside four busy ones
-//! VOCO got a fifth of the processors. There the user's systemd moves the
-//! worker into a unit of its own with a larger share.
+//! A priority counts only among the programs of one control group. Where each
+//! app of the session has a processor share of its own, as on Fedora but
+//! not on Debian or Ubuntu, every app gets the same however urgent its work is:
+//! beside four busy ones VOCO got a fifth of the processors. There the user's
+//! systemd moves the worker into a unit of its own with a larger share.
 
 use std::path::Path;
 
