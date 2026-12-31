@@ -1139,11 +1139,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   script failed, and `dnf reinstall` installs nothing where that release isn't
   installed. Decide again before APT's second run under sudo-rs.
 - What would make an installation pointless stops the installer before the
-  download: a system VOCO can't run on, an account that may not use `sudo`, and
-  VOCO's snap. Outside the person's own desktop session (root, SSH, a text
-  console) it ends after the installation, with status 0. It never ends a VOCO
-  that still runs from the replaced program: each of its endings says to quit it.
-  Run by `sh`, it continues in bash.
+  download: a system VOCO can't run on, an account that isn't allowed to use
+  `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
+  text console) it ends after the installation, with status 0. It never ends a
+  VOCO that still runs from the replaced program: each of its endings says to
+  quit it. Run by `sh`, it continues in bash.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks

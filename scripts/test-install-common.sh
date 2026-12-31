@@ -311,7 +311,7 @@ for answer in '' 'sudo: a password is required' 'sudo: interactive authenticatio
 done
 for answer in 'Sorry, user fixture may not run sudo on fixture.' "sudo: I'm sorry fixture. I'm afraid I can't do that"; do
   if sudo_rights "${answer}"; then fail "'${answer}' was not understood"; fi
-  [[ "${VOCO_SUDO_ERROR}" == *"usermod -aG sudo $(id -un)."* ]] || fail "No remedy for an account without sudo rights"
+  [[ "${VOCO_SUDO_ERROR}" == "Your account isn't allowed to use sudo,"*"usermod -aG sudo $(id -un)."* ]] || fail "No remedy for an account without sudo rights"
 done
 if sudo_rights 'Sorry, user fixture may not run sudo on fixture.' dnf; then fail "Fedora's account was accepted"; fi
 [[ "${VOCO_SUDO_ERROR}" == *"usermod -aG wheel $(id -un)."* ]] || fail "Fedora's group for administrators is wheel"

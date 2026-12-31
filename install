@@ -183,7 +183,7 @@ voco_check_sudo_rights() {
   answer="$(LC_ALL=C sudo -n -v 2>&1)" && return 0
   if [[ "${answer}" == *"may not run sudo"* || "${answer}" == *"I'm afraid I can't do that"* ]]; then
     if [[ "${VOCO_PACKAGE_MANAGER}" == dnf ]]; then group=wheel; fi
-    VOCO_SUDO_ERROR="Your account may not run sudo, which VOCO needs to install. Ask an administrator, or as root (su -) run: usermod -aG ${group} $(id -un). Then sign out and back in, and run the installer again."
+    VOCO_SUDO_ERROR="Your account isn't allowed to use sudo, and VOCO needs it to install. Ask an administrator, or as root (su -) run: usermod -aG ${group} $(id -un). Then sign out and back in, and run the installer again."
     return 1
   fi
 }
