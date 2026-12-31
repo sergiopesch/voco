@@ -24,6 +24,8 @@ static STARTED_WITH: OnceLock<libc::rlimit> = OnceLock::new();
 
 /// Call it first of all. Every process VOCO starts takes the limit over.
 /// `VOCO_DEV_CORE_DUMPS=1` keeps the system's own handling, for a developer.
+/// It fails where an administrator allows no core dumps at all, a hard limit of
+/// 0: then none is written to a file, but such a program is still handed one.
 pub fn refuse() -> io::Result<()> {
     if std::env::var_os("VOCO_DEV_CORE_DUMPS").is_some_and(|value| value == "1") {
         return Ok(());
@@ -86,7 +88,11 @@ mod tests {
             command
         };
         let before = soft_limit_of(&mut limits());
-        refuse().unwrap();
+        if let Err(error) = refuse() {
+            // Where the highest limit allowed is 0, nothing can set it to 1.
+            assert_eq!((error.raw_os_error(), &*before), (Some(libc::EINVAL), "0"));
+            return;
+        }
         assert_eq!(soft_limit_of(&mut limits()), "1");
         let mut opened = limits();
         allow_again(&mut opened);

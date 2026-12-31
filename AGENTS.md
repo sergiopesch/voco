@@ -1130,7 +1130,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   VOCO starts takes it over; 0 wouldn't stop systemd-coredump or Apport. Never
   replace it with an empty `/proc/self/coredump_filter`: a dump always has the
   threads' registers, which held a whole dictated phrase, and the snap may not
-  write that file. `VOCO_DEV_CORE_DUMPS=1` keeps the dumps.
+  write that file. Where an administrator set the hard limit to 0, nothing can
+  set 1: VOCO logs that, and such a program still gets a crash's memory.
+  `VOCO_DEV_CORE_DUMPS=1` keeps the dumps.
 - The developer capture audit needs all three flags (`VOCO_DEV_NATIVE_CAPTURE`,
   `VOCO_DEBUG_CAPTURE_AUDIO`, `VOCO_DEBUG_NATIVE_CAPTURE`) and completed private
   bundles; wait for their COMMIT receipts before ending an audited test process.
