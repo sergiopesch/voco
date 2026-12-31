@@ -487,7 +487,7 @@ voco_ui_pause
             env.pop('NO_COLOR',None)
             code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
             self.assertEqual(code,0,output)
-            self.assertIn(b'ORDINARY APT: apt-get install -y -- /synthetic.deb',output)
+            self.assertIn(b'ORDINARY APT: apt-get install --reinstall -y -- /synthetic.deb',output)
 
     def test_sudo_rs_keeps_the_display_and_apt_never_reads_the_terminal(self):
         # sudo-rs runs a piped APT in the background of its pty, where the first

@@ -47,7 +47,10 @@ voco_install_deb_package() {
   VOCO_INSTALL_ERROR=""
   deb_file="$(realpath -- "${deb_file}")" || return 1
   packages=("${deb_file}")
-  local -a install_command=(sudo apt-get install -y --)
+  # --reinstall changes only what APT does when this release is installed already:
+  # it puts the package's files back, where a plain install leaves a broken
+  # installation as it is and reports success.
+  local -a install_command=(sudo apt-get install --reinstall -y --)
   if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt); fi
   if ! "${install_command[@]}" "${packages[@]}"; then
     VOCO_INSTALL_ERROR="APT could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
@@ -149,10 +152,15 @@ voco_install_rpm_package() {
 
   VOCO_INSTALL_ERROR=""
   rpm_file="$(realpath -- "${rpm_file}")" || return 1
+  # As with APT's --reinstall, put back the files of a release that is installed
+  # already. DNF has its own command for that, which installs nothing new.
+  local action=install
+  if voco_verify_installed_rpm "${expected_version}" "${expected_architecture}"; then action=reinstall; fi
+  VOCO_INSTALL_ERROR=""
   # No "--" here: DNF 5 refuses it as an unknown argument. The path is absolute,
   # so DNF can't read it as an option.
-  local -a install_command=(sudo dnf install -y)
-  if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf); fi
+  local -a install_command=(sudo dnf "${action}" -y)
+  if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf "${action}"); fi
   if ! "${install_command[@]}" "${rpm_file}"; then
     VOCO_INSTALL_ERROR="DNF could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
     return 1

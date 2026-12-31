@@ -835,14 +835,14 @@ voco_system_name() {
 
 voco_run_apt() {
   local result=0 sudo_rs=false
-  local wrapper='exec 3>&1 1>&2; exec apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 install -y -- "$@"'
+  local wrapper='exec 3>&1 1>&2; exec apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 install --reinstall -y -- "$@"'
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
   local -a statuses
   # Minimal systems use APT's own presentation until Python is installed. There
   # is never a download/install of a framework just to display progress.
   if [[ "$VOCO_TERMINAL_MOTION" != true || ! -t 0 ]] || ! command -v python3 >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y -- "$@"
+    sudo apt-get install --reinstall -y -- "$@"
     return $?
   fi
   # sudo-rs, Ubuntu 26.04's sudo, runs a command whose output feeds a pipe in
@@ -854,7 +854,7 @@ voco_run_apt() {
   # the terminal, where it can ask.
   if sudo --version 2>/dev/null | grep -q '^sudo-rs'; then
     sudo_rs=true
-    wrapper='exec 3>&1 1>&2 </dev/null; exec env DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y -- "$@"'
+    wrapper='exec 3>&1 1>&2 </dev/null; exec env DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --reinstall -y -- "$@"'
   fi
   if ! sudo -n -v >/dev/null 2>&1; then
     voco_ui_release
@@ -865,7 +865,7 @@ voco_run_apt() {
   # owners to broaden permissions just for presentation.
   if ! sudo -n -l -- sh -c "$wrapper" voco-apt "$@" >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y -- "$@"
+    sudo apt-get install --reinstall -y -- "$@"
     return $?
   fi
   voco_ui_release
@@ -893,7 +893,7 @@ voco_run_apt() {
   voco_ui_release
   if (( result != 0 )) && [[ "$sudo_rs" == true ]]; then
     dim 'VOCO · APT runs again here, where it can ask you.'
-    sudo apt-get install -y -- "$@"
+    sudo apt-get install --reinstall -y -- "$@"
     result=$?
   fi
   if (( result != 0 )); then
@@ -910,6 +910,7 @@ voco_run_dnf() {
   if ! sudo -n -v >/dev/null 2>&1; then
     dim "VOCO · $(voco_system_name) needs your permission to install."
   fi
-  # Absolute paths only: DNF 5 refuses the "--" that would end the options.
-  sudo dnf install -y "$@"
+  # "install" or "reinstall", then absolute paths only: DNF 5 refuses the "--"
+  # that would end the options.
+  sudo dnf "$1" -y "${@:2}"
 }

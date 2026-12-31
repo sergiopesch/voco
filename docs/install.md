@@ -46,7 +46,8 @@ The installer asks for your password when APT or DNF needs it, and:
 3. Checks the list's signature with the release key built into the installer,
    then the package's checksum. If a check fails, it installs nothing.
 4. Installs the package with APT or DNF, then checks that exactly this release
-   is installed.
+   is installed. Over the same release it installs the package again, which puts
+   back any file that is missing or damaged.
 5. Runs `voco --check-desktop-input` to check [desktop input](#desktop-input).
 6. Runs `voco --setup-panel`, which on GNOME 46, 48, 50 and 51 turns on the
    [VOCO panel](#gnome-panel) for your account.

@@ -98,8 +98,9 @@ for session in x11 wayland; do
   export XDG_SESSION_TYPE="$session"
   voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
     fail "APT install was rejected: ${VOCO_INSTALL_ERROR}"
-  grep -Eq "install -y -- ${MOCK_DEB}\$" "${MOCK_PACKAGE_LOG}" ||
-    fail "installer did not ask APT to resolve exactly the local package"
+  # --reinstall, or APT leaves a broken installation of this release as it is.
+  grep -Fxq $'apt-get\tinstall --reinstall -y -- '"${MOCK_DEB}" "${MOCK_PACKAGE_LOG}" ||
+    fail "installer did not ask APT to resolve exactly the local package, reinstalling it"
   if grep -q '^dpkg\s' "${MOCK_PACKAGE_LOG}"; then
     fail "installer bypassed APT dependency resolution"
   fi
@@ -188,6 +189,16 @@ voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECT
   fail "DNF install was rejected: ${VOCO_INSTALL_ERROR}"
 grep -Fxq $'dnf\tinstall -y '"${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
   fail "installer did not ask DNF to resolve exactly the local RPM"
+# DNF calls an installed release done, whatever its files: only "reinstall" puts
+# them back, and only when exactly that release is installed.
+for installed in '2026.0.20-1 install' "${MOCK_EXPECTED_VERSION} reinstall"; do
+  reset_mock_rpm_case
+  printf '%s\t%s\n' "${installed% *}" "${MOCK_EXPECTED_ARCHITECTURE}" > "${MOCK_PACKAGE_STATE}"
+  voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
+    fail "DNF install over ${installed% *} was rejected: ${VOCO_INSTALL_ERROR}"
+  grep -Fxq $'dnf\t'"${installed#* } -y ${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
+    fail "installer did not ask DNF to ${installed#* } over ${installed% *}"
+done
 if grep -Eq $'^rpm\t(-i|-U|--install|--upgrade)' "${MOCK_PACKAGE_LOG}"; then
   fail "installer bypassed DNF dependency resolution"
 fi

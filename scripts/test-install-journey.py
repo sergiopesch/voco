@@ -231,7 +231,7 @@ voco_ui_close
             }
             voco_detect_package_manager() { VOCO_PACKAGE_MANAGER="$FIXTURE_MANAGER"; }
             voco_verify_installed_package() { return 0; }
-            voco_verify_installed_rpm() { return 0; }
+            voco_verify_installed_rpm() { [[ -e "$FIXTURE_DNF_CALL" ]]; }
             voco_in_desktop_session() { [[ "$FIXTURE_INSTALL_CASE" != no-desktop ]]; }
             # Like the real check, always set the error the installer prints.
             voco_verify_desktop_input() {
