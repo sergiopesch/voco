@@ -43,7 +43,8 @@
     armed = false;
     // A focusout may have already revoked delivery; page departure also ends capture.
     invalidate('navigation');
-    if (session && !session.finished) send({type: 'stop', token: session.token});
+    // No cancel reaches a page that was left, and Back can restore it with this session.
+    if (session && !session.finished) { send({type: 'stop', token: session.token}); session.finished = true; }
   }, true);
   for (const name of ['input', 'beforeinput', 'select', 'selectionchange']) document.addEventListener(name, event => {
     if (event === ownEvent) return;

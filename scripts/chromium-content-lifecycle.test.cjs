@@ -93,6 +93,17 @@ function fixture() {
     'a page that was left says so, even if Back restores it');
   assert.equal(messages.length, 0);
 }
+{
+  const { messages, hotkey, windowEvents, receive } = fixture();
+  hotkey();
+  windowEvents.get('pagehide')();
+  receive({ type: 'arm' });
+  hotkey();
+  const triggers = messages.filter(message => message.type === 'trigger');
+  assert.equal(triggers.length, 2, 'a page restored by Back and enabled again starts a new dictation');
+  assert.notEqual(triggers[1].token, triggers[0].token);
+  assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [triggers[0].token]);
+}
 console.log('Chromium content lifecycle regression passed');
 
 {
