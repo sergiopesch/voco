@@ -592,7 +592,10 @@ entry or one of its words, has the same limits without full stops, matches no
 entry or other version, and an entry keeps at most five. A list written into the
 file by hand can break these rules in several places at once, so an entry or a
 version can be removed whatever is wrong with the others, and such a list never
-stops another setting from saving. The window draws only the first 100 entries
+stops another setting from saving. A save names only the settings that changed.
+The list is saved whole, so before each save the window reads the file again and
+makes its change to the list it finds there: a word added by hand while the
+window is open stays. The window draws only the first 100 entries
 and 500 versions, as many as dictation reads, however long it is. The versions
 have their own key, so an earlier VOCO still reads the file. Fields that older
 files carry are ignored and dropped at the next save, while a settings update

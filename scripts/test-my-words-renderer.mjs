@@ -250,6 +250,29 @@ try {
     assert.deepEqual(await entries(), ['Github', 'C++']);
     results.push({ case: 'a-list-written-by-hand', passed: true });
 
+    // The list can change in the file while the page shows it, as by hand. Each
+    // change made here goes into the list as it is then: what the file gained
+    // stays, and what it lost doesn't come back.
+    const inFile = (myWords, myWordsHeard = []) => page.evaluate(lists => { window.config = { ...window.config, ...lists }; }, { myWords, myWordsHeard });
+    const saved = () => page.evaluate(() => [window.config.myWords, window.config.myWordsHeard]);
+    const version = (heard, writes) => ({ heard, writes });
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub', 'Málaga'], myWordsHeard: [version('Shivon', 'Siobhán')] });
+    await inFile(['Siobhán', 'Zoë', 'GitHub'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë')]);
+    await add('Kubernetes');
+    await page.waitForFunction(() => window.saves.length === 1);
+    assert.deepEqual(await saved(), [['Siobhán', 'Zoë', 'GitHub', 'Kubernetes'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë')]]);
+    assert.deepEqual(await entries(), ['Siobhán', 'Zoë', 'GitHub', 'Kubernetes'], 'The page shows what the file gained');
+    await inFile(['Siobhán', 'Zoë', 'GitHub', 'Kubernetes', 'Adaeze'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë'), version('Shiv on', 'Siobhán')]);
+    await page.getByRole('button', { name: 'Forget “Zoey”' }).click();
+    await page.waitForFunction(() => window.saves.length === 2);
+    assert.deepEqual(await saved(), [['Siobhán', 'Zoë', 'GitHub', 'Kubernetes', 'Adaeze'], [version('Shivon', 'Siobhán'), version('Shiv on', 'Siobhán')]]);
+    // An entry takes the versions written for it meanwhile along.
+    await inFile(['Siobhán', 'GitHub', 'Kubernetes', 'Adaeze', 'Ezinne'], [version('Shivon', 'Siobhán'), version('Shiv on', 'Siobhán'), version('Shiv own', 'Siobhán')]);
+    await page.getByRole('button', { name: 'Remove Siobhán', exact: true }).click();
+    await page.waitForFunction(() => window.saves.length === 3);
+    assert.deepEqual(await saved(), [['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne'], []]);
+    results.push({ case: 'the-file-changes-while-the-page-shows-it', passed: true });
+
     // However long such a list is, the page shows no more than dictation can
     // use, and says so. Removing an entry brings the next one in.
     await page.evaluate(() => {
