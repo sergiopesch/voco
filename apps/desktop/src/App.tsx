@@ -5,7 +5,7 @@ import {
   PhysicalPosition,
   PhysicalSize,
 } from "@tauri-apps/api/dpi";
-import { availableMonitors, currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
+import { availableMonitors, currentMonitor, cursorPosition, getCurrentWindow } from "@tauri-apps/api/window";
 import { useStore } from "@/store/useStore";
 import { errorMessage } from "@/lib/dictationRecovery";
 import {
@@ -60,7 +60,7 @@ import {
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
 import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
-import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
+import { monitorAt, placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
   canToggleDictationWithPermission,
@@ -100,11 +100,16 @@ type ResizeDirection =
   | "SouthWest"
   | "West";
 
-/** The work area VOCO's window is shown in, in device pixels: its monitor's,
- * or the first monitor's when the window is on none. */
-async function shownWorkArea(): Promise<PhysicalMonitorBounds> {
-  const monitor = await currentMonitor().catch(() => null) ??
-    (await availableMonitors().catch(() => []))[0];
+/** The work area VOCO's window is shown in, in device pixels. In an X11 session
+ * it is that of the pointer's monitor: the hidden window waits beyond the top left
+ * corner, so its own monitor is the one there, whichever the person uses. Wayland
+ * says nothing of the pointer, so there it is the window's monitor's, or the first
+ * monitor's when the window is on none. */
+async function shownWorkArea(sessionType: string | null): Promise<PhysicalMonitorBounds> {
+  const monitors = await availableMonitors().catch(() => []);
+  const pointer = sessionType === "x11-or-other" ? await cursorPosition().catch(() => null) : null;
+  const monitor = (pointer && monitorAt(pointer, monitors)) ??
+    await currentMonitor().catch(() => null) ?? monitors[0];
   const scaleFactor = monitor?.scaleFactor ??
     await getCurrentWindow().scaleFactor().catch(() => window.devicePixelRatio || 1);
   const workArea = monitor?.workArea;
@@ -1053,7 +1058,7 @@ export function App() {
           return;
         }
         const placement = placeTrayPopover(
-          await shownWorkArea(),
+          await shownWorkArea(runtimeSessionTypeRef.current),
           { width: POPOVER_SIZE.width, height: POPOVER_SIZE.height },
         );
         if (!isCurrentRequest()) return;
@@ -1093,7 +1098,7 @@ export function App() {
       }
       // The place comes from the size asked for, never from the window's own centre():
       // on X11 that reads the size the window still has, the popover's or the hidden one's.
-      const panel = placePanel(await shownWorkArea(), wanted, PANEL_MIN_SIZE);
+      const panel = placePanel(await shownWorkArea(runtimeSessionTypeRef.current), wanted, PANEL_MIN_SIZE);
       if (!isCurrentRequest()) return;
       await showInteractiveWindow({
         request: syncVersion,
