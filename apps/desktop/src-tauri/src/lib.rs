@@ -2979,6 +2979,8 @@ pub fn run() -> Result<(), String> {
         .init();
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
+    let launches =
+        activation::bind().inspect_err(|error| warn!("Launcher activation unavailable: {error}"));
 
     #[cfg(target_os = "linux")]
     if is_wayland_session() {
@@ -3216,8 +3218,8 @@ pub fn run() -> Result<(), String> {
             );
 
             start_socket_listener(app_handle.clone());
-            if let Err(error) = activation::start(&app_handle) {
-                warn!("Launcher activation unavailable: {error}");
+            if let Ok(launches) = launches {
+                activation::start(launches, &app_handle);
             }
 
             #[cfg(target_os = "linux")]

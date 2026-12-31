@@ -1,5 +1,6 @@
 //! Launcher activation has its own owner-only socket; it can never toggle capture.
 use std::ffi::OsStr;
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -44,9 +45,17 @@ pub fn request() -> Result<(), String> {
     }
 }
 
-pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
-    let listener = crate::trigger_socket::bind(&path().map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())?;
+/// Opens the socket a second launch asks on, before VOCO's window is made. That
+/// can take seconds on a cold or busy machine, and a launch that found no socket
+/// gave up and said VOCO could not start. One that comes before `start` waits in
+/// the socket's queue.
+pub fn bind() -> Result<UnixListener, String> {
+    let path = path().map_err(|error| error.to_string())?;
+    crate::trigger_socket::bind(&path).map_err(|error| error.to_string())
+}
+
+/// Takes the launches the socket has and those to come.
+pub fn start(listener: UnixListener, app: &tauri::AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
@@ -59,7 +68,6 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
             let _ = app.emit_to("main", "voco:activate", ());
         }
     });
-    Ok(())
 }
 
 /// A click on VOCO's own launcher opens VOCO even when it wasn't running, as a
