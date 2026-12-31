@@ -47,7 +47,7 @@ aren't part of a release's checks.
 | --- | --- | --- | --- |
 | Xfce 4.18, X11 | Ubuntu 24.04, `.deb` | Super+X | Locking stops a dictation. The lock screen empties the clipboard. |
 | Cinnamon 6.0, X11 | Ubuntu 24.04, `.deb` | Super+X | The same, and a word or two said as the lock screen appears can land in it. |
-| MATE 1.26, X11 | Ubuntu 24.04, `.deb` | Not tried | Only setup and the lock were tried; locking stops a dictation. |
+| MATE 1.26, X11 | Ubuntu 24.04, `.deb` | Super+X | Locking stops a dictation. |
 | KDE Plasma 5.27, X11 | Ubuntu 24.04, `.deb` | Super+X | Locking stops a dictation. |
 | KDE Plasma 6.8, Wayland | Fedora 44, RPM | A key you [bind](../install.md#wayland-compositor-shortcuts) to `voco --toggle` | Where VOCO can't read the keyboard, KWin tells it which modifiers are held, from Plasma 6.3. |
 | Sway 1.10 and 1.11 | Debian 13, `.deb`; Fedora 44, RPM | A key you bind | Start VOCO from Sway's configuration. Locking with swaylock stops a dictation in about a second. Sway's own bar shows VOCO's icon but no tray menu; waybar shows both. VOCO types with its own keyboard in Sway, which a held modifier can't change. |
