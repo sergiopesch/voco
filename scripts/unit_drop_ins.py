@@ -6,7 +6,7 @@ else in that unit: a lost speech worker, which VOCO replaces, took all of VOCO
 with it. A running unit's policy can't be changed, so the packages carry one
 drop-in for each name a desktop gives VOCO's unit. systemd looks for them under
 the name up to its last hyphen, or up to the @ (systemd.unit(5)), with every
-hyphen in the desktop entry's own name written as \\x2d.
+hyphen in the desktop entry's own name written as \\x2d, except by Cinnamon.
 """
 from pathlib import Path
 import stat
@@ -15,10 +15,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = "usr/lib/systemd/user"
 UNITS = (
-    # GNOME (gnome-desktop's gnome-systemd.c) and Cinnamon from 6.8, which has
-    # its own copy: a click on the launcher and the start at login.
+    # GNOME (gnome-desktop's gnome-systemd.c): a click on the launcher and the
+    # start at login.
     "app-gnome-VOCO-.scope", "app-gnome-voco\\x2dlogin-.scope",
-    "app-cinnamon-VOCO-.scope", "app-cinnamon-voco\\x2dlogin-.scope",
+    # Cinnamon from 6.8 (cinnamon-desktop's file of that name), which leaves a
+    # hyphen in the entry's name as it is.
+    "app-cinnamon-VOCO-.scope", "app-cinnamon-voco-login-.scope",
     # KDE Plasma's launchers (KIO): a scope or a service, by its version.
     "app-VOCO-.scope", "app-VOCO@.service",
     # The start at login where systemd runs the startup entries, as in Plasma.

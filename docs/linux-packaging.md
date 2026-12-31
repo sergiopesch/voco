@@ -111,7 +111,7 @@ up to its `@`:
 | Started by | Unit | Drop-in folder |
 | --- | --- | --- |
 | GNOME's launcher and at login | `app-gnome-VOCO-<pid>.scope`, `app-gnome-voco\x2dlogin-<pid>.scope` | `app-gnome-VOCO-.scope.d`, `app-gnome-voco\x2dlogin-.scope.d` |
-| Cinnamon's, from 6.8 | `app-cinnamon-VOCO-<pid>.scope`, `app-cinnamon-voco\x2dlogin-<pid>.scope` | `app-cinnamon-VOCO-.scope.d`, `app-cinnamon-voco\x2dlogin-.scope.d` |
+| Cinnamon's, from 6.8 | `app-cinnamon-VOCO-<pid>.scope`, `app-cinnamon-voco-login-<pid>.scope` | `app-cinnamon-VOCO-.scope.d`, `app-cinnamon-voco-login-.scope.d` |
 | KDE Plasma's launchers | `app-VOCO-<id>.scope` or `app-VOCO@<id>.service` | `app-VOCO-.scope.d`, `app-VOCO@.service.d` |
 | systemd's startup entries, as in Plasma at login | `app-voco\x2dlogin@autostart.service` | `app-voco\x2dlogin@.service.d` |
 | Fedora's Sway, whose `sway-systemd` moves a program there at its first window | `app-voco-<pid>.scope` | `app-voco-.scope.d` |
