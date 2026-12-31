@@ -594,10 +594,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   one, on one connection, at the first paste that asks, and a thread keeps the
   last state; a paste reads that. It answers the shortcut's modifier check
   where no keyboard is readable, and the read before Insert without Shift,
-  which KWin counts for VOCO's own key. A connection that ends is opened again
-  at most every 5 s. Where no keyboard is readable, GNOME without the
-  companion, Plasma before 6.3 and other compositors still lose the paste a
-  modifier lands in.
+  which KWin counts for VOCO's own key. A connection KWin doesn't answer
+  within 1 s, or one that ends, is opened again at most every 5 s. Where no
+  keyboard is readable, GNOME without the companion, Plasma before 6.3 and
+  other compositors still lose the paste a modifier lands in.
 - On X11 the keys go through the XTEST extension on VOCO's own connection to
   the X server (`x11_keyboard.rs`): one connection per process, opened by its
   first use and dropped after an error. Never a helper program, which costs a
