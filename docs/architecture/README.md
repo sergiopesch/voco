@@ -333,9 +333,10 @@ copy instead, those words are lost, and the next ones go out.
 
 VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
 Sway and Hyprland), with Fedora's xclip, or when a clipboard manager reads the
-copy after the keys. There the next paste goes out as in step 3, and an app that
-stays busy for longer than that can lose words and get others twice. When a
-manager reads a copy before
+copy after the keys. There the next paste goes out as in step 3. An app that
+stays busy for longer than that can lose words and get others twice, and a
+dictation with no text field focused is lost without a word, all but the last
+paste, which stays on the clipboard. When a manager reads a copy before
 the keys, VOCO waits the 3 seconds only if an earlier paste of the dictation was
 read again after its keys, by the app then, and only once.
 

@@ -91,8 +91,9 @@ clipboard and shows **Dictation copied to clipboard**. The same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
 
 On KDE Plasma, Sway, Hyprland and Fedora, and beside some clipboard managers,
-VOCO can't tell whether an app took a phrase, so it goes on typing, and an app
-that hangs can miss words.
+VOCO can't tell whether an app took a phrase, so it goes on typing and shows
+nothing. An app that hangs can miss words there, and so can a dictation with no
+text field in use, so check that your words appear as you speak.
 
 ## Controls
 

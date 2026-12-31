@@ -438,7 +438,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   no manager stalls every paste. After a manager's read since the keys, and with
   `wl-copy` or Fedora's xclip, nothing tells, and the next paste goes out as
   above: a busy app can still lose words there, as can one that stops between
-  asking for the text and taking it.
+  asking for the text and taking it. With nothing that takes text focused, a
+  whole dictation is still lost there without a word, and beside a manager too,
+  whose read of each copy hides that no app took one.
 - Never paste what somebody else copied. The person's Ctrl+C while VOCO typed
   replaced VOCO's copy, and Shift+Insert then pasted theirs in place of the
   words. So the wait for modifiers (below) comes before the copy too, since a
