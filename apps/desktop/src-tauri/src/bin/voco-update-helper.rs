@@ -20,6 +20,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use update_verify::{
@@ -171,6 +172,16 @@ fn system_command(program: &str) -> Command {
         .env("PATH", SYSTEM_PATH)
         .env("LC_ALL", "C")
         .stdin(Stdio::null());
+    // VOCO reads the package manager's output, and can be quit or end before an
+    // install does. Rust gives a program it starts the default SIGPIPE, which
+    // ended DNF at its next line then. APT ignores the signal itself.
+    // SAFETY: signal is async-signal-safe and touches no memory.
+    unsafe {
+        command.pre_exec(|| {
+            libc::signal(libc::SIGPIPE, libc::SIG_IGN);
+            Ok(())
+        });
+    }
     command
 }
 
@@ -474,6 +485,22 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
             lock(&path).is_ok()
         }));
+    }
+
+    #[test]
+    fn a_program_it_runs_outlives_the_reader_of_its_output() {
+        let folder = Dir::new(0o700);
+        let (reader, writer) = io::pipe().unwrap();
+        drop(reader);
+        let status = system_command("/bin/sh")
+            .args(["-c", "echo one; echo two; : > finished"])
+            .current_dir(&folder.0)
+            .stdout(writer)
+            .stderr(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "{status}");
+        assert!(folder.0.join("finished").exists());
     }
 
     #[test]
