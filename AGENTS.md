@@ -1109,6 +1109,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
   window loads.
+- The journal never holds up a dictation, or a slow disk would take its first
+  words. The microphone opens while the journal still does, and words recognized
+  before then wait in memory. Stop gives the disk half a second to delete the
+  checkpoint; then VOCO is ready for the next press, the deletion goes on by
+  itself and notifies if it fails, and the next journal opens after it.
+  The journal's commands wait for the disk outside the async runtime: with one
+  processor, one thread there answers every command of the window.
 - The journal is owner-only, bounded, local and text only, never audio. Keep
   earlier entries until the user discards them: at most five, the oldest evicted
   by a sixth. Without a checkpoint dictation continues and notifies.

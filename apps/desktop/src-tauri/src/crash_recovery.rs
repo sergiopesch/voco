@@ -406,22 +406,33 @@ pub fn renderer_restarted(epoch: u64) -> Result<(), String> {
     state().renderer_restarted(epoch)
 }
 
+/// Runs a command where it may wait for the disk. A sync can take seconds, and
+/// a computer with one processor answers every command of the window from one
+/// thread: waiting there would hold up the microphone and the recording.
+async fn off_the_runtime<T: Send + 'static>(
+    command: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(command)
+        .await
+        .map_err(|_| "Crash recovery stopped unexpectedly")?
+}
+
 #[tauri::command]
 pub async fn get_crash_journal_epoch() -> Result<u64, String> {
-    Ok(state().epoch)
+    off_the_runtime(|| Ok(state().epoch)).await
 }
 
 #[tauri::command]
 pub async fn list_crash_recovery() -> Result<Vec<Entry>, String> {
-    Ok(state().journal()?.recovered.clone())
+    off_the_runtime(|| Ok(state().journal()?.recovered.clone())).await
 }
 #[tauri::command]
 pub async fn dismiss_crash_recovery(id: String) -> Result<(), String> {
-    state().journal()?.dismiss(&id)
+    off_the_runtime(move || state().journal()?.dismiss(&id)).await
 }
 #[tauri::command]
 pub async fn begin_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    state().current(epoch)?.begin(id)
+    off_the_runtime(move || state().current(epoch)?.begin(id)).await
 }
 #[tauri::command]
 pub async fn update_crash_journal(
@@ -430,15 +441,15 @@ pub async fn update_crash_journal(
     sequence: u64,
     text: String,
 ) -> Result<(), String> {
-    state().current(epoch)?.update(&id, sequence, text)
+    off_the_runtime(move || state().current(epoch)?.update(&id, sequence, text)).await
 }
 #[tauri::command]
 pub async fn finish_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    state().finish(&id, epoch)
+    off_the_runtime(move || state().finish(&id, epoch)).await
 }
 #[tauri::command]
 pub async fn keep_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    state().keep(&id, epoch)
+    off_the_runtime(move || state().keep(&id, epoch)).await
 }
 
 #[cfg(test)]
@@ -463,6 +474,34 @@ mod tests {
         let mut state = State::new();
         state.initialize(root).unwrap();
         state
+    }
+    #[test]
+    fn a_command_that_waits_for_the_disk_leaves_the_runtime_free() {
+        type Command = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+        let commands: [Command; 7] = [
+            Box::pin(async { drop(get_crash_journal_epoch().await) }),
+            Box::pin(async { drop(list_crash_recovery().await) }),
+            Box::pin(async { drop(dismiss_crash_recovery(ID.into()).await) }),
+            Box::pin(async { drop(begin_crash_journal(ID.into(), 0).await) }),
+            Box::pin(async { drop(update_crash_journal(ID.into(), 0, 1, "".into()).await) }),
+            Box::pin(async { drop(finish_crash_journal(ID.into(), 0).await) }),
+            Box::pin(async { drop(keep_crash_journal(ID.into(), 0).await) }),
+        ];
+        // Another command holds the journal while it syncs.
+        let syncing = state();
+        for (index, mut command) in commands.into_iter().enumerate() {
+            let (answer, answered) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+                let _ = answer.send(command.as_mut().poll(&mut context).is_pending());
+            });
+            assert_eq!(
+                answered.recv_timeout(std::time::Duration::from_secs(5)),
+                Ok(true),
+                "command {index} held a thread of the runtime"
+            );
+        }
+        drop(syncing);
     }
     #[test]
     fn crash_only_text_survives_and_clean_capture_keeps_previous_crash() {
