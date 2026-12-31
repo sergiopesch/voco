@@ -289,7 +289,17 @@ def open_terminal():
         "xfce4-terminal": "xfce4-terminal --disable-server -x python3 /home/tester/guest/term.py", "mate-terminal": "mate-terminal --disable-factory -x python3 /home/tester/guest/term.py",
         "konsole": "konsole -e python3 /home/tester/guest/term.py", "foot": "foot python3 /home/tester/guest/term.py"}.get(t)
     if not run: return check("a terminal to test in", False, t)
-    app(run, "lab-term"); wait("terminal", lambda: me("pgrep -f guest/term.py")[0] == 0, 30); time.sleep(3); q.click(640, 420); time.sleep(.6); return t
+    # term.py makes the file as it starts. Looking for the process instead would find the look itself.
+    there = lambda: me("test -e /tmp/lab-term.jsonl")[0] == 0
+    for attempt in (1, 2):
+        app(run, "lab-term"); opened = wait("terminal", there, 30); time.sleep(3); q.click(640, 420); time.sleep(.6)
+        before = terminal_text(); q.chord("a"); time.sleep(.6)
+        if terminal_text() != before: return t
+        log(f"{t}: opened={bool(opened)}, and a key typed by hand didn't reach it: attempt {attempt}"); q.shot("no-terminal")
+        me("systemctl --user --no-pager status lab-term | tail -12; pgrep -af 'term.py|gnome-terminal|ptyxis'; journalctl --user -b --no-pager -n 30 | cut -c1-220; DISPLAY=${DISPLAY:-:0} xprop -root _NET_ACTIVE_WINDOW _NET_CLIENT_LIST 2>&1 | head -5", quiet=False)
+        if opened: q.chord("esc"); time.sleep(.5); q.click(640, 420); time.sleep(.6); return t
+        me("systemctl --user stop lab-term; pkill -f guest/term.py; pkill -f gnome-terminal-server; systemctl --user reset-failed lab-term; true"); time.sleep(3)
+    return t
 def close_terminal(): me("pkill -f guest/term.py; systemctl --user stop lab-term 2>/dev/null; true"); time.sleep(1)
 def terminal_text(): return "".join(json.loads(l)["b"] for l in me("cat /tmp/lab-term.jsonl 2>/dev/null", keep=400000)[1].splitlines() if l.startswith("{"))
 def open_editor():

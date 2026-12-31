@@ -1,24 +1,24 @@
 [
  {
-  "name": "Snap, Ubuntu 26.04: load, journey",
-  "distro": "ubuntu2604",
-  "session": "wayland",
-  "package": "snap",
+  "name": "Ubuntu 24.04 X11: settings, keyboard, apps",
+  "distro": "ubuntu2404",
+  "session": "x11",
   "plan": [
-   "load",
-   "journey"
+   "settings",
+   "keyboard",
+   "apps"
   ],
-  "timeout": 90
+  "timeout": 170
  },
  {
-  "name": "Snap, Ubuntu 24.04 Wayland: load, journey",
+  "name": "Ubuntu 24.04 Wayland: repairs, limits, load",
   "distro": "ubuntu2404",
   "session": "wayland",
-  "package": "snap",
   "plan": [
-   "load",
-   "journey"
+   "repairs",
+   "limits",
+   "starve"
   ],
-  "timeout": 90
+  "timeout": 170
  }
 ]
