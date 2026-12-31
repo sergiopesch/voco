@@ -276,3 +276,52 @@ def judge(label, nodes, order, org):
     else:
         dark = [o["name"] for o in got if o["ring"] == 0]; L.check(f"{label}: the focused control is marked on the screen", not dark, f"window at {org}; no pixel changed around: {dark}; changed pixels: {[(o['name'][:18], o['ring']) for o in got][:60]}")
     return got
+
+
+# ── VOCO's place in the panel, whichever this desktop has ──
+def pill():
+    """GNOME's companion button, as the Shell tells assistive technology: its node, or None."""
+    for n in find("VOCO", "gnome-shell"):
+        if n["name"].startswith("VOCO") and n.get("at") and n["at"][2] > 0 and "showing" in n["states"]: return n
+    return None
+def centre(n): x, y, w, h = n["at"]; return (x + w // 2, y + h // 2)
+def shell_menu():
+    """The items of whatever menu the Shell shows now."""
+    return [n for n in tree("gnome-shell") if n["role"] in ("menu item", "check menu item", "radio menu item") and "showing" in n["states"] and n["name"]]
+def choose(name, items=None):
+    """Clicks an item of the Shell's open menu with the pointer."""
+    it = next((n for n in (items or shell_menu()) if n["name"] == name), None)
+    if not it or not it.get("at"): return False
+    click(*centre(it)); return True
+def panel_menu(item):
+    """Chooses an item of VOCO's menu: the tray's (as a tray host sends it) or the companion button's (with the pointer). Returns whether it could be chosen."""
+    m = menu()
+    if m.get("voco"): return bool(menu(item).get("clicked"))
+    p = pill()
+    if not p: return False
+    click(*centre(p), button="right"); time.sleep(1.2)
+    if choose(item): return True
+    L.q.chord("esc"); time.sleep(.5); return False
+def panel_says():
+    """What VOCO's place in the panel says VOCO is doing: the tray menu's first line, or the companion button's name."""
+    m = menu()
+    if m.get("voco") and m["items"]: return m["items"][0]["label"]
+    p = pill(); return p["name"] if p else None
+def open_review(seconds=8):
+    ensure_hidden(); n = count(state(), "interactive_surface_shown")
+    if not panel_menu("Review"): return False
+    s = wait_count("interactive_surface_shown", n, seconds); time.sleep(1); return s is not None and surface() == "review"
+def texts(nodes=None):
+    """Every piece of text VOCO's window shows, in order."""
+    out = []
+    for n in (tree() if nodes is None else nodes):
+        t = (n.get("text") or n["name"] or "").strip()
+        if t and "showing" in n["states"] and n["role"] not in ("application", "frame", "window", "document web") and (not out or out[-1] != t): out.append(t)
+    return out
+def web_processes():
+    """The process ids of VOCO's web content processes."""
+    return [p for p, v in L.procs().items() if v[0].startswith("WebKitWeb")]
+def clipboard():
+    """What the clipboard holds, where this session has a tool to read it."""
+    rc, out = L.me("if [ \"$XDG_SESSION_TYPE\" = wayland ]; then timeout 3 wl-paste -n 2>/dev/null; else timeout 3 xclip -o -selection clipboard 2>/dev/null || timeout 3 xsel -ob 2>/dev/null; fi")
+    return out if rc == 0 else None

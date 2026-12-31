@@ -201,6 +201,35 @@ def tray(P, m):
     C.ensure_hidden(); C.close_term()
 
 
+def races(P):
+    """The panel's way into Settings used at the worst moments: as a dictation starts, and as it ends while the last
+    words are still on their way. Whatever wins, VOCO must not record with a window of its own in front, and the
+    words must arrive in the terminal."""
+    def into_settings():
+        p = C.pill()
+        if p: C.click(*C.centre(p))
+        else: C.menu("Settings")
+    C.ensure_hidden(); C.open_term(); C.park(); starts, stops = [], []
+    for delay in P.get("race", [0, .05, .1, .2, .35, .5]):
+        C.ensure_hidden(); C.term_has_keyboard() or C.click(640, 420); time.sleep(.5)
+        L.toggle(); time.sleep(delay); into_settings(); time.sleep(3); rec = L.recording(); surf = C.surface(); starts.append((delay, "recording" if rec else "not recording", surf))
+        if rec and surf != "hidden": C.shot(f"tray-race-start-{delay}")
+        if rec: L.toggle(); time.sleep(3)
+        if L.recording(): L.cli_toggle(); time.sleep(3)
+    L.log("into Settings as a dictation starts:", starts)
+    L.check("Settings asked for as a dictation starts: VOCO never records behind its own window", not [r for r in starts if r[1] == "recording" and r[2] != "hidden"], starts)
+    ref = L.reference(L.SHORT)
+    for delay in P.get("race_stop", [0, .1, .25, .5, .9]):
+        C.ensure_hidden(); C.term_has_keyboard() or C.click(640, 420); time.sleep(.5); before = C.term_text(); t = C.guest_time()
+        L.toggle(); time.sleep(.9); live = L.recording(); L.say(L.SHORT); time.sleep(.5); L.toggle(); time.sleep(delay); into_settings()
+        after = L.settle(C.term_text, before); got = after[len(before):] if after.startswith(before) else after; time.sleep(1.5); surf = C.surface()
+        stops.append((delay, live, round(L.wer(ref, got), 2), surf, C.said(t), got if L.wer(ref, got) > .34 else ""))
+        if L.recording(): L.toggle(); time.sleep(3)
+    L.log("into Settings as a dictation ends:", stops)
+    L.check("Settings asked for as a dictation ends: the words still arrive in the terminal", all(r[1] and r[2] <= .34 for r in stops), stops)
+    C.ensure_hidden(); C.close_term()
+
+
 def run(P):
     C.trace(); C.watch_notifications(); C.ensure_hidden(); m = C.menu()
     L.log(f"tray host: {m.get('host')}, a host has registered: {m.get('host_registered')}, VOCO's item: {m.get('voco')}")
@@ -209,3 +238,4 @@ def run(P):
     else:
         C.shot("tray-none"); L.check("VOCO has a place in this desktop's panel", False, f"no tray item of VOCO's and no companion: host {m.get('host')}, registered {m.get('registered')}; said {C.said(0)}")
     if not L.voco_pid(): L.start_voco(); L.ready(90); time.sleep(6)
+    C.part("races", races, P)

@@ -3,7 +3,7 @@ program, the tray's Open VOCO, GNOME's overview) and closed by Escape, by Hide t
 with a terminal behind it that says when it has the keyboard: after every close a typed letter must arrive there.
 Then the bad moments: two launches at once, a close on the heels of an open, a click elsewhere at each delay after
 the popover came, the shortcut pressed while it shows, and the launcher clicked as a dictation starts, runs and ends.
-params: cycles (60), delays (list of seconds for the click elsewhere), each (5)."""
+params: cycles (60), settings (40 opens of Settings measured), delays (seconds after the launch for each click elsewhere), hasty (seconds after the launch for each Escape)."""
 import json, statistics, time
 import vmlib as L
 from scenarios import ui_common as C
@@ -63,6 +63,34 @@ def cycles(P, point, routes):
     if took: L.note("time to show, by VOCO's own count", f"median {statistics.median(took):.0f} ms, max {max(took)} ms, over 500 ms: {sum(t > 500 for t in took)} of {len(took)}; {secs / n:.1f} s a cycle")
     def total(m): return sum(v[2] for v in m.values())
     L.check(f"{n} times opened and closed: VOCO's memory stays level", total(mem1) - total(mem0) < 60, f"{total(mem0)} MB before, {total(mem1)} MB after; {sorted((v[0], v[2]) for v in mem0.values())} then {sorted((v[0], v[2]) for v in mem1.values())}")
+
+
+def sizes(P):
+    """The popover and then Settings, again and again: each must come at its own size and in the middle of the screen,
+    never squeezed into the hidden window's square, never shrunk to its minimum."""
+    n = int(P.get("settings", 40)); rows, bad = [], []
+    def size(nodes):
+        w = C.voco_window(C.state()) if L.SESSION == "x11" else None; f = C.frame(nodes)
+        return ((w["w"], w["h"], w["x"], w["y"]) if w else None, (f[2], f[3]) if f else None)
+    for i in range(n):
+        C.ensure_hidden(); time.sleep(.3)
+        direct = i % 4 == 3 and bool(C.menu().get("voco"))
+        if direct: m0 = C.count(C.state(), "interactive_surface_shown"); C.menu("Settings"); ok = C.wait_count("interactive_surface_shown", m0, 8) is not None; pop = (None, None)
+        else:
+            ok = C.show("launcher", settle=.4) is not None; pop = size(C.tree()); C.press("Settings")
+        time.sleep(1.8); nodes = C.tree(); st = size(nodes); surf = C.surface(nodes); rows.append((pop, st))
+        want_p, want_s = C.POPOVER, C.PANEL
+        wrong = []
+        if not ok or surf != "settings": wrong.append(f"opened {ok}, shows {surf}")
+        for label, got, want in (("popover", pop, want_p), ("Settings", st, want_s)):
+            x, f = got
+            if x and (abs(x[0] - want[0] * C.SCALE) > 2 or abs(x[1] - want[1] * C.SCALE) > 2): wrong.append(f"{label} window {x[0]}x{x[1]}")
+            if x and (abs((x[2] + x[0] / 2) - C.W / 2) > 40 or x[2] < 0 or x[3] < 0): wrong.append(f"{label} at {x[2]},{x[3]}")
+            if f and (abs(f[0] - want[0]) > 2 or abs(f[1] - want[1]) > 2): wrong.append(f"{label} frame {f[0]}x{f[1]}")
+        if wrong: bad.append((i, "from the tray" if direct else "from the popover", wrong)); len(bad) <= 3 and C.shot(f"popover-size-wrong-{i}")
+    L.log("sizes (popover, Settings), each as (X11 window w h x y, frame w h):", rows[:6], "...")
+    L.check(f"{n} times the popover and Settings: each at its own size, in the middle of the screen", not bad, f"{len(bad)} of {n} wrong: {bad[:10]}; a good one: {rows[0] if rows else None}")
+    C.ensure_hidden()
 
 
 def twice():
@@ -170,6 +198,7 @@ def run(P):
     routes = ["launcher", "command"] + (["tray"] if C.menu().get("voco") else []) + (["overview"] if L.DE == "gnome" else [])
     L.log("routes", routes)
     C.part("cycles", cycles, P, point, routes)
+    C.part("sizes", sizes, P)
     C.part("three launches at once", twice)
     C.part("Escape on the heels of a launch", hasty, P)
     C.part("click elsewhere at each delay", click_away, P, point)
