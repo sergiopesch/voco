@@ -407,7 +407,7 @@ it("records without a crash checkpoint when the journal cannot open, notifying o
   expect(h.current.current.phase).toBe("recording");
   expect(h.queue.current).not.toBeNull();
   expect(h.setError).not.toHaveBeenCalled();
-  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Crash recovery unavailable", "Dictation continues, but VOCO can't recover it if VOCO exits unexpectedly.");
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.");
   await h.stopRecording();
   expect(h.current.current.phase).toBe("idle");
   await h.startRecording();
