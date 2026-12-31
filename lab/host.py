@@ -458,6 +458,25 @@ def journey_other():
     sh("tail -40 ~tester/voco.log ~tester/session.log 2>/dev/null; coredumpctl list --no-pager 2>/dev/null | tail -5; coredumpctl info --no-pager 2>/dev/null | head -80; ls /var/crash 2>/dev/null; dmesg | tail -5", quiet=False)
 
 
+def probe():
+    """Hyprland: which windows get VOCO's pastes, and what a person's own keys do there."""
+    install(); me("""mkdir -p ~/.config/voco; echo '{"onboardingCompleted":true,"englishSpelling":"british"}' > ~/.config/voco/config.json""")
+    restart(); wait("VOCO", voco_pid, 40); wait("worker", worker_ready, 40); time.sleep(8); toggle = lambda: q.chord("f8")
+    def one(label):
+        me("rm -f /tmp/lab-term.jsonl"); app("env WAYLAND_DEBUG=1 sh -c 'exec foot python3 /home/tester/guest/term.py 2>/tmp/foot.log'", "lab-term")
+        wait("terminal", lambda: me("pgrep -f guest/term.py")[0] == 0, 30); time.sleep(3); q.click(640, 420); time.sleep(.6)
+        me("hyprctl activewindow | head -14; echo; hyprctl clients | grep -E 'Window|focusHistory|mapped|hidden'", quiet=False)
+        got, ref, live = dictate(terminal_text, SHORT, toggle); check(f"{label}: dictation", wer(ref, got) <= .34, f"live={live} got={got!r}")
+        me("grep -vE 'frame|wl_buffer|wl_surface|motion|presentation|wl_shm|callback|delete_id' /tmp/foot.log | tail -45 | cut -c1-200", quiet=False)
+        b = terminal_text(); q.chord("a"); time.sleep(.4); q.chord("shift+insert"); time.sleep(.6); g = terminal_text()[len(b):]; check(f"{label}: a person's own a, then Shift+Insert", g.startswith("a") and len(g) > 1, repr(g))
+        b = terminal_text(); log("asked by hand:", me("hyprctl dispatch sendshortcut 'SHIFT,code:118, '; sleep .5; hyprctl dispatch sendshortcut 'SHIFT,code:118,activewindow'")[1], repr(terminal_text()[len(b):]))
+        b = terminal_text(); q.q("input-send-event", events=[{"type": "abs", "data": {"axis": "x", "value": 9000}}, {"type": "abs", "data": {"axis": "y", "value": 9000}}]); time.sleep(.3); q.click(300, 300); time.sleep(.4)
+        got, ref, live = dictate(terminal_text, SHORT, toggle); check(f"{label}: after moving the pointer and a click", wer(ref, got) <= .34, repr(got)); close_terminal()
+    me("hyprctl version | head -4", quiet=False)
+    one("first terminal"); one("second terminal")
+    open_browser(); got, ref, live = dictate(browser_text, SHORT, toggle); check("Firefox", wer(ref, got) <= .34, repr(got)); close_browser(); me("hyprctl clients", quiet=False); one("terminal after Firefox"); one("one more")
+
+
 def stress():
     """Long dictations one after another until VOCO ends or the time is up, then how it ended."""
     install(); me("""mkdir -p ~/.config/voco; echo '{"onboardingCompleted":true,"englishSpelling":"british"}' > ~/.config/voco/config.json""")
@@ -526,7 +545,7 @@ def update():
 
 host_audio()
 try:
-    prepare(); desktop(); (stress if LAB.get('stress') else journey_snap if LAB.get('package') == 'snap' else journey if DE == 'gnome' else journey_other)()
+    prepare(); desktop(); (probe if LAB.get('probe') else stress if LAB.get('stress') else journey_snap if LAB.get('package') == 'snap' else journey if DE == 'gnome' else journey_other)()
 except SystemExit: raise
 except Exception as e:
     import traceback; traceback.print_exc(); check("lab", False, repr(e))
