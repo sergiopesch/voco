@@ -206,7 +206,8 @@ keyboard layout after another with `setxkbmap`, and VOCO's shortcut grab must
 take the key that types the shortcut in each, follow a change, keep the old key
 while another program holds the new one, and leave no key held once it is given
 up. A paste must be Shift+Insert under each option that gives a Shift key
-another job, or send nothing and say why. Another case ends VOCO in the middle
+another job, or send nothing and say why, and an option that only the person's
+keyboard has must change nothing about it. Another case ends VOCO in the middle
 of a paste, by a signal it handles and by one it can't: no key may stay down
 once it has ended, or once the next VOCO has started.
 

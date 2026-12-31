@@ -580,12 +580,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   first use and dropped after an error. Never a helper program, which costs a
   program start for each paste and can read nothing between its keys. Each
   paste sends Shift, Insert and their releases, each answered by the server,
-  12 ms apart, never another key. The keymap in use says which keys those are,
-  at each paste and check: the first that holds Shift and nothing else under the
-  locks that are on, since a layout option can make a Shift key switch layouts
-  or turn Caps Lock off, and one that types Insert under Shift. With no such
-  Shift key the check refuses with the words the virtual keyboard uses on
-  Cinnamon, and no key goes out. It reads the server's modifiers once more
+  12 ms apart, never another key. The XTEST keyboard's keymap says which keys
+  those are, at each paste and check: the first that holds Shift and nothing
+  else under the locks that are on, since a layout option can make a Shift key
+  switch layouts or turn Caps Lock off, and one that types Insert under Shift.
+  Never ask the core keyboard for it: that one has the keymap of the keyboard
+  last typed on until VOCO's own Shift gives it the XTEST keyboard's, and an
+  option can be on the physical ones alone. With no such Shift key the check
+  refuses with the words the virtual keyboard uses on Cinnamon, and no key goes
+  out. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
   down under its Shift would make the paste another chord, so Shift comes back
   up alone and the paste is `no-mutation`, its text pending. A modifier that

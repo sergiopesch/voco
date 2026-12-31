@@ -284,7 +284,7 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
    Hyprland, VOCO's keyboard in Sway or the virtual keyboard on Wayland, and
    through the XTEST extension on its own connection to the X server on X11
-   (`x11_keyboard.rs`), with the Shift key the keymap in use leaves for it.
+   (`x11_keyboard.rs`), with the Shift key that its keymap leaves for it.
    The companion, the portal's keyboard connection, the virtual keyboard and
    XTEST read the modifiers once more just before Insert and send none with one
    down, so the text stays pending; Hyprland and Sway send under Shift alone, so

@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use evdev::KeyCode;
 use x11rb::connection::Connection;
+use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt as _, KeyButMask, ModMask, PropMode, Window, KEY_PRESS_EVENT,
@@ -36,6 +37,10 @@ use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP, LOCK
 const SHIFT_L: u32 = 0xffe1;
 const SHIFT_R: u32 = 0xffe2;
 const INSERT: u32 = 0xff63;
+
+/// How the server names the keyboard whose keys XTEST's are, after its master's
+/// name.
+const XTEST: &[u8] = b" XTEST keyboard";
 
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
 pub const NO_XTEST: &str =
@@ -78,6 +83,9 @@ fn connect() -> Option<Server> {
     // Asked once before any other XKB request. A server without it answers
     // none of them, so VOCO finds no keys to paste with there.
     let _ = connection.xkb_use_extension(1, 0).ok()?.reply();
+    if let Ok(cookie) = connection.xinput_xi_query_version(2, 0) {
+        let _ = cookie.reply();
+    }
     let keys_down = connection
         .intern_atom(false, KEYS_DOWN)
         .ok()?
@@ -202,11 +210,27 @@ impl Server {
             .is_some()
     }
 
-    /// The keymap, and the modifiers locked in it.
+    /// The keyboard of the core keyboard `core` that XTEST's keys come from.
+    fn xtest_keyboard(&self, core: u8) -> Option<u16> {
+        let devices = self.connection.xinput_xi_query_device(xinput::Device::ALL);
+        let devices = devices.ok()?.reply().ok()?.infos;
+        let device = devices.iter().find(|device| {
+            device.type_ == xinput::DeviceType::SLAVE_KEYBOARD
+                && device.attachment == u16::from(core)
+                && device.name.ends_with(XTEST)
+        })?;
+        Some(device.deviceid)
+    }
+
+    /// The keymap the paste keys go through, and the modifiers locked. It is the
+    /// XTEST keyboard's, which the core keyboard takes on as VOCO's Shift goes
+    /// down; until then that one has the keymap of the keyboard last typed on,
+    /// which can have layout options of its own.
     fn keymap(&self) -> Option<(Keymap, ModMask)> {
-        let keyboard = xkb::ID::USE_CORE_KBD.into();
-        let state = self.connection.xkb_get_state(keyboard).ok()?;
+        let core = xkb::ID::USE_CORE_KBD.into();
+        let state = self.connection.xkb_get_state(core).ok()?;
         let state = state.reply().ok()?;
+        let keyboard = self.xtest_keyboard(state.device_id).unwrap_or(core);
         let parts = xkb::MapPart::KEY_TYPES | xkb::MapPart::KEY_SYMS | xkb::MapPart::KEY_ACTIONS;
         let (no_part, no_modifier) = (xkb::MapPart::default(), xkb::VMod::default());
         let map = self
@@ -491,17 +515,63 @@ mod tests {
     /// A keyboard layout of the private server, by setxkbmap's arguments, and
     /// which of its layouts is in use.
     fn choose_layout(person: &Server, arguments: &str, in_use: u8) {
-        let status = std::process::Command::new("setxkbmap")
-            .args(["-option", "", "-layout"])
-            .args(arguments.split(' '))
-            .status();
-        assert!(status.expect("setxkbmap").success(), "{arguments}");
+        setxkbmap(&format!("-layout {arguments}"));
         use_layout(person, in_use, ModMask::default());
         // Time for the programs that follow it.
         std::thread::sleep(FOLLOWED);
     }
 
     const FOLLOWED: Duration = Duration::from_millis(200);
+
+    fn setxkbmap(arguments: &str) {
+        let status = std::process::Command::new("setxkbmap")
+            .args(["-option", ""])
+            .args(arguments.split(' '))
+            .status();
+        assert!(status.expect("setxkbmap").success(), "{arguments}");
+    }
+
+    /// The server's own keyboard, the person's, where XTEST's is another. Each
+    /// can have a layout of its own.
+    fn persons_keyboard(person: &Server) -> u8 {
+        let devices = person
+            .connection
+            .xinput_xi_query_device(xinput::Device::ALL);
+        let devices = devices.unwrap().reply().unwrap().infos;
+        let its_own = devices.iter().find(|device| {
+            device.type_ == xinput::DeviceType::SLAVE_KEYBOARD && !device.name.ends_with(XTEST)
+        });
+        its_own.unwrap().deviceid.try_into().unwrap()
+    }
+
+    /// A key of that keyboard, which the core keyboard takes its keymap from.
+    fn type_on(person: &Server, keyboard: u8, key: u8) {
+        let extension = x11rb::connection::RequestConnection::extension_information(
+            &person.connection,
+            xinput::X11_EXTENSION_NAME,
+        );
+        let first = extension.unwrap().unwrap().first_event;
+        for event in [
+            xinput::DEVICE_KEY_PRESS_EVENT,
+            xinput::DEVICE_KEY_RELEASE_EVENT,
+        ] {
+            person
+                .connection
+                .xtest_fake_input(
+                    first + event,
+                    key,
+                    x11rb::CURRENT_TIME,
+                    x11rb::NONE,
+                    0,
+                    0,
+                    keyboard,
+                )
+                .unwrap()
+                .check()
+                .unwrap();
+        }
+        std::thread::sleep(FOLLOWED);
+    }
 
     /// Whether another program holds Super with `key`, as VOCO does its shortcut.
     fn is_held(person: &Server, key: u8) -> bool {
@@ -689,6 +759,43 @@ mod tests {
                 }
             }
             assert_eq!(at_rest(&person), before, "{case}: something stayed changed");
+        }
+        choose_layout(&person, "us", 0);
+    }
+
+    /// The server gives the core keyboard the keymap of the one last typed on. A
+    /// layout option on the person's keyboard alone changes nothing about the
+    /// keys VOCO sends, which are the XTEST keyboard's.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn an_option_on_the_persons_keyboard_alone_leaves_the_paste_on_a_real_server() {
+        const LEFT: u8 = 50;
+        const INSERT: u8 = 118;
+        const SPACE: u8 = 65;
+        let person = private_server();
+        focused_window(&person);
+        let keyboard = persons_keyboard(&person);
+        let gesture = [
+            (LEFT, true, false),
+            (INSERT, true, true),
+            (INSERT, false, true),
+            (LEFT, false, true),
+        ];
+        for (option, locked) in [
+            ("shift:both_capslock_cancel", ModMask::LOCK),
+            ("grp:shifts_toggle", ModMask::default()),
+            ("grp:lshift_toggle", ModMask::default()),
+        ] {
+            choose_layout(&person, "us,ru", 0);
+            setxkbmap(&format!(
+                "-device {keyboard} -layout us,ru -option {option}"
+            ));
+            type_on(&person, keyboard, SPACE);
+            use_layout(&person, 0, locked);
+            keys_received(&person);
+            assert_eq!(paste(|| Some(false)).map(|_| ()), Ok(()), "{option}");
+            assert_eq!(keys_received(&person), gesture, "{option}");
+            assert_eq!(at_rest(&person), (0, locked), "{option}");
         }
         choose_layout(&person, "us", 0);
     }
