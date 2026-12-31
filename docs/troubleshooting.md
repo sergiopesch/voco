@@ -376,7 +376,7 @@ gives the reason:
 | Reason | What to do |
 | --- | --- |
 | `VOCO is running but could not receive the launcher request` | The running VOCO didn't answer. This can happen with a copy started before an upgrade. Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. |
-| `could not write the tray icons: …` | VOCO keeps its tray icons in `$XDG_RUNTIME_DIR/voco`, which is usually a small memory-backed folder. Free space there, or sign out and back in, then open VOCO again. |
+| `could not write the tray icons: …` or `could not make a folder for its window: …` | VOCO keeps its tray icons in `$XDG_RUNTIME_DIR/voco`, and its window's data too when it can't make a folder in `~/.local/share`. It is usually a small memory-backed folder. Free space there, or sign out and back in, then open VOCO again. |
 
 ## Install update didn't install
 
