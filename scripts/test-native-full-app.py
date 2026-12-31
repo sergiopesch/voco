@@ -90,7 +90,9 @@ launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and
 process, and must open the Ready popover by itself once it is ready, with no second launch.
 Escape must hide that popover and the hidden window, which stays mapped, must give the
 keyboard back. It must do so again each time the keyboard comes back to it, as from Mutter
-when the window in front closes, and leave a window manager that insists alone.
+when the window in front closes, and leave a window manager that insists alone. Mapped
+again, it must ask to be left out of the taskbar and the pager: a window manager may clear
+the state of a window that is unmapped.
 A window manager's answer that carries the hidden window's size, as its answer to VOCO's
 move does, must leave the popover telling the X server its own size and no other.
 Settings, opened from that popover while such answers carry the popover's size, must keep
@@ -263,8 +265,18 @@ class XConfigureEvent(ctypes.Structure):
                 ('width', ctypes.c_int), ('height', ctypes.c_int), ('border_width', ctypes.c_int), ('above', ctypes.c_ulong),
                 ('override_redirect', ctypes.c_int)]
 
+class XMapEvent(ctypes.Structure):
+    # UnmapNotify's fields start the same.
+    _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int), ('display', ctypes.c_void_p),
+                ('event', ctypes.c_ulong), ('window', ctypes.c_ulong)]
+
+class XClientMessageEvent(ctypes.Structure):
+    _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int), ('display', ctypes.c_void_p),
+                ('window', ctypes.c_ulong), ('message_type', ctypes.c_ulong), ('format', ctypes.c_int), ('data', ctypes.c_long * 5)]
+
 class XEvent(ctypes.Union):
-    _fields_ = [('configure', XConfigureEvent), ('pad', ctypes.c_long * 24)]
+    _fields_ = [('type', ctypes.c_int), ('configure', XConfigureEvent), ('map', XMapEvent), ('message', XClientMessageEvent),
+                ('pad', ctypes.c_long * 24)]
 
 def with_x_display(call):
     """Run one Xlib call on a connection of the harness's own, never GTK's."""
@@ -344,6 +356,38 @@ def answer_with_old_size(xid, old, wanted, timeout=8):
                 xlib.XFlush(display)
             time.sleep(.002)
         return None
+    return with_x_display(run)
+
+def states_asked_once_mapped_again(xid, act):
+    """What a window asks a window manager for after it was unmapped and mapped again while `act` ran: the names in
+    its _NET_WM_STATE requests to add. What it wrote on itself before the map doesn't count, since a window manager
+    may clear that when it handles the unmap. None when the window wasn't unmapped and mapped again."""
+    def run(xlib, display):
+        xlib.XDefaultRootWindow.restype, xlib.XDefaultRootWindow.argtypes = ctypes.c_ulong, [ctypes.c_void_p]
+        xlib.XSelectInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long]
+        xlib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        xlib.XPending.argtypes = [ctypes.c_void_p]
+        xlib.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.POINTER(XEvent)]
+        xlib.XInternAtom.restype, xlib.XInternAtom.argtypes = ctypes.c_ulong, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+        atoms = {xlib.XInternAtom(display, b'_NET_WM_STATE_' + name.encode(), 0): name for name in ('SKIP_TASKBAR', 'SKIP_PAGER')}
+        state = xlib.XInternAtom(display, b'_NET_WM_STATE', 0)
+        # SubstructureNotifyMask on the root: maps, unmaps and what windows ask of a window manager.
+        xlib.XSelectInput(display, xlib.XDefaultRootWindow(display), 1 << 19)
+        xlib.XSync(display, 0)
+        act()
+        pump(.5)
+        xlib.XSync(display, 0)
+        event, unmapped, asked = XEvent(), False, None
+        while xlib.XPending(display):
+            xlib.XNextEvent(display, ctypes.byref(event))
+            if event.type == 18 and event.map.window == int(xid):
+                unmapped, asked = True, None
+            elif event.type == 19 and event.map.window == int(xid) and unmapped:
+                asked = set()
+            elif event.type == 33 and event.message.window == int(xid) and event.message.message_type == state \
+                    and event.message.data[0] == 1 and asked is not None:
+                asked |= {atoms[atom] for atom in event.message.data[1:3] if atom in atoms}
+        return asked
     return with_x_display(run)
 
 def popover_shown():
@@ -591,12 +635,17 @@ try:
             # mapped, and it kept the keyboard: what the person typed next went nowhere until they
             # clicked in another window (window_focus.rs).
             wait_for(voco_has_keyboard, 'the popover a launcher start opened to have the keyboard', timeout=5)
-            subprocess.run(['xdotool', 'key', 'Escape'], check=True)
-            wait_for(lambda: not popover_shown(), 'Escape to hide the popover', timeout=10)
-            wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back', timeout=5)
+            hidden_window = popup['window']
+            def leave_popover():
+                subprocess.run(['xdotool', 'key', 'Escape'], check=True)
+                wait_for(lambda: not popover_shown(), 'Escape to hide the popover', timeout=10)
+                wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back', timeout=5)
+            # GNOME announced and listed the hidden window: Mutter clears a window's state as it is unmapped.
+            asked = states_asked_once_mapped_again(hidden_window, leave_popover)
+            assert asked == {'SKIP_TASKBAR', 'SKIP_PAGER'}, \
+                'Mapped again, the hidden window did not ask to be left out of the taskbar and the pager: %r' % (asked,)
             # The keyboard comes back to it whenever the window in front closes, where Mutter keeps the hidden
             # window next in line. VOCO gave it back only once for each time it hid, and kept it then.
-            hidden_window = popup['window']
             def give_hidden_window_the_keyboard():
                 subprocess.run(['xdotool', 'windowfocus', hidden_window], check=True)
             for arrival in ('second', 'third'):

@@ -186,13 +186,14 @@ has fifteen cases:
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
   itself once it's ready, with no second launch. Escape must hide it, and the
   hidden window must give the keyboard back then and each time the harness
-  gives it the keyboard again, until the harness insists. After a second
-  launch the harness tells the popover it has the hidden window's size, as a
-  window manager's answer to VOCO's move does, and the popover must go on
-  telling the X server its own size and no other. Settings, opened from that
-  popover while the harness sends such answers with the popover's size, must
-  keep its own size, stand in the middle of its work area, and accept its
-  minimum size again a second later.
+  gives it the keyboard again, until the harness insists. Mapped again, it must
+  ask to be left out of the taskbar and the pager. After a second launch the
+  harness tells the popover it has the hidden window's size, as a window
+  manager's answer to VOCO's move does, and the popover must go on telling the
+  X server its own size and no other. Settings, opened from that popover while
+  the harness sends such answers with the popover's size, must keep its own
+  size, stand in the middle of its work area, and accept its minimum size again
+  a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray.
 

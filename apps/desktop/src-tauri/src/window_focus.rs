@@ -28,6 +28,11 @@
 //! window mapped that way next in line behind the window in front, so the
 //! hidden window gets the keyboard whenever that one closes. Only a window
 //! manager that insists is left alone ([`REMEMBERED_AT_MOST`]).
+//!
+//! A window manager may forget the state of a window that is unmapped, as
+//! Mutter does. The window is to be in no list of windows while it is hidden,
+//! so each time it is mapped again it asks to be left out of the taskbar and
+//! the pager.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -177,6 +182,12 @@ fn give_back(window: &tauri::WebviewWindow<tauri::Wry>, has_keyboard: bool) {
     // A window mapped again is placed anew unless it asks for a place.
     gtk_window.move_(crate::HIDDEN_WINDOW_POS_X, crate::HIDDEN_WINDOW_POS_Y);
     gtk_window.show();
+    // GDK writes this state before the map, and Mutter, which clears it when
+    // it handles the unmap, clears that too. On the GDK window, since
+    // GtkWindow asks for nothing it believes is set.
+    let surface: &gtk::gdk::Window = x11_window.upcast_ref();
+    surface.set_skip_taskbar_hint(gtk_window.skips_taskbar_hint());
+    surface.set_skip_pager_hint(gtk_window.skips_pager_hint());
 }
 
 #[cfg(test)]
