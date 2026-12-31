@@ -387,9 +387,10 @@ The package registers VOCO for Google Chrome and Chromium in
 `/etc/chromium/native-messaging-hosts`. A browser that doesn't read those
 folders can't reach VOCO. If `Alt+Shift+V` does nothing in a field, check that
 the field is one VOCO accepts, as described in
-[Browser fields](everyday-use.md#browser-fields). If you reloaded the extension
-at `chrome://extensions` while the page was open, load the page again, then
-click the button.
+[Browser fields](everyday-use.md#browser-fields). In a page where the extension
+of VOCO 2026.0.82 or earlier was on before you reloaded it at
+`chrome://extensions`, the key does nothing though the button shows **ON**: load
+the page again, then click the button.
 
 ## IBus input source problems
 

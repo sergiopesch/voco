@@ -378,11 +378,11 @@ program that connects the browser to VOCO.
 3. Click the extension's toolbar button in each tab where you want it.
 
 After each upgrade of VOCO, choose **Reload** on the extension's card at
-`chrome://extensions`. Until then the browser keeps running part of the earlier
-extension, even after it restarts. Then load the page again in each tab where
-you use it, and click the toolbar button. Without that, a page where the
-extension was on shows **ON** again after a click, but `Alt+Shift+V` does
-nothing there.
+`chrome://extensions`, then click its toolbar button again in your tabs. Until
+then the browser keeps running part of the earlier extension, even after it
+restarts. A page where the extension of VOCO 2026.0.82 or earlier was on must
+be loaded again before that click. Otherwise the button shows **ON**, but
+`Alt+Shift+V` does nothing there.
 
 See [Browser fields](everyday-use.md#browser-fields) and the
 [extension guide](../integrations/chromium/README.md).
@@ -421,7 +421,7 @@ Your settings are kept. An earlier release that you
 such as My words in 2026.0.61, and upgrading again brings them back, unless you
 reset the settings in between. If panel setup asks you to, save your work and
 sign out and back in. If you use the [Chromium extension](#chromium-extension),
-reload it and the pages you use it in, as described there.
+reload it as described there.
 
 ## Remove
 

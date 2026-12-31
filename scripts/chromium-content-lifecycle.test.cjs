@@ -37,6 +37,7 @@ function fixture(clock = Date) {
   const location = { href: 'http://127.0.0.1/a' };
   const chrome = {
     runtime: {
+      id: 'voco',
       sendMessage(message) { messages.push(message); return Promise.resolve(); },
       onMessage: { addListener(listener) { onMessage = listener; } },
     },
@@ -50,15 +51,19 @@ function fixture(clock = Date) {
     Date: clock, HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
-  const hotkey = (key = 'V', code = 'KeyV') => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
-    ctrlKey: false, metaKey: false, key, code, repeat: false,
-    preventDefault() {}, stopImmediatePropagation() {} });
+  const hotkey = (key = 'V', code = 'KeyV') => {
+    let taken = false;
+    documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
+      ctrlKey: false, metaKey: false, key, code, repeat: false,
+      preventDefault() { taken = true; }, stopImmediatePropagation() { taken = true; } });
+    return taken;
+  };
   const receive = message => {
     let response;
     onMessage(message, null, value => { response = value; });
     return response;
   };
-  return { messages, hotkey, documentEvents, windowEvents, observation, receive, location, element };
+  return { messages, hotkey, documentEvents, windowEvents, observation, receive, location, element, chrome };
 }
 
 {
@@ -127,6 +132,14 @@ function fixture(clock = Date) {
   now += 60_000; hotkey();
   assert.deepEqual(sent('stop'), [first, second], 'a press stops a claimed dictation however long it has run');
   assert.equal(sent('trigger').length, 2);
+}
+{
+  // A reload of the extension leaves this script in the page without it, and the next click injects another.
+  const { messages, hotkey, chrome } = fixture();
+  assert.equal(hotkey(), true, 'a page that is on takes the key');
+  chrome.runtime = undefined;
+  assert.equal(hotkey(), false, 'a script that lost its extension leaves the key to the one after it');
+  assert.deepEqual(messages.map(message => message.type), ['trigger']);
 }
 console.log('Chromium content lifecycle regression passed');
 

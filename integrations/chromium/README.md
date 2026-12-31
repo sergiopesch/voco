@@ -134,8 +134,10 @@ the window and holds each Stop until the window acknowledges it.
   from the folder each time, so a new one must work with an earlier
   `background.js`.
 - A page where the extension was on when it was reloaded keeps the earlier
-  `content.js`, which can't reach VOCO any more but still takes `Alt+Shift+V`,
-  though a click on the button shows **ON**. It must be loaded again.
+  `content.js`, which can't reach VOCO any more and leaves `Alt+Shift+V` to the
+  one that the next click on the button injects. The `content.js` of 2026.0.82
+  and earlier still takes the key, though the button shows **ON**: a page that
+  has it must be loaded again.
 - `beforeinput` and `input` are untrusted events, so editors that need trusted
   events or rich text don't work, and undo may not remove dictated text.
 - The page can read what VOCO writes, as it can read typing, and eligibility
