@@ -961,6 +961,37 @@ try {
     await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
     assert.equal(await dictateFrom(1),'token-1','A chosen microphone must outlast a change of the system default');
     expected.push('chosen-microphone-outlasts-a-changed-system-default');record(expected.at(-1));
+    // A snap whose microphone permission is taken away while VOCO runs lists no
+    // microphone, however many are connected. The start and the microphone list
+    // name the permission, and a chosen microphone is still chosen once it is back.
+    const permission='The VOCO snap can\'t use the microphone yet. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:audio-record. Then try again.';
+    const none='No default microphone is available. Connect a microphone or choose one in Microphone settings.';
+    const withdraw=detail=>page.evaluate(detail=>{
+      window.catalogBefore=window.catalog;window.catalog={revision:'none',sources:[],defaultSelectionToken:null};
+      window.nativeHandlers.microphoneAccess=()=>detail?{allowed:false,detail}:{allowed:true};
+    },detail);
+    for(const [detail,expectedMessage] of [[permission,permission],[null,none]]) {
+      await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
+      await withdraw(detail);
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      const said=await (await page.waitForFunction(()=>window.calls.find(x=>x[0]==='showNotification'))).jsonValue();
+      assert.deepEqual(said.slice(1,3),['Microphone setup required',expectedMessage]);
+      assert.equal(await page.evaluate(()=>window.store.getState().error),expectedMessage);await noCapture();
+    }
+    expected.push('start-names-a-withdrawn-microphone-permission');record(expected.at(-1));
+    await load('enabled');await chooseNative('token-1');
+    await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
+    await withdraw(permission);
+    await page.getByRole('button',{name:'Refresh devices'}).click();
+    await page.getByText(permission,{exact:true}).waitFor();
+    await page.evaluate(()=>{window.catalog=window.catalogBefore;window.nativeHandlers.microphoneAccess=()=>({allowed:true});});
+    await page.getByRole('button',{name:'Refresh devices'}).click();
+    await page.getByText(permission,{exact:true}).waitFor({state:'detached'});
+    assert.equal((await state()).source?.selectionToken,'token-1');
+    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),true);await noCapture();
+    expected.push('settings-name-a-withdrawn-microphone-permission');record(expected.at(-1));
     for(const recoveredMode of ['off','enabled']) {
       await load('error');await page.waitForFunction(()=>window.store.getState().error?.startsWith('Failed to initialize:'));
       assert.equal(await page.evaluate(()=>window.workletLoads||0),0);

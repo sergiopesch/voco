@@ -48,6 +48,9 @@ apps:
     environment:
       VOCO_STREAM_PYTHON: $SNAP/usr/lib/voco/snap/python3
       VOCO_STREAM_WORKER: $SNAP/usr/lib/voco/speech/stream_worker.py
+      # WebKit's watch for low memory opens /proc/zoneinfo every five seconds,
+      # and AppArmor logs each refusal (docs/linux-packaging.md, The snap).
+      WEBKIT_DISABLE_MEMORY_PRESSURE_MONITOR: "1"
 
 # The Ubuntu programs VOCO runs live in private folders under
 # usr/lib/voco/snap, with their libraries, and run through a wrapper that

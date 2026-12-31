@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "@/store/useStore";
 import { isDictationActive } from "@/lib/activityMode";
 import { errorMessage } from "@/lib/dictationRecovery";
+import { microphoneAccess } from "@/lib/tauri";
 import {
+  defaultNativeSource,
   defaultSourceStep,
   listNativeCaptureSources,
   nativeCaptureEnabled,
@@ -28,6 +30,14 @@ export interface NativeMicrophoneControls {
   ensureDefault: (replaceChoice?: boolean) => Promise<void>;
 }
 
+/** Why a list has no default microphone, where the snap's microphone permission
+ * is the reason: without it the list is empty, however many are connected. */
+async function refusedPermission(list: NativeCaptureSourceList): Promise<string | null> {
+  if (defaultNativeSource(list)) return null;
+  const access = await microphoneAccess().catch(() => null);
+  return access?.allowed === false ? access.detail ?? null : null;
+}
+
 export function useNativeCaptureSettings(): NativeMicrophoneControls {
   const mode = useStore((state) => state.captureBackendMode);
   const selected = useStore((state) => state.nativeCaptureSource);
@@ -49,8 +59,12 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     setBusy(true);
     try {
       const next = await listNativeCaptureSources();
+      const refused = await refusedPermission(next);
       if (!mounted.current || request.current !== id) return;
       setSources(next);
+      // A chosen microphone isn't gone, and is still the choice once the
+      // permission is back.
+      if (refused) return setError(refused);
       const { nativeCaptureSource: previous, nativeCaptureSourceChosen: wasChosen } = useStore.getState();
       const gone = previous && !next.sources.some((source) => source.selectionToken === previous.selectionToken);
       if (gone && wasChosen) {
@@ -131,7 +145,11 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       setSources(next);
       const held = useStore.getState().nativeCaptureSource;
       const step = defaultSourceStep(next, held);
-      if (step.kind === "unavailable") throw new Error("No default microphone is available. Connect a microphone or choose one in Microphone settings.");
+      if (step.kind === "unavailable") {
+        const refused = await refusedPermission(next);
+        assertCurrent();
+        throw new Error(refused ?? "No default microphone is available. Connect a microphone or choose one in Microphone settings.");
+      }
       if (step.kind === "keep") {
         // Only "System default" chosen over a picked microphone changes anything here.
         if (useStore.getState().nativeCaptureSourceChosen) useStore.getState().setNativeCaptureSource(held);

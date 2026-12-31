@@ -28,6 +28,10 @@ pub const LOGIND_DENIED_DETAIL: &str = "The VOCO snap can't see whether this ses
 /// locker's process tells nobody either, so VOCO looks for one as often while
 /// a dictation runs or starts.
 const LOCK_POLL: Duration = Duration::from_secs(1);
+/// After a refusal the snap reads nothing, and looks once in this many seconds
+/// whether login-session-observe is connected again. Asking snapctl costs a
+/// process, and a paste doesn't wait for it: its own check asks at once.
+const REFUSED_POLLS: u32 = 10;
 /// What a trace calls a stop at logind's request to lock.
 const LOCK_ASKED: &str = "logind-lock";
 /// Everything that says the screen is locked now.
@@ -540,6 +544,10 @@ fn until_bound<T>(
 
 /// The system bus and the originating login's path, once the login is bound.
 fn bound_session() -> Watch<(gio::DBusConnection, String)> {
+    // Without its plug a snap is refused at each try, and each is logged.
+    if crate::confinement::is_snap() && logind_denied() {
+        return Watch::Later;
+    }
     let Some(logind) = Logind::connect() else {
         return Watch::Later;
     };
@@ -567,8 +575,15 @@ fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: OnLock, on_ask: 
         // shared system bus for good.
         if crate::confinement::is_snap() {
             read_session(bus.clone(), path.clone(), on_lock.clone(), LOCK_POLL);
+            let mut refused = 0;
             glib::timeout_add_local(LOCK_POLL, move || {
-                poll_session(&bus, &path, &on_lock);
+                refused = poll(
+                    refused,
+                    LOGIND_DENIED.load(Ordering::SeqCst),
+                    || poll_session(&bus, &path, &on_lock),
+                    // Off GTK's thread, since snapctl can take a while.
+                    || drop(std::thread::spawn(logind_denied)),
+                );
                 glib::ControlFlow::Continue
             });
             return;
@@ -636,8 +651,25 @@ fn read_session(bus: gio::DBusConnection, path: String, on_lock: OnLock, delay: 
     );
 }
 
+/// One second of the snap's poll: `read` the login while logind answers. A
+/// refusal logs an AppArmor denial, so once logind has `denied` a read there
+/// is no other until it answers again, which `check` finds out now and then
+/// and a paste or an open VOCO window at once. Takes and returns how many
+/// seconds in a row logind has refused.
+fn poll(refused: u32, denied: bool, read: impl FnOnce(), check: impl FnOnce()) -> u32 {
+    if !denied {
+        read();
+        return 0;
+    }
+    if refused + 1 < REFUSED_POLLS {
+        return refused + 1;
+    }
+    check();
+    0
+}
+
 /// One read of LockedHint and Active for the snap's poll. A refusal is
-/// remembered for setup; anything else waits for the next read.
+/// remembered for setup and `poll`; anything else waits for the next read.
 fn poll_session(bus: &gio::DBusConnection, path: &str, on_lock: &OnLock) {
     let on_lock = on_lock.clone();
     bus.call(
@@ -1147,6 +1179,44 @@ mod tests {
             || ask(true)
         ));
         assert_eq!(asks.get(), 2);
+    }
+
+    #[test]
+    fn a_poll_that_logind_refuses_stops_until_the_plug_is_back() {
+        let (answered, denied) = (AtomicBool::new(true), AtomicBool::new(false));
+        let (reads, refusals) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let mut refused = 0;
+        // One second of the poll, with the plug connected or not: logind
+        // refuses each question it is asked without it.
+        let mut second = |plug: bool| {
+            let ask = || {
+                denied.store(!plug, Ordering::SeqCst);
+                refusals.set(refusals.get() + u32::from(!plug));
+            };
+            let read = || {
+                reads.set(reads.get() + 1);
+                ask();
+            };
+            refused = poll(refused, denied.load(Ordering::SeqCst), read, || {
+                denied_after(&answered, &denied, || Some(plug), ask);
+            });
+        };
+        for _ in 0..60 {
+            second(true);
+        }
+        assert_eq!((reads.get(), refusals.get()), (60, 0));
+        // The plug is taken away for an hour: one refusal, not 3,600.
+        for _ in 0..3_600 {
+            second(false);
+        }
+        assert_eq!((reads.get(), refusals.get()), (61, 1));
+        // Connected again, it is read every second once more, ten seconds
+        // later at most.
+        for _ in 0..60 {
+            second(true);
+        }
+        assert!(reads.get() >= 61 + 50, "{} reads", reads.get());
+        assert_eq!(refusals.get(), 1);
     }
 
     #[test]

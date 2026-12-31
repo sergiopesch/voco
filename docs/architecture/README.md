@@ -548,7 +548,7 @@ tray or panel stays one.
 | Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. Evdev gives keys and no layout, so the letters are the keys that type them on a QWERTY keyboard. |
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
 | IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter on a US keyboard. |
-| GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that reaches no VOCO that knows the call; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
+| GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that reaches no VOCO that knows the call; GNOME's repeat timing, and what follows a call that could be either, tell a held chord from a press. See [The snap](#the-snap). |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. A keyboard that repeats every 150 ms or more slowly, or waits 2 s or longer to start, toggles at those repeats. |
 
 While a dictation is under way, the companion, the X11 grab, the IBus engine and,
@@ -885,14 +885,21 @@ GlobalShortcuts portal, and `add_once` adds it at that start.
 The entry's command calls `Toggle` on VOCO's bus name with `dbus-send`, for
 the press and for each repeat GNOME makes while the chord is held, about every
 30 ms after the keyboard's repeat delay. `panel.rs` hands each call to
-`note_bus_press`. GNOME reports no release of either key, so `is_repeat` tells
-a repeat by its timing: the first within 100 ms of the repeat delay after a
-press, the rest sooner than that after the last. `bus_press` first asks
+`note_bus_call`. GNOME reports no release of either key, so `Presses` tells a
+repeat by its timing: one that comes when a held chord's first repeat would,
+from 150 ms before to 250 ms after the repeat delay, is left open, and a timer
+takes it for a press 280 ms later (`Repeat::hold_back`) unless another call
+followed it. With a repeat delay under 400 ms (`ORDINARY_PRESS`) one within
+100 ms of that delay is the repeat at once: an ordinary press lasts as long.
+After a repeat, a call sooner than a first repeat could come is the
+next. `note_bus_call` first asks
 `portal_keys::modifiers_lifted_since`: while a dictation's typing session is
 open, GNOME's keyboard connection says from GNOME 50 whether every modifier
 was up since the last call, and a chord pressed after that is a new press
-whatever its timing. A press toggles through
-`eval_toggle_with_backend(…, "gnome_shortcut")` on GTK's thread. For a paste,
+whatever its timing. One whose modifier stayed down is a repeat within 100 ms of
+the first one's time, whatever the delay. A press toggles through
+`eval_press_with_backend(…, "gnome_shortcut", …)` on GTK's thread, whose debounce
+counts from the press itself. For a paste,
 `modifiers_held` answers where GNOME reports the modifiers; elsewhere
 `bus_held` keeps it waiting the repeat delay plus 400 ms after the last call,
 and the paste's usual 1.5 s wait sends no keys while the chord counts as held:
@@ -926,7 +933,9 @@ command. Until logind answers without refusing, each paste check finds out
 again: it asks `snapctl` whether `login-session-observe` is connected, and logind
 only once it is, so a refusal logs no AppArmor denial at each poll. So
 `voco --check-desktop-input` sees the refusal, and a plug connected a moment
-ago counts at once.
+ago counts at once. The once-a-second read stops at its first refusal for the
+same reason, and goes on once a paste check, or a look at the plug every ten
+seconds, finds logind answering again.
 
 Until the store auto-connects `login-session-observe` and `audio-record`, a user
 connects them. So before each recording, the voice test and Say it included, the snap
@@ -938,6 +947,9 @@ connects to PipeWire, which settles what a snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
 connected, then connects, and the next recording works without a restart.
+Where the list has no default microphone, `useNativeCaptureSettings` asks
+`microphone_access` too: a plug taken away while VOCO runs is named as the
+reason, and a chosen microphone stays chosen until the list is back.
 In an X11 session, a snap that couldn't record when it started asks the sound
 server nothing and leaves the recording to its window. WebKit lists its
 microphones once, through its own PipeWire connection, so there a plug
@@ -981,7 +993,7 @@ cases are easy to miss, each checked with TLC by `scripts/check-specs.sh`:
 | `UpdateCheck` | `updateCheckCoordinator.ts` | "Checking" is never left on screen once every check has ended, whatever order they end in |
 | `UpdateInstall` | `Install` and `Gate` in `update_install.rs` | An accepted Cancel stops the install, no recognition starts at the prompt or after, and installed is final |
 | `CommandCalls` | `CommandTrain` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, no call toggles twice, and neither does a press that another route reports within the debounce |
-| `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | A held chord of the snap's GNOME shortcut toggles once, also when GNOME delivers its press twice, and at most once more when its first repeat comes late |
+| `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | Every press of the snap's GNOME shortcut toggles once, however soon after the last and however long it is held, also when GNOME delivers it twice; at most once more when its first repeat comes late or, unless the repeat delay is as short as an ordinary press, it is let go right after one |
 
 A model covers the decisions of its state machine, not the code around it:
 timers, IPC and the desktop are its environment, written down as assumptions in
