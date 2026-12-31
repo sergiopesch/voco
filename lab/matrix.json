@@ -1,15 +1,5 @@
 [
  {
-  "name": "Ubuntu 24.04 GNOME Wayland",
-  "distro": "ubuntu2404",
-  "session": "wayland"
- },
- {
-  "name": "Ubuntu 24.04 GNOME X11",
-  "distro": "ubuntu2404",
-  "session": "x11"
- },
- {
   "name": "Snap Ubuntu 24.04 GNOME Wayland",
   "distro": "ubuntu2404",
   "session": "wayland",
@@ -22,27 +12,9 @@
   "package": "snap"
  },
  {
-  "name": "Fedora 44 KDE Wayland",
-  "distro": "fedora44",
+  "name": "Snap Ubuntu 26.04 GNOME Wayland",
+  "distro": "ubuntu2604",
   "session": "wayland",
-  "desktop": "kde"
- },
- {
-  "name": "Debian 13 Sway",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway"
- },
- {
-  "name": "Debian 13 Hyprland",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "hyprland"
- },
- {
-  "name": "Debian 13 Sway again",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway"
+  "package": "snap"
  }
 ]

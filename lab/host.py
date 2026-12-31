@@ -298,17 +298,24 @@ def launch(entry="/usr/share/applications/VOCO.desktop", seconds=20):
 def worker_ready(): return me("pgrep -f stream_worker.py")[0] == 0
 def names(): return me("python3 ~/guest/ax.py names voco", 30)[1]
 def press(name, seconds=20):
+    if LAB.get("package") == "snap": return click_words(name, seconds)
     rc, out = me(f"python3 ~/guest/ax.py press voco {shlex.quote(name)} {seconds}", seconds + 20); log("press", name, "->", out)
     return rc == 0 or click_words(name)
-def click_words(name):
+def click_words(name, seconds=25):
     """Finds a button by its words on the screen, where its program shows AT-SPI nothing, as VOCO's snap does."""
-    q.q("screendump", filename=f"{W}/ocr.png", format="png"); subprocess.run(["convert", f"{W}/ocr.png", "-colorspace", "Gray", "-resize", "300%", f"{W}/ocr3.png"])
-    rows = [r.split("\t") for r in subprocess.run(["tesseract", f"{W}/ocr3.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout.splitlines()[1:]]
-    rows = [r for r in rows if len(r) > 11 and r[11].strip()]; want = name.split()
-    for i in reversed(range(len(rows))):
-        if [r[11].strip() for r in rows[i:i + len(want)]] == want:
-            l, t, w, h = map(int, rows[i][6:10]); q.click((l + w // 2) // 3, (t + h // 2) // 3); log("clicked", name, "at", l // 3, t // 3); return True
-    log("not on the screen:", name, "|", " ".join(r[11] for r in rows)[:600]); return False
+    end, want, said = time.monotonic() + seconds, name.lower().split(), ""
+    while time.monotonic() < end:
+        q.q("screendump", filename=f"{W}/ocr.png", format="png")
+        for scale in (100, 150, 200, 300):
+            subprocess.run(["convert", f"{W}/ocr.png", "-colorspace", "Gray", "-resize", f"{scale}%", f"{W}/ocr3.png"])
+            rows = [r.split("\t") for r in subprocess.run(["tesseract", f"{W}/ocr3.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout.splitlines()[1:]]
+            rows = [r for r in rows if len(r) > 11 and r[11].strip()]; said = " ".join(r[11] for r in rows)
+            for i in reversed(range(len(rows))):
+                if [r[11].strip().lower() for r in rows[i:i + len(want)]] == want:
+                    l, t, w, h = map(int, rows[i][6:10]); x, y = (l + w // 2) * 100 // scale, (t + h // 2) * 100 // scale
+                    q.click(x, y); log("clicked", name, "at", x, y, "scale", scale); return True
+        time.sleep(1)
+    log("not on the screen:", name, "|", said[:600]); return False
 
 
 def install():
@@ -332,17 +339,26 @@ def install():
 def setup(started=True):
     if started: launch()
     time.sleep(6); q.shot("setup-1"); log("setup shows\n" + names())
-    ok = press("Continue", 40) and press("Start test", 40)
+    asks = LAB.get("package") == "snap" and SESSION == "wayland"
+    def allow_typing():
+        time.sleep(3); q.shot("portal"); rc, out = me("python3 ~/guest/ax.py portal x", 60); log("portal", out)
+        if rc: click_words("Allow Remote Interaction", 5) and time.sleep(1); click_words("Share", 5)
+        time.sleep(4); q.shot("portal-after")
+    ok = press("Continue", 40)
+    if asks and ok and press("Allow typing", 20): allow_typing()
+    ok = ok and press("Start test", 40)
     if ok:
         time.sleep(1.2); play(REPO / "tests/fixtures/speech" / CLIPS[LONGER[0]]["file"]).wait(); time.sleep(.5)
         ok = press("Finish test"); time.sleep(3); log("after the voice test\n" + names()); q.shot("setup-2")
         ok = ok and press("Continue", 30) and press("Skip for now", 30); time.sleep(1.5); log("last screen\n" + names()); q.shot("setup-3")
-        if LAB.get("package") == "snap" and SESSION == "wayland":
-            ok = ok and press("Allow typing", 20); time.sleep(3); q.shot("portal"); log("portal", me("python3 ~/guest/ax.py portal x", 60)[1]); time.sleep(4); q.shot("setup-4"); log(names())
+        if asks and ok and press("Allow typing", 5): allow_typing(); q.shot("setup-4")
         ok = ok and (press("Done", 15) or press("Check desktop setup", 5) and press("Done", 10))
     time.sleep(2)
-    check("setup, from first launch to Done", ok, me("cat ~/.config/voco/config.json")[1][:600])
-    if not ok: q.shot("setup-stuck"); log(names()); me("""mkdir -p ~/.config/voco; pkill -x voco; sleep 2; echo '{"onboardingCompleted":true,"englishSpelling":"british"}' > ~/.config/voco/config.json""", quiet=False)
+    folder = "~/snap/voco/current/.config/voco" if LAB.get("package") == "snap" else "~/.config/voco"
+    check("setup, from first launch to Done", ok, me(f"cat {folder}/config.json")[1][:600])
+    if not ok:
+        q.shot("setup-stuck"); log(names()); me(f"""mkdir -p {folder}; pkill -x voco; sleep 2; echo '{{"onboardingCompleted":true,"englishSpelling":"british"}}' > {folder}/config.json""", quiet=False)
+        launch("/var/lib/snapd/desktop/applications/voco_voco.desktop" if LAB.get("package") == "snap" else "/usr/share/applications/VOCO.desktop", 40); time.sleep(8)
 
 
 def usage(seconds=20):
