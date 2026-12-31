@@ -10,7 +10,7 @@ python3 lab/tools/lint.py
 git add -A
 if ! git diff --cached --quiet; then
   git -c user.name="${GIT_AUTHOR_NAME:-Claude}" -c user.email="${GIT_AUTHOR_EMAIL:-noreply@anthropic.com}" commit -q -m "$message" \
-    -m "Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+    -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01LnrRxLbhXHmt7oL6ASQisT"
 fi
 for attempt in 1 2 3 4 5 6 7 8; do
