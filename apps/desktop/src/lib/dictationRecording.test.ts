@@ -11,6 +11,7 @@ import {
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
 import { RecognitionFailure } from "@/lib/dictationStream";
 import * as session from "@/lib/dictationSession";
+import { STOPPED_AT_LOCK } from "@/lib/dictationTrigger";
 import {
   createDictationRecording,
   type DictationRecordingEnv,
@@ -631,6 +632,41 @@ it("leaves the popover alone when the notification was shown, or another dictati
   answer.reject(new Error("desktop_notification_request_failed"));
   await new Promise(resolve => setTimeout(resolve));
   expect(later.state.setCaptureNotice.mock.calls).toEqual([[null]]);
+});
+
+it.each([
+  { failure: "recognition", error: "worker response timed out." },
+  { failure: "checkpoint cleanup", error: "could not be deleted" },
+])("keeps saying the words are copied when the Stop then ends in an interruption: $failure", async ({ failure, error }) => {
+  // The notice fails at once, before the interruption is recorded.
+  const h = harness();
+  h.notify.mockRejectedValue("desktop_notification_request_failed");
+  await journaledRecording(h, async () => {
+    if (failure === "recognition") throw new RecognitionFailure(new Error("worker response timed out"), "Fixture words.", false);
+    return { undelivered: "Fixture words." };
+  });
+  if (failure === "checkpoint cleanup") failing.add("finish_crash_journal");
+  await h.stopRecording();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Fixture words.");
+  expect(h.setError).toHaveBeenLastCalledWith(expect.stringContaining(error));
+  expect(h.state.setCaptureNotice).toHaveBeenLastCalledWith("Dictation copied to clipboard. VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.");
+});
+
+it("says once that the lock stopped a start that had already received audio", async () => {
+  // The error slot gives the lock as the reason, so the notice goes.
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
+  vi.mocked(h.env.ensureAudioContext).mockImplementation(async () => {
+    appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([0.1]));
+    h.cancelled.current = STOPPED_AT_LOCK;
+    Object.assign(h.state, { captureNotice: STOPPED_AT_LOCK });
+    throw new Error("Fixture start cancelled.");
+  });
+  await h.startRecording();
+  expect(h.setError).toHaveBeenLastCalledWith(STOPPED_AT_LOCK);
+  // One clears the last dictation's notice at Start, the other this one's.
+  expect(h.state.setCaptureNotice.mock.calls).toEqual([[null], [null]]);
 });
 
 it("keeps the dictation in Review when the Stop clipboard copy fails", async () => {

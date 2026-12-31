@@ -745,6 +745,14 @@ try {
     await page.waitForFunction(()=>window.store.getState().status==='idle');
     await page.waitForFunction(()=>window.store.getState().captureNotice==='VOCO stopped listening when the screen locked.');
     expected.push('lock-without-notifications-is-said-in-the-popover');record(expected.at(-1));
+    // It stays there when that Stop then fails.
+    await activate();
+    await page.evaluate(()=>{window.nativeHandlers.showNotification=()=>{throw 'desktop_notification_request_failed';};window.transcriptionError=true;
+      window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop'}});});
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
+    assert.deepEqual(await page.evaluate(()=>[window.store.getState().captureNotice,window.store.getState().error]),
+      ['VOCO stopped listening when the screen locked.','Speech engine unavailable for this test.']);
+    expected.push('lock-without-notifications-outlasts-a-failed-stop');record(expected.at(-1));
     await activate();
     const panelSession = await page.evaluate(()=>window.captureIdentity.sessionId);
     for (const stopSession of [`2:${panelSession}`, `1:${panelSession+1}`, '', 'malformed']) {

@@ -23,7 +23,7 @@ import {
   startSession,
   type DictationSessionState,
 } from "@/lib/dictationSession";
-import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
+import { isBrowserTrigger, isLocalTrigger, STOPPED_AT_LOCK } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
 import type { useStore as appStore } from "@/store/useStore";
@@ -169,6 +169,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   // One controller lives for the whole launch, so these limit repeat notifications.
   let crashRecoveryUnavailableNotified = false;
   let interruptionNotifiedSession: number | null = null;
+  let wordsNoticeSession: number | null = null;
   // The processor doesn't change while VOCO runs: one answer serves every start.
   let processorProblem: string | null | undefined;
   let journal: CrashJournal | null = null;
@@ -240,7 +241,11 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       clearCapturedAudio();
       clearTranscript();
       current.setRecovery(null);
-      current.setCaptureNotice(null);
+      // What no notification could say outlasts the interruption: where the
+      // words are, or that the lock stopped this dictation.
+      if (wordsNoticeSession !== sessionRef.current.sessionId && (current.captureNotice !== STOPPED_AT_LOCK || reason === STOPPED_AT_LOCK)) {
+        current.setCaptureNotice(null);
+      }
       current.setSurface("hidden");
       sessionRef.current = finishSessionIdle(sessionRef.current);
       setStatus("idle");
@@ -309,6 +314,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
    * until the next dictation: nothing else says where the words are. */
   function sayWhereWordsAre(title: string, body: string) {
     const { sessionId } = sessionRef.current;
+    wordsNoticeSession = sessionId;
     useStore.getState().setCaptureNotice(null);
     void showNotification(title, body).catch(() => {
       if (sessionRef.current.sessionId === sessionId) useStore.getState().setCaptureNotice(`${title}. ${body}`);
