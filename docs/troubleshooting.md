@@ -235,7 +235,7 @@ the rest of the recording:
 | Cause | What to do |
 | --- | --- |
 | The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
-| Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
+| Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. A program that gets busy while you dictate can still slow it too much. If it happens again, close busy programs. |
 | The speech model took more than 30 seconds to start | Start again. VOCO loads the speech model when it starts, which takes longer on a busy computer. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | Recognition revised words it had already given | Start again. |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |

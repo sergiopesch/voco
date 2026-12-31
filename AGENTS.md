@@ -101,7 +101,11 @@ The production path is `runtime/speech/` → Rust `speech_stream.rs` →
 `dictationStream.ts` → `insertion.rs`. The recognizer is NVIDIA Nemotron English 0.6B Q8 on the CPU.
 The default worker count is at most four threads and leaves one CPU of the process
 affinity free for the desktop (minimum one); keep explicit research overrides and
-record the actual count. Desktop and Chromium exact-field dictation share this
+record the actual count. The native threads spin while they wait for one another,
+so beside programs that hold the processors more threads are far slower and one
+keeps up: `worker_threads.rs` looks at the free processors when a session starts
+or a worker is missing, starts one with a single thread when they are taken, and
+gives the usual count back between sessions once they are free. Desktop and Chromium exact-field dictation share this
 recognizer; browser field ownership is a delivery concern.
 
 Rust owns OS integration, files, processes, the tray, packaging and validation.
@@ -240,7 +244,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   not even a Unix socket, which reaches services that can start unconfined
   processes, or a Unix datagram pair, which can still address other sockets.
 - Flush Stop audio into the same live stream before finishing; never copy or
-  replay a whole recording. Recreate a dead worker only at a session boundary.
+  replay a whole recording. Recreate a dead worker, or one whose thread count
+  doesn't suit the processors, only at a session boundary.
 - Keep bounded queues, deadlines and sequence/sample accounting. Worker IPC groups
   100 ms of audio and Stop flushes the partial packet. Keep the three-second
   backlog bound and account for every sample. The bound is on recognition, so

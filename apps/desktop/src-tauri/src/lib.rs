@@ -64,6 +64,8 @@ mod window_size;
 #[cfg(target_os = "linux")]
 mod worker_sandbox;
 #[cfg(target_os = "linux")]
+mod worker_threads;
+#[cfg(target_os = "linux")]
 mod x11_keyboard;
 
 /// Check input prerequisites without launching a window or sending keys.

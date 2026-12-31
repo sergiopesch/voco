@@ -149,7 +149,7 @@ every start, the voice test and Say it included, is refused with the message
 that names what's missing before a microphone opens. A file without a `flags`
 line, or none at all, counts as capable, as in the installer.
 A worker that died while idle is replaced at the next warmup or start, never
-during a recording.
+during a recording, and so is one with too many threads for a busy computer.
 
 The worker loads `nemotron-speech-streaming-en-0.6b.q8_0.gguf` and rejects it
 if its SHA-256 doesn't match the pinned value. That file is NVIDIA's GGUF plus
@@ -164,7 +164,17 @@ selects 0, 1 or 6 (80, 160 or 560 ms) for research, and any other value stops
 the worker. The [engine benchmark](../../research/engine-benchmark-2026-10/README.md)
 compares the steps.
 The worker sets `NEMO_SPEECH_CPU_THREADS`
-to one less than the CPUs it may run on, between 1 and 4. The default
+to one less than the CPUs it may run on, between 1 and 4. The recognizer's
+threads spin while they wait for one another, so beside programs that hold the
+processors three or four recognize many times slower than one, which keeps up.
+When a dictation starts, or a worker is missing, `worker_threads.rs` reads
+`/proc/stat` twice, 150 ms apart, and again over 450 ms when too few CPUs were
+free for the usual threads. When they are still taken, `speech_stream.rs`
+replaces the worker with one that has a single thread before it sends the start;
+the audio waits meanwhile. It gives the usual count back between dictations, once
+CPUs are free, because on a free computer more threads finish the last words
+sooner. With `NEMO_SPEECH_CPU_THREADS` set in VOCO's own environment it never
+chooses. The default
 digital-silence gate skips long runs of exact zeros but keeps 640 ms before
 sound and 1.5 seconds after it.
 
