@@ -89,7 +89,9 @@ Two names in the table of keys (`keycode_to_x11_keysym`) are not upstream's:
 `Quote` is the apostrophe, where upstream has a quotation mark no US keyboard
 types and refuses the hotkey, and `NumLock` is Num Lock, where upstream has F1.
 
-Tests live beside the new module and in the X11 actor. The application's
+Tests live beside the new module and in the X11 actor.
+`scripts/test-shortcut-actor.py` runs them, since Cargo refuses to from the
+application. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
 that keeps Super as Mutter does, and its `layout-change` case changes and
 switches the layout under a registered shortcut.

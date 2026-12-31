@@ -1558,6 +1558,7 @@ cargo clippy --locked --all-targets --all-features --manifest-path apps/desktop/
 python3 scripts/verify-glib-backport.py
 python3 scripts/test-glib-variant.py --output "$(mktemp -d)/voco-glib-check"
 cargo test --locked --all-targets --features update-helper --manifest-path apps/desktop/src-tauri/Cargo.toml
+python3 scripts/test-shortcut-actor.py
 npm run build
 ```
 
