@@ -628,9 +628,17 @@ def limits():
     check("use at rest after all that", None, usage(30))
 
 
-def starve():
+def threads(count):
+    """Starts VOCO again with its speech worker held to this many threads (None: VOCO's own choice)."""
+    quit_voco()
+    me(f"echo NEMO_SPEECH_CPU_THREADS={count} > ~/.config/environment.d/voco-threads.conf; systemctl --user set-environment NEMO_SPEECH_CPU_THREADS={count}" if count
+       else "rm -f ~/.config/environment.d/voco-threads.conf; systemctl --user unset-environment NEMO_SPEECH_CPU_THREADS")
+    launch(40); wait("the speech worker", worker_ready, 60); time.sleep(8)
+    me("for p in $(pgrep -f stream_worker.py); do echo worker $p threads=$(ls /proc/$p/task | wc -l) NEMO=$(tr '\\0' '\\n' < /proc/$p/environ | grep NEMO_SPEECH); done", quiet=False)
+def starve(only=None):
     """Other work on the processors while a person dictates a minute and a half: half of them, all of them in the background, all of them."""
-    pid = voco_pid(); n = int(sh("nproc")[1].strip() or 4); take, ref, secs = long_take(ALL[1:6], "busy")
+    if only: threads(only)
+    pid = voco_pid(); n = int(sh("nproc")[1].strip() or 4); take, ref, secs = long_take(ALL[1:6], "busy"); tag = f" (speech worker held to {only} thread{'s' if only != 1 else ''})" if only else ""
     loop = "systemd-run --user --collect -q --unit=lab-busy-$i -- {} sh -c 'while :; do :; done'"
     for label, cmd in ((f"{max(1, n // 2)} of {n} processors busy", f"for i in $(seq {max(1, n // 2)}); do {loop.format('')}; done"),
                        (f"all {n} processors busy with background work (nice 19)", f"for i in $(seq {n}); do {loop.format('nice -n 19')}; done"),
@@ -641,9 +649,11 @@ def starve():
         if still: toggle()
         got = delta(before, settle(terminal_text, before, 90, 4)); me("systemctl --user stop 'lab-busy-*'"); time.sleep(3)
         e, pe = wer(ref, got), prefix_wer(ref, got)
-        check(f"with {label}, what arrives is what was said, in order", live and clean(got) and (e <= .34 or pe <= .34), f"live={live} still recording at the end={still} wer={e:.2f} as-a-prefix={pe:.2f} words said={len(words(ref))} arrived={len(words(got))} said={notes_since(mark)} clipboard={clipboard()[:120]!r}")
-        check(f"with {label}, the whole {secs:.0f} seconds arrive", live and e <= .34, f"wer={e:.2f} arrived={len(words(got))} of {len(words(ref))} words")
-        health(f"after {label}", pid, terminal_text); close_terminal()
+        check(f"with {label}{tag}, what arrives is what was said, in order", live and clean(got) and (e <= .34 or pe <= .34), f"live={live} still recording at the end={still} wer={e:.2f} as-a-prefix={pe:.2f} words said={len(words(ref))} arrived={len(words(got))} said={notes_since(mark)} clipboard={clipboard()[:120]!r}")
+        check(f"with {label}{tag}, the whole {secs:.0f} seconds arrive", live and e <= .34, f"wer={e:.2f} arrived={len(words(got))} of {len(words(ref))} words")
+        check(f"speed of the speech worker with {label}{tag}", None, me(f"python3 ~/guest/perf.py {STATE} last", 60)[1])
+        health(f"after {label}{tag}", pid, terminal_text); close_terminal()
+    if only: threads(None)
 
 
 def faults():
@@ -902,7 +912,7 @@ def rest():
     check("at rest for ten minutes VOCO uses next to no processor and opens no microphone", all(v < 1.5 for v in cpu.values()) and not recording(), f"percent of one processor: {cpu}; before={brief(a)} after={brief(b)}")
 
 
-SCENARIOS = dict(journey=journey, limits=limits, starve=starve, faults=faults, microphones=microphones, sleeps=sleeps, sessions=sessions, settings=settings_file, keyboard=keyboard, rest=rest, apps=apps, consoles=consoles)
+SCENARIOS = dict(journey=journey, limits=limits, starve=starve, faults=faults, microphones=microphones, sleeps=sleeps, sessions=sessions, settings=settings_file, keyboard=keyboard, rest=rest, apps=apps, consoles=consoles, starve1=lambda: starve(1), starve2=lambda: starve(2))
 def main():
     host_audio(); prepare(); desktop(); install(); setup(); ready()
     for name in PLAN:
