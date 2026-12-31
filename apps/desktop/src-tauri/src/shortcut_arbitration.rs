@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 // The engine arms the shortcut for 1 s from each poll-trigger it handles
-// (voco_ibus_engine.py). The lease starts this bound when the reply or error
-// arrives, so it outlasts the engine's arm; readiness starts it before the
-// request, so an Armed status never does.
+// (voco_ibus_engine.py). The lease starts this bound when the reply arrives, so
+// it outlasts the engine's arm; readiness starts it before the request, so an
+// Armed status never does.
 pub const ENGINE_ARM_MS: i64 = 1_000;
 // Retries an arbitration pass the main thread skipped for a concurrent writer.
 const ARBITRATION_REFRESH_MS: i64 = 1_000;
@@ -91,7 +91,7 @@ impl ConsumingLease {
 
     pub fn finish_poll(&self, now: i64, outcome: PollOutcome) {
         match outcome {
-            PollOutcome::Armed | PollOutcome::Uncertain => {
+            PollOutcome::Armed => {
                 self.expires_at
                     .store(now.saturating_add(ENGINE_ARM_MS), Ordering::SeqCst);
                 // Compared after the store, so a close on another thread ends
@@ -100,14 +100,18 @@ impl ConsumingLease {
                     self.expires_at.store(-1, Ordering::SeqCst);
                 }
             }
-            PollOutcome::Disarmed => self.expires_at.store(-1, Ordering::SeqCst),
+            // After an uncertain poll VOCO closes the channel (ibus_shortcut.rs),
+            // which disarms the engine as a disarmed reply says it is.
+            PollOutcome::Disarmed | PollOutcome::Uncertain => {
+                self.expires_at.store(-1, Ordering::SeqCst)
+            }
             // Connection failures before sending a poll cannot renew a lease.
             PollOutcome::Unavailable => {}
         }
         self.polling.store(false, Ordering::SeqCst);
     }
 
-    /// Only a completed Armed/Uncertain reply can change fallback registration.
+    /// Only a completed poll can change fallback registration.
     /// A later pending poll must not revoke an existing consuming X11 grab.
     pub fn has_authority(&self, now: i64) -> bool {
         now < self.expires_at.load(Ordering::SeqCst)
@@ -702,15 +706,19 @@ mod tests {
     }
 
     #[test]
-    fn uncertain_poll_preserves_authority_beyond_normal_debounce() {
+    fn an_uncertain_poll_ends_the_lease_with_the_channel_it_closed() {
         let lease = ConsumingLease::new();
         lease.begin_poll();
-        assert!(lease.is_current(1000));
         lease.finish_poll(1000, PollOutcome::Armed);
         lease.begin_poll();
+        // The engine may still take the chord while the poll is out.
+        assert!(lease.suppresses_backend("evdev", 1399));
         lease.finish_poll(1400, PollOutcome::Uncertain);
-        assert!(lease.is_current(1900));
-        assert!(!lease.is_current(2400));
+        assert!(!lease.has_authority(1400), "the X11 grab comes back");
+        assert!(!lease.suppresses_backend("evdev", 1400));
+        // The reconnects that fail after it bring nothing back.
+        lease.finish_poll(1900, PollOutcome::Unavailable);
+        assert!(!lease.is_current(1900));
     }
 
     #[test]
@@ -751,16 +759,14 @@ mod tests {
 
     #[test]
     fn a_poll_from_before_the_close_cannot_renew_the_lease() {
-        for outcome in [PollOutcome::Armed, PollOutcome::Uncertain] {
-            let lease = ConsumingLease::new();
-            lease.begin_poll();
-            // The channel closes after the engine answered and before the
-            // listener counts the reply.
-            assert!(!lease.channel_closed(990));
-            lease.finish_poll(1000, outcome);
-            assert!(!lease.has_authority(1000));
-            assert!(!lease.is_current(1000));
-        }
+        let lease = ConsumingLease::new();
+        lease.begin_poll();
+        // The channel closes after the engine answered and before the
+        // listener counts the reply.
+        assert!(!lease.channel_closed(990));
+        lease.finish_poll(1000, PollOutcome::Armed);
+        assert!(!lease.has_authority(1000));
+        assert!(!lease.is_current(1000));
     }
 
     #[test]
@@ -785,18 +791,16 @@ mod tests {
     }
 
     #[test]
-    fn armed_and_uncertain_leases_keep_passive_duplicate_guard_until_expiry() {
-        for outcome in [PollOutcome::Armed, PollOutcome::Uncertain] {
-            let lease = ConsumingLease::new();
-            lease.finish_poll(1000, outcome);
-            for now in [1000, 1999] {
-                assert!(lease.has_authority(now));
-                assert!(lease.suppresses_backend("evdev", now));
-                assert!(!lease.suppresses_backend("global_shortcut", now));
-            }
-            assert!(!lease.has_authority(2000));
-            assert!(!lease.suppresses_backend("evdev", 2000));
+    fn an_armed_lease_keeps_the_passive_duplicate_guard_until_expiry() {
+        let lease = ConsumingLease::new();
+        lease.finish_poll(1000, PollOutcome::Armed);
+        for now in [1000, 1999] {
+            assert!(lease.has_authority(now));
+            assert!(lease.suppresses_backend("evdev", now));
+            assert!(!lease.suppresses_backend("global_shortcut", now));
         }
+        assert!(!lease.has_authority(2000));
+        assert!(!lease.suppresses_backend("evdev", 2000));
     }
 
     #[test]

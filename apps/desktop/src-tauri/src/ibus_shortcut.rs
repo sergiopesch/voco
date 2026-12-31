@@ -329,9 +329,11 @@ impl IbusShortcutService {
             Err(BridgeCommandError::Uncertain(error)) => {
                 // Drop an uncertain connection rather than reuse it. Closing
                 // the socket makes the engine disarm the shortcut and drop a
-                // pending trigger. An ordered engine rejection, or a request
-                // VOCO refused to send, is safe to keep.
+                // pending trigger, so the lease ends too, before another
+                // request can open a new channel. An ordered engine rejection,
+                // or a request VOCO refused to send, is safe to keep.
                 guard.take();
+                crate::IBUS_SHORTCUT_LEASE.channel_closed(crate::shortcut_monotonic_ms());
                 Err(error)
             }
         }
@@ -884,6 +886,38 @@ mod tests {
         assert!(!failure.may_have_armed);
         fs::remove_dir(socket_path.parent().expect("socket parent"))
             .expect("remove fake directory");
+    }
+
+    #[test]
+    fn a_connection_voco_drops_ends_the_lease_with_it() {
+        use crate::shortcut_arbitration::PollOutcome;
+        use crate::{shortcut_monotonic_ms, IBUS_SHORTCUT_LEASE};
+        let socket_path = temporary_socket_path("dropped");
+        let listener = UnixListener::bind(&socket_path).expect("bind fake engine");
+        fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600)).unwrap();
+        // The engine answers hello and is gone at the next request.
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            write_response(&mut stream, &engine_status_response(1, PROTOCOL_VERSION));
+        });
+        let bridge = SocketBridge::connect_to(&socket_path).expect("connect fake engine");
+        server.join().unwrap();
+        let service = IbusShortcutService {
+            bridge: Mutex::new(Some(bridge)),
+        };
+        // The last poll armed the shortcut. Settings, asking for the status,
+        // is the first to find the engine gone.
+        IBUS_SHORTCUT_LEASE.finish_poll(shortcut_monotonic_ms(), PollOutcome::Armed);
+        let status =
+            service.with_bridge(|bridge| bridge.send_status(json!({ "operation": "status" })));
+        assert!(status.is_err() && service.bridge.lock().unwrap().is_none());
+        assert!(!IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()));
+        fs::remove_file(&socket_path).unwrap();
+        fs::remove_dir(socket_path.parent().unwrap()).unwrap();
     }
 
     #[test]

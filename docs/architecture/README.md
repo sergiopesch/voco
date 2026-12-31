@@ -521,7 +521,8 @@ chord. While the IBus engine holds its 1-second lease, evdev ignores the chord
 and VOCO releases its X11 grab so the engine receives it. The lease ends when
 VOCO closes its channel to the engine, which disarms the engine at once: the
 X11 grab is registered again before the close returns, and evdev takes the
-chord again. On Wayland, except for the snap's entry in GNOME's keyboard
+chord again. A request the engine doesn't answer closes the channel too, and
+the listener then brings the X11 grab back. On Wayland, except for the snap's entry in GNOME's keyboard
 shortcuts, a shortcut other than the three presets needs a desktop binding
 that runs `voco --toggle`.
 

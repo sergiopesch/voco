@@ -996,8 +996,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   with it and, on X11, registers VOCO's grab again before it returns; a poll
   that went out before the close renews nothing. VOCO closes the channel when
   it sees the web process gone and at each page load, so a press while the
-  window loads waits for the next renderer. Left to run out, the lease kept the
-  grab away for up to a second in which the engine took no chord either.
+  window loads waits for the next renderer. It also closes it when a request to
+  the engine fails or gets no answer in time, as when IBus restarts, and the
+  lease ends there too. Left to run out, the lease kept the grab and evdev away
+  for up to a second in which the engine took no chord either.
 - IBus protocol 6 is shortcut-only; older helpers must reconnect after an upgrade. Never
   restore text mutation there.
 - `voco --toggle` connects once to the owner-only socket. Don't add retries or

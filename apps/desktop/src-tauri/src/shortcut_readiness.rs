@@ -122,7 +122,7 @@ impl Observations {
                 "VOCO Dictation has armed this shortcut in the current input context.",
             );
         }
-        // The admission lease also covers uncertain replies. Its existence is a
+        // The admission lease outlasts the engine's own arm. Its existence is a
         // reason to withhold passive readiness, never proof of success.
         if snapshot.consuming_lease {
             return status(
