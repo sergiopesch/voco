@@ -161,7 +161,6 @@ jobs:
       - name: GNOME companion shortcut and lifecycle regression
         timeout-minutes: 3
         env:
-          VOCO_NATIVE_DEPS: /usr
           VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-panel
         run: bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
 
@@ -509,7 +508,6 @@ jobs:
       - name: Application tray bridge on GNOME
         timeout-minutes: 5
         env:
-          VOCO_NATIVE_DEPS: /usr
           VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-panel
           # Frontend Checks runs the synthetic companion cases on this Shell.
           VOCO_PANEL_SUITE: bridge
@@ -655,12 +653,9 @@ jobs:
           path: /var/cache/apt/archives/*.deb
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
-      # GNOME 50 has no nested mode; the harness runs Shell headless and sends
-      # keys and clicks through a private RemoteDesktop session.
       - name: GNOME 50 companion shortcut and lifecycle regression
         timeout-minutes: 3
         env:
-          VOCO_NATIVE_DEPS: /usr
           VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-panel-gnome50
         run: bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
 

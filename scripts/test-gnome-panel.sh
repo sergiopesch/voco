@@ -10,19 +10,6 @@ if [[ ${1:-} != --inside ]]; then
   [[ $suite == full || $suite == bridge ]] || { echo "Unknown VOCO_PANEL_SUITE: $suite" >&2; exit 1; }
   [[ $suite == full || -n ${VOCO_PANEL_APP_BINARY:-}${VOCO_PANEL_PACKAGE_ROOT:-} ]] \
     || { echo 'VOCO_PANEL_SUITE=bridge needs VOCO_PANEL_APP_BINARY or VOCO_PANEL_PACKAGE_ROOT' >&2; exit 1; }
-  # GNOME 49 removed the nested backend. GNOME 46 and 48 nest in a private
-  # Xvfb; later Shells run headless on a virtual monitor instead.
-  shell_version=$(gnome-shell --version)
-  shell_major=${shell_version##* }
-  shell_major=${shell_major%%.*}
-  [[ $shell_major =~ ^[0-9]+$ ]] || { echo "Unrecognised GNOME Shell version: $shell_version" >&2; exit 1; }
-  shell_mode=nested
-  (( shell_major < 49 )) || shell_mode=headless
-  native_mounts=()
-  if [[ $shell_mode == nested ]]; then
-    : "${VOCO_NATIVE_DEPS:?Set extracted Xvfb root/usr}"
-    native_mounts=(--ro-bind "$VOCO_NATIVE_DEPS" /tmp/native-deps)
-  fi
   # Ubuntu 25.04 and later confine bwrap's children with AppArmor, so the
   # private dbus-daemon asks AppArmor about each peer through securityfs's
   # world-writable query file, which the read-only root would refuse. That
@@ -56,16 +43,12 @@ if [[ ${1:-} != --inside ]]; then
       --ro-bind "$VOCO_PANEL_PACKAGE_ROOT/usr/lib/voco/speech" /usr/lib/voco/speech)
   fi
   source "$ROOT/scripts/lib/test-sandbox.sh"
-  voco_bwrap "$run" "${native_mounts[@]}" "${apparmor_mounts[@]}" "${package_mounts[@]}" \
-    --setenv VOCO_PANEL_SHELL_MODE "$shell_mode" --setenv VOCO_PANEL_SUITE "$suite" \
+  voco_bwrap "$run" "${apparmor_mounts[@]}" "${package_mounts[@]}" \
+    --setenv VOCO_PANEL_SUITE "$suite" \
     -- bash "${BASH_SOURCE[0]}" --inside "$run"
   exit
 fi
 run=${2:?}
 export PATH=/usr/bin:/bin LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=ubuntu:GNOME GNOME_SHELL_SESSION_MODE=user
-if [[ $VOCO_PANEL_SHELL_MODE == nested ]]; then
-  LD_LIBRARY_PATH=/tmp/native-deps/lib/x86_64-linux-gnu /tmp/native-deps/bin/Xvfb :77 -screen 0 1280x720x24 -nolisten tcp >"$run/evidence/xvfb.log" 2>&1 &
-  for _ in $(seq 1 100); do [[ -S /tmp/.X11-unix/X77 ]] && break; sleep .05; done
-fi
 exec dbus-run-session -- /usr/bin/python3 "$ROOT/scripts/test-gnome-panel.py" "$run"

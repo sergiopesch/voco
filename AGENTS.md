@@ -1034,6 +1034,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   fresh, passive evdev ignores the chord and the action toggles through the
   `gnome_panel` backend; otherwise the action is refused and evdev toggles. Release the grab on rejection, disconnect or
   disable; late replies about an earlier grab never act on a newer one.
+- Before GNOME 48 the Shell shows each key to the input method ahead of its own
+  grabs, and IBus types Super with a letter's key into the focused field where
+  the layout has no Latin letter there. The companion therefore overrides
+  `vfunc_filter_key_event` on GNOME 46 alone, through the Shell's
+  `InjectionManager`, so that the presses of Super and of the X key under Super
+  pass by the input method while it holds Super+X, and nothing else does: a
+  release never seen pressed changes nothing in IBus, and GNOME's own Super
+  shortcuts stay as GNOME has them. Only a headless Shell shows the fault; a
+  nested one reads its keys another way.
 - On X11 the shortcut is grabbed on the root window and on every child of it,
   and the actor follows windows as they become children of the root or leave
   it for a frame. A window manager that keeps a modifier key, as Mutter keeps

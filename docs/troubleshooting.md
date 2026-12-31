@@ -169,6 +169,12 @@ and D, the shortcut does nothing, and the key in the letter's QWERTY place start
 dictation. Use the GNOME panel, or choose a shortcut in VOCO other than those
 three and bind it to `voco --toggle`.
 
+On Ubuntu 24.04 under Wayland, with a layout that has no Latin letters, such as
+Russian or Greek, `Super+X` can type its letter into the field you're in and
+start nothing. GNOME 46 does that to every Super shortcut with a letter. The
+[VOCO panel](install.md#gnome-panel) keeps `Super+X` working there. The snap has
+no panel: choose `Alt+D` on VOCO's **Shortcut** page instead.
+
 ## Words don't appear
 
 - Click in the field before you start. VOCO pastes into the window that has

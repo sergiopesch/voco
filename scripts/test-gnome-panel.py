@@ -14,13 +14,10 @@ import gi
 gi.require_version('Gio', '2.0')
 from gi.repository import Gio, GLib
 root = Path(sys.argv[1]); evidence = root / 'evidence'
-# test-gnome-panel.sh chooses the mode from the Shell's major version.
-mode = os.environ['VOCO_PANEL_SHELL_MODE']; assert mode in ('nested', 'headless'), mode
 # bridge skips the synthetic cases and checks only the app's tray bridge.
 suite = os.environ['VOCO_PANEL_SUITE']; assert suite in ('full', 'bridge'), suite
-headless = mode == 'headless'
 shell_version = subprocess.check_output(['gnome-shell', '--version'], text=True).split()[-1]
-report = {'passed': False, 'suite': suite, 'scope': f'GNOME {shell_version.split(".")[0]} {mode} Wayland, ' +
+report = {'passed': False, 'suite': suite, 'scope': f'GNOME {shell_version.split(".")[0]} headless Wayland, ' +
           ('synthetic app service' if suite == 'full' else "the app's tray bridge, without the synthetic cases"),
           'shellVersion': shell_version, 'states': {}}
 state = dict(version=1, token='1:1', stopSession='1:1', status='idle', description='Ready', canStop=False, canOpen=True, level=0)
@@ -88,28 +85,19 @@ def call(method, params=None):
     return bus.call_sync('org.gnome.Shell', '/org/voco/PanelProbe', 'org.voco.PanelProbe', method, params, None, Gio.DBusCallFlags.NONE, 1500, None)
 def inspect(): return json.loads(call('Inspect').unpack()[0])
 def screenshot(name):
-    if headless:
-        # No host window to capture; the probe renders the same stage areas.
-        for prefix, height in (('', 600), ('panel-', 32)):
-            bus.call_sync('org.gnome.Shell', '/org/voco/PanelProbe', 'org.voco.PanelProbe', 'Screenshot',
-                GLib.Variant('(siiii)', (str(evidence / (prefix+name+'.png')), 0, 0, 800, height)),
-                None, Gio.DBusCallFlags.NONE, 5000, None)
-        return
-    code = "import gi;gi.require_version('Gdk','3.0');from gi.repository import Gdk;Gdk.init([]);p=Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(),0,0,800,600);p.savev(__import__('sys').argv[1],'png',[],[])"
-    subprocess.run(['/usr/bin/python3','-c',code,str(evidence / (name+'.png'))], env={**os.environ,'DISPLAY':':77','GDK_BACKEND':'x11'}, check=True)
-    panel_code = code.replace('800,600)', '800,32)')
-    subprocess.run(['/usr/bin/python3','-c',panel_code,str(evidence / ('panel-'+name+'.png'))], env={**os.environ,'DISPLAY':':77','GDK_BACKEND':'x11'}, check=True)
+    # No host window to capture; the probe renders the same stage areas.
+    for prefix, height in (('', 600), ('panel-', 32)):
+        bus.call_sync('org.gnome.Shell', '/org/voco/PanelProbe', 'org.voco.PanelProbe', 'Screenshot',
+            GLib.Variant('(siiii)', (str(evidence / (prefix+name+'.png')), 0, 0, 800, height)),
+            None, Gio.DBusCallFlags.NONE, 5000, None)
 def start_shell():
     global shell
     # With XWayland, which the Paste checks type under. It must run from the
     # Shell's start: after a Shell restart, no key reached an XWayland client.
     Path('/tmp/.X11-unix').mkdir(mode=0o1777, exist_ok=True); os.chmod('/tmp/.X11-unix', 0o1777)
-    if headless:
-        # GNOME 50 has neither --nested nor --sm-disable. The virtual monitor has
-        # the nested window's 800x600, so every geometry check keeps its meaning.
-        shell = subprocess.Popen(['gnome-shell','--headless','--virtual-monitor','800x600','--wayland','--force-animations','--wayland-display=voco-panel-test'], stdout=log,stderr=subprocess.STDOUT)
-    else:
-        shell = subprocess.Popen(['gnome-shell','--nested','--wayland','--force-animations','--wayland-display=voco-panel-test','--sm-disable'], env={**os.environ,'DISPLAY':':77'}, stdout=log,stderr=subprocess.STDOUT)
+    # Headless, the Shell reads keys and pointer as in a real session, input
+    # method included. The checks' geometry is the virtual monitor's 800x600.
+    shell = subprocess.Popen(['gnome-shell','--headless','--virtual-monitor','800x600','--wayland','--force-animations','--wayland-display=voco-panel-test'], stdout=log,stderr=subprocess.STDOUT)
     # A busy runner has taken 16 seconds to start the Shell, so the checks'
     # own time starts once the probe answers.
     deadline = time.monotonic() + 60
@@ -177,10 +165,9 @@ try:
     # Some distributions, Fedora among them, open GNOME's first-login tour as a
     # modal dialog over the panel.
     settings.append(('org.gnome.shell','welcome-dialog-last-shown-version',shell_version))
-    if headless:
-        # A headless Shell starts its pointer on the hot corner, where relative
-        # motion presses the corner's barriers and could open the overview.
-        settings.append(('org.gnome.desktop.interface','enable-hot-corners','false'))
+    # A headless Shell starts its pointer on the hot corner, where relative
+    # motion presses the corner's barriers and could open the overview.
+    settings.append(('org.gnome.desktop.interface','enable-hot-corners','false'))
     for schema,key,value in settings:
         subprocess.run(['gsettings','set',schema,key,value],check=True)
     log = (evidence / 'shell.log').open('w')
@@ -322,19 +309,9 @@ try:
     report['compositorAnimationsInitially'] = inspect()['animations']
     report['forceAnimationsForSoftwareRenderer'] = True
     assert inspect()['animations']
-    if headless:
-        remote = RemoteInput()
-        report['remoteDesktopInput'] = True
-        def mousemove(x, y): remote.move(x, y)
-        def click(button): remote.click(button)
-        def keys(*args): remote.keys(*args)
-    else:
-        pointer_env = {**os.environ, 'DISPLAY': ':77'}
-        shell_windows = subprocess.check_output(['xdotool', 'search', '--pid', str(shell.pid)], env=pointer_env, text=True).splitlines()
-        subprocess.run(['xdotool', 'windowfocus', shell_windows[0]], env=pointer_env, check=True)
-        def mousemove(x, y): subprocess.run(['xdotool', 'mousemove', str(x), str(y)], env=pointer_env, check=True)
-        def click(button): subprocess.run(['xdotool', 'click', str(button)], env=pointer_env, check=True)
-        def keys(*args): subprocess.run(['xdotool', *args], env=pointer_env, check=True, timeout=3)
+    remote = RemoteInput()
+    report['remoteDesktopInput'] = True
+    mousemove, click, keys = remote.move, remote.click, remote.keys
     def styled(data, name):
         return [actor for actor in data['actors'] if name in (actor.get('style') or '').split()]
     def anchors(data):
@@ -532,11 +509,6 @@ try:
         return False
     entry.connect('key-press-event', on_key)
     window.show_all(); entry.grab_focus(); window.present(); pump(.6)
-    if not headless:
-        xenv={**os.environ, 'DISPLAY':':77', 'GDK_BACKEND':'x11'}
-        ids=subprocess.check_output(['xdotool','search','--pid',str(shell.pid)],env=xenv,text=True).splitlines()
-        subprocess.run(['xdotool','windowfocus',ids[0]],env=xenv,check=True)
-        def keys(*args): subprocess.run(['xdotool',*args],env=xenv,check=True,timeout=3)
     def wait_for(predicate, seconds):
         end = time.monotonic() + seconds
         while not predicate() and time.monotonic() < end: pump(.01)
@@ -633,6 +605,18 @@ try:
     assert press('super+x') == consumed, 'the default Super+X must be grabbed like the Alt chords'
     # The focused field still takes the Alt chord, so Super+X opened no overview.
     assert press('alt+shift+d') == released, 'Super+X must return the Alt chord to the application'
+    # GNOME 46 shows each key to the input method before its own shortcuts, and
+    # IBus typed Super+X into the field under a layout without Latin letters.
+    def layout(name):
+        subprocess.run(['gsettings','set','org.gnome.desktop.input-sources','sources',"[('xkb','%s')]" % name],check=True)
+        pump(1.5)
+    layout('ru'); before=len(actions)
+    keys('key','super+x'); pump(.5)
+    assert actions[before:] == [('shortcut', '')], ('Super+X under Russian must toggle once', actions[before:], entry.get_text())
+    assert entry.get_text() == 'Keep my dictated words', entry.get_text()
+    layout('us')
+    assert press('super+x') == consumed, 'the shortcut must follow the layout back'
+    report['shortcutUnderRussian'] = True
     # Late replies about a replaced grab, false or failed, must not release or
     # detach the newer one.
     for accelerator, combo, settle in [

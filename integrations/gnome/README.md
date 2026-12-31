@@ -82,6 +82,14 @@ or dialogs. From version 26, while VOCO is starting, recording or processing,
 the companion grabs the same shortcut with Shift too: a press that lands during
 a paste finds the paste's Shift down, and was lost before.
 
+GNOME 46 shows each key to the input method before its own shortcuts. Under a
+layout without Latin letters, such as Russian or Greek, IBus types Super with a
+letter's key into the text field, so no such shortcut works while a field has the
+keyboard. From version 27, while the companion holds Super+X there, the press of
+Super and of that key go past the input method, through the Shell's
+`InjectionManager`. Every other key, and GNOME's own Super shortcuts, stay as
+GNOME has them. GNOME 48 and later need none of it.
+
 VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
 fresh, VOCO's passive evdev listener ignores the chord and the companion's
@@ -186,13 +194,14 @@ writes a reproducible archive of these ten files, attached to each release.
   Shell and its two lists, what setup changes.
 - `scripts/test-gnome-panel.sh` runs the installed GNOME Shell on Wayland in
   bubblewrap, with its own D-Bus, XDG directories and display, against a
-  synthetic VOCO service. GNOME 46 and 48 run nested in a private Xvfb, driven
-  with `xdotool`. GNOME 50 and 51, which have no nested mode, run headless on a
-  virtual monitor of the same 800×600 size, driven through Mutter's RemoteDesktop API
-  and captured with GNOME's own screenshot API; its panel also shows GNOME's
-  screen-sharing indicator. Its Shell runs XWayland from the start, and its
-  paste checks type into a GTK 3 field in its own process
-  (`scripts/fixtures/paste-field.py`), on Wayland and under XWayland:
+  synthetic VOCO service. The Shell runs headless on a virtual monitor of
+  800×600, driven through Mutter's RemoteDesktop API and captured with GNOME's
+  own screenshot API; its panel also shows GNOME's screen-sharing indicator.
+  A nested Shell would not do: GNOME 46 leaves the input method out of the keys
+  it reads there, so a shortcut the input method swallows would still pass.
+  The Shell runs XWayland from the start, and the paste checks type into a
+  GTK 3 field in its own process (`scripts/fixtures/paste-field.py`), on Wayland
+  and under XWayland:
   - every paste lands exactly;
   - each paste reports its Insert press with `PasteDone`;
   - over 200 rounds taking turns with Mutter's RemoteDesktop API, the
@@ -206,10 +215,11 @@ writes a reproducible archive of these ten files, attached to each release.
     Shift sent no Insert and left no key down;
   - a modifier request reports the compositor's held modifiers;
   - after the menu was opened with the pointer, an item chosen and VOCO's state
-    changed, the Shell's keyboard focus is on the stage and a paste lands.
+    changed, the Shell's keyboard focus is on the stage and a paste lands;
+  - Super+X, Shift+Super+X and Alt+D still toggle where the focused field's
+    layout is Russian, and type nothing.
 
-  Set `VOCO_PANEL_EVIDENCE_DIR` to a new directory
-  and, for the nested mode, `VOCO_NATIVE_DEPS` to a root with `bin/Xvfb`.
+  Set `VOCO_PANEL_EVIDENCE_DIR` to a new directory.
   `VOCO_PANEL_APP_BINARY` adds a real `voco`, and `VOCO_PANEL_PACKAGE_ROOT`, an
   extracted package, adds setup and an upgrade; with either,
   `VOCO_PANEL_SUITE=bridge` skips the synthetic cases. CI runs it with the
@@ -226,5 +236,5 @@ writes a reproducible archive of these ten files, attached to each release.
   Firefox, Thunderbird, LibreOffice and VS Code open their menu bar, which takes
   VOCO's pastes. That is why Super+X is the default. Apps that inhibit system
   shortcuts, such as virtual machines and remote desktops, receive the chord.
-- The tests use a synthetic VOCO service in a nested or headless session, not
+- The tests use a synthetic VOCO service in a headless session, not
   other themes, other panel extensions or physical displays.
