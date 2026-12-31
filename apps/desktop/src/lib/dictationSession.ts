@@ -51,8 +51,10 @@ export function markRecording(
   return { ...state, phase: "recording" };
 }
 
+/** `stopOnly` is a Stop from VOCO's menus, which never becomes a start. */
 export function requestToggle(
   state: DictationSessionState,
+  stopOnly = false,
 ): { state: DictationSessionState; action: "start" | "stop" | "none" } {
   switch (state.phase) {
     case "idle":
@@ -61,7 +63,8 @@ export function requestToggle(
       if (state.queuedAction === "start") return { state: dropQueuedStart(state), action: "none" };
       return { state, action: "start" };
     case "starting":
-      return { state: { ...state, queuedAction: "stop" }, action: "none" };
+      // A press asks for the Stop, and another takes it back.
+      return { state: { ...state, queuedAction: state.queuedAction === "stop" && !stopOnly ? null : "stop" }, action: "none" };
     case "recording":
       return { state, action: "stop" };
     case "stopping":

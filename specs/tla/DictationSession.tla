@@ -25,7 +25,7 @@ VARIABLES phase,      \* "idle", "starting", "recording", "error", and
                       \* starting, or a "start" asked for while stopping
           status,     \* what the store shows: idle, starting, recording, processing, error
           cancelled,  \* cancelledRef: this session was cancelled
-          asked,      \* a Stop was asked of this session
+          asked,      \* a Stop was asked of this session, and not taken back
           sessions,   \* sessionId
           locked      \* the screen is locked
 
@@ -67,6 +67,13 @@ AskStop ==
      ELSE BeginStop("stopping")
   /\ UNCHANGED <<cancelled, sessions>>
 
+(* requestToggle for a session that is starting with a Stop queued: the press
+   takes it back.  A Stop from the tray or a tab never does. *)
+TakeBackStop ==
+  /\ phase = "starting" /\ queued = "stop"
+  /\ queued' = "none" /\ asked' = FALSE
+  /\ UNCHANGED <<phase, status, cancelled, sessions, locked>>
+
 (* requestToggle for a session that is stopping, or over with a start that
    waits: each press flips whether the next dictation starts. *)
 FlipNextStart ==
@@ -84,7 +91,8 @@ StopWhileEnding ==
 Toggle ==
   /\ ~locked
   /\ \/ queued # "start" /\ Start
-     \/ phase \in {"starting", "recording"} /\ AskStop /\ UNCHANGED locked
+     \/ phase \in {"starting", "recording"} /\ queued = "none" /\ AskStop /\ UNCHANGED locked
+     \/ TakeBackStop
      \/ phase = "stopping" /\ FlipNextStart
      \/ phase = "idle" /\ queued = "start" /\ FlipNextStart
      \/ phase = "ending" /\ StopWhileEnding
@@ -216,7 +224,7 @@ NothingRunsBehindTheLock ==
             /\ phase = "starting" => cancelled
 
 (* And each ends: no session is left starting or stopping for ever. *)
-AStopEndsItsSession == (asked /\ Active) ~> ~Active
+AStopEndsItsSession == (asked /\ Active) ~> (~Active \/ ~asked)
 ACancelEndsItsSession == (cancelled /\ Active) ~> ~Active
 
 (* A press while stopping is never forgotten: its dictation starts, unless

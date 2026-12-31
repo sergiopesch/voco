@@ -60,7 +60,7 @@ try {
             if(window.captureScenario==='error') throw Error('Capability unavailable');
             return {enabled:window.captureScenario!=='off'};
           }
-          if(name==='native_capture_list_sources') {if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
+          if(name==='native_capture_list_sources') {if(window.holdSources)await window.holdSources;if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
           if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};return window.catalog.sources.find(source=>source.selectionToken===args.selectionToken)??window.source;}
           if(name==='native_capture_begin') {
             if(window.deferBegin) await new Promise((resolve,reject)=>{window.rejectBegin=reject;});
@@ -727,6 +727,32 @@ try {
     }),[]);
     await page.waitForFunction(()=>window.store.getState().status==='idle');
     expected.push('stop-before-starting-is-shown-is-queued');record(expected.at(-1));
+    // Each press of the shortcut counts while the start is in flight: a second
+    // takes it back and a third asks for it again. The tray's Stop, however
+    // often, stays a Stop.
+    const pressHeldStart=async(...triggers)=>{
+      await holdStart();
+      for (const payload of triggers) await page.evaluate(payload=>window.listeners['voco:toggle-dictation']({payload}),payload);
+      await page.evaluate(()=>window.releasePasteStatus());
+      await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='native_capture_begin'));await page.waitForTimeout(300);
+      return page.evaluate(()=>window.store.getState().status);
+    };
+    const trayStop={triggerId:'tray:stop',action:'stop'};
+    assert.equal(await pressHeldStart(null),'idle');
+    assert.equal(await pressHeldStart(null,null),'recording');
+    assert.equal(await pressHeldStart(trayStop,trayStop),'idle');
+    // With no microphone chosen, VOCO first asks for the system default.
+    for (const [presses,begins] of [[2,0],[3,1]]) {
+      await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
+      await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');
+        window.holdSources=new Promise(resolve=>{window.releaseSources=resolve;});});
+      await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+      for (let press=0;press<presses;press+=1) await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.evaluate(()=>window.releaseSources());await page.waitForTimeout(800);
+      assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,begins,`${presses} presses`);
+      assert.equal(await page.evaluate(()=>window.store.getState().status),begins?'recording':'idle',`${presses} presses`);
+    }
+    expected.push('each-press-counts-while-a-start-is-in-flight');record(expected.at(-1));
     await holdStart();
     await stopHeldStart('session:locked');
     await page.waitForFunction(()=>window.store.getState().captureNotice==='VOCO stopped listening when the screen locked.');

@@ -791,7 +791,9 @@ and the update check. [The snap](#the-snap) lists its rules.
 
 - Toggles are debounced for 120 ms (`TOGGLE_DEBOUNCE_MS`).
 - No press on a running session is dropped unsaid (`dictationSession.ts`). One
-  that comes while the person's own Stop still finishes queues the next start,
+  that comes during a start queues its Stop and another takes it back, while a
+  Stop from the tray stays a Stop, however often it is chosen. One that comes
+  while the person's own Stop still finishes queues the next start,
   which App runs once the session is idle and Rust has heard so; each further
   press flips it. While VOCO ends a recording by itself (`ending`: its limit, a
   failure, a cancel), the first press is the Stop the person didn't know was

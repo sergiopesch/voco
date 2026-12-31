@@ -388,11 +388,12 @@ export function App() {
       return true;
     }
     if (shortcutCaptureRef.current || performance.now() - shortcutCaptureReleasedAtRef.current < 350) { rejectBrowserStart(); return false; }
-    // Stop (or a second toggle) must cancel admission while device setup awaits.
-    // Duplicate explicit starts leave the original request in control.
+    // Stop (or a second toggle) must cancel admission while device setup awaits,
+    // and a third toggle asks for the start again. Duplicate explicit starts
+    // leave the original request in control.
     if (startRequestRef.current) {
       if (cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
-        startRequestRef.current.cancelled = true;
+        startRequestRef.current.cancelled = action === "stop" || !startRequestRef.current.cancelled;
       }
       rejectBrowserStart();
       return true;

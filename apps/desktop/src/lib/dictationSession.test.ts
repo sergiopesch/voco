@@ -31,6 +31,20 @@ describe("dictation session state machine", () => {
     expect(queued.state.queuedAction).toBeNull();
   });
 
+  it("counts every press while starting, and a Stop from VOCO's menus stays a Stop", () => {
+    let state = startSession(createDictationSessionState());
+    for (let press = 1; press <= 5; press += 1) {
+      const toggle = requestToggle(state);
+      expect(toggle.action).toBe("none");
+      state = toggle.state;
+      expect(consumeQueuedStop(markRecording(state)).shouldStop).toBe(press % 2 === 1);
+    }
+    for (let stop = 1; stop <= 2; stop += 1) {
+      state = requestToggle(state, true).state;
+      expect(consumeQueuedStop(markRecording(state)).shouldStop).toBe(true);
+    }
+  });
+
   it("keeps a press while stopping for the next dictation, once, when this one is over", () => {
     const pressed = requestToggle(stopping());
     expect(pressed).toMatchObject({ action: "none", state: { phase: "stopping", queuedAction: "start" } });

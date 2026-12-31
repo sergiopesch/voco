@@ -561,7 +561,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     }
     // Admission is authorization/phase validation, not proof capture or teardown completed.
     void traceDictationEvent(action === "start" ? "dictation_trigger_start_admitted" : action === "stop" ? "dictation_trigger_stop_admitted" : "dictation_trigger_toggle_admitted").catch(() => {});
-    const toggleRequest = requestSessionToggle(sessionRef.current);
+    const toggleRequest = requestSessionToggle(sessionRef.current, action === "stop");
     sessionRef.current = toggleRequest.state;
 
     switch (toggleRequest.action) {
