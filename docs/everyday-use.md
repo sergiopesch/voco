@@ -268,7 +268,9 @@ pasting.
 
 1. Click the extension's toolbar button in the tab. Each new page needs this.
 2. Click in a text field and press `Alt+Shift+V`.
-3. Speak, then press `Alt+Shift+V` again to finish.
+3. Speak, then press `Alt+Shift+V` again to finish. Wait until your last words
+   are in before you press it for the next dictation: a press before then starts
+   nothing.
 
 It works in multi-line text boxes and in text, search, URL and phone number
 fields on the main page, with no text selected. It rejects password, one-time

@@ -790,19 +790,24 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Shortcut
 
 - Toggles are debounced for 120 ms (`TOGGLE_DEBOUNCE_MS`).
-- No press on a running session is dropped unsaid (`dictationSession.ts`). One
-  that comes during a start queues its Stop and another takes it back, while a
-  Stop from the tray stays a Stop, however often it is chosen. One that comes
+- What a press of the shortcut does to a running session (`dictationSession.ts`).
+  One that comes during a start queues its Stop and another takes it back, while
+  a Stop from the tray stays a Stop, however often it is chosen. One that comes
   while the person's own Stop still finishes queues the next start,
   which App runs once the session is idle and Rust has heard so; each further
   press flips it. While VOCO ends a recording by itself (`ending`: its limit, a
   failure, a cancel), the first press is the Stop the person didn't know was
-  over, and starts nothing. A Stop from the tray or panel, or the screen lock,
-  drops a start that waits. A Stop that ends in a notification refuses it, and
-  the notification says so (`refuseQueuedStart`): words copied to the clipboard,
-  which the next dictation would replace, words kept in Review, which can't open
-  while VOCO dictates, and an interruption. Each asks the person to see to
-  their words first, and VOCO listening again would belie it.
+  over, and starts nothing. The screen lock drops a start that waits, and says
+  nothing. So does a Stop that still arrives then: neither menu offers one while
+  VOCO finishes, but one may have been chosen just before, and in the snap
+  GNOME's remote-access icon has its own. A Stop that ends in a notification
+  refuses it, and the notification says so (`refuseQueuedStart`): words copied
+  to the clipboard, which the next dictation would replace, words kept in
+  Review, which can't open while VOCO dictates, and an interruption. Each asks
+  the person to see to their words first, and VOCO listening again would belie
+  it. The Chromium extension's `Alt+Shift+V` takes no part: pressed while VOCO
+  finishes, it only repeats its Stop, because a start there claims the field as
+  its press finds it.
 - One toggle that comes before the renderer takes them waits for it and is
   replayed (`PENDING_TOGGLE_BACKEND`); more that come meanwhile change nothing.
   While the renderer reports that it can't load the settings, no toggle waits:
