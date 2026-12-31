@@ -119,7 +119,9 @@ from. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` there.
 VOCO has no volume control, so set the input level in your system's sound
 settings. If the microphone disconnects or stops sending audio while you
 dictate, VOCO stops and tells you. A muted microphone only sends silence, so
-VOCO keeps listening and says **VOCO heard nothing** once you stop.
+VOCO keeps listening and says **VOCO heard nothing** once you stop. Where VOCO's
+window records, it may stop after three seconds instead and say that your system
+muted the microphone.
 
 ## Spelling
 
