@@ -1,0 +1,36 @@
+{
+ "about": "Where does a press go? Letters and the shortcut sent at every tenth of a second of VOCO's start, with the terminal's own focus reports and the calls between GNOME's companion and VOCO, because round 1 saw presses about 0.8 s after a start reach nobody on GNOME Wayland; the shortcut with VOCO's popover open and right after Escape; the shortcut after VOCO stood still for a moment; the shortcut held down where the desktop runs `voco --toggle` for each repeat, on a busy computer too; the storms of round 1 on two more desktops, with its own mistakes corrected; the VOCO Dictation input source; sign-ins; and random mixes of every way to start and stop. The published 2026.0.82 beside this branch.",
+ "defaults": {"session": "wayland"},
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland, released, then X11", "distro": "ubuntu2404", "minutes": 130, "packages": "x11-utils xdotool",
+   "scenarios": ["toggle_gap", "toggle_window", "toggle_stall", "toggle_quit", "toggle_released", "desktops_next"],
+   "params": {
+    "toggle_quit": {"terms": 6, "kills": 2, "tray_quits": 4},
+    "toggle_window": {"reps": 2, "waits": [1.2, 3.0], "holds": [0.013, 0.12, 0.3]},
+    "toggle_released": {"parts": ["gap", "stopping", "window"], "gap": {"typed_reps": 3, "ladder_reps": 1, "delays": [0.1, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.4, 1.6, 2.0]}, "window": {"reps": 2, "waits": [1.2], "holds": [0.06], "esc_gaps": [0.06, 0.25]}},
+    "desktops_next": {"steps": [{"desktop": "gnome", "session": "x11", "scenarios": ["toggle_gap", "toggle_window", "toggle_bursts", "toggle_stopping", "toggle_monkey"],
+     "params": {"toggle_gap": {"typed_reps": 4, "ladder_reps": 1}, "toggle_window": {"reps": 2, "waits": [1.2], "holds": [0.013, 0.12, 0.3]}, "toggle_bursts": {"double_reps": 2, "triple_reps": 1, "held_reps": 2, "order_reps": 2, "held_speech_reps": 1}, "toggle_monkey": {"bursts": 8, "seed": 24}}}]}}},
+  {"name": "Ubuntu 26.04 GNOME Wayland, input source, sign-ins", "distro": "ubuntu2604", "minutes": 120,
+   "scenarios": ["toggle_gap", "toggle_stall", "toggle_intervals", "toggle_bursts", "toggle_stopping", "toggle_window", "toggle_ibus", "toggle_login", "toggle_monkey", "toggle_instances", "toggle_quit"],
+   "params": {
+    "toggle_gap": {"typed_reps": 4, "ladder_reps": 1},
+    "toggle_intervals": {"presses": 12, "intervals": [30, 60, 100, 140, 200, 300, 450, 700, 1100, 2200]},
+    "toggle_bursts": {"double_reps": 2, "triple_reps": 2, "held_reps": 2, "order_reps": 2, "held_speech_reps": 1},
+    "toggle_window": {"reps": 1, "waits": [1.2], "holds": [0.013, 0.12, 0.3]},
+    "toggle_monkey": {"bursts": 10, "seed": 26},
+    "toggle_instances": {"cold_starts": 2, "popovers": 10, "open_presses": 2},
+    "toggle_quit": {"terms": 6, "kills": 2, "tray_quits": 2}}},
+  {"name": "Fedora 44 KDE Wayland, key bound to the command", "distro": "fedora44", "desktop": "kde", "minutes": 120,
+   "scenarios": ["toggle_held", "toggle_intervals", "toggle_bursts", "toggle_stopping", "toggle_cli", "toggle_mix", "toggle_window", "toggle_gap", "toggle_monkey", "toggle_instances", "toggle_quit"],
+   "params": {
+    "toggle_intervals": {"presses": 12, "intervals": [30, 60, 100, 140, 200, 300, 450, 700, 1100, 2200]},
+    "toggle_bursts": {"double_reps": 2, "triple_reps": 2, "held_reps": 2, "order_reps": 2, "held_speech_reps": 1},
+    "toggle_cli": {"bursts": 4, "pairs": 40, "mixed_reps": 2, "both_reps": 4},
+    "toggle_mix": {"reps": 1, "both_reps": 2},
+    "toggle_window": {"reps": 1, "waits": [1.2], "holds": [0.013, 0.12, 0.3]},
+    "toggle_gap": {"typed_reps": 5},
+    "toggle_monkey": {"bursts": 10, "seed": 44},
+    "toggle_instances": {"cold_starts": 2, "popovers": 10, "open_presses": 2},
+    "toggle_quit": {"terms": 6, "kills": 2, "tray_quits": 2}}}
+ ]
+}

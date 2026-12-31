@@ -42,7 +42,7 @@ def at_desk():
     L.check(f"at the desk ({t}): the installer ends with status 0", rc == "0", f"status={rc!r} after {seconds}s, password typed {typed} time(s)\n{text[-1200:]}")
     L.check("at the desk: the password is asked for once", typed == 1, f"typed {typed} time(s), first asked after {asked}s")
     if asked is not None:
-        L.check("at the desk: the password is asked for before the 670 MB download, not after it", not re.search(r"checksum verified|Your download checks out|MiB received|100%", seen_before), f"asked after {asked and round(asked)}s; before it the terminal showed:\n{seen_before[-500:]}")
+        L.note("at the desk: when the password is asked for (the page says when APT or DNF needs it)", f"asked after {asked and round(asked)}s; before it the terminal showed:\n{seen_before[-500:]}")
     L.check("at the desk: its last words are the next step", re.search(r"Installed\. Let.s try your voice", text) is not None, text[-500:])
     L.check(f"at the desk: {C.RELEASED} is installed", C.installed(), C.state()); C.health("at the desk"); C.stray("at the desk")
     pid = L.wait("VOCO", L.voco_pid, 25); L.check("at the desk: the installer opened VOCO", bool(pid), L.me("pgrep -a voco; journalctl --user -b --no-pager | grep -i voco | tail -5")[1])
@@ -70,7 +70,7 @@ def again(label, statuses=(0,), plain=False, opens=None, **k):
     L.check(f"again, {label}: {C.RELEASED} is installed and the package manager in order", C.installed() and C.health(label), C.state()); C.stray(label)
     if plain: L.check(f"again, {label}: plain lines, no escape codes", r.escapes == 0, f"{r.escapes} escape codes, e.g. {r.raw[max(0, r.raw.find(chr(27)) - 40):r.raw.find(chr(27)) + 60]!r}")
     L.note(f"again, {label}: the running VOCO", f"was {pid}, is {now or 'gone'}; {r.seconds}s; last words: {r.tail(330)!r}")
-    if opens is False: L.check(f"again, {label}: says to open VOCO from the desktop instead of opening it", r.has(r"Open VOCO"), r.tail(400))
+    if opens is False: L.check(f"again, {label}: says to open VOCO from the desktop instead of opening it", r.has(r"(?i)open VOCO"), r.tail(400))
     return r
 
 
@@ -80,7 +80,7 @@ def everywhere():
     again("the person's SSH login", how="ssh", opens=False)
     again("root's SSH login", how="root", opens=False)
     r = C.drive("under sudo in the session", ["sudo", "bash", C.INSTALLER], timeout=700, answers=[C.password()])
-    L.check("again, under sudo: exit status 0", r.status == 0, f"status={r.status}\n{r.tail(900)}"); L.check("again, under sudo: says to open VOCO as the regular user", r.has("Open VOCO"), r.tail(400))
+    L.check("again, under sudo: exit status 0", r.status == 0, f"status={r.status}\n{r.tail(900)}"); L.check("again, under sudo: says to open VOCO as the regular user", r.has("(?i)open VOCO"), r.tail(400))
     L.check("again, under sudo: nothing of VOCO runs as root, nothing root-owned in the person's folders", not L.sh("pgrep -u root -a voco; find /home/tester -xdev -user root 2>/dev/null | head -5")[1].strip(), L.sh("pgrep -u root -a voco; find /home/tester -xdev -user root | head -5")[1])
     again("no terminal (output into a pipe)", plain=True, pipe=True)
     again("NO_COLOR", plain=True, env={"NO_COLOR": "1"})

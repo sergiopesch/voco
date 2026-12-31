@@ -1,0 +1,9 @@
+{
+ "about": "VOCO's own windows, tray and panel, second round, with the first round's own mistakes corrected. Reproduces what the first round saw: a popover that stays open after an early click elsewhere (X11), Settings squeezed into a corner when opened from GNOME's top bar, Xfce's panel crashing and the window's memory growing while the popover opens and closes (240 times), each beside the published 2026.0.82. New: first-run setup cut at each step, large text, small and 200 % screens, notifications with no microphone, Review after VOCO was killed, on Debian 13 GNOME X11, Fedora 44 GNOME Wayland and Ubuntu 24.04 Xfce X11.",
+ "defaults": {"minutes": 160},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland, Settings from the top bar and setup", "distro": "fedora44", "session": "wayland", "scenarios": ["ui_open", "ui_surfaces", "ui_popover", "ui_tray", "ui_windows", "ui_setup", "ui_released"], "params": {"ui_open": {"times": 40}, "ui_popover": {"cycles": 60, "settings": 24}, "ui_released": {"parts": ["open", "surfaces"], "times": 24}}},
+  {"name": "Debian 13 GNOME X11, windows and looks", "distro": "debian13", "session": "x11", "packages": "x11-utils wmctrl xdotool", "scenarios": ["ui_popover", "ui_windows", "ui_tray", "ui_open", "ui_looks", "ui_notify"], "params": {"ui_open": {"times": 16}, "ui_popover": {"cycles": 60, "settings": 24}, "ui_notify": {"parts": ["no microphone", "killed in mid-dictation", "companion off"]}}},
+  {"name": "Ubuntu 24.04 Xfce X11, 240 popovers and the tray", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce", "packages": "x11-utils wmctrl xdotool", "scenarios": ["ui_popover", "ui_surfaces", "ui_tray", "ui_windows", "ui_looks", "ui_notify", "ui_released"], "params": {"ui_popover": {"cycles": 240, "settings": 24}, "ui_notify": {"parts": ["no microphone", "killed in mid-dictation"]}, "ui_released": {"parts": ["away", "cycles"], "cycles": 60}}}
+ ]
+}

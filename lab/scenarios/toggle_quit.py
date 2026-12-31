@@ -67,9 +67,12 @@ def tray_quit(P):
         before = L.terminal_text(); T.press(); live = bool(L.wait("the microphone", L.recording, 8, .3))
         voice = L.play(L.clip(L.LONGER[0])); spoke = 5.0 + i * 2.2; time.sleep(spoke)
         offered = T.tray("Quit VOCO")[1]; typed = T.new_text(before); T.tray("Quit VOCO", True)
-        gone = bool(L.wait("VOCO to end", lambda: not L.voco_pid(), 8, .15)); time.sleep(1.5); who = T.people(); rec = L.recording(); voice.wait(); time.sleep(.5)
+        gone = bool(L.wait("VOCO to end", lambda: not L.voco_pid(), 8, .15)); t = time.monotonic(); rec = L.recording()
+        # The worker may be in the middle of a piece of speech: it ends once it reads that VOCO is gone.
+        if gone: L.wait("the worker to end", lambda: T.people()["workers"] == 0, 12, .3)
+        outlived = round(time.monotonic() - t, 1); who = T.people(); rec = rec and L.recording(); voice.wait(); time.sleep(.5)
         mid = T.new_text(before); j = journal(); clip = clipboard()
-        rows.append(dict(i=i, started=live, quit_offered=offered, gone=gone, workers=who["workers"], recording=rec, typed_words=len(L.words(mid)), of=said(spoke + .6),
+        rows.append(dict(i=i, started=live, quit_offered=offered, gone=gone, workers=who["workers"], worker_outlived_s=outlived, recording=rec, typed_words=len(L.words(mid)), of=said(spoke + .6),
                          typed_at_quit=len(L.words(typed)), review=j["review"], active_file=j["active-file"], clipboard_words=len(L.words(clip))))
         if not gone: T.press(); time.sleep(3)
         else: T.start_loose()
@@ -79,6 +82,7 @@ def tray_quit(P):
     lost = [r for r in rows if r["gone"] and r["typed_words"] < r["of"] - 3 and not r["review"] and r["clipboard_words"] < 3]
     L.note("Quit VOCO from the tray while dictating: (offered, VOCO ended, words typed, about how many had been said, Review entries, words on the clipboard)",
            [(r["quit_offered"], r["gone"], r["typed_words"], r["of"], r["review"], r["clipboard_words"]) for r in rows])
+    L.note("tray Quit: seconds the speech worker outlived VOCO", [r["worker_outlived_s"] for r in rows])
     L.note("tray Quit while dictating: dictations whose last words were nowhere afterwards (not typed, not copied, not in Review)", f"{len(lost)} of {len(rows)}")
 
 

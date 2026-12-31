@@ -3,8 +3,10 @@ start    how long until VOCO's speech model is ready after a start, with the mod
          VOCO shows meanwhile and afterwards; and a shortcut pressed two seconds after the start, as after a login.
 dictate  short, longer and minute-long dictations: do the words arrive, and what does VOCO say when they don't;
          what VOCO needs of the processors and the memory meanwhile.
-squeeze  another program takes memory until little is left (800, 400, 200 MB), a dictation at each step: who the
+squeeze  another program takes memory until little is left (400, 150, 30 MB), a dictation at each step: who the
          kernel or systemd-oomd ends, what VOCO says, and whether dictation comes back once the memory is free.
+one      the computer made smaller still while it runs: one processor, and 2 GB of memory held by something else, as
+         on the smallest computer that can run a desktop; then a start and dictations.
 Params: parts, leave [MB], rounds."""
 import shlex, time, traceback
 import vmlib as L
@@ -38,10 +40,10 @@ def one_start(label, cold):
     return t, s, n0
 
 
-def start(P):
+def start(P, where=""):
     for i in range(P.get("rounds", 2)):
         for cold in (False, True):
-            label = f"a start with the model {'read from the disk' if cold else 'in the file cache'} ({i + 1})"
+            label = f"a start{where} with the model {'read from the disk' if cold else 'in the file cache'} ({i + 1})"
             t, shows, n0 = one_start(label, cold)
             if "ready" in t:
                 L.check(f"{label}: ready, and VOCO shows it", "attention" not in shows.lower(), f"{t['ready']} s; shows {shows!r}")
@@ -59,20 +61,20 @@ def start(P):
     for wait in P.get("early", [2, 6]):
         L.quit_voco(); L.me("pkill -9 -f stream_worker.py; true"); time.sleep(2); K.forget_model(); when = stamp()
         t0 = time.monotonic(); K.start(wait=False); time.sleep(wait)
-        r = K.trial(f"the shortcut {wait} s after VOCO starts on this computer", L.LONGER, open_wait=15, settle=40)
+        r = K.trial(f"the shortcut {wait} s after VOCO starts on this computer{where}", L.LONGER, open_wait=15, settle=40)
         L.note(f"the shortcut {wait} s after a start", f"{r['verdict']}; said {r['said']}; {since(when, 'streaming model ready|startup failed')[-200:]} ({round(time.monotonic() - t0)} s after the start); {K.worker_log(1)[-200:]}")
-        K.trial(f"the next dictation after an early one ({wait} s)", L.SHORT)
+        K.trial(f"the next dictation after an early one ({wait} s){where}", L.SHORT)
 
 
-def dictate(P):
+def dictate(P, where="", minutes=2):
     K.restart(); table = []
-    for label, ids in (("short", L.SHORT), ("longer", L.LONGER), ("longer again", L.LONGER), ("a minute", L.LONG), ("short again", L.SHORT), ("a second minute", L.LONG)):
+    for label, ids in (("short", L.SHORT), ("longer", L.LONGER), ("longer again", L.LONGER), ("minute-long", L.LONG), ("short again", L.SHORT), ("second minute-long", L.LONG))[:4 + minutes if minutes else 3]:
         a = L.procs(); t = time.monotonic()
-        r = K.trial(f"a {label} dictation on this computer", ids, open_wait=15, settle=45)
+        r = K.trial(f"a {label} dictation on this computer{where}", ids, open_wait=15, settle=45)
         b = L.procs(); dt = time.monotonic() - t
         use = "; ".join(f"{n} {(c - a[p][1]) / dt:.0f}% of a processor, {m} MB" for p, (n, c, m, f, th) in b.items() if p in a)
         table.append(f"{label}: {r['verdict']} ({r['words']} words, microphone after {r['opened']} s, idle {r.get('idle_after_s')} s after the stop; {use})")
-    L.note("dictation on this computer", " | ".join(table))
+    L.note(f"dictation on this computer{where}", " | ".join(table))
     L.note("memory after dictating", f"{memory()}; {L.usage(5)}")
 
 
@@ -94,7 +96,7 @@ def squeeze(P):
     K.restart(); L.sh("cat > /root/lab-hog.py", stdin=HOG)
     K.trial("before the squeeze", L.LONGER)
     when = stamp(); L.note("memory before the squeeze", f"{memory()}; {L.usage(3)}")
-    for leave in P.get("leave", [800, 400, 200]):
+    for leave in P.get("leave", [400, 150, 30]):
         n0 = len(K.notes()); before = {v[0]: k for k, v in L.procs().items()}
         L.sh(f"systemctl stop lab-squeeze 2>/dev/null; systemd-run --collect -q --unit=lab-squeeze -p OOMScoreAdjust=-900 -p RuntimeMaxSec=150 -- python3 /root/lab-hog.py {leave} 140")
         time.sleep(12); L.sh("free -m | sed -n 2,3p; cat /proc/pressure/memory", quiet=False, timeout=180)
@@ -110,7 +112,28 @@ def squeeze(P):
     L.sh("systemctl stop lab-squeeze 2>/dev/null; rm -f /root/lab-hog.py; true")
 
 
-PARTS = {"start": start, "dictate": dictate, "squeeze": squeeze}
+HOLD = r'''
+import ctypes, mmap, sys, time
+n = int(sys.argv[1]) * 1048576; m = mmap.mmap(-1, n); c = ctypes.CDLL(None, use_errno=True)
+c.mlock.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+print("held", n, c.mlock(ctypes.addressof(ctypes.c_char.from_buffer(m)), n), flush=True)
+while True: time.sleep(60)
+'''
+def one(P):
+    L.sh("for c in /sys/devices/system/cpu/cpu[1-9]*/online; do echo 0 > $c; done; nproc; cat > /root/lab-hold.py", stdin=HOLD, quiet=False)
+    try:
+        if K.cpus() != 1: L.note("one processor", f"this kernel still has {K.cpus()}"); return
+        start({**P, "rounds": 1, "early": [4]}, " with one processor"); dictate(P, " with one processor", 1)
+        hold = P.get("hold", 2048)
+        L.sh(f"systemd-run --collect -q --unit=lab-hold -p OOMScoreAdjust=-1000 -p LimitMEMLOCK=infinity -- python3 /root/lab-hold.py {hold}; sleep 12; free -m; systemctl is-active lab-hold; journalctl -u lab-hold -o cat --no-pager | tail -2", quiet=False, timeout=240)
+        was = L.voco_pid(); L.note("with one processor and 2 GB less memory", f"{memory()}; VOCO {was or 'gone'}; {L.procs()}")
+        start({**P, "rounds": 1, "early": []}, f" with one processor and {hold} MB less memory"); dictate(P, f" with one processor and {hold} MB less memory", 0)
+    finally:
+        L.sh("systemctl stop lab-hold 2>/dev/null; for c in /sys/devices/system/cpu/cpu[1-9]*/online; do echo 1 > $c; done; nproc; dmesg | grep -iE 'Out of memory|Killed process' | tail -4 | cut -c1-200", quiet=False)
+    K.restart(); K.trial("with both processors and the memory back", L.LONGER, must="whole")
+
+
+PARTS = {"start": start, "dictate": dictate, "squeeze": squeeze, "one": one}
 def run(P):
     K.watch(); n = K.facts()
     L.note("this small computer", f"{n} processors; {memory()}")

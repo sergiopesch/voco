@@ -1,0 +1,22 @@
+{
+ "about": "Second round of keyboards. Every layout on X11 with VOCO really restarted under each (round 1's harness left VOCO ended every second time), each layout chosen while VOCO runs, and Xfce's own Keyboard settings. Sticky Keys that end when two keys go down together, Slow and Bounce Keys, the Shift options and pending dead keys, now with what the person is told and whether VOCO saw a read, beside experiments with other paste timings, the right Shift and a companion that resets the input method first. IBus with six real engines and VOCO's own input source; Fcitx 5 in Plasma. The shortcut changed to other keys on five layouts. And the same faults with the published 2026.0.82.",
+ "defaults": {"minutes": 125},
+ "vms": [
+  {"name": "Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland",
+   "scenarios": ["layouts_a11y", "layouts_options", "layouts_shortcut", "layouts_cure", "layouts_ime", "layouts_released"],
+   "params": {"layouts_a11y": {"bounce": [300, 500, 900]},
+    "layouts_shortcut": {"parts": ["seeded", "letters", "recorder"], "only": ["Alt+D", "Alt+Shift+D"], "layouts": ["fr", "us+dvorak", "ru"]},
+    "layouts_cure": {"restart": false},
+    "layouts_released": {"a11y": {"parts": ["two_keys_off", "slow", "bounce"], "bounce": [300], "times": 1}, "options": {"only": ["breaks_caps", "both_capslock_cancel", "lshift_toggle", "pending"]}}}},
+  {"name": "Fedora 44 KDE Wayland", "distro": "fedora44", "session": "wayland", "desktop": "kde",
+   "scenarios": ["layouts_tour", "layouts_options", "layouts_a11y", "layouts_cure", "layouts_fcitx"],
+   "params": {"layouts_a11y": {"bounce": [300, 500]}, "layouts_cure": {"parts": ["keys"]}}},
+  {"name": "Debian 13 GNOME X11, then Xfce", "distro": "debian13", "session": "x11",
+   "scenarios": ["layouts_tour", "layouts_options", "layouts_a11y", "layouts_cure", "layouts_shortcut", "desktops_next"],
+   "params": {"layouts_cure": {"parts": ["keys"]},
+    "desktops_next": {"steps": [{"desktop": "xfce", "session": "x11", "scenarios": ["layouts_tour", "layouts_a11y", "layouts_released"],
+     "params": {"layouts_tour": {"parts": ["live", "xfce_settings"], "live": ["de", "es", "us+dvorak", "ru", "us"]},
+      "layouts_a11y": {"parts": ["two_keys_off", "gesture", "slow", "bounce"]},
+      "layouts_released": {"a11y": {"parts": ["two_keys_off", "slow", "bounce"], "times": 1}, "options": {"only": ["both_capslock_cancel", "lshift_toggle", "shiftlock"]}}}}]}}}
+ ]
+}

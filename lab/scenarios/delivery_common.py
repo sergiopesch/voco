@@ -41,27 +41,42 @@ def many(n, words=LETTERS):
 
 
 # ── VOCO with the scripted worker ────────────────────────────────────────
-def scripted_voco():
-    """Restarts VOCO with the scripted worker in place of the recognizer. Returns whether it runs."""
-    L.quit_voco(); kill("stream_worker.py", "-9"); time.sleep(1); L.me(f"rm -f {WLOG}")
+STARTS = [0]
+def end_voco():
+    """Ends VOCO, its worker and the clipboard helpers it leaves behind. Those start with VOCO's signal mask, which
+    blocks SIGTERM (delivery_helpers.py shows it), so a systemd unit they are in takes 90 s to stop: in round 1 every
+    start after the first dictation failed for that reason. Here only a KILL ends them."""
+    L.quit_voco(); kill("stream_worker.py", "-9"); L.me("pkill -9 -x voco; pkill -9 -x xclip; pkill -9 -x wl-copy; true"); time.sleep(1)
+def begin_voco(env):
+    """Starts VOCO with these environment settings, each time in a unit of its own that ends with VOCO alone."""
+    STARTS[0] += 1
     if TILING:
-        L.me("cat > ~/start-voco-scripted; chmod +x ~/start-voco-scripted", stdin=f"#!/bin/bash\nexport VOCO_PERFORMANCE_LOG=1 RUST_LOG={L.LOGLEVEL} VOCO_STREAM_WORKER={WORKER}\nvoco >> ~/voco.log 2>&1\n")
-        L.me("swaymsg exec /home/tester/start-voco-scripted" if L.DE == "sway" else "hyprctl dispatch exec /home/tester/start-voco-scripted", quiet=False)
-    else:
-        L.me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
-        L.me(f"systemd-run --user --collect -q --unit=lab-voco -E VOCO_PERFORMANCE_LOG=1 -E VOCO_STREAM_WORKER={WORKER} -- voco", quiet=False)
-    pid = L.ready(90); ok = bool(pid) and bool(L.wait("the scripted worker", lambda: running("delivery_stream_worker.py"), 40)); time.sleep(6)
-    L.check("VOCO runs with the scripted worker", ok, L.me("pgrep -af 'voco|stream_worker' | cut -c1-150; voco --check-desktop-input 2>&1 | tail -2")[1])
-    if not ok: L.log(L.voco_log(30))
+        L.me("cat > ~/start-voco-scripted; chmod +x ~/start-voco-scripted", stdin=f"#!/bin/bash\nexport VOCO_PERFORMANCE_LOG=1 RUST_LOG={L.LOGLEVEL} {env}\nvoco >> ~/voco.log 2>&1\n")
+        L.me("swaymsg exec /home/tester/start-voco-scripted" if L.DE == "sway" else "hyprctl dispatch exec /home/tester/start-voco-scripted", quiet=False); return
+    settings = " ".join(f"-E {x}" for x in ("VOCO_PERFORMANCE_LOG=1 " + env).split())
+    rc, out = L.me(f"systemd-run --user --collect -q --unit=lab-dvoco-{STARTS[0]} -p KillMode=process {settings} -- voco")
+    if rc or out: L.log("starting VOCO said", rc, out[-300:])
+
+
+def scripted_voco():
+    """Restarts VOCO with the scripted worker in place of the recognizer. Returns whether it runs, tried twice."""
+    for attempt in range(2):
+        end_voco(); L.me(f"rm -f {WLOG}"); begin_voco(f"VOCO_STREAM_WORKER={WORKER}")
+        ok = bool(L.wait("VOCO", L.voco_pid, 40, .5)) and bool(L.wait("the scripted worker", lambda: running("delivery_stream_worker.py"), 40, .5)); time.sleep(6)
+        if ok: break
+        L.log("VOCO didn't start with the scripted worker, attempt", attempt + 1, "\n" + L.voco_log(25) + "\n" + L.me("systemctl --user list-units --all 'lab-*' 'app-voco*' --no-pager --no-legend; ps -eo pid,ppid,stat,args | grep -iE '[v]oco|[x]clip|[w]l-copy' | cut -c1-160")[1])
+    L.check("VOCO runs with the scripted worker", ok, L.me(f"pgrep -x voco -a | cut -c1-150; pgrep -af {shlex.quote(br('stream_worker.py'))} | cut -c1-150; voco --check-desktop-input 2>&1 | tail -2")[1])
     return ok
 
 
 def real_voco():
     """Restarts VOCO with its own recognizer, as the lab's other scenarios expect to find it."""
-    L.quit_voco(); kill("stream_worker.py", "-9"); time.sleep(1)
-    if TILING: L.me("swaymsg exec /home/tester/start-voco" if L.DE == "sway" else "hyprctl dispatch exec /home/tester/start-voco")
-    else: L.start_voco()
-    pid = L.ready(90); time.sleep(8); return pid
+    for attempt in range(2):
+        end_voco(); begin_voco("")
+        pid = L.wait("VOCO", L.voco_pid, 40, .5) and L.wait("the speech worker", L.worker_ready, 60) and L.voco_pid()
+        if pid: break
+        L.log("VOCO didn't start again, attempt", attempt + 1, "\n" + L.voco_log(25))
+    time.sleep(8); return pid
 
 
 def steps_for(text, every=3, burst=1, pauses=None, start=4):
@@ -85,19 +100,24 @@ def worker_count(op): return int(L.me(f"grep -c {shlex.quote(op)} {WLOG} 2>/dev/
 
 
 def perf_mark(): return int(L.me(f'f={PERF}; [ -n "$f" ] && wc -l < "$f" || echo 0')[1].strip() or 0)
-def perf_since(mark, pattern="native_dispatch|delivery_failed|\"terminal\"|dictation_desktop|recording_|interrupt|notification"):
-    out = L.me(f'f={PERF}; [ -n "$f" ] && tail -n +{mark + 1} "$f" | grep -E {shlex.quote(pattern)} | cut -c1-1200', 40)[1]
+def perf_since(mark, pattern="native_dispatch|delivery_failed|\"terminal\"|dictation_desktop|recording_|interrupt|notif"):
+    """What VOCO's own timing log says since a mark, its frequent progress lines left out."""
+    dull = shlex.quote('_(requested|completed|dispatched|started)"')
+    out = L.me(f'f={PERF}; [ -n "$f" ] && tail -n +{mark + 1} "$f" | grep -E {shlex.quote(pattern)} | grep -vE {dull} | cut -c1-1200', 40)[1]
     events = []
     for l in out.splitlines():
         try: events.append(json.loads(l))
         except ValueError: pass
     return events
+def native(perf): return [e for e in perf if e.get("stage") == "native_dispatch"]
+USUAL = {"dictation_desktop_phrase_queued", "dictation_recording_duration", "dictation_recording_stopped", "recording_state_active", "dictation_recording_started"}
+def names_of(perf): return [str(e.get("name") or e.get("stage") or e.get("event")) for e in perf if e.get("stage") != "native_dispatch"]
 
 
 def pastes(perf):
     """One line on what VOCO says it did: how many pastes by which keyboard, their outcomes, bytes and waits."""
-    d = [e for e in perf if e.get("event") == "native_dispatch"]
-    if not d: return "no paste recorded; events: " + ",".join(sorted({str(e.get("event")) for e in perf}))[:300]
+    d = native(perf)
+    if not d: return "no paste recorded; events: " + ",".join(sorted(set(names_of(perf))))[:300]
     outcomes, keys, reads = {}, {}, {}
     for e in d:
         outcomes[e.get("outcome")] = outcomes.get(e.get("outcome"), 0) + 1
@@ -106,11 +126,10 @@ def pastes(perf):
     ok = [e for e in d if e.get("outcome") == "dispatched"]
     settle = sorted(e.get("settle_ms", 0) for e in ok); wait = max((e.get("modifier_wait_ms", 0) for e in ok), default=0)
     took = sorted(round(e.get("duration_ms", 0)) for e in ok)
-    other = sorted({str(e.get("event")) for e in perf if e.get("event") not in ("native_dispatch",) and "paste_" not in str(e.get("event"))})
-    return (f"{len(d)} pastes {outcomes} keys={keys} reads={reads} bytes={sum(e.get('payload_utf8_bytes', 0) for e in ok)} "
+    return (f"{len(d)} pastes {outcomes} keys={keys} reads={reads} bytes={dispatched_bytes(perf)} "
             f"settle_ms median={settle[len(settle) // 2] if settle else 0} max={settle[-1] if settle else 0} modifier_wait_max={wait} "
-            f"duration_ms median={took[len(took) // 2] if took else 0} max={took[-1] if took else 0} other={other}")[:900]
-def dispatched_bytes(perf): return sum(e.get("payload_utf8_bytes", 0) for e in perf if e.get("event") == "native_dispatch" and e.get("outcome") == "dispatched")
+            f"duration_ms median={took[len(took) // 2] if took else 0} max={took[-1] if took else 0} other={sorted(set(names_of(perf)) - USUAL)}")[:900]
+def dispatched_bytes(perf): return sum(e.get("payload_utf8_bytes", 0) for e in native(perf) if e.get("outcome") == "dispatched")
 
 
 def start_dictation(key=False):
@@ -156,6 +175,18 @@ def explain(got, want):
     return f"want {len(want)} chars, got {len(got)}: " + "; ".join(parts)[:700]
 
 
+def lost_pastes(got, want, perf):
+    """The pastes whose text never arrived, by VOCO's own list of what it sent: which, how long it had waited for a
+    modifier, and whether it saw the text being read. Fits a loss without doubled words; says so where it doesn't fit."""
+    raw, seen, at, pos, lost = want.encode(), got.encode(), 0, 0, []
+    for n, e in enumerate(x for x in native(perf) if x.get("outcome") == "dispatched"):
+        piece = raw[at:at + e.get("payload_utf8_bytes", 0)]; at += len(piece)
+        if seen.startswith(piece, pos): pos += len(piece); continue
+        lost.append(f"#{n + 1} {piece.decode('utf-8', 'replace')!r} waited {e.get('modifier_wait_ms')} ms for a modifier, settled {e.get('settle_ms')} ms, read={e.get('selection_read')} {round(e.get('selection_read_ms') or 0)} ms, took {round(e.get('duration_ms', 0))} ms")
+        if len(lost) > 12: lost.append("... doesn't fit a plain loss"); break
+    return lost
+
+
 def exact(name, got, want, facts=None, fail=True):
     """PASS when the text that arrived is exactly the text that was said. A mismatch is a FAIL, or a NOTE when fail is False."""
     ok = got == want
@@ -164,6 +195,7 @@ def exact(name, got, want, facts=None, fail=True):
         said += f" | VOCO's own count differs: {dispatched_bytes(facts['perf'])} bytes pasted, {len(want.encode())} arrived"
     detail = (f"{len(got)} chars exact" if ok else explain(got, want) + f" | got={got[:500]!r}") + said
     L.check(name, True if ok else False if fail else None, detail)
+    if not ok and facts is not None and native(facts["perf"]): L.log("\n    ".join(["pastes that never arrived:", *(lost_pastes(got, want, facts["perf"]) or ["none, by VOCO's own list"])]))
     return ok
 
 
@@ -221,6 +253,7 @@ def terminal_pids(): return L.me(f"pgrep -x '{TERMINALS}'")[1].split()
 
 class Target:
     passive = True     # reading it sends no keys and takes no focus
+    typed_check = True  # opened() types a z into it to prove it has the keyboard
     name = "target"
     def focus(s): click_window()
     def close(s): pass
@@ -348,6 +381,7 @@ class Editor(Target):
 class Web(Target):
     """A page in Firefox or Chromium with an input, a password field, a search field, a textarea and a
     contenteditable; focus(field) puts the caret in one, read() says what it holds."""
+    typed_check = False   # done for each field
     def __init__(s, browser): s.browser = browser; s.name = browser; s.field = "textarea"
     def open(s):
         L.me("rm -f /tmp/lab-dweb.*; echo textarea > /tmp/lab-dweb.focus"); s.server = unit("web"); L.app("python3 /home/tester/guest/delivery_web.py", s.server); time.sleep(1)
@@ -387,10 +421,10 @@ OFFICE = """<?xml version="1.0" encoding="UTF-8"?>
 """
 class Office(Target):
     """LibreOffice Writer on a text file, or Calc on a one-cell sheet; Ctrl+S saves what it holds."""
-    passive = False
+    passive = False; typed_check = False
     def __init__(s, app): s.app = app; s.name = f"LibreOffice {app.capitalize()}"; s.file = "/tmp/lab-dwriter.txt" if app == "writer" else "/tmp/lab-dcalc.csv"
     def open(s):
-        if not (install("soffice", f"libreoffice-{s.app} libreoffice-gtk3", f"libreoffice-{s.app}") or have("libreoffice")): return False
+        if not (install("soffice", "libreoffice-writer libreoffice-calc libreoffice-gtk3", "libreoffice-writer libreoffice-calc libreoffice-gtk3") or have("libreoffice")): return False
         L.me("mkdir -p ~/.config/libreoffice/4/user; [ -e ~/.config/libreoffice/4/user/registrymodifications.xcu ] || cat > ~/.config/libreoffice/4/user/registrymodifications.xcu", stdin=OFFICE)
         L.me(f"rm -f {s.file} /tmp/.~lock.lab-d*; printf '%s' {'start' if s.app == 'calc' else ''} > {s.file}")
         s.unit = unit(s.app); L.app(f"soffice --{s.app} --norestore --nologo {s.file}", s.unit)
@@ -404,7 +438,7 @@ class Office(Target):
     def commit(s): L.q.chord("ret"); time.sleep(.5)
     def read(s):
         L.q.chord("ctrl+s"); time.sleep(2.5); text = _cat(s.file).lstrip("\ufeff")
-        if s.app == "calc": return "\n".join(r[0] if r else "" for r in csv.reader(io.StringIO(text)))
+        if s.app == "calc": return "\n".join(cell for row in csv.reader(io.StringIO(text)) for cell in row if cell)   # the cells that hold something
         return text[:-1] if text.endswith("\n") else text
     def close(s): L.me(f"systemctl --user stop {s.unit} 2>/dev/null; pkill -x soffice.bin; true"); time.sleep(2)
 
@@ -413,8 +447,9 @@ def opened(target):
     """Opens a target and says whether it can be tried; a NOTE when it can't."""
     try: ok = target.open()
     except Exception as e: ok = False; L.log("open failed", target.name, repr(e))
+    if ok and target.typed_check: ok = L.focused(target.read, target.name)     # a z from the person's keyboard must arrive
     if not ok:
-        L.note(f"{target.name}: not opened", "the program isn't here or didn't start, so nothing was tried"); L.q.shot(f"not-opened-{target.name}")
+        L.note(f"{target.name}: not opened", "the program isn't here, didn't start or didn't get the keyboard, so nothing was tried"); L.q.shot(f"not-opened-{target.name}")
         try: target.close()
         except Exception: pass
     return ok

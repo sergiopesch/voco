@@ -15,7 +15,7 @@ def seen(connection, message, incoming, *_):
     try:
         if message.get_member() == "Notify" and message.get_interface() == "org.freedesktop.Notifications":
             body = message.get_body().unpack()
-            log.write(json.dumps({"t": time.time(), "app": body[0], "title": body[3], "body": body[4], "sender": message.get_sender()}) + "\n")
+            log.write(json.dumps({"t": time.time(), "app": body[0], "title": body[3], "body": body[4], "replaces": body[1], "sender": message.get_sender()}) + "\n")
     except Exception as e: log.write(json.dumps({"t": time.time(), "error": repr(e)}) + "\n")
     return None   # a monitor keeps nothing for itself
 

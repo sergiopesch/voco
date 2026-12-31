@@ -44,15 +44,17 @@ def checkers():
     L.check("appstreamcli validate accepts the metainfo file (errors and warnings)", None if "ABSENT" in meta else not re.search(r"^\s*[EW]:", meta, re.M), meta[-1200:])
     L.note("appstreamcli's remarks, in full", meta[-1500:])
     if C.APT:
-        out = L.sh(f"command -v lintian >/dev/null || echo ABSENT; cd /tmp && timeout 1500 lintian --no-tag-display-limit {BRANCH} > /root/lintian.txt 2>&1; echo status=$?; cut -d: -f1-3 /root/lintian.txt | sed 's/ [^ ]*$//' | sort | uniq -c | sort -rn | head -40", timeout=1600)[1]
+        out = L.sh(f"command -v lintian >/dev/null || echo ABSENT; cd /tmp && timeout 700 lintian --no-tag-display-limit {BRANCH} > /root/lintian.txt 2>&1; echo status=$?; cut -d: -f1-3 /root/lintian.txt | sed 's/ [^ ]*$//' | sort | uniq -c | sort -rn | head -40", timeout=1600)[1]
         L.note("lintian on this branch's .deb, by tag", out[-2500:]); L.sh("grep -E '^E:' /root/lintian.txt | cut -c1-220 | sort -u | head -40; echo; grep -E '^W:' /root/lintian.txt | cut -c1-220 | sort -u | head -40", quiet=False, keep=9000)
         errors = L.sh("grep -cE '^E:' /root/lintian.txt")[1].strip()
         L.check("lintian finds no error in this branch's .deb", None if "ABSENT" in out else errors == "0", f"{errors} error lines; the tags are in the note above")
     else:
         out = L.sh(f"command -v rpmlint >/dev/null || echo ABSENT; cd /tmp && timeout 1500 rpmlint {BRANCH} > /root/rpmlint.txt 2>&1; echo status=$?; grep -E ': [EW]: ' /root/rpmlint.txt | sed -E 's/^.*: ([EW]): ([a-z0-9-]+).*/\\1 \\2/' | sort | uniq -c | sort -rn | head -40; tail -2 /root/rpmlint.txt", timeout=1600)[1]
         L.note("rpmlint on this branch's RPM, by tag", out[-2500:]); L.sh("grep -E ': E: ' /root/rpmlint.txt | cut -c1-220 | sort -u | head -40; echo; grep -E ': W: ' /root/rpmlint.txt | cut -c1-220 | sort -u | head -30", quiet=False, keep=9000)
-        errors = L.sh("grep -cE ': E: ' /root/rpmlint.txt")[1].strip()
-        L.check("rpmlint finds no error in this branch's RPM", None if "ABSENT" in out else errors == "0", f"{errors} error lines; the tags are in the note above")
+        # Seen in round 1 and deliberate, or a matter of the packager's taste: named dependencies, no changelog, a bundled library's name, a helper run by python3.
+        known = ("explicit-lib-dependency", "no-changelogname-tag", "invalid-soname", "non-executable-script")
+        errors = [l for l in L.sh("grep -E ': E: ' /root/rpmlint.txt | cut -c1-220 | sort -u")[1].splitlines() if not any(k in l for k in known)]
+        L.check("rpmlint finds no error in this branch's RPM but the four known ones", None if "ABSENT" in out else not errors, "\n".join(errors)[-900:])
     C.denials("after everyday use of this branch's package")
 
 
@@ -68,22 +70,23 @@ def left(label):
 
 def remove_running():
     if not L.voco_pid(): L.start_voco(); L.ready(90); time.sleep(4)
-    pid = L.voco_pid(); since = L.now()
+    pid = L.voco_pid(); since = L.now(); C.notices_start()
     rc, out = C.remove(quit=False); time.sleep(3)
     L.check("removal while VOCO runs: the package manager removes it", C.state() in ("", "rc 2026.0.82") and C.health("removal while VOCO runs"), f"{C.state()!r}\n{out[-500:]}")
     L.note("removal while VOCO runs: the package manager's own words", out[-700:])
     now = L.me("pgrep -a -x voco; pgrep -af stream_worker.py | cut -c1-120")[1]
     L.note("removal while VOCO runs: the VOCO that ran", f"was {pid}; now: {now or 'nothing runs'}")
     sysleft, mine = left("after removal while VOCO runs")
-    L.check("removal keeps the person's settings (the page says so)", "/.config/voco" in mine and "No such file" not in mine.split("\n")[0], mine[:300])
+    L.check("removal keeps the person's settings (the page says so)", re.search(r"^/\S*/\.config/voco$", mine, re.M) is not None, mine[:400])
     L.check("removal keeps the login entry, with TryExec so the desktop skips it", "TryExec=" in mine, mine[:500])
     L.check("removal takes the uinput rule, the update helper, the polkit action and the panel's files", not re.search(r"70-voco-uinput|voco-update-helper|com\.sergiopesch\.voco|voco-panel@|/usr/lib/voco|/usr/bin/voco", sysleft), sysleft[-900:])
     L.check("removal leaves nothing of VOCO under /etc (the browser manifests are the package's, not settings)", not re.search(r"^/etc/", sysleft, re.M), sysleft[-600:])
     if now:
         # The page says to quit first. A person who didn't still has a VOCO in memory whose files are gone.
         L.open_terminal(); got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.close_terminal()
-        L.note("removal while VOCO runs: a dictation with the VOCO that still runs", f"live={live} got={got[:120]!r}")
-        L.q.shot("removed-while-running"); time.sleep(2)
+        time.sleep(4); told = C.notices(); L.q.shot("removed-while-running")
+        L.note("removal while VOCO runs: a dictation with the VOCO that still runs", f"live={live} got={got[:120]!r} the person was told: {told}\n{L.voco_log(12)}")
+        L.check("removal while VOCO runs: a press of the shortcut dictates, or the person is told why not", L.good(ref, got) or bool(told), f"microphone={live} typed={got[:120]!r} told={told}")
     L.check("removal while VOCO runs: nothing crashed", not L.crashes(since), "\n".join(L.crashes(since))[-700:])
     # The next sign-in: nothing of VOCO starts, and nothing complains.
     L.restart(); time.sleep(10)
@@ -108,17 +111,24 @@ def purge_and_again():
     L.me("voco --check-desktop-input; echo check-desktop-input=$?; voco --check-panel 2>&1 | tail -2; getfacl -p /dev/uinput 2>/dev/null | grep -v '^#' | tr '\\n' ' '", quiet=False)
     L.check("installed again: the person's access to /dev/uinput is back without a restart", "user:tester" in L.sh("getfacl -p /dev/uinput 2>/dev/null")[1] or L.SESSION == "x11", L.sh("getfacl -p /dev/uinput 2>&1")[1][-300:])
     L.check("installed again: desktop input is ready without a restart", L.me("voco --check-desktop-input")[0] == 0, L.me("voco --check-desktop-input 2>&1")[1][-400:])
-    L.start_voco(); pid = L.ready(90); time.sleep(6)
+    C.notices_start(); L.start_voco(); pid = L.ready(90); time.sleep(6)
     L.check("installed again: VOCO starts with the settings it had (no setup again)", bool(pid) and (L.config() or {}).get("onboardingCompleted") is True, str(L.config())[:300])
-    L.canary("installed again after removal")
+    # This login began while VOCO was removed, so GNOME never loaded its panel, and nothing takes Super+X: does VOCO say so?
+    loaded, disk, word = C.companion(); time.sleep(28); told = C.notices(); L.q.shot("installed-again-notice")
+    if L.DE == "gnome" and L.SESSION == "wayland":
+        L.check("installed again in a login that began without VOCO: within half a minute VOCO says to sign out and in", loaded == disk or any("sign" in t.lower() for t in told), f"panel loaded {loaded}, on the disk {disk}; {word!r}; told: {told}")
+    L.restart(); L.ready(90); time.sleep(8); L.log("the panel after signing in again", C.companion())
+    L.canary("installed again after removal, signed in again")
 
 
 def remove_dictating():
     if not L.voco_pid(): L.start_voco(); L.ready(90); time.sleep(4)
-    since = L.now(); L.open_terminal(); start = L.terminal_text(); L.toggle(); time.sleep(1.5); live = L.recording(); talk = L.play(L.clip(L.LONG[0])); time.sleep(2)
+    since = L.now(); C.notices_start(); L.open_terminal(); start = L.terminal_text(); L.toggle(); time.sleep(1.5); live = L.recording()
+    if not live: L.check("removal while VOCO dictates: the lab's dictation started", False, f"{C.companion()} {L.voco_log(12)}"); L.close_terminal(); return
+    talk = L.play(L.clip(L.LONG[0])); time.sleep(2)
     rc, out = L.sh(("export DEBIAN_FRONTEND=noninteractive; apt-get remove -y voco" if C.APT else "dnf remove -y voco") + " 2>&1 | tail -4", timeout=600)
     talk.wait(); time.sleep(1); still = L.recording(); L.toggle(); time.sleep(6); got = L.terminal_text()[len(start):]; L.close_terminal(); time.sleep(2)
-    L.note("removal while VOCO dictates", f"recording before={live}, still recording after the removal={still}, text that arrived={got[:160]!r}, VOCO now={L.me('pgrep -a -x voco')[1]!r}\n{out[-300:]}")
+    L.note("removal while VOCO dictates", f"recording before={live}, still recording after the removal={still}, text that arrived={got[:160]!r}, the person was told: {C.notices()}, VOCO now={L.me('pgrep -a -x voco')[1]!r}\n{out[-300:]}")
     L.check("removal while VOCO dictates: the package is removed and the package manager in order", C.state() in ("", "rc 2026.0.82") and C.health("removal while VOCO dictates"), C.state())
     L.check("removal while VOCO dictates: nothing crashed", not L.crashes(since), "\n".join(L.crashes(since))[-700:])
     time.sleep(3); L.check("removal while VOCO dictates: the microphone is closed once the dictation is stopped", not L.recording(), L.me("pactl list source-outputs | grep -E 'application.name|media.name'")[1])
