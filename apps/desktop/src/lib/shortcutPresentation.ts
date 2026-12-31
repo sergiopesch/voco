@@ -23,6 +23,10 @@ function anyApp(byHand: BindByHand | null): string {
   return `To dictate into other apps, start dictation from the tray or ${how}.`;
 }
 
+/** What the person presses where only their desktop's binding reaches VOCO,
+ *  which never learns the key, nor whether they have bound one yet. */
+export const BOUND_KEY = "the key you bind to voco --toggle";
+
 /** config.rs's DEFAULT_HOTKEY, for a config that hasn't loaded yet. */
 export const DEFAULT_HOTKEY = "Super+X";
 
@@ -43,12 +47,13 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
   // Where only a desktop binding reaches VOCO, the saved shortcut isn't the
   // keys the person presses, so nothing names it as theirs.
   const desktopBinding = current.route === "desktop-binding";
+  const keys = desktopBinding ? null : hotkey;
   const byHand = current.byHand ?? null;
   return {
     available,
     unavailable: current.state === "unavailable",
     /** The keys to show as the shortcut; null where VOCO can't know them. */
-    keys: desktopBinding ? null : hotkey,
+    keys,
     /** Sway or Hyprland: a desktop binding is a line of its configuration. */
     byHand,
     instruction: desktopInput?.available === false
@@ -58,6 +63,10 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
       : available
       ? `Press ${hotkey} to dictate at your cursor.`
       : `Shortcut configured: ${hotkey}. Start dictation from the tray.`,
+    /** The notice after Hide to tray: what starts a dictation now. */
+    ready: available
+      ? `Click where you want the text, then press ${keys ?? BOUND_KEY}. VOCO's bars move once it is listening.`
+      : "Click where you want the text, then choose Start dictation in the VOCO tray menu.",
     detail: current.detail,
     // Text is pasted into the focused app whichever route starts dictation.
     setup: current.state === "focus-required"

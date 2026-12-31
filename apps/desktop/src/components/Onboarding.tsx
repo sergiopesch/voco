@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import type { DictationStatus, EnglishSpelling } from "@/types";
 import { useStore } from "@/store/useStore";
 import { ENGLISH_VARIETIES } from "@/lib/englishSpelling";
-import { superKeyHint } from "@/lib/shortcutPresentation";
+import { BOUND_KEY, superKeyHint } from "@/lib/shortcutPresentation";
 
 interface OnboardingProps {
   microphone: string;
@@ -35,6 +35,8 @@ interface OnboardingProps {
   saving: boolean;
   blocked: boolean;
   hotkey: string;
+  /** The keys the last screen says to press; null where VOCO can't know them. */
+  keys?: string | null;
   microphoneControls?: (onSelected: () => void) => ReactNode;
   desktopReady?: boolean;
   onStart: () => void;
@@ -64,7 +66,7 @@ interface OnboardingProps {
 }
 
 export function Onboarding({ microphone, status, passed,
-  failed, preparing, saving, blocked, hotkey, microphoneControls, desktopReady = false,
+  failed, preparing, saving, blocked, hotkey, keys = hotkey, microphoneControls, desktopReady = false,
   onStart, onStop, onFinish, attempted, setupError, onRetrySetup, desktopSetupError, desktopSetupArea = null,
   shortcutArea = null, storeSetup = false,
   checkingDesktopSetup, onCheckDesktopSetup, onOpenDesktopSetupGuide, spelling = "british", focusPrimary = false,
@@ -153,7 +155,7 @@ export function Onboarding({ microphone, status, passed,
           ? <p>Choose Done first. After you sign back in, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>
           // Which keys will reach VOCO is the desktop's to say, so none is named.
           : <p>Choose Done first. Once a shortcut reaches VOCO, click where you want the text and press it. Press again to finish.</p>
-        : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>}
+        : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press {keys ? <kbd className="voco-glass voco-shortcut">{keys}</kbd> : BOUND_KEY}. Press again to finish.{keys && superKeyHint(keys) ? ` ${superKeyHint(keys)}` : null}</p>}
       {/* Never "starts by itself" where the session runs no startup apps. */}
       <p>{startByHand ? <>VOCO is running now. <StartByHand compositor={startByHand} /></>
         : startsAtLogin ? "VOCO is running now, and starts by itself each time you sign in. You can turn that off in Settings."

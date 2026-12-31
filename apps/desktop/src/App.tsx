@@ -526,12 +526,7 @@ export function App() {
     if (prepareNotifiedRef.current) return;
     prepareNotifiedRef.current = true;
     const hotkey = useStore.getState().config?.hotkey ?? DEFAULT_HOTKEY;
-    await showNotification(
-      "Ready to try dictation",
-      shortcutPresentation(hotkey, runtimeDiagnostics?.shortcut).available
-        ? `Click where you want the text, then press ${hotkey}. VOCO's bars move once it is listening.`
-        : "Click where you want the text, then choose Start dictation in the VOCO tray menu.",
-    ).catch(() => {});
+    await showNotification("Ready to try dictation", shortcutPresentation(hotkey, runtimeDiagnostics?.shortcut).ready).catch(() => {});
   }, [dismissInteractiveSurface, runtimeDiagnostics]);
 
   useGlobalShortcut(

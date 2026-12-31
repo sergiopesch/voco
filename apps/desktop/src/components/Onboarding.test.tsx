@@ -184,6 +184,21 @@ it("puts Done before the sign-in while the shortcut reaches nothing", () => {
   expect(store).not.toContain("Choose Done first.");
 });
 
+it("names no keys on the last screen where only the desktop's own binding reaches VOCO", () => {
+  const props = {
+    microphone: "System default", status: "idle" as const, passed: true, failed: false, attempted: true,
+    setupError: null, desktopSetupError: null, checkingDesktopSetup: false, preparing: false, saving: false,
+    blocked: false, hotkey: "Super+X", desktopReady: true, onStart: vi.fn(), onStop: vi.fn(), onFinish: vi.fn(async () => {}),
+    wordsDone: true, wordsChecked: true,
+  };
+  // The bound key has reached VOCO, so nothing is left to say about setup, and Super+X still does nothing.
+  const bound = renderToStaticMarkup(<Onboarding {...props} keys={null} />);
+  expect(bound).toContain("Choose Done, click where you want the text and press the key you bind to voco --toggle. Press again to finish.");
+  expect(bound).not.toContain("Super");
+  const own = renderToStaticMarkup(<Onboarding {...props} keys="Super+X" />);
+  expect(own).toContain(">Super+X</kbd>. Press again to finish. Super is the key with the Windows or logo symbol.");
+});
+
 it("says VOCO is running and starts at sign-in only where it will", () => {
   const props = {
     microphone: "System default", status: "idle" as const, passed: true, failed: false, attempted: true,

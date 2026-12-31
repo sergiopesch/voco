@@ -331,6 +331,43 @@ try {
     assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4', 'Alt+D']);
     results.push({ case: 'a-recording-never-applies-the-draft-it-covers', passed: true });
 
+    // Where only the desktop's own binding reaches VOCO, the saved Super+X does
+    // nothing: Help, the notice after Hide to tray and setup's last screen say
+    // to press the key the person binds, as Settings and the popover do.
+    const boundKey = 'press the key you bind to voco --toggle.';
+    const notices = () => page.evaluate(() => window.calls.filter(([name, summary]) => name === 'showNotification' && summary === 'Ready to try dictation').map(([, , body]) => body));
+    const howToDictate = page.locator('details').filter({ hasText: 'How to dictate' }).locator('p').first();
+    for (const [route, keys] of [['desktop-binding', boundKey], ['evdev', 'press Super+X.']]) {
+        await settingsWithRoute(route);
+        await button('Help').click();
+        assert.ok((await howToDictate.textContent()).startsWith(`Click where you want your words and ${keys}`), await howToDictate.textContent());
+        await page.evaluate(() => window.store.getState().setSurface('popover'));
+        await button('Hide to tray').click();
+        await page.waitForFunction(() => window.calls.some(([name]) => name === 'showNotification'));
+        assert.deepEqual(await notices(), [`Click where you want the text, then ${keys} VOCO's bars move once it is listening.`]);
+        await load({ onboardingCompleted: false, automaticUpdateChecks: false, hotkey: 'Super+X' });
+        await page.evaluate(route => {
+            const input = { available: true, detail: 'ready' };
+            window.nativeHandlers.getDesktopInputStatus = () => input;
+            window.nativeHandlers.getRuntimeDiagnostics = () => ({
+                sessionType: 'wayland', desktopInput: input,
+                typeSimulation: { available: true, missingCommands: [] }, clipboard: { available: true, missingCommands: [] },
+                ibusShortcut: { setupState: 'not-installed', available: false },
+                shortcut: { hotkey: 'Super+X', route, detail: 'Fixture', state: 'available' },
+            });
+            const { setSurface, confirmOnboardingSpelling, confirmOnboardingWords } = window.store.getState();
+            setSurface('onboarding');
+            confirmOnboardingSpelling();
+            window.store.setState({ onboardingTestPassed: true });
+            confirmOnboardingWords(true);
+        }, route);
+        const lastScreen = page.locator('.voco-setup__handoff');
+        await lastScreen.filter({ hasText: `Choose Done, click where you want the text and ${keys} Press again to finish.` }).waitFor();
+        if (route === 'desktop-binding') assert.equal(await lastScreen.getByText('Super', { exact: false }).count(), 0);
+        await page.screenshot({ path: out + `/setup-last-screen-${route}.png` });
+    }
+    results.push({ case: 'the-desktops-binding-is-never-called-by-the-saved-keys', passed: true });
+
     // Start at login: a switch in Settings where Rust says VOCO can, saved by
     // its own patch. A refused save puts the saved setting back and says why.
     const patches = () => page.evaluate(() => window.calls.filter(([name]) => name === 'saveConfigPatch').map(([, patch]) => patch));

@@ -544,8 +544,9 @@ a desktop binding of `voco --toggle` reaches VOCO, and VOCO can't see one. So
 the command, and from then on VOCO no longer reports the shortcut as
 unreachable there. Reset deletes the note. `shortcut_readiness.rs` reports
 that desktop's shortcut with the route `desktop-binding`, available once the
-note exists, and the renderer then names no keys: the saved shortcut isn't
-the key the desktop bound.
+note exists. The renderer names no keys there, since the saved shortcut isn't
+the key the desktop bound: wherever it says what to press,
+`shortcutPresentation.ts` gives it "the key you bind to voco --toggle".
 
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion and GNOME's keyboard shortcuts

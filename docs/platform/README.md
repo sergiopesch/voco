@@ -261,9 +261,9 @@ When VOCO can read no keyboard and no companion or input source takes the
 chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
 shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that
 stops once a key you bound to `voco --toggle` has toggled VOCO. VOCO can't
-see which key you bound, so its popover and Settings then show no keys for
-the shortcut. Sway and Hyprland have no keyboard settings, so there setup,
-the notice and Settings give the
+see which key you bound, so it shows no keys for the shortcut and says to
+press the key you bind to `voco --toggle`. Sway and Hyprland have no keyboard
+settings, so there setup, the notice and Settings give the
 [lines to add to the compositor's configuration](../install.md#wayland-compositor-shortcuts)
 instead.
 

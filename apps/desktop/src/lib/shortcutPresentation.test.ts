@@ -111,6 +111,16 @@ describe("shortcut presentation", () => {
     expect(shortcutPresentation("Alt+D", available).keys).toBe("Alt+D");
     expect(shortcutPresentation("Alt+D", null).keys).toBe("Alt+D");
   });
+  it("says after Hide to tray only what starts a dictation there", () => {
+    const listening = "VOCO's bars move once it is listening.";
+    expect(shortcutPresentation("Alt+D", available).ready).toBe(`Click where you want the text, then press Alt+D. ${listening}`);
+    expect(shortcutPresentation("Super+X", { ...available, hotkey: "Super+X", route: "desktop-binding" }).ready)
+      .toBe(`Click where you want the text, then press the key you bind to voco --toggle. ${listening}`);
+    for (const route of ["desktop-binding", null] as const) {
+      expect(shortcutPresentation("Alt+D", { ...available, route, state: "unavailable" }).ready)
+        .toBe("Click where you want the text, then choose Start dictation in the VOCO tray menu.");
+    }
+  });
   it("advertises only the matching verified configured key", () => {
     expect(shortcutPresentation("Alt+D", available).instruction).toBe("Press Alt+D to dictate at your cursor.");
   });

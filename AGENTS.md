@@ -962,8 +962,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   the shortcut can't reach it, which it otherwise said at every start to
   someone whose binding works. Reset forgets the note. VOCO never learns
   which key the desktop bound, so there the shortcut's route is
-  `desktop-binding` and the popover and Settings name no keys: the saved
-  shortcut isn't what the person presses. Sway and Hyprland have no keyboard
+  `desktop-binding` and no text says to press the saved shortcut, which does
+  nothing there: the popover shows no keys, and Help, the notice after Hide
+  to tray and setup's last screen say to press the key they bind to
+  `voco --toggle` (`keys` and `BOUND_KEY` in `shortcutPresentation.ts`, never
+  the config's hotkey). Sway and Hyprland have no keyboard
   settings, so wherever VOCO asks for that binding there, it gives the lines
   for the compositor's configuration, for each of the two files Hyprland reads
   (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in

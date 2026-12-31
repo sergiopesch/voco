@@ -362,8 +362,8 @@ a modifier, such as F8, has no such limit. Test start and stop in the app you
 plan to use.
 
 VOCO can't see which key your desktop assigned. Where that key is the only
-shortcut that reaches VOCO, its Shortcut page names no keys; elsewhere the page
-keeps showing VOCO's built-in shortcut.
+shortcut that reaches VOCO, VOCO names no keys and says to press the key you
+bind to `voco --toggle`; elsewhere it keeps showing its built-in shortcut.
 
 ## Chromium extension
 
