@@ -853,6 +853,20 @@ plug connected since startup is refused with "Quit VOCO and open it again" until
 VOCO restarts. The microphone test and the access retry ask the same before
 they open a microphone.
 
+snapd can update the snap under a running VOCO. The snap's AppArmor profile
+allows changes only in the folder of the revision it was loaded for, so the old
+process still runs, reads and types but can save nothing: not a setting, a
+dictation's checkpoint or the restore token GNOME replaces at each session, which
+the new VOCO would then ask for again. `confinement::replaced` compares the
+folder it runs from (`SNAP`) with the `current` link beside it, which is read at
+each question, and takes a missing link, as for a moment during an update, for no
+answer. A replaced VOCO reports desktop input and the microphone as unavailable,
+so each start is refused with `REPLACED_DETAIL`, and a refused save of the
+settings gives it as the reason. A dictation that was running goes on:
+`finish_crash_journal` returns true where the checkpoint had to stay, and the
+renderer says **VOCO was updated** once instead of calling the dictation
+interrupted.
+
 The snap can't ask GNOME Shell about extensions, nor enable one, so
 `panel_setup.rs` reports its companion active once it asks for work, and
 otherwise `optional`, with `COMPANION_PAGE`, its page on extensions.gnome.org,

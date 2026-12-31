@@ -1249,6 +1249,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   then on no lock could stop it.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
+- An update can go in under a running VOCO: snapd waits for it to quit for 14
+  days at most, and not at all when told to ignore it. The snap's profile then
+  lets only the new revision change its own folders, so the old process can
+  save no setting, checkpoint or typing permission. It knows by the `current`
+  link beside its revision (`confinement::replaced`), starts nothing any more
+  and says `VOCO was updated. Quit VOCO and open it again.` A dictation under way
+  goes on and ends as usual, with that said in a notification.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left
   holding the selections (`confinement::end_clipboard_helpers`). snapd counts
   every process in the app's cgroup as the app still running and holds a

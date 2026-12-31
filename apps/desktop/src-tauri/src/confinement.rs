@@ -89,6 +89,29 @@ pub fn end_clipboard_helpers() {
     }
 }
 
+/// Shown once snapd updated the snap under this process.
+pub const REPLACED_DETAIL: &str = "VOCO was updated. Quit VOCO and open it again.";
+
+/// Whether snapd runs another revision of the snap than this process, as after
+/// an update that went in under a running VOCO. The snap's AppArmor profile then
+/// lets only the new revision change its own folders, so this process can still
+/// run and read but saves nothing: no setting, no checkpoint of a dictation and
+/// not the next typing permission GNOME hands out.
+pub fn replaced() -> bool {
+    is_snap()
+        && std::env::var_os("SNAP")
+            .is_some_and(|snap| another_is_current(std::path::Path::new(&snap)))
+}
+
+/// Whether `current`, beside the folder this revision runs from, leads to
+/// another. snapd takes the link away for a moment as it updates, when nothing
+/// is known yet.
+fn another_is_current(snap: &std::path::Path) -> bool {
+    std::fs::read_link(snap.with_file_name("current")).is_ok_and(|current| {
+        current.file_name().is_some() && current.file_name() != snap.file_name()
+    })
+}
+
 /// Until the store connects the snap's audio-record plug on its own, setup
 /// names the command that does (AGENTS.md).
 pub const MICROPHONE_DETAIL: &str =
@@ -138,9 +161,16 @@ pub struct MicrophoneAccess {
 }
 
 /// Whether a recording may open the microphone. Only the snap's audio-record
-/// plug can stop it here; outside the snap capture reports its own failures.
+/// plug and an update can stop it here; outside the snap capture reports its own
+/// failures.
 #[tauri::command]
 pub fn microphone_access() -> MicrophoneAccess {
+    if replaced() {
+        return MicrophoneAccess {
+            allowed: false,
+            detail: Some(REPLACED_DETAIL),
+        };
+    }
     microphone_access_for(
         is_snap(),
         || plug_connected("audio-record"),
@@ -361,6 +391,28 @@ mod tests {
         assert_eq!(plug_state(Some(1), stopped), None);
         let access = microphone_access_for(true, || plug_state(Some(1), stopped), true, None);
         assert!(access.allowed && access.detail.is_none());
+    }
+
+    #[test]
+    fn an_update_under_a_running_voco_is_known_by_the_current_link() {
+        let snaps = std::env::temp_dir().join(format!("voco-snap-{}", std::process::id()));
+        let own = snaps.join("18");
+        std::fs::create_dir_all(&own).unwrap();
+        let link = snaps.join("current");
+        let point = |to: &str| {
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+        };
+        // No link, as for a moment during an update: nothing is known.
+        assert!(!another_is_current(&own));
+        point("18");
+        assert!(!another_is_current(&own));
+        point("19");
+        assert!(another_is_current(&own));
+        // A revision installed from a file is named x1, and so on.
+        point("x1");
+        assert!(another_is_current(&own));
+        std::fs::remove_dir_all(&snaps).unwrap();
     }
 
     #[test]

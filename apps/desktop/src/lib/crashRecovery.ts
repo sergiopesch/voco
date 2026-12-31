@@ -18,6 +18,9 @@ export class CrashJournal {
   private closed = false;
   private epoch: number | null = null;
   cleanupComplete = false;
+  /** The snap was updated under this VOCO, which can no longer delete the
+   * checkpoint: the dictation is done, and only a restart helps. */
+  leftByUpdate = false;
   constructor(private readonly id: string) {}
   async begin() {
     this.opening = (async () => {
@@ -53,7 +56,7 @@ export class CrashJournal {
   async finish() {
     await this.settle();
     if (this.epoch !== null) {
-      try { await invoke("finish_crash_journal", { id: this.id, epoch: this.epoch }); }
+      try { this.leftByUpdate = await invoke<boolean>("finish_crash_journal", { id: this.id, epoch: this.epoch }) === true; }
       catch { throw new CrashJournalCleanupError(); }
     }
     this.cleanupComplete = true;

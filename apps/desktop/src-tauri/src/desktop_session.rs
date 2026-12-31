@@ -353,7 +353,13 @@ impl Locker {
 /// What to say of a stop that `watch_lock` reports as `said`, where the
 /// renderer's own sentence, that the screen locked, may not be true.
 pub fn stop_detail(said: &str) -> Option<&'static str> {
-    (said == Locker::Unseen.label()).then_some(UNSEEN_STOP)
+    (said == Locker::Unseen.label()).then(|| {
+        if crate::confinement::replaced() {
+            crate::confinement::REPLACED_DETAIL
+        } else {
+            UNSEEN_STOP
+        }
+    })
 }
 
 /// The lockers that say the screen is locked, one bit each. The screen is

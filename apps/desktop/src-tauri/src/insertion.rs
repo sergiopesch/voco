@@ -236,6 +236,16 @@ fn paste_disabled_status() -> DesktopInputStatus {
 }
 
 fn input_status_with(preflight: &InputPreflight) -> DesktopInputStatus {
+    // An updated snap's old process starts nothing: it couldn't save the typing
+    // permission GNOME would hand it, and the new one would have to ask again.
+    if crate::confinement::replaced() {
+        return DesktopInputStatus {
+            available: false,
+            detail: crate::confinement::REPLACED_DETAIL.into(),
+            setup_area: None,
+            shortcut_waits_for: None,
+        };
+    }
     // The clipboard check covers the whole paste path: its helper, plus the key
     // helper on X11 or the virtual keyboard on Wayland.
     let support = &preflight.diagnostics.clipboard;

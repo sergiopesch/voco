@@ -367,6 +367,10 @@ the snap, which then can't see the screen lock: it sends no paste keys and opens
 no microphone, for the voice test and Say it either. Taken away during a
 dictation, it ends that dictation within two seconds. Until `audio-record` is
 connected, the snap opens no microphone and names the `snap connect` command.
+An update that goes in during a dictation takes away VOCO's right to change the
+old revision's folder, so that dictation's checkpoint stays there until snapd
+removes the revision. snapd copied it for the new revision, which offers its
+text in Review.
 
 ## Chromium extension
 

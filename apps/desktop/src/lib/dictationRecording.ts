@@ -183,6 +183,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     if (owned) journalCleanup = owned.finish().finally(() => {
       if (owned.cleanupComplete && journal === owned) journal = null;
       journalCleanup = Promise.resolve();
+      if (owned.leftByUpdate) void showNotification("VOCO was updated", "Quit VOCO and open it again.").catch(() => {});
     });
     await journalCleanup;
   }

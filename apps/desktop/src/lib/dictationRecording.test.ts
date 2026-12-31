@@ -417,6 +417,19 @@ it("records without a crash checkpoint when the journal cannot open, notifying o
   expect(journalDeletions()).toEqual([]);
 });
 
+it("ends a dictation the snap was updated under as done, and says to reopen VOCO", async () => {
+  const h = harness();
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (command: string, args?: { request?: object }) => command === "finish_crash_journal" ? true : answer(command, args));
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  expect(h.notify.mock.calls).toEqual([["VOCO was updated", "Quit VOCO and open it again."]]);
+  // Only the restarted VOCO can delete the checkpoint: this one tries once.
+  await h.startRecording();
+  expect(journalDeletions()).toHaveLength(1);
+});
+
 it("a checkpoint that still cannot be deleted does not block the next Start", async () => {
   const h = harness();
   failing.add("finish_crash_journal");
