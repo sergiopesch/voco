@@ -157,6 +157,25 @@ describe("checkForUpdates", () => {
 
     await assertion;
   });
+
+  it("times out when GitHub starts an answer and never ends it", async () => {
+    vi.useFakeTimers();
+    // The headers come at once; the body waits until the request is aborted.
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => ({
+      ok: true,
+      json: () => new Promise((_, reject) => {
+        init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }),
+    }));
+
+    const ended = vi.fn();
+    void checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" }).catch(ended);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(ended).toHaveBeenCalledWith(new Error("GitHub release lookup timed out."));
+  });
 });
 
 describe("update cache helpers", () => {

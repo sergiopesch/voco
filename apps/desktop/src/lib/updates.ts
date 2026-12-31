@@ -153,15 +153,21 @@ export async function checkForUpdates({
 }: CheckForUpdatesOptions): Promise<UpdateCheckState> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), UPDATE_REQUEST_TIMEOUT_MS);
-  let response: Response;
+  let releases: unknown;
 
+  // The time limit covers the whole answer: a server can send its headers and
+  // then nothing more.
   try {
-    response = await fetch(RELEASES_API_URL, {
+    const response = await fetch(RELEASES_API_URL, {
       headers: {
         Accept: "application/vnd.github+json",
       },
       signal: controller.signal,
     });
+    if (!response.ok) {
+      throw new Error(`GitHub release lookup failed with status ${response.status}.`);
+    }
+    releases = await response.json();
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw new Error("GitHub release lookup timed out.", { cause: error });
@@ -171,11 +177,6 @@ export async function checkForUpdates({
     clearTimeout(timeoutId);
   }
 
-  if (!response.ok) {
-    throw new Error(`GitHub release lookup failed with status ${response.status}.`);
-  }
-
-  const releases: unknown = await response.json();
   const latestRelease = selectReleaseForChannel(releases, channel);
   const checkedAt = new Date().toISOString();
 
