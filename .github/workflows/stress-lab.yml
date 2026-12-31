@@ -1,0 +1,146 @@
+# Temporary: a stress lab in real virtual machines of the distributions VOCO supports.
+# It lives on one test branch and never on master. It builds the complete .deb, RPM and
+# snap from this branch, as a release does, and installs those: nothing is borrowed from
+# a published package.
+name: Stress lab
+on:
+  push:
+    branches: [claude/project-thread-6u0r8m]
+    paths: ['lab/**', '.github/workflows/stress-lab.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: stress-lab-${{ github.sha }}
+  cancel-in-progress: true
+env:
+  LAB_VERSION: 2026.0.82+lab1
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - id: p
+        run: echo "matrix=$(python3 -c 'import json;print(json.dumps(json.load(open("lab/matrix.json"))))')" >> "$GITHUB_OUTPUT"
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - id: key
+        run: echo "src=$(git ls-tree -r HEAD -- apps vendor package.json package-lock.json scripts/build-desktop.sh packaging/tauri | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: base
+        with:
+          path: basepkg
+          key: stress-base1-${{ steps.key.outputs.src }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: tauri
+        if: steps.base.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cargo/bin/cargo-tauri
+          key: stress-tauri-cli-2.12.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version-file: .nvmrc }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with: { toolchain: 1.100.1 }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: steps.base.outputs.cache-hit != 'true'
+        with: { workspaces: apps/desktop/src-tauri, save-if: 'false' }
+      - name: System packages
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends pkg-config libglib2.0-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libpulse-dev rpm desktop-file-utils appstream python3-numpy \
+            libsentencepiece0 zstd binutils cpio >/dev/null
+      - name: Build the base package
+        if: steps.base.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          npm ci
+          command -v cargo-tauri >/dev/null || cargo install tauri-cli --version 2.12.1 --locked
+          bash scripts/build-desktop.sh
+          mkdir -p basepkg; cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb basepkg/; ls -l basepkg
+      - name: The complete .deb and RPM, as a release assembles them
+        run: |
+          set -euo pipefail
+          cargo fetch --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+          bash scripts/provision-ci-speech.sh
+          mkdir out
+          python3 scripts/package-nvidia.py basepkg/*.deb "out/voco_${LAB_VERSION}_amd64.deb" --rpm "out/voco-${LAB_VERSION}-1.x86_64.rpm" --debian-version "${LAB_VERSION}"
+          bash scripts/verify-deb-package.sh "out/voco_${LAB_VERSION}_amd64.deb" "${LAB_VERSION}"
+          bash scripts/verify-rpm-package.sh "out/voco-${LAB_VERSION}-1.x86_64.rpm" "${LAB_VERSION}" "out/voco_${LAB_VERSION}_amd64.deb"
+          sha256sum out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: pkg-deb, path: 'out/*.deb', retention-days: 2, compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: pkg-rpm, path: 'out/*.rpm', retention-days: 2, compression-level: 0, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: pkg-base, path: 'basepkg/*.deb', retention-days: 2, if-no-files-found: error }
+  snap:
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with: { toolchain: 1.100.1 }
+      - name: The strict snap, from the same files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pkg-base -D basepkg
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends rpm desktop-file-utils appstream python3-numpy libsentencepiece0 zstd binutils cpio squashfs-tools >/dev/null
+          sudo snap install snapcraft --classic
+          cargo fetch --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+          bash scripts/provision-ci-speech.sh
+          mkdir out
+          sudo -E env "PATH=$PATH" VOCO_SNAP_BUILD=destructive python3 scripts/package-nvidia.py basepkg/*.deb "out/voco_${LAB_VERSION}_amd64.deb" --snap "out/voco_${LAB_VERSION}_amd64.snap" --debian-version "${LAB_VERSION}"
+          sudo chown -R "$(id -u)" out
+          bash scripts/verify-snap-package.sh "out/voco_${LAB_VERSION}_amd64.snap" "${LAB_VERSION}" "out/voco_${LAB_VERSION}_amd64.deb"
+          sha256sum out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: pkg-snap, path: 'out/*.snap', retention-days: 2, compression-level: 0, if-no-files-found: error }
+  vm:
+    needs: [plan, app]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Host
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          ls -l /dev/kvm; nproc; free -g | head -2; df -h / | tail -1; grep -m1 'model name' /proc/cpuinfo
+          sudo chmod 666 /dev/kvm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc &
+          sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-system-modules-opengl qemu-utils cloud-image-utils pulseaudio pulseaudio-utils imagemagick tesseract-ocr sox >/dev/null
+          wait; df -h / | tail -1
+          mkdir -p out
+          if [ "$KIND" = snap ]; then
+            # The snap is built after the packages; wait for it rather than hold every other machine back.
+            for i in $(seq 90); do gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n pkg-snap -D out 2>/dev/null && break; sleep 30; done
+          else
+            gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n "pkg-$KIND" -D out
+          fi
+          ls -l out; sha256sum out/*
+      - name: Run
+        env:
+          LAB: ${{ toJSON(matrix) }}
+        run: python3 -u lab/host.py
