@@ -73,6 +73,9 @@ struct Session {
     seat: String,
     active: bool,
     locked: bool,
+    /// The person has signed out of it. logind lists it, as `closing`, until
+    /// its last process ends.
+    closing: bool,
 }
 
 impl Session {
@@ -187,12 +190,14 @@ fn resolve(sessions: &impl Sessions, uid: u32, hint: Option<&str>) -> (Binding, 
     // User-service apps often have neither cgroup session membership nor an ID
     // in their environment. One local graphical login is unambiguous; choosing
     // whichever login is active would silently rebind a background application.
+    // One that has ended isn't a second one, and is never bound here.
     let candidates = match sessions.for_user(uid) {
         Ok(candidates) if candidates.len() <= MAX_SESSIONS => candidates,
         Ok(_) => return (Binding::Refused, false),
         Err(error) => return undecided(error),
     };
     let mut origin = None;
+    let mut ended = false;
     for (id, path) in candidates {
         let session = match sessions.read(&path) {
             Ok(session) => session,
@@ -204,6 +209,10 @@ fn resolve(sessions: &impl Sessions, uid: u32, hint: Option<&str>) -> (Binding, 
         if session.uid != uid || !session.graphical_user() {
             continue;
         }
+        if session.closing {
+            ended = true;
+            continue;
+        }
         // A second graphical login, even remote or on another seat, makes the
         // origin ambiguous. Do not infer this app's display from seat/activity.
         if !session.eligible(uid) || session.id.is_empty() || session.id != id || origin.is_some() {
@@ -211,9 +220,12 @@ fn resolve(sessions: &impl Sessions, uid: u32, hint: Option<&str>) -> (Binding, 
         }
         origin = Some((Origin { id, path }, session.usable()));
     }
-    origin.map_or((Binding::Unresolved, true), |(origin, active)| {
-        (Binding::Bound(origin), active)
-    })
+    match origin {
+        Some((origin, active)) => (Binding::Bound(origin), active),
+        // This app's login is among those that have ended.
+        None if ended => (Binding::Refused, false),
+        None => (Binding::Unresolved, true),
+    }
 }
 
 static BINDING: Mutex<Binding> = Mutex::new(Binding::Unresolved);
@@ -1012,6 +1024,8 @@ fn decode_session(properties: HashMap<String, glib::Variant>) -> Result<Session,
             .get("LockedHint")
             .and_then(|value| value.get::<bool>())
             .unwrap_or(false),
+        // Without a State it can read, a login counts as live.
+        closing: string("State").is_ok_and(|state| state == "closing"),
     })
 }
 
@@ -1472,8 +1486,21 @@ mod tests {
                     seat: "seat0".into(),
                     active,
                     locked: false,
+                    closing: false,
                 }),
             );
+            path
+        }
+        /// A graphical login as logind describes it, State included.
+        fn add_in_state(&mut self, id: &str, active: bool, state: glib::Variant) -> String {
+            let path = self.add(id, active);
+            let mut answer = properties();
+            answer.insert("Id".into(), id.to_variant());
+            answer.insert("Active".into(), active.to_variant());
+            answer.insert("State".into(), state);
+            self.sessions
+                .get_mut()
+                .insert(path.clone(), decode_session(answer));
             path
         }
         fn change(&mut self, path: &str, change: impl FnOnce(&mut Session)) {
@@ -1592,6 +1619,77 @@ mod tests {
         let mut binding = Binding::Unresolved;
         assert!(!binding.check(&f, 1000, None));
         assert_eq!(binding, Binding::Refused);
+    }
+
+    #[test]
+    fn a_login_that_has_ended_is_no_second_login() {
+        // Signed out and in again while a program of the first login still
+        // runs: logind lists both, in either order.
+        let ended: [fn(&mut Session); 3] =
+            [|_| {}, |s| s.remote = true, |s| s.seat = "seat1".into()];
+        for change in ended {
+            for ended_first in [true, false] {
+                let mut f = Fixture::new();
+                let closing = f.add_in_state("ended", false, "closing".to_variant());
+                f.change(&closing, change);
+                let origin = f.add_in_state("origin", true, "active".to_variant());
+                if !ended_first {
+                    f.listed.reverse();
+                }
+                let mut binding = Binding::Unresolved;
+                assert!(binding.check(&f, 1000, None));
+                assert!(matches!(&binding, Binding::Bound(bound) if bound.path == origin));
+                // It is checked like any origin.
+                f.change(&origin, |s| s.locked = true);
+                assert!(!binding.check(&f, 1000, None));
+            }
+        }
+    }
+
+    #[test]
+    fn an_ended_login_is_never_bound_and_hides_no_second_live_one() {
+        // The last login has ended and none is live, though logind still calls
+        // it the active one: there is no login to type into, now or later.
+        let mut f = Fixture::new();
+        f.add_in_state("ended", true, "closing".to_variant());
+        let mut binding = Binding::Unresolved;
+        assert!(!binding.check(&f, 1000, None));
+        assert_eq!(binding, Binding::Refused);
+        // Two live logins are ambiguous with an ended one beside them.
+        f.add_in_state("first", true, "active".to_variant());
+        f.add_in_state("second", false, "online".to_variant());
+        let mut binding = Binding::Unresolved;
+        assert!(!binding.check(&f, 1000, None));
+        assert_eq!(binding, Binding::Refused);
+    }
+
+    #[test]
+    fn only_logind_saying_closing_ends_a_login() {
+        let mut stateless = Fixture::new();
+        stateless.add("other", false);
+        stateless.add("origin", true);
+        assert!(!Binding::Unresolved.check(&stateless, 1000, None));
+        for state in [
+            "online".to_variant(),
+            "opening".to_variant(),
+            "".to_variant(),
+            "Closing".to_variant(),
+            7u64.to_variant(),
+        ] {
+            let mut f = Fixture::new();
+            f.add_in_state("other", false, state);
+            f.add_in_state("origin", true, "active".to_variant());
+            let mut binding = Binding::Unresolved;
+            assert!(!binding.check(&f, 1000, None));
+            assert_eq!(binding, Binding::Refused);
+        }
+        // An ended login still counts towards the cap.
+        let mut f = Fixture::new();
+        for n in 0..MAX_SESSIONS {
+            f.add_in_state(&n.to_string(), false, "closing".to_variant());
+        }
+        f.add_in_state("origin", true, "active".to_variant());
+        assert!(!Binding::Unresolved.check(&f, 1000, None));
     }
 
     #[test]

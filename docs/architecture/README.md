@@ -344,6 +344,13 @@ push has when spelling or My words holds back the open word after it, waits for
 the words it joins. A delivery record marks `partial` a delivery that reached
 only part of its hypothesis. VOCO never restores the previous clipboard.
 
+A VOCO that the user's systemd started, as it does for the login entry, runs in
+no login session. `desktop_session.rs` then binds the user's one graphical
+session. Where there are several it binds none, and every paste on Wayland or
+from the snap is refused. A session that logind reports as `closing` isn't
+counted and is never bound this way: the user has signed out of it, and only a
+program it left behind keeps it listed.
+
 `desktop_session.rs` follows the screen lock of the session VOCO started in,
 through logind's `LockedHint` and `Active`: it subscribes to the session's
 changes, then reads both values on the same main context. While logind doesn't

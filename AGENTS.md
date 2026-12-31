@@ -661,9 +661,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   through process membership or a validated session ID, where it is graphical or
   the text console a compositor such as Sway was started from (logind types that
   `tty`), or else a unique graphical user session for apps launched by the user
-  manager. Never select logind's elected user Display or whichever login is
-  active. Retain that identity for the process; a departed, ambiguous, foreign or
-  wrong-seat origin rejects.
+  manager. There, and only there, a login logind reports as `closing` is no
+  second login: the person has signed out of it, and logind lists it for as long
+  as a program of it still runs, so counting it refused every paste after they
+  signed in again. It is never bound there either, and where only such logins
+  are left, refuse. Any other state, or none, counts as live. Never select
+  logind's elected user Display or whichever login is active. Retain that
+  identity for the process; a departed, ambiguous, foreign or wrong-seat origin
+  rejects.
   Check before the clipboard copy (`no-mutation`) and again just before keys.
   Resolution has a 16-session cap and a 750 ms logind lookup budget. Genuine
   unavailable logind state retains the existing fail-open policy.
