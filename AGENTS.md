@@ -637,7 +637,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   typed. Shift then comes back up alone, and the paste is `no-mutation`
   though the clipboard changed, its text pending like any other. A
   paste before the session has started, a session that failed to start, or one
-  GNOME closed, typed nothing: `no-mutation`. A key that fails after Shift went
+  GNOME closed, typed nothing: `no-mutation`. So did one whose Shift press the
+  portal refused or didn't answer within 1 s. An unanswered press still goes out
+  once the portal runs again, so VOCO sends Shift's release too, and once more
+  when that is answered, since the portal takes calls that waited together in
+  any order. A key that fails after Shift went
   out is uncertain, and VOCO then releases Shift. Only setup's and Settings'
   explicit button starts a session without a restore token, which shows GNOME's
   dialog; dictation without a token is refused with that remedy. Each Start's new

@@ -639,22 +639,40 @@ pub fn paste() -> Result<Instant, PortalPasteError> {
     }
     let connection = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
         .map_err(|error| PortalPasteError::NoMutation(error.to_string()))?;
-    key(&connection, &session, KEY_LEFTSHIFT, true).map_err(|error| {
+    key_calls(KEY_LEFTSHIFT, |code, pressed| {
+        key(&connection, &session, code, pressed)
+    })
+}
+
+/// That gesture through `key`, one of the portal's own calls for each key.
+fn key_calls(
+    shift: i32,
+    key: impl Fn(i32, bool) -> Result<(), String>,
+) -> Result<Instant, PortalPasteError> {
+    key(shift, true).map_err(|error| {
+        // A press the portal didn't answer in time still goes out once the
+        // portal runs again, so Shift is released here too. The portal takes
+        // calls that waited together in any order: once it answers, the
+        // release goes again, and is then sure to come after the press.
+        if key(shift, false).is_ok() {
+            std::thread::sleep(KEY_GAP);
+            let _ = key(shift, false);
+        }
         PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
     })?;
     let uncertain = |error: String| {
-        let _ = key(&connection, &session, KEY_LEFTSHIFT, false);
+        let _ = key(shift, false);
         PortalPasteError::Uncertain(format!(
             "VOCO's paste keys may not have reached the app: {error}. Automatic typing stopped."
         ))
     };
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, KEY_INSERT, true).map_err(uncertain)?;
+    key(KEY_INSERT, true).map_err(uncertain)?;
     let inserted = Instant::now();
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, KEY_INSERT, false).map_err(uncertain)?;
+    key(KEY_INSERT, false).map_err(uncertain)?;
     std::thread::sleep(KEY_GAP);
-    key(&connection, &session, KEY_LEFTSHIFT, false).map_err(uncertain)?;
+    key(shift, false).map_err(uncertain)?;
     Ok(inserted)
 }
 
@@ -705,6 +723,33 @@ mod tests {
             "a session opening now is closed"
         );
         assert!(typing().session.is_none());
+    }
+
+    #[test]
+    fn a_shift_press_the_portal_answers_too_late_is_released_after_it() {
+        const SHIFT: i32 = KEY_LEFTSHIFT;
+        // The portal's calls that get no answer in time, and the calls made:
+        // the release goes twice, but not to a portal that still answers none.
+        for (unanswered, expected) in [
+            (1, &[(SHIFT, true), (SHIFT, false), (SHIFT, false)][..]),
+            (2, &[(SHIFT, true), (SHIFT, false)]),
+        ] {
+            let calls = std::cell::RefCell::new(Vec::new());
+            let failure = key_calls(SHIFT, |code, pressed| {
+                calls.borrow_mut().push((code, pressed));
+                if calls.borrow().len() <= unanswered {
+                    return Err("Timeout was reached".into());
+                }
+                Ok(())
+            })
+            .unwrap_err();
+            // Without an Insert nothing was typed, so the text can go again.
+            assert!(
+                matches!(failure, PortalPasteError::NoMutation(_)),
+                "{failure:?}"
+            );
+            assert_eq!(calls.into_inner(), expected);
+        }
     }
 
     #[test]
