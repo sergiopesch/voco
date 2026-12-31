@@ -54,15 +54,15 @@ vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),co
 })();
 
 function enableFixture() {
- const injections=[], arms=[], sent=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
+ const injections=[], arms=[], sent=[], titles=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
  const fixtureChrome={runtime:{connectNative:()=>port,onMessage:listener()},
   tabs:{sendMessage(tabId,message){sent.push({tabId,message});return message.type==='arm'?new Promise(resolve=>arms.push(resolve)):Promise.resolve({});},onRemoved:listener(),onUpdated:listener()},
-  action:{onClicked:listener(),setTitle:()=>Promise.resolve(),setBadgeText:()=>Promise.resolve()},
+  action:{onClicked:listener(),setTitle(value){titles.push(value);return Promise.resolve();},setBadgeText:()=>Promise.resolve()},
   scripting:{executeScript:()=>new Promise(resolve=>injections.push(resolve))}};
  const state=vm.createContext({chrome:fixtureChrome,setTimeout,console});
  vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),state);
  vm.runInContext('connect(); ready=true;',state);
- return {state,port,injections,arms,sent,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
+ return {state,port,injections,arms,sent,titles,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
 }
 (async()=>{
  {
@@ -92,6 +92,22 @@ function enableFixture() {
   f.arms[0]({documentId:'b'.repeat(48)}); await replacement;
   assert.equal(vm.runInContext('tabs.get(20)',f.state),'b'.repeat(48));
   assert.equal(vm.runInContext('pendingTabs.has(20)',f.state),false);
+ }
+ for (const phase of ['before VOCO answers','after VOCO answers']) {
+  // The host exits at once when it can't reach VOCO, and never starts where the browser has no manifest for it.
+  const f=enableFixture(); vm.runInContext(`ready=${phase==='after VOCO answers'}`,f.state);
+  const pending=f.enable();
+  f.port.onDisconnect.listeners[0](); f.injections[0]?.([]); await pending;
+  assert.equal(f.titles.at(-1).tabId,20);
+  assert.equal(f.titles.at(-1).title,'Start VOCO, then click again',`a click that loses its connection ${phase} says that VOCO is out of reach`);
+  assert.equal(vm.runInContext('tabs.has(20) || pendingTabs.has(20)',f.state),false);
+ }
+ {
+  const f=enableFixture(), pending=f.enable();
+  vm.runInContext("tabs.set(21,'f'.repeat(48));",f.state);
+  await f.enable();
+  f.port.onDisconnect.listeners[0](); f.injections[0]([]); await pending;
+  for (const tabId of [20,21]) assert.equal(f.titles.findLast(t=>t.tabId===tabId).title,'Enable VOCO in this tab','a cancelled click, or a tab that was on when VOCO quit, only offers to turn it on');
  }
  console.log('Chromium pending enable lifecycle regressions passed');
 })();

@@ -10,6 +10,8 @@ function disconnect() {
   for (const tabId of new Set([...tabs.keys(), ...pendingTabs.keys()])) {
     chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
     clearBadge(tabId);
+    // A click still waiting for VOCO gets its answer here: enableTab sees only a cancelled attempt.
+    if (pendingTabs.has(tabId)) chrome.action.setTitle({tabId, title: 'Start VOCO, then click again'}).catch(() => {});
   }
   tabs.clear(); routes.clear(); pendingTabs.clear();
 }
