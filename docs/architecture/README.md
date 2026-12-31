@@ -180,8 +180,18 @@ replaces the worker with one that has a single thread before it sends the start;
 the audio waits meanwhile. It gives the usual count back between dictations, once
 CPUs are free, because on a free computer more threads finish the last words
 sooner. With `NEMO_SPEECH_CPU_THREADS` set in VOCO's own environment it never
-chooses. The default
-digital-silence gate skips long runs of exact zeros but keeps 640 ms before
+chooses.
+
+Once a worker has loaded its model, `worker_priority.rs` asks RealtimeKit, the
+system service that gives PipeWire its priority, for nice level -11 for each of
+the worker's threads that recognize. An app that gets busy during a dictation
+then no longer holds recognition back, however many processors it keeps busy. A
+nice level doesn't count against work that systemd gives a processor share of
+its own, such as a system service; beside that, the single thread keeps up.
+Where RealtimeKit is missing or refuses, and in the snap, which can't reach it,
+the worker runs with the usual priority.
+
+The default digital-silence gate skips long runs of exact zeros but keeps 640 ms before
 sound and 1.5 seconds after it.
 
 `DictationStream` groups audio into packets of `round(rate × 0.1)` samples and

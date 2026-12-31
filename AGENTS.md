@@ -108,7 +108,15 @@ record the actual count. The native threads spin while they wait for one another
 so beside programs that hold the processors more threads are far slower and one
 keeps up: `worker_threads.rs` looks at the free processors when a session starts
 or a worker is missing, starts one with a single thread when they are taken, and
-gives the usual count back between sessions once they are free. Desktop and Chromium exact-field dictation share this
+gives the usual count back between sessions once they are free. Every worker's
+recognizing threads also get RealtimeKit's nice level -11
+(`worker_priority.rs`): beside other apps of the session all of them keep up
+then, also when an app gets busy during a dictation. A nice level counts for
+nothing against a cgroup with a processor share of its own, as the system's
+services have, so keep both. Ask only for threads that have run, once the model
+is warm: RealtimeKit grants a user 25 requests in 20 seconds, PipeWire's
+included. The `lock` case covers the requests.
+Desktop and Chromium exact-field dictation share this
 recognizer; browser field ownership is a delivery concern.
 
 Rust owns OS integration, files, processes, the tray, packaging and validation.

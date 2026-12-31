@@ -116,7 +116,10 @@ has fifteen cases:
 - **`lock`:** a fake logind on a private system bus (`fixtures/fake-logind.py`)
   serves the session, locked when VOCO starts. The shortcut starts nothing until
   it unlocks. A lock then stops a running dictation, the clip reaches no field,
-  and after unlocking a dictation delivers as in `delivery`.
+  and after unlocking a dictation delivers as in `delivery`. On the same bus a
+  stand-in for RealtimeKit (`fixtures/fake-realtimekit.py`) must be asked for a
+  higher priority for each of the speech worker's threads that recognize, and
+  for no other.
 - **`screensaver`:** a stand-in for xfce4-screensaver
   (`fixtures/fake-screensaver.py`), which locks Xfce without telling logind,
   takes its name on the session bus after VOCO started, already active. The

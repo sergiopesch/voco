@@ -152,6 +152,9 @@ impl Worker {
             worker.record_failure("startup", &error);
             return Err(error);
         }
+        // Its threads for recognition exist from the warm-up on, to its end.
+        #[cfg(target_os = "linux")]
+        crate::worker_priority::raise(worker.child.id());
         if threads == Threads::One {
             log::info!("Other programs hold the processors: recognizing with one thread");
             let id = worker.child.id();

@@ -62,6 +62,8 @@ mod window_focus;
 #[cfg(target_os = "linux")]
 mod window_size;
 #[cfg(target_os = "linux")]
+mod worker_priority;
+#[cfg(target_os = "linux")]
 mod worker_sandbox;
 #[cfg(target_os = "linux")]
 mod worker_threads;

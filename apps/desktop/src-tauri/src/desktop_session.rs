@@ -850,6 +850,12 @@ fn within<F: Future>(budget: Duration, future: F) -> Option<F::Output> {
     }))
 }
 
+/// The system bus, or None when it doesn't answer in time.
+pub(crate) fn system_bus() -> Option<gio::DBusConnection> {
+    // Dropping the future cancels a get that ran out of time.
+    within(LOOKUP_BUDGET, gio::bus_get_future(gio::BusType::System))?.ok()
+}
+
 struct Logind {
     bus: gio::DBusConnection,
     deadline: Instant,
@@ -858,8 +864,7 @@ struct Logind {
 impl Logind {
     fn connect() -> Option<Self> {
         let deadline = Instant::now() + LOOKUP_BUDGET;
-        // Dropping the future cancels a get that ran out of time.
-        let bus = within(LOOKUP_BUDGET, gio::bus_get_future(gio::BusType::System))?.ok()?;
+        let bus = system_bus()?;
         Some(Self { bus, deadline })
     }
 

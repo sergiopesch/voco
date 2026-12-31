@@ -18,7 +18,9 @@ recognizer writes the fixture's "honor" the American way; A must receive "honour
 lock: a fake logind on a private system bus serves this session, locked when VOCO starts,
 so its first read must see the lock and the shortcut starts nothing. After unlocking, a
 lock stops a running dictation, the fixture then reaches no field, and the shortcut again
-starts nothing; a dictation after unlocking delivers as in delivery.
+starts nothing; a dictation after unlocking delivers as in delivery. A stand-in for
+RealtimeKit serves that bus too: VOCO must ask it for a higher priority for each thread of
+the speech worker that recognizes, and for no other.
 screensaver: a stand-in for xfce4-screensaver, which locks Xfce without telling logind,
 takes its name on the session bus after VOCO started, already active: VOCO must ask it
 then, and the shortcut starts nothing. Once it is dismissed, its ActiveChanged stops a
@@ -503,7 +505,7 @@ app_env = {**os.environ, 'RUST_LOG': 'info', 'VOCO_HOTKEY_TRACE': '1'}
 if case == 'default-microphone':
     # Only the sound server says which microphone is the default.
     del app_env['PULSE_SOURCE']
-system_bus = logind = modifier_grab = screensaver = locker = None
+system_bus = logind = realtimekit = modifier_grab = screensaver = locker = None
 if case == 'super-key':
     modifier_grab = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-modifier-grab.py'), str(root / 'modifier-grab.ready')],
                                      stdout=log, stderr=subprocess.STDOUT)
@@ -527,6 +529,14 @@ if case in ('lock', 'lockers'):
         time.sleep(.02)
     assert socket_path.exists(), 'The private system bus did not start'
     app_env['DBUS_SYSTEM_BUS_ADDRESS'] = 'unix:path=%s' % socket_path
+    if case == 'lock':
+        realtimekit = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/fake-realtimekit.py'), app_env['DBUS_SYSTEM_BUS_ADDRESS'],
+                                        str(root / 'realtimekit.ready'), str(root / 'evidence/priority-requests.jsonl')], stdout=log, stderr=subprocess.STDOUT)
+        for _ in range(250):
+            if (root / 'realtimekit.ready').exists():
+                break
+            time.sleep(.02)
+        assert (root / 'realtimekit.ready').exists(), 'The fake RealtimeKit did not start'
     # lock: locked before VOCO starts, with no change signal, so only its first read can see it.
     logind = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/fake-logind.py'), app_env['DBUS_SYSTEM_BUS_ADDRESS'],
                                str(root / 'logind.ready')] + (['--locked'] if case == 'lock' else []), stdout=log, stderr=subprocess.STDOUT)
@@ -899,6 +909,19 @@ try:
         pump(1)
         assert counts()['recording_state_active'] == started, 'The shortcut started a dictation while the screen was locked'
     if case == 'lock':
+        # The worker's own threads, each with the time it has run: a pool's threads recognize, the rest only wait.
+        def recognizing(process):
+            threads = Path('/proc/%d/task' % process)
+            ticks = {int(thread.name): sum(map(int, (thread / 'stat').read_text().rsplit(')', 1)[1].split()[11:13])) for thread in threads.iterdir()}
+            return sorted(thread for thread, ran in ticks.items() if ran)
+        requests = root / 'evidence/priority-requests.jsonl'
+        wait_for(requests.exists, 'VOCO to ask for a priority for the speech worker')
+        pump(1)
+        asked = [json.loads(line) for line in requests.read_text().splitlines()]
+        worker = asked[-1][0]
+        assert b'stream_worker.py' in Path('/proc/%d/cmdline' % worker).read_bytes(), 'Priority asked for another process: %r' % asked
+        assert {nice for _, _, nice in asked} == {-11}, 'Not the priority sound programs get: %r' % asked
+        assert sorted(thread for process, thread, _ in asked if process == worker) == recognizing(worker), 'Priority asked for %r, but %r recognize' % (asked, recognizing(worker))
         # VOCO started locked: its first read of LockedHint must have seen it.
         pump(2)
         refused_while_locked(1)
@@ -1200,7 +1223,7 @@ finally:
     except subprocess.TimeoutExpired:
         app.kill()
         app.wait()
-    for helper in (logind, system_bus, modifier_grab, screensaver, locker):
+    for helper in (logind, realtimekit, system_bus, modifier_grab, screensaver, locker):
         if helper is not None:
             helper.terminate()
             helper.wait(timeout=5)
