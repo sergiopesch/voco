@@ -110,7 +110,8 @@ record the actual count. The native threads spin while they wait for one another
 so beside programs that hold the processors more threads are far slower and one
 keeps up: `worker_threads.rs` looks at the free processors when a session starts
 or a worker is missing, starts one with a single thread when they are taken, and
-gives the usual count back between sessions once they are free. Every worker's
+gives the usual count back between sessions once three looks in a row, ten
+seconds apart, find them free. Every worker's
 recognizing threads also get RealtimeKit's nice level -11
 (`worker_priority.rs`): beside other apps of the session all of them keep up
 then, also when an app gets busy during a dictation. A nice level counts for

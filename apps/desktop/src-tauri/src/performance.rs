@@ -369,7 +369,7 @@ pub(crate) fn worker_error_code(error: &str) -> &'static str {
         "worker closed output" => "output_eof",
         "worker disconnected" => "channel_disconnected",
         "worker request channel full" => "request_backlog",
-        "worker warm-up timed out" => "startup_timeout",
+        crate::speech_stream::STARTUP_TIMEOUT => "startup_timeout",
         "worker response timed out" => "response_timeout",
         "worker read failed" => "read_failed",
         "worker write failed" => "write_failed",

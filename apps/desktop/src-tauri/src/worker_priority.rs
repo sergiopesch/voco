@@ -25,7 +25,9 @@ const OBJECT: &str = "/org/freedesktop/RealtimeKit1";
 /// The nice level PipeWire asks for its own threads. RealtimeKit grants no
 /// lower one than -15.
 const NICE: i32 = -11;
-const ANSWER_MS: i32 = 2_000;
+/// Nothing waits for the answers, and a request given up on leaves the threads
+/// after it without the priority for as long as the worker lives.
+const ANSWER_MS: i32 = 30_000;
 
 /// The worker's share where apps have shares, 100 each: about what NICE is
 /// worth beside a program at the usual level.
@@ -40,6 +42,13 @@ pub(crate) fn raise(process: u32) {
         return;
     }
     std::thread::spawn(move || {
+        let cgroup = std::fs::read_to_string(format!("/proc/{process}/cgroup"));
+        if cgroup.is_ok_and(|cgroup| apps_have_shares(Path::new("/sys/fs/cgroup"), &cgroup)) {
+            match take_share(process) {
+                Ok(()) => log::info!("Speech worker: a processor share of its own"),
+                Err(error) => log::warn!("Speech worker keeps VOCO's processor share: {error}"),
+            }
+        }
         let threads = working_threads(Path::new("/proc"), process);
         if threads.is_empty() {
             return;
@@ -47,14 +56,6 @@ pub(crate) fn raise(process: u32) {
         match ask(process, &threads) {
             Ok(()) => log::info!("Speech worker: {} threads with priority", threads.len()),
             Err(error) => log::warn!("Speech worker keeps the usual priority: {error}"),
-        }
-        let cgroup = std::fs::read_to_string(format!("/proc/{process}/cgroup"));
-        if !cgroup.is_ok_and(|cgroup| apps_have_shares(Path::new("/sys/fs/cgroup"), &cgroup)) {
-            return;
-        }
-        match take_share(process) {
-            Ok(()) => log::info!("Speech worker: a processor share of its own"),
-            Err(error) => log::warn!("Speech worker keeps VOCO's processor share: {error}"),
         }
     });
 }

@@ -66,6 +66,10 @@ fn configured_path(name: &str) -> Result<PathBuf, String> {
     }
     Ok(path)
 }
+/// Someone reads this one: it ends a dictation that waited for the model.
+/// docs/troubleshooting.md lists it, and dictationStream.ts has it too.
+pub(crate) const STARTUP_TIMEOUT: &str =
+    "The speech model took more than 30 seconds to start, so VOCO stopped transcribing";
 fn receive_response(
     responses: &mpsc::Receiver<Result<Value, String>>,
     timeout: Duration,
@@ -74,7 +78,7 @@ fn receive_response(
     responses
         .recv_timeout(timeout)
         .map_err(|error| match error {
-            mpsc::RecvTimeoutError::Timeout if startup => "worker warm-up timed out",
+            mpsc::RecvTimeoutError::Timeout if startup => STARTUP_TIMEOUT,
             mpsc::RecvTimeoutError::Timeout => "worker response timed out",
             mpsc::RecvTimeoutError::Disconnected => "worker disconnected",
         })?
@@ -165,12 +169,13 @@ impl Worker {
 }
 static WORKER: LazyLock<Mutex<Option<Worker>>> = LazyLock::new(|| Mutex::new(None));
 
-/// Once the processors are free again, gives the usual threads back to a worker
-/// that started with one, so the wait for the new one falls between dictations.
+/// Once the processors stay free, gives the usual threads back to a worker that
+/// started with one, so the wait for the new one falls between dictations.
 fn return_to_usual_threads(id: u32) {
+    let mut lull = worker_threads::Lull::default();
     loop {
         thread::sleep(Duration::from_secs(10));
-        let choice = worker_threads::choose();
+        let choice = lull.lasts(worker_threads::choose());
         let Ok(mut slot) = WORKER.lock() else { return };
         match replace_one_thread(&mut slot, id, choice, Worker::start) {
             None => {}
@@ -628,11 +633,18 @@ mod tests {
     }
 
     #[test]
+    fn a_model_that_never_starts_is_reported_as_the_docs_list_it() {
+        let row = STARTUP_TIMEOUT.split(',').next().unwrap();
+        let docs = include_str!("../../../../docs/troubleshooting.md");
+        assert!(docs.contains(&format!("| {row} |")));
+    }
+
+    #[test]
     fn a_start_that_works_after_a_failed_warmup_reports_the_model_ready() {
         let slot = Mutex::new(None);
         let statuses = std::cell::RefCell::new(Vec::new());
         let report = |status| statuses.borrow_mut().push(status);
-        let timed_out = |_| Err("worker warm-up timed out".into());
+        let timed_out = |_| Err(STARTUP_TIMEOUT.into());
         let start = serde_json::json!({"op":"start", "session":"fixture", "seq":0});
 
         let warmup = serde_json::json!({"op":"warmup"});
@@ -680,7 +692,7 @@ mod tests {
             serde_json::json!({"op":"warmup"}),
             &slot,
             free,
-            |_| Err("worker warm-up timed out".into()),
+            |_| Err(STARTUP_TIMEOUT.into()),
             |status| {
                 assert_eq!(status, ModelDownloadStatus::Failed);
                 slot_was_held = slot.try_lock().is_err();
@@ -892,7 +904,7 @@ mod tests {
         let (tx, rx) = mpsc::channel::<Result<Value, String>>();
         assert_eq!(
             receive_response(&rx, Duration::ZERO, true).unwrap_err(),
-            "worker warm-up timed out"
+            STARTUP_TIMEOUT
         );
         drop(tx);
         assert_eq!(

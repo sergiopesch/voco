@@ -301,6 +301,15 @@ it("copies nothing when a recognition failure left every recognized word typed",
   expect(h.current.current.phase).toBe("idle");
 });
 
+it("says that the speech model didn't start when Stop came before it gave up", async () => {
+  const h = harness();
+  // speech_stream.rs, STARTUP_TIMEOUT
+  const reason = "The speech model took more than 30 seconds to start, so VOCO stopped transcribing";
+  h.recordingWith(() => Promise.reject(new RecognitionFailure(new Error(reason), "", false)));
+  await h.stopRecording();
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation interrupted", `Nothing was typed. ${reason}.`);
+});
+
 it("notifies an unverified desktop recording once, at start", async () => {
   const h = harness();
   h.env.captureSelectionRef.current = () => ({ backend: "webkit" });

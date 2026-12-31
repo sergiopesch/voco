@@ -178,8 +178,8 @@ When a dictation starts, or a worker is missing, `worker_threads.rs` reads
 free for the usual threads. When they are still taken, `speech_stream.rs`
 replaces the worker with one that has a single thread before it sends the start;
 the audio waits meanwhile. It gives the usual count back between dictations, once
-CPUs are free, because on a free computer more threads finish the last words
-sooner. With `NEMO_SPEECH_CPU_THREADS` set in VOCO's own environment it never
+three looks ten seconds apart found CPUs free, because on a free computer more
+threads finish the last words sooner. With `NEMO_SPEECH_CPU_THREADS` set in VOCO's own environment it never
 chooses.
 
 Once a worker has loaded its model, `worker_priority.rs` asks RealtimeKit, the
