@@ -24,13 +24,16 @@ pub(crate) struct Status {
 /// here. The companion takes the tray icon's place and its menu has no Start,
 /// GNOME without an AppIndicator extension runs no tray host, and Sway's own
 /// bar, which VOCO can't tell from another, shows the icon without its menu.
+/// `x11_icon` is an X11 session outside GNOME: without a host the tray library
+/// shows an X11 tray icon with the same menu there, in a bar such as i3's.
 /// A host nobody could ask about counts as there.
 pub(crate) fn tray_starts(
     companion: bool,
     compositor: Option<ByHand>,
+    x11_icon: bool,
     host: impl FnOnce() -> Option<bool>,
 ) -> bool {
-    !companion && compositor != Some(ByHand::Sway) && host() != Some(false)
+    !companion && compositor != Some(ByHand::Sway) && (x11_icon || host() != Some(false))
 }
 
 struct PollObservation {
@@ -297,14 +300,19 @@ mod tests {
     }
     #[test]
     fn only_a_tray_menu_that_can_be_opened_starts_a_dictation() {
-        assert!(tray_starts(false, None, || Some(true)));
-        assert!(tray_starts(false, None, || None));
-        assert!(tray_starts(false, Some(ByHand::Hyprland), || Some(true)));
+        assert!(tray_starts(false, None, false, || Some(true)));
+        assert!(tray_starts(false, None, false, || None));
+        let (sway, hyprland) = (Some(ByHand::Sway), Some(ByHand::Hyprland));
+        assert!(tray_starts(false, hyprland, false, || Some(true)));
         // GNOME on Debian 13 and Fedora 44, before the companion loads.
-        assert!(!tray_starts(false, None, || Some(false)));
+        assert!(!tray_starts(false, None, false, || Some(false)));
+        // i3, awesome or tint2 on X11: no host, but the X11 icon has the menu.
+        assert!(tray_starts(false, None, true, || Some(false)));
         // The companion hides the icon even where a host would show it.
-        assert!(!tray_starts(true, None, || Some(true)));
-        assert!(!tray_starts(false, Some(ByHand::Sway), || Some(true)));
+        for x11_icon in [true, false] {
+            assert!(!tray_starts(true, None, x11_icon, || Some(true)));
+        }
+        assert!(!tray_starts(false, sway, false, || Some(true)));
         for tray_start in [true, false] {
             let status = Observations::default().status(Snapshot {
                 tray_start,

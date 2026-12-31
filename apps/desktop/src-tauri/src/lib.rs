@@ -2862,6 +2862,7 @@ fn tray_starts_dictation() -> bool {
     shortcut_readiness::tray_starts(
         panel::is_attached(),
         login_start::compositor(),
+        !is_wayland_session() && !is_gnome_desktop(&current_desktop()),
         status_notifier_host_present,
     )
 }

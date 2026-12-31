@@ -1162,12 +1162,14 @@ and the update check. [The snap](#the-snap) lists its rules.
 - Only the tray's menu offers Start dictation, so a text sends the person
   there only where that menu can be opened: not while the companion is
   attached, not without a StatusNotifier host, and never in Sway, whose own
-  bar shows the icon without its menu. Rust decides it (`tray_starts` in
-  `shortcut_readiness.rs`) and `shortcutPresentation.ts` alone words it; no
-  shortcut detail from Rust names the tray. Without a tray the texts give the
-  `voco --toggle` binding, or first the sign-in the shortcut waits for, and
-  Hide to tray says nothing while the shortcut still waits: the notice that it
-  can't reach VOCO yet says what for.
+  bar shows the icon without its menu. An X11 session outside GNOME needs no
+  host: the tray library shows an X11 tray icon with the same menu there.
+  Rust decides it (`tray_starts` in `shortcut_readiness.rs`) and
+  `shortcutPresentation.ts` alone words it; no shortcut detail from Rust names
+  the tray. Without a tray the texts give the `voco --toggle` binding, or
+  first the sign-in the shortcut waits for, and Hide to tray says nothing
+  while the shortcut still waits: the notice that it can't reach VOCO yet says
+  what for.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns
