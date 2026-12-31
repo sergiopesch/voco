@@ -137,7 +137,7 @@ class QMP:
             print(f"SHOT {os.path.basename(p)} {base64.b64encode(open(p + '.jpg', 'rb').read()).decode()}", flush=True)
         except Exception as e: log("no screenshot", name, e)
     def plug_usb_mic(s):
-        """Plugs in a USB microphone that hears what play(..., mic=2) plays."""
+        """Plugs in a USB sound card. It can only play: QEMU's usb-audio has no microphone. For one that comes and goes, see audio_common.plug()."""
         s.q("device_add", driver="usb-audio", id="usbmic", audiodev="b", bus="xhci.0")
     def unplug_usb_mic(s): s.q("device_del", id="usbmic")
     def suspend_resume(s, seconds=8):

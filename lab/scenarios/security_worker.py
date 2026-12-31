@@ -33,7 +33,7 @@ echo CGROUP $(cat cgroup)""")
     extra = env - ALLOWED - (SNAP_ADDS if L.SNAP else set())
     L.check("the worker has only the variables it reads", bool(env) and not extra, f"has {sorted(env)}; beyond the list: {sorted(extra)}")
     fds = dict(re.findall(r"^FD (\d+) (.*)$", out, re.M))
-    sockets = {n: t for n, t in fds.items() if t.startswith("socket:") and n != "2"}
+    sockets = {n: t for n, t in fds.items() if t.startswith("socket:") and t != fds.get("2")}   # its standard output points at standard error, by design
     odd = {n: t for n, t in fds.items() if int(n) > 2 and not t.startswith(("/usr/", "/snap/", "anon_inode:", "/dev/null", "/dev/urandom", "pipe:")) and "/voco/" not in t}
     L.check("the worker holds no socket beyond VOCO's standard error", len(fds) >= 3 and not sockets, f"sockets: {sockets}; 0-2: {[fds.get(str(i)) for i in range(3)]}")
     L.note("the worker's other descriptors", f"{len(fds)} in all; outside the system's and VOCO's own files: {odd}")
@@ -59,7 +59,7 @@ def in_its_place():
     L.log("probe\n" + json.dumps(d, indent=1)[:6000])
     st = d.get("status", {})
     L.check("in the worker's place: seccomp filter and no new privileges", st.get("Seccomp") == "2" and st.get("NoNewPrivs") == "1", str(st))
-    tried = {k: v for k, v in d.items() if k.startswith("socket ") or k in ("socketpair", "io_uring_setup")}
+    tried = {k: v for k, v in d.items() if k.startswith("socket AF_") or k in ("socketpair", "io_uring_setup")}
     opened = {k: v for k, v in tried.items() if v != "refused: EACCES"}
     L.check("in the worker's place: every socket, socket pair and io_uring is refused with permission denied", len(tried) == 12 and not opened, f"{len(tried)} tried; not refused so: {opened}")
     child = d.get("socket in a program it starts", "")

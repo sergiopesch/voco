@@ -1,0 +1,6 @@
+{
+ "about": "Run 0003: on Plasma 5 with X11, Super+L pressed while VOCO typed reached Konsole instead of locking the screen, and the dictation went on. Does the key lock there at all, without VOCO, with VOCO at rest and while it dictates, and does VOCO stop when logind locks the session?",
+ "vms": [
+  {"name": "Ubuntu 24.04 KDE X11", "distro": "ubuntu2404", "session": "x11", "desktop": "kde", "scenarios": ["diag_kde_lock"], "minutes": 40}
+ ]
+}

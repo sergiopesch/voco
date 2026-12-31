@@ -1,0 +1,20 @@
+{
+ "about": "Audio round 2: round 1's checks that failed for the lab's own reasons, corrected (virtual microphones and echo cancelling, a second sound card really plugged in and pulled out, a microphone chosen in Settings), whether VOCO forgets the chosen microphone when the sound service restarts, PipeWire's clock changed mid-dictation, the sound server's edges, PulseAudio itself, and two systems this domain hasn't seen.",
+ "defaults": {"minutes": 125},
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland",
+   "scenarios": ["audio_formats", "audio_settings", "audio_plug", "audio_limits", "audio_late"],
+   "params": {"audio_formats": {"only": ["shapes", "removed", "echo_cancel", "channels"]}}},
+  {"name": "Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland",
+   "scenarios": ["audio_formats", "audio_settings", "audio_plug", "audio_limits", "audio_source", "audio_servers", "audio_storm"],
+   "params": {"audio_formats": {"only": ["shapes", "removed", "echo_cancel", "others", "busy_card", "levels"]},
+              "audio_limits": {"only": ["graph", "moved", "flood", "long_name"]},
+              "audio_servers": {"gaps": [0.2], "delays": [0, 0.05, 0.2, 0.7]},
+              "audio_storm": {"only": ["dictations", "starts"], "starts": 100}}},
+  {"name": "Debian 13 GNOME X11", "distro": "debian13", "session": "x11",
+   "scenarios": ["audio_formats", "audio_plug", "audio_source", "audio_servers", "audio_long", "audio_late", "audio_pulse"],
+   "params": {"audio_formats": {"only": ["shapes", "removed", "echo_cancel", "channels", "easyeffects"]},
+              "audio_servers": {"gaps": [0.2], "delays": [0, 0.05, 0.2, 0.7]},
+              "audio_long": {"only": ["silence"]}}}
+ ]
+}

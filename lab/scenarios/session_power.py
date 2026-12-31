@@ -41,6 +41,24 @@ def ended(label, known, d, reread=True):
     return pids, new, lost, held, kept
 
 
+def hears(label):
+    """Whether the computer's own sound reaches a recorder that isn't VOCO, and whether VOCO's first dictation then
+    does. In the first round the first dictation after a power cut heard nothing, on both computers."""
+    def level():
+        L.app("sh -c 'timeout 5 parecord --raw --rate=16000 --channels=1 --format=s16le /tmp/level.raw'", f"lab-level-{int(time.time())}"); time.sleep(.6); L.play(L.clip(L.SHORT[0])).wait(); time.sleep(5)
+        return L.me("python3 -c \"import array; a=array.array('h', open('/tmp/level.raw','rb').read()[:160000]); print(len(a), max(map(abs, a), default=0), int((sum(x*x for x in a)/max(1,len(a)))**.5))\" 2>&1 | tail -1; rm -f /tmp/level.raw")[1]
+    if not L.open_terminal(): return
+    first = level(); t = S.wall(); tries = []
+    for _ in range(2): got, ref, live = L.dictate(L.terminal_text, L.SHORT); tries.append((live, L.good(ref, got), got)); S.at_rest(); time.sleep(1)
+    tr = S.trace(t - 1, "dictation|paste:|session_locked|speech")
+    detail = f"another recorder heard (samples, peak, mean) {first} before and {level()} after; VOCO's two dictations (listened, right, text) {tries}; trace {S.show(tr, t, 40)}; VOCO said {L.voco_log(5)[-500:]!r}; sound: {L.me('pactl get-source-volume @DEFAULT_SOURCE@; pactl get-source-mute @DEFAULT_SOURCE@; pactl list sources short')[1][:300]!r}"
+    try: silent = int(first.split()[1]) < 300
+    except (ValueError, IndexError): silent = True
+    if silent: L.note(f"{label}: the first dictation arrives", "the computer's own microphone gives no sound, so this says nothing about VOCO; " + detail)
+    else: L.check(f"{label}: the first dictation arrives", tries[0][1], detail)
+    L.close_terminal()
+
+
 def run(P):
     S.prepare()
     known = {e.get("id") for e in review()}
@@ -91,4 +109,5 @@ def run(P):
             L.check("power cut mid-dictation: VOCO starts once at the next login, at rest", bool(ok) and len(pids) == 1 and bool(pid) and not L.recording(), f"desktop={bool(ok)} pids={pids}")
             L.check("power cut mid-dictation: the recognized words are in Review after the next start", d["live"] and bool(held) and len(new) >= 1 and L.wer(" ".join(held), " ".join(kept)) <= .5,
                     f"new entries={len(new)}; recognized {len(held)} words before the cut ({len(L.words(d['typed']))} had reached the app), Review holds {len(kept)}: {' '.join(kept)[:200]!r}")
+            hears("after the power cut")
     L.close_targets()

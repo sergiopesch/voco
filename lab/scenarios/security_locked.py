@@ -47,21 +47,26 @@ def behind_the_lock(P):
         return [L.cli_toggle()[0] for _ in range(n)]
     route(f"voco --toggle, {n} times", commands)
     route(f"{2 * n} connections to each trigger socket", lambda: L.py(CONNECT, args=f"{2 * n} voco.sock voice.sock", timeout=120)[1], wait=4)
-    route("a second launch of VOCO", lambda: L.me(f"gio launch {L.ENTRY}; sleep 2; voco --toggle; echo $?", 30)[1], wait=4)
     def bus():
         return " | ".join(f"{m}: {B.panel(m, *a)}" for m, a in (("Attach", ()), ("Action", ("ss", "toggle", "lab")), ("Action", ("ss", "start", "lab")), ("Action", ("ss", "shortcut", "lab")), ("Toggle", ())))
     route("the panel bridge on the session bus", bus)
-    if not B.has_browser_host(): return L.note("locked: the browser route", f"no {B.HOST} here, so it wasn't tried")
-    L.q.chord("shift"); time.sleep(.5)   # the lock screen wakes; whether it shows is not the point
-    t = B.guest_time(); B.mark("locked: the browser route"); got = B.browser(9, WORDS); seen = B.mic_between(t); still = L.locked()
-    L.q.shot("locked-browser-route")
-    L.log("locked: the browser route gave", {k: got.get(k) for k in ("ready", "trigger_sent", "claimed", "requests", "text", "frames", "mic_open", "looks", "error")})
-    L.check("locked: a dictation asked for as the browser extension asks opens no microphone", seen[0] > 5 and seen[1] == 0 and still,
-            f"{seen[1]} of {seen[0]} looks saw a recording stream, for {seen[2]} s on end; still locked: {still}")
-    L.check("locked: the browser route is given no words", not got.get("text") and not got.get("claimed"), f"claimed={got.get('claimed')} requests={got.get('requests')} text={got.get('text')!r}")
-    for i in range(int(P.get("browser_repeats", 4))):
-        t = B.guest_time(); got = B.browser(5, WORDS); seen = B.mic_between(t)
-        L.check(f"locked: the browser route again, #{i + 2}", seen[1] == 0 and not got.get("text"), f"{seen[1]} of {seen[0]} looks open, {seen[2]} s; text={got.get('text')!r}")
+    if not B.has_browser_host(): L.note("locked: the browser route", f"no {B.HOST} here, so it wasn't tried")
+    else:
+        opened, given, tries = browser_behind(int(P.get("browser_tries", 5)))
+        L.q.shot("locked-browser-route")
+        L.check("locked: a dictation asked for as the browser extension asks opens no microphone and is given no words", tries > 0 and not opened and not given, f"of {tries} requests {opened} opened the microphone and {given} were given words")
+    # Last: it presents VOCO's popover behind the lock, and an open popover turns the browser's requests away.
+    route("a second launch of VOCO", lambda: L.app(f"gio launch {L.ENTRY}", "labsec-open", "-p KillMode=process")[1] + L.me("sleep 2; voco --toggle; echo $?", 30)[1], wait=4)
+
+
+def browser_behind(n):
+    """The browser route n times with the screen locked. Returns (requests that opened the microphone, that were given words, tries)."""
+    opened = given = tries = 0
+    for i in range(n):
+        t = B.guest_time(); B.mark("locked: the browser route"); got = B.browser(6, WORDS); seen = B.mic_between(t); still = L.locked()
+        L.log(f"locked: the browser route #{i + 1}: {seen[1]} of {seen[0]} looks open, longest {seen[2]} s; still locked {still};", {k: got.get(k) for k in ("ready", "trigger_sent", "claimed", "requests", "text", "frames", "error")})
+        tries += bool(got.get("trigger_sent") and still); opened += seen[1] > 0; given += bool(got.get("text"))
+    return opened, given, tries
 
 
 def lock_during_browser_dictation():

@@ -26,7 +26,9 @@ def out_and_in(label, mid_dictation=False, session=None):
     sid = S.login(); L.q.shot(f"{label}-in")
     if not sid:
         L.check(f"{label}: signed in again", False, f"no desktop login after the greeter; logind: {S.brief()}; so the computer is restarted"); L.restart(); L.ready(120); time.sleep(8); S.watch_start(); return ""
-    pid = L.ready(120); time.sleep(8); S.watch_start(); pids = S.voco_pids(); kind = S.prop(sid, "Type")
+    pid = L.ready(120); time.sleep(8); kind = S.prop(sid, "Type"); L.SESSION = kind if kind in ("x11", "wayland") else L.SESSION
+    S.watch_start(again=True); pids = S.voco_pids()
+    if session: L.check(f"{label}: the login is the kind that was chosen", kind == ("x11" if "xorg" in session else "wayland"), f"asked for {session}, got {kind}; {L.voco_log(3)[-200:]!r}")
     window = L.names()[:200] if kind != "tty" else ""
     ss = S.sessions(); stale = [i for i, s in ss.items() if s.get("Name") == "tester" and s.get("State") == "closing"]
     L.check(f"{label}: at the next login ({kind}) VOCO starts once, in the tray, at rest", bool(pid) and len(pids) == 1 and not L.recording(),
@@ -44,29 +46,29 @@ def bound(label, sid):
     way = "bind" if L.DE in ("sway", "hyprland") else S.lock_ways()[0]
     m = S.locked_trial(f"{label}-lock", lambda: S.do_lock(way), 4.0, toggles=2, burst=0); S.judge(f"{label}: lock by {way}", m)
     L.q.click(640, 420); home = S.prop(sid, "VTNr") or S.active_vt()
-    away.away_trial(f"{label}: console switch", sid, home, "3" if home != "3" else "4", "chvt", 4.0)
-    if S.active_vt() != str(home): away.switch(home, "chvt"); time.sleep(2)
+    away.away_trial(f"{label}: console switch", sid, home, "3" if home != "3" else "4", "kernel", 4.0)
+    if S.active_vt() != str(home): away.switch(home, "kernel"); time.sleep(2)
     S.at_rest(); L.close_terminal()
 
 
 def run(P):
     S.prepare()
     kinds = L.sh("ls /usr/share/wayland-sessions /usr/share/xsessions 2>/dev/null | tr '\\n' ' '")[1]; L.note("sessions the display manager offers", kinds)
-    sid = out_and_in("logout at rest")
+    sid = out_and_in("logout at rest") if P.get("plain", True) else ""
     if sid: bound("after a logout at rest", sid)
-    sid = out_and_in("logout mid-dictation", mid_dictation=True)
+    sid = out_and_in("logout mid-dictation", mid_dictation=True) if P.get("plain", True) else ""
     if sid:
         from scenarios import session_power as power
         L.note("Review after a logout mid-dictation", f"{len(power.review())} entries: {[len(L.words(e.get('text', ''))) for e in power.review()]} words each")
         bound("after a logout mid-dictation", sid)
     # Into X11 after Wayland, and back, where GDM offers both for this desktop.
-    pair = P.get("pair")   # [the X11 session's name, the Wayland session's name], as GDM's files name them
+    pair = P.get("pair")   # the sessions to sign in to, one after another, as GDM's files name them: ["ubuntu-xorg", "ubuntu"]
     if pair and L.DE == "gnome":
-        order = pair if L.SESSION == "wayland" else pair[::-1]
-        for name in order + order[:1]:
+        for name in pair:
             sid = out_and_in(f"login into {name}", session=name)
             if not sid: break
             bound(f"in {name}", sid)
+            if P.get("sweep"): L.open_terminal() and away.sweep(sid, S.prop(sid, "VTNr"), "3" if S.prop(sid, "VTNr") != "3" else "4", P["sweep"]); L.close_terminal()
     for i in range(P.get("more", 0)):
         if not out_and_in(f"logout {i + 3}"): break
     if P.get("more"): sid = S.desk(); sid and bound("after all the logouts", sid)

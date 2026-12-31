@@ -59,15 +59,18 @@ def counters():
     return [int(x) for x in re.findall(r"counter packets (\d+)", out)]
 
 
-def start(strace=False, snap_note=""):
-    """VOCO as at login, but in the control group the firewall watches (the snap makes its own, so it is found by its user)."""
-    L.quit_voco(); time.sleep(1)
-    L.me("systemctl --user reset-failed lab-voco labsec-voco 2>/dev/null; systemctl --user stop lab-voco labsec-voco 2>/dev/null; rm -f ~/labsec/strace.txt ~/labsec/ps.txt")
+STARTS = [0]
+def start(strace=False):
+    """VOCO as at login, but in the control group the firewall watches (the snap makes its own, so it is found by its user).
+    Each start has a unit of its own, and what the one before left (clipboard helpers, which block SIGTERM) is killed."""
+    L.quit_voco(); time.sleep(1); STARTS[0] += 1
+    L.sh("pkill -KILL -x xclip; pkill -KILL -x wl-copy; pkill -KILL -x strace; true")
+    L.me("systemctl --user reset-failed lab-voco 'labsec-voco*' 2>/dev/null; rm -f ~/labsec/strace.txt ~/labsec/ps.txt")
     exe = "snap run voco" if L.SNAP else "voco"
     if strace: exe = f"strace -f -qq -s 200 -e trace=socket,connect,bind -o /home/tester/labsec/strace.txt {exe}"
-    L.me(f"systemd-run --user --collect -q --slice={SLICE} --unit=labsec-voco -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
+    rc, out = L.me(f"systemd-run --user --collect -q --slice={SLICE} --unit=labsec-voco{STARTS[0]} -p KillMode=process -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
     pid = L.ready(120)
-    L.log("VOCO", pid, "in", L.me(f"cat /proc/{pid}/cgroup 2>/dev/null")[1] if pid else "?")
+    L.log("VOCO", pid, "in", L.me(f"cat /proc/{pid}/cgroup 2>/dev/null")[1] if pid else f"? systemd-run said {rc} {out[-300:]}")
     return pid
 
 
@@ -84,27 +87,39 @@ def use(label, idle, clips):
     B.mark(f"network {label}: use ends")
 
 
-def github():
-    """The addresses api.github.com has, asked a few times: GitHub answers with different ones."""
+def capture():
+    """Records every DNS packet on the computer, so the addresses GitHub's own name was answered with are known."""
+    L.sh("systemctl stop labsec-dns 2>/dev/null; systemctl reset-failed labsec-dns 2>/dev/null; systemd-run -q --collect --unit=labsec-dns bash -c \"exec tcpdump -i any -n -l 'port 53' > /root/labsec-dns.txt 2>&1\""); time.sleep(1)
+
+
+def answered():
+    """Every address that a question for api.github.com was answered with during the capture. Questions and answers are
+    matched by their number: tcpdump repeats the name only in the question. Then the ones the computer gets now."""
+    text = L.sh("cat /root/labsec-dns.txt", keep=200)[1]; ids, found = set(), set()
+    for line in text.splitlines():
+        q = re.search(r": (\d+)[+*%-]*(?: \[[^\]]*\])* (?:A|AAAA)\? api\.github\.com\.", line)
+        if q: ids.add(q[1])
+    for line in text.splitlines():
+        a = re.search(r": (\d+)[*%|$-]* \d+/\d+/\d+ (.*)$", line)
+        if a and a[1] in ids: found |= set(re.findall(r"\bA{1,4} ([0-9a-f.:]+)", a[2]))
     out = L.sh("for i in 1 2 3; do getent ahosts api.github.com; sleep 1; done | awk '{print $1}' | sort -u")[1]
-    return set(out.split())
+    return found, found | set(out.split())
 
 
 def phase(label, updates, idle, clips, fw):
     """One run of VOCO from start to quit, with update checks on or off. Returns the packets logged from its group."""
     L.seed_config({"automaticUpdateChecks": updates}); L.me(f"rm -f {L.CONFIG_DIR}/update-cache.json")
-    allowed = github(); since = L.sh("date '+%Y-%m-%d %H:%M:%S'")[1].strip(); before = counters()
-    L.sh("systemctl reset-failed labsec-dns 2>/dev/null; systemd-run -q --collect --unit=labsec-dns bash -c \"exec tcpdump -i any -n -l 'port 53' > /root/labsec-dns.txt 2>&1\""); time.sleep(1)
-    pid = start(); use(label, idle, clips)
+    since = L.sh("date '+%Y-%m-%d %H:%M:%S'")[1].strip(); before = counters()
+    capture(); pid = start()
+    if not L.check(f"network {label}: VOCO runs in the watched group", bool(pid), "without it this part says nothing"): return set(), False, ""
+    use(label, idle, clips)
     cache = L.me(f"cat {L.CONFIG_DIR}/update-cache.json 2>/dev/null | head -c 300")[1]
-    L.quit_voco(); time.sleep(2); L.sh("systemctl stop labsec-dns 2>/dev/null"); allowed |= github()
+    L.quit_voco(); time.sleep(2); L.sh("systemctl stop labsec-dns 2>/dev/null"); told, allowed = answered()
     after = counters(); delta = [a - b for a, b in zip(after, before)] if len(after) == len(before) else after
     log = L.sh(f"journalctl -k --no-pager -o cat --since '{since}' | grep -E 'LABSEC-(NET|DNS)' | tail -400", keep=200)[1]
     packets = set(re.findall(r"LABSEC-(NET|DNS) .*?DST=(\S+) .*?PROTO=(\S+) (?:.*?DPT=(\d+))?", log))
     dns = L.sh("grep -oE '(A|AAAA)\\? [^ ]+' /root/labsec-dns.txt | sort | uniq -c | sort -rn | head -30; grep -c . /root/labsec-dns.txt")[1]
-    answers = set(re.findall(r"\b(\d+\.\d+\.\d+\.\d+)\b", L.sh("grep -i 'api.github.com' /root/labsec-dns.txt | grep -oE ' A [0-9.]+' | sort -u")[1]))
-    allowed |= answers
-    L.log(f"{label}: counters {before} -> {after}; packets {sorted(packets)}; github {sorted(allowed)}\nnames asked on this computer meanwhile:\n{dns}\nupdate cache: {cache}")
+    L.log(f"{label}: counters {before} -> {after}; packets {sorted(packets)}; api.github.com was answered with {sorted(told)}, now also {sorted(allowed - told)}\nnames asked on this computer meanwhile:\n{dns}\nupdate cache: {cache}")
     asked_github = "api.github.com" in dns
     if not fw:
         L.note(f"network {label}: no firewall rule for VOCO's group on this system", f"names asked: {dns[:300]}")
@@ -125,12 +140,12 @@ def phase(label, updates, idle, clips, fw):
 def traced(label, updates):
     """VOCO under strace: every socket any of its processes opens, and every address one connects to."""
     L.seed_config({"automaticUpdateChecks": updates}); L.me(f"rm -f {L.CONFIG_DIR}/update-cache.json")
-    allowed = github(); pid = start(strace=True)
-    if not pid: return L.check(f"network {label}: VOCO starts under strace", False, L.me("journalctl --user -u labsec-voco --no-pager | tail -8")[1])
+    capture(); pid = start(strace=True)
+    if not pid: return L.check(f"network {label}: VOCO starts under strace", False, L.me("journalctl --user -u 'labsec-voco*' --no-pager | tail -8")[1])
     time.sleep(25)
     if L.open_terminal():
         got, ref, live = L.dictate(L.terminal_text, L.LONGER); L.check(f"network {label}: dictation arrives under strace", live and L.good(ref, got), f"wer={L.wer(ref, got):.2f}"); L.close_terminal()
-    time.sleep(10); L.me("ps -eo pid=,comm= > ~/labsec/ps.txt"); L.quit_voco(); time.sleep(2); allowed |= github()
+    time.sleep(10); L.me("ps -eo pid=,comm= > ~/labsec/ps.txt"); L.quit_voco(); time.sleep(2); L.sh("systemctl stop labsec-dns 2>/dev/null"); told, allowed = answered()
     rc, out = L.py(SUMMARY, args="/home/tester/labsec/strace.txt /home/tester/labsec/ps.txt")
     d = B.last_json(out)
     if not d: return L.check(f"network {label}: strace's record reads", False, out[-600:])
@@ -174,7 +189,7 @@ def run(P):
             traced("traced-off", False)
             if P.get("traced_on", True): traced("traced-on", True)
     finally:
-        L.sh("nft delete table inet labsec 2>/dev/null; systemctl stop labsec-dns 2>/dev/null; true"); L.me("systemctl --user stop labsec-voco labsec-hold 2>/dev/null; true")
-        L.quit_voco(); L.seed_config(); L.me(f"rm -f {L.CONFIG_DIR}/update-cache.json"); L.start_voco()
+        L.sh("nft delete table inet labsec 2>/dev/null; systemctl stop labsec-dns 2>/dev/null; true"); L.quit_voco(); L.sh("pkill -KILL -x xclip; pkill -KILL -x strace; true"); L.me("systemctl --user stop labsec-hold 2>/dev/null; true")
+        L.seed_config(); L.me(f"rm -f {L.CONFIG_DIR}/update-cache.json"); L.start_voco()
         L.check("network: VOCO runs again as before", bool(L.ready(120)), L.voco_log(6)); time.sleep(5)
     B.mark("network ends")
