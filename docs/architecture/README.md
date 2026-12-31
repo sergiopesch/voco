@@ -181,7 +181,10 @@ that loads the model, as VOCO starts or after a worker died, speech waits
 instead: at most 60 seconds of it, about 12 MB at 48 kHz, and at most 60 seconds
 after the start, Stop or not. After three seconds VOCO notifies that the model is
 loading. The three seconds then count from the least that was still waiting, so
-recognition may catch up on the rest but not fall behind it.
+recognition may catch up on the rest but not fall behind it. After Stop no speech
+comes to count, so what waits has as long as it took to say: if more than three
+seconds of it are left then, recognition stops, about a minute after Stop at the
+latest. A Stop with three seconds or less waiting has no such limit.
 
 Each start carries `spelling`: `british`, `american` or `as-recognised`.
 `speech_stream.rs` sets it from the saved settings, read without the writer lock

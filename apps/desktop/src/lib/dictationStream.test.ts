@@ -423,6 +423,42 @@ describe('append-only dictation stream',()=>{
     expect(seen).not.toHaveBeenCalled();
    }finally{vi.useRealTimers();}
   });
+  // Once loaded, the worker takes `ms` for each 100 ms packet. Resolves to how the stream ended, and how long after Stop.
+  const afterStop=async(waited:number,load:number,ms:number,more=0)=>{
+   const ready=loading(()=>new Promise(done=>setTimeout(()=>done({}),ms)));
+   const failure=vi.fn(),queue=new DictationStream(vi.fn(async()=>{}),vi.fn(),failure,vi.fn());
+   for(let n=0;n<waited;n++){speak(queue,1);await vi.advanceTimersByTimeAsync(1000);if(n+1===load)ready();}
+   for(let n=0;n<more;n++){speak(queue,1);await vi.advanceTimersByTimeAsync(1000);}
+   const stopped=performance.now();queue.enqueue();
+   const ended=queue.finish().then(()=>'whole',(error:Error)=>error.message).then(how=>({how,after:(performance.now()-stopped)/1000}));
+   if(load>waited)setTimeout(ready,(load-waited)*1000);
+   await vi.advanceTimersByTimeAsync(2000000);
+   return ended;
+  };
+  it('ends after Stop once what waited has had as long as it took to say, not whenever a slow recognizer is through',async()=>{
+   vi.useFakeTimers();
+   try{
+    // The start is answered 4 s after Stop, and 10 s of speech gets 10 s.
+    const late=await afterStop(10,14,1000);
+    expect(late.how).toContain('three seconds');expect(late.after).toBeCloseTo(14,0);
+    // It was answered before Stop: nearly all that waited is still there.
+    const early=await afterStop(20,20,1000,1);
+    expect(early.how).toContain('three seconds');expect(early.after).toBeGreaterThan(20);expect(early.after).toBeLessThan(22);
+    // The longest wait: a minute after the start, the load and what waited are both over.
+    const longest=await afterStop(50,59,3000);
+    expect(longest.how).toContain('three seconds');expect(longest.after).toBeLessThan(60);
+   }finally{vi.useRealTimers();}
+  });
+  it('types all that waited when recognition falls less than three seconds behind it, and gives a Stop without a wait no limit',async()=>{
+   vi.useFakeTimers();
+   try{
+    expect((await afterStop(10,12,20)).how).toBe('whole');
+    // A third slower than speech: 10 s takes 13 s.
+    expect((await afterStop(10,12,130)).how).toBe('whole');
+    // An answered start, and 2 s of speech that recognition is slow with, as before.
+    expect(await afterStop(2,1,1000)).toMatchObject({how:'whole'});
+   }finally{vi.useRealTimers();}
+  });
  });
  it('ignores an in-flight response after cancellation',async()=>{
   let resolve!:(x:unknown)=>void;let inflight:Record<string,unknown>={};

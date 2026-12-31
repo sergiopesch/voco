@@ -142,7 +142,7 @@ export class DictationStream {
   // up on, and never rises again.
   private loading = true;
   private carried = 0;
-  private loadingTimers: ReturnType<typeof setTimeout>[] = [];
+  private timers: ReturnType<typeof setTimeout>[] = [];
   private session = crypto.randomUUID();
   private seq = 0;
   private ending = false;
@@ -225,7 +225,7 @@ export class DictationStream {
     private spacesInsidePastes = false,
   ) {
     this.schedule("start");
-    this.loadingTimers = [
+    this.timers = [
       setTimeout(() => { if (!this.cancelled && !this.failure) this.onPreview("loading"); }, LOADING_NOTICE_S * 1000),
       // After Stop no more speech comes, so the backlog alone would never end the wait.
       setTimeout(() => this.failLoading(), LOADING_LIMIT_S * 1000),
@@ -234,6 +234,21 @@ export class DictationStream {
 
   private failLoading() {
     this.fail(new Error("The speech model is still loading. Wait a minute, then start again."), "loading_limit");
+  }
+
+  private failBacklog() {
+    this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
+  }
+
+  /** After Stop no more speech comes to measure recognition by, so the clock
+   * does: what waited for the model gets as long as it took to say. If more than
+   * three seconds of it are left then, recognition isn't keeping up, and VOCO
+   * stops instead of typing for minutes into whatever has the keyboard. */
+  private limitCatchUp() {
+    if (this.loading || !this.ending || this.queuedSeconds <= BACKLOG_LIMIT_S) return;
+    this.timers.push(setTimeout(() => {
+      if (this.queuedSeconds > BACKLOG_LIMIT_S) this.failBacklog();
+    }, this.queuedSeconds * 1000));
   }
 
   private fail(error: unknown, reason = "transport_failed", kind: "recognition" | "delivery" = "recognition") {
@@ -278,7 +293,7 @@ export class DictationStream {
       return;
     }
     if (!this.loading && this.queuedSeconds > this.carried + BACKLOG_LIMIT_S) {
-      this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
+      this.failBacklog();
       return;
     }
     const sampleStart = this.enqueuedSamples;
@@ -341,7 +356,8 @@ export class DictationStream {
       } finally {
         this.queuedSeconds -= seconds;
         this.carried = Math.min(this.carried, this.queuedSeconds);
-        if (op === "start") this.loadingTimers.forEach(clearTimeout);
+        if (op !== "push") this.timers.forEach(clearTimeout);
+        if (op === "start") this.limitCatchUp();
       }
     });
   }
@@ -489,6 +505,7 @@ export class DictationStream {
     const tail = this.takePacket();
     if (tail) this.schedule("push", tail);
     this.schedule("finish");
+    this.limitCatchUp();
   }
 
   cancel() {

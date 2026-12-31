@@ -254,7 +254,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   the worker answered the start. A worker that loads the speech model first, as
   VOCO starts or after one died, has at most a minute of speech wait for it, and
   VOCO says so after three seconds. Recognition may then catch up on what waited,
-  but not fall three seconds further behind.
+  but not fall three seconds further behind. After Stop, what waited has as long
+  as it took to say, so VOCO never types on for minutes.
 - Native Pulse ticks drain ready transport events within bounded work and time.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;
