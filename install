@@ -1539,6 +1539,12 @@ voco_verify_release_signature() {
   ok 'Publisher signature verified'
 }
 
+voco_in_desktop_session() {
+  # Desktop input, the panel and the launch belong to the person's own desktop
+  # session. Root and an SSH login are outside it, and a text console has no display.
+  (( EUID != 0 )) && [[ -z "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" && -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]
+}
+
 voco_launch_installed_app() {
   # Keep the caller's desktop environment. Do not guess another login/display,
   # activate through a stale service-manager environment, or launch a root GUI.
@@ -1764,6 +1770,19 @@ if [[ "$HOTKEY" != "unchanged" ]]; then
     VOCO_SHORTCUT_NOTE="Shortcut: a key you bind in Hyprland's configuration."
     VOCO_SHORTCUT_LINE="For a shortcut, bind a key to voco --toggle in hyprland.conf or hyprland.lua. VOCO's setup shows what to add."
   fi
+fi
+
+if ! voco_in_desktop_session; then
+  VOCO_UI_STAGE=4
+  VOCO_NEXT_STEP="Sign in to your desktop as your own user, run voco --setup-panel there, then open VOCO."
+  if [[ "$VOCO_TERMINAL_MOTION" == true ]]; then
+    voco_ui_settle
+    voco_ui_begin "VOCO is installed." "$VOCO_NEXT_STEP" '✓'
+  else
+    ok "VOCO is installed."
+    dim "$VOCO_NEXT_STEP"
+  fi
+  exit 0
 fi
 
 if ! voco_verify_desktop_input; then

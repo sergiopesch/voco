@@ -221,10 +221,11 @@ voco_ui_close
             voco_detect_package_manager() { VOCO_PACKAGE_MANAGER="$FIXTURE_MANAGER"; }
             voco_verify_installed_package() { return 0; }
             voco_verify_installed_rpm() { return 0; }
+            voco_in_desktop_session() { [[ "$FIXTURE_INSTALL_CASE" != no-desktop ]]; }
             # Like the real check, always set the error the installer prints.
             voco_verify_desktop_input() {
               VOCO_INPUT_ERROR="VOCO can't open /dev/uinput, so it can't send the paste keys."
-              [[ "$FIXTURE_INSTALL_CASE" != readiness-failure ]]
+              [[ "$FIXTURE_INSTALL_CASE" == ready || "$FIXTURE_INSTALL_CASE" == package-failure ]]
             }
             fixture_panel() { printf '%s\n' "$FIXTURE_PANEL_DETAIL"; return 1; }
             voco_launch_installed_app() {
@@ -296,12 +297,19 @@ voco_ui_close
                 call = (root / 'dnf-called').read_text().strip()
                 self.assertTrue(call.startswith('install -y /') and call.endswith('/KEYS'), call)
             launched = root / 'launch-called'
-            self.assertEqual(launched.read_text() if launched.exists() else '', 'launch\n' if expected_code == 0 else '')
+            self.assertEqual(launched.read_text() if launched.exists() else '',
+                             'launch\n' if expected_code == 0 and install_case != 'no-desktop' else '')
             if signature_case != 'valid':
                 self.assertIn('nothing was installed', raw.decode(errors='replace').lower())
                 return
             if install_case != 'ready':
                 self.assertNotIn('Opening VOCO', raw.decode(errors='replace'))
+                if install_case == 'no-desktop':
+                    screen = visible_terminal(raw)
+                    self.assertIn('VOCO is installed.', screen)
+                    self.assertIn('voco --setup-panel', screen)
+                    self.assertNotIn('one more step', screen)
+                    self.assertNotIn('Panel: sign out', screen)
                 if install_case == 'readiness-failure':
                     self.assertIn("can't open /dev/uinput", raw.decode(errors='replace'))
                 if install_case == 'package-failure':
@@ -385,6 +393,12 @@ voco_ui_close
         for case in ('package-failure', 'readiness-failure'):
             with self.subTest(case=case):
                 self.run_journey('plain', install_case=case)
+
+    def test_outside_the_desktop_session_the_installation_is_all_there_is(self):
+        for manager in ('apt', 'dnf'):
+            for mode in ('no-motion', 'plain'):
+                with self.subTest(manager=manager, mode=mode):
+                    self.run_journey(mode, install_case='no-desktop', manager=manager)
 
     def test_skipped_or_failed_launch_keeps_successful_installation(self):
         for mode in ('animated', 'plain'):

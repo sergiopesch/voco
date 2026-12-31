@@ -50,8 +50,11 @@ The installer asks for your password when APT or DNF needs it, and:
 5. Runs `voco --check-desktop-input` to check [desktop input](#desktop-input).
 6. Runs `voco --setup-panel`, which on GNOME 46, 48, 50 and 51 turns on the
    [VOCO panel](#gnome-panel) for your account.
-7. Opens VOCO for a short voice test. As root or over SSH it skips this, so
-   open VOCO from your desktop.
+7. Opens VOCO for a short voice test.
+
+The last three steps belong to your desktop session. As root, over SSH or on a
+text console the installer ends after step 4, with status 0. Then sign in to
+your desktop as your own user, run `voco --setup-panel`, and open VOCO.
 
 The installer doesn't touch your settings. VOCO keeps a saved shortcut, and
 uses `Super+X` when it starts without one. Super is the key with the Windows or
@@ -59,7 +62,7 @@ logo symbol.
 
 | Exit status | Meaning |
 | --- | --- |
-| 0 | VOCO is installed and desktop input works. |
+| 0 | VOCO is installed and desktop input works. As root, over SSH or on a text console, desktop input isn't checked. |
 | 1 | The installer stopped. It prints the reason and, when it keeps one, the path of a private log. |
 | 2 | VOCO is installed, but desktop input needs one more step. |
 | 130 or 143 | The installer was stopped: 130 by Ctrl+C, 143 by a termination signal, as `kill` sends. Run it again. |
