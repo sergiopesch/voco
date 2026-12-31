@@ -896,6 +896,24 @@ fn send_notification(summary: &str, body: &str) {
     });
 }
 
+/// Says that a dictation VOCO ended in the middle of is in Review. Nobody was
+/// there to say so then.
+fn announce_review() {
+    if !crash_recovery::take_unannounced() {
+        return;
+    }
+    let notify = || {
+        send_notification(
+            "Dictation saved in Review",
+            "VOCO closed before your last dictation ended. Choose Review in VOCO's menu to copy what it heard.",
+        );
+    };
+    #[cfg(target_os = "linux")]
+    desktop_notifications::when_served(notify);
+    #[cfg(not(target_os = "linux"))]
+    notify();
+}
+
 #[tauri::command]
 fn show_notification(summary: String, body: String) {
     send_notification(&summary, &body);
@@ -1517,6 +1535,25 @@ fn web_process_reload_allowed(
     true
 }
 
+/// What a crashed window that loads again says about the dictation it ended,
+/// given whether that dictation's text is in Review.
+fn window_restarted_notice(heard: bool) -> &'static str {
+    if heard {
+        "VOCO's window stopped unexpectedly and has restarted. Choose Review in VOCO's menu to copy what it heard."
+    } else {
+        "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again."
+    }
+}
+
+/// The same for a window that stays closed. Only the next VOCO can show Review.
+fn window_closed_notice(heard: bool) -> &'static str {
+    if heard {
+        "Its window keeps closing. Quit VOCO from its menu and open it again, then choose Review in that menu to copy what it heard."
+    } else {
+        "Its window keeps closing. Quit VOCO from its menu and open it again."
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn reload_when_web_process_stops(app: &tauri::App) {
     use glib::object::Cast;
@@ -1537,6 +1574,7 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         return;
                     }
                     let interrupted = tray::dictation_active(&handle);
+                    let heard = crash_recovery::window_died();
                     renderer_not_ready();
                     // Before the reload, whose page load comes only once a new
                     // web process is up: until then the engine would take a
@@ -1547,11 +1585,8 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         trace_hotkey_event("web_process_reloaded", None);
                         webview.reload();
                         // The renderer that would say so is gone.
-                        if interrupted {
-                            send_notification(
-                                "Dictation interrupted",
-                                "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again.",
-                            );
+                        if interrupted || heard {
+                            send_notification("Dictation interrupted", window_restarted_notice(heard));
                         }
                     } else {
                         error!(
@@ -1562,10 +1597,7 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         if let Err(error) = tray::begin_runtime_status_session(&handle) {
                             warn!("{error}");
                         }
-                        send_notification(
-                            "VOCO stopped working",
-                            "Its window keeps closing. Quit VOCO from its menu and open it again.",
-                        );
+                        send_notification("VOCO stopped working", window_closed_notice(heard));
                     }
                 });
             })
@@ -2343,9 +2375,9 @@ fn install_socket_cleanup_signal_handler() {
                 continue;
             }
 
+            crash_recovery::clean_exit();
             x11_keyboard::end();
             native_capture_commands::shutdown();
-            crash_recovery::clean_exit();
             cleanup_socket_files();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
@@ -3254,6 +3286,7 @@ pub fn run() -> Result<(), String> {
                 warn!("{notice}");
                 send_notification(title, &notice);
             }
+            announce_review();
 
             let model_handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -3268,12 +3301,12 @@ pub fn run() -> Result<(), String> {
         .map_err(|error| error.to_string())?
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                crash_recovery::clean_exit();
                 #[cfg(target_os = "linux")]
                 {
                     x11_keyboard::end();
                     portal_keys::end();
                 }
-                crash_recovery::clean_exit();
                 performance::shutdown();
                 native_capture_commands::shutdown();
                 app.state::<ibus_shortcut::IbusShortcutService>()
@@ -3345,6 +3378,16 @@ mod tests {
             take_pending_toggle(&pending, false).as_deref(),
             Some("socket")
         );
+    }
+
+    #[test]
+    fn a_crashed_window_names_review_when_the_dictation_is_there() {
+        for notice in [window_restarted_notice, window_closed_notice] {
+            assert!(notice(true).contains("Review in"));
+            assert!(!notice(false).contains("Review"));
+        }
+        // Review opens only in a VOCO whose window loads.
+        assert!(window_closed_notice(true).contains("open it again, then choose Review"));
     }
 
     #[test]

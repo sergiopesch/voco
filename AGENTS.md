@@ -97,8 +97,9 @@ setup and pull requests.
   no switch, and it and setup's last screen give the line to add to the
   compositor's configuration and never say VOCO starts by itself. The entry is
   kept all the same.
-- A normal session keeps nothing. Review only holds text that survived a crash, or
-  that a Stop could neither paste nor copy.
+- A normal session keeps nothing. Review only holds text of a dictation that VOCO
+  ended in the middle of, by a crash, Quit VOCO, a sign-out or a signal, or that a
+  Stop could neither paste nor copy.
 
 ## Architecture
 
@@ -1289,9 +1290,25 @@ and the update check. [The snap](#the-snap) lists its rules.
 
 - Normal completion and handled failures clear text and audio and delete the
   active checkpoint; they never expose a saved transcript.
-- Only an earlier unexpected exit, a replaced renderer, or a Stop or a
+- Only an earlier exit during a dictation, a replaced renderer, or a Stop or a
   recognition failure that could neither paste nor copy its remainder, puts
   text into Review. Review never opens, pastes or retries by itself.
+- An orderly exit (Quit VOCO, SIGTERM, SIGINT) keeps a running dictation as a
+  crash does: words the app hasn't taken are nowhere else, and a sign-out ends
+  VOCO by a signal or by its display going away, whichever comes first.
+  `clean_exit` leaves the active entry for the next start to move to Review, and
+  deletes one without words or whose dictation is over. It runs first, before
+  the exit waits for the keys of an X11 paste (`x11_keyboard::end`) and before
+  the microphone stops, and nothing changes the journal after it: stopping the
+  microphone interrupts the dictation, and an interruption deletes its entry.
+- A start that moves a dictation to Review says so once, "Dictation saved in
+  Review", without any of its words. Never leave words waiting there unannounced:
+  the notice waits for a notification service, which a login can start after
+  VOCO. Text that couldn't move there, as on a full disk, moves at the next
+  dictation, which says so. While it can't, that dictation has no checkpoint:
+  its entry would replace the text. A Stop that keeps words there notifies too. A
+  crashed window's words move there at once (`window_died`), and only that move
+  makes its notice name Review.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
   in five minutes. `renderer_replaced` runs on every main page load and on a
   refused reload: toggles wait for the next renderer, the active entry moves to

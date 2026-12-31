@@ -1,6 +1,7 @@
 //! Desktop notifications retain their D-Bus sender for the application's lifetime.
 use glib::variant::ToVariant;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use webkit2gtk::gio;
 
@@ -87,6 +88,32 @@ pub fn send(summary: &str, body: &str) -> Result<(), NotificationError> {
     NOTIFICATIONS.send_with(summary, body, || {
         gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
     })
+}
+
+/// Calls `send` once, as soon as the desktop has a notification service, for a
+/// notice that must not be lost: a login can start VOCO first.
+pub fn when_served(send: impl Fn() + Send + Sync + 'static) {
+    match gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) {
+        Ok(bus) => when_served_on(&bus, send),
+        Err(error) => log::warn!("Desktop notification failed: {error}"),
+    }
+}
+
+fn when_served_on(bus: &gio::DBusConnection, send: impl Fn() + Send + Sync + 'static) {
+    let sent = AtomicBool::new(false);
+    // The watch lasts as long as the connection. It starts the service where
+    // the desktop starts one on demand.
+    let _watch = gio::bus_watch_name_on_connection(
+        bus,
+        SERVICE,
+        gio::BusNameWatcherFlags::AUTO_START,
+        move |_, _, _| {
+            if !sent.swap(true, Ordering::SeqCst) {
+                send();
+            }
+        },
+        |_, _| {},
+    );
 }
 
 #[cfg(test)]

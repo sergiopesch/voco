@@ -30,7 +30,7 @@ only network request is the [release check](#release-check); only
 | Note that `voco --toggle` has reached VOCO, an empty file | `$XDG_CONFIG_HOME/voco/toggle-command` | You reset the settings |
 | [Login start](../architecture/README.md#start-at-login) entry | `$XDG_CONFIG_HOME/autostart/voco-login.desktop` | You turn off **Start VOCO when you sign in**, run setup again or reset the settings |
 | [Install update](#install-update)'s download | `$XDG_STATE_HOME/voco/update/` | The install finishes, fails or is cancelled, or VOCO starts again after a quit or a crash interrupted it |
-| Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes |
+| Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes or, if VOCO ends first, the next start moves it to Review |
 | Review | `$XDG_STATE_HOME/voco/crash-recovery/recovered.json` | You discard the entry, or five newer entries push it out |
 | [Opt-in logs](../architecture/README.md#logs) | `performance/`, `stream-performance/` and `hotkey-trace.jsonl` in `$XDG_STATE_HOME/voco/` | They rotate at 8 MiB |
 | Debug audio | `$XDG_STATE_HOME/voco/debug-native-captures/` | You delete it |
@@ -474,7 +474,7 @@ commit passed CI, then uploads it as a draft to check before publishing.
   prompt, can answer it.
 - On X11, every client in the session can read the selections and observe
   keyboard input.
-- Dictated text stays in the crash journal until the recording finishes, and
-  in Review until you discard it.
+- Dictated text stays in the crash journal until the recording finishes, or
+  until the next start when VOCO ends first, and in Review until you discard it.
 - Automated tests check these rules with synthetic audio in private sessions.
   They don't replace an independent review.

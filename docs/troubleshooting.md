@@ -99,7 +99,7 @@ it, before DNF started. After a manual install, the checks in
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
 | **Choose a microphone in Microphone settings.** | Choose a microphone on the **Settings** page. |
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
-| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Quit VOCO from its menu and open it again. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Quit VOCO from its menu and open it again. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 
 ## The tray says Speech model needs attention
 
@@ -273,18 +273,23 @@ the rest of the recording:
 The words VOCO already typed stay in your app. When recognition fell behind
 or stopped answering, VOCO first types the words it had already recognised,
 and copies them to the clipboard if it can't. When the speech model hadn't
-loaded yet, VOCO recognised nothing, so nothing was typed. In the other cases,
-words it hadn't typed yet aren't kept. Either way VOCO heard nothing after the
-interruption, so check the end of your text and start again. A next dictation
-you had already asked for doesn't start by itself.
+loaded yet, VOCO recognised nothing, so nothing was typed. When VOCO's window
+stopped, all it had heard is in Review. In the other cases, words it hadn't
+typed yet aren't kept. Either way VOCO heard nothing after the interruption, so
+check the end of your text and start again. A next dictation you had already
+asked for doesn't start by itself.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with
 `VOCO_WINDOW_CAPTURE=1`, **Dictation won't
 be typed** means VOCO can't confirm it receives all of your audio. Stop and try
 again. If it happens again, quit and reopen VOCO.
 
-If VOCO or its window closed during a dictation, or VOCO couldn't paste or copy
-the rest, the text is in [Review](everyday-use.md#review).
+If VOCO or its window closed during a dictation, whether it crashed or you quit
+or signed out, or VOCO couldn't paste or copy the rest, the text is in
+[Review](everyday-use.md#review). VOCO tells you so. If VOCO closed, it shows
+**Dictation saved in Review** the next time it starts. If only its window
+crashed, it shows **Dictation interrupted** or **VOCO stopped working** at once,
+and the notice names Review.
 
 ## Microphone problems
 

@@ -650,12 +650,16 @@ full interface.
 
 While you dictate, each new result updates a text-only journal in
 `$XDG_STATE_HOME/voco/crash-recovery`, owner-only and bounded to 256 KiB per
-entry. A normal finish deletes the entry. After an unexpected exit, the next
-start moves the unfinished entry to Review, which keeps up to five entries and
-evicts the oldest. Review opens only from VOCO's menu, in the tray or the GNOME
-panel. It lets you copy or discard each transcript, and never pastes or retries
-by itself. If the journal
-can't be created, dictation continues and VOCO notifies you.
+entry. A normal finish deletes the entry. When VOCO ends during a dictation, by a
+crash, Quit VOCO or a signal, the next start moves the unfinished entry to
+Review, which keeps up to five entries and evicts the oldest. An orderly exit
+(`clean_exit`) closes the journal before it stops the microphone, so the
+interruption that causes can't delete the entry, and deletes an entry only when
+it has no words or its dictation is over. The start that moves an entry
+notifies "Dictation saved in Review", once the desktop has a notification
+service. Review opens only from VOCO's menu, in the tray or the GNOME panel. It
+lets you copy or discard each transcript, and never pastes or retries by itself.
+If the journal can't be created, dictation continues and VOCO notifies you.
 
 WebKit runs the window in a separate web process. If that process crashes,
 VOCO loads the window again. Like any new page, the new renderer gets a new
@@ -664,9 +668,9 @@ Chromium exact-field session ends, and shortcuts wait until the renderer says it
 is ready. VOCO closes its channel to the IBus engine as soon as it sees the
 crash, so a press while the window loads is taken by VOCO's own grab or evdev
 and waits too, instead of reaching only the focused app. If a dictation was
-running, VOCO notifies you. If the window crashes
-again after three reloads in five minutes, VOCO leaves it closed, ends all of
-that itself, and asks you to quit and open VOCO again.
+running, VOCO notifies you, and names Review when it had heard words. If the
+window crashes again after three reloads in five minutes, VOCO leaves it closed,
+ends all of that itself, and asks you to quit and open VOCO again.
 
 ## Configuration
 

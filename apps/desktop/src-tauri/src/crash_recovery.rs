@@ -1,7 +1,8 @@
 //! Text-only crash journal. Normal completion deletes the active entry; Review
-//! shows a previous process's unfinished entry, or a Stop that could neither
-//! paste nor copy its text. No output replay. Best effort: damaged files are
-//! skipped, and no earlier session or failure can block a new one.
+//! shows a previous process's unfinished entry, however that process ended, or
+//! a Stop that could neither paste nor copy its text. No output replay. Best
+//! effort: damaged files are skipped, and no earlier session or failure can
+//! block a new one.
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::ffi::{CStr, OsStr};
@@ -40,6 +41,9 @@ struct Journal {
     directory: File,
     active: Option<(Entry, u64)>,
     recovered: Vec<Entry>,
+    /// Whether a dictation has moved to Review that nobody was told about: the
+    /// VOCO or the window that ran it is gone.
+    unannounced: bool,
 }
 
 fn safe_id(id: &str) -> bool {
@@ -150,6 +154,7 @@ impl Journal {
             directory,
             active: None,
             recovered: Vec::new(),
+            unannounced: false,
         };
         let _ = journal.remove(PENDING);
         // Keep every valid entry of a damaged collection.
@@ -179,6 +184,7 @@ impl Journal {
                 // The checkpoint is removed only once its text is safely in Review.
                 self.save(RECOVERED, &recovered)?;
                 self.recovered = recovered;
+                self.unannounced = true;
             }
         }
         self.remove(ACTIVE)
@@ -302,6 +308,12 @@ impl Journal {
         if !safe_id(&id) {
             return Err("Invalid crash recovery session".into());
         }
+        // Text that couldn't move to Review before, as on a full disk, moves
+        // now: this session takes its place. Where it still can't, this session
+        // goes without a checkpoint rather than replace it.
+        if self.active.is_none() {
+            self.recover_active()?;
+        }
         let created_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_millis() as u64);
@@ -337,11 +349,10 @@ impl Journal {
     }
 
     fn finish(&mut self, id: &str) -> Result<(), String> {
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|(entry, _)| entry.id == id)
-        {
+        if let Some((entry, _)) = self.active.as_mut().filter(|(entry, _)| entry.id == id) {
+            // The dictation is over even when its file can't be deleted, so an
+            // exit deletes that file rather than leave it for Review.
+            entry.text.clear();
             self.remove(ACTIVE)?;
             self.active = None;
         }
@@ -355,7 +366,11 @@ impl Journal {
             .as_ref()
             .is_some_and(|(entry, _)| entry.id == id)
         {
-            self.recover_active()?;
+            // The window that asks for this tells the person itself.
+            let unannounced = self.unannounced;
+            let moved = self.recover_active();
+            self.unannounced = unannounced;
+            moved?;
         }
         Ok(())
     }
@@ -384,7 +399,7 @@ impl State {
         Ok(self.journal.insert(journal))
     }
 
-    /// Only the current renderer may write, and nothing after a clean exit.
+    /// Only the current renderer may write, and nothing once VOCO is ending.
     fn current(&mut self, epoch: u64) -> Result<&mut Journal, String> {
         if self.closed || self.epoch != epoch {
             return Err("Recovery renderer is no longer current".into());
@@ -398,20 +413,48 @@ impl State {
         Ok(())
     }
 
+    fn take_unannounced(&mut self) -> bool {
+        self.journal
+            .as_mut()
+            .is_some_and(|journal| std::mem::take(&mut journal.unannounced))
+    }
+
+    /// VOCO is ending. A dictation still running may have words that reached no
+    /// app, so its text stays where a crash leaves it, for the next start to
+    /// move to Review. Any other leaves nothing.
     fn close(&mut self) {
         self.closed = true;
-        if let Some(journal) = self.journal.as_mut() {
-            journal.active = None;
+        let Some(journal) = self.journal.as_ref() else {
+            return;
+        };
+        let active = journal.active.as_ref();
+        if active.is_some_and(|(entry, _)| entry.text.trim().is_empty()) {
             if let Err(error) = journal.remove(ACTIVE) {
                 log::warn!("Crash journal cleanup failed: {error}");
             }
         }
     }
 
+    /// The journal while a session may still end or move. Not once VOCO is
+    /// ending: that interrupts a running dictation, and the window's answer to
+    /// an interruption would delete the text `close` left for the next start.
+    fn open_journal(&mut self) -> Option<&mut Journal> {
+        self.journal.as_mut().filter(|_| !self.closed)
+    }
+
+    /// The process that ran the window has died, and nothing it began can end.
+    /// Its text goes to Review, and this says whether there was any.
+    fn window_died(&mut self) -> bool {
+        if let Some(Err(error)) = self.open_journal().map(Journal::recover_active) {
+            log::warn!("Interrupted dictation could not be moved to Review: {error}");
+        }
+        self.take_unannounced()
+    }
+
     fn renderer_restarted(&mut self, epoch: u64) -> Result<(), String> {
         self.epoch = epoch;
         // The replaced renderer cannot finish its session; keep its text for Review.
-        match self.journal.as_mut() {
+        match self.open_journal() {
             Some(journal) => journal.recover_active(),
             None => Ok(()),
         }
@@ -420,15 +463,17 @@ impl State {
     /// Idempotent and session-bound: a repeated, superseded or stale-renderer
     /// finish has nothing of its own left to delete.
     fn finish(&mut self, id: &str, epoch: u64) -> Result<(), String> {
-        match self.journal.as_mut() {
-            Some(journal) if epoch == self.epoch => journal.finish(id),
+        let current = epoch == self.epoch;
+        match self.open_journal() {
+            Some(journal) if current => journal.finish(id),
             _ => Ok(()),
         }
     }
 
     fn keep(&mut self, id: &str, epoch: u64) -> Result<(), String> {
-        match self.journal.as_mut() {
-            Some(journal) if epoch == self.epoch => journal.keep(id),
+        let current = epoch == self.epoch;
+        match self.open_journal() {
+            Some(journal) if current => journal.keep(id),
             _ => Ok(()),
         }
     }
@@ -443,8 +488,22 @@ pub fn initialize(root: &Path) -> Result<(), String> {
     state().initialize(root)
 }
 
+/// Whether a dictation has moved to Review and the person hasn't been told: once
+/// for each, for the caller to say.
+pub fn take_unannounced() -> bool {
+    state().take_unannounced()
+}
+
+/// Before anything of VOCO stops: stopping the microphone interrupts a running
+/// dictation, whose text this leaves for the next start.
 pub fn clean_exit() {
     state().close();
+}
+
+/// Whether the dictation of a window that died now waits in Review, for the
+/// caller to say.
+pub fn window_died() -> bool {
+    state().window_died()
 }
 
 pub fn renderer_restarted(epoch: u64) -> Result<(), String> {
@@ -466,7 +525,10 @@ pub async fn dismiss_crash_recovery(id: String) -> Result<(), String> {
 }
 #[tauri::command]
 pub async fn begin_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    state().current(epoch)?.begin(id)
+    let begun = state().current(epoch).and_then(|journal| journal.begin(id));
+    // What VOCO couldn't move to Review as it started may have moved here.
+    crate::announce_review();
+    begun
 }
 #[tauri::command]
 pub async fn update_crash_journal(
@@ -564,7 +626,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
-    fn empty_crash_is_not_review_and_clean_closed_journal_refuses_new_writes() {
+    fn a_dictation_without_words_is_not_review_and_an_exit_refuses_new_writes() {
         let root = root();
         let mut journal = Journal::open(&root).unwrap();
         journal.begin(ID.into()).unwrap();
@@ -573,11 +635,102 @@ mod tests {
         let journal = state.current(0).unwrap();
         assert!(journal.recovered.is_empty());
         journal.begin(OTHER.into()).unwrap();
-        journal
-            .update(OTHER, 1, "Clean exit fixture".into())
-            .unwrap();
         state.close();
         assert!(state.current(0).is_err());
+        assert!(!root.join("voco/crash-recovery/active.json").exists());
+        assert!(Journal::open(&root).unwrap().recovered.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_dictation_running_as_voco_ends_waits_in_review() {
+        let root = root();
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Not typed yet".into()).unwrap();
+        state.close();
+        // Stopping the microphone interrupts the dictation, and the window
+        // answers while VOCO ends: none of that may lose the text.
+        state.finish(ID, 0).unwrap();
+        state.renderer_restarted(1).unwrap();
+        state.finish(ID, 1).unwrap();
+        assert!(state.current(1).is_err());
+        let journal = Journal::open(&root).unwrap();
+        assert_eq!(journal.recovered.len(), 1);
+        assert_eq!(journal.recovered[0].text, "Not typed yet");
+        assert!(journal.read(ACTIVE).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_the_start_that_moves_a_dictation_to_review_says_so() {
+        let root = root();
+        let mut state = opened(&root);
+        assert!(!state.take_unannounced());
+        // Nothing was recognized before this one ended.
+        state.current(0).unwrap().begin(ID.into()).unwrap();
+        let mut state = opened(&root);
+        assert!(!state.take_unannounced());
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Cut short".into()).unwrap();
+        let mut state = opened(&root);
+        assert!(state.take_unannounced());
+        assert!(!state.take_unannounced());
+        // Another start finds it in Review, and has nothing to add.
+        assert!(!opened(&root).take_unannounced());
+        assert_eq!(Journal::open(&root).unwrap().recovered.len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_move_to_review_is_told_of_whatever_went_wrong_beside_it() {
+        let root = root();
+        let directory = root.join("voco/crash-recovery");
+        let active = directory.join("active.json");
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Cut short".into()).unwrap();
+        // The journal can't be opened as VOCO starts, and can a little later.
+        fs::rename(&directory, root.join("elsewhere")).unwrap();
+        fs::write(&directory, b"").unwrap();
+        let mut state = State::new();
+        assert!(state.initialize(&root).is_err());
+        assert!(!state.take_unannounced());
+        fs::remove_file(&directory).unwrap();
+        fs::rename(root.join("elsewhere"), &directory).unwrap();
+        state.current(0).unwrap();
+        assert!(state.take_unannounced());
+        // A Stop that keeps its text there says so by itself.
+        let journal = state.current(0).unwrap();
+        journal.begin(OTHER.into()).unwrap();
+        journal.update(OTHER, 1, "Kept at Stop".into()).unwrap();
+        state.keep(OTHER, 0).unwrap();
+        assert!(!state.take_unannounced());
+        assert_eq!(state.journal().unwrap().recovered.len(), 2);
+        assert!(!active.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_finished_dictation_is_never_kept_as_voco_ends() {
+        let root = root();
+        let path = root.join("voco/crash-recovery/active.json");
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Typed in full".into()).unwrap();
+        // A directory in its place makes the delete fail, even for root.
+        let typed = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(state.finish(ID, 0).is_err());
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, typed).unwrap();
+        state.close();
+        assert!(!path.exists());
         assert!(Journal::open(&root).unwrap().recovered.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
@@ -605,6 +758,62 @@ mod tests {
         );
         state.finish(OTHER, 2).unwrap();
         assert_eq!(Journal::open(&root).unwrap().recovered[0].id, ID);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_next_dictation_never_replaces_text_that_could_not_move_to_review() {
+        let root = root();
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Cut short".into()).unwrap();
+        // A directory in Review's place makes the move fail, even for root. An
+        // empty checkpoint could still be saved, as on a disk that is nearly full.
+        let blocker = root.join("voco/crash-recovery/recovered.json");
+        fs::create_dir(&blocker).unwrap();
+        let mut state = opened(&root);
+        assert!(state.current(0).unwrap().begin(OTHER.into()).is_err());
+        assert!(!state.take_unannounced());
+        fs::remove_dir(&blocker).unwrap();
+        state.current(0).unwrap().begin(OTHER.into()).unwrap();
+        let recovered = &state.journal().unwrap().recovered;
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].text, "Cut short");
+        assert!(state.take_unannounced());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_window_that_died_says_whether_its_words_are_in_review() {
+        let root = root();
+        let mut state = opened(&root);
+        for (epoch, replaced_first) in [(1, false), (2, true)] {
+            let journal = state.current(epoch - 1).unwrap();
+            // Nothing had been recognized: Review has nothing new.
+            journal.begin(ID.into()).unwrap();
+            assert!(!state.window_died());
+            let id = format!("{epoch:08}-1111-1111-1111-111111111111");
+            let journal = state.current(epoch - 1).unwrap();
+            journal.begin(id.clone()).unwrap();
+            journal.update(&id, 1, "Not typed yet".into()).unwrap();
+            // The next page may take over before or after the notice.
+            if replaced_first {
+                state.renderer_restarted(epoch).unwrap();
+            }
+            assert!(state.window_died());
+            assert_eq!(state.journal().unwrap().recovered[0].id, id);
+            state.renderer_restarted(epoch).unwrap();
+            assert!(!state.take_unannounced());
+        }
+        // A text that couldn't be moved isn't there to choose.
+        let journal = state.current(2).unwrap();
+        journal.begin(OTHER.into()).unwrap();
+        journal.update(OTHER, 1, "Left behind".into()).unwrap();
+        let blocker = root.join("voco/crash-recovery/pending.tmp");
+        fs::create_dir(&blocker).unwrap();
+        assert!(!state.window_died());
+        fs::remove_dir(&blocker).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 

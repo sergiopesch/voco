@@ -47,7 +47,7 @@ appear where you are typing, while you speak.
 - **Stays out of the way** in the system tray, or in the GNOME top bar with live
   microphone bars. It starts when you sign in, unless you turn that off.
 - **Keeps your words.** If a paste fails, VOCO copies the rest of your words to
-  the clipboard. If VOCO closes unexpectedly, Review gives your text back.
+  the clipboard. If VOCO closes while you dictate, Review gives your text back.
 
 ## Get started
 
