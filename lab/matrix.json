@@ -1,118 +1,56 @@
 [
  {
-  "name": "Sway sanitizer 1",
+  "name": "Sway valgrind 1",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 2,
-  "minutes": 35,
-  "asan": 1
+  "minutes": 50,
+  "valgrind": 1
  },
  {
-  "name": "Sway sanitizer 2",
+  "name": "Sway valgrind 2",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 1,
-  "minutes": 35,
-  "asan": 1
+  "minutes": 50,
+  "valgrind": 1
  },
  {
-  "name": "Sway sanitizer 3",
+  "name": "Sway valgrind 3",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 2,
-  "minutes": 35,
-  "asan": 1
+  "minutes": 50,
+  "valgrind": 1
  },
  {
-  "name": "Sway sanitizer 4",
+  "name": "Sway valgrind 4",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 1,
-  "minutes": 35,
-  "asan": 1
+  "minutes": 50,
+  "valgrind": 1
  },
  {
-  "name": "Sway checked 1",
+  "name": "Sway valgrind 5",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 2,
-  "minutes": 35,
-  "check": 1
+  "minutes": 50,
+  "valgrind": 1
  },
  {
-  "name": "Sway checked 2",
+  "name": "Sway valgrind 6",
   "distro": "debian13",
   "session": "wayland",
   "desktop": "sway",
   "stress": 1,
-  "minutes": 35,
-  "check": 1
- },
- {
-  "name": "Sway checked 3",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 2,
-  "minutes": 35,
-  "check": 1
- },
- {
-  "name": "Sway checked 4",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35,
-  "check": 1
- },
- {
-  "name": "Sway symbols 1",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 2,
-  "minutes": 35
- },
- {
-  "name": "Sway symbols 2",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35
- },
- {
-  "name": "Sway symbols 3",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 2,
-  "minutes": 35
- },
- {
-  "name": "Sway symbols 4",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 35
- },
- {
-  "name": "Snap Ubuntu 24.04 GNOME Wayland",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "package": "snap"
- },
- {
-  "name": "Snap Ubuntu 26.04 GNOME Wayland",
-  "distro": "ubuntu2604",
-  "session": "wayland",
-  "package": "snap"
+  "minutes": 50,
+  "valgrind": 1
  }
 ]

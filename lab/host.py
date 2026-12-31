@@ -291,7 +291,7 @@ def suite(label, targets, toggle=toggle_key, clips=(SHORT, LONGER, ["1919-142785
 
 
 # ── The person's journey ────────────────────────────────────────────────
-def voco_pid(): return me("pgrep -x voco | head -1")[1]
+def voco_pid(): return me("pgrep -x voco | head -1 | grep . || pgrep -o -f '^/usr/bin/valgrind.* voco$'")[1]
 def quit_voco(): me("pkill -x voco"); wait("VOCO to quit", lambda: not voco_pid(), 15)
 def launch(entry="/usr/share/applications/VOCO.desktop", seconds=20):
     # gio exits at once; without KillMode=process systemd would then end VOCO with it.
@@ -491,9 +491,13 @@ def stress():
     copy = lambda a, b: subprocess.run(["scp", "-q", *[x if x != "-p" else "-P" for x in SSH[1:]], str(a), f"{b}"], check=True)
     if LAB.get("asan"):
         copy(f"{REPO}/out/voco-asan", "root@127.0.0.1:/root/voco-asan"); sh("install -m755 /root/voco-asan /usr/bin/voco; rm /root/voco-asan; apt-get install -yq --no-install-recommends llvm >/dev/null 2>&1", timeout=400)
-    env = "ASAN_OPTIONS=detect_leaks=0:detect_odr_violation=0:quarantine_size_mb=512:abort_on_error=1:symbolize=1" if LAB.get("asan") else "MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.check=3 LD_PRELOAD=libc_malloc_debug.so.0" if LAB.get("check") else "A=1"
+    if LAB.get("valgrind"):
+        subprocess.run(["gcc", "-shared", "-fPIC", "-O1", f"{REPO}/lab/guest/noseccomp.c", "-o", str(W / "noseccomp.so"), "-ldl"], check=True)
+        copy(W / "noseccomp.so", "root@127.0.0.1:/usr/local/lib/noseccomp.so"); sh("apt-get install -yq --no-install-recommends valgrind libc6-dbg >/dev/null 2>&1; valgrind --version", timeout=400, quiet=False)
+    env = "LD_PRELOAD=/usr/local/lib/noseccomp.so" if LAB.get("valgrind") else "ASAN_OPTIONS=detect_leaks=0:detect_odr_violation=0:quarantine_size_mb=512:abort_on_error=1:symbolize=1" if LAB.get("asan") else "MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.check=3 LD_PRELOAD=libc_malloc_debug.so.0" if LAB.get("check") else "A=1"
+    tool = "valgrind --log-file=/home/tester/valgrind.%p --num-callers=30 --max-stackframe=4000000 --fair-sched=yes --error-limit=no" if LAB.get("valgrind") else ""
     # The tray library's fallback for a desktop without a tray host reads past an array, so the bar comes first.
-    (W / "start-voco").write_text(f"#!/bin/bash\nsleep 6\n{env} VOCO_PERFORMANCE_LOG=1 RUST_LOG=info voco >> ~/voco.log 2>&1\necho \"voco ended with $?\" >> ~/voco.log\n"); (W / "start-voco").chmod(0o755)
+    (W / "start-voco").write_text(f"#!/bin/bash\nsleep 6\n{env} VOCO_PERFORMANCE_LOG=1 RUST_LOG=info {tool} voco >> ~/voco.log 2>&1\necho \"voco ended with $?\" >> ~/voco.log\n"); (W / "start-voco").chmod(0o755)
     copy(W / "start-voco", "tester@127.0.0.1:start-voco"); sh("sync; cat ~/start-voco", "tester", quiet=False)
     restart(); wait("VOCO", voco_pid, 90); wait("worker", worker_ready, 90); time.sleep(8); first = voco_pid()
     log("voco runs with", sh(f"tr '\\0' '\\n' < /proc/{first}/environ | grep -E '^(ASAN|MALLOC|LD_|GLIBC)'")[1])
@@ -509,6 +513,8 @@ def stress():
     alive = voco_pid() == first
     check(f"VOCO outlives {n} long dictations", alive and not bad, f"alive={alive} bad={bad}")
     if not alive: q.shot("ended")
+    sh("tail -n +7 $(ls -S ~tester/valgrind.* | head -1) | grep -v Warning | head -400 | cut -c1-200", quiet=False, timeout=60, keep=60000) if LAB.get("valgrind") else None
+    sh(r"""f=$(find ~tester/.local/state/voco -name performance.jsonl); tail -c 3000000 $f | grep -vE 'resource_sample|audio_level' | cut -c1-420 | sed -E 's/"(run_id|schema|stream_session_hash|writer_observed_us|dropped_events|clock_domain|destination_content_observation|sample_observation_scope)":[^,}]*,?//g' | tail -160""", quiet=False, timeout=60, keep=60000)
     for c in ("tail -170 ~tester/voco.log | cut -c1-240", "tail -60 ~tester/session.log", "tail -40 /root/trace", "coredumpctl list --no-pager | tail", "coredumpctl info --no-pager | head -150", "dmesg | grep -v audit | tail", "journalctl -b --no-pager | grep -iE 'voco|sway|oom|killed' | tail -40"):
         sh(c, quiet=False, timeout=200, keep=30000)
     if not alive: sh("DEBUGINFOD_URLS=https://debuginfod.debian.net coredumpctl gdb -A '-batch -iex \"set debuginfod enabled on\" -ex \"thread apply all bt 25\"' 2>/dev/null | tail -330 | cut -c1-260", quiet=False, timeout=900, keep=60000)
