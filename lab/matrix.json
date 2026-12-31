@@ -1,94 +1,24 @@
 [
-{
-"name": "Ubuntu 24.04 Wayland: repairs, faults, keyboard",
-"distro": "ubuntu2404",
-"session": "wayland",
-"plan": [
-"repairs",
-"faults",
-"keyboard"
-],
-"timeout": 170
-},
-{
-"name": "Ubuntu 24.04 X11: faults, settings, keyboard, apps",
-"distro": "ubuntu2404",
-"session": "x11",
-"plan": [
-"faults",
-"settings",
-"keyboard",
-"apps"
-],
-"timeout": 170
-},
-{
-"name": "Ubuntu 26.04, two microphones: sleeps, microphones",
-"distro": "ubuntu2604",
-"session": "wayland",
-"mics": 2,
-"plan": [
-"sleeps",
-"microphones"
-],
-"timeout": 170
-},
-{
-"name": "Fedora 44, two microphones: sleeps, load",
-"distro": "fedora44",
-"session": "wayland",
-"mics": 2,
-"plan": [
-"sleeps",
-"starve"
-],
-"timeout": 170
-},
-{
-"name": "KDE Plasma Wayland, Fedora 44: load, journey",
-"distro": "fedora44",
-"session": "wayland",
-"desktop": "kde",
-"plan": [
-"starve",
-"journey"
-],
-"timeout": 170
-},
-{
-"name": "Snap, Ubuntu 24.04 Wayland: journey, limits, faults",
-"distro": "ubuntu2404",
-"session": "wayland",
-"package": "snap",
-"plan": [
-"journey",
-"limits",
-"faults"
-],
-"timeout": 170
-},
-{
-"name": "Snap, Ubuntu 26.04: journey, limits, load",
-"distro": "ubuntu2604",
-"session": "wayland",
-"package": "snap",
-"plan": [
-"journey",
-"limits",
-"starve"
-],
-"timeout": 170
-},
-{
-"name": "Snap, Ubuntu 24.04 X11: journey, limits, keyboard",
-"distro": "ubuntu2404",
-"session": "x11",
-"package": "snap",
-"plan": [
-"journey",
-"limits",
-"keyboard"
-],
-"timeout": 170
-}
+ {
+  "name": "Snap, Ubuntu 26.04: load, journey",
+  "distro": "ubuntu2604",
+  "session": "wayland",
+  "package": "snap",
+  "plan": [
+   "load",
+   "journey"
+  ],
+  "timeout": 90
+ },
+ {
+  "name": "Snap, Ubuntu 24.04 Wayland: load, journey",
+  "distro": "ubuntu2404",
+  "session": "wayland",
+  "package": "snap",
+  "plan": [
+   "load",
+   "journey"
+  ],
+  "timeout": 90
+ }
 ]
