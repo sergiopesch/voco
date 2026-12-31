@@ -227,11 +227,10 @@ fn login_to_follow(
 ) -> Watch<String> {
     match binding {
         Binding::Bound(origin) => Watch::Ready(origin.path.clone()),
-        Binding::Unresolved => Watch::Later,
-        Binding::Refused => match screen_login(sessions, uid, hint) {
+        Binding::Unresolved | Binding::Refused => match screen_login(sessions, uid, hint) {
             Ok(Some(path)) => Watch::Ready(path),
-            Ok(None) => Watch::Never,
-            Err(_) => Watch::Later,
+            Ok(None) if *binding == Binding::Refused => Watch::Never,
+            Ok(None) | Err(_) => Watch::Later,
         },
     }
 }
@@ -239,7 +238,9 @@ fn login_to_follow(
 /// The user's graphical login that VOCO's window is in, wherever it is: the
 /// one VOCO runs in, as in an X11 desktop over RDP, which has no seat; else
 /// the one its session ID names; else, for a VOCO started over SSH or with an
-/// earlier login's ID, the only one there is. None when two could be it.
+/// earlier login's ID, the only one there is. Without a graphical login it is
+/// the only local console's, where a compositor such as Sway was started from
+/// one and VOCO by the user manager. None when two could be it.
 fn screen_login(
     sessions: &impl Sessions,
     uid: u32,
@@ -267,16 +268,22 @@ fn screen_login(
     if logins.len() > MAX_SESSIONS {
         return Ok(None);
     }
-    let mut only = None;
+    let (mut desktops, mut consoles) = (Vec::new(), Vec::new());
     for (_, path) in logins {
-        if let Some(path) = graphical(Ok(path))? {
-            if only.is_some() {
-                return Ok(None);
-            }
-            only = Some(path);
+        match sessions.read(&path) {
+            Ok(session) if session.uid == uid && session.graphical_user() => desktops.push(path),
+            Ok(session) if session.eligible(uid) => consoles.push(path),
+            Ok(_) | Err(LookupError::Missing) => {}
+            Err(error) => return Err(error),
         }
     }
-    Ok(only)
+    let mut logins = if desktops.is_empty() {
+        consoles
+    } else {
+        desktops
+    };
+    let last = logins.pop();
+    Ok(last.filter(|_| logins.is_empty()))
 }
 
 static BINDING: Mutex<Binding> = Mutex::new(Binding::Unresolved);
@@ -1852,6 +1859,40 @@ mod tests {
         assert_eq!(
             login_to_follow(&Binding::Refused, &f, 1000, None),
             Watch::Later
+        );
+    }
+
+    #[test]
+    fn the_console_a_compositor_runs_in_is_followed_from_the_user_manager() {
+        // Sway started from a text console, and VOCO by the user manager,
+        // whose environment names no login: keys bind nothing, as before.
+        let mut f = Fixture::new();
+        let console = f.add("console", true);
+        f.change(&console, |s| s.kind = "tty".into());
+        let ssh = f.add("ssh", true);
+        f.change(&ssh, |s| {
+            s.kind = "tty".into();
+            s.remote = true;
+            s.seat.clear();
+        });
+        let expected = (Binding::Unresolved, Watch::Ready(console.clone()));
+        assert_eq!(followed(&f, None), expected);
+        // With a second console, or one logind doesn't answer for, VOCO asks
+        // again: either could be the one.
+        let other = f.add("other", true);
+        f.change(&other, |s| s.kind = "tty".into());
+        assert_eq!(followed(&f, None), (Binding::Unresolved, Watch::Later));
+        f.sessions
+            .get_mut()
+            .insert(other, Err(LookupError::Unavailable));
+        assert_eq!(followed(&f, None).1, Watch::Later);
+        // A graphical login is always the one, whatever else is logged in.
+        let desktop = f.add("desktop", true);
+        f.process = Ok(ssh);
+        f.sessions.get_mut().remove("/session/other");
+        assert_eq!(
+            followed(&f, None),
+            (Binding::Refused, Watch::Ready(desktop))
         );
     }
 

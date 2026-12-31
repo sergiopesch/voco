@@ -673,7 +673,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   there. So follow the lock of the graphical login VOCO runs in, else of the
   one its session ID names, else of the user's only graphical login, and never
   bind that login for keys. With two that could be it VOCO follows neither and
-  logs that.
+  logs that. Without a graphical login follow the user's only console on seat0:
+  a compositor such as Sway was started from it, and a VOCO the user manager
+  started, whose environment names no login, binds nothing there.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event
