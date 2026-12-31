@@ -174,6 +174,8 @@ pub fn admit_toggle(last: &AtomicI64, pressed: i64, debounce_ms: i64) -> bool {
 /// That also takes a press this soon after a held key's last repeat for one,
 /// which only has to be pressed again; a late repeat taken for a press would
 /// start or stop a dictation by itself.
+/// A keyboard set to repeat more slowly than this toggles at each repeat: no
+/// timing tells those from presses without making every press wait as long.
 pub const COMMAND_TRAIN: Duration = Duration::from_millis(150);
 
 /// How long after a `voco --toggle` a paste takes the shortcut's modifier for
@@ -192,7 +194,8 @@ pub fn command_modifier_held(last: Option<Instant>, now: Instant) -> Option<bool
 }
 /// After this long without a `voco --toggle`, the next is a press: a key
 /// still held would have repeated, since keyboards wait far less than this
-/// before the first repeat, 500 to 660 ms by default.
+/// before the first repeat, 500 to 660 ms by default. Where one is set to wait
+/// as long, its first repeat toggles.
 const COMMAND_QUIET: Duration = Duration::from_secs(2);
 
 /// What one `voco --toggle` is, outside the snap.
@@ -405,15 +408,30 @@ mod tests {
     }
 
     #[test]
-    fn a_held_command_key_toggles_once_at_any_desktop_repeat_timing() {
-        // GNOME's defaults, then KDE's and Sway's, then a slow and a fast keyboard.
-        for (delay, interval) in [(500, 30), (600, 40), (660, 40), (1000, 100), (200, 20)] {
+    fn a_held_command_key_toggles_once_within_the_repeat_timing_vocos_docs_name() {
+        // GNOME's defaults, then KDE's and Sway's, then a slow and a fast
+        // keyboard, then the slowest repeat and the longest delay that count.
+        for (delay, interval) in [
+            (500, 30),
+            (600, 40),
+            (660, 40),
+            (1000, 100),
+            (200, 20),
+            (660, 149),
+            (1_999, 30),
+        ] {
             assert_eq!(
                 command_toggles(&held(0, delay, interval, 3_000)),
                 [0],
                 "{delay} ms, then every {interval} ms"
             );
         }
+        // Beyond them each repeat, or the first, reads as a press.
+        assert_eq!(
+            command_toggles(&held(0, 500, 150, 1_000)),
+            [0, 650, 800, 950, 1_100]
+        );
+        assert_eq!(command_toggles(&held(0, 2_000, 30, 3_000)), [0, 2_000]);
     }
 
     #[test]

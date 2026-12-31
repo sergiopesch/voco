@@ -174,7 +174,9 @@ OneHeldKey ==
   /\ Gap(2) < Quiet
   /\ \A i \in 3..Len(calls) : Gap(i) < Train
 
-(* However long it is held, and however late its timer runs, it toggles once. *)
+(* However long it is held, and however late its timer runs, it toggles once.
+   A keyboard that repeats more slowly than Train, or first after Quiet, is
+   outside this: each such repeat is taken for a press. *)
 HeldKeyTogglesOnce == OneHeldKey => Sum(toggles) = 1
 
 (* Taps: calls Train or more apart, the last one decided. *)

@@ -272,7 +272,9 @@ instead.
 VOCO, doesn't report whether recording started, and exits 1 with "Could not
 reach VOCO's private control socket" when VOCO isn't running. A desktop runs
 the command again for each repeat while the key is held; VOCO takes those
-for what they are, so one press toggles once however long you hold it. A press
+for what they are, so one press toggles once however long you hold it, unless
+your keyboard is set to repeat fewer than seven times a second or to wait 2
+seconds or more before it does. A press
 within 2 seconds of the last takes effect 150 ms later, the time VOCO needs to
 tell it from a repeat. Where VOCO can read neither the keyboards nor the GNOME
 panel, a paste waits until 400 ms after the last run of the command, so a
