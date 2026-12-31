@@ -1240,7 +1240,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictation and closes any portal session when it reads the origin locked or
   no longer active. Until `login-session-observe` is
   connected, both checks reject (`no-mutation`), on X11 as on Wayland, and
-  Start is refused with the `snap connect` remedy.
+  Start is refused with the `snap connect` remedy. AppArmor logs each read it
+  refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
+  every ten seconds, and at each check, whether the plug is back.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left
