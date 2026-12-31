@@ -12,17 +12,20 @@
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
 //! as a helper's XTEST keys did.
 
+use std::cell::Cell;
 use std::sync::{Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use evdev::KeyCode;
 use x11rb::connection::Connection;
+use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     ConnectionExt as _, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
+use crate::key_filters::KeyFilters;
 use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP, NO_SHIFT};
 
 /// The keysyms of the two keys of a paste, and of the other Shift key.
@@ -33,14 +36,16 @@ const INSERT: u32 = 0xff63;
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
 pub const NO_XTEST: &str =
     "This X server has no XTEST extension, so VOCO can't send the paste keys.";
+const NO_SHIFT_DOWN: &str = "The X server ignored VOCO's Shift key, so VOCO sent no paste keys.";
 
 /// Why a paste gesture typed nothing, or may have typed something.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PasteError {
     /// No key was sent: the X server doesn't answer, or can't take the keys.
     NoMutation(String),
-    /// No Insert was sent: a modifier went down under VOCO's Shift, which
-    /// came back up alone. The text goes again once the modifier is up.
+    /// No Insert was sent: a modifier went down under VOCO's Shift, or the
+    /// server ignored that Shift. It came back up alone, and the text goes
+    /// again.
     HeldBack(String),
     /// A key may have gone out.
     Uncertain(String),
@@ -141,6 +146,27 @@ impl Server {
         Some(codes)
     }
 
+    /// What the server's own Slow Keys and Bounce Keys ask of a key press.
+    fn key_filters(&self) -> Option<KeyFilters> {
+        use xkb::BoolCtrl;
+        // The server answers nothing of this extension before it is asked for.
+        self.connection.xkb_use_extension(1, 0).ok()?.reply().ok()?;
+        let controls = self
+            .connection
+            .xkb_get_controls(xkb::ID::USE_CORE_KBD.into())
+            .ok()?
+            .reply()
+            .ok()?;
+        let on = |control: BoolCtrl, delay: u16| {
+            (u32::from(controls.enabled_controls & control) != 0)
+                .then(|| Duration::from_millis(delay.into()))
+        };
+        Some(KeyFilters {
+            slow: on(BoolCtrl::SLOW_KEYS, controls.slow_keys_delay),
+            bounce: on(BoolCtrl::BOUNCE_KEYS, controls.debounce_delay),
+        })
+    }
+
     /// One key event, answered by the server before this returns.
     fn key(&self, keycode: u8, pressed: bool) -> Result<(), String> {
         let kind = if pressed {
@@ -168,6 +194,18 @@ pub fn modifiers_held() -> Option<bool> {
         *server = None;
     }
     mask.map(holds_modifier)
+}
+
+/// The X server's Slow Keys and Bounce Keys. None on where it doesn't say.
+pub fn key_filters() -> KeyFilters {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    server
+        .as_ref()
+        .and_then(Server::key_filters)
+        .unwrap_or_default()
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -215,6 +253,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         *server = None;
         return Err(PasteError::NoMutation(NO_SHIFT.into()));
     };
+    let no_shift = Cell::new(false);
     let result = gesture(
         KeyCode::KEY_LEFTSHIFT,
         |key, value| {
@@ -225,12 +264,22 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
             };
             connected.key(keycode, value == 1)
         },
-        // Read after VOCO's own Shift went down, so Shift itself says nothing.
-        || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
+        // Read after VOCO's own Shift went down. The server takes each key
+        // without an error, also one that Slow Keys or Bounce Keys ignores:
+        // without that Shift the app would get a plain Insert, or nothing.
+        || {
+            let mask = connected.mask();
+            no_shift.set(mask.is_some_and(|mask| u16::from(mask & KeyButMask::SHIFT) == 0));
+            let held = mask.map(|mask| no_shift.get() || breaks_the_chord(mask));
+            crate::insertion::any_held(also_held(), held)
+        },
         |_| gap(),
     );
     match result {
         Ok(inserted) => Ok(inserted),
+        Err(GestureError::HeldBack(_)) if no_shift.get() => {
+            Err(PasteError::HeldBack(NO_SHIFT_DOWN.into()))
+        }
         Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),
         Err(GestureError::NoMutation(message)) => Err(PasteError::NoMutation(message)),
         Err(GestureError::Uncertain(message)) => {
@@ -385,7 +434,7 @@ mod tests {
 
     /// The keys `app`'s window got within `wait`: whether each is a press,
     /// its keycode, and whether Shift was down before it.
-    fn keys_seen(app: &Server, wait: std::time::Duration) -> Vec<(bool, u8, bool)> {
+    fn keys_seen(app: &Server, wait: Duration) -> Vec<(bool, u8, bool)> {
         use x11rb::protocol::Event;
         std::thread::sleep(wait);
         app.connection.get_input_focus().unwrap().reply().unwrap();
@@ -427,7 +476,7 @@ mod tests {
         focused_window(&app);
         let checked = check();
         let pasted = paste_with(|| Some(false), || std::thread::sleep(KEY_GAP));
-        let seen = keys_seen(&app, std::time::Duration::from_millis(100));
+        let seen = keys_seen(&app, Duration::from_millis(100));
         remap(SHIFT_L);
         assert_eq!(checked, Ok(()));
         assert!(pasted.is_ok(), "{pasted:?}");
@@ -441,5 +490,86 @@ mod tests {
                 (false, right, true),
             ]
         );
+    }
+
+    /// Turns on the server's Slow Keys or Bounce Keys, at 300 ms, as a
+    /// desktop's accessibility settings do, or with none both off.
+    fn filter_keys(app: &Server, on: xkb::BoolCtrl) {
+        use x11rb::connection::RequestConnection;
+        use xkb::{BoolCtrl, Control};
+        let xkb = &app.connection;
+        xkb.xkb_use_extension(1, 0).unwrap().reply().unwrap();
+        xkb.send_trait_request_without_reply(xkb::SetControlsRequest {
+            device_spec: xkb::ID::USE_CORE_KBD.into(),
+            affect_enabled_controls: BoolCtrl::SLOW_KEYS | BoolCtrl::BOUNCE_KEYS,
+            enabled_controls: on,
+            change_controls: Control::CONTROLS_ENABLED | Control::from(u32::from(on)),
+            slow_keys_delay: 300,
+            debounce_delay: 300,
+            ..Default::default()
+        })
+        .unwrap()
+        .check()
+        .unwrap();
+    }
+
+    /// The real server with Slow Keys on, which takes each key without an
+    /// error and lets none through.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_paste_that_slow_keys_drops_is_not_counted_as_typed_by_a_real_server() {
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let app = connect().expect("a second connection to the X server");
+        focused_window(&app);
+        assert_eq!(key_filters(), KeyFilters::default());
+        filter_keys(&app, xkb::BoolCtrl::SLOW_KEYS);
+        let filters = key_filters();
+        let pasted = paste_with(|| Some(false), || std::thread::sleep(KEY_GAP));
+        let seen = keys_seen(&app, Duration::from_millis(500));
+        filter_keys(&app, xkb::BoolCtrl::default());
+        assert_eq!(seen, []);
+        assert_eq!(pasted, Err(PasteError::HeldBack(NO_SHIFT_DOWN.into())));
+        // So the check before a paste, and before a dictation, names it.
+        assert_eq!(filters.slow, Some(Duration::from_millis(300)));
+        assert_eq!(filters.bounce, None);
+        assert!(filters.check().is_err());
+    }
+
+    /// The real server with Bounce Keys on, which ignores the Shift of a paste
+    /// that comes soon after another.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_shift_that_bounce_keys_ignores_gets_no_insert_from_a_real_server() {
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let app = connect().expect("a second connection to the X server");
+        let [insert] = app.keycodes([INSERT]).expect("an Insert key");
+        focused_window(&app);
+        filter_keys(&app, xkb::BoolCtrl::BOUNCE_KEYS);
+        let filters = key_filters();
+        let paste = || paste_with(|| Some(false), || std::thread::sleep(KEY_GAP));
+        let first = paste();
+        let whole = keys_seen(&app, Duration::from_millis(160));
+        let second = paste();
+        let rest = keys_seen(&app, Duration::from_millis(100));
+        // After the delay, as the next copy waits, a paste is whole again.
+        let bounce = filters.bounce.expect("Bounce Keys is on");
+        std::thread::sleep(bounce);
+        let third = paste();
+        let again = keys_seen(&app, Duration::from_millis(100));
+        filter_keys(&app, xkb::BoolCtrl::default());
+        assert!(first.is_ok(), "{first:?}");
+        assert!(whole.contains(&(true, insert, true)), "{whole:?}");
+        assert!(!rest.iter().any(|key| key.1 == insert), "{rest:?}");
+        assert_eq!(second, Err(PasteError::HeldBack(NO_SHIFT_DOWN.into())));
+        assert_eq!(bounce, Duration::from_millis(300));
+        assert_eq!(filters.check(), Ok(()));
+        assert!(third.is_ok(), "{third:?}");
+        assert!(again.contains(&(true, insert, true)), "{again:?}");
     }
 }

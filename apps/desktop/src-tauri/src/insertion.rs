@@ -3,6 +3,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::key_filters::KeyFilters;
 use crate::process_runner;
 use crate::selection_owner::{OwnerError, Selection, SelectionOwners};
 
@@ -431,6 +432,9 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
         held,
         cinnamon,
     );
+    if let Some(bounce) = key_filters(preflight.session).bounce {
+        *last_paste = settle_past_bounce(last_paste.take(), Instant::now() + bounce);
+    }
     let (clipboard_ms, keyboard_ms, read) = result?;
     Ok(InsertionResult {
         paste_metrics: PasteMetrics {
@@ -495,6 +499,17 @@ fn settle_from(
         Some(PasteRead::Read(read)) if cinnamon => read.inserted + READ_TIMEOUT,
         Some(PasteRead::Read(_) | PasteRead::None) => return None,
         Some(PasteRead::Unobserved) | None => Instant::now() + PASTE_SETTLE,
+    };
+    Some(Unread { ready, held })
+}
+
+/// With Bounce Keys on, the desktop ignores VOCO's Shift when it goes down
+/// again before `until`, and the app would get a plain Insert: the next copy
+/// waits for that too. It is counted from after the paste, when Shift is up.
+fn settle_past_bounce(unread: Option<Unread>, until: Instant) -> Option<Unread> {
+    let (ready, held) = match unread {
+        Some(unread) => (unread.ready.max(until), unread.held),
+        None => (until, None),
     };
     Some(Unread { ready, held })
 }
@@ -1134,9 +1149,12 @@ fn input_preflight() -> InputPreflight {
         session_kind(),
         desktop_clipboard_helper(),
         command_available,
-        |session| match session {
-            SessionKind::Wayland => wayland_keyboard(),
-            _ => x11_keyboard_ready(),
+        |session| {
+            match session {
+                SessionKind::Wayland => wayland_keyboard(),
+                _ => x11_keyboard_ready(),
+            }?;
+            key_filters(session).check()
         },
     );
     // Until login-session-observe is connected the snap can't check the session
@@ -1152,6 +1170,24 @@ fn input_preflight() -> InputPreflight {
         }
     }
     preflight
+}
+
+/// The desktop's Slow Keys and Bounce Keys, where VOCO can read them: on X11,
+/// and on GNOME Wayland whichever keyboard types there.
+#[cfg(target_os = "linux")]
+fn key_filters(session: SessionKind) -> KeyFilters {
+    match session {
+        SessionKind::X11OrOther => crate::x11_keyboard::key_filters(),
+        SessionKind::Wayland if crate::is_gnome_desktop(&crate::current_desktop()) => {
+            crate::key_filters::gnome()
+        }
+        _ => KeyFilters::default(),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn key_filters(_session: SessionKind) -> KeyFilters {
+    KeyFilters::default()
 }
 
 /// Whether the X server can take VOCO's paste keys; no key is sent.
@@ -1571,6 +1607,28 @@ mod tests {
         let unobserved = settle_from(Some(PasteRead::Unobserved), None, true);
         assert!(settle(unobserved.as_ref()) >= PASTE_SETTLE.as_millis() as u64 - 1);
         assert!(started.elapsed() >= PASTE_SETTLE);
+    }
+
+    #[test]
+    fn with_bounce_keys_on_the_next_copy_also_waits_until_shift_counts_again() {
+        let now = Instant::now();
+        let bounce = now + Duration::from_millis(300);
+        // The app had read the paste, so nothing else was left to wait for.
+        let read = settle_from(Some(PasteRead::None), None, false);
+        assert!(read.is_none());
+        assert_eq!(settle_past_bounce(read, bounce).unwrap().ready, bounce);
+        // A longer wait stays, a shorter one gives way.
+        let unread = |ready| Some(Unread { ready, held: None });
+        let later = now + Duration::from_millis(400);
+        for (ready, until) in [(later, later), (now, bounce)] {
+            assert_eq!(
+                settle_past_bounce(unread(ready), bounce).unwrap().ready,
+                until
+            );
+        }
+        let started = Instant::now();
+        settle(settle_past_bounce(None, bounce).as_ref());
+        assert!(Instant::now() >= bounce && started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]

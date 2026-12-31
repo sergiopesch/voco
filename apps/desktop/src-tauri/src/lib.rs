@@ -24,6 +24,7 @@ mod hotkey_trace;
 mod hyprland_keys;
 mod ibus_shortcut;
 mod insertion;
+mod key_filters;
 #[cfg(target_os = "linux")]
 mod kwin_keystate;
 #[cfg(target_os = "linux")]

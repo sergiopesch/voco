@@ -234,7 +234,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 
 1. VOCO checks the clipboard helper, plus an X server that takes XTEST keys on
    X11 or, on Wayland, access to `/dev/uinput` (in the snap, the companion or
-   GNOME's permission to type). It then picks the keyboard (`PasteKeys`): XTEST
+   GNOME's permission to type). On X11 and GNOME Wayland it also checks that
+   Slow Keys is off, since the desktop would ignore its short key presses
+   (`key_filters.rs`). It then picks the keyboard (`PasteKeys`): XTEST
    on X11; on Wayland the GNOME companion's while it's attached and its loaded
    copy asks VOCO for work, otherwise in the snap GNOME's RemoteDesktop portal,
    otherwise Hyprland's own keys or VOCO's keyboard in Sway, otherwise its own
@@ -250,6 +252,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
    told from the app's, and a read only lengthens the wait. Where xclip can't
    tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
+   With Bounce Keys on, on X11 and GNOME Wayland, it also waits until that
+   setting's delay has passed after the paste, or the desktop would ignore the
+   next Shift and the app get a plain Insert.
 4. Just before the copy it checks that the screen isn't locked and the session
    is still active, and again just before the keys. It copies the text to
    CLIPBOARD, then PRIMARY. PRIMARY is best effort; a

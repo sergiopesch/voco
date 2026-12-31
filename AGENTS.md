@@ -602,6 +602,17 @@ and the update check. [The snap](#the-snap) lists its rules.
   Compose key, doesn't count: xterm pastes nothing with it. A key that fails
   after Shift went out is uncertain, and VOCO then releases Shift and drops the
   connection.
+- Slow Keys and Bounce Keys make a desktop ignore key presses, VOCO's too, on
+  every route, while each key counts as sent. VOCO reads them (`key_filters.rs`)
+  where it can: the X server's own controls on X11 and
+  `org.gnome.desktop.a11y.keyboard` on GNOME Wayland. With Slow Keys on, no key
+  as short as VOCO's reaches the app, so the paste check refuses Start, and each
+  paste before its copy, and names the setting; never hold the keys longer for
+  it. With Bounce Keys on, a Shift pressed within the delay after the last
+  paste's is ignored and the app gets a plain Insert, so the next copy waits
+  out the delay first. Nobody else waits. On X11 the read just before Insert
+  also sends no Insert when the server has no Shift down: `no-mutation`, the
+  text pending.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with
