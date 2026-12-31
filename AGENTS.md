@@ -662,7 +662,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   can't undo a newer change: an origin that isn't active yet when VOCO starts
   counts as away only until logind says it is. While logind doesn't answer,
   or the origin isn't bound yet, keep trying, up to every 30 s. A logind that
-  answers without `LockedHint` reads as unlocked.
+  answers without `LockedHint` reads as unlocked. A login refused for keys is
+  still followed for its lock where VOCO can name it (`followed`): one that is
+  remote or on another seat, as an xrdp or VNC desktop is, and the person's
+  only graphical login where `XDG_SESSION_ID` names none of theirs. Its
+  binding stays refused. An X11 paste asks for no binding, so VOCO kept typing
+  there behind GNOME's and KDE's lock.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event

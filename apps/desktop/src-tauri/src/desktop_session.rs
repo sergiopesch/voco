@@ -382,7 +382,8 @@ type OnAsk = Arc<dyn Fn() + Send + Sync>;
 /// lockers known by their process. `on_stop` runs on the GTK main thread each
 /// time the screen locks, with the name a trace gives what said so. While
 /// logind doesn't answer or the login isn't bound yet, the watch tries again,
-/// waiting up to 30 s between tries; a refused binding has no login to follow.
+/// waiting up to 30 s between tries; a login VOCO can't name has no lock to
+/// follow.
 pub fn watch_lock(on_stop: impl Fn(&'static str) + Send + Sync + 'static) {
     let on_stop = Arc::new(on_stop);
     let asked = on_stop.clone();
@@ -532,14 +533,65 @@ fn bound_session() -> Watch<(gio::DBusConnection, String)> {
         return Watch::Later;
     };
     let mut binding = BINDING.lock().unwrap_or_else(|error| error.into_inner());
-    if *binding == Binding::Unresolved {
-        let uid = unsafe { libc::geteuid() };
-        *binding = resolve(&logind, uid, SESSION_HINT.as_deref()).0;
+    let uid = unsafe { libc::geteuid() };
+    match followed(&logind, &mut binding, uid, SESSION_HINT.as_deref()) {
+        Watch::Ready(path) => Watch::Ready((logind.bus.clone(), path)),
+        Watch::Later => Watch::Later,
+        Watch::Never => Watch::Never,
     }
-    match &*binding {
-        Binding::Bound(origin) => Watch::Ready((logind.bus.clone(), origin.path.clone())),
+}
+
+/// The path of the login whose lock the watch follows, binding the origin
+/// first where no check has yet. One refused for keys is looked for again
+/// without the rules only keys need: wherever its screen is, as for an xrdp or
+/// VNC desktop, and past a session ID that names no login of the person's. An
+/// X11 paste asks for no binding, so VOCO kept typing there behind GNOME's and
+/// KDE's lock. The binding stays refused.
+fn followed(
+    sessions: &impl Sessions,
+    binding: &mut Binding,
+    uid: u32,
+    hint: Option<&str>,
+) -> Watch<String> {
+    if *binding == Binding::Unresolved {
+        *binding = resolve(sessions, uid, hint).0;
+    }
+    match binding {
+        Binding::Bound(origin) => return Watch::Ready(origin.path.clone()),
+        Binding::Unresolved => return Watch::Later,
+        Binding::Refused => {}
+    }
+    let mut found = resolve(&AnySeat(sessions), uid, hint).0;
+    if found == Binding::Refused {
+        found = resolve(&AnySeat(sessions), uid, None).0;
+    }
+    match found {
+        Binding::Bound(origin) => Watch::Ready(origin.path),
         Binding::Unresolved => Watch::Later,
         Binding::Refused => Watch::Never,
+    }
+}
+
+/// The same logins, each read as local and on the keyboard's seat. What
+/// `resolve` finds through it is the login VOCO runs in wherever its screen
+/// is, by the same rules as the origin: for the lock watch, never for keys.
+struct AnySeat<'a, S>(&'a S);
+
+impl<S: Sessions> Sessions for AnySeat<'_, S> {
+    fn for_process(&self) -> Result<String, LookupError> {
+        self.0.for_process()
+    }
+    fn for_id(&self, id: &str) -> Result<String, LookupError> {
+        self.0.for_id(id)
+    }
+    fn for_user(&self, uid: u32) -> Result<Vec<(String, String)>, LookupError> {
+        self.0.for_user(uid)
+    }
+    fn read(&self, path: &str) -> Result<Session, LookupError> {
+        let mut session = self.0.read(path)?;
+        session.remote = false;
+        session.seat = KEYBOARD_SEAT.into();
+        Ok(session)
     }
 }
 
@@ -1742,13 +1794,115 @@ mod tests {
     }
 
     #[test]
+    fn a_login_refused_for_keys_is_still_followed_for_its_lock() {
+        // An xrdp or VNC desktop is remote and has no seat, and a second seat
+        // isn't the keyboard's. No key is bound to either, but an X11 paste
+        // asks for no binding, and GNOME and KDE say they locked nowhere but
+        // in that login's LockedHint.
+        let elsewhere: [fn(&mut Session); 2] = [
+            |s| {
+                s.remote = true;
+                s.seat.clear();
+            },
+            |s| s.seat = "seat1".into(),
+        ];
+        for change in elsewhere {
+            // The login VOCO's process is in, the one its session ID names,
+            // and the user's only graphical one.
+            for (process, hint) in [(true, None), (false, Some("origin")), (false, None)] {
+                let mut f = Fixture::new();
+                let path = f.add("origin", true);
+                f.change(&path, change);
+                if process {
+                    f.process = Ok(path.clone());
+                }
+                let mut binding = Binding::Unresolved;
+                assert!(
+                    matches!(followed(&f, &mut binding, 1000, hint), Watch::Ready(login) if login == path),
+                    "the lock of a login refused for keys was not followed"
+                );
+                // Following binds nothing: every key stays refused.
+                assert_eq!(binding, Binding::Refused);
+                assert!(!binding.check(&f, 1000, hint));
+                // logind not answering is no reason to give up.
+                f.sessions
+                    .get_mut()
+                    .insert(path, Err(LookupError::Unavailable));
+                assert!(matches!(
+                    followed(&f, &mut binding, 1000, hint),
+                    Watch::Later
+                ));
+            }
+        }
+        // A session ID that names no login of the person's, as an old one or
+        // one of logind's own does, leaves their only graphical login, local
+        // or not. Keys stay refused.
+        for remote in [false, true] {
+            let mut f = Fixture::new();
+            let path = f.add("origin", true);
+            f.change(&path, |s| s.remote = remote);
+            let manager = f.add("manager", true);
+            f.change(&manager, |s| {
+                s.kind = "unspecified".into();
+                s.class = "manager".into();
+            });
+            for hint in ["old", "manager"] {
+                let mut binding = Binding::Unresolved;
+                assert!(
+                    matches!(followed(&f, &mut binding, 1000, Some(hint)), Watch::Ready(login) if login == path),
+                    "the lock was not followed for the session ID {hint}"
+                );
+                assert_eq!(binding, Binding::Refused);
+                assert!(!binding.check(&f, 1000, Some(hint)));
+            }
+        }
+        // A login VOCO can't name has no lock to follow: another person's, and
+        // one of two graphical logins, whether or not a session ID is wrong.
+        let mut f = Fixture::new();
+        let path = f.add("origin", true);
+        f.change(&path, |s| s.uid = 1001);
+        f.process = Ok(path);
+        assert!(matches!(
+            followed(&f, &mut Binding::Unresolved, 1000, None),
+            Watch::Never
+        ));
+        let mut f = Fixture::new();
+        f.add("origin", true);
+        let other = f.add("other", true);
+        f.change(&other, |s| s.remote = true);
+        for hint in [None, Some("old")] {
+            assert!(matches!(
+                followed(&f, &mut Binding::Unresolved, 1000, hint),
+                Watch::Never
+            ));
+        }
+        // A bound origin is followed as it always was, and one not found yet
+        // is looked for again.
+        let mut f = Fixture::new();
+        let path = f.add("origin", true);
+        let mut binding = Binding::Unresolved;
+        assert!(
+            matches!(followed(&f, &mut binding, 1000, None), Watch::Ready(login) if login == path)
+        );
+        assert!(matches!(binding, Binding::Bound(_)));
+        let mut f = Fixture::new();
+        f.process = Err(LookupError::Unavailable);
+        let mut binding = Binding::Unresolved;
+        assert!(matches!(
+            followed(&f, &mut binding, 1000, None),
+            Watch::Later
+        ));
+        assert_eq!(binding, Binding::Unresolved);
+    }
+
+    #[test]
     fn the_lock_watch_tries_again_until_the_login_is_bound() {
         let mut tries = [Watch::Later, Watch::Later, Watch::Ready("origin")].into_iter();
         let mut slept = Vec::new();
         let bound = until_bound(|| tries.next().unwrap(), |delay| slept.push(delay));
         assert_eq!(bound, Some("origin"));
         assert_eq!(slept, [Duration::from_secs(1), Duration::from_secs(2)]);
-        // A refused binding has no lock to follow, so nothing waits.
+        // A login VOCO can't name has no lock to follow, so nothing waits.
         let mut slept = Vec::new();
         assert_eq!(
             until_bound(|| Watch::<()>::Never, |delay| slept.push(delay)),

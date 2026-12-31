@@ -321,7 +321,9 @@ only part of its hypothesis. VOCO never restores the previous clipboard.
 `desktop_session.rs` follows the screen lock of the session VOCO started in,
 through logind's `LockedHint` and `Active`: it subscribes to the session's
 changes, then reads both values on the same main context. While logind doesn't
-answer, it keeps trying, up to every 30 s. GNOME and KDE Plasma set
+answer, it keeps trying, up to every 30 s. A session to which VOCO binds no
+keys, as one that is remote or on another seat, is followed too: an X11 paste
+needs no binding. GNOME and KDE Plasma set
 `LockedHint`. A session that is no longer active, after a switch to another
 user or a console or behind light-locker's greeter, counts as locked until it
 is active again. The
