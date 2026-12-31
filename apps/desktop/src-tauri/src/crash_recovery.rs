@@ -367,23 +367,16 @@ impl State {
             .is_some_and(|journal| std::mem::take(&mut journal.unannounced))
     }
 
-    /// Whether the session under way has text that Review would show.
-    fn holds_text(&self) -> bool {
-        self.journal
-            .as_ref()
-            .and_then(|journal| journal.active.as_ref())
-            .is_some_and(|(entry, _)| !entry.text.trim().is_empty())
-    }
-
     /// VOCO is ending. A dictation still running may have words that reached no
     /// app, so its text stays where a crash leaves it, for the next start to
     /// move to Review. Any other leaves nothing.
     fn close(&mut self) {
         self.closed = true;
-        if self.holds_text() {
+        let Some(journal) = self.journal.as_ref() else {
             return;
-        }
-        if let Some(journal) = self.journal.as_ref().filter(|open| open.active.is_some()) {
+        };
+        let active = journal.active.as_ref();
+        if active.is_some_and(|(entry, _)| entry.text.trim().is_empty()) {
             if let Err(error) = journal.remove(ACTIVE) {
                 log::warn!("Crash journal cleanup failed: {error}");
             }
@@ -395,6 +388,15 @@ impl State {
     /// an interruption would delete the text `close` left for the next start.
     fn open_journal(&mut self) -> Option<&mut Journal> {
         self.journal.as_mut().filter(|_| !self.closed)
+    }
+
+    /// The process that ran the window has died, and nothing it began can end.
+    /// Its text goes to Review, and this says whether there was any.
+    fn window_died(&mut self) -> bool {
+        if let Some(Err(error)) = self.open_journal().map(Journal::recover_active) {
+            log::warn!("Interrupted dictation could not be moved to Review: {error}");
+        }
+        self.take_unannounced()
     }
 
     fn renderer_restarted(&mut self, epoch: u64) -> Result<(), String> {
@@ -446,9 +448,10 @@ pub fn clean_exit() {
     state().close();
 }
 
-/// Whether a dictation is under way whose text goes to Review if its window dies.
-pub fn holds_text() -> bool {
-    state().holds_text()
+/// Whether the dictation of a window that died now waits in Review, for the
+/// caller to say.
+pub fn window_died() -> bool {
+    state().window_died()
 }
 
 pub fn renderer_restarted(epoch: u64) -> Result<(), String> {
@@ -687,14 +690,10 @@ mod tests {
         state.renderer_restarted(1).unwrap();
         let journal = state.current(1).unwrap();
         journal.begin(ID.into()).unwrap();
-        assert!(!state.holds_text());
-        let journal = state.current(1).unwrap();
         journal
             .update(ID, 1, "Renderer crash fixture".into())
             .unwrap();
-        assert!(state.holds_text());
         state.renderer_restarted(2).unwrap();
-        assert!(!state.holds_text());
         assert!(state.current(1).is_err());
         let journal = state.current(2).unwrap();
         assert_eq!(journal.recovered[0].id, ID);
@@ -707,6 +706,39 @@ mod tests {
         );
         state.finish(OTHER, 2).unwrap();
         assert_eq!(Journal::open(&root).unwrap().recovered[0].id, ID);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_window_that_died_says_whether_its_words_are_in_review() {
+        let root = root();
+        let mut state = opened(&root);
+        for (epoch, replaced_first) in [(1, false), (2, true)] {
+            let journal = state.current(epoch - 1).unwrap();
+            // Nothing had been recognized: Review has nothing new.
+            journal.begin(ID.into()).unwrap();
+            assert!(!state.window_died());
+            let id = format!("{epoch:08}-1111-1111-1111-111111111111");
+            let journal = state.current(epoch - 1).unwrap();
+            journal.begin(id.clone()).unwrap();
+            journal.update(&id, 1, "Not typed yet".into()).unwrap();
+            // The next page may take over before or after the notice.
+            if replaced_first {
+                state.renderer_restarted(epoch).unwrap();
+            }
+            assert!(state.window_died());
+            assert_eq!(state.journal().unwrap().recovered[0].id, id);
+            state.renderer_restarted(epoch).unwrap();
+            assert!(!state.take_unannounced());
+        }
+        // A text that couldn't be moved isn't there to choose.
+        let journal = state.current(2).unwrap();
+        journal.begin(OTHER.into()).unwrap();
+        journal.update(OTHER, 1, "Left behind".into()).unwrap();
+        let blocker = root.join("voco/crash-recovery/pending.tmp");
+        fs::create_dir(&blocker).unwrap();
+        assert!(!state.window_died());
+        fs::remove_dir(&blocker).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 

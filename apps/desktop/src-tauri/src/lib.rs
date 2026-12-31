@@ -1515,7 +1515,7 @@ fn web_process_reload_allowed(
 }
 
 /// What a crashed window that loads again says about the dictation it ended,
-/// given whether that dictation's text goes to Review.
+/// given whether that dictation's text is in Review.
 fn window_restarted_notice(heard: bool) -> &'static str {
     if heard {
         "VOCO's window stopped unexpectedly and has restarted. Choose Review in VOCO's menu to copy what it heard."
@@ -1553,7 +1553,7 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         return;
                     }
                     let interrupted = tray::dictation_active(&handle);
-                    let heard = crash_recovery::holds_text();
+                    let heard = crash_recovery::window_died();
                     renderer_not_ready();
                     // Before the reload, whose page load comes only once a new
                     // web process is up: until then the engine would take a
@@ -1564,7 +1564,7 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         trace_hotkey_event("web_process_reloaded", None);
                         webview.reload();
                         // The renderer that would say so is gone.
-                        if interrupted {
+                        if interrupted || heard {
                             send_notification("Dictation interrupted", window_restarted_notice(heard));
                         }
                     } else {
