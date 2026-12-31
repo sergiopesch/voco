@@ -67,6 +67,7 @@
     send({type: 'trigger', token: session.token});
   }, true);
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
+    if (message.type === 'ping') { respond({documentId, armed}); return; }
     if (message.type === 'arm') { armed = true; respond({documentId}); return; }
     if (message.type === 'disarm') { armed = false; invalidate('disconnected'); if (session) session.finished = true; observer.disconnect(); respond({}); return; }
     if (!session || message.token !== session.token || message.documentId !== documentId) { respond(null); return; }

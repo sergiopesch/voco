@@ -17,8 +17,10 @@ vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),co
  ports[0].onDisconnect.listeners[0]();
  assert.equal(vm.runInContext('native !== null', context), true, 'old disconnect cannot clear a new native port');
  vm.runInContext("tabs.set(8,'document'); routes.set('new-token',{documentId:'document',tabId:8});",context);
- chrome.tabs.onUpdated.listeners[0](8,{status:'loading'});
- assert.equal(ports[1].sent.at(-2).type,'invalidate', 'navigation revokes insertion without waiting for the content script');
+ const left=chrome.tabs.onUpdated.listeners[0](8,{status:'loading'});
+ assert.equal(messages.at(-1)[1].type,'ping','a loading tab is asked whether its page is still there');
+ resolveReply(undefined); await left;
+ assert.equal(ports[1].sent.at(-2).type,'invalidate', 'navigation revokes insertion once the page is gone');
  assert.equal(ports[1].sent.at(-2).token,'new-token');
  assert.equal(ports[1].sent.at(-2).documentId,'document');
  assert.equal(ports[1].sent.at(-1).type,'stop', 'navigation stops the tab recording');
@@ -52,15 +54,15 @@ vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),co
 })();
 
 function enableFixture() {
- const injections=[], arms=[], sent=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
+ const injections=[], arms=[], pings=[], timers=[], sent=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
  const fixtureChrome={runtime:{connectNative:()=>port,onMessage:listener()},
-  tabs:{sendMessage(tabId,message){sent.push({tabId,message});return message.type==='arm'?new Promise(resolve=>arms.push(resolve)):Promise.resolve({});},onRemoved:listener(),onUpdated:listener()},
+  tabs:{sendMessage(tabId,message){sent.push({tabId,message});const replies={arm:arms,ping:pings}[message.type];return replies?new Promise((resolve,reject)=>replies.push(Object.assign(resolve,{reject}))):Promise.resolve({});},onRemoved:listener(),onUpdated:listener()},
   action:{onClicked:listener(),setTitle:()=>Promise.resolve(),setBadgeText:()=>Promise.resolve()},
   scripting:{executeScript:()=>new Promise(resolve=>injections.push(resolve))}};
- const state=vm.createContext({chrome:fixtureChrome,setTimeout,console});
+ const state=vm.createContext({chrome:fixtureChrome,setTimeout:(run,ms)=>{timers.push({run,ms})},console});
  vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),state);
  vm.runInContext('connect(); ready=true;',state);
- return {state,port,injections,arms,sent,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
+ return {state,port,injections,arms,pings,timers,sent,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
 }
 (async()=>{
  {
@@ -92,4 +94,43 @@ function enableFixture() {
   assert.equal(vm.runInContext('pendingTabs.has(20)',f.state),false);
  }
  console.log('Chromium pending enable lifecycle regressions passed');
+ // Chromium reports 'loading' for a page that only changed its address or one of
+ // its frames, as it does for one that was left.
+ const armed='c'.repeat(48);
+ const recording=()=>{
+  const f=enableFixture();
+  vm.runInContext(`tabs.set(20,'${armed}'); routes.set('token20',{tabId:20,documentId:'${armed}',browserDocumentId:'browser20'});`,f.state);
+  const before=f.port.sent.length;
+  f.after=()=>f.port.sent.slice(before).map(m=>`${m.type} ${m.token}`);
+  f.enabled=()=>vm.runInContext('tabs.get(20)',f.state);
+  return f;
+ };
+ const stopped=['invalidate token20','stop token20'];
+ for (const change of [{status:'loading'},{url:'http://127.0.0.1/?q=1'}]) {
+  const f=recording(), asked=f.chrome.tabs.onUpdated.listeners[0](20,change);
+  assert.deepEqual(f.after(),[],'the page is asked before its recording is stopped');
+  f.pings[0]({documentId:armed,armed:true}); await asked;
+  assert.deepEqual(f.after(),[],'a change of address within the page keeps its recording');
+  assert.equal(f.enabled(),armed); assert.equal(vm.runInContext("routes.has('token20')",f.state),true);
+  assert.equal(f.sent.some(s=>s.message.type==='disarm'),false);
+ }
+ for (const [name,answer] of [
+  ['a page without the content script',f=>f.pings[0].reject(new Error('Receiving end does not exist'))],
+  ['another document',f=>f.pings[0]({documentId:'d'.repeat(48),armed:true})],
+  ['a page restored by Back',f=>f.pings[0]({documentId:armed,armed:false})],
+  ['a page that never answers',f=>{assert.equal(f.timers[0].ms,1000);f.timers[0].run();}],
+ ]) {
+  const f=recording(), asked=f.chrome.tabs.onUpdated.listeners[0](20,{status:'loading'});
+  answer(f); await asked;
+  assert.deepEqual(f.after(),stopped,`${name} stops the recording`); assert.equal(f.enabled(),undefined,name);
+ }
+ {
+  const f=recording(), asked=f.chrome.tabs.onUpdated.listeners[0](20,{status:'loading'});
+  await f.enable();
+  vm.runInContext(`tabs.set(20,'${'e'.repeat(48)}');`,f.state);
+  f.pings[0].reject(new Error('Receiving end does not exist')); await asked;
+  assert.equal(f.enabled(),'e'.repeat(48),'a late answer cannot disable the page enabled since');
+  assert.deepEqual(f.after(),stopped);
+ }
+ console.log('Chromium page change regressions passed');
 })();

@@ -84,6 +84,15 @@ function fixture() {
   assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [token],
     'manual Stop still uses the original token after focus loss');
 }
+{
+  const { messages, windowEvents, receive } = fixture();
+  const { documentId } = receive({ type: 'arm' });
+  assert.deepEqual({ ...receive({ type: 'ping' }) }, { documentId, armed: true });
+  windowEvents.get('pagehide')();
+  assert.deepEqual({ ...receive({ type: 'ping' }) }, { documentId, armed: false },
+    'a page that was left says so, even if Back restores it');
+  assert.equal(messages.length, 0);
+}
 console.log('Chromium content lifecycle regression passed');
 
 {

@@ -98,9 +98,19 @@ function invalidateTab(tabId) {
   }
 }
 chrome.tabs.onRemoved.addListener(invalidateTab);
-chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if ((tabs.has(tabId) || pendingTabs.has(tabId)) && (change.status === 'loading' || typeof change.url === 'string')) {
-    chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
-    invalidateTab(tabId);
-  }
+chrome.tabs.onUpdated.addListener(async (tabId, change) => {
+  if (change.status !== 'loading' && typeof change.url !== 'string') return;
+  const armed = tabs.get(tabId);
+  if (armed) {
+    // Chromium reports a new history entry, a new hash and a navigating frame just as it reports
+    // a page that was left, so ask the page. One restored by Back keeps its ID but is not armed.
+    const page = await Promise.race([
+      chrome.tabs.sendMessage(tabId, {type: 'ping'}, {frameId: 0}).catch(() => null),
+      new Promise(resolve => setTimeout(resolve, 1000)),
+    ]);
+    // A late answer must not clear a newer authorization.
+    if (tabs.get(tabId) !== armed || (page?.documentId === armed && page.armed)) return;
+  } else if (!pendingTabs.has(tabId)) return;
+  chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
+  invalidateTab(tabId);
 });
