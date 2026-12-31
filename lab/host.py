@@ -347,7 +347,7 @@ def setup(started=True):
         # GNOME's own dialog, by eye: the switch at the right end of its row, then Share across from Cancel.
         time.sleep(3); title, cancel, row = (click_words(w, 12, find=True) for w in ("Remote Desktop", "Cancel", "Allow Remote Interaction")); log("dialog", title, cancel, row)
         if title and cancel and row:
-            d = title[0] - cancel[0]; q.click(title[0] + d * 86 // 100, row[1]); time.sleep(1); q.shot("portal"); q.click(title[0] + d, title[1]); time.sleep(4)
+            d = title[0] - cancel[0]; q.click(title[0] + d * 86 // 100, row[1]); time.sleep(1); q.shot("portal"); q.click(cancel[0] + 574, title[1]); time.sleep(4)  # Share, in a dialog of one width
         q.shot("portal-after")
     ok = press("Continue", 40)
     if asks and ok and press("Allow typing", 20): allow_typing()

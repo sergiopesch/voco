@@ -1,102 +1,14 @@
 [
  {
-  "name": "Sway heap 1",
-  "distro": "debian13",
+  "name": "Snap Ubuntu 24.04 GNOME Wayland",
+  "distro": "ubuntu2404",
   "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
+  "package": "snap"
  },
  {
-  "name": "Sway heap 2",
-  "distro": "debian13",
+  "name": "Snap Ubuntu 26.04 GNOME Wayland",
+  "distro": "ubuntu2604",
   "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway heap 3",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway heap 4",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway heap 5",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway heap 6",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway heap 7",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway heap 8",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway heap 9",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
- },
- {
-  "name": "Sway heap 10",
-  "distro": "debian13",
-  "session": "wayland",
-  "desktop": "sway",
-  "stress": 1,
-  "minutes": 45,
-  "check": 1,
-  "log": "info,voco_lib=debug"
+  "package": "snap"
  }
 ]
