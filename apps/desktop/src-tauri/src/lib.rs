@@ -3012,6 +3012,8 @@ pub fn run() -> Result<(), String> {
                 warn!("{detail}");
             }
         }
+    } else {
+        x11_keyboard::release_left_keys();
     }
     #[cfg(target_os = "linux")]
     install_socket_cleanup_signal_handler();
