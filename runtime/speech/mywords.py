@@ -93,6 +93,11 @@ def own_words(term):
     return listed if shown <= SENTENCE_WORDS | PREPOSITIONS else listed | shown
 
 
+def split(term):
+    """A term's words as they are compared."""
+    return tuple(plain(word) for word in SPELLED.findall(term))
+
+
 def stops(term):
     """The places in a term's key where a full stop joins two of its words."""
     places, length, words = set(), 0, list(SPELLED.finditer(term))
@@ -123,9 +128,10 @@ def taught(versions, terms):
 
     Settings checks the same rules when saving; a version that slips past them
     is skipped. It must write a term, or one word of a term, that it doesn't
-    already match, and match no term or earlier version. It belongs to the term
-    it writes whole, or else to the first term with that word. Normalizes to
-    NFC like accepted().
+    already match, and match no term or earlier version. It may spell what it
+    writes only as other words, such as "is a" for Isa, which join once taught.
+    It belongs to the term it writes whole, or else to the first term with that
+    word. Normalizes to NFC like accepted().
     """
     if not isinstance(versions, list) or not all(
             isinstance(version, dict) and isinstance(version.get('heard'), str)
@@ -137,7 +143,9 @@ def taught(versions, terms):
     for term in terms:
         for spelling in SPELLED.findall(term):
             entries.setdefault(spelling, term)
-    taken = {key(term) for term in terms}
+    taken, splits = {}, {split(term) for term in terms}
+    for term in terms:
+        taken.setdefault(key(term), term)
     counts, usable = {}, []
     for version in versions:
         heard = unicodedata.normalize('NFC', version['heard'])
@@ -147,9 +155,13 @@ def taught(versions, terms):
                 or len(SPELLED.findall(heard)) > MAX_WORDS or counts.get(term, 0) >= MAX_HEARD):
             continue
         heard_key = key(heard)
-        if heard_key in taken or heard_key == key(spelling):
+        if heard_key == key(spelling):
+            if taken.get(heard_key, spelling) != spelling or split(heard) in splits | {split(spelling)}:
+                continue
+        elif heard_key in taken:
             continue
-        taken.add(heard_key)
+        taken[heard_key] = spelling
+        splits.add(split(heard))
         counts[term] = counts.get(term, 0) + 1
         usable.append((heard, spelling, term))
     return usable
@@ -186,18 +198,17 @@ class Words:
                     taught(list(heard) if isinstance(heard, tuple) else heard, self.terms)]
         for heard_key, version, spelling in versions:
             self.spellings[heard_key] = spelling
-            self.stops[heard_key] = set()
-            self.words[heard_key] = own_words(version)
+            self.stops.setdefault(heard_key, set())
+            self.words[heard_key] = self.words.get(heard_key, set()) | own_words(version)
         # A version of a word also stands for that word in each entry with it,
         # unless an entry or a version already matches that way.
         for heard_key, version, spelling in versions:
             for term in self.terms:
                 if term != spelling and spelling in SPELLED.findall(term):
                     whole, places = within(term, spelling, heard_key)
-                    if whole not in self.spellings:
-                        self.spellings[whole] = term
-                        self.stops[whole] = places
-                        self.words[whole] = own_words(term) | own_words(version)
+                    if self.spellings.setdefault(whole, term) == term:
+                        self.stops.setdefault(whole, places)
+                        self.words[whole] = self.words.get(whole, set()) | own_words(term) | own_words(version)
         self.dotted = any('.' in term for term in self.terms)
         self.prefixes = {k[:end] for k in self.spellings for end in range(1, len(k) + 1)}
         self.longest = max(map(len, self.spellings), default=0)

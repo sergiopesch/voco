@@ -89,7 +89,7 @@ describe("My words rules", () => {
 });
 
 describe("Say it", () => {
-  const everyday = (word: string) => ["tiger", "my", "raid", "hand", "well", "the", "is", "shown"].includes(word);
+  const everyday = (word: string) => ["tiger", "my", "raid", "hand", "well", "the", "is", "shown", "a", "us", "set", "up"].includes(word);
   const judge = (transcript: string, words: string[], heard: HeardVersion[] = [], index = 0) =>
     judgeCheck(transcript, words, heard, index, everyday);
 
@@ -156,9 +156,15 @@ describe("Say it", () => {
     expect(judge("Siobhán, Kelly.", ["Siobhán Kelly"])).toEqual({ kind: "unclear", heard: "Siobhán, Kelly", pause: true });
   });
 
-  it("says when VOCO heard the entry as a sentence's own words, which the worker leaves", () => {
-    expect(judge("Is a.", ["Isa"])).toEqual({ kind: "kept", heard: "Is a" });
-    expect(judge("Us.", ["U.S."])).toEqual({ kind: "kept", heard: "Us" });
+  it("offers to teach a sentence's own words that VOCO heard for an entry they spell", () => {
+    // The worker leaves these words as said, and saying them again gives the same.
+    expect(judge("Is a.", ["Isa"])).toEqual({ kind: "teach", heard: "Is a", teaching: { heard: "Is a", writes: "Isa", everyday: true } });
+    expect(judge("Us.", ["U.S."])).toMatchObject({ kind: "teach", teaching: { heard: "Us", writes: "U.S.", everyday: true } });
+    expect(judge("A nook Kelly.", ["Anook Kelly"])).toMatchObject({ teaching: { heard: "A nook", writes: "Anook", everyday: false } });
+    expect(judge("Set up Kelly.", ["Setup Kelly"])).toMatchObject({ teaching: { heard: "Set up Kelly", writes: "Setup Kelly", everyday: false } });
+    expect(judge("Dr. Is a Kelly.", ["Dr. Isa Kelly"])).toMatchObject({ teaching: { heard: "Is a", writes: "Isa", everyday: true } });
+    // A pause between them is still the reason to say it again.
+    expect(judge("Is, a.", ["Isa"])).toEqual({ kind: "unclear", heard: "Is, a", pause: true });
     expect(judge("Us. A.", ["U.S.A."])).toMatchObject({ kind: "unclear", pause: true });
   });
 

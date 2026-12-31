@@ -277,7 +277,7 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
   name.
 - VOCO leaves small words such as "is", "a" and "up" as you said them, so a word
   it hears with one in it, like "is a" for Isa or "stand up" for standup, stays
-  that way. Listed with a hyphen, as "stand-up", it is written every time.
+  that way. **Teach anyway** in **Say it** writes your word every time.
 - A word VOCO heard as everyday words, and you taught anyway, also changes
   those words when you mean them. Forget that version under **Heard as**.
 - A change applies from your next dictation, not one already running.

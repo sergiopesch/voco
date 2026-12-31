@@ -7,7 +7,7 @@ import sys
 import unicodedata
 import unittest
 
-from mywords import MARKS, MAX_CHARS, MAX_HEARD, MAX_TERMS, SPELLED, Words, accepted
+from mywords import MARKS, MAX_CHARS, MAX_HEARD, MAX_TERMS, SPELLED, Words, accepted, taught
 from spelling import Spelling
 
 LIST = ['GitHub', 'PipeWire', 'GTK', 'Zoë', 'Málaga', 'New Zealand', 'Siobhán', 'router', 'Kubernetes']
@@ -206,6 +206,23 @@ class TaughtTests(unittest.TestCase):
         # Taught as one word, it isn't the same letters in the sentence's own words.
         self.assertEqual(written(Words(['Izzy'], [{'heard': 'Isa', 'writes': 'Izzy'}]), 'Isa is a friend'), 'Izzy is a friend')
 
+    def test_a_sentences_own_words_that_spell_an_entry_are_joined_once_taught(self):
+        words = Words(['Isa', 'a.m.', 'Setup Labs'], [{'heard': 'Is a', 'writes': 'Isa'}, {'heard': 'Am', 'writes': 'a.m.'},
+                                                      {'heard': 'set up', 'writes': 'Setup'}])
+        self.assertEqual(written(words, 'Is a here? I met is a and isa.'), 'Isa here? I met Isa and Isa.')
+        # The entry still matches as listed, full stops included.
+        self.assertEqual(written(words, 'at nine am, a.m. or a. m.'), 'at nine a.m., a.m. or a.m.')
+        # Taught for one word of an entry, it stands for that word there too.
+        self.assertEqual(written(words, 'we set up at set up labs'), 'we Setup at Setup Labs')
+
+    def test_a_version_that_spells_its_entry_is_other_words_and_taught_once(self):
+        versions = [{'heard': 'ISA', 'writes': 'Isa'}] + [{'heard': 'is a', 'writes': 'Isa'}, {'heard': 'Is-A', 'writes': 'Isa'}] * 3
+        self.assertEqual(taught(versions, ['Isa']), [('is a', 'Isa', 'Isa')])
+        # Another entry or version that matches the same way keeps its spelling.
+        self.assertEqual(taught([{'heard': 'is a', 'writes': 'ISA'}], ['Isa', 'ISA Bank']), [])
+        self.assertEqual(taught([{'heard': 'isa', 'writes': 'Eyser'}, {'heard': 'is a', 'writes': 'Isa'}], ['Isa Bank', 'Eyser']),
+                         [('isa', 'Eyser', 'Eyser')])
+
     def test_a_version_of_one_word_writes_the_whole_entry_said_in_full(self):
         words = Words(['José García', 'Dr. Siobhán Kelly'], [{'heard': 'Hosay', 'writes': 'José'},
                                                             {'heard': 'Shivon', 'writes': 'Siobhán'}])
@@ -329,7 +346,7 @@ class StabilityTests(unittest.TestCase):
         taught = [{'heard': 'Shi von', 'writes': 'Siobhán'}, {'heard': 'new zeal', 'writes': 'New Zealand'}]
         vocabulary += ['is', 'us', 'we', 'We', 'work', 'am', 'm', 'up', 'just', 'in', 'plug-in', 'A', 'I']
         sentence = Words(['USA', 'Isa', 'WeWork', 'a.m.', 'Asa Kelly', 'U.S.', 'Upwork', 'Justin', 'plugin', 'IA'],
-                         [{'heard': 'am in', 'writes': 'Asa'}])
+                         [{'heard': 'am in', 'writes': 'Asa'}, {'heard': 'is a', 'writes': 'Isa'}, {'heard': 'am', 'writes': 'a.m.'}])
         for words in (self.words, Words(LIST + ['St. Ives', 'Acme Inc.', 'can']), Words(LIST, taught), sentence):
             for _ in range(400):
                 final = ' '.join(rng.choice(vocabulary) + rng.choice(punctuation) for _ in range(rng.randint(1, 9)))

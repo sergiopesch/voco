@@ -193,7 +193,7 @@ one, after the voice test; you can change it, add more, or skip it.
 - The small words every sentence uses stay as you said them. With Isa on your
   list, "this is a test" keeps its "is a", and with Justin, "just in time" stays
   too. So does "stand up", even when you mean the standup on your list. To have
-  VOCO join the two every time, list the word with a hyphen: "stand-up".
+  VOCO join the two every time, teach it with [Say it](#say-it).
 - Other everyday words that spell an entry are written as listed, even when you
   mean the words: "one note" becomes OneNote. A capital inside an entry does the
   same for a small word beside another one, so "we work" becomes WeWork, but not
@@ -221,12 +221,9 @@ is typed or copied, and your spelling choice doesn't apply.
   came out wrong, VOCO learns that word, so it's fixed when you say it on its
   own too. Say it again to check: VOCO may hear a word differently another time,
   and you can teach it each version.
-- If what VOCO heard is made only of everyday words, such as "tiger" for Tadhg,
-  VOCO asks you to say it again first: teaching it would change those words every
-  time you say them. **Teach anyway** teaches it.
-- If VOCO heard your word as words every sentence uses, such as "is a" for Isa
-  or "stand up" for standup, it leaves them as they are, and there is nothing to
-  teach.
+- If what VOCO heard is made only of everyday words, such as "tiger" for Tadhg
+  or "stand up" for standup, VOCO asks you to say it again first: teaching it
+  would change those words every time you say them. **Teach anyway** teaches it.
 - VOCO keeps up to five versions of each word, under **Heard as**. Choose ×
   beside one to forget it. Removing a word removes its versions.
 - VOCO can't learn a version that is one of your other words, or another

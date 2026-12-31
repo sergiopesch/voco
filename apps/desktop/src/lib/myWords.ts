@@ -130,9 +130,6 @@ export type CheckOutcome =
   | { kind: "nothing" }
   /** `pause` when VOCO heard the entry's words with a pause between them. */
   | { kind: "unclear"; heard: string; pause?: boolean }
-  /** VOCO heard the entry's letters as words that hold a sentence together,
-   * such as "is a" for Isa, which the worker leaves as they are. */
-  | { kind: "kept"; heard: string }
   /** VOCO heard only some words of a longer entry. */
   | { kind: "partial"; heard: string }
   | { kind: "teach"; heard: string; teaching: Teaching }
@@ -154,11 +151,6 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   const { shown } = heardAs;
   // A possessive belongs to the sentence, not the word.
   const version = /['’]s$/u.test(heardAs.text) && !/['’]s$/u.test(entry) ? heardAs.text.slice(0, -2) : heardAs.text;
-  // The entry's own words, which the worker didn't join across a pause, or left
-  // because a sentence uses them (SENTENCE_WORDS in mywords.py).
-  if (myWordsKey(version) === myWordsKey(entry)) {
-    return shown.includes(version) ? { kind: "kept", heard: shown } : { kind: "unclear", heard: shown, pause: true };
-  }
   const allEveryday = (text: string) => termWords(text).every(word => everyday(plainWord(word)));
   // A version never spans a pause or a full stop: the worker wouldn't join it
   // there. So with a stop heard, only the one misheard word can be taught, even
@@ -166,12 +158,17 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   // everywhere.
   const unbroken = (text: string) => shown.includes(text);
   const misheard = mishearing(entry, version);
+  // The entry's own words, which the worker didn't join across a pause. Without
+  // one it left them because a sentence uses them (SENTENCE_WORDS in mywords.py),
+  // such as "is a" for Isa, and joins them once taught.
+  const spells = myWordsKey(version) === myWordsKey(entry);
+  if (spells && !misheard && !unbroken(version)) return { kind: "unclear", heard: shown, pause: true };
   let teaching: Teaching;
   if (misheard && unbroken(misheard.heard) && (shown.includes(".") ? misheard.heard.length > 1 : !allEveryday(misheard.heard))) {
     teaching = { ...misheard, everyday: allEveryday(misheard.heard) };
   }
   // Taught whole, a part of a longer entry would add the words VOCO missed.
-  else if (!misheard && termWords(version).length < termWords(entry).length) return { kind: "partial", heard: shown };
+  else if (!spells && !misheard && termWords(version).length < termWords(entry).length) return { kind: "partial", heard: shown };
   else if (!unbroken(version)) return { kind: "unclear", heard: shown, pause: /[,;:] /.test(shown) };
   else teaching = { heard: version, writes: entry, everyday: allEveryday(version) };
   // Every way the list already matches, and what each writes: entries,

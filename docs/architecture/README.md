@@ -255,8 +255,9 @@ A capital inside an entry gives it the words it shows, "we" and "work" for
 WeWork, but not small words alone, as in ToDo. A taught version matches the same
 way and writes its entry, or the one word of it it was taught for; it is never
 boosted, and full stops never join its words. Of the versions a list can't hold,
-a hand-edited one or one that matches an entry or an earlier version, the worker
-skips each. A push holds back any tail
+a hand-edited one or one that matches an entry or an earlier version other than
+by spelling its own entry as other words, the worker skips each. A push holds
+back any tail
 that later text could still turn into a listed term or a taught version, and
 the open last word while it could grow into one; finish writes the final text,
 which extends every push.
@@ -269,8 +270,7 @@ but no spelling, so the window shows what the recognizer heard.
 `useWordCheck.ts` ends the check once the level has shown speech and then
 quiet, once the words stop changing, or after eight seconds, and the shortcut
 ends it too. `judgeCheck` in `lib/myWords.ts` then reads the text: the entry as
-listed, its letters as a sentence's own words, which the worker leaves,
-nothing, part of it, something it can't learn, or a version to teach, which is
+listed, nothing, part of it, something it can't learn, or a version to teach, which is
 the one misheard word of a longer entry unless that word is an everyday one,
 then the whole entry. Where VOCO heard a full stop the entry has, as in "Dr.",
 it is always the one word, never an initial, since no version holds a full
