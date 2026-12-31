@@ -1,0 +1,22 @@
+{
+ "about": "Locks, consoles, sleep, logins and other users, second round, with the first round's own mistakes corrected (a locker that died with the lab's idle timer, a console switch that never happened on Debian, the lab's own key read as VOCO's, sleeps that ended by themselves). New: locks and console switches at random moments against voco --toggle, VOCO started behind the lock, dictations across a real sleep with and without a lock, voco typed at a text console, the first dictation after a power cut with the sound measured beside it, and X11 after Wayland. On the two Ubuntu releases, Debian's GNOME, Plasma, Xfce and Cinnamon, which the first round didn't reach.",
+ "defaults": {"minutes": 135},
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME, its X11 session, then Xfce and Cinnamon", "distro": "ubuntu2404", "session": "wayland",
+   "scenarios": ["session_lock", "session_away", "session_sleep", "session_cli", "session_relogin", "desktops_next"],
+   "params": {"session_lock": {"idle": 12, "storm": 60}, "session_away": {"sweep": 10, "storm": 30},
+    "session_relogin": {"plain": false, "pair": ["ubuntu-xorg", "ubuntu"], "sweep": 4},
+    "desktops_next": {"steps": [
+     {"desktop": "xfce", "session": "x11", "scenarios": ["session_lock", "session_away", "session_sleep"], "params": {"session_lock": {"idle": 62}, "session_away": {"trials": [["keys", 4.0]], "sweep": 5, "storm": 20, "cycles": 4}, "session_sleep": {"times": 2}}},
+     {"desktop": "cinnamon", "session": "x11", "scenarios": ["session_lock"], "params": {"session_lock": {"sweep": 4}}}]}}},
+  {"name": "Ubuntu 26.04 GNOME with a second user, then Plasma", "distro": "ubuntu2604", "session": "wayland",
+   "scenarios": ["session_lock", "session_users", "session_sleep", "session_power", "desktops_next"],
+   "params": {"session_lock": {"idle": 12, "storm": 60}, "session_users": {"sweep": 10},
+    "desktops_next": {"steps": [
+     {"desktop": "kde", "session": "wayland", "scenarios": ["session_lock", "session_away", "session_sleep"], "params": {"session_lock": {"idle": 62, "storm": 40}, "session_away": {"trials": [["keys", 4.0], ["kernel", 5.7]], "sweep": 10, "storm": 20}, "session_sleep": {"times": 2}}}]}}},
+  {"name": "Debian 13 Sway, then its GNOME", "distro": "debian13", "session": "wayland", "desktop": "sway", "packages": "swayidle",
+   "scenarios": ["session_lock", "session_away", "session_cli", "session_relogin", "session_power", "session_sleep", "session_gnome_next"],
+   "params": {"session_lock": {"idle": 8, "storm": 60}, "session_away": {"sweep": 10, "storm": 30},
+    "session_gnome_next": {"scenarios": ["session_lock", "session_sleep", "session_relogin"], "params": {"session_lock": {"storm": 40, "sweep": 4}, "session_sleep": {"times": 2}, "session_relogin": {"plain": false, "pair": ["gnome-xorg", "gnome"]}}}}}
+ ]
+}

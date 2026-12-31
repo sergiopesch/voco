@@ -42,6 +42,11 @@ def console_text(n):
     return " ".join(L.sh(f"cat /dev/vcs{n} 2>/dev/null | tr -d '\\000' | tr -s ' '", timeout=20)[1].split())
 
 
+def vt(n):
+    """Brings a console to the front as chvt does, by the kernel's own call, since not every image has chvt. Returns what went wrong, or ''."""
+    return L.sh(f"python3 -c 'import fcntl, os; fcntl.ioctl(os.open(\"/dev/tty0\", os.O_RDWR), 0x5606, {int(n)})'", timeout=20)[1]
+
+
 def until(f, seconds, step=.2):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -95,8 +100,26 @@ def mic():
         for line in p.stdout:
             if "source-output" in line and ("'new'" in line or "'remove'" in line): note("mic", value="new" if "'new'" in line else "remove", line=line.strip())
         note("pactl subscribe ended"); time.sleep(2)
+def notices():
+    try: p = subprocess.Popen(["dbus-monitor", "--session", "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"], stdout=subprocess.PIPE, text=True, errors="replace")
+    except OSError as e: note("no dbus-monitor", error=str(e)); return
+    got = None
+    for line in p.stdout:
+        if "member=Notify" in line: got = []
+        elif got is not None and line.startswith("   string "):
+            got.append(line.strip()[8:-1])
+            if len(got) == 4: note("notice", name=(got[2] + ": " + got[3])[:220], app=got[0]); got = None
+def xkeys():
+    # Raw events reach a listener on the root window even while a locker holds the keyboard.
+    try: p = subprocess.Popen(["stdbuf", "-oL", "xinput", "test-xi2", "--root"], stdout=subprocess.PIPE, text=True)
+    except OSError as e: note("no xinput", error=str(e)); return
+    raw = False
+    for line in p.stdout:
+        if "EVENT type" in line: raw = "(RawKeyPress)" in line
+        elif raw and "detail:" in line: note("xkey", code=int(line.split()[-1])); raw = False
 if "lockers" in sys.argv: threading.Thread(target=lockers, daemon=True).start()
-threading.Thread(target=mic, daemon=True).start()
+if "x11" in sys.argv: threading.Thread(target=xkeys, daemon=True).start()
+threading.Thread(target=mic, daemon=True).start(); threading.Thread(target=notices, daemon=True).start()
 note("watching"); GLib.MainLoop().run()
 '''
 # Root reads the keys of VOCO's own keyboard (uinput) and of the lab's keyboard as the kernel stamps them.
@@ -131,6 +154,8 @@ while True:
 TRACE = r'''
 import glob, json, os, re, sys
 state, since, pat = os.path.expanduser(sys.argv[1]), float(sys.argv[2]), re.compile(sys.argv[3])
+import time
+slept = time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC) if "slept" in sys.argv else 0
 rows, starts = [], []
 for f in sorted(glob.glob(state + "/performance/*"), key=os.path.getmtime):
     for line in open(f, errors="replace"):
@@ -159,19 +184,22 @@ for back, run in enumerate(reversed(runs), 1):
     if not at: continue
     base = starts[-back] - at[0] / 1e3
     for t, e, b in run: rows.append((base + t / 1e3, "key", e, {"backend": b}))
-perf = {(round(t, 1), n) for t, s, n, _ in rows if s == "perf"}
-for t, s, n, x in sorted(rows, key=lambda r: r[0]):
+perf = {(round(t + slept, 1), n) for t, s, n, _ in rows if s == "perf"}
+for t, s, n, x in sorted(((t + slept, s, n, x) for t, s, n, x in rows), key=lambda r: r[0]):
     if t >= since and n and pat.search(n) and not (s == "key" and (round(t, 1), n) in perf): print(json.dumps([round(t, 3), s, n, x]))
 '''
 
 
 def install_tools():
     L.me("cat > /tmp/session_watch.py", stdin=WATCH); L.me("cat > /tmp/session_trace.py", stdin=TRACE); L.sh("cat > /root/session_keys.py", stdin=KEYS)
-def watch_start(user="tester"):
-    """Starts the watcher in the person's session and the key reader as root, if they don't run yet."""
-    install_tools()
+def watch_start(user="tester", again=False):
+    """Starts the watcher in the person's session and the key reader as root, if they don't run yet; again=True for a new
+    login, whose display the old watcher doesn't know."""
+    install_tools(); kind = prop(desk(user), "Type")
+    if kind == "x11": L.sh("command -v xinput || apt-get install -yq xinput || dnf -yq install xinput", timeout=200)
+    if again: as_user(user, "systemctl --user stop session-watch 2>/dev/null; true")
     L.sh("systemctl is-active -q session-keys || systemd-run -q --collect --unit=session-keys python3 /root/session_keys.py")
-    more = "lockers" if L.DE in ("sway", "hyprland") else ""
+    more = "lockers" if L.DE in ("sway", "hyprland") else "x11" if kind == "x11" else ""
     as_user(user, f"systemctl --user is-active -q session-watch || systemd-run --user --collect -q --unit=session-watch python3 /tmp/session_watch.py {more}")
     time.sleep(1.5)
 UIDS = {}
@@ -195,10 +223,11 @@ def watched(since, user="tester"):
 def keys(since, device="VOCO"):
     """Key presses and releases the kernel saw since a time, on devices whose name holds `device`: [{t, dev, code, down}]."""
     return [r for r in _rows(L.sh("tail -n 4000 /tmp/session-keys.jsonl 2>/dev/null", timeout=30, keep=10**7)[1]) if r.get("t", 0) >= since and device in r.get("dev", "")]
-def trace(since, pattern=".", user="tester"):
-    """VOCO's own trace since a wall-clock time: [(time, 'perf' or 'key', name, fields)]."""
+def trace(since, pattern=".", user="tester", slept=False):
+    """VOCO's own trace since a wall-clock time: [(time, 'perf' or 'key', name, fields)]. slept=True after a sleep that VOCO
+    lived through: its clock stood still meanwhile, so what it wrote after the wake is moved to where it belongs."""
     state = L.STATE_DIR if user == "tester" else "~/.local/state/voco"
-    out = as_user(user, f"python3 /tmp/session_trace.py {state} {since} '{pattern}' | tail -n 400", timeout=60)[1]
+    out = as_user(user, f"python3 /tmp/session_trace.py {state} {since} '{pattern}'{' slept' if slept else ''} | tail -n 400", timeout=60)[1]
     return [tuple(r) for r in _rows(out)]
 def show(rows, t0, limit=40):
     """Trace or watcher rows as one line, times relative to t0."""
@@ -224,18 +253,24 @@ def facts(label, user="tester"):
     L.note(f"{label}: how VOCO stands", out); return pids
 
 
+CANARY = [None]   # the desktop whose login was last seen to dictate
+def keyed():
+    """Binds F8 to `voco --toggle` where VOCO takes no shortcut itself. Returns whether it had to: a sign-in then picks it up."""
+    if L.OWN_KEY or L.DE != "kde" or "net.local.lab" in L.me("cat ~/.config/kglobalshortcutsrc 2>/dev/null")[1]: return False
+    L.bind_f8(); return True
 def prepare():
     """Once in each computer: turns on VOCO's shortcut trace beside its timing log, in the files a login reads, and
     restarts the computer so that VOCO is the one this desktop started at login, not one the lab started."""
     if voco_env("VOCO_HOTKEY_TRACE") == "1" and L.sh("test -e /root/session-prepared")[0] == 0:
-        watch_start(); return True
-    L.me(r"""mkdir -p ~/.config/environment.d ~/.config/plasma-workspace/env
+        if keyed(): L.restart(); L.ready(120); time.sleep(8)
+        watch_start(); login_canary("this scenario's start") if CANARY[0] != (L.DE, L.SESSION) else None; CANARY[0] = (L.DE, L.SESSION); return True
+    CANARY[0] = (L.DE, L.SESSION); L.me(r"""mkdir -p ~/.config/environment.d ~/.config/plasma-workspace/env
 printf 'VOCO_PERFORMANCE_LOG=1\nVOCO_HOTKEY_TRACE=1\n' > ~/.config/environment.d/voco-lab.conf
 printf 'export VOCO_PERFORMANCE_LOG=1 VOCO_HOTKEY_TRACE=1\n' > ~/.config/plasma-workspace/env/voco-lab.sh
 for f in ~/.profile ~/.xsessionrc; do grep -qs VOCO_HOTKEY_TRACE $f || printf 'export VOCO_PERFORMANCE_LOG=1 VOCO_HOTKEY_TRACE=1\n' >> $f; done
 [ -f ~/start-voco ] && sed -i 's/VOCO_PERFORMANCE_LOG=1 RUST_LOG/VOCO_PERFORMANCE_LOG=1 VOCO_HOTKEY_TRACE=1 RUST_LOG/' ~/start-voco
 systemctl --user set-environment VOCO_HOTKEY_TRACE=1 VOCO_PERFORMANCE_LOG=1; true""")
-    L.sh("touch /root/session-prepared")
+    L.sh("touch /root/session-prepared"); keyed()
     L.restart(); pid = L.ready(120); time.sleep(8); watch_start()
     L.check("VOCO starts at login, once, after the restart", bool(pid) and len(voco_pids()) == 1, f"pids={voco_pids()} trace={voco_env('VOCO_HOTKEY_TRACE')!r}")
     facts("after the restart"); login_canary("the restart"); return bool(pid)
@@ -252,17 +287,20 @@ def login_canary(label):
         at_rest(); L.quit_voco(); time.sleep(1); native_start(); time.sleep(6); L.q.click(640, 420); time.sleep(.5)
         got2, ref, live2 = L.dictate(L.terminal_text, L.SHORT)
         L.note(f"after {label}: once VOCO was quit and started again", f"live={live2} got={got2!r}")
+    t = wall() - 45; sent = [r[3].get("paste_keys") for r in trace(t, "paste:dispatched")]; seen = [k for k in keys(t) if k["down"] and k["code"] == 110]; x = [r for r in watched(t) if r["what"] == "xkey" and r.get("code") == 118]
+    L.note(f"after {label}: how VOCO's paste keys go", f"{len(sent)} pastes, by {sorted(set(map(str, sent)))}; Insert presses seen: {len(seen)} by the kernel, {len(x)} by the X server"
+           + ("" if seen or x else "; key reader: " + L.sh("systemctl is-active session-keys; wc -l /tmp/session-keys.jsonl; tail -1 /tmp/session-keys.jsonl; grep -c 'VOCO virtual' /proc/bus/input/devices; journalctl -u session-keys -n 3 --no-pager | tail -3")[1][-500:]))
     L.check(f"after {label}: a dictation arrives from the VOCO this login started", ok, f"live={live} got={got!r} (before: {before[-20:]!r})")
     L.close_terminal(); return ok
 
 
-def native_start():
+def native_start(wait=True):
     """Starts VOCO as this desktop itself would, where the lab's own way would put it outside the login: Sway and
     Hyprland start it as their own child."""
     if L.DE == "sway": L.me("swaymsg exec /home/tester/start-voco")
     elif L.DE == "hyprland": L.me("hyprctl dispatch exec /home/tester/start-voco")
     else: L.start_voco()
-    return L.ready(90)
+    return L.ready(90) if wait else None
 
 
 # ── Speech that can be cut short ────────────────────────────────────────
@@ -315,6 +353,7 @@ def do_lock(way):
     elif way == "command": L.app("swaylock -c 000000" if L.DE == "sway" else "hyprlock", f"lab-lock-{int(time.time())}")
     elif way == "bind": L.me("swaymsg exec 'swaylock -c 000000'" if L.DE == "sway" else "hyprctl dispatch exec hyprlock", timeout=20)   # as a key bound in the compositor starts it
     else: raise ValueError(way)
+SHOW = [""]   # the name to give a picture of the password field as unlock() finds it
 def unlock():
     """Types the person's password at the lock screen. True when the desktop says it is unlocked."""
     if not is_locked(): return True
@@ -324,8 +363,10 @@ def unlock():
             if until(lambda: not is_locked(), 10, .5): time.sleep(1); return True
         L.me("pkill -USR1 -x swaylock; pkill -USR1 -x hyprlock; true"); return bool(until(lambda: not is_locked(), 6, .5))
     if L.DE in SAVER:
-        for _ in range(3):
-            L.q.chord("shift"); time.sleep(2.5); L.q.type("tester"); L.q.chord("ret")
+        for i in range(3):
+            L.q.chord("shift"); time.sleep(2.5)
+            if SHOW[0] and not i: L.q.shot(f"{SHOW[0]}-dialog")   # anything already in the password field was typed into it
+            L.q.type("tester"); L.q.chord("ret")
             if until(lambda: not is_locked(), 10, .5): time.sleep(1.5); return True
             L.q.chord("esc"); time.sleep(2)
         return False
@@ -357,16 +398,17 @@ def locked_trial(label, how, lead=4.0, talk=TALK, toggles=6, burst=12, read=None
     if burst: L.me(f"for i in $(seq {burst}); do voco --toggle; sleep 0.35; done", timeout=60); time.sleep(1)
     still = L.recording(); speech.stop(); L.q.shot(f"{label}-locked")
     w = watched(t0 - .5); tr = trace(t0 - 1)
+    notices = [r["name"] for r in w if r["what"] == "notice"]
     said = [r["t"] for r in w if (r["what"] == "LockedHint" and r.get("value") is True) or (r["what"] == "ActiveChanged" and r.get("value") is True) or r["what"] == "locker-start" or (r["what"] == "Active" and r.get("value") is False)]
     t_said = min(said) if said else None
     m.update(live=live, locked=locked, mic_closed=mic_closed, asked=round(t1 - t0, 2), still=still, opened_while_locked=opened, **measure(t0, t_said, w, tr))
     m["opened_while_locked"] += m.pop("reopened")
-    ok = unlock(); time.sleep(1.5); after = read(); behind = after[len(at_lock):] if after.startswith(at_lock) else after
+    SHOW[0] = label; ok = unlock(); SHOW[0] = ""; time.sleep(1.5); after = read(); behind = after[len(at_lock):] if after.startswith(at_lock) else after
     clip = clipboard(); idle = not L.recording()
     L.q.click(640, 420); time.sleep(.5); got, ref, live2 = L.dictate(read, L.SHORT); again = live2 and L.good(ref, got)
     if not again:   # once more: the first press after an unlock may only have brought the keyboard back
         L.q.shot(f"{label}-after-unlock"); at_rest(); got, ref, live2 = L.dictate(read, L.SHORT); m["second_try"] = live2 and L.good(ref, got)
-    m.update(unlocked=ok, behind=behind, idle_after_unlock=idle, again=again, typed_before=len(typed_before.split()), typed_in_all=len(at_lock[len(before):].split()), clipboard=len(clip.split()))
+    m.update(unlocked=ok, behind=behind, idle_after_unlock=idle, again=again, typed_before=len(typed_before.split()), typed_in_all=len(at_lock[len(before):].split()), clipboard=len(clip.split()), notices=sorted(set(notices)))
     L.log(f"{label}: watcher {show(w, t0)}"); L.log(f"{label}: trace {show(tr, t0, 60)}")
     return m
 
@@ -377,7 +419,8 @@ def measure(t0, t_said, w, tr):
     """What the watcher and VOCO's trace say about a lock or a switch away asked for at t0 and reported at t_said."""
     stops = [r for r in tr if r[2] == "session_locked_stop"]
     sent = [r[0] for r in tr if r[2] == "paste:dispatched"]; refused = [r[0] for r in tr if r[2].startswith("paste:") and r[2] != "paste:dispatched" and r[0] >= t0]
-    kern = [k["t"] for k in keys(t0 - 1) if k["down"] == 1 and k["code"] == 110]   # Insert on VOCO's own keyboard, as the kernel saw it
+    # Insert on VOCO's own keyboard as the kernel saw it, or through the X server's XTEST keyboard as X saw it (keycode 118).
+    kern = [k["t"] for k in keys(t0 - 1) if k["down"] == 1 and k["code"] == 110] + [r["t"] for r in w if r["what"] == "xkey" and r.get("code") == 118]
     mic_events = [r for r in w if r["what"] == "mic"]
     closed_at = next((r["t"] for r in mic_events if r["value"] == "remove" and r["t"] >= t0), None)
     reopened = [r["t"] for r in mic_events if r["value"] == "new" and t_said and r["t"] > t_said + .3]
@@ -398,7 +441,7 @@ def judge(label, m, need_lock=True):
     L.check(f"{label}: at rest after unlocking, and the next dictation arrives", m["idle_after_unlock"] and (m["again"] or m.get("second_try") is True),
             f"microphone closed={m['idle_after_unlock']} first try={m['again']} second try={m.get('second_try')}")
     if not m["again"] and m.get("second_try"): L.note(f"{label}: the first dictation after unlocking didn't arrive, the second did", "")
-    L.note(f"{label}: words", f"typed before the lock {m['typed_before']}, in all {m['typed_in_all']}, on the clipboard afterwards {m['clipboard']}")
+    L.note(f"{label}: words", f"typed before the lock {m['typed_before']}, in all {m['typed_in_all']}, on the clipboard afterwards {m['clipboard']}; the desktop was told {m['notices']}")
 
 
 # ── Leaving and coming back ─────────────────────────────────────────────
@@ -406,7 +449,7 @@ def logout(user="tester"):
     """Ends the desktop session as its own menu does."""
     cmd = {"gnome": "gnome-session-quit --logout --no-prompt", "xfce": "xfce4-session-logout --logout --fast", "mate": "mate-session-save --force-logout",
            "cinnamon": "cinnamon-session-quit --logout --no-prompt", "cinnamon-wayland": "cinnamon-session-quit --logout --no-prompt",
-           "kde": "qdbus6 org.kde.Shutdown /Shutdown org.kde.Shutdown.logout 2>/dev/null || qdbus org.kde.ksmserver /KSMServer logout 0 0 0",
+           "kde": "dbus-send --session --print-reply --dest=org.kde.Shutdown /Shutdown org.kde.Shutdown.logout || dbus-send --session --dest=org.kde.ksmserver /KSMServer org.kde.KSMServerInterface.logout int32:0 int32:0 int32:0",
            "sway": "swaymsg exit", "hyprland": "hyprctl dispatch exit"}[L.DE]
     return as_user(user, cmd + " >/dev/null 2>&1 &", timeout=20)
 def login(user="tester", seconds=120, first=None):
@@ -427,3 +470,76 @@ def login(user="tester", seconds=120, first=None):
     sid = desk(user)
     if sid: time.sleep(12); L.DE == "gnome" and L.q.chord("esc"); time.sleep(1)
     return sid or ""
+
+
+# ── Storms: the lock against the shortcut, inside the computer ──────────
+STORM = r"""
+import json, random, subprocess, sys, time
+n, how, sid, home, other, seed = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], int(sys.argv[6]); random.seed(seed)
+out = open("/tmp/session-storm.jsonl", "w", buffering=1)
+def sh(c): return subprocess.run(c, shell=True, capture_output=True, text=True).stdout.strip()
+def note(what, **m): out.write(json.dumps({"t": time.time(), "what": what, **m}) + "\n")
+def mic(): return "Source Output" in sh("pactl list source-outputs")
+def vt(k): sh("sudo python3 -c 'import fcntl, os; fcntl.ioctl(os.open(\"/dev/tty0\", os.O_RDWR), 0x5606, %s)'" % k)
+def locked():
+    if how == "vt": return sh("loginctl show-session %s -p Active --value" % sid) == "no"
+    if how == "swaylock": return bool(sh("pgrep -x swaylock"))
+    return sh("loginctl show-session %s -p LockedHint --value" % sid) == "yes"
+def lock(): vt(other) if how == "vt" else sh("swaymsg exec 'swaylock -c 000000'") if how == "swaylock" else sh("loginctl lock-session " + sid)
+def unlock(): vt(home) if how == "vt" else sh("pkill -USR1 -x swaylock") if how == "swaylock" else sh("loginctl unlock-session " + sid)
+def until(f, s):
+    end = time.time() + s
+    while time.time() < end:
+        if f(): return True
+        time.sleep(.03)
+    return False
+def press(): sh("voco --toggle")
+for i in range(n):
+    if locked(): unlock()
+    if not until(lambda: not locked(), 5): note("stuck", i=i); break
+    time.sleep(random.uniform(.15, .5))
+    if mic():
+        time.sleep(.7); press()
+        if not until(lambda: not mic(), 5): note("open at rest", i=i); press(); time.sleep(1)
+    first = random.random() < .75   # three in four locks come while a dictation starts or runs
+    note("cycle", i=i, dictating=first)
+    if first: press(); time.sleep(random.choice([0, .02, .05, .1, .2, .4, .8, 1.6]))
+    lock(); note("asked", i=i)
+    if not until(locked, 4): note("did not lock", i=i); continue
+    note("locked", i=i)
+    for _ in range(random.randint(1, 3)): time.sleep(random.uniform(0, .5)); press()
+    time.sleep(1.2); note("before unlocking", i=i, open=mic()); unlock(); note("unlock asked", i=i)
+unlock(); time.sleep(1); note("end", open=mic())
+"""
+
+
+def storm(n, how, home="", other="", seed=1):
+    """n locks at random moments around `voco --toggle`. After each lock the microphone must close and stay closed until
+    the unlock. Judged by the times at which logind, the locker and the sound server themselves said so."""
+    sid = desk(); at_rest(); t0 = wall(); L.me("cat > /tmp/session_storm.py", stdin=STORM)
+    L.me(f"python3 /tmp/session_storm.py {n} {how} {sid} {home or 0} {other or 0} {seed}", timeout=60 + n * 9); time.sleep(1)
+    rows = [r for r in _rows(L.sh("cat /tmp/session-storm.jsonl", keep=10**7)[1])]; w = watched(t0); steps = {}
+    for r in rows: steps.setdefault(r["what"], []).append(r)
+    mics = [(r["t"], r["value"] == "new") for r in w if r["what"] == "mic"]
+    said = [r["t"] for r in w if (r["what"] == "LockedHint" and r.get("value") is True) or (r["what"] == "Active" and r.get("value") is False) or r["what"] == "locker-start"]
+    slow, opened, left, took = [], [], [], []
+    ends = {r["i"]: r["t"] for r in steps.get("before unlocking", [])}
+    for r in steps.get("asked", []):
+        i, end = r["i"], ends.get(r["i"])
+        lock_at = next((t for t in said if r["t"] - .1 <= t <= r["t"] + 5), None)
+        if end is None or lock_at is None: continue
+        was_open = [new for t, new in mics if t <= lock_at][-1:] == [True]
+        after = [(round(t - lock_at, 3), new) for t, new in mics if lock_at < t < end]
+        if was_open:
+            closed = next((t for t, new in after if not new), None)
+            if closed is None: left.append((i, "open until the unlock"))
+            else: took.append(closed); closed > 1.2 and slow.append((i, closed))
+        late = [t for t, new in after if new and t > .1]   # a start under way when the lock was reported is cancelled, not refused
+        if late: opened.append((i, late))
+    left += [(r["i"], "open just before the unlock") for r in steps.get("before unlocking", []) if r["open"]]
+    held = len(ends); took.sort()
+    L.check(f"storm: {n} locks by {how} at random moments: every microphone closes and none opens behind the lock", held >= n * .8 and not left and not opened and not slow and not steps.get("end", [{}])[-1].get("open"),
+            f"{held} of {n} cycles ran, {len(took)} locked an open microphone, closed after the lock was reported by {[round(took[int(q * (len(took) - 1))], 2) for q in (0, .5, .9, 1)] if took else []} s (least, median, 90 %, most); slower than 1.2 s: {slow}; opened behind the lock (s after it): {opened}; left open: {left}; "
+            f"stuck {steps.get('stuck', [])} did not lock {len(steps.get('did not lock', []))} at the end open={steps.get('end', [{}])[-1].get('open')}")
+    if not is_locked() and at_rest(): return True
+    unlock(); return at_rest()
