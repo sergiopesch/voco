@@ -654,12 +654,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   other compositors still lose the paste a modifier lands in.
 - On X11 the keys go through the XTEST extension on VOCO's own connection to
   the X server (`x11_keyboard.rs`): one connection per process, opened by its
-  first use and dropped after an error. The server tells it unasked of each
-  change of the keyboard in use, so each use ends by dropping what came, which
-  the connection would keep for good. Never a helper program, which costs a
+  first use and dropped after an error. It uses XKB, or the server would tell it
+  unasked of each change of the keyboard in use, and the connection would keep
+  every such event for good. Never a helper program, which costs a
   program start for each paste and can read nothing between its keys. Each
   paste sends Shift, Insert and their releases, each answered by the server,
-  12 ms apart, never another key. It reads the server's modifiers once more
+  12 ms apart, never another key. The XTEST keyboard's keymap says which keys
+  those are, at each paste and check: the first that holds Shift and nothing
+  else under the locks that are on, since a layout option can make a Shift key
+  switch layouts or turn Caps Lock off, and one that types Insert under Shift.
+  Never ask the core keyboard for it: that one has the keymap of the keyboard
+  last typed on until VOCO's own Shift gives it the XTEST keyboard's, and an
+  option can be on the physical ones alone. With no such Shift key the check
+  refuses with the words the virtual keyboard uses on Cinnamon, and no key goes
+  out. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
   down under its Shift would make the paste another chord, so Shift comes back
   up alone and the paste is `no-mutation`, its text pending. A modifier that
@@ -667,10 +675,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
   nothing: `no-mutation`, and the paste check, which sends no key, refuses
   Start there. A key that fails after Shift went out is uncertain, and VOCO
-  then releases Shift and drops the connection. The server keeps a key down
-  after the client that pressed it has gone, so every exit first lets a
-  gesture in flight end, waiting at most 250 ms, and none begin after it
-  (`x11_keyboard::end`). A crash or a SIGKILL can still leave Shift down.
+  then releases Shift and drops the connection.
+- The X server keeps an XTEST key down after the program that pressed it ends:
+  VOCO's Shift would hold back every later paste, and its Insert would paste over
+  and over. So every exit, the app's and the signal thread's, calls
+  `x11_keyboard::end`, which lets a paste end, for 500 ms at most, and none begin
+  after it. Each paste notes its keycodes in the root window's
+  `_VOCO_PASTE_KEYS_DOWN` property, and the app, as it starts on X11, releases
+  those a killed VOCO left there. Only the app does that, since
+  `voco --check-desktop-input` may run beside a paste.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with
@@ -1116,25 +1129,39 @@ and the update check. [The snap](#the-snap) lists its rules.
   are ignored, and unregistering removes them all. The full-app `super-key`
   case covers it with a stand-in that keeps Super the same way.
 - That grab names a key by its number, so on X11 the shortcut follows the
-  keyboard: it is the key that types its letter without Shift in the layout in
-  use, else in any of the keyboard's layouts, and the actor moves it there each
-  time the layout changes or another of its layouts comes into use
-  (`follow_keyboard` in the vendored global-hotkey). Found once, when VOCO
-  started, it stayed on the key that typed the letter then: with Dvorak set
-  afterwards, as a desktop's settings daemon does at login, the shortcut's own
-  key did nothing and typed its letter into the app, and the key marked with
-  the old letter toggled. Never look a letter up by its capital: a Turkish
-  keyboard has I on its ı key, not its i key, and Mongolian has X on its minus
-  key too. Settings refuses ı, whose capital the parser would read as the i
-  key; with Shift it types I, and no key event tells it from the i key of a US
-  keyboard. Where no layout has the letter or digit, as with Russian alone, it
-  is that letter's key on a US keyboard (`us_position`), which Settings records
-  by that name: refused there, no letter could be a shortcut. Never move it by
-  the core keyboard mapping's events alone: a client that uses XKB gets none
-  for a new keyboard. Flush the moved grabs before the actor waits again: left
-  in its buffer, the windows kept the key of the layout before while the root
-  had the new one, and in GNOME, which delivers through the windows, neither
-  key worked. The full-app `layout-change` case covers it.
+  keyboard: it is the key that types its letter or symbol in the layout in use
+  (`layout.rs` in the vendored global-hotkey), and of two such keys the one that
+  needs fewer modifiers: British types [ with AltGr+8 too. Where the layout in
+  use has no such key, as Russian has no X, it is the key of the keymap's first
+  layout that has one, and where none has, as with Russian alone, the letter's
+  or digit's place on a US keyboard, which is also the name Settings' recorder
+  gives it. Never look a letter up by its capital: a letter is the key that
+  types it without Shift, since a Turkish keyboard has I on its ı key, not its i
+  key, and Mongolian has X on its minus key too. A digit that takes AltGr
+  doesn't count either. Settings refuses ı, whose capital the parser would read
+  as the i key; with Shift it types I, and no key event tells it from the i key
+  of a US keyboard. Never take the first key that has the symbol anywhere in the
+  keymap: with US and French that was Q for Super+A.
+- The actor moves the shortcut at each change of layout or keymap
+  (`follow_layout`), which it hears of through XKB alone: the server sends no
+  MappingNotify to a client that uses XKB. Found once, when VOCO started, the
+  shortcut stayed on the key that typed the letter then: with Dvorak set
+  afterwards, as a desktop's settings daemon does at login, its own key did
+  nothing and typed its letter into the app. The actor takes the new key before
+  it gives up the old one: where another program holds the new one, for good or
+  until it has followed the change too, the shortcut stays on the old key, a
+  line in the log says so, and VOCO asks again after 250 ms and then twice as
+  long each time, up to a minute. Only then does the actor wake without an
+  event. Flush the moved grabs before it waits again: left in its buffer, the
+  windows kept the key of the layout before while the root had the new one, and
+  in GNOME, which delivers through the windows, neither key worked. The layout
+  is that of the keyboard the person last typed on (`typed_on`), never of the
+  XTEST keyboard, where VOCO's own paste keys come from: where the physical
+  keyboards alone had the layout, each paste moved the shortcut to its US key,
+  and a press to stop that landed in one was lost. A shortcut given up is given
+  up on the key it is on, never on the one that types it by then: that left the
+  key held, so it reached no app until VOCO quit. The X11 delivery suite's
+  layout case and the full-app `layout-change` case cover it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,

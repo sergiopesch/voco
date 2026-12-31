@@ -332,11 +332,11 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
    Hyprland, VOCO's keyboard in Sway or the virtual keyboard on Wayland, and
    through the XTEST extension on its own connection to the X server on X11
-   (`x11_keyboard.rs`). The companion, the portal's keyboard connection, the
-   virtual keyboard and XTEST read the modifiers once more just before Insert
-   and send none with one down, so the text stays pending; Hyprland and Sway
-   send under Shift alone, so they read none. Toolkits paste CLIPBOARD and
-   terminals paste PRIMARY.
+   (`x11_keyboard.rs`), with the Shift key that its keymap leaves for it.
+   The companion, the portal's keyboard connection, the virtual keyboard and
+   XTEST read the modifiers once more just before Insert and send none with one
+   down, so the text stays pending; Hyprland and Sway send under Shift alone, so
+   they read none. Toolkits paste CLIPBOARD and terminals paste PRIMARY.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
    keyboard that sent it reports, for the app to read the paste. Mutter's clipboard
    manager reads each new CLIPBOARD once, right after the copy. When that read
@@ -448,7 +448,8 @@ shortcut or a held modifier. Where VOCO reads no keyboard on KDE Plasma from
 KWin counts for VOCO's own key. When VOCO exits, the kernel removes the device
 and releases any key it still held. An X server keeps a key down after the
 program that pressed it has gone, so on X11 VOCO's exit first waits, at most
-250 ms, for a paste whose keys are going out, and starts no other.
+500 ms, for a paste whose keys are going out, and starts no other, and its start
+releases the keys that a killed VOCO left down.
 
 On Hyprland and Sway the compositor's own route sends the keys, and the
 virtual keyboard only where the compositor refuses it, for the rest of that
