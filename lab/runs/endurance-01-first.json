@@ -1,0 +1,20 @@
+{
+ "about": "Endurance, first round: do the endurance scenarios themselves work? Each one shortened, on GNOME and on Sway.",
+ "defaults": {
+  "scenarios": ["endurance_startup", "endurance_idle", "endurance_rapid", "endurance_churn", "endurance_logs", "endurance_marathon", "endurance_soak"],
+  "minutes": 105,
+  "params": {
+   "endurance_startup": {"restarts": 6, "cold_every": 3, "kill_every": 4},
+   "endurance_idle": {"minutes": 4, "other": 2, "open": 2},
+   "endurance_rapid": {"count": 50, "each": 5},
+   "endurance_churn": {"toggles": 10, "dictations": 2, "popovers": 8, "settings": 6, "locks": 4, "restarts": 3},
+   "endurance_logs": {"fills": 2},
+   "endurance_marathon": {"rounds": 1},
+   "endurance_soak": {"minutes": 16, "restart_at": [2], "lock_every": 2, "long_idle_every": 3}
+  }
+ },
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland"},
+  {"name": "Debian 13 Sway", "distro": "debian13", "session": "wayland", "desktop": "sway"}
+ ]
+}
