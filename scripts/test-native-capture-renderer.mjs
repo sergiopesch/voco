@@ -293,8 +293,14 @@ try {
           await page.setViewportSize({width:1100,height:800});
         }
         await noOutput();
-        await page.evaluate(()=>{window.setupRepaired=true;});
-        await page.getByRole('button',{name:'Check desktop setup',exact:true}).click();
+        // Repaired and pressed in one step: VOCO also looks by itself, which makes this
+        // button Done, and a press that came after that finished setup.
+        await page.waitForFunction(()=>{
+          const check=[...document.querySelectorAll('button:enabled')].find(button=>button.textContent==='Check desktop setup');
+          if(!check)return false;
+          window.setupRepaired=true;check.click();
+          return true;
+        });
         await page.getByRole('button',{name:'Done',exact:true}).click();
         await assertOnboardingHidden();
         await noOutput();
