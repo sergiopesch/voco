@@ -2300,6 +2300,8 @@ fn install_socket_cleanup_signal_handler() {
             }
 
             crash_recovery::clean_exit();
+            #[cfg(target_os = "linux")]
+            x11_keyboard::finish();
             native_capture_commands::shutdown();
             cleanup_socket_files();
             #[cfg(target_os = "linux")]
@@ -3218,6 +3220,8 @@ pub fn run() -> Result<(), String> {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 crash_recovery::clean_exit();
+                #[cfg(target_os = "linux")]
+                x11_keyboard::finish();
                 #[cfg(target_os = "linux")]
                 portal_keys::end();
                 performance::shutdown();

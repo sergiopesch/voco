@@ -12,8 +12,8 @@
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
 //! as a helper's XTEST keys did.
 
-use std::sync::{Mutex, MutexGuard};
-use std::time::Instant;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 use evdev::KeyCode;
 use x11rb::connection::Connection;
@@ -159,6 +159,33 @@ pub fn modifiers_held() -> Option<bool> {
     mask.map(holds_modifier)
 }
 
+/// A paste holds the connection for some 40 ms. A server that stopped
+/// answering must not hold up VOCO's end for longer than this.
+const LAST_PASTE_WAIT: Duration = Duration::from_millis(500);
+
+/// VOCO is ending: let a paste under way release its keys, and send no other.
+/// The X server keeps a key down when the connection that pressed it closes,
+/// and repeats it: a VOCO that ended with Insert down left Shift+Insert
+/// pasting its last words into the app over and over.
+pub fn finish() {
+    if let Some(server) = last_paste(&SERVER, LAST_PASTE_WAIT) {
+        // Never given back, so a later paste waits for it and sends no key.
+        std::mem::forget(server);
+    }
+}
+
+fn last_paste<T>(server: &Mutex<T>, wait: Duration) -> Option<MutexGuard<'_, T>> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match server.try_lock() {
+            Ok(server) => return Some(server),
+            Err(TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) if Instant::now() >= deadline => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    }
+}
+
 /// Whether this X server can take VOCO's paste keys. It opens the connection
 /// and reads; it sends no key.
 pub fn check() -> Result<(), String> {
@@ -259,6 +286,25 @@ mod tests {
         for other in [Mask::CONTROL, Mask::MOD1, Mask::MOD4, Mask::MOD5] {
             assert!(breaks_the_chord(Mask::SHIFT | other), "{other:?}");
         }
+    }
+
+    #[test]
+    fn an_exit_waits_for_the_paste_under_way_but_not_for_a_silent_server() {
+        let keys = Mutex::new("released");
+        let (started, underway) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut keys = keys.lock().unwrap();
+                *keys = "down";
+                started.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(100));
+                *keys = "released";
+            });
+            underway.recv().unwrap();
+            assert!(last_paste(&keys, Duration::from_millis(1)).is_none());
+            let last = last_paste(&keys, Duration::from_secs(10));
+            assert_eq!(last.as_deref(), Some(&"released"));
+        });
     }
 
     #[test]
