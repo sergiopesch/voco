@@ -66,7 +66,7 @@ def motion():
     rows = {}
     for label, cmd in (("on", "gsettings reset org.gnome.desktop.interface enable-animations"), ("off", f"{G} enable-animations false")):
         L.me(cmd); time.sleep(1.5); C.ensure_hidden(); L.quit_voco(); time.sleep(1.5); C.park(); bare = C.dump("motion-bare")
-        n = C.count(C.state(), "interactive_surface_shown"); L.launch(seconds=30); s = C.wait_count("interactive_surface_shown", n, 20, .15)
+        n = C.count(C.state(), "interactive_surface_shown"); L.start_voco(); L.wait("VOCO", L.voco_pid, 20, .2); time.sleep(.4); C.open_popover("command"); s = C.wait_count("interactive_surface_shown", n, 20, .15)     # a cold start stays in the tray; the second start asks for the window
         files = [C.dump(f"motion-{label}-{i}") for i in range(10)]; words = C.texts()
         top = 36; box = C.bbox(bare, files[0], (0, top, C.W, C.H - top)); seen = set()
         for f in files:

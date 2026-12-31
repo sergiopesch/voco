@@ -78,7 +78,8 @@ def park():
 
 
 def dump(name="ui"):
-    p = f"{L.W}/{re.sub(r'[^A-Za-z0-9_.-]+', '-', name)}.png"; L.q.q("screendump", filename=p, format="png"); return p
+    # A PPM is written in a few milliseconds; a PNG holds the whole computer, its sound card too, while it is packed.
+    p = f"{L.W}/{re.sub(r'[^A-Za-z0-9_.-]+', '-', name)}.ppm"; L.q.q("screendump", filename=p, format="ppm"); return p
 def shot(name, region=None, scale=100, quality=60):
     """A screenshot in the job log, the whole screen or one region of it (x, y, w, h), enlarged if asked."""
     try:
@@ -129,8 +130,9 @@ def menu_lines(m): return "; ".join(f"{'  ' * (i['depth'] - 1)}{i['label'] or '�
 
 def open_popover(route="launcher"):
     """Asks for the popover as a person can: the launcher's entry, a second start of the program, the tray menu."""
-    if route == "launcher": L.me(f"systemd-run --user --collect -q -- gio launch {L.ENTRY}")
-    elif route == "command": L.me("systemd-run --user --collect -q -- " + ("snap run voco" if L.SNAP else "voco"))
+    # gio exits at once; without KillMode=process systemd would end the second VOCO before it hands its request over.
+    if route == "launcher": L.me(f"systemd-run --user --collect -q -p KillMode=process -- gio launch {L.ENTRY}")
+    elif route == "command": L.me("systemd-run --user --collect -q -p KillMode=process -- " + ("snap run voco" if L.SNAP else "voco"))
     elif route == "tray": menu("Open VOCO")
     elif route == "overview": L.q.chord("meta_l"); time.sleep(1.5); L.q.type("voco"); time.sleep(1.8); L.q.chord("ret")
 def wait_count(event, more_than, seconds=8, step=.25):
@@ -172,7 +174,7 @@ def open_term(maximise=False):
     if not run: L.check("a terminal to test in", False, t); return None
     L.app(run, "lab-term"); L.wait("terminal", lambda: L.me("pgrep -f guest/ui_term.py")[0] == 0, 30); time.sleep(3); click(640 * W // 1280, 420 * H // 800); time.sleep(.8)
     L.focused(term_text, t); return t
-def close_term(): L.me("pkill -f guest/ui_term.py; systemctl --user stop lab-term 2>/dev/null; true"); time.sleep(1)
+def close_term(): L.me("pkill -f '[g]uest/ui_term.py'; systemctl --user stop lab-term 2>/dev/null; true"); time.sleep(1)
 def term_events():
     out = []
     for l in L.me("cat /tmp/lab-term.jsonl 2>/dev/null", keep=400000)[1].splitlines():
@@ -224,7 +226,7 @@ def surface(nodes=None):
     nodes = tree() if nodes is None else nodes; names = {n["name"] for n in nodes}
     if hidden(nodes): return "hidden"
     if {"My words", "Updates"} <= names: return "settings"
-    if "Recovered transcript" in names or "Copy transcript" in names or any("No interrupted dictation" in (n["name"] + n.get("text", "")) for n in nodes): return "review"
+    if any(n["role"] == "heading" and n["name"] == "Review" for n in nodes) or "Recovered transcript" in names: return "review"
     if any(n["name"].startswith("Microphone:") for n in nodes): return "popover"
     if names & {"Continue", "Start test", "Finish test", "Skip for now", "Done", "Test again", "Check desktop setup"}: return "setup"
     return "other"
@@ -280,18 +282,25 @@ def judge(label, nodes, order, org):
 
 # ── VOCO's place in the panel, whichever this desktop has ──
 def pill():
-    """GNOME's companion button, as the Shell tells assistive technology: its node, or None."""
-    for n in find("VOCO", "gnome-shell"):
-        if n["name"].startswith("VOCO") and n.get("at") and n["at"][2] > 0 and "showing" in n["states"]: return n
-    return None
+    """GNOME's companion button, as the Shell tells assistive technology: its node, or None. The Shell also has a menu
+    node around the button and labels in it, all called VOCO; only the button says what a click does."""
+    seen = [n for n in find("VOCO", "gnome-shell") if n["name"].startswith("VOCO") and n.get("at") and n["at"][2] > 0 and n["at"][1] < 40 and "showing" in n["states"]]
+    return next((n for n in seen if "button" in n["role"]), None) or next((n for n in seen if " — " in n["name"]), None)
 def centre(n): x, y, w, h = n["at"]; return (x + w // 2, y + h // 2)
+MENU_ITEMS = ("Settings", "Review", "Stop dictation", "Quit VOCO")
 def shell_menu():
-    """The items of whatever menu the Shell shows now."""
-    return [n for n in tree("gnome-shell") if n["role"] in ("menu item", "check menu item", "radio menu item") and "showing" in n["states"] and n["name"]]
+    """VOCO's items in the Shell's open menu, from the top down: each one's name, place and whether it can be chosen.
+    GNOME 50 gives the item's words to a label inside it, so both the item and the label are looked for."""
+    out, y = [], (pill() or {}).get("at") or [0, 0, 0, 32]
+    nodes = [n for n in tree("gnome-shell", True) if n["name"] in MENU_ITEMS and n.get("at") and n["at"][2] > 0 and n["at"][3] > 0 and n["at"][1] >= y[1] + y[3] - 4 and "showing" in n["states"] and "button" not in n["role"]]
+    for name in MENU_ITEMS:
+        mine = [n for n in nodes if n["name"] == name]
+        if mine: best = next((n for n in mine if "menu item" in n["role"]), mine[0]); out.append({**best, "roles": [n["role"] for n in mine]})
+    return sorted(out, key=lambda n: n["at"][1])
 def choose(name, items=None):
     """Clicks an item of the Shell's open menu with the pointer."""
     it = next((n for n in (items or shell_menu()) if n["name"] == name), None)
-    if not it or not it.get("at"): return False
+    if not it or not it.get("at"): return bool(L.click_words(name, 4))     # by eye, where assistive technology is told nothing
     click(*centre(it)); return True
 def panel_menu(item):
     """Chooses an item of VOCO's menu: the tray's (as a tray host sends it) or the companion button's (with the pointer). Returns whether it could be chosen."""

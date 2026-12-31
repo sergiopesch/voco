@@ -96,9 +96,9 @@ elif cmd == "press":
             for n, _ in walk(a):
                 try:
                     if (n.get_name() or "").strip() != want or (role and n.get_role_name() != role) or (not role and n.get_role_name() not in ACTIONABLE): continue
-                    s = n.get_state_set()
+                    s, kind = n.get_state_set(), n.get_role_name()   # read before: the press may take the node away
                     if s.contains(S.SENSITIVE) and s.contains(S.SHOWING) and "Action" in (n.get_interfaces() or []) and n.get_n_actions() and n.do_action(0):
-                        print(json.dumps({"pressed": want, "role": n.get_role_name()})); sys.exit(0)
+                        print(json.dumps({"pressed": want, "role": kind})); sys.exit(0)
                 except GLib.Error: pass
         time.sleep(.3)
     print(json.dumps({"pressed": None, "wanted": want})); sys.exit(1)

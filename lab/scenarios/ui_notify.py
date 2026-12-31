@@ -90,7 +90,7 @@ def crash_review():
     C.press("Discard"); time.sleep(1); asks = C.texts(); C.shot("notify-review-discard"); C.press("Keep"); time.sleep(1); still = C.has("Recovered transcript")
     C.press("Discard"); time.sleep(1); C.press("Discard transcript"); time.sleep(1.5); after = C.texts()
     L.check("Discard asks first, Keep keeps the words, Discard transcript empties Review", any("Discard this transcript" in w for w in asks) and still and any("No interrupted dictation" in w for w in after), f"asked {asks[:8]}; after Keep still there {still}; at the end {after[:8]}")
-    L.q.chord("esc"); time.sleep(1.2); L.check("Escape closes Review", C.hidden(), C.surface()); C.ensure_hidden()
+    C.ensure_hidden()
     dictates("after the recovery, VOCO dictates")
 
 

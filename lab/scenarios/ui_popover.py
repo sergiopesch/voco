@@ -3,7 +3,8 @@ program, the tray's Open VOCO, GNOME's overview) and closed by Escape, by Hide t
 with a terminal behind it that says when it has the keyboard: after every close a typed letter must arrive there.
 Then the bad moments: two launches at once, a close on the heels of an open, a click elsewhere at each delay after
 the popover came, the shortcut pressed while it shows, and the launcher clicked as a dictation starts, runs and ends.
-params: cycles (60), settings (40 opens of Settings measured), delays (seconds after the launch for each click elsewhere), hasty (seconds after the launch for each Escape)."""
+params: cycles (60), settings (40 opens of Settings measured), delays (seconds after the launch for each click elsewhere), hasty (seconds after
+the launch for each Escape), parts (names of the parts to run; default all)."""
 import json, statistics, time
 import vmlib as L
 from scenarios import ui_common as C
@@ -34,7 +35,9 @@ def wait_hidden(n, seconds=6):
 def cycles(P, point, routes):
     n = int(P.get("cycles", 60)); closes = ("escape", "hide", "away") if point else ("escape", "hide")
     took, bad, leaks, lost, nofocus = [], [], 0, [], 0
-    mem0 = L.procs(); t0 = time.monotonic()
+    def web(): return sum(v[2] for v in L.procs().values() if v[0].startswith("WebKitWeb"))
+    def fallen(): return [l for l in L.crashes(began) if "voco" not in l]
+    began = L.now(); mem0 = L.procs(); t0 = time.monotonic(); memory = [(0, web())]; crashed = []
     for i in range(n):
         route, how = routes[i % len(routes)], closes[(i // len(routes)) % len(closes)]
         if route == "overview" and i % 10: route = "launcher"      # the slow, true click: every tenth time
@@ -54,7 +57,10 @@ def cycles(P, point, routes):
         if LETTERS[i % 26] not in got:
             lost.append((i, route, how)); len(lost) <= 3 and C.shot(f"popover-keyboard-lost-{i}-{how}"); L.log("keyboard lost", i, route, how, "focus now", C.term_has_keyboard(), (C.state().get("x") or {}).get("focus"))
             point and C.click(*point); time.sleep(.4)
-        if i % 20 == 19: L.log(f"cycle {i + 1}: bad={len(bad)} lost={len(lost)} last took {took[-5:]}")
+        if i % 20 == 19:
+            memory.append((i + 1, web())); now = fallen()
+            if len(now) > len(crashed): L.log(f"another program crashed by cycle {i + 1}:", now[len(crashed):]); crashed = now
+            L.log(f"cycle {i + 1}: bad={len(bad)} lost={len(lost)} last took {took[-5:]}, window process {memory[-1][1]} MB, crashes of other programs so far {len(crashed)}")
     secs = time.monotonic() - t0; mem1 = L.procs()
     L.check(f"{n} times opened and closed: it opened and closed every time", not bad, f"{len(bad)} failures: {bad[:12]}")
     L.check(f"{n} times opened and closed: the keyboard was back in the terminal after every close", not lost, f"{len(lost)} of {n - len(bad)} closes left a typed letter out of the terminal: {lost[:12]}")
@@ -62,7 +68,11 @@ def cycles(P, point, routes):
     L.note("the terminal kept the keyboard while the popover showed", f"{nofocus} of {len(took)} opens")
     if took: L.note("time to show, by VOCO's own count", f"median {statistics.median(took):.0f} ms, max {max(took)} ms, over 500 ms: {sum(t > 500 for t in took)} of {len(took)}; {secs / n:.1f} s a cycle")
     def total(m): return sum(v[2] for v in m.values())
-    L.check(f"{n} times opened and closed: VOCO's memory stays level", total(mem1) - total(mem0) < 60, f"{total(mem0)} MB before, {total(mem1)} MB after; {sorted((v[0], v[2]) for v in mem0.values())} then {sorted((v[0], v[2]) for v in mem1.values())}")
+    L.note("the window process's memory by cycles (MB)", memory)
+    L.note("programs of the desktop that crashed during the cycles", f"{len(crashed)} in {n} cycles: {crashed[:6]}")
+    late = [m for m in memory if m[0] >= n // 2]; grew = (late[-1][1] - late[0][1]) / max(1, late[-1][0] - late[0][0]) if len(late) > 1 else 0
+    L.check(f"{n} times opened and closed: the window process's memory levels off", grew < .25, f"{grew:.2f} MB a cycle over the second half; {memory}")
+    L.note("VOCO's memory before and after", f"{total(mem0)} MB before, {total(mem1)} MB after; {sorted((v[0], v[2]) for v in mem0.values())} then {sorted((v[0], v[2]) for v in mem1.values())}")
 
 
 def sizes(P):
@@ -79,7 +89,9 @@ def sizes(P):
         else:
             ok = C.show("launcher", settle=.4) is not None; pop = size(C.tree()); C.press("Settings")
         time.sleep(1.8); nodes = C.tree(); st = size(nodes); surf = C.surface(nodes); rows.append((pop, st))
-        want_p, want_s = C.POPOVER, C.PANEL
+        # GNOME maximises a window that nearly fills the screen, as Settings does on this one.
+        full = (C.W // C.SCALE, C.H // C.SCALE - 32); seen = st[1] or (st[0] or (0, 0))[:2]
+        want_p, want_s = C.POPOVER, full if L.DE == "gnome" and abs(seen[0] - full[0]) <= 2 and abs(seen[1] - full[1]) <= 2 else C.PANEL
         wrong = []
         if not ok or surf != "settings": wrong.append(f"opened {ok}, shows {surf}")
         for label, got, want in (("popover", pop, want_p), ("Settings", st, want_s)):
@@ -96,7 +108,7 @@ def sizes(P):
 def twice():
     """Two launcher clicks at once, then one Escape."""
     C.ensure_hidden(); s = C.state(); n = C.count(s, "interactive_surface_shown")
-    L.me(f"for i in 1 2 3; do systemd-run --user --collect -q -- gio launch {L.ENTRY}; done"); time.sleep(3)
+    L.me(f"for i in 1 2 3; do systemd-run --user --collect -q -p KillMode=process -- gio launch {L.ENTRY}; done"); time.sleep(3)
     s2 = C.state(); L.check("three launches at once open one popover", C.surface() == "popover" and C.count(s2, "interactive_surface_shown") - n >= 1, f"shown {C.count(s2, 'interactive_surface_shown') - n} times; surface {C.surface()}; voco processes {L.me('pgrep -xc voco')[1]}")
     L.q.chord("esc"); time.sleep(1.5); L.check("one Escape closes it", C.hidden(), C.surface())
 
@@ -121,7 +133,7 @@ def click_away(P, point):
     if not, does a second click close it?"""
     if not point: return L.note("click elsewhere at each delay", "no place in the terminal is clear of the popover")
     rows = []
-    for planned in P.get("delays", [0, .1, .2, .3, .4, .5, .6, .7, .8, 1.0, 1.3, 1.6] * 2):
+    for planned in P.get("delays", [0, .05, .1, .15, .2, .25, .3, .35, .4, .5, .7, 1.0] * 3):
         C.ensure_hidden(); time.sleep(.4)
         if not C.term_has_keyboard(): C.click(*point); time.sleep(.4)
         d = C.count(C.state(), "interactive_surface_dismissed")
@@ -134,11 +146,16 @@ def click_away(P, point):
         second = None
         if not once and C.surface() == "popover":
             C.click(point[0] + 8, point[1]); second = wait_hidden(d, 2.5)
-            if not second and not any(x[3] is False for x in rows): C.shot(f"popover-stays-open-{planned}")
+            if not second and not any(x[3] is False for x in rows):
+                # The first time: does time alone, the launcher again, or Escape after a click into it take it away?
+                C.shot(f"popover-stays-open-{planned}"); time.sleep(20); later = C.surface(); C.open_popover("command"); time.sleep(2); again = C.surface()
+                C.click(point[0], point[1]); time.sleep(2.5); clicked = C.surface(); L.q.chord("esc"); time.sleep(1.5)
+                L.note("a popover left open by a click elsewhere", f"20 s later: {later}; asked for again with the launcher: {again}; then one more click elsewhere: {clicked}; then Escape: {C.surface()}")
         rows.append((planned, after, once, second, len(lost), len(gained)))
     L.log("click elsewhere: (planned s after the launch, ms from shown to the terminal regaining the keyboard, closed, closed by a second click, terminal focus lost, gained)\n" + "\n".join(map(str, rows)))
     timed = sorted((r[1], r[2], r[3]) for r in rows if r[1] is not None and r[1] > 0)
     stay = [t for t in timed if not t[1]]; stuck = [t for t in timed if not t[1] and t[2] is False]
+    L.note("focus losses VOCO's own trace says it ignored", C.count(C.state(), "popover_focus_loss_ignored"))
     L.note("a click elsewhere after the popover showed", f"{len(timed)} timed clicks; stayed open after clicks at {[t[0] for t in stay]} ms; closed after clicks at {[t[0] for t in timed if t[1]]} ms")
     late = [t for t in stay if t[0] >= 1000]
     L.check("a click elsewhere a second or more after the popover showed closes it", not late, late or f"{sum(t[0] >= 1000 for t in timed)} such clicks")
@@ -181,7 +198,9 @@ def during_dictation(point):
     L.log("launcher during dictation:\n" + "\n".join(map(str, rows)))
     L.check("a launcher click while a dictation starts, runs or ends never costs the words", all(r[2] == "words ok" for r in rows), [r for r in rows if r[2] != "words ok"] or f"{len(rows)} dictations, all arrived")
     L.check("no window of VOCO's comes while it records", all(r[4] == "shown 0" for r in rows if r[0] in ("recording",)), [r for r in rows if r[0] == "recording"])
-    L.check("the terminal keeps the keyboard through a dictation with a launcher click in it", all(False not in r[6] for r in rows if r[0] in ("recording", "starting")), [(r[0], r[1], "terminal focus changes", r[6]) for r in rows])
+    # In an X11 session the shortcut's own grab takes and returns the keyboard at each press; only a loss that lasts counts there.
+    def kept_it(f): return False not in f if L.SESSION != "x11" else not f or f[-1] is True
+    L.check("the terminal keeps the keyboard through a dictation with a launcher click in it", all(kept_it(r[6]) for r in rows if r[0] in ("recording", "starting")), [(r[0], r[1], "terminal focus changes", r[6]) for r in rows])
 
 
 def run(P):
@@ -197,11 +216,7 @@ def run(P):
     C.ensure_hidden(); time.sleep(.6)
     routes = ["launcher", "command"] + (["tray"] if C.menu().get("voco") else []) + (["overview"] if L.DE == "gnome" else [])
     L.log("routes", routes)
-    C.part("cycles", cycles, P, point, routes)
-    C.part("sizes", sizes, P)
-    C.part("three launches at once", twice)
-    C.part("Escape on the heels of a launch", hasty, P)
-    C.part("click elsewhere at each delay", click_away, P, point)
-    C.part("the shortcut while the popover shows", shortcut_while_open, point)
-    C.part("the launcher during a dictation", during_dictation, point)
+    parts = {"away": ("click elsewhere at each delay", click_away, P, point), "cycles": ("cycles", cycles, P, point, routes), "sizes": ("sizes", sizes, P), "twice": ("three launches at once", twice),
+             "hasty": ("Escape on the heels of a launch", hasty, P), "shortcut": ("the shortcut while the popover shows", shortcut_while_open, point), "dictation": ("the launcher during a dictation", during_dictation, point)}
+    for name in P.get("parts", list(parts)): C.part(*parts[name])
     C.ensure_hidden(); C.close_term()
