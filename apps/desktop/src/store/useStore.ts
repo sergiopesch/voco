@@ -40,7 +40,7 @@ interface AppState {
    * and whenever there is no source. */
   nativeCaptureSourceChosen: boolean;
   /** VOCO dropped the chosen microphone because it failed or disappeared;
-   * cleared when a microphone is chosen again. */
+   * cleared when another takes its place, chosen again or by a start. */
   nativeCaptureSourceLost: boolean;
   setCaptureBackendMode: (mode: CaptureBackendMode) => void;
   setNativeCaptureSource: (source: NativeCaptureSource | null, chosen?: boolean) => void;

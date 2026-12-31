@@ -838,9 +838,30 @@ try {
     await toggleAndSettle('recording');
     assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').at(-1).args.request.selectionToken,'token-default');
     const changed=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1)));
-    assert.deepEqual(await changed(),[['Microphone changed','The microphone you chose is unavailable. VOCO is using the system default microphone.']]);
+    const microphoneChanged=['Microphone changed','VOCO lost its connection to the microphone you chose and is using the system default. To go back to yours, choose it again in Settings.'];
+    assert.deepEqual(await changed(),[microphoneChanged]);
     await toggleAndSettle('idle');await toggleAndSettle('recording');assert.equal((await changed()).length,1);
     expected.push('chosen-microphone-that-failed-is-replaced-with-a-word');record(expected.at(-1));
+    // Whatever listens first says it: a start cancelled while the microphone list was read, which took the default all the same, or setup's voice test.
+    const loseChoice=()=>page.evaluate(()=>{const state=window.store.getState();state.setNativeCaptureSource(window.source,true);state.loseNativeCaptureSource();window.calls.length=0;});
+    await toggleAndSettle('idle');await loseChoice();
+    await page.evaluate(()=>{window.holdList=new Promise(resolve=>{window.releaseList=resolve;});window.listeners['voco:toggle-dictation']({payload:null});window.listeners['voco:toggle-dictation']({payload:null});});
+    const begins=(await state()).commands.filter(x=>x.name==='native_capture_begin').length;
+    await page.evaluate(()=>{window.holdList=null;window.releaseList();});
+    await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-default');await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,50)));
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,begins);assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+    assert.deepEqual(await changed(),[microphoneChanged]);
+    await toggleAndSettle('recording');assert.equal((await changed()).length,1);await toggleAndSettle('idle');
+    expected.push('cancelled-start-that-replaced-the-chosen-microphone-says-so');record(expected.at(-1));
+    await loseChoice();await page.evaluate(()=>window.store.getState().setSurface('onboarding'));
+    await page.getByRole('button',{name:'Start test',exact:true}).click();await page.waitForFunction(()=>window.store.getState().status==='recording');
+    assert.deepEqual(await changed(),[microphoneChanged]);
+    expected.push('voice-test-that-replaced-the-chosen-microphone-says-so');record(expected.at(-1));
+    // System default picked in Settings is the person's own change.
+    await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();await loseChoice();
+    await chooseNative('system-default');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
+    assert.deepEqual(await changed(),[]);
+    expected.push('picking-the-system-default-says-nothing');record(expected.at(-1));
     // The same failure of the system default, which nobody chose: there is nothing to choose again, so the tray keeps its Start and the next one takes the default anew.
     await load('enabled');
     await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
