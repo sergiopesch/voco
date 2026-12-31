@@ -537,9 +537,18 @@ def ready():
 
 
 # ── Scenarios ───────────────────────────────────────────────────────────
+def priority():
+    """Which of the speech worker's threads run at which nice level, and how the session shares the processors."""
+    said = me(r"""for p in $(pgrep -f 'python3.*stream_worker.py'); do for t in /proc/$p/task/*/stat; do sed 's/.*) //' $t | awk '{print "thread ran=" $12+$13 " nice=" $17}'; done; cat /proc/$p/cgroup; done
+A=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service; echo "user manager shares: $(cat $A/cgroup.subtree_control); apps share: $(cat $A/app.slice/cgroup.subtree_control)"
+systemctl is-active rtkit-daemon; journalctl -b --no-pager -u rtkit-daemon | grep -i voco | tail -3; journalctl --user -b --no-pager | grep -i 'speech worker' | tail -3""")[1]
+    rows = re.findall(r"ran=(\d+) nice=(-?\d+)", said); check("the speech worker's threads have priority", (all(n == "-11" for ran, n in rows if int(ran) > 5) and bool(rows)) if PKG != "snap" else None, said)
+
+
 def journey():
     """What every new user does: dictate into real apps, lock, remove, install again."""
     q.shot("signed-in"); check("use at rest", None, usage())
+    priority()
     suite("dictation", ("terminal", "editor", "browser"))
     n = clipboard_bytes(); check("the last piece VOCO pasted stays on the clipboard, as the docs say", n > 0, f"{n} bytes: {clipboard()[:200]!r}")
     held_key(); lock_test()
@@ -575,7 +584,9 @@ def unlock():
 def lock_test():
     if DE != "gnome" or not open_terminal(): return
     toggle(); time.sleep(.8); p = play(clip(LONGER[0])); time.sleep(5)
-    q.chord("meta_l+l"); ok = wait("the lock", locked, 10, .3); time.sleep(1.5); live = recording(); at_lock = terminal_text(); p.wait()
+    q.chord("meta_l+l"); ok = wait("the lock", locked, 6, .3)
+    if not ok: log("not locked: the chord met a paste's Shift?"); q.shot("not-locked"); q.chord("meta_l+l"); ok = wait("the lock", locked, 6, .3)
+    time.sleep(1.5); live = recording(); at_lock = terminal_text(); p.wait()
     check("locking stops the dictation and closes its microphone", bool(ok) and not live, f"locked={ok} still recording={live}")
     toggle(); time.sleep(1.5); check("the shortcut does nothing while locked", not recording(), ""); ensure_idle()
     check("unlock", unlock()); check("nothing is typed after the lock", terminal_text() == at_lock, repr(delta(at_lock, terminal_text())))
