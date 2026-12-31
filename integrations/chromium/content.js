@@ -53,7 +53,9 @@
     if (session && ['input', 'beforeinput'].includes(name)) invalidate('field-changed');
   }, true);
   document.addEventListener('keydown', event => {
-    if (!armed || !event.isTrusted || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.code !== 'KeyV') return;
+    if (!armed || !event.isTrusted || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+    // Dvorak and others move the key that types V. A layout without a V uses the one in its QWERTY place.
+    if (event.code !== 'KeyV' && event.key.toLowerCase() !== 'v') return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (event.repeat) return;
     if (session && !session.finished) { send({type: 'stop', token: session.token}); return; }

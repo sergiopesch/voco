@@ -46,9 +46,9 @@ function fixture() {
     HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
-  const hotkey = () => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
-    ctrlKey: false, metaKey: false, code: 'KeyV', repeat: false,
-    preventDefault() {}, stopImmediatePropagation() {} });
+  const hotkey = (key = { code: 'KeyV', key: 'V' }) => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
+    ctrlKey: false, metaKey: false, repeat: false,
+    preventDefault() {}, stopImmediatePropagation() {}, ...key });
   const receive = message => {
     let response;
     onMessage(message, null, value => { response = value; });
@@ -150,3 +150,20 @@ console.log('Chromium content identity regressions passed');
     [first.token, second.token], 'and the next press stops that new dictation');
 }
 console.log('Chromium restored page regression passed');
+
+for (const [layout, key, starts] of [
+  ['Dvorak, the key that types V', { code: 'Period', key: 'V' }, true],
+  ['Dvorak with Caps Lock on', { code: 'Period', key: 'v' }, true],
+  ["Dvorak, the key in V's QWERTY place", { code: 'KeyV', key: 'K' }, true],
+  ["Russian, the key in V's QWERTY place", { code: 'KeyV', key: 'М' }, true],
+  ['another letter', { code: 'KeyB', key: 'B' }, false],
+  ['V with Ctrl as well', { code: 'Period', key: 'V', ctrlKey: true }, false],
+  ['V without Shift', { code: 'Period', key: 'v', shiftKey: false }, false],
+]) {
+  const { messages, hotkey } = fixture();
+  hotkey(key);
+  assert.deepEqual(messages.map(message => message.type), starts ? ['trigger'] : [], layout);
+  hotkey(key);
+  assert.deepEqual(messages.map(message => message.type), starts ? ['trigger', 'stop'] : [], layout);
+}
+console.log('Chromium shortcut layout regressions passed');
