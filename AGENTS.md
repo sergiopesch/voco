@@ -84,6 +84,11 @@ setup and pull requests.
   connected; with no display to take, Tauri panicked. For the same reason `run`
   has GTK try X11 first in a session VOCO takes for X11: in a VNC or RDP desktop
   the window opened on the person's Wayland desktop at the computer.
+- `run` blocks SIGTERM and SIGINT before GTK starts and before the first call to
+  a bus (`install_socket_cleanup_signal_handler`). A thread keeps the mask it
+  started with, and the kernel gives a signal to any thread that lets it in, so
+  one thread started earlier, GLib's or a GTK module's, ends VOCO without its
+  orderly exit. On Wayland that was so for every SIGTERM.
 - Settings are the microphone, the shortcut, English spelling, My words with
   its taught versions, whether VOCO starts at login, the update channel and
   whether VOCO checks for updates at startup. Onboarding state and the

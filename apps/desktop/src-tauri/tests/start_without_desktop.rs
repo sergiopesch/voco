@@ -62,6 +62,18 @@ fn ended(mut child: Child, mut meanwhile: impl FnMut()) -> Output {
     child.wait_with_output().unwrap()
 }
 
+/// A stand-in for an X server, and the `DISPLAY` that reaches it.
+fn x11_server() -> (std::net::TcpListener, String) {
+    let (listener, display) = (6100..7000)
+        .find_map(|port| {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", port)).ok()?;
+            Some((listener, format!("127.0.0.1:{}", port - 6000)))
+        })
+        .unwrap();
+    listener.set_nonblocking(true).unwrap();
+    (listener, display)
+}
+
 impl Drop for Login {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -128,13 +140,7 @@ fn an_x11_desktop_is_asked_before_a_wayland_one_on_the_default_socket() {
     let login = Login::new("beside");
     let wayland = std::os::unix::net::UnixListener::bind(login.0.join("wayland-0")).unwrap();
     wayland.set_nonblocking(true).unwrap();
-    let (x11, display) = (6100..7000)
-        .find_map(|port| {
-            let listener = std::net::TcpListener::bind(("127.0.0.1", port)).ok()?;
-            Some((listener, format!("127.0.0.1:{}", port - 6000)))
-        })
-        .unwrap();
-    x11.set_nonblocking(true).unwrap();
+    let (x11, display) = x11_server();
     for session in ["x11", "tty"] {
         let mut asked = Vec::new();
         let voco = login.start(&[("XDG_SESSION_TYPE", session), ("DISPLAY", &display)]);
@@ -149,5 +155,27 @@ fn an_x11_desktop_is_asked_before_a_wayland_one_on_the_default_socket() {
         });
         assert_eq!(asked.first(), Some(&"x11"), "{session}: {asked:?}");
         assert_eq!(output.status.code(), Some(1), "{session}");
+    }
+}
+
+#[test]
+fn an_exit_asked_for_while_gtk_starts_is_an_orderly_one() {
+    // A thread that starts before the signals are blocked, as one of a GTK
+    // module, takes the signal itself: VOCO died without its cleanup.
+    let login = Login::new("term");
+    let (x11, display) = x11_server();
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let voco = login.start(&[("XDG_SESSION_TYPE", "x11"), ("DISPLAY", &display)]);
+        let pid = voco.id() as i32;
+        // GTK waits for this server's answer, which never comes.
+        let mut held = None;
+        let output = ended(voco, || {
+            if let (None, Ok((client, _))) = (&held, x11.accept()) {
+                held = Some(client);
+                // SAFETY: the child hasn't been waited for, so its ID is its own.
+                assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+            }
+        });
+        assert_eq!(output.status.code(), Some(128 + signal), "{output:?}");
     }
 }

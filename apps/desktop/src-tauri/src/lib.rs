@@ -2939,6 +2939,10 @@ pub fn run() -> Result<(), String> {
         .init();
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
+    // Before GTK, whose modules can start threads, and before the first call to
+    // a bus: a thread started earlier takes SIGTERM itself and VOCO just dies.
+    #[cfg(target_os = "linux")]
+    install_socket_cleanup_signal_handler();
     // Before anything else starts. Without these variables GTK would still take
     // a Wayland desktop on the default socket, where VOCO could do nothing, and
     // where GTK finds no display the Tauri library panics.
@@ -2976,8 +2980,6 @@ pub fn run() -> Result<(), String> {
             }
         }
     }
-    #[cfg(target_os = "linux")]
-    install_socket_cleanup_signal_handler();
     performance::initialize();
     // Recovery is optional: an unusable journal must not block dictation.
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
