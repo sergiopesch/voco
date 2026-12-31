@@ -1829,9 +1829,13 @@ if [[ "$HOTKEY" != "unchanged" ]]; then
   fi
 fi
 
+VOCO_QUIT_EARLIER="Your earlier VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again."
 if ! voco_in_desktop_session; then
   VOCO_UI_STAGE=4
   VOCO_NEXT_STEP="Sign in to your desktop as your own user, run voco --setup-panel there, then open VOCO."
+  if voco_earlier_still_runs; then
+    VOCO_NEXT_STEP="Your earlier VOCO still runs. At your desktop, choose Quit VOCO, run voco --setup-panel, then open VOCO again."
+  fi
   if [[ "$VOCO_TERMINAL_MOTION" == true ]]; then
     voco_ui_settle
     voco_ui_begin "VOCO is installed." "$VOCO_NEXT_STEP" '✓'
@@ -1847,6 +1851,7 @@ if ! voco_verify_desktop_input; then
   dim "${VOCO_INPUT_ERROR}"
   dim "Setup instructions: https://github.com/sergiopesch/voco/blob/master/docs/platform/README.md#wayland-paste-keys"
   dim "After setup, run: voco --check-desktop-input"
+  if voco_earlier_still_runs; then dim "$VOCO_QUIT_EARLIER"; fi
   if [[ -n "${VOCO_INSTALL_LOG:-}" ]]; then
     VOCO_KEEP_LOG=true
     dim "Details: $VOCO_INSTALL_LOG"
@@ -1880,7 +1885,7 @@ else
   VOCO_SETUP_STEPS=" Choose your English → Start test → Finish test → Done."
 fi
 if voco_earlier_still_runs; then
-  VOCO_NEXT_STEP="Your earlier VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again."
+  VOCO_NEXT_STEP="$VOCO_QUIT_EARLIER"
 elif VOCO_LAUNCH_DETAIL="$(voco_launch_installed_app)"; then
   VOCO_NEXT_STEP="$VOCO_OPENING"
 else

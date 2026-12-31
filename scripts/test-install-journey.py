@@ -324,10 +324,17 @@ voco_ui_close
                 return
             if install_case != 'ready':
                 self.assertNotIn('Opening VOCO', raw.decode(errors='replace'))
+                if install_case != 'package-failure':
+                    # A terminal cuts a long line anywhere, so compare without its spaces.
+                    said = ''.join(visible_terminal(raw).split())
+                    quit_first = {'no-desktop': 'At your desktop, choose Quit VOCO, run voco --setup-panel, then open VOCO again.',
+                                  'readiness-failure': 'choose Quit VOCO in its tray or panel menu, then open VOCO again.'}[install_case]
+                    self.assertEqual('YourearlierVOCOstillruns' in said, earlier, said)
+                    self.assertEqual(quit_first.replace(' ', '') in said, earlier, said)
                 if install_case == 'no-desktop':
                     screen = visible_terminal(raw)
                     self.assertIn('VOCO is installed.', screen)
-                    self.assertIn('voco --setup-panel', screen)
+                    self.assertIn('voco--setup-panel', said)
                     self.assertNotIn('one more step', screen)
                     self.assertNotIn('Panel: sign out', screen)
                 if install_case == 'readiness-failure':
@@ -478,6 +485,11 @@ voco_ui_close
                     self.run_journey(mode, settings='set-up', earlier=earlier)
         with self.subTest(launch_case='skipped'):
             self.run_journey('plain', settings='set-up', launch_case='skipped')
+        # Over SSH, as root, or with desktop input not ready, it still runs.
+        for install_case in ('no-desktop', 'readiness-failure'):
+            for mode in ('no-motion', 'plain'):
+                with self.subTest(install_case=install_case, mode=mode):
+                    self.run_journey(mode, install_case=install_case, settings='set-up', earlier=True)
 
     def test_pinned_key_verifies_published_release_manifest(self):
         source = (ROOT / 'install').read_text()
