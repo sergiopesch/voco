@@ -230,6 +230,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Recognition and capture
 
 - Warm the selected worker before reporting readiness; imports don't start it.
+  A worker that still loads the model isn't stuck: it gets five minutes, and one
+  that can't start exits at once.
 - Start the worker as `python3 -E -s -B`, never `-I`, which drops the script's
   directory and with it the worker's own modules. `worker_sandbox.rs` marks every
   descriptor beyond its standard streams close-on-exec and installs a seccomp

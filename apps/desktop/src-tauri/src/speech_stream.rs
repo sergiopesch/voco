@@ -9,6 +9,12 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+/// How long a worker may take to load the speech model. It reads 700 MB, twice
+/// where memory is short, and at login a slow disk serves every program the
+/// desktop starts: killed too early, it would only have to read it all again. A
+/// worker that can't start doesn't wait for this: it exits, and its pipe says so.
+const LOAD_DEADLINE: Duration = Duration::from_secs(300);
+
 struct Worker {
     child: Child,
     requests: Option<mpsc::SyncSender<Value>>,
@@ -128,14 +134,13 @@ impl Worker {
             responses: response_rx,
             io_thread: Some(io_thread),
         };
-        let ready =
-            receive_response(&worker.responses, Duration::from_secs(30), true).and_then(|ready| {
-                if ready["ready"] == true {
-                    Ok(ready)
-                } else {
-                    Err("worker did not become ready".into())
-                }
-            });
+        let ready = receive_response(&worker.responses, LOAD_DEADLINE, true).and_then(|ready| {
+            if ready["ready"] == true {
+                Ok(ready)
+            } else {
+                Err("worker did not become ready".into())
+            }
+        });
         if let Err(error) = ready {
             worker.record_failure("startup", &error);
             return Err(error);
@@ -605,6 +610,13 @@ mod tests {
             write_request(&mut Closed, &request).unwrap_err(),
             "worker write failed"
         );
+    }
+
+    #[test]
+    fn a_slow_disk_has_time_to_load_the_model() {
+        // 5 MB/s is what a hard disk may leave the worker while a desktop starts.
+        let (model_bytes, bytes_per_second) = (700_000_000, 5_000_000);
+        assert!(LOAD_DEADLINE.as_secs() * bytes_per_second >= 2 * model_bytes);
     }
 
     #[test]

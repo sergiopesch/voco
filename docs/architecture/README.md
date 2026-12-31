@@ -136,7 +136,8 @@ close-on-exec and installs a seccomp filter: the worker can open no socket or
 socket pair, not even a Unix one, and no io_uring. If any of that fails, the
 worker doesn't start. The worker gets only the variables it reads (`ENVIRONMENT`
 in `worker_sandbox.rs`), none of the session's bus, display or agent addresses;
-the full-application test checks the running worker's environment and filter. The worker has 30 seconds to report ready and 10 seconds for each response, and a response line
+the full-application test checks the running worker's environment and filter. The worker has five minutes to report ready, since a slow or busy disk takes
+that long to read the model, and 10 seconds for each response, and a response line
 may be at most 1 MiB. VOCO warms the worker at startup before it reports ready.
 The runtime needs AVX2, FMA and F16C, so `processor.rs` reads the first
 `flags` line of `/proc/cpuinfo` once. When one is missing, no worker starts:
