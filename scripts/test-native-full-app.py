@@ -538,6 +538,10 @@ if case in LAUNCH:
     if case == 'autostart':
         # A login autostart's mark, which GTK removes from the environment once it starts.
         app_env['DESKTOP_AUTOSTART_ID'] = 'voco-private-autostart'
+else:
+    # Most computers draw VOCO's window through OpenGL. On a machine without a graphics card, as a
+    # CI runner is, VOCO turns it off (graphics.rs), so the dictation cases keep it on.
+    app_env['WEBKIT_DISABLE_COMPOSITING_MODE'] = '0'
 app = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=app_env)
 passed, failure, window_id, before_switch = False, None, None, None
 selections, tray_state, popup, popover, diagnostic_errors, confinement = {}, None, None, None, [], None
@@ -550,6 +554,10 @@ try:
     # The launch cases record VOCO's windows from the start: a launcher start presents early.
     wait_for(lambda: (note_windows() if case in LAUNCH else False) or app_ready(), 'frontend and model readiness', timeout=30)
     if case in LAUNCH:
+        # The launch cases leave it to VOCO, and WebKit's process has what VOCO set before GTK started.
+        if not list(Path('/sys/class/drm').glob('renderD*')):
+            assert 'WEBKIT_DISABLE_COMPOSITING_MODE' in environment_names(Path('/proc', str(web_processes()[0]))), \
+                'VOCO kept WebKit\'s OpenGL on a machine without a graphics card'
         requested = [x.get('backend_used') for x in traces() if x.get('event') == 'launcher_activation_requested']
         if case == 'launcher':
             assert requested == ['launch'], 'The launcher start was not taken as a launcher click: %r' % requested

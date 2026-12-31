@@ -182,6 +182,10 @@ has fifteen cases:
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; the two launch cases don't dictate.
+The dictation cases keep WebKit's OpenGL on, as a computer with a graphics card
+does. The launch cases leave that to VOCO, which must turn it off where the
+machine has no card.
+
 `--browser-application` runs a short recording and, with
 `VOCO_BROWSER_LONG_CAPTURE=1`, a long one.
 
