@@ -45,7 +45,8 @@ pub fn refuse() -> io::Result<()> {
 }
 
 /// A program VOCO opens for the person, such as their browser, isn't VOCO's: it
-/// runs with the limit VOCO started with.
+/// runs with the limit VOCO started with. So does the VOCO an update restarts,
+/// or it would take the limit of 1 for the one it started with.
 pub fn allow_again(command: &mut Command) {
     let Some(limit) = STARTED_WITH.get().copied() else {
         return;
