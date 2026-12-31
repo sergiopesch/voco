@@ -44,11 +44,11 @@ def boot():
 
 SSH = ["ssh", "-i", f"{W}/key", "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5",
        "-o", "ControlMaster=auto", "-o", f"ControlPath={W}/cm-%r", "-o", "ControlPersist=900", "-o", "ServerAliveInterval=4", "-o", "ServerAliveCountMax=3"]
-def sh(cmd, user="root", timeout=120, quiet=True, stdin=None):
+def sh(cmd, user="root", timeout=120, quiet=True, stdin=None, keep=4000):
     try: p = subprocess.run(SSH + [f"{user}@127.0.0.1", cmd], capture_output=True, text=True, timeout=timeout, input=stdin, errors="replace")
     except subprocess.TimeoutExpired as e: return 124, f"timeout {timeout}s: {(e.stdout or b'')[-800:]}"
     out = (p.stdout + p.stderr).strip()
-    if not quiet: log(f"$ {cmd[:160]} -> {p.returncode}\n{out[-4000:]}")
+    if not quiet: log(f"$ {cmd[:160]} -> {p.returncode}\n{out[-keep:]}")
     return p.returncode, out
 
 
@@ -303,7 +303,7 @@ def press(name, seconds=20):
     if LAB.get("package") == "snap": return click_words(name, seconds)
     rc, out = me(f"python3 ~/guest/ax.py press voco {shlex.quote(name)} {seconds}", seconds + 20); log("press", name, "->", out)
     return rc == 0 or click_words(name)
-def click_words(name, seconds=25):
+def click_words(name, seconds=25, find=False):
     """Finds a button by its words on the screen, where its program shows AT-SPI nothing, as VOCO's snap does."""
     end, want, said = time.monotonic() + seconds, name.lower().split(), ""
     while time.monotonic() < end:
@@ -315,6 +315,7 @@ def click_words(name, seconds=25):
             for i in reversed(range(len(rows))):
                 if [r[11].strip().lower() for r in rows[i:i + len(want)]] == want:
                     l, t, w, h = map(int, rows[i][6:10]); x, y = (l + w // 2) * 100 // scale, (t + h // 2) * 100 // scale
+                    if find: return x, y
                     q.click(x, y); log("clicked", name, "at", x, y, "scale", scale); return True
         time.sleep(1)
     log("not on the screen:", name, "|", said[:600]); return False
@@ -343,9 +344,11 @@ def setup(started=True):
     time.sleep(6); q.shot("setup-1"); log("setup shows\n" + names())
     asks = LAB.get("package") == "snap" and SESSION == "wayland"
     def allow_typing():
-        time.sleep(3); q.shot("portal"); rc, out = me("python3 ~/guest/ax.py portal x", 60); log("portal", out)
-        if rc: click_words("Allow Remote Interaction", 5) and time.sleep(1); click_words("Share", 5)
-        time.sleep(4); q.shot("portal-after")
+        # GNOME's own dialog, by eye: the switch at the right end of its row, then Share across from Cancel.
+        time.sleep(3); title, cancel, row = (click_words(w, 12, find=True) for w in ("Remote Desktop", "Cancel", "Allow Remote Interaction")); log("dialog", title, cancel, row)
+        if title and cancel and row:
+            d = title[0] - cancel[0]; q.click(title[0] + d * 86 // 100, row[1]); time.sleep(1); q.shot("portal"); q.click(title[0] + d, title[1]); time.sleep(4)
+        q.shot("portal-after")
     ok = press("Continue", 40)
     if asks and ok and press("Allow typing", 20): allow_typing()
     ok = ok and press("Start test", 40)
@@ -485,7 +488,15 @@ def stress():
     """Long dictations one after another until VOCO ends or the time is up, then how it ended."""
     install(); me("""mkdir -p ~/.config/voco; echo '{"onboardingCompleted":true,"englishSpelling":"british"}' > ~/.config/voco/config.json""")
     sh("printf 'kernel.core_pattern=|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d %F\\n' > /dev/null; mkdir -p /etc/systemd/coredump.conf.d; printf '[Coredump]\\nProcessSizeMax=8G\\nExternalSizeMax=8G\\n' > /etc/systemd/coredump.conf.d/a.conf; apt-get install -yq gdb strace >/dev/null 2>&1")
-    restart(); wait("VOCO", voco_pid, 40); wait("worker", worker_ready, 40); time.sleep(8); first = voco_pid()
+    copy = lambda a, b: subprocess.run(["scp", "-q", *[x if x != "-p" else "-P" for x in SSH[1:]], str(a), f"{b}"], check=True)
+    if LAB.get("asan"):
+        copy(f"{REPO}/out/voco-asan", "root@127.0.0.1:/root/voco-asan"); sh("install -m755 /root/voco-asan /usr/bin/voco; rm /root/voco-asan; apt-get install -yq --no-install-recommends llvm >/dev/null 2>&1", timeout=400)
+    env = "ASAN_OPTIONS=detect_leaks=0:detect_odr_violation=0:quarantine_size_mb=512:abort_on_error=1:symbolize=1" if LAB.get("asan") else "MALLOC_PERTURB_=165 GLIBC_TUNABLES=glibc.malloc.check=3 LD_PRELOAD=libc_malloc_debug.so.0" if LAB.get("check") else "A=1"
+    # The tray library's fallback for a desktop without a tray host reads past an array, so the bar comes first.
+    (W / "start-voco").write_text(f"#!/bin/bash\nsleep 6\n{env} VOCO_PERFORMANCE_LOG=1 RUST_LOG=info voco >> ~/voco.log 2>&1\necho \"voco ended with $?\" >> ~/voco.log\n"); (W / "start-voco").chmod(0o755)
+    copy(W / "start-voco", "tester@127.0.0.1:start-voco"); sh("sync; cat ~/start-voco", "tester", quiet=False)
+    restart(); wait("VOCO", voco_pid, 90); wait("worker", worker_ready, 90); time.sleep(8); first = voco_pid()
+    log("voco runs with", sh(f"tr '\\0' '\\n' < /proc/{first}/environ | grep -E '^(ASAN|MALLOC|LD_|GLIBC)'")[1])
     if LAB.get("trace"): sh(f"systemd-run -q --unit=lab-trace strace -f -tt -e trace=exit_group,kill,tgkill,rt_sigqueueinfo -e signal=all -o /root/trace -p {first}")
     ids, n, bad = [i for i in CLIPS][1:6], 0, 0; end = time.monotonic() + 60 * LAB.get("minutes", 25); toggle = lambda: q.chord("f8")
     open_terminal(); fds = lambda: me(f"ls /proc/{first}/fd | wc -l; for p in $(pgrep -x sway) $(pgrep -x foot); do ls /proc/$p/fd | wc -l; done; grep VmRSS /proc/{first}/status")[1].replace("\n", " ")
@@ -498,9 +509,9 @@ def stress():
     alive = voco_pid() == first
     check(f"VOCO outlives {n} long dictations", alive and not bad, f"alive={alive} bad={bad}")
     if not alive: q.shot("ended")
-    for c in ("tail -60 ~tester/voco.log", "tail -60 ~tester/session.log", "tail -40 /root/trace", "coredumpctl list --no-pager | tail", "coredumpctl info --no-pager | head -150", "dmesg | grep -v audit | tail", "journalctl -b --no-pager | grep -iE 'voco|sway|oom|killed' | tail -40"):
-        sh(c, quiet=False, timeout=200)
-    if not alive: sh("coredumpctl gdb -A '-batch -ex \"thread apply all bt 25\"' 2>/dev/null | tail -250 | cut -c1-220", quiet=False, timeout=300)
+    for c in ("tail -170 ~tester/voco.log | cut -c1-240", "tail -60 ~tester/session.log", "tail -40 /root/trace", "coredumpctl list --no-pager | tail", "coredumpctl info --no-pager | head -150", "dmesg | grep -v audit | tail", "journalctl -b --no-pager | grep -iE 'voco|sway|oom|killed' | tail -40"):
+        sh(c, quiet=False, timeout=200, keep=30000)
+    if not alive: sh("DEBUGINFOD_URLS=https://debuginfod.debian.net coredumpctl gdb -A '-batch -iex \"set debuginfod enabled on\" -ex \"thread apply all bt 25\"' 2>/dev/null | tail -330 | cut -c1-260", quiet=False, timeout=900, keep=60000)
 
 
 def journey_snap():

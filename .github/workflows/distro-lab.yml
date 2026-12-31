@@ -30,7 +30,7 @@ jobs:
         id: bin
         with:
           path: out
-          key: lab-app-${{ hashFiles('apps/desktop/**', 'vendor/**', 'package-lock.json') }}
+          key: lab-debug1-${{ hashFiles('apps/desktop/**', 'vendor/**', 'package-lock.json') }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: steps.bin.outputs.cache-hit != 'true'
         with: { node-version-file: .nvmrc }
@@ -47,8 +47,10 @@ jobs:
           sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libpulse-dev libxdo-dev
           npm ci
           npm --workspace @voco/desktop run build:frontend
+          export CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
           cargo build --locked --release --features custom-protocol,update-helper --bin voco --bin voco-browser-host --bin voco-update-helper --manifest-path apps/desktop/src-tauri/Cargo.toml
-          mkdir -p out; cd apps/desktop/src-tauri/target/release; cp voco voco-browser-host voco-update-helper "$GITHUB_WORKSPACE/out/"
+          (cd apps/desktop/src-tauri; RUSTC_BOOTSTRAP=1 CC=clang CARGO_TARGET_DIR=/tmp/asan CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=1 RUSTFLAGS="-Zsanitizer=address -Cforce-frame-pointers=yes" CFLAGS_x86_64_unknown_linux_gnu="-fsanitize=address -fno-omit-frame-pointer -g" cargo build --locked --release --target x86_64-unknown-linux-gnu --features custom-protocol,update-helper --bin voco)
+          mkdir -p out; cd apps/desktop/src-tauri/target/release; cp voco voco-browser-host voco-update-helper "$GITHUB_WORKSPACE/out/"; cp /tmp/asan/x86_64-unknown-linux-gnu/release/voco "$GITHUB_WORKSPACE/out/voco-asan"
       - run: sha256sum out/*
   vm:
     needs: [plan, app]
@@ -65,7 +67,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: out
-          key: lab-app-${{ hashFiles('apps/desktop/**', 'vendor/**', 'package-lock.json') }}
+          key: lab-debug1-${{ hashFiles('apps/desktop/**', 'vendor/**', 'package-lock.json') }}
           fail-on-cache-miss: true
       - name: Host
         run: |
