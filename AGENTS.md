@@ -1079,14 +1079,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   records by those names: no key event tells the ı key with Shift from the i key
   of a US keyboard. The chord VOCO adds for its own Shift during a dictation
   stays on the shortcut's own key (`typed_keysym`), or a press to stop would be
-  lost. Settings refuses ı and İ, which the parser can't tell from I. Where no
-  layout has the letter or digit, as with Russian alone, it is that letter's key
-  on a US keyboard (`us_position`), which Settings records by that name: refused
-  there, no letter could be a shortcut. Any symbol but a letter or a digit is
-  the key that types it alone or with Shift, before one that has it on AltGr, in
-  the layout in use first: a UK keyboard has [ on its 8 key too, and Neo the
-  arrows on letters. Never move it by the core keyboard mapping's events alone:
-  a client that uses XKB gets none for a new keyboard. Flush the moved grabs
+  lost. Settings refuses ı and İ, which the parser can't tell from I, and every
+  other accented letter: a layout that has é on the key marked W on a US
+  keyboard, as BÉPO does, has w on another key, which the shortcut would be. On
+  the number row it names the key by its digit, as French has é and 2 on one
+  key, except for Hungarian ö, whose 0 is elsewhere. Where no layout has the
+  letter or digit, as with Russian alone, it is that letter's key on a US
+  keyboard (`us_position`), which Settings records by that name: refused there,
+  no letter could be a shortcut. Any symbol but a letter or a digit is the key
+  that types it alone or with Shift, before one that has it on AltGr, in the
+  layout in use first: a UK keyboard has [ on its 8 key too, and Neo the arrows
+  on letters. Never move it by the core keyboard mapping's events alone: a
+  client that uses XKB gets none for a new keyboard. Flush the moved grabs
   before the actor waits again: left in its buffer, the windows kept the key of
   the layout before while the root had the new one, and in GNOME, which delivers
   through the windows, neither key worked. A key another program holds is tried

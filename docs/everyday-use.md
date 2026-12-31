@@ -229,9 +229,10 @@ To type a shortcut instead, press Esc, type it and choose **Apply shortcut**;
 **Record keys** records again.
 Recording names the key you press rather than the symbol it types, so
 Ctrl+Shift+1 records as `Ctrl+Shift+1`, and a letter on a non-Latin layout as
-its Latin key. The Turkish letters ı and İ can't be part of a shortcut. Keys
-your desktop already uses for something else, such as Super+L, don't reach VOCO,
-so they can't be recorded.
+its Latin key. Accented letters such as Ü, and the Turkish ı and İ, can't be
+part of a shortcut, but one on a number key, such as the French é, records as
+the number. Keys your desktop already uses for something else, such as Super+L,
+don't reach VOCO, so they can't be recorded.
 If your saved shortcut isn't valid, VOCO sets it back to `Super+X` and shows
 **Shortcut reset**. VOCO never changes a valid shortcut you saved.
 

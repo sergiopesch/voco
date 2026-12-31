@@ -129,9 +129,11 @@ function shortcutKey(event: ShortcutKeyEvent): string {
   if (key === " ") return "Space";
   if (key.length !== 1) return key;
   if (PARSER_CHARACTERS.test(key)) return key.toUpperCase();
-  // Turkish ı and İ are on two keys, and either's capital or code can name
-  // another key than the one pressed. Rust refuses both and says why.
-  if (key === "ı" || key === "İ") return key;
+  // A layout with é or Turkish ı has its own Latin letters, so the code's can be
+  // on another key: BÉPO types é on KeyW and w elsewhere. Rust refuses these
+  // letters and says so. A digit is on the key of its code, as 2 is on the
+  // French é, except in Hungarian, which types ö on Digit0 and 0 elsewhere.
+  if (/^\p{Script=Latin}$/u.test(key) && (!code.startsWith("Digit") || /ö/i.test(key))) return key;
   // AltGr chose the character; the physical key alone is a different chord.
   // Call it on the event: React's getModifierState reads the event through `this`.
   if (!event.getModifierState("AltGraph")) {

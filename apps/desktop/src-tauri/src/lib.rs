@@ -603,6 +603,13 @@ fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
             "VOCO can't tell {key} from I in a shortcut. Choose another key."
         ));
     }
+    // Nor can any other character no US keyboard types be a key. The parser's
+    // own message sends the person to its developers.
+    if key.chars().count() == 1 && !key.is_ascii() {
+        return Err(format!(
+            "VOCO can't use {key} in a shortcut. Choose another key."
+        ));
+    }
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
         .map_err(|error| format!("Invalid hotkey '{hotkey}': {error}"))?;
@@ -3686,13 +3693,20 @@ mod tests {
     }
 
     #[test]
-    fn the_turkish_i_letters_are_refused_as_the_key_alone() {
+    fn a_letter_no_us_keyboard_types_is_refused_as_the_key_alone() {
         for hotkey in ["Ctrl+Alt+ı", "ctrl + alt + ı ", "Ctrl+Shift+İ"] {
             assert!(
                 validate_dictation_hotkey(hotkey)
                     .unwrap_err()
                     .contains("from I in a shortcut"),
                 "{hotkey}"
+            );
+        }
+        for hotkey in ["Ctrl+Alt+é", "Ctrl+Alt+ß", "Ctrl+Alt+Ч"] {
+            let key = hotkey.rsplit('+').next().unwrap();
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!("VOCO can't use {key} in a shortcut. Choose another key.")
             );
         }
         // Typed on a Turkish keyboard, a modifier's name may have ı too.
