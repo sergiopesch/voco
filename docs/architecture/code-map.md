@@ -317,7 +317,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `generate-everyday-words.py` — Generates, or with `--check` verifies, `apps/desktop/src/lib/everyday-words.txt` from the pinned 12dicts files.
 - `debian_maintainer.py` — Generates and checks the maintainer script.
 - `sync-installer-ui.py`, `lib/install-ui.sh`, `lib/install-apt-ui.py`, `lib/install-brand.json` — Installer interface sources, and the script that embeds them and the install steps in `install`.
-- `lib/install-common.sh` — Install steps that `setup.sh --install` sources and `sync-installer-ui.py` embeds in `install`: package manager detection, the glibc and processor check, the APT and DNF installs and their checks, and the desktop input check. `test-install-common.sh` tests them.
+- `lib/install-common.sh` — Install steps that `setup.sh --install` sources and `sync-installer-ui.py` embeds in `install`: package manager detection, the glibc, processor, `sudo` and snap checks, the APT and DNF installs and their checks, and the desktop input check. `test-install-common.sh` tests them.
 - `lib/test-speech-runtime.sh` — Speech runtime setup for disposable test desktops.
 - `lib/browser-app-sandbox.sh` — The private desktop the two Chromium application launchers share.
 - `lib/test-sandbox.sh` — `voco_bwrap`, the Bubblewrap namespace the CI desktop suites run in.

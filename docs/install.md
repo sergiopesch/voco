@@ -39,7 +39,8 @@ The installer asks for your password when APT or DNF needs it, and:
 1. Checks that it runs on x86-64 Linux, and picks APT or DNF, whichever the
    system has. On a system with both, it picks the one the system itself was
    installed with. Then it checks for the other tools it needs, for glibc 2.39
-   or later, and that the processor has AVX2, FMA and F16C.
+   or later, that the processor has AVX2, FMA and F16C, that your account can
+   use `sudo`, and that VOCO's [snap](#snap-store) isn't installed.
 2. Downloads the package for that package manager, the Debian package for APT
    or the RPM for DNF, and the release's signed checksum list, trying each
    download up to three times.
@@ -47,12 +48,16 @@ The installer asks for your password when APT or DNF needs it, and:
    then the package's checksum. If a check fails, it installs nothing.
 4. Installs the package with APT or DNF, then checks that exactly this release
    is installed. If another program is installing software, such as an automatic
-   update, APT waits up to two minutes for it.
+   update, APT waits up to two minutes for it. Over the same release it installs
+   the package again, which puts back any file that is missing or damaged.
 5. Runs `voco --check-desktop-input` to check [desktop input](#desktop-input).
 6. Runs `voco --setup-panel`, which on GNOME 46, 48, 50 and 51 turns on the
    [VOCO panel](#gnome-panel) for your account.
-7. Opens VOCO for a short voice test. As root or over SSH it skips this, so
-   open VOCO from your desktop.
+7. Opens VOCO for a short voice test.
+
+The last three steps belong to your desktop session. As root, over SSH or on a
+text console the installer ends after step 4, with status 0. Then sign in to
+your desktop as your own user, run `voco --setup-panel`, and open VOCO.
 
 The installer doesn't touch your settings. VOCO keeps a saved shortcut, and
 uses `Super+X` when it starts without one. Super is the key with the Windows or
@@ -60,9 +65,10 @@ logo symbol.
 
 | Exit status | Meaning |
 | --- | --- |
-| 0 | VOCO is installed and desktop input works. |
+| 0 | VOCO is installed and desktop input works. As root, over SSH or on a text console, desktop input isn't checked. |
 | 1 | The installer stopped. It prints the reason and, when it keeps one, the path of a private log. |
 | 2 | VOCO is installed, but desktop input needs one more step. |
+| 130 or 143 | The installer was stopped: 130 by Ctrl+C, 143 by a termination signal, as `kill` sends. Run it again. |
 
 After status 2, fix the problem the installer names until
 `voco --check-desktop-input` passes. On Wayland it's usually
@@ -125,7 +131,8 @@ it.
 The snap also leaves out the IBus input source and the Chromium extension. Its
 settings live in `~/snap/voco`, apart from the packages', so moving between the
 snap and a package starts setup again. Install only one of them: both claim the
-same name on the session bus. Remove the snap with `sudo snap remove voco`.
+same name on the session bus. Remove the snap with `sudo snap remove voco`; the
+installer stops before its download while the snap is installed.
 
 The Snap Store updates the snap in the background. While VOCO runs, snapd holds
 an update back and notifies you that it is pending: choose **Quit VOCO** in the
@@ -398,7 +405,8 @@ choose **Install update**. VOCO downloads the release's package for your
 system, with its signed checksums, from GitHub, and checks the signature with
 its release key and the package's SHA-256. Your system then asks for an
 administrator's password, and APT or DNF installs the package. VOCO restarts on
-the new release once no dictation is running. If anything fails, nothing is
+the new release once no dictation is running. If you quit VOCO after giving the
+password, the installation still finishes. If anything fails, nothing is
 installed and VOCO says why. Install update isn't available in the snap, which
 the [Snap Store](#snap-store) updates, or in a source build.
 
@@ -408,6 +416,9 @@ To upgrade by hand instead:
 2. Quit VOCO. Choose **Quit VOCO** in the tray or panel menu. If your panel
    has no **Quit VOCO**, or there's no tray icon, run `pkill -x voco`.
 3. Run the installer for the new release, or repeat the manual install.
+
+A VOCO that stays open meanwhile keeps running the release it was opened with.
+The installer then says so instead of opening VOCO: quit it, and open VOCO again.
 
 Your settings are kept. An earlier release that you
 [go back to](#install-a-specific-release) removes the settings it doesn't know,

@@ -279,7 +279,9 @@ release newer than the one running.
    `/var/cache/voco-update/`, where that user can't change them (it sets its
    own umask, so this doesn't depend on the session's), and verifies
    that copy again exactly as in step 2. It refuses a release that isn't newer
-   than the installed one, so an old signed release can't be put back. Then it
+   than the installed one, so an old signed release can't be put back, and it
+   refuses to start while another update is still running, for which it holds
+   the lock `/run/voco-update.lock`. Then it
    runs exactly `apt-get install` or `dnf install` on the copy, with a cleared
    environment, and checks that the package manager reports exactly that
    release. It removes its copy whatever happens.

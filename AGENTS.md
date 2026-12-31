@@ -1332,6 +1332,17 @@ and the update check. [The snap](#the-snap) lists its rules.
   lines by that text, and any other line ends it.
   The person may go back to an earlier release (`--allow-downgrades`), and the
   installer says so before the download.
+  Over the same release the package is installed again, which repairs it:
+  `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
+  reinstall a release that is unpacked but not configured, as after a package's
+  script failed, and `dnf reinstall` installs nothing where that release isn't
+  installed. Decide again before APT's second run under sudo-rs.
+- What would make an installation pointless stops the installer before the
+  download: a system VOCO can't run on, an account that isn't allowed to use
+  `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
+  text console) it ends after the installation, with status 0. It never ends a
+  VOCO that still runs from the replaced program: each of its endings says to
+  quit it. Run by `sh`, it continues in bash.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
@@ -1350,8 +1361,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   folder, owned by the user who asked, and the release version, copies the
   three files the version names where VOCO's user can no longer change them,
   checks the signature and checksum again, refuses a release not newer than the
-  installed one, and runs exactly `apt-get install` or `dnf install` on that
-  copy, with no other argument from VOCO. The package
+  installed one, or while another update runs (a lock its package manager keeps
+  too), and runs exactly `apt-get install` or `dnf install` on that copy, with
+  no other argument from VOCO. An install that has begun outlives a VOCO that was
+  quit: what the helper starts ignores SIGPIPE, which ends DNF. The package
   manager must then report exactly that release. Cancel counts until the
   password prompt, the checks after the download and a wait for dictation
   included, and is refused from then on. After an install that succeeded, this

@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# `sh voco-install` runs dash on Debian and Ubuntu, which can't read what
+# follows and stops with status 2. Hand the file to bash, in plain sh.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if [ -f "$0" ]; then exec bash "$0" "$@"; fi
+  echo "VOCO's installer needs bash. Save it as voco-install, then run: bash voco-install" >&2
+  exit 1
+fi
 set -euo pipefail
 
 # If you are reading this file in `less`, you are looking at the installer source.
@@ -98,6 +105,21 @@ voco_verify_installed_package() {
   return 0
 }
 
+voco_apt_action() {
+  # A plain install leaves the files of a release that is installed already as they
+  # are, and one whose reinstallation was cut off as broken as it is, and reports
+  # success: --reinstall puts them back. But APT can't reinstall a release that is
+  # unpacked and not configured yet, as after a package's script failed. A plain
+  # install finishes that one. "install -y" comes first, for a sudo policy that
+  # permits just that.
+  local package_record
+  VOCO_APT_ACTION=(install -y)
+  package_record="$(LC_ALL=C dpkg-query -W -f='${Status}\t${Version}\t${Architecture}\n' voco 2>/dev/null)" || return 0
+  case "${package_record}" in
+    $'install ok installed\t'"$1"$'\t'* | $'install reinstreq half-installed\t'"$1"$'\t'*) VOCO_APT_ACTION+=(--reinstall) ;;
+  esac
+}
+
 voco_install_deb_package() {
   local deb_file="$1"
   local expected_version="$2"
@@ -107,8 +129,9 @@ voco_install_deb_package() {
   VOCO_INSTALL_ERROR=""
   deb_file="$(realpath -- "${deb_file}")" || return 1
   packages=("${deb_file}")
-  local -a install_command=(sudo apt-get install -y -o DPkg::Lock::Timeout=120 --)
-  if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt); fi
+  voco_apt_action "${expected_version}"
+  local -a install_command=(sudo apt-get "${VOCO_APT_ACTION[@]}" -o DPkg::Lock::Timeout=120 --)
+  if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt "${expected_version}"); fi
   if ! "${install_command[@]}" "${packages[@]}"; then
     VOCO_INSTALL_ERROR="APT could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
     return 1
@@ -155,6 +178,32 @@ voco_check_platform_floors() {
   fi
 }
 
+voco_check_sudo_rights() {
+  # sudo and sudo-rs both say without a password that an account may use nothing
+  # through sudo. Any other answer, "a password is required" above all, is left to
+  # the install step, which asks for the password when it needs it.
+  local answer group=sudo
+  VOCO_SUDO_ERROR=""
+  answer="$(LC_ALL=C sudo -n -v 2>&1)" && return 0
+  if [[ "${answer}" == *"may not run sudo"* || "${answer}" == *"I'm afraid I can't do that"* ]]; then
+    if [[ "${VOCO_PACKAGE_MANAGER}" == dnf ]]; then group=wheel; fi
+    VOCO_SUDO_ERROR="Your account isn't allowed to use sudo, and VOCO needs it to install. Ask an administrator, or as root (su -) run: usermod -aG ${group} $(id -un). Then sign out and back in, and run the installer again."
+    return 1
+  fi
+}
+
+voco_check_snap() {
+  # Both claim the same name on the session bus, so the snap's VOCO would answer
+  # when the package's is opened. Fedora's snapd has no /snap of its own.
+  local root="${1:-}" folder
+  VOCO_SNAP_ERROR=""
+  for folder in "${root}/snap" "${root}/var/lib/snapd/snap"; do
+    [[ -e "${folder}/voco/current" ]] || continue
+    VOCO_SNAP_ERROR="VOCO is installed as a snap, and only one VOCO can run. To install this one instead, run: sudo snap remove voco. Then run the installer again. To keep the snap, do nothing: the Snap Store updates it."
+    return 1
+  done
+}
+
 voco_verify_installed_rpm() {
   local expected_version="$1"
   local expected_architecture="$2"
@@ -198,10 +247,15 @@ voco_install_rpm_package() {
 
   VOCO_INSTALL_ERROR=""
   rpm_file="$(realpath -- "${rpm_file}")" || return 1
+  # As with APT's --reinstall, put back the files of a release that is installed
+  # already. DNF has its own command for that, which installs nothing new.
+  local action=install
+  if voco_verify_installed_rpm "${expected_version}" "${expected_architecture}"; then action=reinstall; fi
+  VOCO_INSTALL_ERROR=""
   # No "--" here: DNF 5 refuses it as an unknown argument. The path is absolute,
   # so DNF can't read it as an option.
-  local -a install_command=(sudo dnf install -y)
-  if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf); fi
+  local -a install_command=(sudo dnf "${action}" -y)
+  if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf "${action}"); fi
   if ! "${install_command[@]}" "${rpm_file}"; then
     VOCO_INSTALL_ERROR="DNF could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
     return 1
@@ -898,16 +952,21 @@ voco_ui_begin() {
 # background, until both are done. Every foreground frame pauses it first.
 voco_ui_animate() {
   [[ -n "$VOCO_UI_TIMER_FD" ]] && voco_ui_animating || return 0
-  (
-    trap - EXIT
-    trap 'exit 0' TERM INT
-    while voco_ui_animating; do
+  # Stopped before it has set its own traps, the child runs the installer's, and
+  # bash 5.2 then complains on stderr ("wait_for: No record of process"), in the
+  # middle of the canvas. So stderr is closed to it from the fork on.
+  {
+    (
+      trap - EXIT
+      trap 'exit 0' TERM INT
+      while voco_ui_animating; do
+        voco_ui_frame "$1" "$2" "$3"
+        IFS= read -r -t .033 -u "$VOCO_UI_TIMER_FD" _ || true
+      done
       voco_ui_frame "$1" "$2" "$3"
-      IFS= read -r -t .033 -u "$VOCO_UI_TIMER_FD" _ || true
-    done
-    voco_ui_frame "$1" "$2" "$3"
-  ) &
-  VOCO_UI_PID=$!
+    ) &
+    VOCO_UI_PID=$!
+  } 2>/dev/null
 }
 
 # End any intro or shine now, so the next frame shows the card at rest. The last
@@ -1061,15 +1120,18 @@ voco_dpkg_locked() {
 # run may go back to an earlier release, which -y alone refuses. Behind the
 # display APT and dpkg write English, the text the display knows as routine.
 voco_run_apt() {
-  local result=0 sudo_rs=false
-  local wrapper='exec 3>&1 1>&2; exec env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
+  # The release to install, then its package.
+  local version="$1" result=0 sudo_rs=false
+  shift
+  local wrapper='exec 3>&1 1>&2; exec env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 "$@"'
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
   local -a statuses
+  voco_apt_action "$version"
   # Minimal systems use APT's own presentation until Python is installed. There
   # is never a download/install of a framework just to display progress.
   if [[ "$VOCO_TERMINAL_MOTION" != true || ! -t 0 ]] || ! command -v python3 >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   # sudo-rs, Ubuntu 26.04's sudo, runs a command whose output feeds a pipe in
@@ -1081,7 +1143,7 @@ voco_run_apt() {
   # the terminal, where it can ask.
   if sudo --version 2>/dev/null | grep -q '^sudo-rs'; then
     sudo_rs=true
-    wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
+    wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 "$@"'
   fi
   if ! sudo -n -v >/dev/null 2>&1; then
     voco_ui_release
@@ -1090,9 +1152,9 @@ voco_run_apt() {
   fi
   # Respect sudo policies that permit apt-get but not an exec wrapper. Do not ask
   # owners to broaden permissions just for presentation.
-  if ! sudo -n -l -- sh -c "$wrapper" voco-apt "$@" >/dev/null 2>&1; then
+  if ! sudo -n -l -- sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" --allow-downgrades -- "$@" >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   voco_ui_release
@@ -1108,7 +1170,7 @@ voco_run_apt() {
   # 3 AFTER sudo, with a fixed wrapper and separate arguments (never interpolation).
   voco_ui_apt_card
   VOCO_UI_APT_DRAWING=true
-  if sudo sh -c "$wrapper" voco-apt "$@" 2>&"$output_fd" |
+  if sudo sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" --allow-downgrades -- "$@" 2>&"$output_fd" |
       voco_apt_display "$VOCO_INSTALL_LOG" "$VOCO_UI_NO_MOTION" separate "${VERSION:-}" "$VOCO_UI_LINES" \
         "$VOCO_UI_APT_CARD" "$VOCO_UI_APT_SHINE" "${VOCO_UI_PLACE[14]:-}" "$VOCO_UI_UNPLACE" 4<&"$output_fd"; then
     result=0
@@ -1122,7 +1184,9 @@ voco_run_apt() {
   voco_ui_release
   if (( result != 0 )) && [[ "$sudo_rs" == true ]]; then
     dim 'VOCO · APT runs again here, where it can ask you.'
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    # The first run may have unpacked VOCO, which changes what APT must do.
+    voco_apt_action "$version"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     result=$?
   fi
   if (( result != 0 )); then
@@ -1139,8 +1203,9 @@ voco_run_dnf() {
   if ! sudo -n -v >/dev/null 2>&1; then
     dim "VOCO · $(voco_system_name) needs your permission to install."
   fi
-  # Absolute paths only: DNF 5 refuses the "--" that would end the options.
-  sudo dnf install -y "$@"
+  # "install" or "reinstall", then absolute paths only: DNF 5 refuses the "--"
+  # that would end the options.
+  sudo dnf "$1" -y "${@:2}"
 }
 
 voco_apt_display() {
@@ -1469,6 +1534,10 @@ voco_download() {
     if (( result == 8 )); then
       dim "This release file is unavailable. Check the release page:"
       dim "https://github.com/sergiopesch/voco/releases/tag/${RELEASE_TAG}"
+    elif (( result == 3 )); then
+      # wget couldn't write the file, as when the disk or a /tmp in memory is full.
+      dim "It couldn't be saved in ${TMPDIR:-/tmp}, which needs about 700 MB free."
+      dim "Make room there, or use another folder: TMPDIR=/var/tmp bash voco-install"
     else
       dim "Check your connection and run the installer again."
     fi
@@ -1524,6 +1593,25 @@ voco_verify_release_signature() {
     err 'The release signer does not match VOCO. Nothing was installed.'
   fi
   ok 'Publisher signature verified'
+}
+
+voco_in_desktop_session() {
+  # Desktop input, the panel and the launch belong to the person's own desktop
+  # session. Root and an SSH login are outside it, and a text console has no display.
+  (( EUID != 0 )) && [[ -z "${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-}" && -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]
+}
+
+voco_earlier_still_runs() {
+  # A VOCO that is open keeps running from the program the package manager has
+  # just replaced, and opening VOCO again only shows that one.
+  local process name program
+  for process in "${1:-/proc}"/[0-9]*; do
+    { read -r name < "$process/comm"; } 2>/dev/null || continue
+    [[ "$name" == voco ]] || continue
+    program="$(readlink "$process/exe" 2>/dev/null)" || continue
+    if [[ "$program" == '/usr/bin/voco (deleted)' ]]; then return 0; fi
+  done
+  return 1
 }
 
 voco_launch_installed_app() {
@@ -1667,8 +1755,11 @@ fi
 for prerequisite in wget sha256sum base64 gpgv stat sudo "${PACKAGE_TOOLS[@]}"; do
   command -v "$prerequisite" >/dev/null 2>&1 || err "$prerequisite is required before downloading VOCO."
 done
-# Stop before the download on a system VOCO can't run on.
+# Stop before the download on a system VOCO can't run on, for an account that
+# can't install it, or beside VOCO's snap.
 voco_check_platform_floors || err "$VOCO_PLATFORM_ERROR"
+voco_check_sudo_rights || err "$VOCO_SUDO_ERROR"
+voco_check_snap || err "$VOCO_SNAP_ERROR"
 ok "Linux · x86_64"
 
 # APT or DNF resolves package dependencies in the install stage. Readiness is
@@ -1742,8 +1833,13 @@ config_base="${HOME}/.config"
 # Match dirs::config_dir(): an XDG override must be absolute.
 if [[ "${XDG_CONFIG_HOME:-}" == /* ]]; then config_base="$XDG_CONFIG_HOME"; fi
 HOTKEY="Super+X"
+VOCO_SET_UP=false
 for saved_config in "${config_base}/voco/config.json" "${config_base}/voice/config.json"; do
-  if [[ -e "$saved_config" || -L "$saved_config" ]]; then HOTKEY="unchanged"; fi
+  if [[ -e "$saved_config" || -L "$saved_config" ]]; then
+    HOTKEY="unchanged"
+    if grep -Eq '"onboardingCompleted"[[:space:]]*:[[:space:]]*true' "$saved_config" 2>/dev/null; then VOCO_SET_UP=true; fi
+    break
+  fi
 done
 VOCO_SHORTCUT_NOTE="Shortcut: ${HOTKEY}."
 VOCO_SHORTCUT_LINE="Your shortcut is ${HOTKEY}. Change it in Shortcut."
@@ -1761,11 +1857,29 @@ if [[ "$HOTKEY" != "unchanged" ]]; then
   fi
 fi
 
+VOCO_QUIT_EARLIER="The previous VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again."
+if ! voco_in_desktop_session; then
+  VOCO_UI_STAGE=4
+  VOCO_NEXT_STEP="Sign in to your desktop as your own user, run voco --setup-panel there, then open VOCO."
+  if voco_earlier_still_runs; then
+    VOCO_NEXT_STEP="The previous VOCO still runs. At your desktop, choose Quit VOCO, run voco --setup-panel, then open VOCO again."
+  fi
+  if [[ "$VOCO_TERMINAL_MOTION" == true ]]; then
+    voco_ui_settle
+    voco_ui_begin "VOCO is installed." "$VOCO_NEXT_STEP" '✓'
+  else
+    ok "VOCO is installed."
+    dim "$VOCO_NEXT_STEP"
+  fi
+  exit 0
+fi
+
 if ! voco_verify_desktop_input; then
   warn "VOCO is installed. Desktop setup needs one more step."
   dim "${VOCO_INPUT_ERROR}"
   dim "Setup instructions: https://github.com/sergiopesch/voco/blob/master/docs/platform/README.md#wayland-paste-keys"
   dim "After setup, run: voco --check-desktop-input"
+  if voco_earlier_still_runs; then dim "$VOCO_QUIT_EARLIER"; fi
   if [[ -n "${VOCO_INSTALL_LOG:-}" ]]; then
     VOCO_KEEP_LOG=true
     dim "Details: $VOCO_INSTALL_LOG"
@@ -1788,17 +1902,29 @@ fi
 
 # ─── Done ───────────────────────────────────────────────
 voco_ui_pause
-if VOCO_LAUNCH_DETAIL="$(voco_launch_installed_app)"; then
-  VOCO_NEXT_STEP="Opening VOCO → choose your English → Start test → Finish test → Done."
+if [[ "$VOCO_SET_UP" == true ]]; then
+  # An upgrade: setup and its voice test are done.
+  VOCO_DONE="VOCO ${VERSION} is installed."
+  VOCO_OPENING="Opening VOCO."
+  VOCO_SETUP_STEPS=""
 else
-  VOCO_NEXT_STEP="${VOCO_LAUNCH_DETAIL:-Open VOCO from your desktop.} Choose your English → Start test → Finish test → Done."
+  VOCO_DONE="Installed. Let's try your voice."
+  VOCO_OPENING="Opening VOCO → choose your English → Start test → Finish test → Done."
+  VOCO_SETUP_STEPS=" Choose your English → Start test → Finish test → Done."
+fi
+if voco_earlier_still_runs; then
+  VOCO_NEXT_STEP="$VOCO_QUIT_EARLIER"
+elif VOCO_LAUNCH_DETAIL="$(voco_launch_installed_app)"; then
+  VOCO_NEXT_STEP="$VOCO_OPENING"
+else
+  VOCO_NEXT_STEP="${VOCO_LAUNCH_DETAIL:-Open VOCO from your desktop.}${VOCO_SETUP_STEPS}"
 fi
 VOCO_UI_STAGE=4
 if [[ "$VOCO_TERMINAL_MOTION" == true ]]; then
   voco_ui_settle
-  voco_ui_begin "Installed. Let's try your voice." "${VOCO_NEXT_STEP} ${VOCO_SHORTCUT_NOTE}" '✓'
+  voco_ui_begin "$VOCO_DONE" "${VOCO_NEXT_STEP} ${VOCO_SHORTCUT_NOTE}" '✓'
 else
-  ok "Installed. Let's try your voice."
+  ok "$VOCO_DONE"
   dim "$VOCO_NEXT_STEP"
   dim "$VOCO_SHORTCUT_LINE"
 fi

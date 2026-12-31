@@ -170,6 +170,24 @@ time.sleep(15)
             with self.subTest(case=case):
                 self.run_launch(case)
 
+    def test_only_the_persons_own_desktop_session_is_checked(self):
+        source = (ROOT / 'install').read_text()
+        match = re.search(r'^voco_in_desktop_session\(\) \{\n.*?^\}', source, re.M | re.S)
+        self.assertIsNotNone(match, 'Installer must know whether it runs in the desktop session')
+        desktop = {'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0'}
+        for case, uid, env, expected in (
+                ('Wayland', 1000, {'WAYLAND_DISPLAY': 'wayland-0'}, 0),
+                ('X11', 1000, {'DISPLAY': ':0'}, 0),
+                ('sudo or a root shell', 0, desktop, 1),
+                ('SSH', 1000, {'SSH_CONNECTION': '192.0.2.1 123 192.0.2.2 22'}, 1),
+                ('SSH with X11 forwarding', 1000, {'SSH_TTY': '/dev/pts/1', 'DISPLAY': 'localhost:10.0'}, 1),
+                ('a text console', 1000, {}, 1)):
+            with self.subTest(case=case):
+                helper = match.group().replace('EUID', str(uid))
+                result = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + helper + '\nvoco_in_desktop_session'],
+                                        env={'PATH': os.environ['PATH'], **env}, timeout=10)
+                self.assertEqual(result.returncode, expected)
+
     def test_a_compositor_started_from_a_text_console_launches_on_its_display(self):
         for case in ('tty-wayland', 'tty-x11'):
             with self.subTest(case=case):
