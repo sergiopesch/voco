@@ -1,0 +1,24 @@
+# Temporary: how the recognizer copes with a busy computer. Lives on one test branch, never on master.
+name: Limits bench
+on:
+  push:
+    branches: [claude/project-thread-h43xvf]
+    paths: ['bench/**', '.github/workflows/limits-bench.yml']
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { again: [1, 2] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - run: |
+          set -euo pipefail
+          sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends python3-numpy >/dev/null
+          bash scripts/provision-ci-speech.sh >/dev/null
+          cat /proc/sys/kernel/sched_autogroup_enabled /sys/fs/cgroup/cgroup.subtree_control
+          /usr/bin/python3 -u bench/load.py
