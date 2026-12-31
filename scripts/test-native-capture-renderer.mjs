@@ -1040,6 +1040,8 @@ try {
     await save('stall-recovery-view.json',{url:page.url(),title:await page.title(),text:await page.locator('body').innerText(),browser:'Browser plugin not available; regular Playwright',viewport:page.viewportSize()});
     await page.screenshot({path:path.join(out,'stall-recovery.png')});
     assert.equal(await streamStarts(),1,'A drain timeout must not start another transcription');
+    // Only the window knows this one, and the person reads what it means, so the window logs it.
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='logDictationFailure').map(c=>c[1])),['Native capture operation timed out']);
     expected.push('drain-timeout-clears-content-without-automatic-output');record(expected.at(-1));
     await page.evaluate(()=>window.store.getState().setSurface('settings'));
     await page.getByRole('button',{name:'Settings',exact:true}).click();

@@ -326,6 +326,22 @@ fn trace_frontend_hotkey_event(
     }
 }
 
+/// A failure the window found or passed on, in the words of the recorder, the
+/// speech worker or the browser engine. The person reads what it means instead
+/// (plainFailure.ts).
+#[tauri::command]
+fn log_dictation_failure(reason: String) {
+    warn!("Dictation failed: {}", one_log_line(&reason));
+}
+
+/// The window's text as part of one log line of bounded length.
+fn one_log_line(text: &str) -> String {
+    text.chars()
+        .filter(|character| !character.is_control())
+        .take(200)
+        .collect()
+}
+
 /// Both logs are opt-in. The renderer asks once, so it can skip the dictation
 /// traces and quality records Rust would only drop.
 #[tauri::command]
@@ -3031,6 +3047,7 @@ pub fn run() -> Result<(), String> {
             sync_runtime_status,
             sync_panel_level,
             trace_frontend_hotkey_event,
+            log_dictation_failure,
             diagnostic_logging,
             has_pending_hotkey_toggle,
             hide_status_overlay,
@@ -3239,6 +3256,17 @@ mod tests {
                     .is_ok());
             }
         }
+    }
+
+    #[test]
+    fn a_failure_the_window_names_is_one_bounded_log_line() {
+        let reason = "Native capture operation timed out";
+        assert_eq!(one_log_line(reason), reason);
+        assert_eq!(
+            one_log_line("NotReadableError:\n[WARN]\x1b[2J"),
+            "NotReadableError:[WARN][2J"
+        );
+        assert_eq!(one_log_line(&"é".repeat(5000)), "é".repeat(200));
     }
 
     #[test]

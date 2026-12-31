@@ -88,6 +88,7 @@ export interface DictationRecordingEnv {
   beginDesktopTyping?: () => Promise<void>;
   traceDictationEvent: (event: string, fields?: HotkeyTraceFields | null) => Promise<void>;
   showNotification: (title: string, body: string) => Promise<void>;
+  logDictationFailure: (reason: string) => Promise<void>;
   setStatus: (status: DictationStatus) => void;
   setTranscript: (text: string) => void;
   setError: (error: string | null) => void;
@@ -148,6 +149,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     beginDesktopTyping,
     traceDictationEvent,
     showNotification,
+    logDictationFailure,
     setStatus,
     setTranscript,
     setError,
@@ -200,6 +202,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     if (!owned || !(await owned.keep())) return false;
     if (journal === owned) journal = null;
     return true;
+  }
+
+  /** What the person reads for a failure. The log gets the failure's own words
+   * where these are others, or nobody could say later which one it was. */
+  function told(error: unknown, words: (error: unknown) => string): string {
+    const message = words(error);
+    const own = errorMessage(error);
+    if (message !== own) void logDictationFailure(error instanceof DOMException ? `${error.name}: ${own}` : own).catch(() => {});
+    return message;
   }
 
   function isCurrentSession(sessionId: number): boolean {
@@ -421,7 +432,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         startFailureTitle = "Dictation could not start";
         const delivery = new BrowserStreamDelivery(() => isCurrentSession(startingSessionId) && !cancelledRef.current);
         browserDeliveryRef.current = delivery;
-        await delivery.start(startingSessionId, triggerId).catch(() => { throw new Error(BROWSER_FIELD_REFUSED); });
+        await delivery.start(startingSessionId, triggerId).catch((error: unknown) => { throw new Error(told(error, () => BROWSER_FIELD_REFUSED)); });
         assertOutputAllowed(startingSessionId);
         setCursorDelivery("owned");
         startFailureTitle = "Microphone could not start";
@@ -455,11 +466,11 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           onInterrupted: (reason) => {
             invalidateNativeSelection();
             if (isCurrentSession(startingSessionId) && captureGeneration === generation) {
-              void cancelRecording(microphoneFailure(reason));
+              void cancelRecording(told(reason, microphoneFailure));
             }
           },
           onLimit: () => { if (isCurrentSession(startingSessionId)) void stopAtLimit(); },
-        }).catch((error: unknown) => { throw new Error(microphoneFailure(error)); });
+        }).catch((error: unknown) => { throw new Error(told(error, microphoneFailure)); });
         if (!isCurrentSession(startingSessionId) || cancelledRef.current) {
           await native.cancel().catch(() => {});
           assertOutputAllowed(startingSessionId);
@@ -585,8 +596,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         }, (error, kind) => {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
           traceDictationEvent("dictation_desktop_stream_failed").catch(() => {});
-          if (onboardingTest) setError(`Voice test paused: ${recognitionFailure(error)} Finish test, then try again.`);
-          else if (localTest) setError(`VOCO couldn't check that: ${recognitionFailure(error)}`);
+          if (onboardingTest) setError(`Voice test paused: ${told(error, recognitionFailure)} Finish test, then try again.`);
+          else if (localTest) setError(`VOCO couldn't check that: ${told(error, recognitionFailure)}`);
           else if (sessionRef.current.phase === "recording") {
             if (kind === "delivery") {
               // A delivery failure stops typing; healthy recognition runs through Stop.
@@ -663,10 +674,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       setStatus("error");
       sessionRef.current = failSession(sessionRef.current);
       // The browser engine's own message says neither what happened nor what to do.
-      const message = !(err instanceof DOMException) ? errorMessage(err)
-        : err.name === "NotAllowedError" ? "Microphone access denied. Check system permissions, then try recording again."
+      const message = !(err instanceof DOMException) ? errorMessage(err) : told(err, () =>
+        err.name === "NotAllowedError" ? "Microphone access denied. Check system permissions, then try recording again."
         : err.name === "NotFoundError" ? "No microphone found. Connect a microphone, then try recording again."
-        : microphoneAccessFailure(err).message;
+        : microphoneAccessFailure(err).message);
       setError(message);
       // A Say it check says why where it was asked.
       if (!localTest || onboardingTest) void showNotification(startFailureTitle, message).catch(() => {});
@@ -764,7 +775,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // before it are typed or copied; one kept in Review returned above.
       if (failure) {
         queue.cancel();
-        throw new Error(recognitionFailure(failure));
+        throw new Error(told(failure, recognitionFailure));
       }
       // A desktop dictation that typed all of a finished sentence gets one space
       // after it, pasted on its own as the address bar keeps it, so the next

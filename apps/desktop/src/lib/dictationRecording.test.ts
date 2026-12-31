@@ -62,6 +62,7 @@ function harness() {
   const trace = vi.fn(async (_event: string) => {});
   const setError = vi.fn();
   const notify = vi.fn(async (_summary: string, _body: string) => {});
+  const log = vi.fn(async (_reason: string) => {});
   const microphone: { allowed: boolean; detail?: string } = { allowed: true };
   const processor: { problem: string | null } = { problem: null };
   const audioBuffer = createAudioCaptureBuffer();
@@ -95,6 +96,7 @@ function harness() {
     copyDesktopText: copy,
     traceDictationEvent: trace,
     showNotification: notify,
+    logDictationFailure: log,
     setStatus: noop,
     setTranscript: noop,
     setError,
@@ -134,7 +136,7 @@ function harness() {
     unmount: recording.dispose,
     recordingWith,
     state, current, cancelled, queue, pasteSession, status,
-    pasteStatus, captureSelection, copy, trace, setError, notify, microphone, processor,
+    pasteStatus, captureSelection, copy, trace, setError, notify, log, microphone, processor,
   };
 }
 
@@ -266,7 +268,8 @@ it("ends the dictation at a live recognition failure and notifies once", async (
   // Nothing more will be recognized, so VOCO doesn't go on showing that it
   // listens until someone presses Stop (#353).
   await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
-  // In plain words: recognition's own ones stay in the log.
+  // In plain words: recognition's own ones go to the log.
+  expect(h.log.mock.calls).toEqual([["read-only filesystem"]]);
   expect(h.setError).toHaveBeenLastCalledWith("Speech recognition stopped unexpectedly. If it happens again, restart VOCO.");
   expect(interrupted()).toHaveLength(1);
   expect(interrupted()[0]![1]).toBe("Nothing was typed. Speech recognition stopped unexpectedly. If it happens again, restart VOCO.");
@@ -417,6 +420,7 @@ it.each([
   await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
   expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", `Nothing was typed. ${words}`);
   expect(h.setError).toHaveBeenLastCalledWith(words);
+  expect(h.log.mock.calls).toEqual([[reason]]);
 });
 
 it("says in plain words why the voice test's recorder failed", async () => {
@@ -438,6 +442,7 @@ it("says in plain words why the recorder couldn't start, and passes on what was 
     expect(h.current.current.phase).toBe("error");
     expect(h.notify).toHaveBeenLastCalledWith("Microphone could not start", words);
     expect(h.setError).toHaveBeenLastCalledWith(words);
+    expect(h.log.mock.calls).toEqual(reason === words ? [] : [[reason]]);
   }
 });
 
@@ -531,6 +536,7 @@ it.each([
   await h.startRecording();
   expect(h.setError).toHaveBeenLastCalledWith(words);
   expect(h.notify.mock.calls).toEqual([["Microphone could not start", words]]);
+  expect(h.log.mock.calls).toEqual([[`${name}: ${browserWords}`]]);
 });
 
 it("blames the browser's text field, not the microphone, when the field can't be used", async () => {
@@ -546,6 +552,7 @@ it("blames the browser's text field, not the microphone, when the field can't be
   expect(h.env.openTracedMicrophoneStream).not.toHaveBeenCalled();
   expect(h.setError).toHaveBeenLastCalledWith(words);
   expect(h.notify.mock.calls).toEqual([["Dictation could not start", words]]);
+  expect(h.log.mock.calls).toEqual([["Browser trigger is stale or already used."]]);
 });
 
 it("does not query desktop input for an explicit browser recording", async () => {

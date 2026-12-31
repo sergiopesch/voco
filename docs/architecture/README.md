@@ -131,9 +131,11 @@ and no sample other than zero tells the person at Stop that the microphone
 sent only silence.
 
 Native capture names each failure with a code or an internal message, such as
-`source-removed`. The log keeps it, and `plainFailure.ts` turns it into what
-the person reads: what happened to the microphone and what to do. It does the
-same for the speech worker's failures.
+`source-removed`. `plainFailure.ts` turns it into what the person reads: what
+happened to the microphone and what to do. It does the same for the speech
+worker's failures. Whenever the person reads other words than the failure's
+own, the window sends those to the log (`log_dictation_failure`): some, such as
+a capture request that Rust never answered, only the window knows.
 
 ### Recognition
 
