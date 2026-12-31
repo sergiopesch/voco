@@ -103,7 +103,7 @@ export function Onboarding({ microphone, status, passed,
   const initialFocus = useRef(focusPrimary);
   useEffect(() => { if (initialFocus.current) primaryRef.current?.focus(); }, []);
   const suggestion = spelling === "as-recognised" ? "This is my voice, typed." : ENGLISH_VARIETIES[spelling].prompt;
-  const problem = setupError || (failed || status === "error" ? "The voice test couldn't finish. Try again." : null);
+  const problem = setupError || (failed || (status === "error" && !passed) ? "The voice test couldn't finish. Try again." : null);
   const statusText = checkingDesktopSetup ? "Checking desktop setup…"
     : preparing || status === "starting" ? "Getting ready…"
     : recording ? problem ? "Finish the test, then try again." : "Listening…"

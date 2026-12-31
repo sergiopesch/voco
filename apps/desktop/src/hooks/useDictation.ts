@@ -565,11 +565,12 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
   }, []);
 
   const finishOnboardingTest = useCallback(async () => {
-    const purpose = useStore.getState().dictationPurpose;
-    // After the voice test, setup's Say it checks may have recorded since; the
-    // test's result stands once they have finished, whatever they heard.
-    if (purpose === "words") return !isDictationActive(useStore.getState().status) && useStore.getState().onboardingTestPassed;
-    if (purpose !== "onboarding") return false;
+    // After the voice test, setup's Say it checks or a dictation may have
+    // recorded since; the test's result stands once they have finished,
+    // whatever they heard.
+    if (useStore.getState().dictationPurpose !== "onboarding") {
+      return !isDictationActive(useStore.getState().status) && useStore.getState().onboardingTestPassed;
+    }
     if (sessionRef.current.phase === "recording") {
       sessionRef.current = requestSessionToggle(sessionRef.current).state;
       await stopRecording();

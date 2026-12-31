@@ -225,6 +225,60 @@ try {
     await shot('setup-ready');
     results.push({ case: 'continue-reaches-the-handoff', passed: true });
 
+    // The last screen's own words invite a dictation before Done. Setup, opened
+    // again from the launcher, still finishes: the voice test's result stands
+    // whatever that dictation did.
+    const shortcut = () => page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: null }));
+    const dictateThenReopen = async (during) => {
+        await load();
+        await page.evaluate(() => {
+            window.store.getState().setDictationPurpose('onboarding');
+            window.nativeHandlers.getDesktopPasteStatus = () => ({ enabled: true, available: true, streamingEnabled: true, detail: '' });
+            window.nativeHandlers.pasteDesktopText = () => ({ outcome: 'dispatched' });
+            window.nativeHandlers.takeLauncherActivation = () => { const asked = window.launcherClicked; window.launcherClicked = false; return Boolean(asked); };
+            window.heardNext = 'Typed before Done.';
+        });
+        await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+        await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+        await shortcut();
+        await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+        await during();
+        assert.equal(await page.evaluate(() => window.store.getState().dictationPurpose), 'cursor');
+        await page.evaluate(() => { window.launcherClicked = true; window.listeners['voco:activate']({ payload: null }); });
+        await page.waitForFunction(() => window.store.getState().surface === 'onboarding');
+        await page.waitForFunction(() => !/Checking/.test(document.querySelector('.voco-setup__status')?.textContent ?? 'Checking'));
+        assert.equal(await page.locator('.voco-setup__intro').innerText(), 'Your voice, ready.');
+        assert.equal(await page.locator('.voco-setup__status').innerText(), 'Voice test complete.');
+        await page.getByRole('button', { name: 'Done', exact: true }).click();
+        await page.waitForFunction(() => window.store.getState().config.onboardingCompleted, null, { timeout: 3000 });
+        assert.deepEqual((await saves()).at(-1), { onboardingCompleted: true });
+        assert.equal(await page.evaluate(() => window.store.getState().surface), 'hidden');
+    };
+    const recording = () => page.waitForFunction(() => window.store.getState().status === 'recording');
+    await dictateThenReopen(async () => {
+        await shortcut();
+        await recording();
+        await page.evaluate(() => window.say());
+        await shortcut();
+        await page.waitForFunction(() => window.store.getState().status === 'idle');
+        assert.ok(await pastes() > 0, 'The dictation typed into the app');
+    });
+    results.push({ case: 'a-dictation-before-done-leaves-setup-able-to-finish', passed: true });
+    // An interrupted dictation, and one whose microphone never opened, have
+    // said so in a notification. Neither is setup's to fix.
+    await dictateThenReopen(async () => {
+        await shortcut();
+        await recording();
+        await page.evaluate(() => window.captureWorklet.port.onmessage({ data: { type: 'capture-interrupted' } }));
+        await page.waitForFunction(() => window.store.getState().status === 'idle' && window.store.getState().error);
+    });
+    await dictateThenReopen(async () => {
+        await page.evaluate(() => { window.failNextStream = true; });
+        await shortcut();
+        await page.waitForFunction(() => window.store.getState().status === 'error' && window.store.getState().error);
+    });
+    results.push({ case: 'a-failed-dictation-before-done-leaves-setup-able-to-finish', passed: true });
+
     // A package or the snap starts at login once setup is done, unless the
     // setting is off; setup itself saves nothing about it.
     const startsAtLogin = 'VOCO is running now, and starts by itself each time you sign in. You can turn that off in Settings.';

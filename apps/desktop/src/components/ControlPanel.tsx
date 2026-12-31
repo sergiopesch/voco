@@ -271,6 +271,9 @@ export function ControlPanel({
   const shortcutNote = shortcutInput?.available && shortcutInput.setupArea ? shortcutInput.detail : null;
   const testPassed = useStore(state => state.onboardingTestPassed);
   const testPurpose = useStore(state => state.dictationPurpose);
+  // A dictation after the passed voice test has notified of its own failure,
+  // which setup can't fix and Done needn't wait for.
+  const setupError = testPassed && testPurpose === "cursor" ? null : errorMessage;
   const spellingConfirmed = useStore(state => state.onboardingSpellingConfirmed);
   const wordsConfirmed = useStore(state => state.onboardingWordsConfirmed);
   const wordsChecked = useStore(state => state.onboardingWordsChecked);
@@ -915,9 +918,9 @@ export function ControlPanel({
               : selectedDeviceLabel}
             status={dictationStatus}
             passed={testPassed}
-            failed={Boolean(errorMessage)}
+            failed={Boolean(setupError)}
             attempted={testPurpose === "onboarding"}
-            setupError={nativeMicrophone?.error ?? errorMessage}
+            setupError={nativeMicrophone?.error ?? setupError}
             onRetrySetup={nativeMicrophone?.error ? () => void nativeMicrophone.initialize().catch(() => {}) : undefined}
             desktopSetupError={desktopSetupError}
             desktopSetupArea={desktopInput?.available === false ? desktopInput.setupArea ?? null : null}
