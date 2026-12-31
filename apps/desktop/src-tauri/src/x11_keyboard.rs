@@ -68,6 +68,7 @@ struct Server {
     connection: RustConnection,
     root: Window,
     keys_down: Atom,
+    clipboard: Atom,
     /// A window VOCO never shows, for asking who has the keyboard.
     unseen: Window,
 }
@@ -96,6 +97,8 @@ fn connect() -> Option<Server> {
         .ok()?
         .reply()
         .ok()?;
+    let clipboard = connection.intern_atom(false, b"CLIPBOARD").ok()?;
+    let clipboard = clipboard.reply().ok()?.atom;
     let unseen = connection.generate_id().ok()?;
     let (shape, class) = (CreateWindowAux::new(), WindowClass::INPUT_ONLY);
     connection
@@ -105,6 +108,7 @@ fn connect() -> Option<Server> {
         connection,
         root,
         keys_down: keys_down.atom,
+        clipboard,
         unseen,
     })
 }
@@ -211,6 +215,13 @@ impl Server {
             .reply()
             .ok()?;
         Some(reply.mask)
+    }
+
+    /// The windows that own CLIPBOARD and PRIMARY, asked for in one round trip.
+    fn selection_owners(&self) -> Option<[Window; 2]> {
+        let ask = |selection| self.connection.get_selection_owner(selection).ok();
+        let (clipboard, primary) = (ask(self.clipboard)?, ask(AtomEnum::PRIMARY.into())?);
+        Some([clipboard.reply().ok()?.owner, primary.reply().ok()?.owner])
     }
 
     /// Whether another program has grabbed the keyboard. X has no request that
@@ -346,6 +357,20 @@ pub fn modifiers_held() -> Option<bool> {
         *server = None;
     }
     mask.map(holds_modifier)
+}
+
+/// The windows that own CLIPBOARD and PRIMARY on the X server. Unknown without
+/// a server to ask.
+pub fn selection_owners() -> Option<[Window; 2]> {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let owners = server.as_ref()?.selection_owners();
+    if owners.is_none() {
+        *server = None;
+    }
+    owners
 }
 
 /// Whether another program has the keyboard to itself, so that VOCO's keys
@@ -1242,5 +1267,65 @@ mod tests {
         assert!(waited >= SWITCH.as_millis() / 2, "{waited}");
         manager_lets_go.join().unwrap();
         assert_eq!(keyboard_taken(), Some(false));
+    }
+
+    /// The real server and VOCO's whole paste, with an xclip that reports
+    /// owning its selection 50 ms before it asks the server for it, as one
+    /// stopped there on a busy computer does: Insert reaches the app only once
+    /// both selections have their new owners, or it would paste the last copy.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_late_clipboard_helper_holds_the_keys_back_on_a_real_server() {
+        use crate::insertion::desktop_paste;
+        use std::os::unix::fs::PermissionsExt;
+        use x11rb::protocol::Event;
+        let app = private_server();
+        let [_, insert] = app.paste_keys().expect("the paste keys");
+        focused_window(&app);
+        let path = std::env::var("PATH").unwrap();
+        let xclip = std::env::split_paths(&path)
+            .map(|directory| directory.join("xclip"))
+            .find(|program| program.is_file())
+            .expect("xclip");
+        let folder = std::env::temp_dir().join(format!("voco-late-xclip-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let late = folder.join("xclip");
+        let script = format!(
+            "#!/bin/sh\necho 'Waiting for selection requests, Control-C to quit' >&2\nsleep 0.05\nexec {} \"$@\"\n",
+            xclip.display()
+        );
+        std::fs::write(&late, script).unwrap();
+        std::fs::set_permissions(&late, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("PATH", format!("{}:{path}", folder.display()));
+        let owners_at_insert = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                match app.connection.poll_for_event().unwrap() {
+                    Some(Event::KeyPress(key)) if key.detail == insert => {
+                        return app.selection_owners();
+                    }
+                    Some(_) => {}
+                    None => std::thread::sleep(Duration::from_millis(1)),
+                }
+            }
+            None
+        };
+        let pastes: Vec<_> = ["one", " two"]
+            .into_iter()
+            .map(|text| {
+                let (pasted, at_insert) = std::thread::scope(|scope| {
+                    let at_insert = scope.spawn(owners_at_insert);
+                    (desktop_paste(text), at_insert.join().unwrap())
+                });
+                std::thread::sleep(Duration::from_millis(100));
+                (pasted, at_insert, app.selection_owners())
+            })
+            .collect();
+        std::fs::remove_dir_all(&folder).unwrap();
+        for (pasted, at_insert, copied) in pastes {
+            assert!(pasted.is_ok(), "{pasted:?}");
+            assert!(copied.is_some_and(|owners| !owners.contains(&x11rb::NONE)));
+            assert_eq!(at_insert, copied, "Insert came before the copy");
+        }
     }
 }

@@ -38,6 +38,9 @@ const UNREAD_WAIT: Duration = Duration::from_secs(3);
 // copy, as some clipboard managers do, holds the same text, so after the second
 // copy the keys go out all the same.
 const COPIES: u32 = 2;
+// The longest an X11 paste waits before its keys for the X server to have both
+// selections' new owners, which it says itself.
+const X11_OWNER_WAIT: Duration = Duration::from_millis(500);
 const HELPER_TIMEOUT: Duration = Duration::from_secs(5);
 const MODIFIER_RELEASE_TIMEOUT: Duration = Duration::from_millis(1500);
 const TEXT_MIME: &str = "text/plain;charset=utf-8";
@@ -675,7 +678,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         Reads::Seen => seen_transaction(
             payload,
             0,
-            || xclip_copy(helper, payload),
+            || xclip_copy(helper, payload, x11_selection_owners),
             before_keys,
             |owners| send_paste_keys(keys, Some(owners), again),
         ),
@@ -1044,6 +1047,18 @@ fn x11_modifiers_held() -> Option<bool> {
 
 #[cfg(not(target_os = "linux"))]
 fn x11_modifiers_held() -> Option<bool> {
+    None
+}
+
+/// The windows the X server has as the owners of CLIPBOARD and PRIMARY, from
+/// the same connection.
+#[cfg(target_os = "linux")]
+fn x11_selection_owners() -> Option<[u32; 2]> {
+    crate::x11_keyboard::selection_owners()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_selection_owners() -> Option<[u32; 2]> {
     None
 }
 
@@ -1892,8 +1907,15 @@ fn observed_transaction(
 }
 
 /// An X11 copy: xclip helpers that keep both selections and report what they
-/// answer, CLIPBOARD first and PRIMARY best effort as with forked helpers.
-fn xclip_copy(program: &str, text: &str) -> Result<SelectionOwners, InsertionError> {
+/// answer, CLIPBOARD first and PRIMARY best effort as with forked helpers. It
+/// ends once `owners_now`, the server's owners of the two, shows that it has the
+/// new ones.
+fn xclip_copy(
+    program: &str,
+    text: &str,
+    owners_now: impl Fn() -> Option<[u32; 2]>,
+) -> Result<SelectionOwners, InsertionError> {
+    let before = owners_now();
     let mut owners = SelectionOwners::new();
     owners
         .own(
@@ -1905,6 +1927,13 @@ fn xclip_copy(program: &str, text: &str) -> Result<SelectionOwners, InsertionErr
         .map_err(|error| owner_error(error, false))?;
     if let Err(error) = owners.own(program, Selection::Primary, text.as_bytes(), HELPER_TIMEOUT) {
         log::warn!("Could not update the primary selection: {error}");
+    }
+    // A helper reports owning its selection just before its request leaves for
+    // the X server, and a busy computer can stop it there. Until the server has
+    // the new owner an app pastes the previous copy, and VOCO would count these
+    // words as typed.
+    if let Some(before) = before {
+        owners.wait_switched(before, owners_now, X11_OWNER_WAIT);
     }
     Ok(owners)
 }
@@ -3037,7 +3066,7 @@ mod tests {
         seen_transaction(
             text,
             0,
-            || xclip_copy(program, text),
+            || xclip_copy(program, text, || None),
             before_paste,
             send_keys,
         )
@@ -3684,6 +3713,70 @@ mod tests {
         assert!(desktop_paste_unread("this"));
         let copied = xclip(&["-selection", "clipboard", "-o"], "");
         assert_eq!(copied, "All in one phrase.");
+    }
+
+    /// How long an X11 copy took until its keys, and how often it had asked for
+    /// the X server's owners by then: `owners` says who they are each time,
+    /// first before the copy.
+    fn x11_keys_after(program: &Path, owners: impl Fn(u32) -> [u32; 2]) -> (Duration, u32) {
+        let asked = std::cell::Cell::new(0);
+        let started = Instant::now();
+        let mut at_keys = None;
+        let owners_now = || Some(owners(asked.replace(asked.get() + 1)));
+        seen_transaction(
+            "text",
+            0,
+            || xclip_copy(program.to_str().unwrap(), "text", owners_now),
+            || Ok(()),
+            |_| {
+                at_keys = Some((started.elapsed(), asked.get()));
+                Ok(None)
+            },
+        )
+        .unwrap();
+        at_keys.unwrap()
+    }
+
+    #[test]
+    fn x11_keys_wait_until_the_server_has_both_new_owners() {
+        let program = fake_xclip("x11-late-owner");
+        let _folder = Folder::of(&program);
+        // Both helpers have reported by the second answer, but the server gets
+        // CLIPBOARD's request by the fourth and PRIMARY's by the seventh.
+        let (_, asked) = x11_keys_after(&program, |answer| match answer {
+            0..=2 => [1, 2],
+            3..=5 => [3, 2],
+            _ => [3, 4],
+        });
+        assert_eq!(asked, 7, "the keys went before the server had the copy");
+        release(&program);
+    }
+
+    #[test]
+    fn x11_keys_go_after_a_bounded_wait_for_an_owner_that_never_changes() {
+        let program = fake_xclip("x11-same-owner");
+        let _folder = Folder::of(&program);
+        let (elapsed, _) = x11_keys_after(&program, |_| [1, 2]);
+        assert!(elapsed >= X11_OWNER_WAIT, "{elapsed:?}");
+        assert!(elapsed < X11_OWNER_WAIT * 4, "{elapsed:?}");
+        release(&program);
+    }
+
+    #[test]
+    fn a_clipboard_manager_that_takes_the_copy_back_costs_x11_keys_no_wait() {
+        let program = fake_xclip("x11-manager");
+        let _folder = Folder::of(&program);
+        // It owned both before the copy and does again: it read PRIMARY, and
+        // CLIPBOARD's helper has lost its selection and is gone.
+        let (elapsed, _) = x11_keys_after(&program, |answer| {
+            if answer == 1 {
+                signal(&program, Selection::Clipboard, "clear");
+                signal(&program, Selection::Primary, "serve");
+            }
+            [1, 2]
+        });
+        assert!(elapsed < X11_OWNER_WAIT, "{elapsed:?}");
+        release(&program);
     }
 
     /// Application-delivery fixtures run this production paste against real

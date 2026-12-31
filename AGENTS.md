@@ -455,7 +455,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   would paste the next copy's text and lose this one.
   Otherwise, and where nothing tells of a read, as with `wl-copy`, the next copy
   waits until 150 ms after the keys.
-  On X11 the copies run the same foreground xclip, CLIPBOARD first, but nothing
+  On X11 the copies run the same foreground xclip, CLIPBOARD first. There VOCO
+  asks the X server itself who owns both selections, before the copy and after
+  it, and the keys wait until both owners have changed: usually under a
+  millisecond, at most 500 ms, after which they go anyway. A helper that has
+  answered a request or lost its selection counts as changed, since a clipboard
+  manager can take each copy back. Nothing
   there reads each new CLIPBOARD once, so a clipboard manager's read can't be
   told from the app's and a read only ever lengthens the wait: the next copy
   waits 150 ms after the keys and then for the first request a helper answers

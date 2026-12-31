@@ -406,6 +406,40 @@ impl SelectionOwners {
         }
     }
 
+    /// Waits up to `timeout` until the X server has every new owner. `before`
+    /// says who owned CLIPBOARD and PRIMARY, in that order, before the copy, and
+    /// `owners_now` asks the server who does. A clipboard manager can own a
+    /// selection before the copy and take it back after, so a helper that has
+    /// answered a request or lost its selection was the owner too, whoever is
+    /// now.
+    pub(crate) fn wait_switched(
+        &self,
+        before: [u32; 2],
+        owners_now: impl Fn() -> Option<[u32; 2]>,
+        timeout: Duration,
+    ) {
+        let deadline = Instant::now() + timeout;
+        // The request is usually there within half a millisecond.
+        let mut pause = Duration::from_micros(200);
+        while let Some(now) = owners_now() {
+            let late = self
+                .helpers
+                .iter()
+                .zip(self.progress().iter())
+                .any(|(helper, progress)| {
+                    let selection = helper.selection as usize;
+                    now[selection] == before[selection]
+                        && progress.served.is_empty()
+                        && !progress.finished
+                });
+            if !late || Instant::now() >= deadline {
+                return;
+            }
+            std::thread::sleep(pause);
+            pause = (pause * 2).min(Duration::from_millis(5));
+        }
+    }
+
     /// Waits up to `timeout` from `inserted`, the Insert press, until the app
     /// has read a selection, and says which. The clipboard manager reads each new
     /// CLIPBOARD once: where that read hasn't come by the Insert press, the

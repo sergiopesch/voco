@@ -317,7 +317,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    server gets its request, and an app pasting before the server has it gets the
    previous copy. The manager reads through the server, so its read, answered by
    the new helper, shows CLIPBOARD has switched; PRIMARY, which nothing reads
-   that way, has only its head start. Ubuntu and Debian ship xclip 0.13, which
+   that way, has only its head start. On X11 VOCO asks the server itself who
+   owns both selections, before the copy and after it, and waits at most 500 ms
+   until both owners have changed. Ubuntu and Debian ship xclip 0.13, which
    names the request it waits for from the start and doesn't count a query for
    the formats on offer, so each request it counts is a read. Fedora's xclip,
    built from later source, names no request until it has answered one and

@@ -4,8 +4,9 @@ Every case pastes with the one production chord through fixtures/focused-paste.p
 and reads the result back from the application itself. On x11 with
 VOCO_FIXTURE_PASTE_BINARY the keys are VOCO's own, through XTEST on the private
 Xvfb, and more cases press a modifier under VOCO's Shift, take the keyboard for a
-moment, as a window manager does, copy as VOCO types, stop the application, end
-VOCO during a paste and change the Xvfb's keyboard layout. On gnome-wayland the
+moment, as a window manager does, copy as VOCO types, make xclip late to take a
+selection, stop the application, end VOCO during a paste and change the Xvfb's
+keyboard layout. On gnome-wayland the
 applications are clients of a nested GNOME Shell, whose private probe reports
 their windows. Never run this on the owner desktop.
 """
@@ -42,6 +43,7 @@ results = []; processes = []; windows = []
 HELD_BACK_TEST = 'a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
 UNREAD_TEST = 'what_a_real_server_tells_unasked_does_not_pile_up'
 ENDING_TEST = 'a_voco_that_ends_in_a_paste_leaves_no_key_down_on_a_real_server'
+LATE_COPY_TEST = 'a_late_clipboard_helper_holds_the_keys_back_on_a_real_server'
 LAYOUT_TESTS = ('the_shortcut_is_the_key_that_types_it_on_a_real_server',
                 'the_shortcut_follows_a_change_of_layout_on_a_real_server',
                 'a_shortcut_given_up_in_another_layout_leaves_no_key_held_on_a_real_server',
@@ -377,6 +379,7 @@ try:
     if not wayland:
         trial("A modifier pressed under VOCO's Shift", modifier_under_shift, 'VOCO_FIXTURE_PASTE_BINARY')
         trial('VOCO ends during a paste', lambda: x11_test(ENDING_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
+        trial('An xclip late to take a selection', lambda: x11_test(LATE_COPY_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('Keyboard layouts', keyboard_layouts, 'VOCO_FIXTURE_PASTE_BINARY')
         for name, (test, words) in LANDS_ONCE.items():
             trial(name, lambda test=test, words=words: lands_once(test, words), 'VOCO_FIXTURE_PASTE_BINARY')
