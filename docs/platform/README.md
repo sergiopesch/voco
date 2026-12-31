@@ -345,6 +345,12 @@ polling, and keeps watching when none is readable at startup.
   are gone after unlocking. A screensaver takes the keyboard before it says it
   is active: what VOCO pastes in between, well under a second of speech, still
   goes to the lock screen, and on Cinnamon into its password field.
+- logind reports the lock of one session, and VOCO follows the one its window
+  is in. Started outside it, as over SSH, VOCO finds it by its display. When it
+  can't, as can happen when you are signed in to two desktops at once or start
+  the snap over SSH, its log says **VOCO can't tell which login its window is
+  in**: it then doesn't see GNOME and KDE Plasma lock, so stop dictation before
+  you lock the screen, or open VOCO from the desktop itself.
 - VOCO can't see a screen locker that is none of those: one that isn't named
   above or runs under another name, xscreensaver before version 6, and for
   the snap every locker and screensaver outside GNOME and KDE Plasma. On Sway

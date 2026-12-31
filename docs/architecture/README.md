@@ -322,10 +322,16 @@ only part of its hypothesis. VOCO never restores the previous clipboard.
 through logind's `LockedHint` and `Active`: it subscribes to the session's
 changes, then reads both values on the same main context. A VOCO whose session
 may not take its keys, such as an X11 desktop over RDP or a VOCO started over
-SSH, follows the lock of the graphical session its window is in, and none when
-two could be it. Without a graphical session it follows your only console's, as
-where systemd started VOCO in a Sway that you started from a text console.
-While logind doesn't
+SSH, follows the lock of the session its window is in. It asks the display's
+socket which process listens there, the X server or the compositor, and logind
+which session that process is in. A display manager may start the X server
+outside the session: then it is the graphical session VOCO runs in or its
+session ID names, or the one whose X display logind knows to be VOCO's. A VOCO
+that is in no session at all, as when systemd started it, takes your only
+graphical session, or in a Wayland compositor that you started from a text
+console, your only console's. VOCO follows none when two could be it or nothing
+tells, and logs that. When a session it follows this way ends, VOCO forgets its
+lock and looks again. While logind doesn't
 answer, it keeps trying, up to every 30 s. GNOME and KDE Plasma set
 `LockedHint`. A session that is no longer active, after a switch to another
 user or a console or behind light-locker's greeter, counts as locked until it
@@ -806,7 +812,8 @@ names the `.deb` or RPM instead. In X11 sessions the snap types as the
 packages do, through its own X connection and `xclip`.
 
 logind's session signals don't reach a snap, because `login-session-observe`
-passes only the manager's, and `GetSessionByPID` is out of its reach. So the
+passes only the manager's, and `GetSessionByPID` is out of its reach, so
+neither VOCO's process nor its display's names a session there. So the
 snap binds the session it started in by `XDG_SESSION_ID`, or as the user's one
 graphical login, and reads `LockedHint` and `Active` once a second instead of
 following them. It never hears logind's request to lock. It follows no desktop

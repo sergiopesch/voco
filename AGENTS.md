@@ -671,12 +671,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   seat, and a VOCO started over SSH with the desktop's `DISPLAY` or with an
   ended login's `XDG_SESSION_ID`. On X11 VOCO types without a bound origin,
   through its own connection to the X server, and typed into the lock screen
-  there. So follow the lock of the graphical login VOCO runs in, else of the
-  one its session ID names, else of the user's only graphical login, and never
-  bind that login for keys. With two that could be it VOCO follows neither and
-  logs that. Without a graphical login follow the user's only console on seat0:
-  a compositor such as Sway was started from it, and a VOCO the user manager
-  started, whose environment names no login, binds nothing there.
+  there. So follow the lock of the login VOCO's window is in, and never bind
+  that login for keys. The display tells which: the login of the process that
+  listens on its socket, the X server or the compositor. Where the display
+  manager or the user manager started that process, which is then in no login,
+  it is the graphical login VOCO runs in, else the one its session ID names,
+  else the one whose `Display` in logind is VOCO's. Only a VOCO in no login at
+  all, as the user manager starts one, takes the user's only graphical login,
+  or on Wayland without one their only console on seat0, where a compositor
+  such as Sway was started from. Never guess so for a VOCO that is in another
+  login: in a VNC desktop started by hand over SSH, the lock of the desktop at
+  the computer then refused every dictation. With two that could be it, or
+  none, VOCO follows none and logs that. A followed login that VOCO isn't bound
+  to and that leaves logind takes its lock with it, and VOCO looks again:
+  nothing would ever say that it is unlocked.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event

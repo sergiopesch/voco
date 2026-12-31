@@ -118,7 +118,10 @@ events for a bug report, see [Shortcut traces](#shortcut-traces).
 
 While the screen is locked the shortcut starts nothing, and with the `.deb`
 and RPM that includes a screen locker left running, such as swaylock or
-i3lock: VOCO takes the screen for locked for as long as that program runs.
+i3lock: VOCO takes the screen for locked for as long as that program runs. A
+VOCO started outside the desktop it types in, as over SSH, follows the lock of
+the login it finds its window in, and names that login when you run `voco` in a
+terminal.
 
 ## Dictation stopped by itself
 
