@@ -101,11 +101,12 @@ it, before DNF started. After a manual install, the checks in
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
 | **Choose a microphone in Microphone settings.** | Choose a microphone on the **Settings** page. |
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
-| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Quit VOCO from its menu and open it again. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 
 ## The shortcut does nothing
 
-1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is.
+1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is;
+   where your desktop shows neither, open VOCO from your app menu.
    If VOCO didn't start when you signed in, check
    [Start when you sign in](everyday-use.md#start-when-you-sign-in).
 2. Open **Help**, then **My shortcut is not working**. It says how the shortcut
@@ -387,9 +388,10 @@ The package registers VOCO for Google Chrome and Chromium in
 `/etc/chromium/native-messaging-hosts`. A browser that doesn't read those
 folders can't reach VOCO. If `Alt+Shift+V` does nothing in a field, check that
 the field is one VOCO accepts, as described in
-[Browser fields](everyday-use.md#browser-fields). If you reloaded the extension
-at `chrome://extensions` while the page was open, load the page again, then
-click the button.
+[Browser fields](everyday-use.md#browser-fields). In a page where the extension
+of VOCO 2026.0.82 or earlier was on before you reloaded it at
+`chrome://extensions`, the key does nothing though the button shows **ON**: load
+the page again, then click the button.
 
 ## IBus input source problems
 
@@ -431,7 +433,7 @@ downloaded. The message says which step stopped:
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The package manager couldn't install the update: …`, or `The update was refused: VOCO isn't installed by the package manager`, on Fedora, from VOCO 2026.0.82 or earlier | These versions can't install updates on Fedora: they pass DNF an argument it refuses, or download the Debian package where APT is installed too, and an update runs the installed VOCO's helper, so trying again fails the same way. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The package manager couldn't install the update: …` anywhere else | Another program may be installing software. Wait for it to finish, then choose **Try again**. If it fails again, run the installer. |
-| `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, then open VOCO again. |
+| `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. |
 
 ## The VOCO snap
 
@@ -451,8 +453,9 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | `The VOCO snap types only on GNOME and in X11 sessions. …` | The snap can't type on other Wayland desktops. Install the `.deb` or RPM from VOCO's [GitHub releases](https://github.com/sergiopesch/voco/releases) instead. |
 
 The Snap Store updates the snap. While VOCO runs, snapd holds an update back and
-notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu
-so the update can apply, then open VOCO again.
+notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu,
+or run `pkill -x voco` where your desktop shows neither, so the update can
+apply. Then open VOCO again.
 
 ## Performance logs
 

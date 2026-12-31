@@ -252,7 +252,7 @@ voco_ui_close
                    'FIXTURE_PACKAGE_URL': str(root / 'package-url'), 'FIXTURE_CPUINFO': str(root / 'cpuinfo'),
                    'FIXTURE_GLIBC': '2.36' if platform_case == 'old-glibc' else '2.39',
                    'FIXTURE_DPKG_CALL': str(root / 'dpkg-called'), 'FIXTURE_INSTALLED': installed,
-                   'FIXTURE_PANEL_DETAIL': PANEL_RESTARTS[panel_result]['detail'],
+                   'FIXTURE_PANEL_DETAIL': PANEL_RESTARTS.get(panel_result, {'detail': 'Panel status is unavailable.'})['detail'],
                    # Without 24-bit colour the compact canvas stands in for the card.
                    'COLORTERM': '' if mode == 'compact' else 'truecolor'})
             # Only the journey's own compositor counts, never the one these tests run in.
@@ -361,10 +361,15 @@ voco_ui_close
             self.assertNotIn('80%', screen)
             self.assertNotIn('[1/3]', screen)
             self.assertIn("Installed. Let's try your voice.", screen)
-            self.assertIn('sign out', screen.lower())
-            # The installer's own note, not the generic warning for other setup results.
-            self.assertIn('Panel: sign out', screen)
-            self.assertNotIn('check again', screen)
+            if panel_result in PANEL_RESTARTS:
+                self.assertIn('sign out', screen.lower())
+                # The installer's own note, not the generic warning for other setup results.
+                self.assertIn('Panel: sign out', screen)
+                self.assertNotIn('check again', screen)
+            else:
+                # GNOME on Debian 13 and Fedora 44 shows no tray icons.
+                self.assertIn("You can check again in VOCO's setup or Help", screen)
+                self.assertNotIn('tray', screen)
             if compositor and not settings:
                 # No shortcut of VOCO's exists there: a key is a line of configuration.
                 name, files = {'sway': ('Sway', "Sway's configuration"),
@@ -474,6 +479,11 @@ voco_ui_close
         for mode in ('animated', 'plain'):
             with self.subTest(mode=mode):
                 self.run_journey(mode, panel_result='updated')
+
+    def test_a_panel_check_that_fails_names_no_tray_menu(self):
+        for mode in ('animated', 'plain'):
+            with self.subTest(mode=mode):
+                self.run_journey(mode, panel_result='failed')
 
 
 if __name__ == '__main__':

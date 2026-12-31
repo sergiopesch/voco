@@ -92,7 +92,8 @@ Settings has five pages: **Settings** for your microphone, spelling and
 VOCO from your app menu shows the popover, even when VOCO wasn't running, except
 while you dictate. Started from a terminal or by your desktop's startup apps,
 VOCO stays in the tray. To quit, choose **Quit VOCO** in the tray or panel
-menu; the panel offers it only while you aren't dictating.
+menu; the panel offers it only while you aren't dictating. Where your desktop
+shows neither, run `pkill -x voco`.
 
 ## Microphone
 

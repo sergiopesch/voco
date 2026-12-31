@@ -369,6 +369,24 @@ try {
     } finally { if (fixture.exitCode === null) fixture.kill(); }
     for (let i = 0; i < 100 && await worker.evaluate(() => ready); i++) await page.waitForTimeout(10);
   }
+  // The page keeps the content.js it had, which is the first to see each key and can't reach VOCO any more.
+  await test('after Reload at chrome://extensions, the key reaches VOCO in a page that was on before', async () => {
+    const extensions = await browser.newPage(); await extensions.goto('chrome://extensions');
+    // Load unpacked needs developer mode, and without it Chromium turns the reloaded extension off.
+    await extensions.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode: true}));
+    const restarted = browser.waitForEvent('serviceworker');
+    await extensions.evaluate(id => chrome.developerPrivate.reload(id, {failQuietly: true}), new URL(worker.url()).host);
+    const reloaded = await restarted; await extensions.close();
+    await reloaded.evaluate(async tabId => {
+      chrome.runtime.connectNative = () => ({postMessage: message => portMessages.push(message), onDisconnect: {addListener() {}},
+        onMessage: {addListener: listener => setTimeout(() => listener({protocol: 1, type: 'ready', capabilities: ['plain-text-atomic-v1']}))}});
+      globalThis.portMessages = [];
+      await enableTab(await chrome.tabs.get(tabId));
+    }, tabId);
+    assert.equal(await reloaded.evaluate(tabId => chrome.action.getBadgeText({tabId}), tabId), 'ON');
+    await page.locator('#a').focus(); await page.keyboard.press('Alt+Shift+v'); await page.waitForTimeout(100);
+    assert.deepEqual(await reloaded.evaluate(() => portMessages.map(m => m.type)), ['hello', 'trigger']);
+  });
   const sourceHashes = Object.fromEntries(await Promise.all(['manifest.json', 'content.js', 'background.js'].map(async file => [file, crypto.createHash('sha256').update(await fs.readFile(`integrations/chromium/${file}`)).digest('hex')])));
   console.log(JSON.stringify({sourceHashes, browser: browser.browser().version(), productionPermissions: manifest.permissions, harnessOnlyHostGrant: 'http://127.0.0.1/*', tests: results}, null, 2));
 } finally { await browser.close(); server.close(); await fs.rm(temp, {recursive: true, force: true}); }

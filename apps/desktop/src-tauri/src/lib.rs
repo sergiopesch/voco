@@ -1505,6 +1505,7 @@ fn grant_webview_permissions(app: &tauri::App) {
 // stop after a few.
 const WEB_PROCESS_RELOADS: usize = 3;
 const WEB_PROCESS_RELOAD_WINDOW: std::time::Duration = std::time::Duration::from_secs(300);
+const WINDOW_GONE: &str = "Its window keeps closing. Choose Quit VOCO in its tray or panel menu, or run pkill -x voco, then open VOCO again.";
 
 /// Whether the window may load again now, given when it last did.
 fn web_process_reload_allowed(
@@ -1569,10 +1570,7 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         if let Err(error) = tray::begin_runtime_status_session(&handle) {
                             warn!("{error}");
                         }
-                        send_notification(
-                            "VOCO stopped working",
-                            "Its window keeps closing. Quit VOCO from its menu and open it again.",
-                        );
+                        send_notification("VOCO stopped working", WINDOW_GONE);
                     }
                 });
             })
@@ -2910,6 +2908,9 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
 }
 
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
+/// A watcher can own it while nothing draws its icons, and its property
+/// `IsStatusNotifierHostRegistered` doesn't tell: KDE's watcher and Ubuntu's
+/// AppIndicator extension always answer yes.
 #[cfg(target_os = "linux")]
 fn status_notifier_host_present() -> Option<bool> {
     use glib::variant::ToVariant;
@@ -3366,6 +3367,17 @@ mod tests {
         let _bar = x11_tray();
         assert!(tray_starts_dictation(), "the X11 icon has the menu");
         assert!(!top_bar_is_empty(), "the X11 icon is there");
+    }
+
+    #[test]
+    fn a_voco_that_must_be_quit_names_a_way_without_a_menu() {
+        // GNOME on Debian 13 and Fedora 44 shows no tray icons.
+        for text in [WINDOW_GONE, activation::UNANSWERED] {
+            assert!(
+                text.contains("or run pkill -x voco, then open VOCO again"),
+                "{text}"
+            );
+        }
     }
 
     #[test]

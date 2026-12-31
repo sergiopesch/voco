@@ -1,6 +1,7 @@
 """Panel setup must distinguish installation, activation and session restart."""
 import contextlib
 import importlib.util
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -301,6 +302,18 @@ class PanelSetupTests(unittest.TestCase):
         with session(shell):
             self.assertIn('Your desktop policy prevents enabling extensions', panel.check(True)['detail'])
         self.assertEqual(shell.saved, [])
+
+    def test_a_check_that_fails_names_no_tray_menu(self):
+        # GNOME on Debian 13 and Fedora 44 shows no tray icons.
+        import json
+        printed = io.StringIO()
+        with mock.patch.object(panel, 'check', side_effect=RuntimeError('no session bus')), \
+                contextlib.redirect_stdout(printed):
+            panel.main()
+        status = json.loads(printed.getvalue())
+        self.assertEqual(status['status'], 'unavailable')
+        self.assertNotIn('tray', status['detail'])
+        self.assertIn('The shortcut that starts a dictation also stops it', status['detail'])
 
     def test_debian_maps_every_runtime_extension_file(self):
         import json

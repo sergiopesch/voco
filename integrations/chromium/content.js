@@ -58,6 +58,8 @@
   // counts by its place: V's on a US keyboard.
   const typesV = event => /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === 'v' : event.code === 'KeyV';
   document.addEventListener('keydown', event => {
+    // A reload of the extension leaves this script in the page without it: the key belongs to the one injected since.
+    if (!chrome.runtime?.id) return;
     if (!armed || !event.isTrusted || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || !typesV(event)) return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (event.repeat) return;
