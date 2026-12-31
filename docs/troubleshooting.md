@@ -453,8 +453,9 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | `The VOCO snap types only on GNOME and in X11 sessions. …` | The snap can't type on other Wayland desktops. Install the `.deb` or RPM from VOCO's [GitHub releases](https://github.com/sergiopesch/voco/releases) instead. |
 
 The Snap Store updates the snap. While VOCO runs, snapd holds an update back and
-notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu
-so the update can apply, then open VOCO again.
+notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu,
+or run `pkill -x voco` where your desktop shows neither, so the update can
+apply. Then open VOCO again.
 
 ## Performance logs
 

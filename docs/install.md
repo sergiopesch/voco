@@ -129,7 +129,8 @@ same name on the session bus. Remove the snap with `sudo snap remove voco`.
 
 The Snap Store updates the snap in the background. While VOCO runs, snapd holds
 an update back and notifies you that it is pending: choose **Quit VOCO** in the
-tray or panel menu so the update can apply, then open VOCO again.
+tray or panel menu, or run `pkill -x voco` where your desktop shows neither, so
+the update can apply. Then open VOCO again.
 
 If you turn off the microphone or session permission, VOCO says which one it
 needs. Turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or run
