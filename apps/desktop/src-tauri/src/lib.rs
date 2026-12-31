@@ -11,6 +11,7 @@ mod browser_socket;
 mod command_binding;
 mod config;
 mod confinement;
+mod core_dumps;
 mod crash_recovery;
 #[cfg(target_os = "linux")]
 mod desktop_notifications;
@@ -2903,6 +2904,9 @@ fn retire_legacy_input_service() {
 }
 
 pub fn run() -> Result<(), String> {
+    // First of all: no crash may write one, and every process VOCO starts
+    // takes this over.
+    let dumps_refused = core_dumps::refuse();
     let lock = activation::lock_or_ask(|| match single_instance::acquire() {
         Ok(guard) => Ok(Some(guard)),
         #[cfg(target_os = "linux")]
@@ -2916,6 +2920,9 @@ pub fn run() -> Result<(), String> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
         .format_timestamp_millis()
         .init();
+    if let Err(error) = dumps_refused {
+        warn!("A crash could write dictated words to a core dump: {error}");
+    }
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
 

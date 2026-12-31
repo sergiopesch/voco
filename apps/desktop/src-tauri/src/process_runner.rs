@@ -79,6 +79,7 @@ static DETACHED_CHILDREN: LazyLock<Result<Arc<DetachedChildren>, String>> = Lazy
 /// Output is discarded; it must not hold pipes or delay the app command.
 pub(crate) fn spawn_desktop_launcher(command: &mut Command) -> Result<u32, String> {
     let detached = DETACHED_CHILDREN.as_ref().map_err(Clone::clone)?;
+    crate::core_dumps::allow_again(command);
     let child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -418,11 +418,15 @@ def worker_confinement():
         try:
             argv = (proc / 'cmdline').read_bytes().split(b'\0')
             if any(arg.endswith(b'/stream_worker.py') for arg in argv):
-                return dict(flags=[arg.decode() for arg in argv[1:4]], worker=seccomp_state(proc),
+                return dict(pid=int(proc.name), flags=[arg.decode() for arg in argv[1:4]], worker=seccomp_state(proc),
                             app=seccomp_state(Path('/proc', str(app.pid))), environment=environment_names(proc))
         except OSError:
             continue
     return None
+
+
+def core_limit(pid):
+    return re.search(r'^Max core file size\s+(\S+)', Path('/proc', str(pid), 'limits').read_text(), re.M)[1]
 
 
 def screenshot(name):
@@ -656,6 +660,9 @@ try:
     assert {'DBUS_SESSION_BUS_ADDRESS', 'DISPLAY', 'XDG_RUNTIME_DIR', 'VOCO_NEMOTRON_MODEL'} <= set(environment_names(Path('/proc', str(app.pid))))
     assert set(confinement['environment']) <= WORKER_ENVIRONMENT and 'VOCO_NEMOTRON_MODEL' in confinement['environment'], \
         'The speech worker got other variables: %r' % sorted(set(confinement['environment']) - WORKER_ENVIRONMENT)
+    # A core dump of any of them would hold dictated words (core_dumps.rs).
+    core_limits = {pid: core_limit(pid) for pid in (app.pid, confinement['pid'], *web_processes())}
+    assert len(core_limits) >= 3 and set(core_limits.values()) == {'1'}, 'A crash could leave a core dump: %r' % core_limits
     window.present()
     window_id = subprocess.check_output(['xdotool', 'search', '--name', '^VOCO private full application acceptance$'], text=True).strip().splitlines()[0]
     subprocess.run(['xdotool', 'windowfocus', '--sync', window_id], check=True)

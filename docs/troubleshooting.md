@@ -41,6 +41,22 @@ from your computer, so read it before you share it.
 RUST_LOG=debug voco
 ```
 
+### Core dumps
+
+If VOCO crashes, `coredumpctl` lists nothing and Ubuntu offers no report: a
+[core dump would hold what you dictated](security/README.md#what-voco-keeps), so
+VOCO writes none. To find the cause of a crash that repeats, quit VOCO and start
+it with core dumps turned on:
+
+```bash
+VOCO_DEV_CORE_DUMPS=1 voco
+```
+
+Dictate made-up sentences only. The dump holds everything VOCO had in memory,
+words and audio included, so never attach it to a report, and delete it when
+you're done. While the system writes it, for up to a minute, the microphone can
+stay open and VOCO can't start again.
+
 ## The installer stops
 
 The installer prints the reason. When it keeps a log, it prints the path after
