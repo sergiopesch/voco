@@ -110,6 +110,12 @@ function enableFixture() {
   f.port.onDisconnect.listeners[0]();
   assert.equal(f.titles.at(-1),'Enable VOCO in this tab','a tab that was on turns off when VOCO quits');
  }
+ {
+  const f=enableFixture(), pending=f.enable();
+  await f.enable();
+  f.port.onDisconnect.listeners[0](); f.injections[0]([]); await pending;
+  assert.equal(f.titles.at(-1),'Enable VOCO in this tab','a click the person took back asks for nothing when VOCO quits');
+ }
  console.log('Chromium pending enable lifecycle regressions passed');
  const enableAs=async(f,documentId)=>{const pending=f.enable(); f.injections.pop()([]); await new Promise(setImmediate); f.arms.pop()({documentId}); await pending;};
  {

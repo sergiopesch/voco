@@ -50,9 +50,9 @@ function fixture(clock = Date) {
     Date: clock, HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
-  const hotkey = (key = 'V', code = 'KeyV') => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
+  const hotkey = (key = 'V', code = 'KeyV', modifiers = {}) => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
     ctrlKey: false, metaKey: false, key, code, repeat: false,
-    preventDefault() {}, stopImmediatePropagation() {} });
+    preventDefault() {}, stopImmediatePropagation() {}, ...modifiers });
   const receive = message => {
     let response;
     onMessage(message, null, value => { response = value; });
@@ -105,6 +105,9 @@ function fixture(clock = Date) {
   assert.equal(triggers.length, 2, 'a page restored by Back and enabled again starts a new dictation');
   assert.notEqual(triggers[1].token, triggers[0].token);
   assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [triggers[0].token]);
+  hotkey();
+  assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token),
+    triggers.map(message => message.token), 'and the next press stops that one');
 }
 console.log('Chromium content lifecycle regression passed');
 
@@ -168,5 +171,10 @@ for (const [layout, key, code, starts] of [
   const { messages, hotkey } = fixture();
   hotkey(key, code);
   assert.equal(messages.some(message => message.type === 'trigger'), starts, `${layout}: ${key} on ${code}`);
+}
+for (const modifiers of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: false }, { altKey: false }]) {
+  const { messages, hotkey } = fixture();
+  hotkey('V', 'Period', modifiers);
+  assert.equal(messages.length, 0, `a V where the layout puts it is only the shortcut with Alt+Shift alone: ${JSON.stringify(modifiers)}`);
 }
 console.log('Chromium shortcut layout regression passed');
