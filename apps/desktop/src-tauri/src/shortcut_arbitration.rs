@@ -186,6 +186,21 @@ pub const COMMAND_MODIFIER_GRACE: Duration = Duration::from_millis(400);
 pub fn command_modifier_held(last: Option<Instant>, now: Instant) -> Option<bool> {
     (now.saturating_duration_since(last?) < COMMAND_MODIFIER_GRACE).then_some(true)
 }
+
+/// How long a desktop can take to run `voco --toggle` for a key evdev heard
+/// at once. A start of VOCO's program takes about 50 ms, and a few times that
+/// on a busy machine.
+const COMMAND_LAUNCH: Duration = Duration::from_millis(400);
+
+/// Whether a `voco --toggle` that came at `call` is the press that evdev, whose
+/// latest toggle was at `evdev`, already toggled for: the desktop binds the
+/// same keys. It is told by when the call came, since one that could be a
+/// repeat is only decided `COMMAND_TRAIN` later, after the debounce: the press
+/// then toggled twice, and a dictation just started was stopped.
+pub fn command_repeats_evdev(evdev: Option<Instant>, call: Instant) -> bool {
+    evdev.is_some_and(|toggled| call.saturating_duration_since(toggled) < COMMAND_LAUNCH)
+}
+
 /// After this long without a `voco --toggle`, the next is a press: a key
 /// still held would have repeated, since keyboards wait far less than this
 /// before the first repeat, 500 to 660 ms by default.
@@ -414,6 +429,58 @@ mod tests {
         assert_eq!(command_toggles(&[0, 1_000, 2_000]), [0, 1_150, 2_150]);
         // A bounce is no second press.
         assert_eq!(command_toggles(&[0, 40]), [0]);
+    }
+
+    /// The toggles, evdev's and the command's, that presses at these times
+    /// make where both hear the same key, the command `launch` ms later.
+    fn toggles_heard_twice(presses_ms: &[u64], launch: u64) -> Vec<(u64, &'static str)> {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let train = COMMAND_TRAIN.as_millis() as u64;
+        let last = AtomicI64::new(-1);
+        let mut calls = CommandCalls::new();
+        let mut toggles = Vec::new();
+        for &press in presses_ms {
+            let mut toggle = |ms: u64, route| {
+                if admit_toggle(&last, ms as i64, 120) {
+                    toggles.push((ms, route));
+                }
+            };
+            toggle(press, "evdev");
+            let call = press + launch;
+            let decided = match calls.note(at(call)).1 {
+                CommandCall::Press => call,
+                CommandCall::Repeat => continue,
+                CommandCall::Unsettled(serial) => {
+                    assert!(calls.settle(serial));
+                    call + train
+                }
+            };
+            if !command_repeats_evdev(Some(at(press)), at(call)) {
+                toggle(decided, "socket");
+            }
+        }
+        toggles
+    }
+
+    #[test]
+    fn a_key_that_evdev_and_a_desktop_shortcut_both_hear_toggles_once_a_press() {
+        // The command of a press within 2 s of the last waits longer than the
+        // debounce, and a busy desktop can take that long to start one.
+        for launch in [10, 130, 300] {
+            assert_eq!(
+                toggles_heard_twice(&[0, 1_200, 8_000], launch),
+                [(0, "evdev"), (1_200, "evdev"), (8_000, "evdev")],
+                "{launch} ms to start the command"
+            );
+        }
+        // Evdev's toggle can also come just after the call.
+        let now = Instant::now();
+        let later = now + Duration::from_millis(5);
+        assert!(command_repeats_evdev(Some(later), now));
+        // A key evdev doesn't hear, or not lately, toggles by its command.
+        assert!(!command_repeats_evdev(None, now));
+        assert!(!command_repeats_evdev(Some(now), now + COMMAND_LAUNCH));
     }
 
     #[test]

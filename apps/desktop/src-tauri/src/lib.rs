@@ -1989,6 +1989,9 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
         return;
     }
     if backend_used == "evdev" {
+        *LAST_EVDEV_TOGGLE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
         notify_passive_shortcut_once(app_handle);
     }
 
@@ -2307,6 +2310,9 @@ fn install_socket_cleanup_signal_handler() {
 /// The latest `voco --toggle` outside the snap, a held key's repeats included.
 static LAST_COMMAND_CALL: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// Evdev's latest toggle, for a desktop shortcut on the same keys.
+static LAST_EVDEV_TOGGLE: Mutex<Option<Instant>> = Mutex::new(None);
+
 /// Whether the modifier of the desktop shortcut that ran `voco --toggle` may
 /// still be down (`COMMAND_MODIFIER_GRACE`). A paste asks this only where
 /// neither the keyboards nor a companion say which keys are down. Unknown in
@@ -2322,6 +2328,7 @@ pub(crate) fn command_modifier_held() -> Option<bool> {
 /// for the press and for each repeat while its key is held. Only a press
 /// toggles. One that could still be a held key's first repeat waits
 /// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs).
+/// One for keys that evdev hears too toggles nothing more.
 fn command_toggle(app_handle: &tauri::AppHandle) {
     use shortcut_arbitration::{CommandCall, CommandCalls, COMMAND_TRAIN};
     static CALLS: Mutex<CommandCalls> = Mutex::new(CommandCalls::new());
@@ -2330,23 +2337,34 @@ fn command_toggle(app_handle: &tauri::AppHandle) {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+    let toggle = |app: &tauri::AppHandle, call: Instant| {
+        let evdev = *LAST_EVDEV_TOGGLE
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if shortcut_arbitration::command_repeats_evdev(evdev, call) {
+            trace_hotkey_event("socket_toggle_evdev_ignored", Some("socket"));
+        } else {
+            eval_toggle_with_backend(app, "socket");
+        }
+    };
     let now = Instant::now();
-    *LAST_COMMAND_CALL
+    let previous = LAST_COMMAND_CALL
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .replace(now);
     let (earlier, call) = calls().note(now);
     if earlier {
-        eval_toggle_with_backend(app_handle, "socket");
+        toggle(app_handle, previous.unwrap_or(now));
     }
     match call {
-        CommandCall::Press => eval_toggle_with_backend(app_handle, "socket"),
+        CommandCall::Press => toggle(app_handle, now),
         CommandCall::Repeat => trace_hotkey_event("socket_toggle_repeat_ignored", Some("socket")),
         CommandCall::Unsettled(serial) => {
             let app = app_handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(COMMAND_TRAIN);
                 if calls().settle(serial) {
-                    eval_toggle_with_backend(&app, "socket");
+                    toggle(&app, now);
                 }
             });
         }

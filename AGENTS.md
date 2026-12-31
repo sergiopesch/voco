@@ -1032,7 +1032,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   150 ms of a held key's last one: a repeat can run that late on a busy
   desktop, and one taken for a press would start or stop a dictation by
   itself, where a press lost that way is pressed again.
-  The full-app `held-command` case covers it.
+  The full-app `held-command` case covers it. Where evdev hears the same keys it
+  toggles for the press first, so a call that came within 400 ms of its toggle,
+  or before it, toggles nothing (`command_repeats_evdev`). The debounce can't
+  tell that: a call that waited its 150 ms comes after it.
 
 ### GNOME companion and tray
 
