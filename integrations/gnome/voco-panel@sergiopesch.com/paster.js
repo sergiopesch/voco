@@ -1,12 +1,17 @@
 import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {SHELL_MAJOR} from './version.js';
 
 // A paste sends only these, evdev codes as VOCO's uinput keyboard declares
 // them, with VOCO's 12 ms between events.
-const KEY_SHIFT = 42;
+const KEY_LEFTSHIFT = 42;
+const KEY_RIGHTSHIFT = 54;
 const KEY_INSERT = 110;
 const PASTE_GAP_MS = 12;
+// GNOME's keyboard option that makes the left Shift switch layouts: pressed for
+// a paste it would do that, and the app would get a plain Insert.
+const LEFT_SHIFT_SWITCHES = 'grp:lshift_toggle';
 // What a held shortcut leaves pressed: Shift+Insert under it is another chord.
 const MODIFIERS = Clutter.ModifierType.SHIFT_MASK | Clutter.ModifierType.CONTROL_MASK |
     Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK |
@@ -29,12 +34,14 @@ export class Paster {
         this._report = report;
         this._keyboard = null;
         this._paste = null;
+        this._inputSources = new Gio.Settings({schema_id: 'org.gnome.desktop.input-sources'});
     }
 
     // Shift, Insert and their releases, PASTE_GAP_MS apart, then PasteDone with
     // the Insert press's monotonic time for VOCO's paste-read detection. A
     // refusal sends no Insert and says why: before the gesture no key at all,
-    // and under its Shift only that Shift, which comes back up alone.
+    // and under its Shift only that Shift, which comes back up alone. The right
+    // Shift is pressed where the left one switches layouts.
     paste(id) {
         if (this._paste) {
             this._report('PasteRefused', new GLib.Variant('(us)', [id, 'Busy']));
@@ -51,6 +58,8 @@ export class Paster {
         const keyboard = this._keyboard;
         const paste = {id, sourceId: 0, held: new Set(), insertUs: 0};
         this._paste = paste;
+        const shift = this._inputSources.get_strv('xkb-options').includes(LEFT_SHIFT_SWITCHES)
+            ? KEY_RIGHTSHIFT : KEY_LEFTSHIFT;
         const key = (code, pressed) => {
             keyboard.notify_key(GLib.get_monotonic_time(), code,
                 pressed ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
@@ -60,13 +69,13 @@ export class Paster {
                 paste.held.delete(code);
         };
         const steps = [
-            () => key(KEY_SHIFT, true),
+            () => key(shift, true),
             () => {
                 // A modifier that went down under this Shift, as the shortcut's
                 // does when it is pressed to stop just as words go out, would
                 // make the paste another chord, which types nothing.
                 if (!modifiersClear(MODIFIERS_UNDER_SHIFT)) {
-                    key(KEY_SHIFT, false);
+                    key(shift, false);
                     return 'ModifiersHeld';
                 }
                 key(KEY_INSERT, true);
@@ -74,7 +83,7 @@ export class Paster {
                 return null;
             },
             () => key(KEY_INSERT, false),
-            () => key(KEY_SHIFT, false),
+            () => key(shift, false),
         ];
         let next = 0;
         const run = () => {
@@ -113,5 +122,6 @@ export class Paster {
     destroy() {
         this.cancel();
         this._keyboard = null;
+        this._inputSources = null;
     }
 }

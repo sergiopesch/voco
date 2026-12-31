@@ -189,6 +189,11 @@ fn shift_for(
     }
 }
 
+/// The same for the keys the snap has GNOME send (portal_keys.rs).
+pub(crate) fn session_shift() -> KeyCode {
+    shift_for(false, session_paste_shift).unwrap_or(KeyCode::KEY_LEFTSHIFT)
+}
+
 /// Whether this session's keyboard layout lets VOCO paste, asked with every
 /// check of desktop input, so before the clipboard changes. `paste` asks again
 /// just before its keys. Only Cinnamon refuses a layout, so no other desktop's

@@ -133,6 +133,9 @@ with `idle` after 20 seconds:
   - Otherwise it sends Shift, Insert and their releases, 12 ms apart, and then
     calls `PasteDone(id, t)` with the Insert press's monotonic time in
     microseconds. VOCO waits up to 1 second for it.
+  - From version 26 it presses the right Shift while GNOME's keyboard option
+    `grp:lshift_toggle` is on, which makes the left one switch layouts. The left
+    one would then switch the layout and give the app a plain Insert.
   - From version 25 it reads the modifiers again just before Insert. One that
     went down under its Shift, as the shortcut's does when it is pressed to
     stop just as words go out, would make the paste another chord, which types

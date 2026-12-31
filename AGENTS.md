@@ -460,7 +460,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   It refuses while a modifier is held or another paste is in flight. Otherwise
   it sends Shift, Insert and their releases, 12 ms apart and never another key,
   then reports the Insert press's monotonic time with `PasteDone`; a refusal
-  reports its reason with `PasteRefused`. From version 25 it reads the
+  reports its reason with `PasteRefused`. The Shell tells an extension nothing of
+  its keymap, so from version 26 it goes by GNOME's own setting: the right Shift
+  while `xkb-options` has `grp:lshift_toggle`, which makes the left one switch
+  layouts, else the left one. From version 25 it reads the
   modifiers once more just before Insert, as the portal's keyboard does: one
   that went down under its Shift would make the paste another chord that types
   nothing while VOCO counted the words as typed. Shift then comes back up
@@ -492,7 +495,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   for again by that process: the session, opened again if it had connected,
   sends its keys with the portal's `NotifyKeyboardKeycode`, as on GNOME 46.
   Either way each paste sends Shift, Insert and their releases, 12 ms apart,
-  never another key. Through the keyboard connection it reads the modifiers
+  never another key, with the Shift key that the seat's keymap says pastes, as
+  VOCO's own keyboard chooses it (below). Through the keyboard connection it reads the modifiers
   once more just before Insert: one that went down under its Shift, as the
   shortcut's does when it is pressed to stop just as words go out, would make
   the paste another chord that types nothing while VOCO counted the words as

@@ -33,6 +33,7 @@ SHIFT, CONTROL, SUPER, X = 42, 29, 125, 45
 # Control+Alt+K, the shortcut Settings changes to, and Control+Alt+J,
 # which another custom shortcut already uses.
 ALT, K, J = 56, 37, 36
+INPUT_SOURCES = 'org.gnome.desktop.input-sources'
 # GNOME's own list of custom shortcuts, and VOCO's entry in it.
 MEDIA_KEYS = 'org.gnome.settings-daemon.plugins.media-keys'
 CUSTOM = MEDIA_KEYS + '.custom-keybinding'
@@ -732,6 +733,37 @@ try:
         end(session)
         return {'refused': error['message'], 'thenLanded': landed}
     check('modifierUnderShift', modifier_under_shift)
+
+    def left_shift_switches_layouts():
+        # GNOME's option that makes the left Shift switch layouts: pressed for
+        # a paste it would do that, and the field would get a plain Insert. By
+        # the keymap GNOME gives it, VOCO presses the right one, through GNOME's
+        # keyboard connection and through the portal's own calls.
+        def left_shift():
+            key(SHIFT, True); time.sleep(.1)
+            held = voco.counts()['modifiersHeld']
+            key(SHIFT, False); time.sleep(.1)
+            return held
+        pastes = []
+        session = begin('left-shift')
+        assert left_shift() is True, 'the left Shift must be one before the option'
+        gsettings('set', INPUT_SOURCES, 'xkb-options', "['grp:lshift_toggle']")
+        try:
+            assert wait_for(lambda: left_shift() is False, 5), 'GNOME did not take the layout option'
+            pastes.append(paste(field, 'rightshift'))
+            end(session)
+            voco.ask('keyboard', wanted=False)
+            session = begin('left-shift-plain', keyboard=False)
+            pastes.append(paste(field, 'rightshiftplain'))
+            end(session)
+        finally:
+            voco.ask('keyboard', wanted=True)
+            gsettings('reset', INPUT_SOURCES, 'xkb-options')
+        session = begin('left-shift-back')
+        assert wait_for(lambda: left_shift() is True, 5), 'GNOME kept the layout option'
+        end(session)
+        return {'runs': pastes}
+    check('leftShiftSwitchesLayouts', left_shift_switches_layouts)
 
     def without_keyboard():
         # A GNOME that gives no keyboard connection: the keys go through the

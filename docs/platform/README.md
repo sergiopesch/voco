@@ -170,9 +170,10 @@ screen, so it can't type there. VOCO still needs access to `/dev/uinput`, which
 setup checks, because its own keyboard types whenever the companion isn't
 attached.
 
-Each paste is Shift+Insert, sent as separate key events 12 ms apart. VOCO's own
-keyboard, and VOCO in X11 sessions, uses the right Shift where your layout gives
-the left one another job, such as switching layouts. In Cinnamon on Wayland,
+Each paste is Shift+Insert, sent as separate key events 12 ms apart, with the
+right Shift where your layout gives the left one another job, such as switching
+layouts. The GNOME companion does that from version 26, for GNOME's own option
+that makes the left Shift switch layouts. In Cinnamon on Wayland,
 Shift stays down until the app has read the paste, for 1 s at most, and where
 your layout leaves neither Shift key to paste with, VOCO types nothing and says
 so. The option that makes Shift cancel Caps Lock does that only while Caps Lock
