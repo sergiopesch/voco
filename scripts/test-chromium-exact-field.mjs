@@ -278,25 +278,47 @@ try {
     await worker.evaluate(() => { globalThis.loading = []; });
     return t;
   }
-  for (const [name, change] of [
+  // A reload keeps the address the test before it left, so each new address is a random one.
+  const reported = () => until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
+  for (const [name, change, address] of [
     ['replaceState', () => history.replaceState({at: 1}, '')],
-    ['pushState', () => history.pushState({}, '', '/next')],
-    ['hash change', () => { location.hash = 'part'; }],
     ['frame navigation', () => { document.querySelector('iframe').src = '/other'; }],
-  ]) await test(`${name} in the same page keeps the recording`, async () => {
+    ['replaceState to a new address', () => history.replaceState({}, '', '/' + Math.random()), true],
+    ['pushState', () => history.pushState({}, '', '/' + Math.random()), true],
+    ['hash change', () => { location.hash = Math.random(); }, true],
+  ]) {
+    await test(`${name} in the same page keeps the recording`, async () => {
+      const t = await enabledClaim();
+      assert.equal((await append(t, 'one', {final: false})).outcome, 'applied');
+      await page.evaluate(change); await reported();
+      // This goes to the page after the extension's question, and is answered after it.
+      assert.equal((await append(t, ' two', {sequence: 2, expectedCommittedCharacters: 3, final: false})).outcome, 'applied');
+      assert.equal(await page.locator('#a').inputValue(), 'one two');
+      assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');
+    });
+    await test(`${name} before the first words ${address ? 'keeps them out of a field that may be another' : 'keeps the recording'}`, async () => {
+      const t = await enabledClaim();
+      await page.evaluate(change); await reported();
+      assert.equal((await append(t, 'one', {final: false})).outcome, address ? 'rejected' : 'applied');
+      assert.equal(await page.locator('#a').inputValue(), address ? '' : 'one');
+      if (address) await until(async () => (await stops(t.token)).includes('stop'), 'the recording stops');
+      assert.deepEqual(await stops(t.token), address ? ['invalidate', 'stop'] : []); assert.equal(await badge(), 'ON');
+    });
+  }
+  await test('a link that opens another view of a web app stops the recording', async () => {
     const t = await enabledClaim();
-    await page.evaluate(change);
-    await until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
-    // This goes to the page after the extension's question, and is answered after it.
-    assert.equal((await append(t, 'safe', {final: false})).outcome, 'applied');
-    assert.equal(await page.locator('#a').inputValue(), 'safe');
-    assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');
+    assert.equal((await append(t, 'one', {final: false})).outcome, 'applied');
+    await page.locator('#b').focus();
+    assert.deepEqual(await stops(t.token), ['invalidate']);
+    await page.evaluate(() => history.pushState({}, '', '/' + Math.random()));
+    await until(async () => (await stops(t.token)).includes('stop'), 'the recording stops');
+    assert.equal(await badge(), 'ON');
   });
   await test('a page that mirrors its field in its address keeps taking text', async () => {
     const t = await enabledClaim();
     await page.evaluate(() => document.querySelector('#a').addEventListener('input', e => history.replaceState(null, '', '?q=' + encodeURIComponent(e.target.value))));
     assert.equal((await append(t, 'one', {final: false})).outcome, 'applied');
-    await until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
+    await reported();
     assert.equal((await append(t, ' two', {sequence: 2, expectedCommittedCharacters: 3, final: false})).outcome, 'applied');
     assert.equal(await page.locator('#a').inputValue(), 'one two');
     assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');

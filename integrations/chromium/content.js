@@ -20,6 +20,9 @@
   }
   function valid() {
     if (!session || session.invalid || Date.now() > session.expires) return false;
+    // A web app can keep one text box for every view. Text in it says whose it is; an empty one
+    // at a new address may already belong to another conversation.
+    if (!session.value && location.href !== session.address) return false;
     const e = session.element;
     return document.hasFocus() && document.activeElement === e && eligible(e) &&
       e.value === session.value && e.selectionStart === session.caret && e.selectionEnd === session.caret;
@@ -64,14 +67,21 @@
     observer.takeRecords(); // This shortcut authorizes the current tree, not earlier edits.
     const ancestors = new Set();
     for (let ancestor = element; ancestor; ancestor = ancestor.parentNode) ancestors.add(ancestor);
-    session = {token: id(), element, ancestors, value: element.value, caret: element.selectionStart, expires: Date.now() + 2000,
+    session = {token: id(), element, ancestors, address: location.href, value: element.value, caret: element.selectionStart, expires: Date.now() + 2000,
       claimed: false, invalid: false, finished: false, committed: 0, bytes: 0, next: 0, journal: new Map()};
     // Observe before asynchronous claim/start work, and only while this field can receive text.
     observer.observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['type', 'readonly', 'disabled', 'autocomplete', 'data-voco-private', 'inert']});
     send({type: 'trigger', token: session.token});
   }, true);
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
-    if (message.type === 'ping') { respond({documentId, armed}); return; }
+    if (message.type === 'ping') {
+      // A new address in the same page is a new page to the person unless the field came along.
+      if (session && !session.finished && location.href !== session.address) {
+        if (valid()) session.address = location.href;
+        else { invalidate('navigation'); send({type: 'stop', token: session.token}); }
+      }
+      respond({documentId, armed}); return;
+    }
     if (message.type === 'arm') { armed = true; respond({documentId}); return; }
     if (message.type === 'disarm') { armed = false; invalidate('disconnected'); if (session) session.finished = true; observer.disconnect(); respond({}); return; }
     if (!session || message.token !== session.token || message.documentId !== documentId) { respond(null); return; }

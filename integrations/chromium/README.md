@@ -51,11 +51,17 @@ the field's value, selection or caret, when the field or an ancestor is removed
 or changes `type`, `readonly`, `disabled`, `autocomplete`, `data-voco-private`
 or `inert`, and when a handler cancels `beforeinput` or changes the value during
 `input`. Closing or navigating the tab, clicking the button again or losing the
-connection to VOCO stops the recording too. A page that changes only its own
-address, or a frame that navigates, doesn't: Chromium reports both the way it
-reports a new page, so `background.js` asks `content.js` whether its page is
-still there, and stops the recording if it was left or doesn't answer within a
-second. While one tab takes dictation, VOCO cancels triggers from other tabs.
+connection to VOCO stops the recording too.
+
+Chromium reports a page that changes its own address, or a frame that navigates,
+the way it reports a new page, so `background.js` asks `content.js` whether its
+page is still there, and stops the recording if it was left or doesn't answer
+within a second. In the same page, a new address stops the recording only if the
+field can't take text any more, as when a link in a web app opens another view.
+A field that is still empty can't either: the app may use the same text box for
+another conversation. The tab stays on.
+
+While one tab takes dictation, VOCO cancels triggers from other tabs.
 
 ## Fields it accepts
 

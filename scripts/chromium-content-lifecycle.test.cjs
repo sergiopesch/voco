@@ -34,6 +34,7 @@ function fixture(clock = Date) {
   const add = events => (name, listener) => events.set(name, listener);
   const document = { activeElement: element, hasFocus: () => true, addEventListener: add(documentEvents) };
   const window = { addEventListener: add(windowEvents) };
+  const location = { href: 'http://127.0.0.1/a' };
   const chrome = {
     runtime: {
       sendMessage(message) { messages.push(message); return Promise.resolve(); },
@@ -45,7 +46,7 @@ function fixture(clock = Date) {
     disconnect() { observation.active = false; observation.stops += 1; }
     takeRecords() { return []; }
   }
-  vm.runInNewContext(source, { chrome, crypto: webcrypto, document, window, MutationObserver,
+  vm.runInNewContext(source, { chrome, crypto: webcrypto, document, window, location, MutationObserver,
     Date: clock, HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
@@ -57,7 +58,7 @@ function fixture(clock = Date) {
     onMessage(message, null, value => { response = value; });
     return response;
   };
-  return { messages, hotkey, documentEvents, windowEvents, observation, receive };
+  return { messages, hotkey, documentEvents, windowEvents, observation, receive, location, element };
 }
 
 {
@@ -109,6 +110,59 @@ function fixture(clock = Date) {
   assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [triggers[0].token]);
 }
 console.log('Chromium content lifecycle regression passed');
+
+{
+  // background.js sends a ping when the tab reports a new address or a loading frame.
+  const recording = (typed = '') => {
+    const f = fixture();
+    f.element.value = typed; f.element.selectionStart = f.element.selectionEnd = typed.length;
+    f.hotkey();
+    const { token, documentId } = f.messages.find(message => message.type === 'trigger');
+    let sequence = 0, committed = 0;
+    const request = extra => f.receive({ protocol: 1, token, documentId, sequence, expectedCommittedCharacters: committed, expiresAt: Date.now() + 1500, ...extra });
+    assert.equal(request({ type: 'claim' }).outcome, 'applied');
+    sequence = 1;
+    f.say = text => {
+      const { outcome, committedCharacters } = request({ type: 'append', text, final: false });
+      if (outcome === 'applied') { sequence += 1; committed = committedCharacters; }
+      return outcome;
+    };
+    f.ping = () => assert.equal(f.receive({ type: 'ping' }).armed, true, 'the tab stays on');
+    f.sent = () => f.messages.map(message => message.type).slice(1);
+    return f;
+  };
+  for (const typed of ['', 'typed ']) {
+    const f = recording(typed);
+    if (!typed) assert.equal(f.say('one'), 'applied');
+    f.location.href = 'http://127.0.0.1/a?q=one'; f.ping();
+    assert.equal(f.say(' two'), 'applied', 'a field with text keeps taking words when the page changes its address');
+    f.documentEvents.get('focusout')(); f.ping();
+    assert.deepEqual(f.sent(), ['invalidate'], 'an address seen before does not stop the recording after focus loss');
+  }
+  {
+    const f = recording();
+    f.ping();
+    assert.equal(f.say('one'), 'applied', 'a frame that loads changes nothing, even before the first words');
+    assert.deepEqual(f.sent(), []);
+  }
+  {
+    const f = recording();
+    f.location.href = 'http://127.0.0.1/b';
+    assert.equal(f.say('for a'), 'rejected', 'an empty field at a new address may belong to another conversation');
+    assert.equal(f.element.value, '');
+    f.ping();
+    assert.deepEqual(f.sent(), ['invalidate', 'stop']);
+  }
+  {
+    const f = recording();
+    assert.equal(f.say('one'), 'applied');
+    f.documentEvents.get('focusout')();
+    assert.deepEqual(f.sent(), ['invalidate']);
+    f.location.href = 'http://127.0.0.1/b'; f.ping();
+    assert.deepEqual(f.sent(), ['invalidate', 'stop'], 'a link that opens another view of a web app stops the recording');
+  }
+}
+console.log('Chromium address change regressions passed');
 
 {
   const { messages, hotkey, documentEvents, observation, receive } = fixture();
