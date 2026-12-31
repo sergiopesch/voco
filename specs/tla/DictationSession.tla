@@ -163,8 +163,9 @@ Cancel ==
   /\ UNCHANGED <<asked, sessions, locked>>
 
 (* refuseQueuedStart: the Stop has to say that words went to the clipboard or
-   to Review, so the start that waits is refused, and the notice says so.  A
-   press may still come before the session is over. *)
+   to Review, or it took so long that the microphone would open long after the
+   press, so the start that waits is refused, and the notice says so.  A press
+   may still come before the session is over. *)
 WordsLeft ==
   /\ phase \in {"stopping", "ending"} /\ queued = "start"
   /\ DropQueuedStart /\ UNCHANGED locked

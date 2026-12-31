@@ -774,6 +774,32 @@ it("refuses the next dictation a press asked for when the words go to Review, wh
   expect(h.current.current).toMatchObject({ phase: "idle", queuedAction: null });
 });
 
+it("refuses the next dictation a press asked for when the Stop took long, so no microphone opens long after a press", async () => {
+  // As when what was said waited for the speech model.
+  vi.useFakeTimers();
+  try {
+    for (const [seconds, started] of [[9, true], [11, false]] as const) {
+      const h = harness(), finished = deferred<{ undelivered: string }>();
+      h.recordingWith(() => finished.promise);
+      const stopping = h.stopRecording();
+      h.current.current = session.requestToggle(h.current.current).state;
+      await vi.advanceTimersByTimeAsync(seconds * 1000);
+      finished.resolve({ undelivered: "" });
+      await stopping;
+      expect(h.current.current.phase).toBe("idle");
+      expect(h.notify.mock.calls).toEqual(started ? [] : [["Dictation finished", `It took longer than usual.${NOT_STARTED}`]]);
+      expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(started);
+    }
+    // Nobody pressed, so there is nothing to answer.
+    const quiet = harness();
+    quiet.recordingWith(async () => { await vi.advanceTimersByTimeAsync(30_000); return { undelivered: "" }; });
+    await quiet.stopRecording();
+    expect(quiet.notify).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("starts the next dictation a press asked for after a Stop with nothing new to tell", async () => {
   const typed = harness();
   typed.recordingWith(async () => ({ undelivered: "" }));

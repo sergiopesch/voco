@@ -23,7 +23,8 @@ next dictation starts as soon as they are in, so wait for **Listening** before
 you speak. Another press before then takes it back. If VOCO tells you that those
 words went to the clipboard or to [Review](#review), or that the dictation was
 interrupted, it doesn't start the next one: see to your words, then press the
-shortcut again.
+shortcut again. Nor does it when the last words took more than 10 seconds, as
+they can while the speech model [still loads](#limits). A notification says so.
 
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen

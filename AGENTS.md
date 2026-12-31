@@ -889,7 +889,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   and the notification says so (`refuseQueuedStart`): words copied to the
   clipboard, which the next dictation would replace, words kept in Review, which
   can't open while VOCO dictates, and an interruption. Each asks the person to
-  see to their words first, and VOCO listening again would belie it. The
+  see to their words first, and VOCO listening again would belie it. A Stop that
+  took more than 10 s refuses it as well (`QUEUED_START_LIMIT_MS`): behind speech
+  that waited for the speech model it can take about a minute, and the
+  microphone would open long after the press. The
   Chromium extension's `Alt+Shift+V` takes no part: pressed while VOCO finishes,
   it only repeats its Stop, because a start there claims the field as its press
   finds it.

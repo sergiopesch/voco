@@ -209,11 +209,12 @@ behind, recognition stops for that recording. While the start waits for a worker
 that loads the model, as VOCO starts, after a worker died or when one with a
 single thread takes its place, speech waits instead: at most 60 seconds of it,
 about 12 MB at 48 kHz, and at most 60 seconds after the start, Stop or not.
-After three seconds VOCO notifies that the model is loading. The three seconds then count from the least that was still waiting, so
-recognition may catch up on the rest but not fall behind it. After Stop no speech
-comes to count, so what waits has as long as it took to say: if more than three
-seconds of it are left then, recognition stops, about a minute after Stop at the
-latest. A Stop with three seconds or less waiting has no such limit.
+After three seconds VOCO notifies that the model is loading. The three seconds
+then count from the least that was still waiting, so recognition may catch up on
+the rest but not fall behind it. After Stop no speech comes to count, so what
+waits has as long as it took to say: if more than three seconds of it are left
+then, recognition stops, about a minute after Stop at the latest. A Stop with
+three seconds or less waiting has no such limit.
 
 Each start carries `spelling`: `british`, `american` or `as-recognised`.
 `speech_stream.rs` sets it from the saved settings, read without the writer lock
@@ -523,9 +524,11 @@ remote-access icon in the snap. When this Stop ends in one of the
 notifications above it is refused, and the notification says so: the next
 dictation's first paste would replace words on the clipboard, Review can't open
 while VOCO dictates, and after an interruption the person is asked to check
-their text first. When VOCO ends a recording by itself, at its limit
-or for a failure, a press that comes meanwhile was meant to stop it, so it
-starts nothing.
+their text first. A Stop that took more than 10 seconds refuses it too, with a
+notification of its own: behind speech that waited for the speech model it can
+take about a minute, and the microphone would open long after the press. When
+VOCO ends a recording by itself, at its limit or for a failure, a press that
+comes meanwhile was meant to stop it, so it starts nothing.
 
 ## Shortcuts
 
