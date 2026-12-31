@@ -17,7 +17,7 @@ use x11rb::protocol::xproto::{
     ChangeWindowAttributesAux, ConnectionExt, EventMask, GrabMode, KeyButMask, Keycode, ModMask,
     Window,
 };
-use x11rb::protocol::{xkb, ErrorKind, Event};
+use x11rb::protocol::{xinput, xkb, ErrorKind, Event};
 use x11rb::rust_connection::RustConnection;
 use xkeysym::RawKeysym;
 
@@ -213,8 +213,9 @@ fn follow_layout(
     conn: &RustConnection,
     root: Window,
     hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
+    keyboard: &mut Option<xinput::DeviceId>,
 ) -> bool {
-    let Ok(layout) = layout::Layout::read(conn) else {
+    let Ok(layout) = layout::Layout::read(conn, keyboard) else {
         return false;
     };
     let mut refused = false;
@@ -272,6 +273,7 @@ fn register_hotkey(
     conn: &RustConnection,
     root: Window,
     hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
+    keyboard: &mut Option<xinput::DeviceId>,
     hotkey: HotKey,
 ) -> crate::Result<()> {
     let (mods, key) = (
@@ -286,7 +288,7 @@ fn register_hotkey(
         )));
     };
 
-    let keycode = layout::Layout::read(conn)
+    let keycode = layout::Layout::read(conn, keyboard)
         .map_err(Error::FailedToRegister)?
         .keycode(key);
 
@@ -397,6 +399,11 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
     .reply()
     .map_err(|err| format!("xkb_per_client_flags request to x11 server has failed: {err}"))?;
 
+    // VOCO: layout.rs asks through XInput 2 which keyboard the person types on.
+    if let Ok(cookie) = xinput::ConnectionExt::xinput_xi_query_version(&conn, 2, 0) {
+        let _ = cookie.reply();
+    }
+
     let root = conn.setup().roots[screen].root;
 
     // VOCO: hear of windows that become children of the root or leave it, to
@@ -410,8 +417,8 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
     }
 
     // VOCO: hear of another of the keymap's layouts coming into use, and of a new
-    // or changed keymap. The server sends no core MappingNotify to a client that
-    // uses XKB, as this one does.
+    // or changed keymap, as when another keyboard is typed on. The server sends no
+    // core MappingNotify to a client that uses XKB, as this one does.
     let events = xkb::SelectEventsAux::new()
         .state_notify(xkb::SelectEventsAuxStateNotify {
             affect_state: xkb::StatePart::GROUP_STATE,
@@ -433,6 +440,7 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         cookie.ignore_error();
     }
     let mut layout_changed = false;
+    let mut keyboard = None;
     // Set only while a hotkey waits for a key another client holds.
     let mut ask_again = None;
     let mut wait = ASK_AGAIN;
@@ -505,7 +513,7 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         // One change of layout is many events: follow it once they are all in.
         // Reading the keymap can buffer events, so drain them again first.
         if events_drained && std::mem::take(&mut layout_changed) {
-            let refused = follow_layout(&conn, root, &mut hotkeys);
+            let refused = follow_layout(&conn, root, &mut hotkeys, &mut keyboard);
             ask_again = refused.then(|| Instant::now() + wait);
             continue;
         }
@@ -518,12 +526,13 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         match thread_rx.queue.try_recv() {
             Ok(msg) => match msg {
                 ThreadMessage::RegisterHotKey(hotkey, tx) => {
-                    let _ = tx.send(register_hotkey(&conn, root, &mut hotkeys, hotkey));
+                    let result = register_hotkey(&conn, root, &mut hotkeys, &mut keyboard, hotkey);
+                    let _ = tx.send(result);
                 }
                 ThreadMessage::RegisterHotKeys(keys, tx) => {
-                    let result = keys
-                        .into_iter()
-                        .try_for_each(|hotkey| register_hotkey(&conn, root, &mut hotkeys, hotkey));
+                    let result = keys.into_iter().try_for_each(|hotkey| {
+                        register_hotkey(&conn, root, &mut hotkeys, &mut keyboard, hotkey)
+                    });
                     let _ = tx.send(result);
                 }
                 ThreadMessage::UnRegisterHotKey(hotkey, tx) => {

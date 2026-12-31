@@ -969,6 +969,45 @@ mod tests {
         choose_layout(&person, "us", 0);
     }
 
+    /// The XTEST keyboard, VOCO's paste keys among its keys, can have a keymap of
+    /// its own: the shortcut is a key of the person's.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn the_shortcut_stays_where_the_person_types_it_as_words_go_out_on_a_real_server() {
+        const SPACE: u8 = 65;
+        let person = private_server();
+        let hotkey = SUPER_X.0.parse().unwrap();
+        let on_the_persons_x = || is_held(&person, DVORAK_X) && !is_held(&person, US_X);
+        choose_layout(&person, "us", 0);
+        let keyboard = persons_keyboard(&person);
+        setxkbmap(&format!("-device {keyboard} -layout us -variant dvorak"));
+        type_on(&person, keyboard, SPACE);
+
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        manager.register(hotkey).unwrap();
+        assert!(on_the_persons_x(), "as VOCO starts");
+        paste(|| Some(false)).unwrap();
+        std::thread::sleep(FOLLOWED);
+        assert!(on_the_persons_x(), "after a paste");
+        type_on(&person, keyboard, SPACE);
+        assert!(on_the_persons_x(), "after a key of the person's");
+
+        // As VOCO registers it for a dictation, or starts, with its keys the last.
+        paste(|| Some(false)).unwrap();
+        manager.unregister(hotkey).unwrap();
+        manager.register(hotkey).unwrap();
+        assert!(on_the_persons_x(), "registered after a paste");
+        drop(manager);
+        std::thread::sleep(FOLLOWED);
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        manager.register(hotkey).unwrap();
+        assert!(on_the_persons_x(), "as another VOCO starts after a paste");
+
+        // The person's own change still counts after VOCO's keys.
+        choose_layout(&person, "us", 0);
+        assert!(is_held(&person, US_X) && !is_held(&person, DVORAK_X), "us");
+    }
+
     /// A key still held for a shortcut the person has changed would reach no app.
     #[test]
     #[ignore = "Needs a private X server; it changes its keyboard layout"]

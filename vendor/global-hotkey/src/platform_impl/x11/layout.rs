@@ -1,7 +1,8 @@
 // Copyright 2026 VOCO Contributors
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 //! Which key types a symbol in the keyboard layout in use.
-use x11rb::protocol::xkb::{self, ConnectionExt, KeySymMap};
+use x11rb::protocol::xinput::{self, ConnectionExt as _, DeviceId};
+use x11rb::protocol::xkb::{self, ConnectionExt as _, KeySymMap};
 use x11rb::protocol::xproto::Keycode;
 use x11rb::rust_connection::RustConnection;
 use xkeysym::RawKeysym;
@@ -26,6 +27,35 @@ fn us_keycode(keysym: RawKeysym) -> Option<Keycode> {
         .find_map(|(first, row)| Some(first + row.find(symbol)? as Keycode))
 }
 
+/// The keyboard the person types on: the one the last key came from, whose keymap
+/// the core keyboard then has. Never the XTEST keyboard, whose keys are another
+/// program's, VOCO's paste keys among them, and which can lack the layout of the
+/// others. After a key of its it is the one they typed on `before`, or any before
+/// their first key. None without XInput 2.
+fn typed_on(conn: &RustConnection, core: DeviceId, before: Option<DeviceId>) -> Option<DeviceId> {
+    let devices = conn.xinput_xi_query_device(xinput::Device::ALL).ok()?;
+    let devices = devices.reply().ok()?.infos;
+    let last = devices.iter().find(|device| device.deviceid == core)?;
+    let last = last.classes.iter().find_map(|class| {
+        matches!(class.data, xinput::DeviceClassData::Key(_)).then_some(class.sourceid)
+    });
+    let theirs: Vec<DeviceId> = devices
+        .iter()
+        .filter(|device| {
+            device.type_ == xinput::DeviceType::SLAVE_KEYBOARD
+                && device.attachment == core
+                && device.enabled
+                && !device.name.ends_with(b" XTEST keyboard")
+        })
+        .map(|device| device.deviceid)
+        .collect();
+    [last, before]
+        .into_iter()
+        .flatten()
+        .find(|keyboard| theirs.contains(keyboard))
+        .or(theirs.first().copied())
+}
+
 /// The server's keymap, and which of its layouts is in use.
 pub struct Layout {
     first: Keycode,
@@ -34,19 +64,20 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn read(conn: &RustConnection) -> Result<Self, String> {
-        let keyboard = xkb::ID::USE_CORE_KBD.into();
+    /// `keyboard` is the one the person types on, kept from one read to the next.
+    pub fn read(conn: &RustConnection, keyboard: &mut Option<DeviceId>) -> Result<Self, String> {
         let state = conn
-            .xkb_get_state(keyboard)
+            .xkb_get_state(xkb::ID::USE_CORE_KBD.into())
             .map_err(|err| err.to_string())?
             .reply()
             .map_err(|err| err.to_string())?;
+        *keyboard = typed_on(conn, state.device_id.into(), *keyboard);
         // The symbols of every key, and nothing else of the map.
         let (symbols, no_part) = (xkb::MapPart::KEY_SYMS, xkb::MapPart::default());
         let no_modifier = xkb::VMod::default();
         let map = conn
             .xkb_get_map(
-                keyboard,
+                keyboard.unwrap_or(xkb::ID::USE_CORE_KBD.into()),
                 symbols,
                 no_part,
                 0,

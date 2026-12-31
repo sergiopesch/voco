@@ -60,6 +60,11 @@ once it has the root grab on the new key. Where another client holds that key,
 the hotkey stays on its old one, a warning is logged, and the actor asks again
 after 250 ms, then twice as long after each refusal, up to a minute.
 
+The keymap is that of the keyboard last typed on, which XInput 2 names, and never
+the XTEST keyboard's. The server gives the core keyboard the keymap of whichever
+sent the last key, so where the physical keyboards alone have the layout, the
+application's own XTEST keys would move each hotkey away and back.
+
 Unregistering ungrabs the key the hotkey is on, so none stays grabbed after the
 layout changed.
 

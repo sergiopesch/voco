@@ -960,10 +960,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   up the old one: where another program holds the new one, for good or until it
   has followed the change too, the shortcut stays on the old key, a line in the
   log says so, and VOCO asks again after 250 ms and then twice as long each
-  time, up to a minute. Only then does the actor wake without an event. A
-  shortcut given up is given up on the key it is on, never on the one that types
-  it by then: that left the key held, so it reached no app until VOCO quit. The
-  X11 delivery suite's layout case covers it.
+  time, up to a minute. Only then does the actor wake without an event. The
+  layout is that of the keyboard the person last typed on (`typed_on` in the
+  vendored `layout.rs`), never of the XTEST keyboard, where VOCO's own paste
+  keys come from: where the physical keyboards alone had the layout, each paste
+  moved the shortcut to its US key, and a press to stop that landed in one was
+  lost. A shortcut given up is given up on the key it is on, never on the one
+  that types it by then: that left the key held, so it reached no app until VOCO
+  quit. The X11 delivery suite's layout case covers it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
