@@ -138,8 +138,8 @@ pub fn missing_top_bar_detail(status: Result<PanelSetupStatus, String>) -> Strin
         "disabled" => "Open VOCO from the app menu, choose Enable live panel in Help, then sign out and back in.".into(),
         "restart" => "The VOCO panel loads the next time you sign in. Save your work, then sign out and back in.".into(),
         "active" => PANEL_NOT_CONNECTED.into(),
-        "other-desktop" => "Your desktop shows no tray icons. Open VOCO from the app menu for Settings and Review.".into(),
-        "unsupported" => "The VOCO panel supports GNOME 46, 48, 50 and 51. Open VOCO from the app menu for Settings and Review.".into(),
+        "other-desktop" => "Your desktop shows no tray icons. Open VOCO from the app menu for Settings and Help.".into(),
+        "unsupported" => "The VOCO panel supports GNOME 46, 48, 50 and 51. Open VOCO from the app menu for Settings and Help.".into(),
         // Each names its own remedy: missing files, extensions turned off, a
         // copy in the way, a load error.
         "missing" | "blocked" | "error" => panel.detail,
@@ -517,6 +517,11 @@ mod tests {
         let unsupported = missing_top_bar_detail(panel("unsupported"));
         assert!(unsupported.contains("GNOME 46, 48, 50 and 51"));
         assert!(!unsupported.contains("Enable"), "{unsupported}");
+        // Only the tray's menu and the panel's open Review, so the window doesn't.
+        for status in ["other-desktop", "unsupported"] {
+            let detail = missing_top_bar_detail(panel(status));
+            assert!(!detail.contains("Review"), "{detail}");
+        }
         // These states carry their own remedy.
         for status in ["missing", "blocked", "error"] {
             assert_eq!(

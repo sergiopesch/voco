@@ -1231,7 +1231,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   and Hide to tray says nothing, which leaves its one notice for when VOCO
   knows. A text that can't go by that answer, as when the panel check itself
   fails, names what works everywhere: the shortcut that starts a dictation also
-  stops it, VOCO opens from the app menu, and `pkill -x voco` quits it.
+  stops it, VOCO opens from the app menu, and `pkill -x voco` quits it. Review
+  opens only from the tray's menu and the panel's, so no text promises it
+  elsewhere.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns
