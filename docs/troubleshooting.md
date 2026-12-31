@@ -108,7 +108,7 @@ it, before DNF started. After a manual install, the checks in
 | What you see | What to do |
 | --- | --- |
 | **Desktop setup needed**, or a **Dictation setup incomplete** notification | VOCO doesn't record when it can't paste. Run `voco --check-desktop-input` and fix what it names. |
-| **VOCO can't find a desktop session.** | VOCO was started somewhere it can't see your desktop, such as a text console, an SSH session or a script with no desktop variables set. Open VOCO from your desktop. If you start a Wayland desktop such as Sway from a text console, check that `WAYLAND_DISPLAY` is set in the environment VOCO starts from. |
+| **VOCO can't find a desktop session.** | VOCO was started somewhere it can't see your desktop, such as a text console, an SSH session or a script with no desktop variables set, and it closed again. Open VOCO from your desktop. If you start a Wayland desktop such as Sway from a text console, check that `WAYLAND_DISPLAY` is set in the environment VOCO starts from. |
 | **VOCO hidden** | A VOCO window was open. Click where you want the text, then press the shortcut again. |
 | **Processor not supported**, with `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; this one lacks …` | VOCO can't recognize speech on this processor, so it doesn't record. The message names the missing features. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then open VOCO again. On a computer without them, VOCO can't run. |
 | **Dictation could not start** or **Microphone could not start** | Read the reason in the notification. For microphone reasons, see [Microphone problems](#microphone-problems). |
@@ -151,7 +151,15 @@ events for a bug report, see [Shortcut traces](#shortcut-traces).
 
 While the screen is locked the shortcut starts nothing, and with the `.deb`
 and RPM that includes a screen locker left running, such as swaylock or
-i3lock: VOCO takes the screen for locked for as long as that program runs.
+i3lock: VOCO takes the screen for locked for as long as that program runs. A
+VOCO started outside the desktop it types in, as over SSH, follows the lock of
+the login it finds its window in, or of each login that could be the one, and
+names them when you run `voco` in a terminal. When you press the shortcut and
+one of those is locked, it shows **Dictation could not start** with **One of
+your desktops on this computer is locked or not in front**: unlock that desktop
+or sign out of it. If you started VOCO over SSH, you can also quit it and open it
+from the desktop you are using. In a VNC desktop, the locked one can be yours at
+the computer: see [Known limits](platform/README.md#known-limits).
 
 ## Dictation stopped by itself
 
@@ -160,6 +168,11 @@ locked.** when the screen locks, when you switch to another user or to a text
 console, and, with the `.deb` or RPM, when a tool such as swayidle or
 `loginctl lock-session` asks your session to lock. The words it hadn't typed are on the clipboard. Unlock, or
 come back to your session, and start again.
+
+Where VOCO can't tell which of your desktops it is on, any of them that locks
+stops it, and it says **VOCO stopped listening because one of your desktops on
+this computer was locked or no longer in front**. The shortcut then says what to
+do, as in [The shortcut does nothing](#the-shortcut-does-nothing).
 
 If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it

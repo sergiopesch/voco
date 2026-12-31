@@ -59,6 +59,11 @@ pub fn effective_uid() -> u32 {
 /// The peer's user ID as the kernel recorded it. The trigger, activation and IBus
 /// sockets share this one SO_PEERCRED check; each keeps its own messages.
 pub fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+    peer(stream).map(|credentials| credentials.uid)
+}
+/// The process at a connected Unix socket's other end: of a server, the one that
+/// listens on it.
+pub fn peer(stream: &impl AsRawFd) -> io::Result<libc::ucred> {
     let mut credentials = libc::ucred {
         pid: 0,
         uid: 0,
@@ -84,7 +89,7 @@ pub fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
             "Peer credentials were truncated",
         ));
     }
-    Ok(credentials.uid)
+    Ok(credentials)
 }
 
 #[cfg(test)]
@@ -126,6 +131,7 @@ mod tests {
         assert!(validate_peer(&one).is_ok());
         assert!(validate_peer(&two).is_ok());
         assert_eq!(peer_uid(&one).unwrap(), effective_uid());
+        assert_eq!(peer(&one).unwrap().pid as u32, std::process::id());
     }
     #[test]
     fn unverifiable_peer_is_rejected_with_its_os_error() {

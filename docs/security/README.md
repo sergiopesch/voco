@@ -130,11 +130,24 @@ the paste, but when logind refuses VOCO, as it refuses the snap until
 `login-session-observe` is connected, VOCO stops the paste, on X11 as on
 Wayland. These checks do not lock the session: a switch after the last check
 can still redirect the keys. VOCO also follows the screen lock that logind
-reports for that session: while the screen is locked it sends no keys and its
-shortcut starts nothing, and locking the screen stops a dictation. A session
+reports for that session: while the screen is locked it sends no keys, neither
+its shortcut nor the Chromium extension starts a dictation, and locking the
+screen stops one. A session
 that logind reports as no longer active counts as locked in the same way, on
 X11 as on Wayland: after a switch to another user or a text console, and
-behind the greeter that light-locker shows as its lock screen. The `.deb` and
+behind the greeter that light-locker shows as its lock screen. A VOCO that runs
+outside the session its window is in, as one started over SSH with the
+desktop's `DISPLAY` does, finds that session by its display: by the X server or
+compositor behind it, or by the display's name in logind. If neither tells,
+VOCO goes by every session its window could be in: your graphical ones, or
+without one your text consoles'. It then neither listens nor types while any of
+them is locked or while none is in front, and it says so when it refuses to
+start. Only in a desktop that belongs to no such session, such as a VNC server
+you started by hand over SSH, does VOCO follow no session's lock; its log says
+so. Logind has to tell VOCO that the server runs in another session: the snap
+can't ask, and for a VNC server that runs as your systemd user service logind
+names no session. There VOCO goes by the desktop at the computer as well, and
+refuses while that one is locked. The `.deb` and
 RPM also stop a dictation when logind asks the session to lock, as
 `loginctl lock-session` and idle tools do; that request alone refuses nothing
 afterwards, because logind sends it whether or not a locker answers.

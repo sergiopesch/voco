@@ -377,7 +377,25 @@ such sessions are left, VOCO binds none either.
 
 `desktop_session.rs` follows the screen lock of the session VOCO started in,
 through logind's `LockedHint` and `Active`: it subscribes to the session's
-changes, then reads both values on the same main context. While logind doesn't
+changes, then reads both values on the same main context. A VOCO whose session
+may not take its keys, such as an X11 desktop over RDP or a VOCO started over
+SSH, follows the lock of the session its window is in. It asks the display's
+socket which process listens there, the X server or the compositor, and logind
+which session that process is in. A display manager may start the X server
+outside the session: then it is the graphical session VOCO runs in or its
+session ID names, or the one whose X display logind knows to be VOCO's. When
+nothing tells, as over SSH on GNOME and Plasma on Wayland, whose compositor
+runs in no session, VOCO follows every session its window could be in: your
+graphical ones, or without one those of your text consoles, where a compositor
+may have been started from. It then starts nothing while any of them is locked
+or while none is in front, and a notification gives that reason for each start
+it refuses. A display server that you started by hand in another session, such
+as a VNC server over SSH, is covered by no session's lock, so VOCO follows none
+there and logs that. The snap can't ask logind for a process's session, and
+logind names none for a VNC server that runs in the user manager: there VOCO's
+window could be in the session at the computer too, so it follows that one,
+unless logind knows it by another X display. When a session VOCO follows this
+way ends, VOCO forgets its lock, and with the last one it looks again. While logind doesn't
 answer, it keeps trying, up to every 30 s. GNOME and KDE Plasma set
 `LockedHint`. A session that is no longer active, after a switch to another
 user or a console or behind light-locker's greeter, counts as locked until it
@@ -397,10 +415,11 @@ to lock the session, its `Lock` signal, stops a dictation too, as an event
 that locks nothing afterwards. A locker that is none of these is one VOCO
 can't see. While the screen is locked, a paste
 fails with no change, checked before the copy and again just before keys on
-every route, and no shortcut starts dictation. When the screen locks during a dictation, VOCO
+every route, and neither a shortcut nor the Chromium extension starts dictation. When the screen locks during a dictation, VOCO
 stops it and notifies "Dictation stopped"; words it couldn't type go to the
 clipboard as after any Stop. A dictation that was still starting is cancelled
-where it stands, before its typing session and its microphone open.
+where it stands, before its typing session and its microphone open. The voice
+test and Say it end the same way.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
 keyboard", with only Shift and Insert. VOCO creates it at startup in a Wayland
@@ -920,7 +939,8 @@ names the `.deb` or RPM instead. In X11 sessions the snap types as the
 packages do, through its own X connection and `xclip`.
 
 logind's session signals don't reach a snap, because `login-session-observe`
-passes only the manager's, and `GetSessionByPID` is out of its reach. So the
+passes only the manager's, and `GetSessionByPID` is out of its reach, so
+neither VOCO's process nor its display's names a session there. So the
 snap binds the session it started in by `XDG_SESSION_ID`, or as the user's one
 graphical login, and reads `LockedHint` and `Active` once a second instead of
 following them. It never hears logind's request to lock. It follows no desktop

@@ -150,6 +150,8 @@ static CONFIG_REVISION: AtomicU64 = AtomicU64::new(0);
 static REGISTERED_PLUGIN_SHORTCUT: Mutex<Option<PluginShortcut>> = Mutex::new(None);
 /// The binding version and the chord grabbed for it under VOCO's own Shift.
 static SHIFTED_PLUGIN_SHORTCUT: Mutex<Option<(u64, String)>> = Mutex::new(None);
+static FALLBACK_FAILURE: Mutex<shortcut_arbitration::FallbackFailure> =
+    Mutex::new(shortcut_arbitration::FallbackFailure::new());
 #[cfg(target_os = "linux")]
 static EVDEV_WATCHED_PATHS: LazyLock<Mutex<std::collections::HashSet<std::path::PathBuf>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
@@ -1752,6 +1754,15 @@ fn should_register_shortcut_fallback(session_is_wayland: bool, consuming_context
     !session_is_wayland && !consuming_context
 }
 
+/// The failure of a try to register the fallback, unless the last one failed
+/// alike.
+fn new_fallback_failure(result: Result<(), String>) -> Option<String> {
+    FALLBACK_FAILURE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .changed(result)
+}
+
 fn schedule_shortcut_arbitration(
     app: &tauri::AppHandle,
     snapshot: &ConfigSnapshot,
@@ -1781,11 +1792,8 @@ fn schedule_shortcut_arbitration(
             IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
         );
         let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
-        match result {
-            Ok(()) => {}
-            Err(error) => {
-                warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
-            }
+        if let Some(error) = new_fallback_failure(result) {
+            warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
         }
     });
 }
@@ -2031,6 +2039,42 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
     });
 }
 
+/// Whether the lock refuses a dictation asked for now. Behind their own lock
+/// screen nobody needs a reason, but one that may be another desktop's is
+/// said: nothing else shows why VOCO doesn't start.
+#[cfg(target_os = "linux")]
+fn start_refused_locked(event: &str, backend_used: &str) -> bool {
+    let Some(detail) = desktop_session::refusal() else {
+        return false;
+    };
+    trace_hotkey_event(event, Some(backend_used));
+    if detail == desktop_session::UNSURE_DETAIL {
+        send_notification("Dictation could not start", detail);
+    }
+    true
+}
+
+/// Whether a press goes on to the renderer. Two routes can hear one press, and
+/// the first two checks drop the second copy: the debounce goes by `pressed`,
+/// when the press reached VOCO. `refused` may tell the person why nothing
+/// starts, so it is asked last, for the one that is left.
+fn admit_press(
+    last: &AtomicI64,
+    pressed: i64,
+    backend_used: &str,
+    suppressed: impl FnOnce() -> bool,
+    refused: impl FnOnce() -> bool,
+) -> bool {
+    if suppressed() {
+        return false;
+    }
+    if !shortcut_arbitration::admit_toggle(last, pressed, TOGGLE_DEBOUNCE_MS) {
+        trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
+        return false;
+    }
+    !refused()
+}
+
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     eval_press_with_backend(app_handle, backend_used, Instant::now());
 }
@@ -2042,20 +2086,16 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
     // A passive listener still hears the chord on the lock screen; never start
     // a dictation behind it. The lock itself stopped any dictation in progress.
     #[cfg(target_os = "linux")]
-    if desktop_session::is_locked() {
-        trace_hotkey_event("eval_toggle_suppressed_locked", Some(backend_used));
-        return;
-    }
-
-    if suppress_passive_shortcut(app_handle, backend_used) {
-        return;
-    }
-    if !shortcut_arbitration::admit_toggle(
+    let refused = || start_refused_locked("eval_toggle_suppressed_locked", backend_used);
+    #[cfg(not(target_os = "linux"))]
+    let refused = || false;
+    if !admit_press(
         &LAST_TOGGLE_MS,
         shortcut_monotonic_ms_at(pressed),
-        TOGGLE_DEBOUNCE_MS,
+        backend_used,
+        || suppress_passive_shortcut(app_handle, backend_used),
+        refused,
     ) {
-        trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
         return;
     }
     if backend_used == "evdev" {
@@ -3050,6 +3090,26 @@ pub fn run() -> Result<(), String> {
     }
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
+    // Before GTK, whose modules can start threads, and before the first call to
+    // a bus: a thread started earlier takes SIGTERM itself and VOCO just dies.
+    #[cfg(target_os = "linux")]
+    install_socket_cleanup_signal_handler();
+    // Before anything else starts. Without these variables GTK would still take
+    // a Wayland desktop on the default socket, where VOCO could do nothing, and
+    // where GTK finds no display the Tauri library panics.
+    #[cfg(target_os = "linux")]
+    {
+        let session = session_type_from_environment();
+        if session == SessionType::X11OrOther {
+            // Left to itself GTK looks for Wayland first, so in an X11 desktop
+            // over VNC or RDP the window opened on the person's Wayland desktop
+            // at the computer.
+            gtk::gdk::set_allowed_backends("x11,*");
+        }
+        if session == SessionType::NoDesktop || gtk::init().is_err() {
+            return Err(insertion::NO_DESKTOP_SESSION_DETAIL.into());
+        }
+    }
 
     #[cfg(target_os = "linux")]
     if is_wayland_session() {
@@ -3071,8 +3131,6 @@ pub fn run() -> Result<(), String> {
             }
         }
     }
-    #[cfg(target_os = "linux")]
-    install_socket_cleanup_signal_handler();
     performance::initialize();
     // Recovery is optional: an unusable journal must not block dictation.
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
@@ -3184,6 +3242,16 @@ pub fn run() -> Result<(), String> {
                         SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
                         shortcut_monotonic_ms(),
                     ),
+                    || {
+                        #[cfg(target_os = "linux")]
+                        {
+                            start_refused_locked("browser_start_suppressed_locked", "browser")
+                        }
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            false
+                        }
+                    },
                     |event| {
                         browser_app
                             .emit_to("main", TOGGLE_DICTATION_EVENT, event.clone())
@@ -3214,8 +3282,11 @@ pub fn run() -> Result<(), String> {
                     if let Ok(mut pending_backend) = PENDING_TOGGLE_BACKEND.lock() {
                         *pending_backend = None;
                     }
-                    let stop =
-                        serde_json::json!({ "triggerId": "session:locked", "action": "stop" });
+                    let stop = serde_json::json!({
+                        "triggerId": "session:locked",
+                        "action": "stop",
+                        "detail": desktop_session::stop_detail(said),
+                    });
                     if let Err(error) = lock_app.emit_to("main", TOGGLE_DICTATION_EVENT, stop) {
                         error!("Could not stop dictation for the screen lock: {error}");
                     }
@@ -3264,11 +3335,12 @@ pub fn run() -> Result<(), String> {
             }
 
             // No IBus engine has answered yet, so only the session decides.
-            if let Err(e) = sync_global_shortcut_binding(
+            let registered = sync_global_shortcut_binding(
                 &app_handle,
                 &hotkey,
                 should_register_shortcut_fallback(wayland_session, false),
-            ) {
+            );
+            if let Some(e) = new_fallback_failure(registered) {
                 warn!("{e}");
             }
 
@@ -3414,6 +3486,26 @@ mod tests {
         }
         // Review opens only in a VOCO whose window loads.
         assert!(window_closed_notice(true).contains("open it again. Choose Review in its menu"));
+    }
+
+    #[test]
+    fn a_press_two_routes_hear_is_refused_once() {
+        // Where VOCO says why nothing starts, each refusal is a notification.
+        let (last, said) = (AtomicI64::new(-1), std::cell::Cell::new(0));
+        let refused = || {
+            said.set(said.get() + 1);
+            true
+        };
+        let press = |now, suppressed| admit_press(&last, now, "test", || suppressed, refused);
+        // The second copy is dropped by its route's lease, or by the debounce.
+        assert!(!press(1_000, true) && !press(1_000, false) && !press(1_005, false));
+        assert_eq!(said.get(), 1);
+        // The next press gets its own answer.
+        assert!(!press(1_000 + TOGGLE_DEBOUNCE_MS, false));
+        assert_eq!(said.get(), 2);
+        // Nothing refuses it: one copy goes on.
+        let free = |now| admit_press(&last, now, "test", || false, || false);
+        assert!(free(5_000) && !free(5_005));
     }
 
     #[test]
