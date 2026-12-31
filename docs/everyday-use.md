@@ -17,6 +17,12 @@ tray icon and can stop a dictation, but you start with the shortcut. If a VOCO
 window is open when you press the shortcut, VOCO hides it instead of starting.
 Click in your app and press the shortcut again.
 
+You can press the shortcut again while VOCO still types your last words. The
+next dictation starts as soon as they are in, so wait for **Listening** before
+you speak. Another press before then takes it back. If VOCO had to copy those
+words to the clipboard instead, it doesn't start, because dictating would
+replace them: paste them, then press the shortcut again.
+
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen
 is locked, the shortcut doesn't start VOCO. Switching to another user or to a

@@ -581,6 +581,54 @@ it("copies words the focused app did not take to the clipboard as a handled Stop
   expect(h.setError).not.toHaveBeenCalled();
 });
 
+it("refuses the next dictation a press asked for while the words it would replace go to the clipboard", async () => {
+  for (const [uncertain, first] of [
+    [false, "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it."],
+    [true, "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."],
+  ] as const) {
+    const h = harness(), finished = deferred<{ undelivered: string; uncertain: boolean }>();
+    h.recordingWith(() => finished.promise);
+    const stopping = h.stopRecording();
+    h.current.current = session.requestToggle(h.current.current).state;
+    finished.resolve({ undelivered: "and the rest.", uncertain });
+    await stopping;
+    expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard",
+      `${first} VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again.`);
+    expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
+  }
+});
+
+it("keeps the next dictation a press asked for through every other end of a Stop", async () => {
+  for (const [label, finish] of [
+    ["typed", async () => ({ undelivered: "" })],
+    ["interrupted", async () => { throw new Error("Recognition stopped responding."); }],
+  ] as const) {
+    const h = harness(), held = deferred();
+    h.recordingWith(async () => { await held.promise; return finish(); });
+    const stopping = h.stopRecording();
+    h.current.current = session.requestToggle(h.current.current).state;
+    held.resolve();
+    await stopping;
+    expect(h.current.current.phase, label).toBe("idle");
+    expect(session.consumeQueuedStart(h.current.current).shouldStart, label).toBe(true);
+  }
+});
+
+it("starts nothing for a press that comes as VOCO ends a dictation by itself", async () => {
+  // The person hasn't heard yet that the microphone stopped: their press is
+  // the Stop of the dictation that is ending.
+  const h = harness(), held = deferred();
+  h.recordingWith(async () => { await held.promise; return { undelivered: "" }; });
+  const ending = h.cancelRecording("The microphone disconnected or stopped capturing audio.");
+  expect(h.current.current.phase).toBe("ending");
+  h.current.current = session.requestToggle(h.current.current).state;
+  held.resolve();
+  await ending;
+  expect(h.notify).toHaveBeenCalledWith("Dictation interrupted", expect.stringContaining("The microphone disconnected"));
+  expect(h.current.current.phase).toBe("idle");
+  expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
+});
+
 it("does not replace the clipboard for a remainder with no words", async () => {
   const h = harness();
   h.recordingWith(async () => ({ undelivered: " " }));

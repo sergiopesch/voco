@@ -790,6 +790,14 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Shortcut
 
 - Toggles are debounced for 120 ms (`TOGGLE_DEBOUNCE_MS`).
+- No press on a running session is dropped unsaid (`dictationSession.ts`). One
+  that comes while the person's own Stop still finishes queues the next start,
+  which App runs once the session is idle and Rust has heard so; each further
+  press flips it. While VOCO ends a recording by itself (`ending`: its limit, a
+  failure, a cancel), the first press is the Stop the person didn't know was
+  over, and starts nothing. A Stop from the tray or panel, or the screen lock,
+  drops a start that waits. So does a remainder copied to the clipboard, which
+  the next dictation would replace, and that notification says so.
 - The presets (`Preset` in `lib.rs`, in the tray's order) are Super+X, the
   default for a new setup and for a reset or repair, then Alt+D and
   Alt+Shift+D; any other valid chord is custom. Never migrate a saved shortcut.

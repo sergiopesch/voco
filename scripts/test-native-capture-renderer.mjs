@@ -51,6 +51,7 @@ try {
             const r=args.request;
             if(['quality','diagnostic','cancel'].includes(r.op))return {};
             if(window.recognitionError || window.transcriptionError)throw {message:'Speech engine unavailable for this test.'};
+            if(r.op==='finish'&&window.holdFinish)await window.holdFinish;
             const text=window.onboardingFixture ? (window.silentFixture?'':r.op==='finish'?'This is my voice test.':'This is my voice test') : (r.op==='finish'?'Fixture transcript':null);
             return {...r,mode:'append-only',text:r.op==='start'?null:text};
           }
@@ -771,6 +772,52 @@ try {
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().transcript==='');
     assert.equal(await page.evaluate(()=>window.auditUploads.length),0);
     expected.push('native-start-stop-ack-completion');record(expected.at(-1));
+    // A press while the last words are still being recognized or typed asks for
+    // the next dictation, which starts once they are out. Another press takes it
+    // back, the screen lock drops it, and words left on the clipboard keep it
+    // from starting, because it would replace them.
+    const press=()=>page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    const begins=async()=>(await state()).commands.filter(x=>x.name==='native_capture_begin').length;
+    const stopSlowly=async()=>{
+      await activate();
+      await page.evaluate(()=>{window.holdFinish=new Promise(resolve=>{window.releaseFinish=resolve;});});
+      await press();
+      await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='speech_stream'&&x.args.request.op==='finish'));
+      assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');
+    };
+    const releaseFinish=()=>page.evaluate(()=>{window.holdFinish=null;window.releaseFinish();});
+    await stopSlowly();
+    const stoppedSession=await page.evaluate(()=>window.captureIdentity.sessionId);
+    await press();
+    assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');assert.equal(await begins(),1);
+    await releaseFinish();
+    await page.waitForFunction(()=>window.store.getState().status==='recording');
+    assert.equal(await begins(),2);assert.ok(await page.evaluate(()=>window.captureIdentity.sessionId)>stoppedSession);
+    // Rust hears that the first dictation ended before the next one opens its
+    // typing session: told so afterwards, it would close that session.
+    assert.deepEqual(await page.evaluate(()=>window.calls.flatMap(call=>call[0]==='pasteDesktopText'?[call[1]]
+      :call[0]==='syncRuntimeStatus'?[call[1].dictationStatus]:call[0]==='beginDesktopTyping'?[call[0]]:[])
+      .filter((step,index,steps)=>step!==steps[index-1]).slice(-6)),['processing','Fixture transcript','idle','beginDesktopTyping','starting','recording']);
+    await press();await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal(await page.evaluate(()=>window.calls.filter(call=>call[0]==='pasteDesktopText').length),2);
+    expected.push('press-while-a-stop-finishes-starts-the-next-dictation');record(expected.at(-1));
+    for (const change of ['another-press','screen-lock']) {
+      await stopSlowly();await press();
+      if (change==='another-press') await press();
+      else await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop'}}));
+      await releaseFinish();
+      await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(300);
+      assert.equal(await begins(),1);assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+      expected.push(change+'-drops-the-start-that-waits-for-a-stop');record(expected.at(-1));
+    }
+    await stopSlowly();
+    await page.evaluate(()=>{window.nativeHandlers.pasteDesktopText=()=>{throw {outcome:'uncertain',message:'Fixture paste failed',clipboardChanged:true};};});
+    await press();await releaseFinish();
+    await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(300);
+    assert.equal(await begins(),1);assert.equal(await page.evaluate(()=>window.copiedText),'Fixture transcript');
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(call=>call[0]==='showNotification').map(call=>call.slice(1))),[['Dictation copied to clipboard',
+      "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest. VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again."]]);
+    expected.push('words-left-on-the-clipboard-keep-the-next-dictation-from-starting');record(expected.at(-1));
     await activate();await page.evaluate(()=>window.transcriptionError=true);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);

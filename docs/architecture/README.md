@@ -456,6 +456,15 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - A capture interruption copies nothing. VOCO notifies "Dictation interrupted"
   and asks you to check the text field.
 
+A press of the shortcut while the person's own Stop still finishes asks for the
+next dictation. It waits in the session (`queuedAction`) and starts once this one
+is over and Rust has heard so; each further press flips it, and a Stop from the
+tray or panel or the screen lock drops it. When words were copied to the
+clipboard it is refused, as the next dictation's first paste would replace them,
+and the notification says so. When VOCO ends a recording by itself, at its limit
+or for a failure, a press that comes meanwhile was meant to stop it, so it
+starts nothing.
+
 ## Shortcuts
 
 Every route ends in `admit_toggle`, which ignores a second toggle within 120 ms.
@@ -865,7 +874,7 @@ cases are easy to miss, each checked with TLC by `scripts/check-specs.sh`:
 
 | Model | Code | What TLC checks |
 | --- | --- | --- |
-| `DictationSession` | `dictationSession.ts`, driven by `dictationRecording.ts`, `useDictation.ts` and `App.tsx` | A Stop or a cancel asked of a session, also while it starts, never leaves it recording, and the session ends |
+| `DictationSession` | `dictationSession.ts`, driven by `dictationRecording.ts`, `useDictation.ts` and `App.tsx` | A Stop or a cancel asked of a session, also while it starts, never leaves it recording, and the session ends. A start asked for while it stops runs, or something the person did or was told drops it; behind the screen lock nothing records or waits to |
 | `NativeCapture` | `nativeCapture.ts` | Polling starts only at activation, one report of an interruption, and a stopped capture is a complete one |
 | `UpdateCheck` | `updateCheckCoordinator.ts` | "Checking" is never left on screen once every check has ended, whatever order they end in |
 | `UpdateInstall` | `Install` and `Gate` in `update_install.rs` | An accepted Cancel stops the install, no recognition starts at the prompt or after, and installed is final |

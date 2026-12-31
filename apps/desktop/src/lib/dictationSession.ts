@@ -1,11 +1,16 @@
+/** A recording ends in "stopping" when the person asked for it, and in
+ * "ending" when VOCO ends it by itself: at its limit, or for a failure. */
 export type DictationSessionPhase =
   | "idle"
   | "starting"
   | "recording"
   | "stopping"
+  | "ending"
   | "error";
 
-export type DictationQueuedAction = "stop" | null;
+/** What a press that came too early asked for: the Stop of a start in flight,
+ * or the start of the next dictation while this one is stopping. */
+export type DictationQueuedAction = "stop" | "start" | null;
 
 export interface DictationSessionState {
   sessionId: number;
@@ -52,13 +57,21 @@ export function requestToggle(
   switch (state.phase) {
     case "idle":
     case "error":
+      // The start that waited is about to run: this press takes it back.
+      if (state.queuedAction === "start") return { state: dropQueuedStart(state), action: "none" };
       return { state, action: "start" };
     case "starting":
       return { state: { ...state, queuedAction: "stop" }, action: "none" };
     case "recording":
       return { state, action: "stop" };
     case "stopping":
-      return { state: { ...state, queuedAction: null }, action: "none" };
+      // The last words are still going out. The press asks for the next
+      // dictation, which starts once they are, and another takes it back.
+      return { state: { ...state, queuedAction: state.queuedAction === "start" ? null : "start" }, action: "none" };
+    case "ending":
+      // VOCO stopped by itself a moment ago, so the press means the Stop the
+      // person doesn't know they no longer need. It never starts a dictation.
+      return { state: { ...state, phase: "stopping" }, action: "none" };
   }
 }
 
@@ -72,8 +85,27 @@ export function consumeQueuedStop(
   return { state: { ...state, queuedAction: null }, shouldStop: true };
 }
 
+/** The start that waited for a Stop, once the session is over. */
+export function consumeQueuedStart(
+  state: DictationSessionState,
+): { state: DictationSessionState; shouldStart: boolean } {
+  if (state.queuedAction !== "start" || state.phase !== "idle") {
+    return { state, shouldStart: false };
+  }
+
+  return { state: dropQueuedStart(state), shouldStart: true };
+}
+
+/** A Stop from VOCO's menus or the screen lock asks for no dictation at all. */
+export function dropQueuedStart(
+  state: DictationSessionState,
+): DictationSessionState {
+  return state.queuedAction === "start" ? { ...state, queuedAction: null } : state;
+}
+
 export function requestStop(
   state: DictationSessionState,
+  phase: "stopping" | "ending" = "stopping",
 ): DictationSessionState {
   if (state.phase !== "recording") {
     return state;
@@ -81,7 +113,7 @@ export function requestStop(
 
   return {
     ...state,
-    phase: "stopping",
+    phase,
     queuedAction: null,
   };
 }
@@ -92,7 +124,7 @@ export function finishSessionIdle(
   return {
     ...state,
     phase: "idle",
-    queuedAction: null,
+    queuedAction: state.queuedAction === "start" ? "start" : null,
   };
 }
 

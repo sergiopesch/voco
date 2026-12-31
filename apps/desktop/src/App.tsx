@@ -232,6 +232,7 @@ export function App() {
     primeRecordingStream,
     cursorDeliveryState,
     dictationInProgress,
+    takeQueuedStart,
     discardRecovery,
     finishOnboardingTest,
     toggle,
@@ -995,6 +996,13 @@ export function App() {
     runtimeStatusEpoch,
     status,
   ]);
+
+  // A press while the last words went out asked for the next dictation. It
+  // starts here, after the effect above, so Rust hears that the last one ended
+  // first: in the snap that closes the typing session a start opens.
+  useEffect(() => {
+    if (status === "idle" && takeQueuedStart()) void handleToggleRequest();
+  }, [handleToggleRequest, status, takeQueuedStart]);
 
   useEffect(() => {
     const currentWindow = getCurrentWindow();

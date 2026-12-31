@@ -16,6 +16,7 @@ import { monitorCaptureHealth } from "@/lib/captureHealth";
 import { errorMessage,sentence } from "@/lib/dictationRecovery";
 import {
   consumeQueuedStop,
+  dropQueuedStart,
   failSession,
   finishSessionIdle,
   markRecording,
@@ -446,7 +447,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
               void cancelRecording(reason);
             }
           },
-          onLimit: () => { if (isCurrentSession(startingSessionId)) void stopRecording(); },
+          onLimit: () => { if (isCurrentSession(startingSessionId)) void endRecording(); },
         });
         if (!isCurrentSession(startingSessionId) || cancelledRef.current) {
           await native.cancel().catch(() => {});
@@ -533,7 +534,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
             traceDictationEvent("dictation_capture_health_interrupted").catch(() => {});
             void cancelRecording(reason);
           },
-          onDurationLimit: () => { void stopRecording(); },
+          onDurationLimit: () => { void endRecording(); },
         });
       } else {
         setMicrophoneReadyState(true);
@@ -583,7 +584,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
               // Nothing more will be recognized, so VOCO never shows that it is
               // listening: the dictation ends here, as at Stop, which types
               // what was already recognized and then reports the interruption.
-              void stopRecording();
+              void endRecording();
             }
           }
         }, (event, durationMs) => {
@@ -674,10 +675,21 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     }
   }
 
-  async function stopRecording() {
+  /** The person's Stop. A press that comes before it is done is for the next
+   * dictation (`requestToggle`). */
+  function stopRecording() {
+    return finishRecording("stopping");
+  }
+
+  /** VOCO ends the recording by itself: its limit, a failure or a cancel. */
+  function endRecording() {
+    return finishRecording("ending");
+  }
+
+  async function finishRecording(phase: "stopping" | "ending") {
     if (sessionRef.current.phase !== "recording") return;
     const stoppingSessionId = sessionRef.current.sessionId;
-    sessionRef.current = requestSessionStop(sessionRef.current);
+    sessionRef.current = requestSessionStop(sessionRef.current, phase);
     traceDictationEvent("dictation_recording_stopped").catch(() => {});
     stopRequestedAtMs = performance.now();
     if (recordingStartedAtMs !== null) {
@@ -757,9 +769,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         }
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
         useStore.getState().setCaptureNotice(null);
-        void showNotification("Dictation copied to clipboard", uncertain
+        // The next dictation's first paste would replace the copy, so a start
+        // that waits is refused, and the person hears that VOCO isn't listening.
+        const waiting = sessionRef.current.queuedAction === "start"
+          ? " VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again."
+          : "";
+        sessionRef.current = dropQueuedStart(sessionRef.current);
+        void showNotification("Dictation copied to clipboard", (uncertain
           ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
-          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.").catch(() => {});
+          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.") + waiting).catch(() => {});
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.
@@ -807,7 +825,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     captureHealthRef.current?.dispose();
     captureHealthRef.current = null;
     if (sessionRef.current.phase === "recording") {
-      await stopRecording();
+      await endRecording();
     }
   }
 
@@ -850,6 +868,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   return {
     startRecording,
     stopRecording,
+    endRecording,
     cancelRecording,
     finalizeIdleState,
     isCurrentSession,
