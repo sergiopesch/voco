@@ -1278,6 +1278,8 @@ fn start_browser_field(
         .as_ref()
         .ok_or("The local browser integration is unavailable.")?
         .start(session_id, &trigger_id)
+        // The person reads what to do instead (dictationRecording.ts).
+        .inspect_err(|error| warn!("Browser field refused: {error}"))
 }
 
 #[tauri::command(async)]

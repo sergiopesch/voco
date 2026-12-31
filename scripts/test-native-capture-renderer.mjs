@@ -18,6 +18,7 @@ const plainWords = {
     noServer: "VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in.",
     listChanged: 'The microphone list has changed. Choose Refresh devices, then pick the microphone again.',
     silence: "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.",
+    field: "VOCO couldn't use the text field in your browser. Click in the field, then start again.",
     failed: "VOCO couldn't record from the microphone. Try again. If it happens again, choose the microphone again in Settings.",
 };
 const chooseNative = async value => {
@@ -682,16 +683,17 @@ try {
         starts: window.calls.filter(call => call[0] === 'startBrowserField'),
         cancels: window.calls.filter(call => call[0] === 'cancelBrowserField'),
         releases: window.calls.filter(call => call[0] === 'releaseBrowserRecording'),
+        titles: window.calls.filter(call => call[0] === 'showNotification').map(call => call[1]),
         snapshot: window.calls.filter(call => call[0] === 'syncRuntimeStatus').at(-1)[1],
       }));
       const captureFailure = failure === 'microphone' || failure === 'audio-context';
-      const expectedError = { ownership: 'Browser field could not be verified', lease: 'Browser did not issue a field lease',
-        broker: 'Fixture browser connection unavailable', microphone: backend === 'native' ? plainWords.disconnected : 'Initial preview failure',
+      const expectedError = { ownership: plainWords.field, lease: plainWords.field, broker: plainWords.field, microphone: backend === 'native' ? plainWords.disconnected : 'Initial preview failure',
         'audio-context': 'Fixture capture context unavailable' }[failure];
       assert.equal(proof.nativeBegins, failure === 'microphone' && backend === 'native' ? 1 : 0);
       assert.equal(proof.streamRequests - streamsBefore, failure === 'microphone' && backend === 'webkit' ? 1 : 0);
       assert.equal(proof.selected, backend === 'native' && !captureFailure ? 'token-1' : null);
       assert.ok(proof.error.includes(expectedError));
+      assert.deepEqual(proof.titles, [captureFailure ? 'Microphone could not start' : 'Dictation could not start']);
       assert.equal(proof.starts.length, 1);
       assert.ok(proof.starts.every(call => call[2] === 'browser:readiness-fixture'));
       assert.ok(proof.releases.some(call => call[1] === 'browser:readiness-fixture'));

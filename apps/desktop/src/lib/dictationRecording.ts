@@ -41,6 +41,8 @@ const STOPPED_AT_LIMIT = `VOCO listens for at most ${MAX_RECORDING_SECONDS / 60}
 
 const HEARD_ONLY_SILENCE = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
 
+const BROWSER_FIELD_REFUSED = "VOCO couldn't use the text field in your browser. Click in the field, then start again.";
+
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
 /**
@@ -413,13 +415,16 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       const generation = captureGeneration;
       let audioContext: AudioContext | null = null;
       debugNativeCaptureEnabledRef.current = false;
-      // Field admission must not start capture or revoke an approved microphone.
+      // Field admission must not start capture or revoke an approved microphone,
+      // and a field that can't be used is no fault of the microphone.
       if (isBrowserTrigger(triggerId)) {
+        startFailureTitle = "Dictation could not start";
         const delivery = new BrowserStreamDelivery(() => isCurrentSession(startingSessionId) && !cancelledRef.current);
         browserDeliveryRef.current = delivery;
-        await delivery.start(startingSessionId, triggerId);
+        await delivery.start(startingSessionId, triggerId).catch(() => { throw new Error(BROWSER_FIELD_REFUSED); });
         assertOutputAllowed(startingSessionId);
         setCursorDelivery("owned");
+        startFailureTitle = "Microphone could not start";
       }
       if (!localTest) {
         const owned = new CrashJournal(crypto.randomUUID());

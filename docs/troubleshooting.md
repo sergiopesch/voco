@@ -348,6 +348,10 @@ The Chromium extension comes with the `.deb` and RPM, not the snap.
 | **VOCO cannot access this page** | Browser pages and some sites block extensions. Use a normal web page. |
 | **Enable VOCO in this tab** | The extension is off in this tab. It turns off when the page changes or VOCO quits. Click it to turn it on. |
 
+**Dictation could not start** with **VOCO couldn't use the text field in your
+browser.** means the field changed or lost focus just as VOCO started. Click in
+the field, then start again.
+
 The package registers VOCO for Google Chrome and Chromium in
 `/etc/opt/chrome/native-messaging-hosts` and
 `/etc/chromium/native-messaging-hosts`. A browser that doesn't read those

@@ -533,6 +533,21 @@ it.each([
   expect(h.notify.mock.calls).toEqual([["Microphone could not start", words]]);
 });
 
+it("blames the browser's text field, not the microphone, when the field can't be used", async () => {
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
+  const answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (command: string, args?: { request?: object }) => {
+    if (command === "start_browser_field") throw "Browser trigger is stale or already used.";
+    return answer(command, args);
+  });
+  const words = "VOCO couldn't use the text field in your browser. Click in the field, then start again.";
+  await h.startRecording("browser:test");
+  expect(h.env.openTracedMicrophoneStream).not.toHaveBeenCalled();
+  expect(h.setError).toHaveBeenLastCalledWith(words);
+  expect(h.notify.mock.calls).toEqual([["Dictation could not start", words]]);
+});
+
 it("does not query desktop input for an explicit browser recording", async () => {
   const h = harness();
   await h.startRecording("browser:test");
