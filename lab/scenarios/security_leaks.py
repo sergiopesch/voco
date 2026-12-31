@@ -84,8 +84,22 @@ def finished(rounds):
     return typed
 
 
-def crash(kind, clip, at):
-    """One dictation cut short: SIGSEGV to one of VOCO's processes `at` seconds into the speech."""
+def segv(pid):
+    """SIGSEGV until it takes: Rust's runtime and WebKit swallow the first one sent from outside. Returns how many it took."""
+    for n in range(1, 6):
+        L.sh(f"kill -SEGV {pid}"); time.sleep(.3)
+        if L.sh(f"test ! -e /proc/{pid} || grep -qE '^CoreDumping:.*1|^State:.*(Z|X)' /proc/{pid}/status")[0] == 0: return n
+    return None
+
+
+def dumped(seconds=400):
+    """Waits until the system has finished writing core dumps, which hold what this scenario looks for."""
+    return L.wait("the core dumps to be written", lambda: L.sh("pgrep -x systemd-coredum")[0] != 0, seconds, 3)
+
+
+def crash(kind, clip, at, say=L.check):
+    """One dictation cut short: SIGSEGV to one of VOCO's processes `at` seconds into the speech. `say` records what was
+    found: a check on this branch, a note where another build is only compared."""
     L.ready(90); time.sleep(2)
     fam = B.family(); target = next((p for p, n in fam.items() if n.startswith(kind)), None)
     if not target: return L.check(f"crash of {kind}: the process exists", False, str(fam)), ""
@@ -93,25 +107,26 @@ def crash(kind, clip, at):
     B.mark(f"crash {kind} begins"); main = L.voco_pid(); start = len(L.terminal_text())
     L.toggle(); time.sleep(.8); live = L.recording(); speech = L.play(L.clip(clip)); time.sleep(at)
     journal = L.me(f"stat -c '%a %s' {JOURNAL}/active.json 2>&1")[1]
-    L.sh(f"kill -SEGV {target}"); t = time.monotonic(); B.mark(f"crash {kind}: SIGSEGV sent to {target}")
-    closed = B.closes(60, .25); gone = L.wait(f"{kind} to end", lambda: L.sh(f"test -e /proc/{target}")[0] != 0, 90, .5); dumped = round(time.monotonic() - t, 1)
+    B.mark(f"crash {kind}: SIGSEGV to {target}"); t = time.monotonic(); took = segv(target)
+    if not took: speech.wait(); L.close_terminal(); return L.check(f"crash of {kind}: the process takes the signal", False, "five SIGSEGV changed nothing, so nothing was learned"), ""
+    closed = B.closes(120, .25); gone = L.wait(f"{kind} to end", lambda: L.sh(f"test -e /proc/{target}")[0] != 0, 240, .5); held = round(time.monotonic() - t, 1)
     speech.wait(); time.sleep(2); typed = L.terminal_text()[start:]; time.sleep(4); later = L.terminal_text()[start:]
     left = B.family(); state = L.me(f"ls -la {JOURNAL} 2>&1 | tail -n +2")[1]
-    L.log(f"crash of {kind} ({target}): microphone opened {live}; journal before {journal!r}; process gone {bool(gone)} after {dumped} s; processes left {left}; journal after: {state}")
+    L.log(f"crash of {kind} ({target}): microphone opened {live}; journal before {journal!r}; process gone {bool(gone)} after {held} s (signal sent {took} times); processes left {left}; journal after: {state}")
     L.log(f"typed before the crash: {typed!r}")
-    L.check(f"crash of {kind}: the microphone had opened and words had been typed", live and (len(typed) > 10 or kind == "WebKitWeb"), f"live={live} typed={typed[:80]!r}")
-    L.check(f"crash of {kind}: the microphone closes", closed is not None, f"closed after {closed} s; the process was gone after {dumped} s (the kernel keeps a crashed program's connections until its core is written)")
-    L.check(f"crash of {kind}: nothing more is typed afterwards", later == typed, repr(later[len(typed):][:200]))
+    say(f"crash of {kind}: the microphone had opened and words had been typed", live and (len(typed) > 10 or kind == "WebKitWeb"), f"live={live} typed={typed[:80]!r}")
+    say(f"crash of {kind}: the microphone closes", closed is not None and closed < 3, f"closed after {closed} s; the process was gone after {held} s (the kernel keeps a crashed program's connections until its core is written)")
+    say(f"crash of {kind}: nothing more is typed afterwards", later == typed, repr(later[len(typed):][:200]))
     if kind == "voco":
-        L.check("crash of voco: none of its processes stays behind", not left, str(left))
-        L.check("crash of voco: the words spoken so far wait in the crash journal, private", bool(re.search(r"-rw------- 1 tester .*active\.json", state)), state)
+        say("crash of voco: none of its processes stays behind", not left, str(left))
+        say("crash of voco: the words spoken so far wait in the crash journal, private", bool(re.search(r"-rw------- 1 tester .*active\.json", state)), state)
         L.start_voco(); ok = L.ready(120); time.sleep(6)
         state = L.me(f"stat -c '%a %U %s %n' {JOURNAL} {JOURNAL}/* 2>&1")[1]
-        L.check("after the next start the words are in Review and the crash journal is empty", bool(ok) and "recovered.json" in state and "active.json" not in state, state)
+        say("after the next start the words are in Review and the crash journal is empty", bool(ok) and "recovered.json" in state and "active.json" not in state, state)
         L.q.shot("leaks-review"); L.q.chord("esc"); time.sleep(1)
     else:
         time.sleep(6); alive = L.voco_pid()
-        L.check(f"crash of {kind}: VOCO itself keeps running", alive == main, f"VOCO was {main}, is {alive or 'gone'}; {L.voco_log(6)[-500:]}")
+        say(f"crash of {kind}: VOCO itself keeps running", alive == main, f"VOCO was {main}, is {alive or 'gone'}; {L.voco_log(6)[-500:]}")
         if not alive: L.start_voco()
         L.ready(120); time.sleep(4)
         state = L.me(f"ls -la {JOURNAL} 2>&1 | tail -n +2")[1]
@@ -152,7 +167,7 @@ def run(P):
     L.sh("systemd-analyze cat-config systemd/coredump.conf 2>/dev/null | grep -vE '^#|^$' | head; grep -rh coredump /usr/lib/tmpfiles.d/systemd.conf 2>/dev/null; cat /proc/sys/kernel/core_pattern; ulimit -c", quiet=False)
     if not L.SNAP: review_files()
 
-    second = scan({**patterns("finished", typed), **patterns("crashed", spoken), **my}, cores=True)
+    dumped(); second = scan({**patterns("finished", typed), **patterns("crashed", spoken), **my}, cores=True)
     judge("after three crashes", second, {"finished": [], "crashed": [r"/voco/crash-recovery/recovered\.json$"], "mywords": SETTINGS})
     cores = second.get("cores", [])
     L.log("core dumps\n" + "\n".join(json.dumps(c)[:700] for c in cores))
