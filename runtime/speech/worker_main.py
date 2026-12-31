@@ -46,6 +46,15 @@ def error_code(error):
     return 'runtime_failed'
 
 
+def answer(protocol, metrics, op, message):
+    try:
+        print(json.dumps(message), file=protocol, flush=True)
+    except BrokenPipeError:
+        # VOCO is gone, so no answer can be given; the request did not fail.
+        metrics.emit('protocol_closed', op=op)
+        raise
+
+
 def identity(request):
     session = request.get('session')
     seq = request.get('seq')
@@ -122,7 +131,7 @@ def serve(protocol, source, model, metrics, spellings=None):
                 op = 'invalid'
                 raise ValueError('operation')
             if op == 'cancel' and session != active:
-                print(json.dumps({'session': session, 'seq': seq, 'text': None, 'mode': 'append-only'}), file=protocol, flush=True)
+                answer(protocol, metrics, op, {'session': session, 'seq': seq, 'text': None, 'mode': 'append-only'})
                 metrics.emit('stale_cancel_ignored', **metadata(request))
                 continue
             if op == 'start':
@@ -168,15 +177,32 @@ def serve(protocol, source, model, metrics, spellings=None):
                          processed_audio_s=model.gate.processed_s, skipped_audio_s=model.gate.skipped_s,
                          buffered_audio_s=model.gate.pending_n / (model.rate or 16000),
                          has_text=bool(text), fresh_hypothesis=fresh, spelling=spelling.mode, **fields, **model.metrics)
-            print(json.dumps({'session': session, 'seq': seq, 'text': text, 'mode': 'append-only'}), file=protocol, flush=True)
+            answer(protocol, metrics, op, {'session': session, 'seq': seq, 'text': text, 'mode': 'append-only'})
+        except BrokenPipeError:
+            raise
         except Exception as error:
             # No arbitrary exception message, request data or transcript in diagnostics.
             metrics.emit('request_failed', op=op, error_type=type(error).__name__, error_code=error_code(error), **metadata(request))
-            print(json.dumps({'session': request.get('session'), 'seq': request.get('seq'),
-                              'error': 'stream request rejected: ' + type(error).__name__}), file=protocol, flush=True)
+            answer(protocol, metrics, op, {'session': request.get('session'), 'seq': request.get('seq'),
+                                           'error': 'stream request rejected: ' + type(error).__name__})
 
 
 def main(protocol):
+    try:
+        return work(protocol)
+    except BrokenPipeError:
+        # VOCO closed the protocol while an answer was due: it quit, was killed
+        # or crashed during a dictation. The worker ends as it does at the end
+        # of its input, with no traceback for a crash reporter to show the
+        # person. What Python still holds for VOCO goes nowhere.
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), protocol.fileno())
+        except (OSError, ValueError):
+            pass
+        return 0
+
+
+def work(protocol):
     configure_cpu_threads()
     try:
         from streaming import StreamingSession, Metrics
