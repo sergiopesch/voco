@@ -719,9 +719,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   compare two of them: every program of a login through Ubuntu's LightDM
   carries it, another person's locker included, and so does a locker that a
   system unit runs as the user, as a sleep hook does, behind which VOCO kept
-  typing while it compared logins alone.
-  VOCO reads `comm` of each process and, of a locker's, `loginuid` and then
-  those users, and never
+  typing while it compared logins alone. A login is its user's number, so a
+  VOCO without one counts a locker whose login is its own user. slock started
+  in either of those ways has dropped to nobody and has no login at all: it
+  counts unless its `/proc/PID/cgroup` is in another user's `user-N.slice`,
+  because a system unit's says nothing of whose it is.
+  VOCO reads `comm` of each process and, of a locker's, `loginuid`, then
+  those users and, of nobody's, `cgroup`, and never
   starts, signals or reads anything else of one. One look takes about 2 ms
   where some 470 processes run,
   so VOCO looks only when the answer is needed: once a second while a
