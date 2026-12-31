@@ -53,14 +53,16 @@ def run(P):
     if not L.open_terminal(): return
     read = L.terminal_text
     for _ in range(3): fast(read, -1)                # warm-up: the first dictations of a process allocate what stays
-    time.sleep(3); first = E.sample("rapid begin"); rows = []; t = time.monotonic()
+    time.sleep(3); first = E.sample("rapid begin"); warm = first; rows = []; t = time.monotonic()
     for i in range(count):
         r = fast(read, i); rows.append(r)
         if not (r["opened"] is not None and r["closed"] is not None and r["wer"] <= .34):
             L.log("RAPID miss", json.dumps(r));
             if len([x for x in rows if x["wer"] > .34]) <= 3: L.q.shot(f"rapid-{i}")
         if i % 50 == 49:
-            s = E.sample(f"rapid {i + 1}", light=True); L.log(f"{i + 1} dictations in {(time.monotonic() - t) / 60:.1f} min:", E.brief(s))
+            s = E.sample(f"rapid {i + 1}", light=True)
+            if i == 49 and count >= 150: warm = s          # the allocator's own warm-up is over: 9 MB in 50 on Sway, then level
+            L.log(f"{i + 1} dictations in {(time.monotonic() - t) / 60:.1f} min:", E.brief(s))
             L.close_terminal(); L.open_terminal()          # a terminal with 50 lines more is read faster than one with 300
     minutes = (time.monotonic() - t) / 60; time.sleep(6); last = E.sample("rapid end")
     ok = [r for r in rows if r["opened"] is not None and r["closed"] is not None and r["wer"] <= .34]
@@ -81,7 +83,9 @@ def run(P):
         print("RAPID-DELTA " + json.dumps(d), flush=True)
         L.note(f"rapid: change over {len(rows)} dictations", json.dumps({n: v for n, v in d.items() if n.split('#')[0] in ("voco", "webkit-web", "webkit-net", "worker", "gnome-shell", "pipewire", "wireplumber", "pipewire-pulse", "ibus-daemon", "Xwayland")}))
         for n, limit in (("voco", 8), ("webkit-web", 20), ("worker", 20), ("gnome-shell", 40)):
-            if n in d: L.check(f"rapid: {n}'s memory after {len(rows)} dictations", d[n]["anon_mb"] < limit, f"{d[n]['anon_mb']:+.1f} MB of its own memory, {d[n]['pss_mb']:+.1f} MB in all; {d[n]['fds']:+d} files, {d[n]['threads']:+d} threads")
+            if n not in d: continue
+            late = (last["procs"][n]["anon"] - ((warm or first)["procs"].get(n) or first["procs"][n])["anon"]) / 1024
+            L.check(f"rapid: {n}'s memory after {len(rows)} dictations", late < limit, f"{d[n]['anon_mb']:+.1f} MB of its own memory from the first, {late:+.1f} MB since the fiftieth, {d[n]['pss_mb']:+.1f} MB in all; {d[n]['fds']:+d} files, {d[n]['threads']:+d} threads")
         for n in ("voco", "webkit-web", "worker"):
             if n in d: L.check(f"rapid: {n} holds no more files or threads than before", d[n]["fds"] < 5 and d[n]["threads"] < 5, f"{d[n]['fds']:+d} files, {d[n]['threads']:+d} threads")
         L.check("rapid: the sound server has no more clients than before", last["pulse"]["clients"] - first["pulse"]["clients"] < 3 and last["pulse"]["rec"] == 0, f"{first['pulse']['clients']} -> {last['pulse']['clients']} clients, {last['pulse']['rec']} recording; PipeWire objects {(first.get('pw') or {}).get('n')} -> {(last.get('pw') or {}).get('n')}")

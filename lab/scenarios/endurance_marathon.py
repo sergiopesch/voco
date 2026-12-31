@@ -2,7 +2,7 @@
 itself at 10 minutes (docs/everyday-use.md, Limits), close the microphone, have typed what was said until then, give
 back the memory it held for the recording, and take the next dictation as if nothing had happened. Twice in a row.
 
-Params: rounds (2), seconds (655: how long the speech goes on)."""
+Params: rounds (2), seconds (655: how long the speech goes on), wait (300 more seconds at rest, to see when memory returns)."""
 import json, time
 import vmlib as L
 import scenarios.endurance_lib as E
@@ -66,7 +66,10 @@ def run(P):
                     f"90 s after: {d} MB above the start (15 s after: {row.get('after_15s')}); at the most during the dictation: {peak} MB")
         if row.get("voco_says"): L.check(f"marathon {n + 1}: VOCO records the limit and a ten-minute recording", bool(row["voco_says"].get("limit")), json.dumps(row["voco_says"]))
         E.rest(f"marathon {n + 1}")
-        r = E.dictate(L.terminal_text, L.SHORT, f"marathon {n + 1} next")
+        if P.get("wait", 300): time.sleep(P.get("wait", 300)); s3 = E.sample(f"marathon {n + 1} after {90 + P.get('wait', 300)} s", light=True)
+        r = E.dictate(L.terminal_text, L.SHORT, f"marathon {n + 1} next"); time.sleep(20); s4 = E.sample(f"marathon {n + 1} after the next dictation", light=True)
+        own = lambda s: (s["procs"].get("webkit-web", {}).get("anon", 0) // 1024) if s else None
+        L.note(f"marathon {n + 1}: the window process's own memory, MB", f"before {own(base)}, 15 s after {own(s1)}, 90 s {own(s2)}, {90 + P.get('wait', 300)} s {own(s3) if P.get('wait', 300) else '-'}, 20 s after the next dictation {own(s4)}")
         L.check(f"marathon {n + 1}: the next dictation works", E.good(r), f"opened={r['opened']} closed={r['closed']} wer={r['wer']} got={r['got']!r}")
     if len(results) > 1 and "after_90s" in results[0] and "after_90s" in results[-1]:
         a, b = results[0]["after_90s"], results[-1]["after_90s"]

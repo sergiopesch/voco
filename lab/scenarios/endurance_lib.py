@@ -336,6 +336,13 @@ def restart(env=None, perf=True, how="term", wait=90):
     time.sleep(1); start(env, perf); pid = L.ready(wait); time.sleep(5); return pid
 
 
+def open_popover():
+    """A click on VOCO's launcher while VOCO runs. gio exits at once, and without KillMode=process systemd would end the
+    second voco before it has asked the first. Debian's Sway has no gio: a menu there runs voco itself."""
+    if "gio" not in STATE_OF: STATE_OF["gio"] = L.me("command -v gio")[0] == 0; L.log("the launcher is clicked through", "gio launch" if STATE_OF["gio"] else "voco itself: gio isn't installed")
+    L.me(f"systemd-run --user --collect -q -p KillMode=process -- {f'gio launch {L.ENTRY}' if STATE_OF['gio'] else 'voco'}")
+
+
 def heap_env():
     """The heap checks' environment if this computer has glibc's checking allocator, else nothing."""
     rc, out = L.sh("ls /lib/x86_64-linux-gnu/libc_malloc_debug.so.0 /lib64/libc_malloc_debug.so.0 /usr/lib64/libc_malloc_debug.so.0 2>/dev/null | head -1")

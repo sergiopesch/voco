@@ -14,8 +14,7 @@ import scenarios.endurance_lib as E
 def popover(cycle, change):
     """A click on VOCO's launcher opens the popover of the running VOCO; perhaps a setting is changed; then it is hidden."""
     pid = L.voco_pid()
-    # gio exits at once; without KillMode=process systemd would end the second voco before it has asked the first.
-    L.me(f"systemd-run --user --collect -q -p KillMode=process -- gio launch {L.ENTRY}"); time.sleep(2.5)
+    E.open_popover(); time.sleep(2.5)
     r = dict(cycle=cycle, same_voco=L.voco_pid() == pid)
     if cycle <= 2: L.log("the popover shows\n" + L.names()[:1500]); L.q.shot(f"soak-popover-{cycle}")
     if change and not L.SNAP:
