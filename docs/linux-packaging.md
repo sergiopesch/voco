@@ -115,12 +115,13 @@ up to its `@`:
 | KDE Plasma's launchers | `app-VOCO-<id>.scope` or `app-VOCO@<id>.service` | `app-VOCO-.scope.d`, `app-VOCO@.service.d` |
 | systemd's startup entries, as in Plasma at login | `app-voco\x2dlogin@autostart.service` | `app-voco\x2dlogin@.service.d` |
 | Fedora's Sway, whose `sway-systemd` moves a program there at its first window | `app-voco-<pid>.scope` | `app-voco-.scope.d` |
+| The guided installer, from its terminal's unit | `app-VOCO-<pid>.scope` | `app-VOCO-.scope.d` |
 
 `scripts/unit_drop_ins.py` holds the list, `packaging/systemd/` the two files.
 Xfce, MATE, Hyprland and Sway without that helper leave VOCO in the login
 session's own scope, which systemd keeps. A wrapper such as `uwsm app` names its
 units after the desktop too, and those have no drop-in.
-A VOCO started from a terminal is in the terminal's unit. The drop-ins don't
+A VOCO you start from a terminal is in the terminal's unit. The drop-ins don't
 reach `systemd-oomd`, which ends every process of a unit whatever its policy
 says, or the snap: snapd names the snap's scope and systemd reads no drop-in
 from a snap, so there VOCO still goes when one of its processes does.

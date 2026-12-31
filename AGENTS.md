@@ -1143,7 +1143,10 @@ and the update check. [The snap](#the-snap) lists its rules.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
-  `/usr/bin/voco`, not an earlier PATH entry.
+  `/usr/bin/voco`, not an earlier PATH entry. It moves the VOCO it starts out of
+  the terminal's systemd unit into one of VOCO's own
+  ([When memory runs out](docs/linux-packaging.md#when-memory-runs-out)), or VOCO
+  and the terminal's shell would end together.
 - **Install update** follows the installer's verification, in VOCO's own code:
   download the release's `voco_checksums.txt`, its signature and the one
   package for this system (the `.deb` where `apt-get` and `dpkg-query` exist,

@@ -56,7 +56,9 @@ class UnitDropInTest(unittest.TestCase):
                      f"app-cinnamon-{self.launcher}-4242.scope", f"app-cinnamon-{self.login}-1430.scope",
                      f"app-{self.launcher}-{HEX}.scope", f"app-{self.launcher}@{HEX}.service",
                      f"app-{self.login}@{HEX}.service", f"app-{self.login}@autostart.service",
-                     f"app-{self.program}-4242.scope"):
+                     f"app-{self.program}-4242.scope",
+                     # The guided installer's (voco_launch_installed_app in install).
+                     f"app-{self.launcher}-4242.scope"):
             with self.subTest(unit=unit):
                 self.assertEqual(policy(unit, self.packaged), "continue")
 
