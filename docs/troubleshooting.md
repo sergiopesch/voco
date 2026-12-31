@@ -237,8 +237,8 @@ the rest of the recording:
 
 | Cause | What to do |
 | --- | --- |
-| The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
-| Your system paused the microphone | Check your sound settings, then start again. |
+| The microphone disconnected or stopped sending audio | Check the connection and your sound settings. |
+| Your system paused the microphone, or muted it where VOCO's window records | Check your sound settings, then start again. |
 | Some of the microphone's audio was lost | Close busy programs, then start again. |
 | VOCO can't reach your system's sound server, which stopped or restarted | Start again in a moment. If that doesn't help, sign out and back in. |
 | Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
@@ -277,6 +277,7 @@ the rest, the text is in [Review](everyday-use.md#review).
 | **The sound server couldn't provide the required audio format** | Try another input in **Settings**. The sound server needs to supply 16-bit stereo at 44,100 Hz to VOCO. It can convert a mono microphone or a different sample rate. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |
 | In an X11 session, VOCO hears nothing or stops listening by itself, and your sound server is PipeWire | VOCO records by itself there. Start it once with `VOCO_WINDOW_CAPTURE=1 voco`, which lets its window record as it does with PulseAudio itself, and tell us what happened with Help's **Report a problem**. |
+| **VOCO heard nothing** | From start to stop your microphone sent only silence, as a muted one does. Unmute it, or turn its input level up from zero, in your sound settings. A mute switch or key on the microphone or keyboard counts too. |
 | Missing or wrong words | Set the input level in your sound settings so your voice is clear but not distorted, and reduce background noise. |
 
 ## The GNOME panel doesn't appear

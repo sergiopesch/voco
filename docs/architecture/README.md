@@ -122,8 +122,13 @@ For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
 recording if the track ends, stays muted by the system for 3 seconds, or
 delivers no samples for 5 seconds. Both capture paths stop normally after 600
 seconds, and VOCO notifies "Dictation stopped" with the reason, since nobody
-pressed Stop (`stopAtLimit`). The renderer keeps the recording's samples in memory only to forward
-the Stop tail, and clears them when the recording ends.
+pressed Stop (`stopAtLimit`). The renderer keeps the recording's samples in
+memory only to forward the Stop tail, and clears them when the recording ends.
+
+Silence is valid audio: VOCO's own recorder gets zeros from a muted
+microphone and goes on. A recording of a second or more that brought no words
+and no sample other than zero tells the person at Stop that the microphone
+sent only silence.
 
 Native capture names each failure with a code or an internal message, such as
 `source-removed`. The log keeps it, and `plainFailure.ts` turns it into what

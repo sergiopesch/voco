@@ -481,6 +481,43 @@ it("a voice test that reaches the limit ends in VOCO's own window, without a not
   expect(h.notify).not.toHaveBeenCalled();
 });
 
+const heardNothing = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
+
+// A finished recording of this many seconds, all at one sample value.
+async function finishedRecording(h: ReturnType<typeof harness>, seconds: number, sample: number, words = "", trigger?: string) {
+  await journaledRecording(h, async () => ({ undelivered: "" }), trigger);
+  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(16000 * seconds).fill(sample));
+  h.state.transcript = words;
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+}
+
+it("says that the microphone sent only silence, as a muted one does", async () => {
+  const h = harness();
+  await finishedRecording(h, 2, 0);
+  expect(h.notify.mock.calls).toEqual([["VOCO heard nothing", heardNothing]]);
+  expect(h.setError).toHaveBeenLastCalledWith(heardNothing);
+});
+
+it("says so in setup's voice test, without a notification", async () => {
+  const h = harness();
+  await finishedRecording(h, 2, 0, "", "onboarding:test");
+  expect(h.notify).not.toHaveBeenCalled();
+  expect(h.setError).toHaveBeenLastCalledWith(heardNothing);
+});
+
+it.each([
+  { case: "the quietest sound a microphone gives", seconds: 2, sample: 1 / 32768, words: "" },
+  { case: "words", seconds: 2, sample: 0, words: "Typed fixture." },
+  { case: "a shortcut pressed twice", seconds: 0.5, sample: 0, words: "" },
+  { case: "Say it, which has its own answer", seconds: 2, sample: 0, words: "", trigger: "words:check" },
+])("says nothing about silence after $case", async ({ seconds, sample, words, trigger }) => {
+  const h = harness();
+  await finishedRecording(h, seconds, sample, words, trigger);
+  expect(h.notify).not.toHaveBeenCalled();
+  expect(h.setError).not.toHaveBeenCalledWith(heardNothing);
+});
+
 it("does not query desktop input for an explicit browser recording", async () => {
   const h = harness();
   await h.startRecording("browser:test");

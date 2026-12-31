@@ -1,6 +1,7 @@
 import { CrashJournal, CrashJournalCleanupError } from "@/lib/crashRecovery";
 import {
   collectAudioSamplesRange,
+  holdsOnlySilence,
   type AudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
@@ -36,6 +37,8 @@ import type { Ref } from "./desktopCaptureTail";
 const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your audio, so it didn't type this recording. Try again.";
 
 const STOPPED_AT_LIMIT = `VOCO listens for at most ${MAX_RECORDING_SECONDS / 60} minutes at a time. Start again to carry on.`;
+
+const HEARD_ONLY_SILENCE = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
 
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
@@ -783,7 +786,16 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // The dictation completed, so a missed checkpoint no longer matters;
       // checkpoint text that could not be deleted still takes the recovery path.
       await finishJournal().catch(failure => { if (failure instanceof CrashJournalCleanupError) throw failure; });
+      // Silence is valid audio, so a muted microphone interrupts nothing. After
+      // a second or more of it alone, the person would wait for words in vain.
+      // Say it has its own answer to a check that heard nothing.
+      const { dictationPurpose, transcript } = useStore.getState();
+      const heardOnlySilence = dictationPurpose !== "words" && !transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && holdsOnlySilence(audioBufferRef.current);
       finalizeIdleState();
+      if (heardOnlySilence) {
+        setError(HEARD_ONLY_SILENCE);
+        if (dictationPurpose === "cursor") void showNotification("VOCO heard nothing", HEARD_ONLY_SILENCE).catch(() => {});
+      }
     } catch (error) {
       if (!isCurrentSession(stoppingSessionId)) return;
       dictationStreamRef.current?.cancel();

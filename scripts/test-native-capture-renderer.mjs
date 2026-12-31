@@ -17,6 +17,7 @@ const plainWords = {
     disconnected: 'The microphone was disconnected or stopped working. Check its connection, then try again.',
     noServer: "VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in.",
     listChanged: 'The microphone list has changed. Choose Refresh devices, then pick the microphone again.',
+    silence: "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.",
     failed: "VOCO couldn't record from the microphone. Try again. If it happens again, choose the microphone again in Settings.",
 };
 const chooseNative = async value => {
@@ -74,14 +75,16 @@ try {
             window.captureIdentity={captureId:'capture-'+args.request.sessionId,sessionId:args.request.sessionId,generation:args.request.generation};window.stopped=false;window.ack=0;
             return {...window.captureIdentity,source:window.catalog.sources.find(source=>source.selectionToken===args.request.selectionToken)??window.source,format:'s16le',sampleRate:44100,channels:2,channelMap:['front-left','front-right'],frameBytes:4,maxFrames:26460000};
           }
-          const receipt=()=>({state:window.stopped?'stopped':'stopping',producedFrames:35280,lastSequence:4,corkAcknowledged:window.stopped,barrierAcknowledged:window.stopped,limitReached:false,acknowledgedSequence:window.ack||0,health:{healthy:!window.unhealthy,reason:window.unhealthy?'stream-failed':null}});
+          // Muted, the fixture sends five blocks, a second, of the zeros a muted microphone sends.
+          const blockCount=()=>window.mutedFixture?5:4;
+          const receipt=()=>({state:window.stopped?'stopped':'stopping',producedFrames:8820*blockCount(),lastSequence:blockCount(),corkAcknowledged:window.stopped,barrierAcknowledged:window.stopped,limitReached:false,acknowledgedSequence:window.ack||0,health:{healthy:!window.unhealthy,reason:window.unhealthy?'stream-failed':null}});
           if(name==='native_capture_stop'){window.stopped=true;return receipt();}
           if(name==='native_capture_drain'){
             window.ack=args.request.ackThroughSequence;
-            const blocks=window.ack===0?Array.from({length:4},(_,i)=>({sequence:i+1,frameStart:i*8820,frames:8820,byteOffset:i*35280,byteLength:35280})):[];
+            const blocks=window.ack===0?Array.from({length:blockCount()},(_,i)=>({sequence:i+1,frameStart:i*8820,frames:8820,byteOffset:i*35280,byteLength:35280})):[];
             const meta=new TextEncoder().encode(JSON.stringify({version:1,...window.captureIdentity,blocks,receipt:receipt()}));
             const bytes=new Uint8Array(4+meta.length+blocks.length*35280);const view=new DataView(bytes.buffer);view.setUint32(0,meta.length,true);bytes.set(meta,4);
-            for(let i=4+meta.length;i<bytes.length;i+=2)view.setInt16(i,Math.round(Math.sin(i/18)*8000)+(window.auditEnabled?4000:0),true);
+            for(let i=4+meta.length;i<bytes.length&&!window.mutedFixture;i+=2)view.setInt16(i,Math.round(Math.sin(i/18)*8000)+(window.auditEnabled?4000:0),true);
             if(blocks.length)window.issuedFixturePcm=bytes.slice(4+meta.length);
             return bytes.buffer;
           }
@@ -462,6 +465,16 @@ try {
       await noOutput();
       results.push({case:'silence-does-not-complete-onboarding',passed:true});
       await loadTest();
+      await page.evaluate(()=>{window.silentFixture=true;window.mutedFixture=true;});
+      await page.getByRole('button',{name:'Start test',exact:true}).click();
+      await page.waitForFunction(()=>window.ack===5);
+      await page.getByRole('button',{name:'Finish test',exact:true}).click();
+      await page.getByRole('alert').getByText(plainWords.silence,{exact:true}).waitFor();
+      assert.equal(await page.getByRole('button',{name:/^(Continue|Done)$/}).count(),0);
+      assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification')),false);
+      await noOutput();
+      results.push({case:'muted-microphone-is-named-in-the-voice-test',passed:true});
+      await loadTest();
       await page.evaluate(()=>window.selectError='server-connect-failed');
       await page.getByRole('button',{name:'Start test',exact:true}).click();
       await page.getByText(plainWords.noServer,{exact:true}).waitFor();
@@ -829,6 +842,14 @@ try {
     await activate();await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
     await beginAgain();expected.push('same-app-second-recording-after-healthy-stop');record(expected.at(-1));
+    // A muted microphone interrupts nothing, so VOCO says at Stop that it heard only silence.
+    await load('enabled');await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
+    await page.evaluate(()=>{window.mutedFixture=true;window.onboardingFixture=true;window.silentFixture=true;window.allowBegin=true;window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
+    await page.waitForFunction(()=>window.ack===5);await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1))),[['VOCO heard nothing',plainWords.silence]]);
+    assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);assert.equal((await state()).ready,true);
+    expected.push('wholly-silent-dictation-names-the-muted-microphone');record(expected.at(-1));
     // The fixture's 0.8 s of audio reaches a limit that short, as 10 minutes reach the real one: the dictation ends by itself, its words are typed and VOCO says why, once.
     const shortLimit=async route=>{const response=await route.fetch();const source=await response.text();assert.ok(source.includes('MAX_RECORDING_SECONDS = 600'));await route.fulfill({response,body:source.replace('MAX_RECORDING_SECONDS = 600','MAX_RECORDING_SECONDS = 0.8')});};
     await page.route(/\/dictationRecovery\.ts/,shortLimit);
