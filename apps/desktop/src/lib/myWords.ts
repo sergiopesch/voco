@@ -142,16 +142,18 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   const { shown } = heardAs;
   // A possessive belongs to the sentence, not the word.
   const version = /['’]s$/u.test(heardAs.text) && !/['’]s$/u.test(entry) ? heardAs.text.slice(0, -2) : heardAs.text;
-  // The entry's own words, which the worker didn't join across a pause.
-  if (myWordsKey(version) === myWordsKey(entry)) return { kind: "unclear", heard: shown, pause: true };
   const allEveryday = (text: string) => termWords(text).every(word => everyday(plainWord(word)));
   // A version never spans a pause: the worker wouldn't join it there.
   const unbroken = (text: string) => shown.includes(text);
+  // The entry's own words, which the worker didn't join across a pause. Without
+  // one it left an everyday phrase as said ("is a" for Isa), which can be taught.
+  const spells = myWordsKey(version) === myWordsKey(entry);
+  if (spells && !unbroken(version)) return { kind: "unclear", heard: shown, pause: true };
   const misheard = mishearing(entry, version);
   let teaching: Teaching;
   if (misheard && !allEveryday(misheard.heard) && unbroken(misheard.heard)) teaching = { ...misheard, everyday: false };
   // Taught whole, a part of a longer entry would add the words VOCO missed.
-  else if (!misheard && termWords(version).length < termWords(entry).length) return { kind: "partial", heard: shown };
+  else if (!spells && !misheard && termWords(version).length < termWords(entry).length) return { kind: "partial", heard: shown };
   else if (!unbroken(version)) return { kind: "unclear", heard: shown, pause: true };
   else teaching = { heard: version, writes: entry, everyday: allEveryday(version) };
   // Every way the list already matches, and what each writes: entries,

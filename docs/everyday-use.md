@@ -178,6 +178,9 @@ one, after the voice test; you can change it, add more, or skip it.
   whether it hears "git hub", "Github" or "GitHub". It joins letters you spell
   out, so "G T K" becomes GTK, and it writes the accents you typed, so "Zoe"
   becomes Zoë.
+- A phrase with a small word in it stays as you say it, even when it spells a
+  word on your list: "a very good idea" with Avery listed. A word listed with a
+  capital inside it, such as WeWork, is still written when you say "we work".
 - Type an ordinary word in lower case, like "router", so it keeps its usual
   capitals. VOCO still capitalises it at the start of a sentence.
 - A word that sounds exactly like another, such as Stephen and Steven, can still
@@ -201,9 +204,9 @@ is typed or copied, and your spelling choice doesn't apply.
   came out wrong, VOCO learns that word, so it's fixed when you say it on its
   own too. Say it again to check: VOCO may hear a word differently another time,
   and you can teach it each version.
-- If what VOCO heard is made only of everyday words, such as "tiger" for Tadhg,
-  VOCO asks you to say it again first: teaching it would change those words every
-  time you say them. **Teach anyway** teaches it.
+- If what VOCO heard is made only of everyday words, such as "tiger" for Tadhg
+  or "is a" for Isa, VOCO asks you to say it again first: teaching it would
+  change those words every time you say them. **Teach anyway** teaches it.
 - VOCO keeps up to five versions of each word, under **Heard as**. Choose ×
   beside one to forget it. Removing a word removes its versions.
 - VOCO can't learn a version that is one of your other words, or another

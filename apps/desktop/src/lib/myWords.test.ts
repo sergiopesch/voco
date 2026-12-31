@@ -89,7 +89,7 @@ describe("My words rules", () => {
 });
 
 describe("Say it", () => {
-  const everyday = (word: string) => ["tiger", "my", "raid", "hand", "well", "the", "is", "shown"].includes(word);
+  const everyday = (word: string) => ["tiger", "my", "raid", "hand", "well", "the", "is", "shown", "a", "am", "set", "up"].includes(word);
   const judge = (transcript: string, words: string[], heard: HeardVersion[] = [], index = 0) =>
     judgeCheck(transcript, words, heard, index, everyday);
 
@@ -135,6 +135,17 @@ describe("Say it", () => {
 
   it("asks for the entry again when VOCO heard its words with a pause between them", () => {
     expect(judge("Siobhán, Kelly.", ["Siobhán Kelly"])).toEqual({ kind: "unclear", heard: "Siobhán, Kelly", pause: true });
+  });
+
+  it("offers to teach the everyday phrase VOCO heard for an entry it spells", () => {
+    // The worker leaves these words as said, and saying them again gives the same.
+    expect(judge("Is a.", ["Isa"])).toEqual({ kind: "teach", heard: "Is a", teaching: { heard: "Is a", writes: "Isa", everyday: true } });
+    expect(judge("Am.", ["a.m."])).toEqual({ kind: "teach", heard: "Am", teaching: { heard: "Am", writes: "a.m.", everyday: true } });
+    expect(judge("A nook.", ["Anook"])).toMatchObject({ kind: "teach", teaching: { heard: "A nook", writes: "Anook", everyday: false } });
+    expect(judge("A nook Kelly.", ["Anook Kelly"])).toMatchObject({ teaching: { heard: "A nook", writes: "Anook", everyday: false } });
+    expect(judge("Set up Kelly.", ["Setup Kelly"])).toMatchObject({ teaching: { heard: "Set up Kelly", writes: "Setup Kelly", everyday: false } });
+    // A pause between them is still the reason to say it again.
+    expect(judge("Is, a.", ["Isa"])).toEqual({ kind: "unclear", heard: "Is, a", pause: true });
   });
 
   it("teaches a version without the possessive VOCO heard on it", () => {

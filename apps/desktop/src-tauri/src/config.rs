@@ -367,10 +367,16 @@ pub fn validate_my_words(words: &[String]) -> Result<(), String> {
 /// Checks the taught versions against the list they belong to before they are
 /// saved, by the rules the worker reads them with: each writes an entry, or one
 /// word of it, that it doesn't already match, matches no entry or other
-/// version, and an entry keeps at most `MY_WORDS_MAX_HEARD`.
+/// version, and an entry keeps at most `MY_WORDS_MAX_HEARD`. A version may spell
+/// what it writes only as other words, such as "is a" for Isa, which the worker
+/// joins only once taught.
 pub fn validate_my_words_heard(words: &[String], heard: &[HeardVersion]) -> Result<(), String> {
-    let mut taken: std::collections::HashSet<String> =
-        words.iter().map(|term| my_words_key(term)).collect();
+    let split = |term: &str| term_words(term).map(my_words_key).collect::<Vec<_>>();
+    let mut taken: std::collections::HashMap<String, &str> = words
+        .iter()
+        .map(|term| (my_words_key(term), term.as_str()))
+        .collect();
+    let mut splits = std::collections::HashSet::new();
     let mut counts = std::collections::HashMap::new();
     for version in heard {
         if !heard_listable(&version.heard) {
@@ -393,13 +399,18 @@ pub fn validate_my_words_heard(words: &[String], heard: &[HeardVersion]) -> Resu
             })
             .ok_or_else(|| format!("\u{201c}{}\u{201d} isn't in My words.", version.writes))?;
         let key = my_words_key(&version.heard);
-        if key == my_words_key(&version.writes) {
+        let spells = key == my_words_key(&version.writes);
+        if spells && split(&version.heard) == split(&version.writes) {
             return Err(format!(
                 "VOCO already writes \u{201c}{}\u{201d} for it.",
                 version.writes
             ));
         }
-        if !taken.insert(key) {
+        let writes = version.writes.as_str();
+        let other = taken.insert(key, writes);
+        if other.is_some_and(|other| !spells || other != writes)
+            || !splits.insert(split(&version.heard))
+        {
             return Err(format!(
                 "\u{201c}{}\u{201d} already writes one of your words.",
                 version.heard
@@ -2003,6 +2014,26 @@ pub(crate) mod tests {
             ),
             Ok(())
         );
+        // A version may spell what it writes only as other words, and once: the
+        // worker doesn't join an everyday phrase into an entry that wasn't taught it.
+        let spelled: Vec<String> = ["Isa", "a.m.", "Anook Kelly"].map(String::from).to_vec();
+        let phrases = [
+            version("Is a", "Isa"),
+            version("Am", "a.m."),
+            version("a nook", "Anook"),
+        ];
+        assert_eq!(validate_my_words_heard(&spelled, &phrases), Ok(()));
+        for clash in [
+            [version("is a", "Isa"), version("Is-A", "Isa")],
+            [version("is a", "Isa"), version("ISA", "Isa")],
+            [version("anook", "Isa"), version("a nook", "Anook")],
+            [version("a nook", "Anook"), version("anook", "Isa")],
+        ] {
+            assert!(
+                validate_my_words_heard(&spelled, &clash).is_err(),
+                "{clash:?}"
+            );
+        }
         // A version belongs to the entry it writes whole, so it counts there.
         let both: Vec<String> = ["Siobhán Kelly", "Siobhán"].map(String::from).to_vec();
         let mut whole = five.clone();

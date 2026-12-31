@@ -211,13 +211,16 @@ words without case or accents and joining words the recognizer split, before
 spelling, which never converts a listed occurrence. Words heard apart that the
 entry has as one stay as said when one of them is a small everyday word, such as
 the "a" in "a very" with Avery listed, and so does "am" with a.m. listed. Single
-letters, "A I" for AI, are still joined, and so are words with a capital the
-start of a sentence doesn't explain, as in "Linked In": there the recognizer
-wrote a name. A taught version matches
+letters in one case, "A I" for AI, are still joined, and so are words with a
+capital the start of a sentence doesn't explain, as in "Linked In": there the
+recognizer wrote a name. Words that a capital inside the entry shows are joined
+too, "we work" for WeWork, and so is a phrase the user taught for the entry it
+spells. A taught version matches
 the same way and writes its entry, or the one word of it it was taught for; it
 is never boosted, and full stops never join its words. Of the versions a list
 can't hold, a hand-edited one or one that matches an entry or an earlier
-version, the worker skips each. A push holds back any tail
+version other than by spelling its own entry as other words, the worker skips
+each. A push holds back any tail
 that later text could still turn into a listed term or a taught version, and
 the open last word while it could grow into one; finish writes the final text,
 which extends every push.

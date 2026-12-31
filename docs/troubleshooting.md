@@ -219,6 +219,9 @@ you saved. See [Shortcut](everyday-use.md#shortcut).
 - Choose **Say it** beside the word on the **My words** page. If VOCO heard
   something else, choose **Teach VOCO**, and it writes your word whenever it
   hears that version. See [Say it](everyday-use.md#say-it).
+- If it comes out as everyday words that spell it, such as "is a" for Isa, VOCO
+  leaves them as said. **Teach anyway** in **Say it** writes your word every time
+  you say them.
 - Check the entry on the **My words** page: VOCO writes it exactly as listed, so
   a typo there appears in your text.
 - An ordinary word typed with a capital, such as "Router", gets that capital

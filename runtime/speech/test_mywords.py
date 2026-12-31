@@ -7,7 +7,7 @@ import sys
 import unicodedata
 import unittest
 
-from mywords import MARKS, MAX_CHARS, MAX_HEARD, MAX_TERMS, SPELLED, Words, accepted
+from mywords import MARKS, MAX_CHARS, MAX_HEARD, MAX_TERMS, SPELLED, Words, accepted, taught
 from spelling import Spelling
 
 LIST = ['GitHub', 'PipeWire', 'GTK', 'Zoë', 'Málaga', 'New Zealand', 'Siobhán', 'router', 'Kubernetes']
@@ -75,7 +75,7 @@ class RestoreTests(unittest.TestCase):
             'Landon': ('We land on Friday.', 'Land on it.'),
             'Usher': ('Tell us her name.',),
             'Ami': ('Where am I? Am I late?',),
-            'WeWork': ('This is where we work.', 'We work late.'),
+            'IA': ('Am I a good cook?', 'Why am I a member of this group?'),
             'setup': ('I set up the printer.',),
             'Justin Case': ('Keep it just in case.',),
             'Ina.': ('It is in a box.',),
@@ -102,6 +102,8 @@ class RestoreTests(unittest.TestCase):
             'Avery': ('I met Avery, avery and A Very', 'I met Avery, Avery and Avery'),
             # Letters said one by one.
             'AI': ('A I is here, so is A I', 'AI is here, so is AI'),
+            'IA': ('the I A team, the i a team', 'the IA team, the IA team'),
+            'A5': ('print it on A 5', 'print it on A5'),
             'Paris': ('p a r i s', 'Paris'),
             # The entry's own words are heard as they are listed.
             'Isle of Man': ('the isle of man', 'the Isle of Man'),
@@ -113,6 +115,24 @@ class RestoreTests(unittest.TestCase):
         for term, (heard, expected) in cases.items():
             with self.subTest(term=term, heard=heard):
                 self.assertEqual(written(Words([term]), heard), expected)
+
+    def test_words_an_entry_shows_with_its_capitals_are_joined(self):
+        # Each is what the recognizer wrote when the entry was said, but the last.
+        cases = {
+            'WeWork': ('We work is expensive.', 'WeWork is expensive.'),
+            'InDesign': ('I made the poster in design last week.', 'I made the poster InDesign last week.'),
+            'UpNote': ('I keep it an up note.', 'I keep it an UpNote.'),
+            'UpToDate': ('Up to date.', 'UpToDate.'),
+            'WeTransfer': ('I set the files by we transfer.', 'I set the files by WeTransfer.'),
+            'iMessage': ('Then it by I message. Please.', 'Then it by iMessage. Please.'),
+            'IntoUniversity': ('She volunteers into university.', 'She volunteers IntoUniversity.'),
+            'OpenAI': ('we use open A I', 'we use OpenAI'),
+        }
+        for term, (heard, expected) in cases.items():
+            with self.subTest(term=term):
+                self.assertEqual(written(Words([term]), heard), expected)
+        # Only where the entry has them: here "is" and "a" aren't its words.
+        self.assertEqual(written(Words(['IsaBell']), 'it is a bell'), 'it is a bell')
 
     def test_an_apostrophe_after_a_listed_word_waits_for_what_follows(self):
         words = Words(['can', 'GitHub'])
@@ -207,6 +227,23 @@ class TaughtTests(unittest.TestCase):
         words = Words(['Aoife', 'Aoife Byrne'], [{'heard': 'if a', 'writes': 'Aoife'}])
         self.assertEqual(written(words, 'Ask if a friend of if a Byrne knows'), 'Ask Aoife friend of Aoife Byrne knows')
 
+    def test_an_everyday_phrase_that_spells_an_entry_is_joined_once_taught(self):
+        words = Words(['Isa', 'a.m.', 'Setup Labs'], [{'heard': 'Is a', 'writes': 'Isa'}, {'heard': 'Am', 'writes': 'a.m.'},
+                                                      {'heard': 'set up', 'writes': 'Setup'}])
+        self.assertEqual(written(words, 'Is a here? I met is a and isa.'), 'Isa here? I met Isa and Isa.')
+        # The entry still matches as listed, full stops included.
+        self.assertEqual(written(words, 'at nine am, a.m. or a. m.'), 'at nine a.m., a.m. or a.m.')
+        # Taught for one word of an entry, it stands for that word there too.
+        self.assertEqual(written(words, 'we set up at set up labs'), 'we Setup at Setup Labs')
+
+    def test_a_version_that_spells_its_entry_is_other_words_and_taught_once(self):
+        versions = [{'heard': 'ISA', 'writes': 'Isa'}] + [{'heard': 'is a', 'writes': 'Isa'}, {'heard': 'Is-A', 'writes': 'Isa'}] * 3
+        self.assertEqual(taught(versions, ['Isa']), [('is a', 'Isa', 'Isa')])
+        # Another entry or version that matches the same way keeps its spelling.
+        self.assertEqual(taught([{'heard': 'is a', 'writes': 'ISA'}], ['Isa', 'ISA Bank']), [])
+        self.assertEqual(taught([{'heard': 'isa', 'writes': 'Eyser'}, {'heard': 'is a', 'writes': 'Isa'}], ['Isa Bank', 'Eyser']),
+                         [('isa', 'Eyser', 'Eyser')])
+
     def test_a_version_belongs_to_the_entry_it_writes_whole(self):
         # "Siobhán" is a word of the first entry, but the version was taught for the second.
         versions = [{'heard': f'version{index}', 'writes': 'Siobhán'} for index in range(MAX_HEARD)]
@@ -295,9 +332,10 @@ class StabilityTests(unittest.TestCase):
         vocabulary += ['shi', 'von', 'Shivon']
         vocabulary += ['very', 'Very', 'is', 'in', 'am', 'AM', 'A', 'I', 'plug-in']
         taught = [{'heard': 'Shi von', 'writes': 'Siobhán'}, {'heard': 'new zeal', 'writes': 'New Zealand'}]
-        everyday = ['Avery', 'Isa', 'Ina', 'a.m.', 'AI', 'Isaac Avery', 'plugin']
+        everyday = ['Avery', 'Isa', 'Ina', 'a.m.', 'AI', 'Isaac Avery', 'plugin', 'IA', 'InVery']
         for words in (self.words, Words(LIST + ['St. Ives', 'Acme Inc.', 'can']), Words(LIST, taught),
-                      Words(LIST + everyday, taught + [{'heard': 'is in', 'writes': 'Isaac'}])):
+                      Words(LIST + everyday, taught + [{'heard': 'is in', 'writes': 'Isaac'}, {'heard': 'is a', 'writes': 'Isa'},
+                                                       {'heard': 'am', 'writes': 'a.m.'}])):
             for _ in range(400):
                 final = ' '.join(rng.choice(vocabulary) + rng.choice(punctuation) for _ in range(rng.randint(1, 9)))
                 done = written(words, final)

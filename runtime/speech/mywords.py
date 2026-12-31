@@ -5,7 +5,8 @@ occurrence of a listed term in its listed spelling. It compares words without
 case or accents and joins words the recognizer split, so "git hub" becomes
 GitHub, "G T K" GTK and "zoe" Zoë. A sentence start keeps its capital, and a
 possessive 's stays. An everyday phrase that only spells a term when run
-together stays as said: "a very good idea" with Avery listed.
+together stays as said, "a very good idea" with Avery listed, unless it was
+taught or the term's own capitals show those words, as WeWork's do.
 
 A taught version is what the recognizer wrote when the user said an entry,
 taught in Settings or setup. The worker writes the entry, or the one word of
@@ -57,7 +58,8 @@ DOTTED = re.compile(r'\.[ \t]*')
 SENTENCE_START = re.compile(r'(?:^|[.?!…]\s+)$')
 # Articles, pronouns, prepositions, conjunctions and auxiliary verbs. Nearly
 # every everyday phrase that spells a name has one ("a very", "just in"), and the
-# pieces the recognizer splits a name or a compound into ("tuna fish") do not.
+# pieces the recognizer splits a name or a compound into ("tuna fish") seldom do,
+# except where the listing shows them with a capital ("we work" for WeWork).
 SMALL = frozenset("""
     a an the i me my we us our you your he him his she her it its they them their this that these those who
     at by for from in into of off on onto out over to under up upon with
@@ -88,12 +90,23 @@ def stops(term):
 
 
 def parts(term):
-    """Where each of a term's words is in its key."""
+    """Where each of a term's words is in its key, and each word that a capital
+    inside one shows: "We" and "Work" in WeWork."""
     places, end = set(), 0
     for word in SPELLED.findall(term):
-        places.add((end, end + len(plain(word))))
-        end += len(plain(word))
+        begun = start = end
+        for at, letter in enumerate(word):
+            if at and letter.isupper() and word[at - 1].islower():
+                places.add((start, end))
+                start = end
+            end += len(plain(letter))
+        places |= {(start, end), (begun, end)}
     return places
+
+
+def split(term):
+    """A term's words as they are compared."""
+    return tuple(plain(word) for word in SPELLED.findall(term))
 
 
 def accepted(terms):
@@ -116,9 +129,10 @@ def taught(versions, terms):
 
     Settings checks the same rules when saving; a version that slips past them
     is skipped. It must write a term, or one word of a term, that it doesn't
-    already match, and match no term or earlier version. It belongs to the term
-    it writes whole, or else to the first term with that word. Normalizes to
-    NFC like accepted().
+    already match, and match no term or earlier version. It may spell what it
+    writes only as other words, such as "is a" for Isa, which join once taught.
+    It belongs to the term it writes whole, or else to the first term with that
+    word. Normalizes to NFC like accepted().
     """
     if not isinstance(versions, list) or not all(
             isinstance(version, dict) and isinstance(version.get('heard'), str)
@@ -130,7 +144,9 @@ def taught(versions, terms):
     for term in terms:
         for spelling in SPELLED.findall(term):
             entries.setdefault(spelling, term)
-    taken = {key(term) for term in terms}
+    taken, splits = {}, {split(term) for term in terms}
+    for term in terms:
+        taken.setdefault(key(term), term)
     counts, usable = {}, []
     for version in versions:
         heard = unicodedata.normalize('NFC', version['heard'])
@@ -140,9 +156,13 @@ def taught(versions, terms):
                 or len(SPELLED.findall(heard)) > MAX_WORDS or counts.get(term, 0) >= MAX_HEARD):
             continue
         heard_key = key(heard)
-        if heard_key in taken or heard_key == key(spelling):
+        if heard_key == key(spelling):
+            if taken.get(heard_key, spelling) != spelling or split(heard) in splits | {split(spelling)}:
+                continue
+        elif heard_key in taken:
             continue
-        taken.add(heard_key)
+        taken[heard_key] = spelling
+        splits.add(split(heard))
         counts[term] = counts.get(term, 0) + 1
         usable.append((heard, spelling, term))
     return usable
@@ -173,23 +193,22 @@ class Words:
         # Where, in each term's key, a full stop joins two of its words; none
         # joins a taught version's.
         self.stops = {k: stops(term) for k, term in self.spellings.items()}
-        # Where each word of the term, or of the taught version, is in the key.
+        # Where each word of the term, and of its taught versions, is in the key.
         self.parts = {k: parts(term) for k, term in self.spellings.items()}
         versions = taught(list(heard) if isinstance(heard, tuple) else heard, self.terms)
         for version, spelling, _ in versions:
             self.spellings[key(version)] = spelling
-            self.stops[key(version)] = set()
-            self.parts[key(version)] = parts(version)
+            self.stops.setdefault(key(version), set())
+            self.parts[key(version)] = self.parts.get(key(version), set()) | parts(version)
         # A version of a word also stands for that word in each entry with it,
         # unless an entry or a version already matches that way.
         for version, spelling, _ in versions:
             for term in self.terms:
                 if term != spelling and spelling in SPELLED.findall(term):
                     whole, places = within(term, spelling, version)
-                    if key(whole) not in self.spellings:
-                        self.spellings[key(whole)] = term
-                        self.stops[key(whole)] = places
-                        self.parts[key(whole)] = parts(whole)
+                    if self.spellings.setdefault(key(whole), term) == term:
+                        self.stops.setdefault(key(whole), places)
+                        self.parts[key(whole)] = self.parts.get(key(whole), set()) | parts(whole)
         self.dotted = any('.' in term for term in self.terms)
         self.prefixes = {k[:end] for k in self.spellings for end in range(1, len(k) + 1)}
         self.longest = max(map(len, self.spellings), default=0)
@@ -268,9 +287,10 @@ class Words:
         """Whether the words heard are an everyday phrase that only spells the
         listed term when run together: "a very" for Avery, or "am" for a.m.
 
-        A small word says so among those not heard the way the term is listed,
-        unless they are single letters ("A I") or the recognizer wrote a name, with
-        a capital that the start of a sentence doesn't explain ("Linked In").
+        A small word says so among those not heard the way the term is listed or
+        was taught, unless they are letters said one by one, all in one case ("A I"
+        but not "I a"), or the recognizer wrote a name, with a capital that the
+        start of a sentence doesn't explain ("Linked In").
         """
         apart, words, length = [], [], 0
         for start, end in spans:
@@ -283,7 +303,9 @@ class Words:
             length += len(key(word))
             if (begun, length) not in self.parts[joined]:
                 apart.append((start, word))
-        if not any(plain(word) in SMALL for _, word in apart) or all(len(word) == 1 for _, word in apart):
+        letters = ''.join(word for _, word in apart)
+        if not any(plain(word) in SMALL for _, word in apart) or (
+                len(letters) == len(apart) and (letters.isupper() or letters.islower())):
             return False
         return all(word[1:] == word[1:].lower()
                    and (not word[0].isupper() or bool(SENTENCE_START.search(text[:start])))

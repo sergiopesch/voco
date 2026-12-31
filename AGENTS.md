@@ -39,9 +39,10 @@ setup and pull requests.
   each occurrence the way it is listed, matching without case, accents, or the
   spaces and hyphens inside a term. It joins the pieces of a word the recognizer
   split, such as "pipe wire" for PipeWire, but leaves an everyday phrase with a
-  small word in it, such as "a very" with Avery listed, as said. Spelling never
-  converts a listed word. An empty list leaves recognition exactly as it is
-  without the feature.
+  small word in it, such as "a very" with Avery listed, as said, unless the user
+  taught it that phrase or the entry's own capitals show those words, as in
+  WeWork. Spelling never converts a listed word. An empty list leaves recognition
+  exactly as it is without the feature.
 - Say it checks one entry: VOCO listens once and shows, in its own window only,
   what it heard. When it heard the entry wrong, the user can teach VOCO that
   version, without the punctuation around it: up to five for each entry, each at
@@ -50,7 +51,8 @@ setup and pull requests.
   doesn't match across; VOCO asks the user to say it again instead. Whichever is
   saved second, a version that matches an entry or another version, or an entry
   that matches a version, is refused before it is saved, so no text has two
-  spellings. The worker then writes the entry, or the one word of it VOCO
+  spellings; a version that spells its own entry as other words, such as "is a"
+  for Isa, is not. The worker then writes the entry, or the one word of it VOCO
   misheard, wherever the recognizer writes a taught version, matching it as it
   matches the entry. Taught versions are never boosted, and VOCO warns before
   teaching one made only of everyday words, which it would then change whenever
