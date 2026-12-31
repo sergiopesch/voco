@@ -689,20 +689,33 @@ fn get_config() -> Result<ConfigSnapshot, String> {
     })
 }
 
+/// The settings that Retry read or Reset wrote, with their shortcut bound. As at
+/// a start, a shortcut that something else holds stops neither: VOCO tries it
+/// again every second, and Settings can change it, which the recovery panel can't.
+fn adopt_config(
+    config: Result<AppConfig, Box<dyn std::error::Error>>,
+    bind: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<AppConfig, String> {
+    let config = config.map_err(|error| error.to_string())?;
+    validate_loaded_config(&config)?;
+    if let Err(error) = bind(&config.hotkey) {
+        warn!("{error}");
+    }
+    Ok(config)
+}
+
+/// Binds the shortcut of settings already in use. The tray shows it even when
+/// the grab is refused, since VOCO keeps trying it.
+fn bind_adopted_hotkey(app: &tauri::AppHandle, hotkey: &str) -> Result<(), String> {
+    apply_hotkey_runtime_state(app, hotkey)
+        .inspect_err(|_| tray::update_hotkey_display(app, hotkey))
+}
+
 #[tauri::command]
 fn reload_config_from_disk(app: tauri::AppHandle) -> Result<ConfigSnapshot, String> {
     let _guard = config_writer()?;
-    let previous_hotkey = tray::current_hotkey(&app)?;
-    let config = AppConfig::load().map_err(|error| error.to_string())?;
-    validate_loaded_config(&config)?;
-    apply_hotkey_runtime_state(&app, &config.hotkey).map_err(|error| {
-        let error = format!(
-            "Could not apply the repaired hotkey {}: {error}",
-            config.hotkey
-        );
-        restore_hotkey(&previous_hotkey, error, |hotkey| {
-            apply_hotkey_runtime_state(&app, hotkey)
-        })
+    let config = adopt_config(AppConfig::load(), |hotkey| {
+        bind_adopted_hotkey(&app, hotkey)
     })?;
     Ok(publish_config(&app, config, "reloaded"))
 }
@@ -710,14 +723,9 @@ fn reload_config_from_disk(app: tauri::AppHandle) -> Result<ConfigSnapshot, Stri
 #[tauri::command]
 fn reset_config_to_defaults(app: tauri::AppHandle) -> Result<ConfigSnapshot, String> {
     let _guard = config_writer()?;
-    let previous_hotkey = tray::current_hotkey(&app)?;
-    let rebind = |hotkey: &str| apply_hotkey_runtime_state(&app, hotkey);
-    apply_hotkey_runtime_state(&app, &AppConfig::default().hotkey).map_err(|error| {
-        let error = format!("Could not bind the default hotkey before resetting settings: {error}");
-        restore_hotkey(&previous_hotkey, error, rebind)
+    let config = adopt_config(AppConfig::reset_to_defaults(), |hotkey| {
+        bind_adopted_hotkey(&app, hotkey)
     })?;
-    let config = AppConfig::reset_to_defaults()
-        .map_err(|error| restore_hotkey(&previous_hotkey, error.to_string(), rebind))?;
     // GNOME's permissions go with the settings; setup asks for them again.
     #[cfg(target_os = "linux")]
     {
@@ -3706,6 +3714,26 @@ mod tests {
             ..AppConfig::default()
         };
         assert!(validate_loaded_config(&valid).is_ok());
+    }
+
+    #[test]
+    fn retry_and_reset_go_on_while_something_else_holds_the_shortcut() {
+        let settings = |hotkey: &str| AppConfig {
+            hotkey: hotkey.to_string(),
+            ..AppConfig::default()
+        };
+        let mut tried = Vec::new();
+        let adopted = adopt_config(Ok(settings("Alt+D")), |hotkey| {
+            tried.push(hotkey.to_string());
+            Err("Your desktop or another program already uses Alt+D.".into())
+        });
+        assert_eq!(adopted.map(|config| config.hotkey), Ok("Alt+D".into()));
+        assert_eq!(tried, ["Alt+D"]);
+
+        // Settings VOCO can't use leave the shortcut as it was.
+        for unusable in [Err("unreadable".into()), Ok(settings("Banana"))] {
+            assert!(adopt_config(unusable, |_| unreachable!()).is_err());
+        }
     }
 
     #[test]

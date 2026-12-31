@@ -325,9 +325,11 @@ A **Dictation paused** notification may ask you to open VOCO.
 - **Reset to defaults**, then **Confirm reset**, renames the file to
   `config.recovery-backup-<numbers>.json` in the same folder and writes default
   settings. Your shortcut returns to `Super+X`, and VOCO runs the voice test
-  again. VOCO keeps that backup until you delete it or reset again. A reset
-  also deletes `config.json.last`, VOCO's copy of your settings, and the
-  backups of earlier resets.
+  again. If your desktop or another program already uses `Super+X` in an X11
+  session, choose another shortcut in Settings afterwards. VOCO keeps that
+  backup until you delete it or reset again. A reset also deletes
+  `config.json.last`, VOCO's copy of your settings, and the backups of earlier
+  resets.
 
 ## Chromium extension problems
 
