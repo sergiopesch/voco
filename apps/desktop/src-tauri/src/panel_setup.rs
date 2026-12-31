@@ -41,6 +41,17 @@ pub struct PanelSetupStatus {
     pub url: Option<String>,
 }
 
+/// What a text about the shortcut may go by. A check that failed in the helper
+/// says as little as one that never ran, and its own line, which is for the
+/// panel's status, would add that the shortcut stops a dictation to a text that
+/// says it doesn't reach VOCO.
+fn answered(status: CheckResult) -> CheckResult {
+    status.and_then(|panel| match panel.status.as_str() {
+        "unavailable" => Err(panel.detail),
+        _ => Ok(panel),
+    })
+}
+
 /// On Wayland only the desktop can consume these chords: VOCO's GNOME panel,
 /// or elsewhere a desktop keybinding for `voco --toggle`. Passive evdev
 /// observation alone lets the focused application also act on them (Alt+D
@@ -52,7 +63,7 @@ pub fn stop_shortcut_setup_detail(
     attached: bool,
     compositor: Option<ByHand>,
 ) -> Option<String> {
-    let Ok(panel) = status else {
+    let Ok(panel) = answered(status) else {
         return Some(format!(
             "VOCO cannot confirm that GNOME keeps {hotkey} out of the app you are dictating into. Check the VOCO panel in Help."
         ));
@@ -76,7 +87,7 @@ pub fn unreachable_shortcut_detail(
     attached: bool,
     compositor: Option<ByHand>,
 ) -> Option<String> {
-    let remedy = match status {
+    let remedy = match answered(status) {
         status if only_a_binding_helps(&status) => bind_sentence(compositor, "a shortcut"),
         Ok(panel) => shortcut_remedy(panel, attached, compositor)?,
         // No panel can load on Sway or Hyprland, so there is none to check.
@@ -428,6 +439,14 @@ mod tests {
             unreachable_shortcut_detail("Alt+D", Err("bus".into()), false, None)
                 .is_some_and(|detail| detail.contains("voco --toggle"))
         );
+        // The helper's own failure says no more than one that never ran.
+        for text in [stop_shortcut_setup_detail, unreachable_shortcut_detail] {
+            let failed = text("Super+X", panel("unavailable"), false, None);
+            assert!(failed
+                .as_ref()
+                .is_some_and(|detail| detail.contains("Check the VOCO panel in Help")));
+            assert_eq!(failed, text("Super+X", Err("bus".into()), false, None));
+        }
         // An attached panel consumes the chord, so there is nothing to report.
         assert!(unreachable_shortcut_detail("Alt+D", panel("active"), true, None).is_none());
     }
