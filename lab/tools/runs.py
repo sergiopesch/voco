@@ -19,6 +19,8 @@ def api(path, raw=False):
 def find(ref):
     """The lab's run for a pushed commit, or a run by its number."""
     if ref.isdigit() and len(ref) < 20: return api(f"actions/runs/{ref}")
+    full = subprocess.run(["git", "rev-parse", "--verify", "-q", ref + "^{commit}"], capture_output=True, text=True).stdout.strip()
+    ref = full or ref   # the API wants all forty characters
     runs = (api(f"actions/runs?head_sha={ref}&per_page=30") or {}).get("workflow_runs", [])
     runs = [r for r in runs if r["name"] == "Distribution lab"]
     return max(runs, key=lambda r: r["run_number"]) if runs else None
