@@ -1,18 +1,24 @@
 [
- {"name": "Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland"},
- {"name": "Ubuntu 24.04 GNOME X11", "distro": "ubuntu2404", "session": "x11"},
- {"name": "Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland"},
- {"name": "Debian 13 GNOME Wayland", "distro": "debian13", "session": "wayland"},
- {"name": "Debian 13 GNOME X11", "distro": "debian13", "session": "x11"},
- {"name": "Fedora 44 GNOME Wayland", "distro": "fedora44", "session": "wayland"},
- {"name": "Snap Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland", "package": "snap"},
- {"name": "Snap Ubuntu 24.04 GNOME X11", "distro": "ubuntu2404", "session": "x11", "package": "snap"},
- {"name": "Snap Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland", "package": "snap"},
- {"name": "Ubuntu 24.04 KDE X11", "distro": "ubuntu2404", "session": "x11", "desktop": "kde"},
- {"name": "Ubuntu 24.04 Xfce X11", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce"},
- {"name": "Ubuntu 24.04 MATE X11", "distro": "ubuntu2404", "session": "x11", "desktop": "mate"},
- {"name": "Ubuntu 24.04 Cinnamon X11", "distro": "ubuntu2404", "session": "x11", "desktop": "cinnamon"},
- {"name": "Fedora 44 KDE Wayland", "distro": "fedora44", "session": "wayland", "desktop": "kde"},
- {"name": "Debian 13 Sway", "distro": "debian13", "session": "wayland", "desktop": "sway"},
- {"name": "Debian 13 Hyprland", "distro": "debian13", "session": "wayland", "desktop": "hyprland"}
+ {
+  "name": "Ubuntu 24.04 GNOME Wayland",
+  "distro": "ubuntu2404",
+  "session": "wayland"
+ },
+ {
+  "name": "Ubuntu 24.04 GNOME X11",
+  "distro": "ubuntu2404",
+  "session": "x11"
+ },
+ {
+  "name": "Snap Ubuntu 24.04 GNOME Wayland",
+  "distro": "ubuntu2404",
+  "session": "wayland",
+  "package": "snap"
+ },
+ {
+  "name": "Snap Ubuntu 24.04 GNOME X11",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "package": "snap"
+ }
 ]

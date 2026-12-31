@@ -160,7 +160,10 @@ def desktop():
         if r == 0 and (m := re.match(r"RC=(\d+)", out)): rc = int(m[1]); break
         if int(time.monotonic() - t) % 120 < 20: log("installing:", out[-160:])
     if FAMILY == "fedora" and DE == "kde": sh("dnf -yq remove plasma-setup plasma-welcome 2>&1 | tail -2", timeout=200, quiet=False)
-    if sh("true", timeout=20)[0]:   # Ubuntu 24.04's desktop packages can take the network down until a restart
+    fresh = lambda: subprocess.run([x if not x.startswith("ControlPath") else "ControlPath=none" for x in SSH] + ["tester@127.0.0.1", "true"], capture_output=True, timeout=60).returncode == 0
+    time.sleep(10)
+    if not (fresh() or fresh()):   # Ubuntu 24.04's desktop packages can take the network down until a restart; an open connection hides it
+        subprocess.run(SSH + ["-O", "exit", "root@127.0.0.1"], capture_output=True)
         log("no answer after the install, so it restarts"); q = q or QMP(); time.sleep(20); q.q("system_reset"); time.sleep(10); up()
     if rc: sh("tail -30 /root/desk.log; ps axf | tail -40; snap changes 2>/dev/null; snap tasks --last=install 2>/dev/null", quiet=False); fatal("the desktop didn't install")
     log("desktop installed")

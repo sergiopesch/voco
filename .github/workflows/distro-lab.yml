@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: distro-lab
+  group: distro-lab-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   plan:
