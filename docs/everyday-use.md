@@ -186,7 +186,9 @@ one, after the voice test; you can change it, add more, or skip it.
 - A word that might still become part of a listed name waits for the next word,
   so with New Zealand on your list, "New" appears once the next word does.
 - The list stays in your settings file on this computer. VOCO never logs it or
-  sends it anywhere.
+  sends it anywhere. If you edit the file yourself and the list has more than
+  100 entries, VOCO uses 100 of them, and the page shows the first 100 with
+  how many there are.
 
 ### Say it
 

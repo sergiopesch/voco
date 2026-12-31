@@ -250,6 +250,24 @@ try {
     assert.deepEqual(await entries(), ['Github', 'C++']);
     results.push({ case: 'a-list-written-by-hand', passed: true });
 
+    // However long such a list is, the page shows no more than dictation can
+    // use, and says so. Removing an entry brings the next one in.
+    await page.evaluate(() => {
+        window.config = { ...window.config, myWords: Array.from({ length: 5000 }, (_, index) => `term${index}`),
+            myWordsHeard: Array.from({ length: 5000 }, (_, index) => ({ heard: `version ${index}`, writes: 'term0' })) };
+        window.store.getState().setConfig(window.config);
+    });
+    await page.getByText('Your list has 5000 entries. VOCO uses at most 100, so only the first 100 are here. ' +
+        'Remove some, or shorten the list in your settings file.', { exact: true }).waitFor();
+    assert.equal((await entries()).length, 100);
+    assert.equal(await page.getByRole('button', { name: /^Forget / }).count(), 500);
+    await page.getByRole('button', { name: 'Remove term0', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().config.myWords.length === 4999);
+    assert.deepEqual(await page.evaluate(() => window.config.myWordsHeard), [], 'Its versions go with it');
+    assert.deepEqual(await entries(), Array.from({ length: 100 }, (_, index) => `term${index + 1}`));
+    await shot('settings-my-words-too-long');
+    results.push({ case: 'a-list-far-too-long', passed: true });
+
     assert.deepEqual(errors, []);
     await save('RESULTS.json', { passed: true, results, errors, mockedPlatform: true });
 }
