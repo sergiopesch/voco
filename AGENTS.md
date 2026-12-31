@@ -653,9 +653,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   nothing: `no-mutation`, and the paste check, which sends no key, refuses
   Start there. A key that fails after Shift went out is uncertain, and VOCO
   then releases Shift and drops the connection. The server keeps a key down
-  after the client that pressed it has gone, so every exit first lets a
-  gesture in flight end, waiting at most 250 ms, and none begin after it
-  (`x11_keyboard::end`). A crash or a SIGKILL can still leave Shift down.
+  after the client that pressed it has gone, so VOCO's exit, on SIGINT and
+  SIGTERM too, first lets a gesture in flight end, waiting at most 250 ms, and
+  none begins once it has started to wait (`x11_keyboard::end`). A crash,
+  another signal, or a server that stalls for longer under Shift can still
+  leave Shift down.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with

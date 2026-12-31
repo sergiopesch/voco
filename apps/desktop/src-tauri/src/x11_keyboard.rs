@@ -12,6 +12,7 @@
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
 //! as a helper's XTEST keys did.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -55,6 +56,9 @@ struct Server {
 }
 
 static SERVER: Mutex<Option<Server>> = Mutex::new(None);
+
+/// VOCO is quitting: a gesture that has sent no key yet sends none.
+static ENDING: AtomicBool = AtomicBool::new(false);
 
 fn slot() -> MutexGuard<'static, Option<Server>> {
     SERVER
@@ -206,7 +210,9 @@ pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError
 /// person typing and clicking under Shift, and under Insert's the paste
 /// repeated.
 pub fn end() {
-    // Kept until the process ends, so nothing sends a key any more.
+    // Also for a paste that gets the lock after this has given up waiting.
+    ENDING.store(true, Ordering::SeqCst);
+    // Kept until the process ends, so no paste fails visibly on the way out.
     std::mem::forget(lock_within(&SERVER, EXIT_WAIT));
 }
 
@@ -239,6 +245,11 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         *server = None;
         return Err(PasteError::NoMutation(NO_XTEST.into()));
     };
+    if ENDING.load(Ordering::SeqCst) {
+        return Err(PasteError::NoMutation(
+            "VOCO is quitting, so it sent no paste keys.".into(),
+        ));
+    }
     let result = gesture(
         KeyCode::KEY_LEFTSHIFT,
         |key, value| {
@@ -384,9 +395,10 @@ mod tests {
     }
 
     /// The real server. A child process plays the VOCO that quits: it exits
-    /// as soon as its gesture's Shift is down. The X server keeps a key
-    /// pressed for a client that has gone, so the person would type and click
-    /// under Shift from then on. Run by the X11 application delivery suite.
+    /// as soon as its gesture's Shift is down, with more to paste at once
+    /// after it. The X server keeps a key pressed for a client that has gone,
+    /// so the person would type and click under Shift from then on. Run by the
+    /// X11 application delivery suite, which expects that one paste.
     #[test]
     #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
     fn an_exit_during_a_paste_leaves_no_key_down_on_a_real_server() {
@@ -398,13 +410,19 @@ mod tests {
         if std::env::var_os(QUITS).is_some() {
             let (went_down, shift_down) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                paste_with(
+                while paste_with(
                     || Some(false),
                     || {
                         let _ = went_down.send(());
+                        // Until the exit has begun, however late it runs.
+                        while !ENDING.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
                         std::thread::sleep(KEY_GAP);
                     },
                 )
+                .is_ok()
+                {}
             });
             shift_down.recv().unwrap();
             end();
