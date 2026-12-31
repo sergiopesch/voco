@@ -1112,6 +1112,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   and the package manager must then report exactly that release, once. Then it
   runs `voco --check-desktop-input`. A successful install alone is not desktop
   readiness.
+  Give DNF the package's absolute path and never a `--` before it: Fedora 44's
+  DNF 5 refuses that as an unknown argument and installs nothing.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
