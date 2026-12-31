@@ -177,6 +177,52 @@ fn follow_top_level_window(
     }
 }
 
+/// VOCO: the keymap has changed, or which of its layouts is in use. A grab stays
+/// on the key it was made for, which can type another letter now, so each hotkey
+/// moves to the key that types its own, with its grabs. One pressed as it moves
+/// is released here: the key that comes up is no longer its key.
+fn follow_layout(
+    conn: &RustConnection,
+    root: Window,
+    hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
+) {
+    let Ok(layout) = layout::Layout::read(conn) else {
+        return;
+    };
+    let mut moving = Vec::new();
+    for (&from, states) in hotkeys.iter_mut() {
+        for state in std::mem::take(states) {
+            match layout.keycode(state.keysym).filter(|to| *to != from) {
+                Some(to) => moving.push((from, to, state)),
+                None => states.push(state),
+            }
+        }
+    }
+    if moving.is_empty() {
+        return;
+    }
+    let mut windows = top_level_windows(conn, root);
+    windows.push(root);
+    // Off every old key first: one hotkey's new key can be another's old one.
+    for (from, _, state) in &moving {
+        for window in &windows {
+            ungrab_on(conn, *window, *from, state.mods);
+        }
+    }
+    for (_, to, mut state) in moving {
+        for window in &windows {
+            grab_on(conn, *window, to, state.mods);
+        }
+        if std::mem::take(&mut state.pressed) {
+            GlobalHotKeyEvent::send(GlobalHotKeyEvent {
+                id: state.id,
+                state: crate::HotKeyState::Released,
+            });
+        }
+        hotkeys.entry(to).or_default().push(state);
+    }
+}
+
 #[inline]
 fn register_hotkey(
     conn: &RustConnection,
@@ -244,6 +290,7 @@ fn register_hotkey(
         None => {
             let state = HotKeyState {
                 id: hotkey.id(),
+                keysym: key,
                 mods,
                 pressed: false,
             };
@@ -264,21 +311,14 @@ fn unregister_hotkey(
     hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
     hotkey: HotKey,
 ) -> crate::Result<()> {
-    let (modifiers, key) = (
-        modifiers_to_x11_mods(hotkey.mods),
-        keycode_to_x11_keysym(hotkey.key),
-    );
-
-    let Some(key) = key else {
-        return Err(Error::FailedToUnRegister(hotkey));
-    };
-
-    let keycode = layout::Layout::read(conn)
-        .map_err(|_err| Error::FailedToUnRegister(hotkey))?
-        .keycode(key);
-
-    let Some(keycode) = keycode else {
-        return Err(Error::FailedToUnRegister(hotkey));
+    // The key it is on, not the one that types it: the layout can have changed
+    // since, and a grab left behind would keep that key from every app.
+    let held = hotkeys.iter().find_map(|(keycode, states)| {
+        let state = states.iter().find(|state| state.id == hotkey.id())?;
+        Some((*keycode, state.mods))
+    });
+    let Some((keycode, modifiers)) = held else {
+        return Ok(());
     };
 
     let mut removed = true;
@@ -305,6 +345,7 @@ fn unregister_hotkey(
 
 struct HotKeyState {
     id: u32,
+    keysym: RawKeysym,
     pressed: bool,
     mods: ModMask,
 }
@@ -344,6 +385,31 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
     ) {
         cookie.ignore_error();
     }
+
+    // VOCO: hear of another of the keymap's layouts coming into use, and of a new
+    // or changed keymap. The server sends no core MappingNotify to a client that
+    // uses XKB, as this one does.
+    let events = xkb::SelectEventsAux::new()
+        .state_notify(xkb::SelectEventsAuxStateNotify {
+            affect_state: xkb::StatePart::GROUP_STATE,
+            state_details: xkb::StatePart::GROUP_STATE,
+        })
+        .new_keyboard_notify(xkb::SelectEventsAuxNewKeyboardNotify {
+            affect_new_keyboard: xkb::NKNDetail::KEYCODES,
+            new_keyboard_details: xkb::NKNDetail::KEYCODES,
+        });
+    if let Ok(cookie) = xkb::ConnectionExt::xkb_select_events(
+        &conn,
+        xkb::ID::USE_CORE_KBD.into(),
+        Default::default(),
+        xkb::EventType::MAP_NOTIFY,
+        xkb::MapPart::KEY_SYMS,
+        xkb::MapPart::KEY_SYMS,
+        &events,
+    ) {
+        cookie.ignore_error();
+    }
+    let mut layout_changed = false;
 
     // X11 sends masks for Lock keys as well, and we only care about the 4 below
     let full_mask = KeyButMask::CONTROL | KeyButMask::SHIFT | KeyButMask::MOD4 | KeyButMask::MOD1;
@@ -400,8 +466,18 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                 Event::ReparentNotify(event) if event.event == root => {
                     follow_top_level_window(&conn, &hotkeys, event.window, event.parent == root);
                 }
+                Event::XkbStateNotify(_)
+                | Event::XkbNewKeyboardNotify(_)
+                | Event::XkbMapNotify(_) => layout_changed = true,
                 _ => {}
             }
+        }
+
+        // One change of layout is many events: follow it once they are all in.
+        // Reading the keymap can buffer events, so drain them again first.
+        if events_drained && std::mem::take(&mut layout_changed) {
+            follow_layout(&conn, root, &mut hotkeys);
+            continue;
         }
 
         // Recheck the queue after draining wake bytes. A sender queues first,

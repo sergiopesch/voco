@@ -39,7 +39,9 @@ assert not companion or os.path.samefile('/dev/uinput', '/dev/null')
 fixtures = Path(__file__).with_name('fixtures')
 results = []; processes = []; windows = []
 HELD_BACK_TEST = 'a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
-LAYOUT_TESTS = ('the_shortcut_is_the_key_that_types_it_on_a_real_server',)
+LAYOUT_TESTS = ('the_shortcut_is_the_key_that_types_it_on_a_real_server',
+                'the_shortcut_follows_a_change_of_layout_on_a_real_server',
+                'a_shortcut_given_up_in_another_layout_leaves_no_key_held_on_a_real_server')
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')

@@ -415,4 +415,44 @@ mod tests {
         }
         choose_layout(&person, "us", 0);
     }
+
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn the_shortcut_follows_a_change_of_layout_on_a_real_server() {
+        let person = private_server();
+        choose_layout(&person, "us", 0);
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        manager.register(SUPER_X.0.parse().unwrap()).unwrap();
+        for (layout, in_use, its_key, another) in [
+            ("us,us -variant ,dvorak", 1, DVORAK_X, US_X),
+            ("us,us -variant ,dvorak", 0, US_X, DVORAK_X),
+            ("us -variant dvorak", 0, DVORAK_X, US_X),
+            ("ru", 0, US_X, DVORAK_X),
+        ] {
+            choose_layout(&person, layout, in_use);
+            let case = format!("{layout}, layout {in_use}");
+            assert!(takes(&person, SUPER_X.1, its_key), "{case}: not its key");
+            assert!(!takes(&person, SUPER_X.1, another), "{case}: another key");
+        }
+        choose_layout(&person, "us", 0);
+    }
+
+    /// A key still held for a shortcut the person has changed would reach no app.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn a_shortcut_given_up_in_another_layout_leaves_no_key_held_on_a_real_server() {
+        let person = private_server();
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        let hotkey = SUPER_X.0.parse().unwrap();
+        for layout in ["us -variant dvorak", "ru"] {
+            choose_layout(&person, "us", 0);
+            manager.register(hotkey).unwrap();
+            choose_layout(&person, layout, 0);
+            manager.unregister(hotkey).unwrap();
+            for key in [US_X, DVORAK_X] {
+                assert!(!takes(&person, SUPER_X.1, key), "{layout}: {key} held");
+            }
+        }
+        choose_layout(&person, "us", 0);
+    }
 }
