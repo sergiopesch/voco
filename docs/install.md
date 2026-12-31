@@ -377,6 +377,10 @@ optional **VOCO Dictation** input source reserves your shortcut in text fields
 while it is selected, so the key press doesn't also reach the app. It never
 types; VOCO still pastes as usual. It ignores password, PIN and terminal fields.
 
+On GNOME on Wayland without VOCO's panel companion, choose a shortcut without
+Super for it, such as Alt+D. With Super+X, GNOME opens the Activities overview
+as you let go of Super, and the text field loses the keyboard.
+
 To use it, add **VOCO Dictation** as an input source in your desktop's keyboard
 settings and select it. VOCO never switches input sources for you. After an
 upgrade, sign out and back in, or restart IBus, to load the new version.

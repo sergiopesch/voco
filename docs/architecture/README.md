@@ -548,8 +548,10 @@ consume only the letter of a chord, so the focused app still sees its modifier
 pressed and released alone. For Alt that opens the menu bar in Firefox,
 Thunderbird, LibreOffice and Electron editors, and the menu takes the
 Shift+Insert pastes that follow; a lone Super opens nothing, and mutter doesn't
-open the overview once it has seen the X. A saved shortcut is never migrated,
-and an invalid one resets to `config::DEFAULT_HOTKEY`.
+open the overview once it has seen the X. The IBus engine takes the X before
+mutter sees it, so on Wayland, where no companion is attached, Super+X there
+does open the overview (measured on GNOME Shell 46). A saved shortcut is never
+migrated, and an invalid one resets to `config::DEFAULT_HOTKEY`.
 Shortcut status text comes from `shortcut_readiness.rs`.
 
 ## Tray and GNOME companion
