@@ -128,6 +128,25 @@ describe("Say it", () => {
     expect(judge("Shivon Kellie", ["Siobhán Kelly"])).toMatchObject({ teaching: { heard: "Shivon Kellie", writes: "Siobhán Kelly" } });
   });
 
+  it("teaches the one word VOCO misheard in an entry listed with a full stop", () => {
+    const heard = (transcript: string, entry: string) => judge(transcript, [entry]);
+    expect(heard("Dr. Shivon Kelly.", "Dr. Siobhán Kelly")).toEqual({
+      kind: "teach", heard: "Dr. Shivon Kelly", teaching: { heard: "Shivon", writes: "Siobhán", everyday: false },
+    });
+    expect(heard("Dr. Shi Von Kelly.", "Dr. Siobhán Kelly")).toMatchObject({ teaching: { heard: "Shi Von", writes: "Siobhán" } });
+    expect(heard("T. S. Eliot.", "T. S. Elyot")).toMatchObject({ teaching: { heard: "Eliot", writes: "Elyot" } });
+    expect(heard("P.J. Chivon.", "P.J. Siobhán")).toMatchObject({ teaching: { heard: "Chivon", writes: "Siobhán" } });
+    // The whole entry can't be taught, since no version holds a full stop, so
+    // an everyday word is offered with its warning.
+    expect(heard("Dr. My raid Kelly.", "Dr. Mairéad Kelly")).toMatchObject({ teaching: { heard: "My raid", writes: "Mairéad", everyday: true } });
+    expect(heard("Dr. Kelly.", "Dr. Siobhán Kelly")).toEqual({ kind: "partial", heard: "Dr. Kelly" });
+    // Two words wrong, or a stop inside the misheard one: the worker would
+    // match no version there. A misheard initial would change every "D".
+    expect(heard("Dr. Shivon Kellie.", "Dr. Siobhán Kelly").kind).toBe("unclear");
+    expect(heard("Dr. Shi. Von Kelly.", "Dr. Siobhán Kelly").kind).toBe("unclear");
+    expect(heard("D. S. Elyot.", "T. S. Elyot").kind).toBe("unclear");
+  });
+
   it("warns before teaching a version made only of everyday words", () => {
     expect(judge("Tiger.", ["Tadhg"])).toMatchObject({ kind: "teach", teaching: { heard: "Tiger", writes: "Tadhg", everyday: true } });
     expect(judge("hand well", ["Hanwell"])).toMatchObject({ teaching: { everyday: true } });

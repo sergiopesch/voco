@@ -93,10 +93,11 @@ export function withoutEntry(words: readonly string[], heard: readonly HeardVers
 
 /** What the recognizer wrote, as a version VOCO could learn: `shown` without
  * the punctuation around it, and `text` without a pause's comma inside as well,
- * which the worker never joins words across. Null when it can't be one. */
-export function heardVersion(transcript: string): { shown: string; text: string } | null {
+ * which the worker never joins words across, nor the full stops when the entry
+ * is `dotted`, listed with one. Null when it can't be one. */
+export function heardVersion(transcript: string, dotted = false): { shown: string; text: string } | null {
   const shown = transcript.normalize("NFC").replace(/\s+/g, " ").replace(/^[\s\p{P}\p{S}]+|[\s\p{P}\p{S}]+$/gu, "");
-  const text = shown.replace(/[,;:] /g, " ");
+  const text = shown.replace(dotted ? /[,;:] |\. ?/g : /[,;:] /g, " ");
   return text && HEARD.test(text) && [...text].length <= MY_WORDS_MAX_CHARS
     && termWords(text).length <= MY_WORDS_MAX_WORDS ? { shown, text } : null;
 }
@@ -137,7 +138,7 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   const said = transcript.trim();
   if (!said || said === "(no speech detected)") return { kind: "nothing" };
   if (writesEntry(said, entry)) return { kind: "right" };
-  const heardAs = heardVersion(said);
+  const heardAs = heardVersion(said, entry.includes("."));
   if (!heardAs) return { kind: "unclear", heard: said };
   const { shown } = heardAs;
   // A possessive belongs to the sentence, not the word.
@@ -145,14 +146,19 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   // The entry's own words, which the worker didn't join across a pause.
   if (myWordsKey(version) === myWordsKey(entry)) return { kind: "unclear", heard: shown, pause: true };
   const allEveryday = (text: string) => termWords(text).every(word => everyday(plainWord(word)));
-  // A version never spans a pause: the worker wouldn't join it there.
+  // A version never spans a pause or a full stop: the worker wouldn't join it
+  // there. So with a stop heard, only the one misheard word can be taught, even
+  // an everyday one, but never an initial, which would change that letter
+  // everywhere.
   const unbroken = (text: string) => shown.includes(text);
   const misheard = mishearing(entry, version);
   let teaching: Teaching;
-  if (misheard && !allEveryday(misheard.heard) && unbroken(misheard.heard)) teaching = { ...misheard, everyday: false };
+  if (misheard && unbroken(misheard.heard) && (shown.includes(".") ? misheard.heard.length > 1 : !allEveryday(misheard.heard))) {
+    teaching = { ...misheard, everyday: allEveryday(misheard.heard) };
+  }
   // Taught whole, a part of a longer entry would add the words VOCO missed.
   else if (!misheard && termWords(version).length < termWords(entry).length) return { kind: "partial", heard: shown };
-  else if (!unbroken(version)) return { kind: "unclear", heard: shown, pause: true };
+  else if (!unbroken(version)) return { kind: "unclear", heard: shown, pause: /[,;:] /.test(shown) };
   else teaching = { heard: version, writes: entry, everyday: allEveryday(version) };
   // Every way the list already matches, and what each writes: entries,
   // versions, and each version of one word inside the entries with it. The new
