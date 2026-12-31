@@ -165,7 +165,7 @@ voco_ui_close
                 # Fedora has no dpkg; nothing on the DNF path may need it.
                 (root / 'dpkg').write_text('#!/bin/bash\nprintf called > "$FIXTURE_DPKG_CALL"\nexit 127\n')
             # Fedora's DNF keeps its own output; the fixture records what it was asked.
-            (root / 'dnf').write_text('#!/bin/bash\nprintf "%s\\n" "$*" > "$FIXTURE_DNF_CALL"\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 1\nprintf "Installing voco (fixture) ...\\n"\n')
+            (root / 'dnf').write_text('#!/bin/bash\nprintf "%s\\n" "$*" > "$FIXTURE_DNF_CALL"\nfor argument; do [[ "$argument" != -- ]] || exit 2; done\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 1\nprintf "Installing voco (fixture) ...\\n"\n')
             (root / 'rpm').write_text('#!/bin/bash\nexit 0\n')
             (root / 'apt-get').write_text('#!/bin/bash\nprintf called > "$FIXTURE_APT_CALL"\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 42\nprintf "pmstatus:voco:80:Setting up\\n" >&3\nprintf "Setting up voco (fixture) ...\\n"\nsleep .15\n')
             if mode == 'password':
@@ -291,7 +291,7 @@ voco_ui_close
                              f'https://github.com/sergiopesch/voco/releases/download/voco.{version}/{expected_package}')
             if manager == 'dnf' and signature_case == 'valid':
                 call = (root / 'dnf-called').read_text().strip()
-                self.assertTrue(call.startswith('install -y -- /') and call.endswith('/KEYS'), call)
+                self.assertTrue(call.startswith('install -y /') and call.endswith('/KEYS'), call)
             launched = root / 'launch-called'
             self.assertEqual(launched.read_text() if launched.exists() else '', 'launch\n' if expected_code == 0 else '')
             if signature_case != 'valid':

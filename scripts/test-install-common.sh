@@ -142,6 +142,10 @@ cat > "${MOCK_BIN}/dnf" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'dnf\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
+# Fedora 44's DNF 5 refuses a "--" that ends the options.
+for argument; do
+  [[ "${argument}" != -- ]] || { echo 'Unknown argument "--" for command "install".' >&2; exit 2; }
+done
 if [[ "${MOCK_DNF_EXIT:-0}" != "0" ]]; then
   exit "${MOCK_DNF_EXIT}"
 fi
@@ -182,7 +186,7 @@ reset_mock_rpm_case() {
 reset_mock_rpm_case
 voco_install_rpm_package "${MOCK_RPM}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
   fail "DNF install was rejected: ${VOCO_INSTALL_ERROR}"
-grep -Fxq $'dnf\tinstall -y -- '"${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
+grep -Fxq $'dnf\tinstall -y '"${MOCK_RPM}" "${MOCK_PACKAGE_LOG}" ||
   fail "installer did not ask DNF to resolve exactly the local RPM"
 if grep -Eq $'^rpm\t(-i|-U|--install|--upgrade)' "${MOCK_PACKAGE_LOG}"; then
   fail "installer bypassed DNF dependency resolution"
