@@ -64,7 +64,8 @@ setup** and stay there. Ubuntu 26.04's `sudo`, sudo-rs, stops APT when APT reads
 the terminal behind the installer's progress display. In another terminal, run
 `sudo pkill -CONT apt-get`, and the installer carries on. Later installers keep
 APT off the terminal under sudo-rs, so it can't stop there. If APT fails, they
-run it again on the terminal, where it can ask.
+run it again on the terminal, where it can ask, unless it failed because another
+program was still installing software.
 
 Exit status 2 means VOCO is installed but can't paste yet. The installer names
 the problem. The most common ones are:
