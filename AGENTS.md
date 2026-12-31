@@ -589,9 +589,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
   nothing: `no-mutation`, and the paste check, which sends no key, refuses
   Start there. A key that fails after Shift went out is uncertain, and VOCO
-  then releases Shift and drops the connection. An orderly exit waits for the
-  paste under way, at most 500 ms, to release its keys: the X server keeps a
-  key down, and repeats it, after the connection that pressed it has gone.
+  then releases Shift and drops the connection.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with

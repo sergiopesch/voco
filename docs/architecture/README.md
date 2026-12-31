@@ -288,9 +288,7 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    virtual keyboard and XTEST read the modifiers once more just before Insert
    and send none with one down, so the text stays pending; Hyprland and Sway
    send under Shift alone, so they read none. Toolkits paste CLIPBOARD and
-   terminals paste PRIMARY. An X server keeps a key down after the program that
-   pressed it has gone, so on X11 an orderly exit first lets the paste under way
-   release its keys.
+   terminals paste PRIMARY.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
    keyboard that sent it reports, for the app to read the paste. Mutter's clipboard
    manager reads each new CLIPBOARD once, right after the copy. When that read
