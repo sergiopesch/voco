@@ -11,9 +11,11 @@ N = len(os.sched_getaffinity(0)); UNIT = 0
 
 def scope(cmd, env=None, **kw):
     """Its own cgroup with the usual weight, as each program of a desktop session has."""
-    global UNIT; UNIT += 1
-    return subprocess.Popen(["sudo", "systemd-run", "--scope", "-q", "--slice=limitsbench.slice", "-p", "CPUWeight=100", f"--unit=lb{os.getpid()}-{UNIT}",
-                             "sudo", "-u", os.environ["USER"], "env", *(f"{k}={v}" for k, v in (env or {}).items()), *cmd], **kw)
+    global UNIT; UNIT += 1; g = f"/sys/fs/cgroup/lb/{UNIT}"
+    subprocess.run(["sudo", "mkdir", "-p", g], check=True);
+    p = subprocess.Popen(["sh", "-c", 'kill -STOP $$; exec "$@"', "sh", *cmd], env=env, **kw)
+    time.sleep(.2); subprocess.run(["sudo", "tee", g + "/cgroup.procs"], input=str(p.pid).encode(), stdout=subprocess.DEVNULL, check=True); os.kill(p.pid, 18)
+    return p
 
 def stop_load():
     subprocess.run("pkill -f limits-bench-loop", shell=True); time.sleep(.5)
@@ -28,19 +30,21 @@ def start_load(kind):
 class Worker:
     def __init__(self, threads, nice):
         env = {"HOME": "/tmp", "LANG": "C.UTF-8", **({} if threads == "default" else {"NEMO_SPEECH_CPU_THREADS": str(threads)})}
-        t = time.monotonic(); self.p = scope(["/usr/bin/python3", "-E", "-s", "-B", str(ROOT / "runtime/speech/stream_worker.py")], env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        t = time.monotonic(); self.p = scope(["/usr/bin/python3", "-E", "-s", "-B", str(ROOT / "runtime/speech/stream_worker.py")], env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=open("/tmp/worker-err", "wb"))
         if nice:
-            time.sleep(.4); pid = subprocess.run("pgrep -n -f speech/stream_worker.py", shell=True, capture_output=True, text=True).stdout.strip()
+            time.sleep(.2); pid = self.p.pid
             subprocess.run(f"for i in 1 2 3 4 5 6; do for t in /proc/{pid}/task/*; do sudo renice -n {nice} -p ${{t##*/}} >/dev/null; done; sleep .5; done &", shell=True)
         self.read(180); self.ready = time.monotonic() - t
     def read(self, timeout):
         if not select.select([self.p.stdout], [], [], timeout)[0]: raise TimeoutError
-        return json.loads(self.p.stdout.readline())
+        line = self.p.stdout.readline()
+        if not line: raise RuntimeError("the worker ended: " + open("/tmp/worker-err", errors="replace").read()[-600:])
+        return json.loads(line)
     def ask(self, op, seq, timeout=120, **f):
         t = time.monotonic(); self.p.stdin.write((json.dumps({"op": op, "session": "b", "seq": seq, **f}) + "\n").encode()); self.p.stdin.flush()
         r = self.read(timeout); assert "error" not in r, r
         return r, time.monotonic() - t
-    def close(self): subprocess.run("sudo pkill -9 -f speech/stream_worker.py", shell=True); self.p.wait()
+    def close(self): self.p.kill(); self.p.wait()
 
 def run(threads, kind, nice=0):
     w = None
@@ -69,6 +73,8 @@ def run(threads, kind, nice=0):
     finally: w and w.close(); stop_load()
 
 print("processors", N, open("/proc/cpuinfo").read().split("model name")[1].split("\n")[0], "clip", len(CLIP) / 16000, "s", flush=True)
+subprocess.run("sudo mkdir -p /sys/fs/cgroup/lb; echo +cpu | sudo tee /sys/fs/cgroup/cgroup.subtree_control /sys/fs/cgroup/lb/cgroup.subtree_control", shell=True)
 CASES = [(t, k, 0) for k in ("idle", "half, each its own program", "all, one build", "all, each its own program", "twice over, one build") for t in (1, 2, 3)]
 CASES += [(3, "all, one build", -11), (3, "all, each its own program", -11), (3, "twice over, one build", -11), (1, "twice over, one build", -11), (4, "idle", 0)]
-for c in CASES: run(*c)
+part, parts = map(int, sys.argv[1].split("/"))
+for c in CASES[part::parts]: run(*c)

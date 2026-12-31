@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { again: [1, 2] }
+      matrix: { part: [0/4, 1/4, 2/4, 3/4] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
@@ -21,4 +21,4 @@ jobs:
           sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends python3-numpy >/dev/null
           bash scripts/provision-ci-speech.sh >/dev/null
           cat /proc/sys/kernel/sched_autogroup_enabled /sys/fs/cgroup/cgroup.subtree_control
-          /usr/bin/python3 -u bench/load.py
+          /usr/bin/python3 -u bench/load.py ${{ matrix.part }}
