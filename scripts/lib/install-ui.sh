@@ -678,16 +678,21 @@ voco_ui_begin() {
 # background, until both are done. Every foreground frame pauses it first.
 voco_ui_animate() {
   [[ -n "$VOCO_UI_TIMER_FD" ]] && voco_ui_animating || return 0
-  (
-    trap - EXIT
-    trap 'exit 0' TERM INT
-    while voco_ui_animating; do
+  # Stopped before it has set its own traps, the child runs the installer's, and
+  # bash 5.2 then complains on stderr ("wait_for: No record of process"), in the
+  # middle of the canvas. So stderr is closed to it from the fork on.
+  {
+    (
+      trap - EXIT
+      trap 'exit 0' TERM INT
+      while voco_ui_animating; do
+        voco_ui_frame "$1" "$2" "$3"
+        IFS= read -r -t .033 -u "$VOCO_UI_TIMER_FD" _ || true
+      done
       voco_ui_frame "$1" "$2" "$3"
-      IFS= read -r -t .033 -u "$VOCO_UI_TIMER_FD" _ || true
-    done
-    voco_ui_frame "$1" "$2" "$3"
-  ) &
-  VOCO_UI_PID=$!
+    ) &
+    VOCO_UI_PID=$!
+  } 2>/dev/null
 }
 
 # End any intro or shine now, so the next frame shows the card at rest. The last

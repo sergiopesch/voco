@@ -784,6 +784,26 @@ class InstallerArtTests(unittest.TestCase):
                 with self.assertRaises(ProcessLookupError):
                     os.kill(int((Path(folder) / 'animator').read_text()), 0)
 
+    def test_an_animation_stopped_as_it_starts_says_nothing(self):
+        # Frames that follow each other at once, as on a busy computer, stop each
+        # animation before it has set its own traps.
+        body = """
+VOCO_TERMINAL_COLUMNS=80 VOCO_TERMINAL_ROWS=24
+voco_ui_init
+voco_ui_stage 0 'Getting your desktop ready.' 'Checking your system.'
+for step in {1..40}; do
+  voco_ui_pause
+  voco_ui_now_ms
+  VOCO_UI_INTRO_START=$VOCO_UI_NOW
+  voco_ui_animate 'Getting your desktop ready.' "Step $step" '—'
+done
+voco_ui_close
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            code, output = terminal(['bash', '-c', PREFIX + body], art_env(folder, VOCO_INSTALL_NO_MOTION='0'))
+            self.assertEqual(code, 0, output)
+            self.assertNotIn('No record of process', output.decode())
+
     def test_a_resting_card_is_not_drawn_again(self):
         for mode in ('quadrant', 'kitty'):
             with self.subTest(mode=mode):
