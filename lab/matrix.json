@@ -1,4 +1,11 @@
 [
- {"name": "Ubuntu 26.04: load with VOCO's own threads, with one, with two", "distro": "ubuntu2604", "session": "wayland", "plan": ["starve", "starve1", "starve2"], "timeout": 150},
- {"name": "Fedora 44: load with VOCO's own threads, with one, with two", "distro": "fedora44", "session": "wayland", "plan": ["starve", "starve1", "starve2"], "timeout": 150}
+ {
+  "name": "Ubuntu 24.04 Wayland: where a press goes under other layouts",
+  "distro": "ubuntu2404",
+  "session": "wayland",
+  "plan": [
+   "whylayout"
+  ],
+  "timeout": 90
+ }
 ]
