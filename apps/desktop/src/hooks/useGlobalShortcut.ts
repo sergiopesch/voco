@@ -36,7 +36,7 @@ export function shouldProcessHotkeyEvent(
 }
 
 export function useGlobalShortcut(
-  toggle: (triggerId?: string, action?: DictationTriggerAction, stopSession?: string) => boolean | Promise<boolean>,
+  toggle: (triggerId?: string, action?: DictationTriggerAction, stopSession?: string, detail?: string) => boolean | Promise<boolean>,
   shouldHandleHotkey: () => boolean,
   canHandleHotkey: boolean,
   appStartMs: number,
@@ -56,17 +56,17 @@ export function useGlobalShortcut(
     let disposed = false;
 
     void getCurrentWindow()
-      .listen<{ triggerId?: string; action?: DictationTriggerAction; stopSession?: string } | null>(TOGGLE_EVENT, (event) => {
+      .listen<{ triggerId?: string; action?: DictationTriggerAction; stopSession?: string; detail?: string | null } | null>(TOGGLE_EVENT, (event) => {
         traceHotkeyEvent("frontend_toggle_received").catch(() => {});
         onHotkeyPressedRef.current();
-        const { triggerId, action, stopSession } = event.payload ?? {};
+        const { triggerId, action, stopSession, detail } = event.payload ?? {};
         if (!shouldProcessHotkeyEvent(shouldHandleHotkeyRef.current(), triggerId, action, stopSession)) {
           if (action === "start" && isBrowserTrigger(triggerId)) {
             void releaseBrowserRecording(triggerId).catch(() => {});
           }
           return;
         }
-        void Promise.resolve(toggleRef.current(triggerId, action, stopSession))
+        void Promise.resolve(toggleRef.current(triggerId, action, stopSession, detail ?? undefined))
           .then((handled) => {
             const receipt = browserStopReceipt(triggerId, action, handled);
             if (receipt) return ackBrowserStop(receipt);

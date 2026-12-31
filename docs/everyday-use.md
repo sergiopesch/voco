@@ -39,7 +39,10 @@ second of the lock. VOCO can't
 see every screen locker, and from the snap it sees none of those and none of
 the Xfce, Cinnamon and MATE ones: stop dictation before you lock there, or
 VOCO keeps listening, and what you say is typed into the lock screen or lost
-behind it. The [platform notes](platform/README.md#known-limits) list the
+behind it. If you start VOCO over SSH rather than from the desktop, it can't
+always tell which desktop it is on, so it starts nothing while any desktop it
+could be on is locked, and tells you so. The
+[platform notes](platform/README.md#known-limits) list the
 lockers VOCO sees, with a lock script for any other.
 
 ## Where your words go

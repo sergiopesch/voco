@@ -516,6 +516,27 @@ try {
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
       await noOutput();
       results.push({case:'alt-d-stops-test-and-keeps-setup-open',passed:true});
+      // The test shows "starting" and its microphone isn't open yet. The person's
+      // shortcut there finishes the test once it is; the screen lock opens none.
+      for (const [trigger, begins] of [[null, 1], ['session:locked', 0]]) {
+        await loadTest();
+        await page.evaluate(() => {
+          const held=new Promise(resolve=>{window.releaseMicrophoneAccess=resolve;});
+          window.nativeHandlers.microphoneAccess=async()=>{await held;return {allowed:true};};
+        });
+        await page.getByRole('button',{name:'Start test',exact:true}).click();
+        await page.waitForFunction(()=>window.store.getState().status==='starting');
+        await page.evaluate(trigger=>window.listeners['voco:toggle-dictation']({payload:trigger?{triggerId:trigger,action:'stop'}:null}),trigger);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await page.evaluate(()=>window.releaseMicrophoneAccess());
+        await page.waitForFunction(()=>window.store.getState().status==='idle');
+        assert.equal(await page.evaluate(()=>window.nativeCommands.filter(c=>c.name==='native_capture_begin').length),begins,
+          `A voice test stopped by ${trigger??'the shortcut'} as it starts must open the microphone ${begins} time(s)`);
+        assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
+        await noOutput();
+      }
+      await page.getByRole('button',{name:'Test again',exact:true}).waitFor();
+      results.push({case:'a-lock-as-the-test-starts-opens-no-microphone',passed:true});
       await loadTest();
       await page.evaluate(()=>window.store.getState().setSurface('hidden'));
       // Use the app's actual registered global-shortcut event.
@@ -732,8 +753,8 @@ try {
       await page.waitForFunction(()=>window.pasteStatusAsked===true);
       assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
     };
-    const stopHeldStart=async triggerId=>{
-      await page.evaluate(triggerId=>window.listeners['voco:toggle-dictation']({payload:{triggerId,action:'stop'}}),triggerId);
+    const stopHeldStart=async(triggerId,detail)=>{
+      await page.evaluate(payload=>window.listeners['voco:toggle-dictation']({payload}),{triggerId,action:'stop',detail});
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,0);
       await page.evaluate(()=>window.releasePasteStatus());
@@ -787,6 +808,13 @@ try {
     assert.ok(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='Dictation stopped'&&c[2]==='VOCO stopped listening when the screen locked.')));
     assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
     expected.push('lock-before-starting-is-shown-cancels-the-start');record(expected.at(-1));
+    // Another desktop's lock can stop it too, and then its own words are shown.
+    await holdStart();
+    await stopHeldStart('session:locked','One of your desktops was locked.');
+    await page.waitForFunction(()=>window.store.getState().captureNotice==='One of your desktops was locked.');
+    await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'));
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped','One of your desktops was locked.']]);
+    expected.push('a-lock-that-gives-its-own-reason-is-shown-with-it');record(expected.at(-1));
     await activate();
     const panelSession = await page.evaluate(()=>window.captureIdentity.sessionId);
     for (const stopSession of [`2:${panelSession}`, `1:${panelSession+1}`, '', 'malformed']) {

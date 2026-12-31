@@ -25,7 +25,8 @@ with no host permissions and no automatic content script.
    field, its value and its caret, and sends a trigger with a random token. V is
    the key that types it in the keyboard layout in use, or the key in its place
    on a US keyboard where that one types no Latin letter, as in Russian. VOCO
-   cancels the trigger if it is busy or its window doesn't respond.
+   cancels the trigger if it is busy, its window doesn't respond or the screen
+   is locked.
 3. **Claim.** Before it opens the microphone, VOCO claims the field for up to
    660 seconds, a minute more than the longest recording, for its start and its
    final words. The claim must come within 2 seconds, with focus, value and

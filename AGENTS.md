@@ -78,6 +78,19 @@ setup and pull requests.
   never closed when the person turned away. The desktop entry keeps `StartupNotify=false`: a tray start shows no
   window, so it can't complete a launcher's startup sequence, and GNOME would
   show its busy cursor until a 15 s timeout.
+- A `voco` typed in an SSH login or on a text console says that it can't find a
+  desktop session and exits 1 (`run` in `lib.rs`), once it knows that no VOCO
+  runs to hand the start to and before anything else starts. Without the
+  desktop's variables VOCO would treat the session as none at all, yet GTK
+  takes the desktop on Wayland's default socket, so on GNOME VOCO ran half
+  connected; with no display to take, Tauri panicked. For the same reason `run`
+  has GTK try X11 first in a session VOCO takes for X11: in a VNC or RDP desktop
+  the window opened on the person's Wayland desktop at the computer.
+- `run` blocks SIGTERM and SIGINT before GTK starts and before the first call to
+  a bus (`install_socket_cleanup_signal_handler`). A thread keeps the mask it
+  started with, and the kernel gives a signal to any thread that lets it in, so
+  one thread started earlier, GLib's or a GTK module's, ends VOCO without its
+  orderly exit. On Wayland that was so for every SIGTERM.
 - Settings are the microphone, the shortcut, English spelling, My words with
   its taught versions, whether VOCO starts at login, the update channel and
   whether VOCO checks for updates at startup. Onboarding state and the
@@ -702,14 +715,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   through process membership or a validated session ID, where it is graphical or
   the text console a compositor such as Sway was started from (logind types that
   `tty`), or else a unique graphical user session for apps launched by the user
-  manager. There, and only there, a login logind reports as `closing` is no
-  second login: the person has signed out of it, and logind lists it for as long
-  as a program of it still runs, so counting it refused every paste after they
-  signed in again. It is never bound there either, and where only such logins
-  are left, refuse. Any other state, or none, counts as live. Never select
-  logind's elected user Display or whichever login is active. Retain that
-  identity for the process; a departed, ambiguous, foreign or wrong-seat origin
-  rejects.
+  manager. Of these ways to bind only that last one leaves out a login logind
+  reports as `closing`: the person has signed out of it, and logind lists it
+  for as long as a program of it still runs, so counting it as a second login
+  refused every paste after they signed in again. It is never bound there
+  either, and where only such logins are left, refuse. Any other state, or
+  none, counts as live. Never select logind's elected user Display or whichever
+  login is active. Retain that identity for the process; a departed, ambiguous,
+  foreign or wrong-seat origin rejects.
   Check before the clipboard copy (`no-mutation`) and again just before keys.
   Resolution has a 16-session cap and a 750 ms logind lookup budget. Genuine
   unavailable logind state retains the existing fail-open policy.
@@ -722,10 +735,13 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A locked origin rejects too, and so does one the person switched away
   from. Read logind's `LockedHint` and `Active` and follow their changes:
   while the hint is set or the origin isn't active, both checks reject
-  (`no-mutation`) and no shortcut route starts dictation, a toggle that waited
+  (`no-mutation`) and no shortcut route starts dictation, nor does the browser
+  extension's Start, whose lock is asked last before it goes to the renderer
+  (`browser_event_delivery.rs`); a toggle that waited
   for the renderer is dropped, and the change to locked stops a running one
   and cancels one still starting where it stands, even before the renderer
-  shows "starting", so no typing session or microphone opens behind the lock.
+  shows "starting", so no typing session or microphone opens behind the lock,
+  the voice test's and Say it's included.
   A Stop of the person's own asked of a start in flight is queued and runs the
   moment the microphone is live. An origin that isn't active is behind a
   greeter, as light-locker's lock leaves it without setting the hint, behind
@@ -737,6 +753,38 @@ and the update check. [The snap](#the-snap) lists its rules.
   counts as away only until logind says it is. While logind doesn't answer,
   or the origin isn't bound yet, keep trying, up to every 30 s. A logind that
   answers without `LockedHint` reads as unlocked.
+- An origin that may not take VOCO's keys can still lock over its window
+  (`screen_login` in `desktop_session.rs`): an X11 desktop over RDP, on no
+  seat, and a VOCO started over SSH with the desktop's `DISPLAY` or with an
+  ended login's `XDG_SESSION_ID`. On X11 VOCO types without a bound origin,
+  through its own connection to the X server, and typed into the lock screen
+  there. So follow the lock of the login VOCO's window is in, and never bind
+  that login for keys. The display tells which: the login of the process that
+  listens on its socket, the X server or the compositor. Where the display
+  manager or the user manager started that process, which is then in no login,
+  it is the graphical login VOCO runs in, else the one its session ID names,
+  else the one whose `Display` in logind is VOCO's. A display server in some
+  other login, as one started by hand over SSH, is a desktop no other login's
+  lock covers: follow none, or the lock of the desktop at the computer refuses
+  every dictation in it. That cost stays where logind names no login for the
+  server, as for the snap, which may not ask, and for a VNC server in the user
+  manager: nothing tells such a desktop from the one at the computer.
+  Past that nothing is certain, and the privacy promise
+  decides (`Followed::Perhaps`): follow every login the window could be in, the
+  user's graphical ones that name no other display, or without one their
+  consoles on seat0, where a compositor was started from. GNOME Shell and KWin
+  on Wayland, and Sway or Hyprland under uwsm, run in the user manager, so this
+  is the rule for each VOCO started over SSH there: it kept the microphone open
+  behind the lock while it followed none. While any of these logins is locked,
+  or none is in front, nothing starts and no keys go out, and because the
+  person may sit at another desktop, a refused start says why in a
+  notification (`UNSURE_DETAIL`), once for a press: a shortcut asks for the
+  lock last, when the lease and the debounce have dropped another route's copy
+  (`admit_press`). A stop there says so too (`stop_detail`): the screen in front
+  of the person may not have locked. A `closing` login is never followed here,
+  however VOCO found it: it has no desktop any more. A followed login that VOCO
+  isn't bound to and that leaves logind takes its lock with it, and with the
+  last one gone VOCO looks again: nothing would ever say that it is unlocked.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event
@@ -1090,7 +1138,9 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
-  otherwise once a second, and the main-thread closure re-checks its inputs.
+  otherwise once a second, and the main-thread closure re-checks its inputs. It
+  logs a failure once until it changes (`FallbackFailure`): another program that
+  holds the shortcut on X11 fails every pass alike.
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll
@@ -1301,6 +1351,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   the exit waits for the keys of an X11 paste (`x11_keyboard::end`) and before
   the microphone stops, and nothing changes the journal after it: stopping the
   microphone interrupts the dictation, and an interruption deletes its entry.
+  An exit asked for while VOCO still starts leaves the journal unopened: only a
+  start that goes on can say that it moved a dictation to Review.
 - A start that moves a dictation to Review says so once, "Dictation saved in
   Review", without any of its words. Never leave words waiting there unannounced:
   the notice waits for a notification service, which a login can start after
