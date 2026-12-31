@@ -1,0 +1,10 @@
+{
+ "about": "Ubuntu 24.04 GNOME Wayland typed nothing in the first run until VOCO was started again: is it the lab's seeded settings, the session, or VOCO? And the lock keys of Xfce, MATE and Cinnamon.",
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland, seeded settings", "distro": "ubuntu2404", "session": "wayland", "scenarios": ["diag_login"], "minutes": 40},
+  {"name": "Ubuntu 24.04 GNOME Wayland, setup on the screen", "distro": "ubuntu2404", "session": "wayland", "setup": "ui", "scenarios": ["diag_login"], "minutes": 40},
+  {"name": "Ubuntu 24.04 Xfce X11", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce", "scenarios": ["lock"], "minutes": 40},
+  {"name": "Ubuntu 24.04 MATE X11", "distro": "ubuntu2404", "session": "x11", "desktop": "mate", "scenarios": ["lock"], "minutes": 40},
+  {"name": "Ubuntu 24.04 Cinnamon X11", "distro": "ubuntu2404", "session": "x11", "desktop": "cinnamon", "scenarios": ["lock"], "minutes": 40}
+ ]
+}

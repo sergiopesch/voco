@@ -287,7 +287,15 @@ def open_terminal():
     """Opens the desktop's own terminal on a program that records every byte it is given. Returns the terminal's name."""
     me("rm -f /tmp/lab-term.jsonl"); t, run = terminal_command("python3 /home/tester/guest/term.py")
     if not run: return check("a terminal to test in", False, t)
-    app(run, "lab-term"); wait("terminal", lambda: me("pgrep -f guest/term.py")[0] == 0, 30); time.sleep(3); q.click(640, 420); time.sleep(.6); return t
+    app(run, "lab-term"); wait("terminal", lambda: me("pgrep -f guest/term.py")[0] == 0, 30); time.sleep(3); q.click(640, 420); time.sleep(.6)
+    focused(terminal_text, t); return t
+def focused(read, name):
+    """Makes sure the target really has the keyboard: a z from the person's own keyboard must arrive in it."""
+    for attempt in range(3):
+        before = read(); q.chord("z"); time.sleep(.7)
+        if read() != before: return True
+        log(f"{name} didn't get a key from the keyboard, so it is clicked again"); q.click(640, 420); time.sleep(1)
+    q.shot(f"no-focus-{name}"); note(f"{name} has the keyboard", "a z typed on the keyboard never arrived in it: what follows says little about VOCO"); return False
 def close_terminal(): me("pkill -f guest/term.py; systemctl --user stop lab-term 2>/dev/null; true"); time.sleep(1)
 def terminal_text(): return "".join(json.loads(l)["b"] for l in me("cat /tmp/lab-term.jsonl 2>/dev/null")[1].splitlines() if l.startswith("{"))
 def terminal_events(): return [json.loads(l) for l in me("cat /tmp/lab-term.jsonl 2>/dev/null")[1].splitlines() if l.startswith("{")]
@@ -552,12 +560,17 @@ def voco_log(n=60):
 
 
 def session_id(): return me("loginctl list-sessions --no-legend | awk '/seat0/ && /tester/ {print $1; exit}'")[1].strip()
-def locked(): return "yes" in me("loginctl show-session $(loginctl list-sessions --no-legend | awk '/seat0/ && /tester/ {print $1; exit}') -p LockedHint --value")[1]
+SAVER = {"xfce": "xfce4-screensaver-command", "mate": "mate-screensaver-command", "cinnamon": "cinnamon-screensaver-command", "cinnamon-wayland": "cinnamon-screensaver-command"}.get(DE)
+def locked():
+    """Whether the screen is locked: by logind's word on GNOME and KDE, by the desktop's own screensaver elsewhere."""
+    if DE in ("sway", "hyprland"): return me("pgrep -x swaylock || pgrep -x hyprlock")[0] == 0
+    if SAVER: return "is active" in me(f"{SAVER} -q 2>&1")[1] and "inactive" not in me(f"{SAVER} -q 2>&1")[1]
+    return "yes" in me("loginctl show-session $(loginctl list-sessions --no-legend | awk '/seat0/ && /tester/ {print $1; exit}') -p LockedHint --value")[1]
 def lock():
     """Locks the screen as the person's shortcut does. Returns whether the session reports it is locked."""
     if DE in ("sway", "hyprland"):
         app("swaylock -c 000000" if DE == "sway" else "hyprlock", "lab-lock"); return bool(wait("the locker", lambda: me("pgrep -x swaylock || pgrep -x hyprlock")[0] == 0, 10, .3))
-    q.chord("meta_l+l"); return bool(wait("the lock", locked, 10, .3))
+    q.chord("ctrl+alt+l" if SAVER else "meta_l+l"); return bool(wait("the lock", locked, 10, .3))
 def unlock():
     """Types the person's password at the lock screen."""
     if DE in ("sway", "hyprland"):
@@ -592,7 +605,7 @@ def canary(label, clips=None):
 def after(name, since):
     """What must hold after any scenario, whatever it did: no crash, VOCO runs, the microphone is closed, dictation works."""
     close_targets(); me("pkill -USR1 -x swaylock; pkill -USR1 -x hyprlock; true")   # USR1 unlocks; a killed locker leaves the session locked
-    if locked() and DE not in ("sway", "hyprland"): unlock()
+    if DE not in ("sway", "hyprland") and locked(): unlock()
     new = crashes(since)
     if new:
         check(f"{name}: nothing crashed", False, "\n".join(new)[-900:]); group(f"crash after {name}"); print(crash_report()); end()
