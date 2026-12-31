@@ -764,6 +764,46 @@ def config():
     open_terminal(); good("config: a dictation works with the settings back")
 
 
+def fixes():
+    """Each fault this run found and fixed, asked of the real desktop again."""
+    review = f"{STATE}/crash-recovery/recovered.json"; bin_ = "/snap/bin/voco" if SNAP else "/usr/bin/voco"
+    kept = lambda: me(f"cat {review} 2>/dev/null")[1]; count = lambda: kept().count('"id"') or kept().count("text")
+    def start(env="", wait_ready=True):
+        N[0] += 1; me(f"systemd-run --user --collect -q --unit=lab-voco-{N[0]} {env} -- {bin_}"); ok = wait("VOCO", voco_pid, 30)
+        if wait_ready: wait("the speech worker", worker_ready, 90); time.sleep(6)
+        return ok
+    def speech(ids=None):
+        for i in ids or SHORT: play(REPO / "tests/fixtures/speech" / CLIPS[i]["file"]).wait()
+    if not open_terminal(): return
+    # Words of a dictation that a Quit or a sign-out ends.
+    a = count(); KEY(); time.sleep(.8); p = play(REPO / "tests/fixtures/speech" / CLIPS[LONGER[0]]["file"]); time.sleep(5); me("pkill -TERM -x voco"); gone = wait("VOCO to end", lambda: not voco_pid(), 10, .3); p.wait(); time.sleep(1); b = count()
+    check("fixes: a dictation ended by a stop signal is kept for Review", bool(gone) and b > a, f"VOCO ended={bool(gone)} entries before={a} after={b} microphone open={recording()}")
+    left = me("sleep 3; pgrep -a xclip; pgrep -a wl-copy")[1]; me("for p in $(pgrep -x xclip; pgrep -x wl-copy); do kill -TERM $p; done; sleep 1"); still = me("pgrep -a xclip; pgrep -a wl-copy")[1]
+    check("fixes: the clipboard helper VOCO leaves behind can be asked to stop", not still, f"left={left!r} after SIGTERM={still!r}")
+    # A dictation before the speech worker is ready: every word waits for it.
+    start(wait_ready=False); wait("VOCO's shortcut", lambda: me("ls ${XDG_RUNTIME_DIR}/voco/*.sock ${XDG_RUNTIME_DIR}/snap.voco/*.sock 2>/dev/null")[1].strip(), 20, .3); time.sleep(2.5); m = mark(); before = terminal_text(); me("voco --toggle"); time.sleep(.8); live = recording(); speech(LONG3); time.sleep(.7); me("voco --toggle"); got = settle(terminal_text, before, seconds=25)[len(before):]; e = wer(" ".join(CLIPS[i]["reference"] for i in LONG3), got)
+    check("fixes: a dictation right after VOCO opens keeps every word", live and e <= .2, f"recording={live} wer={e:.2f} got={got!r} said={notices(m)}"); stop_now(); wait("the speech worker", worker_ready, 90)
+    if not SNAP: # The packaged worker behind a start of 5 s, as on a slow disk.
+        me("mkdir -p ~/slow; printf '#!/bin/sh\nsleep 5\nexec /usr/bin/python3 \"$@\"\n' > ~/slow/python; chmod 755 ~/slow/python"); quit_voco(); start("--setenv=VOCO_STREAM_PYTHON=/home/tester/slow/python"); time.sleep(4)
+        me("pkill -9 -f 'stream_worker[.]py'"); time.sleep(1.5); m = mark(); before = terminal_text(); KEY(); time.sleep(.8); live = recording(); speech(LONG3); time.sleep(.7); KEY(); got = settle(terminal_text, before, seconds=25)[len(before):]; e = wer(" ".join(CLIPS[i]["reference"] for i in LONG3), got)
+        check("fixes: a dictation whose speech worker takes 5 s to start keeps every word", live and e <= .2, f"recording={live} wer={e:.2f} got={got!r} said={notices(m)}"); stop_now(); quit_voco(); start()
+    # A press while VOCO couldn't read its settings.
+    orig = me(f"cat {CONFIG}/config.json")[1]; quit_voco(); me(f"echo '{{' > {CONFIG}/config.json"); launch(seconds=25); time.sleep(9); q.chord("esc"); time.sleep(.6); KEY(); time.sleep(20)
+    sh(f"cat > /home/tester/{CONFIG[2:]}/config.json", stdin=orig); launch(); time.sleep(3); ok = press("Retry loading settings", 20); time.sleep(12); on = recording(); shown = names()[:300]; stop_now(); q.chord("esc")
+    check("fixes: repaired settings start no dictation from an old press", bool(ok) and not on, f"pressed Retry={bool(ok)} recording by itself={on} shows={shown!r}")
+    quit_voco(); start(); open_terminal(); good("fixes: a dictation works after the settings were repaired")
+    # The lock where VOCO's own session name leads nowhere, and a desktop that shows no notifications.
+    if DE in ("gnome", "kde") and not SNAP:
+        quit_voco(); start("--setenv=XDG_SESSION_ID=999"); open_terminal(); before = terminal_text(); KEY(); time.sleep(.8); live = recording(); p = play(REPO / "tests/fixtures/speech" / CLIPS[LONGER[0]]["file"]); time.sleep(4); q.chord("meta_l+l"); ok = wait("the lock", locked, 10, .3); time.sleep(2); on = recording(); p.wait()
+        check("fixes: the lock stops a dictation although VOCO was told another session", bool(ok) and not on, f"recording before={live} locked={bool(ok)} recording behind the lock={on}")
+        q.chord("esc"); time.sleep(1)
+        for _ in range(3):
+            q.chord("ret"); time.sleep(3); q.type("tester"); q.chord("ret")
+            if wait("unlock", lambda: not locked(), 30, .5): break
+        time.sleep(2); stop_now(); quit_voco(); start(); q.click(640, 420)
+    open_terminal(); good("fixes: a dictation works at the end of it all")
+
+
 def idle():
     """What VOCO costs while nothing is said."""
     seconds = LAB.get("idle", 180); time.sleep(20)
@@ -954,7 +994,7 @@ def suspend():
     q.click(640, 420); time.sleep(.6); good("suspend: a dictation works after sleeping in the middle of one") or good("suspend: the second dictation after that sleep")
 
 
-SCENARIOS = dict(hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access,
+SCENARIOS = dict(hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access, fixes=fixes,
     held=lambda: held_key(), stops=lambda: busy_stops())
 
 
