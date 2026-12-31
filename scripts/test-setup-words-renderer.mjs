@@ -185,7 +185,7 @@ try {
     await page.locator('.voco-words-name').getByRole('button', { name: /^Say it/ }).click();
     await result().getByText('The check couldn’t finish.').waitFor();
     assert.ok(Date.now() - failedAt < 3000, 'A failed start is reported at once');
-    await result().getByText('Initial preview failure', { exact: false }).waitFor();
+    await result().getByText('Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings.', { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.calls.filter(call => call[0] === 'showNotification').length), 0);
     assert.deepEqual(await page.evaluate(() => ({ status: window.store.getState().status, error: window.store.getState().error })),
         { status: 'idle', error: null });

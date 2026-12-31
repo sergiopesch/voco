@@ -20,6 +20,7 @@ const plainWords = {
     silence: "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.",
     field: "VOCO couldn't use the text field in your browser. Click in the field, then start again.",
     failed: "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings.",
+    busy: 'Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings.',
 };
 const chooseNative = async value => {
     await page.getByRole('combobox', { name: 'Microphone', exact: true }).click();
@@ -629,7 +630,7 @@ try {
         assert.equal(proof.streamRequests - streamsBefore, microphoneFailure && backend === 'webkit' ? 1 : 0);
         assert.equal(proof.selected, backend === 'native' && !microphoneFailure ? 'token-1' : null);
         if (microphoneFailure) {
-          assert.ok(proof.error.includes(backend === 'native' ? plainWords.disconnected : 'Initial preview failure'));
+          assert.ok(proof.error.includes(backend === 'native' ? plainWords.disconnected : plainWords.busy));
         } else {
           assert.equal(proof.error, null);
           assert.equal(proof.notice, 'Fixture ' + failure + ' unavailable');
@@ -691,7 +692,7 @@ try {
         snapshot: window.calls.filter(call => call[0] === 'syncRuntimeStatus').at(-1)[1],
       }));
       const captureFailure = failure === 'microphone' || failure === 'audio-context';
-      const expectedError = { ownership: plainWords.field, lease: plainWords.field, broker: plainWords.field, microphone: backend === 'native' ? plainWords.disconnected : 'Initial preview failure',
+      const expectedError = { ownership: plainWords.field, lease: plainWords.field, broker: plainWords.field, microphone: backend === 'native' ? plainWords.disconnected : plainWords.busy,
         'audio-context': 'Fixture capture context unavailable' }[failure];
       assert.equal(proof.nativeBegins, failure === 'microphone' && backend === 'native' ? 1 : 0);
       assert.equal(proof.streamRequests - streamsBefore, failure === 'microphone' && backend === 'webkit' ? 1 : 0);
