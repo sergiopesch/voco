@@ -229,7 +229,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 
 ## Speech worker: `runtime/speech/`
 
-- `stream_worker.py` — Worker entry point; keeps native library output away from the JSON protocol.
+- `stream_worker.py` — Worker entry point; keeps native library output away from the JSON protocol, and ends quietly when VOCO is gone before its answer.
 - `worker_main.py` — Protocol loop: ready line, request size limit, default thread count and request dispatch.
 - `streaming.py` — Streaming session: sample-rate checks, silence gate, frame batching and the opt-in timing log.
 - `spelling.py` — British or American spelling for the whole hypothesis; a push returns only text that can't change.
@@ -247,6 +247,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test_streaming.py` — Silence gate accounting and log privacy.
 - `test_timing.py` — Timing instrumentation keeps sample order and transcripts.
 - `test_worker_audio.py` — A push's samples from base64 float32 and from a JSON list, bit for bit, and malformed audio rejected.
+- `test_worker_end.py` — The worker's own process, with a scripted model, when VOCO ends while it loads or finishes.
 - `test_worker_protocol.py` — Protocol and lifecycle checks against the real model.
 - `test_worker_mywords.py` — Each session's My words in the protocol loop: the boosted phrases, listed spellings and content-free diagnostics.
 - `test_worker_spelling.py` — Each session's spelling in the protocol loop, and a missing table failing startup.
