@@ -264,11 +264,9 @@ impl Journal {
         }
         // Text that couldn't move to Review before, as on a full disk, moves
         // now: this session takes its place. Where it still can't, this session
-        // can't be saved either, and the text stays.
+        // goes without a checkpoint rather than replace it.
         if self.active.is_none() {
-            if let Err(error) = self.recover_active() {
-                log::warn!("Interrupted dictation could not be moved to Review: {error}");
-            }
+            self.recover_active()?;
         }
         let created_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -724,9 +722,9 @@ mod tests {
         let journal = state.current(0).unwrap();
         journal.begin(ID.into()).unwrap();
         journal.update(ID, 1, "Cut short".into()).unwrap();
-        // A directory in the staging slot makes every save fail, as a full disk
-        // does, even for root.
-        let blocker = root.join("voco/crash-recovery/pending.tmp");
+        // A directory in Review's place makes the move fail, even for root. An
+        // empty checkpoint could still be saved, as on a disk that is nearly full.
+        let blocker = root.join("voco/crash-recovery/recovered.json");
         fs::create_dir(&blocker).unwrap();
         let mut state = opened(&root);
         assert!(state.current(0).unwrap().begin(OTHER.into()).is_err());

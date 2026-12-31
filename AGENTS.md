@@ -1115,9 +1115,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   Review", without any of its words. Never leave words waiting there unannounced:
   the notice waits for a notification service, which a login can start after
   VOCO. Text that couldn't move there, as on a full disk, moves at the next
-  dictation, which says so and whose entry would have replaced it. A Stop that
-  keeps words there notifies too. A crashed window's words move there at once
-  (`window_died`), and only that move makes its notice name Review.
+  dictation, which says so. While it can't, that dictation has no checkpoint:
+  its entry would replace the text. A Stop that keeps words there notifies too. A
+  crashed window's words move there at once (`window_died`), and only that move
+  makes its notice name Review.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
   in five minutes. `renderer_replaced` runs on every main page load and on a
   refused reload: toggles wait for the next renderer, the active entry moves to
