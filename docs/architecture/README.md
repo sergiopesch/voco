@@ -478,6 +478,11 @@ a press to stop that lands there is Super+Shift+X rather than Super+X: without
 this it was lost, its letter reached the app and VOCO kept recording. The rest
 of the time that chord belongs to the desktop and the app.
 
+`panel.rs` registers the bridge through GIO's C interface (`register`) rather than
+gio's `register_object`, whose route in GLib never releases a call it has
+answered. The companion polls 20 times a second while VOCO records, so VOCO grew
+by about 2 MB for each long dictation.
+
 The companion holds a 2.5-second lease on the exact configured accelerator and
 renews it about once a second. While the lease is fresh, evdev ignores the
 chord. While the IBus engine holds its 1-second lease, evdev ignores the chord

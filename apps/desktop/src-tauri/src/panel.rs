@@ -1,4 +1,5 @@
 //! Same-session GNOME panel bridge. Leases restore the native tray after shell loss.
+use glib::translate::{from_glib_borrow, from_glib_full, from_glib_none, ToGlibPtr};
 use glib::variant::ToVariant;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -640,6 +641,74 @@ pub fn setup(app: &tauri::AppHandle) {
     serve(app.clone());
 }
 
+/// Answers the calls that arrive for `interface` at `PATH`: the caller, the
+/// method, its parameters and the invocation to answer.
+type Answer =
+    Box<dyn Fn(&gio::DBusConnection, &str, &str, glib::Variant, gio::DBusMethodInvocation)>;
+
+/// Registers `answer` on `connection`, on the caller's thread-default context.
+///
+/// gio's `register_object` takes GLib's route for bindings, which hands the
+/// invocation to the closure and never drops its own reference. Each call then
+/// stayed in memory, and the companion polls 20 times a second as VOCO records.
+/// The C interface gives the invocation away, so answering it frees it.
+fn register(
+    connection: &gio::DBusConnection,
+    interface: &gio::DBusInterfaceInfo,
+    answer: Answer,
+) -> Result<(), glib::Error> {
+    unsafe extern "C" fn call(
+        connection: *mut gio::ffi::GDBusConnection,
+        sender: *const std::ffi::c_char,
+        _path: *const std::ffi::c_char,
+        _interface: *const std::ffi::c_char,
+        method: *const std::ffi::c_char,
+        parameters: *mut glib::ffi::GVariant,
+        invocation: *mut gio::ffi::GDBusMethodInvocation,
+        answer: glib::ffi::gpointer,
+    ) {
+        let answer = unsafe { &*answer.cast::<Answer>() };
+        let connection = unsafe { from_glib_borrow::<_, gio::DBusConnection>(connection) };
+        // A peer-to-peer connection has no sender names.
+        let sender: Option<glib::GString> = unsafe { from_glib_none(sender) };
+        let method: glib::GString = unsafe { from_glib_none(method) };
+        answer(
+            &connection,
+            sender.as_deref().unwrap_or_default(),
+            &method,
+            unsafe { from_glib_none(parameters) },
+            unsafe { from_glib_full(invocation) },
+        );
+    }
+    unsafe extern "C" fn free(answer: glib::ffi::gpointer) {
+        drop(unsafe { Box::from_raw(answer.cast::<Answer>()) });
+    }
+    let table = gio::ffi::GDBusInterfaceVTable {
+        method_call: Some(call),
+        get_property: None,
+        set_property: None,
+        padding: [std::ptr::null_mut(); 8],
+    };
+    let mut error = std::ptr::null_mut();
+    // SAFETY: GLib copies the table, keeps `answer` until it calls `free` once,
+    // and passes `call` live arguments with the invocation's own reference.
+    let id = unsafe {
+        gio::ffi::g_dbus_connection_register_object(
+            connection.to_glib_none().0,
+            PATH.to_glib_none().0,
+            interface.to_glib_none().0,
+            &table,
+            Box::into_raw(Box::new(answer)).cast(),
+            Some(free),
+            &mut error,
+        )
+    };
+    if id == 0 {
+        return Err(unsafe { from_glib_full(error) });
+    }
+    Ok(())
+}
+
 /// Owns the bridge's name and answers the attached Shell for host. Its calls run
 /// on the thread-default main context of the caller.
 fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
@@ -670,10 +739,10 @@ fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
             let interface = info.lookup_interface(INTERFACE).expect("panel interface");
             let app = app.clone();
             let lease = lease.clone();
-            let result = connection.register_object(
-                PATH,
+            let result = register(
+                &connection,
                 &interface,
-                move |connection, sender, _, _, method, parameters, invocation| {
+                Box::new(move |connection, sender, method, parameters, invocation| {
                     let Ok(mut lease) = lease.lock() else {
                         invocation.return_dbus_error(UNAVAILABLE, "Panel unavailable");
                         return;
@@ -725,9 +794,7 @@ fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
                         Ok(reply) => invocation.return_value(reply.as_ref()),
                         Err((name, message)) => invocation.return_dbus_error(name, message),
                     }
-                },
-                |_, _, _, _, _| ().to_variant(),
-                |_, _, _, _, _, _| false,
+                }),
             );
             if let Err(error) = result {
                 log::warn!("Panel bridge unavailable: {error}");
@@ -1272,6 +1339,79 @@ mod tests {
             .unwrap()
             .lookup_method("Toggle")
             .is_some());
+    }
+
+    #[test]
+    fn an_answered_call_is_freed() {
+        use gio::prelude::{ObjectExt, SocketExt};
+        // The companion's two ends on one private socket pair, with no bus.
+        let (here, there) = std::os::unix::net::UnixStream::pair().unwrap();
+        let connect = |stream: std::os::unix::net::UnixStream, flags, guid: Option<&str>| {
+            let socket = unsafe { gio::Socket::from_fd(stream) }.unwrap();
+            let stream = socket.connection_factory_create_connection();
+            gio::DBusConnection::new_sync(&stream, guid, flags, None, gio::Cancellable::NONE)
+                .unwrap()
+        };
+        let (ready, serving) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let context = glib::MainContext::new();
+            let main = glib::MainLoop::new(Some(&context), false);
+            let answered = std::rc::Rc::new(RefCell::new(Vec::new()));
+            let calls = answered.clone();
+            context
+                .with_thread_default(|| {
+                    let connection = connect(
+                        here,
+                        gio::DBusConnectionFlags::AUTHENTICATION_SERVER
+                            | gio::DBusConnectionFlags::AUTHENTICATION_ALLOW_ANONYMOUS,
+                        Some(&gio::dbus_generate_guid()),
+                    );
+                    let info = gio::DBusNodeInfo::for_xml(XML).unwrap();
+                    register(
+                        &connection,
+                        &info.lookup_interface(INTERFACE).unwrap(),
+                        Box::new(move |_, _, method, parameters, invocation| {
+                            assert_eq!(method, "ReserveShortcut");
+                            assert_eq!(parameters, reserve_call("<Super>x"));
+                            calls.borrow_mut().push(invocation.downgrade());
+                            invocation.return_value(Some(&(true,).to_variant()));
+                        }),
+                    )
+                    .unwrap();
+                    ready.send(main.clone()).unwrap();
+                    main.run();
+                })
+                .unwrap();
+            let answered = answered.borrow();
+            let kept = answered.iter().filter(|call| call.upgrade().is_some());
+            (answered.len(), kept.count())
+        });
+        let caller = connect(
+            there,
+            gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+                | gio::DBusConnectionFlags::AUTHENTICATION_ALLOW_ANONYMOUS,
+            None,
+        );
+        let main = serving.recv().unwrap();
+        for _ in 0..3 {
+            let reply = caller
+                .call_sync(
+                    None,
+                    PATH,
+                    INTERFACE,
+                    "ReserveShortcut",
+                    Some(&reserve_call("<Super>x")),
+                    None,
+                    gio::DBusCallFlags::NONE,
+                    2000,
+                    gio::Cancellable::NONE,
+                )
+                .unwrap();
+            assert_eq!(reply.get::<(bool,)>(), Some((true,)));
+        }
+        main.quit();
+        // Answered, and still in memory.
+        assert_eq!(server.join().unwrap(), (3, 0));
     }
 
     #[test]
