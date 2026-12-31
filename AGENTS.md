@@ -916,9 +916,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shift while VOCO's polls say it dictates (below). The engine goes by what the
   layout types, except where that is a letter of another script, as on a Russian
   layout: there it takes the key that has the shortcut's letter or sign on a US
-  keyboard. An armed engine keeps evdev and the X11 grab away, so a key it
-  doesn't know reaches only the app. Evdev gives keys and no layout, so it
-  always takes the letter's key on a QWERTY keyboard, where AZERTY and QWERTZ
+  keyboard. It takes a digit from that key on every layout, because AZERTY types
+  1 only with Shift and VOCO's Shift makes a German 2 a ", unless the key types
+  another digit, a letter or one of `[ ] = /`, as one-handed Dvorak's do. While
+  VOCO dictates, the key that started the dictation also stops it under Shift,
+  whatever it types there. An armed engine keeps evdev and the X11 grab away, so
+  a key it doesn't know reaches only the app. Evdev gives keys and no layout, so
+  it always takes the letter's key on a QWERTY keyboard, where AZERTY and QWERTZ
   have X and D too. On Dvorak and BÉPO that is another letter's key, and the
   docs send those people to the panel, or to a shortcut of their own bound to
   `voco --toggle`. The compositor's keymap wouldn't settle it: it lists every
