@@ -68,6 +68,8 @@
   }, true);
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
     if (message.type === 'arm') { armed = true; respond({documentId}); return; }
+    // Asked after a tab update: only a document that is still armed keeps its tab enabled.
+    if (message.type === 'identify') { respond(armed ? {documentId} : null); return; }
     if (message.type === 'disarm') { armed = false; invalidate('disconnected'); if (session) session.finished = true; observer.disconnect(); respond({}); return; }
     if (!session || message.token !== session.token || message.documentId !== documentId) { respond(null); return; }
     // Losing insertion ownership must not release the recording's Stop token.

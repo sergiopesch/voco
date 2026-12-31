@@ -113,6 +113,26 @@ try {
     const t = await claim(); await reset();
     assert.equal(await append(t, 'unsafe'), null); assert.equal(await page.locator('#a').inputValue(), '');
   });
+  await test('a frame navigating inside the page and a URL changed without a page load keep the tab enabled; a new page turns it off', async () => {
+    // A stand-in for a connected VOCO, so that the toolbar's own path enables the tab.
+    await worker.evaluate(async tabId => {
+      globalThis.testPosted = []; ready = true; native = {postMessage(message) { globalThis.testPosted.push(message.type); }};
+      await enableTab(await chrome.tabs.get(tabId));
+    }, tabId);
+    const state = () => worker.evaluate(async tabId => ({enabled: tabs.has(tabId), badge: await chrome.action.getBadgeText({tabId}), posted: globalThis.testPosted}), tabId);
+    try {
+      await page.evaluate(() => new Promise(resolve => { const frame = document.createElement('iframe'); frame.onload = resolve; frame.src = '/frame'; document.body.append(frame); }));
+      await page.locator('#a').focus(); await page.keyboard.press('Alt+Shift+v');
+      for (const change of [() => { document.querySelector('iframe').src = '/frame?2'; }, () => history.replaceState(null, '', '/?q=hello'), () => { location.hash = 'x'; }]) {
+        await page.evaluate(change); await page.waitForTimeout(300);
+        assert.deepEqual(await state(), {enabled: true, badge: 'ON', posted: ['trigger']});
+      }
+      await page.reload();
+      for (let i = 0; i < 100 && (await state()).enabled; i++) await page.waitForTimeout(20);
+      const left = await state();
+      assert.equal(left.enabled, false); assert.equal(left.badge, ''); assert.deepEqual(left.posted.slice(-2), ['invalidate', 'stop']);
+    } finally { await worker.evaluate(tabId => { invalidateTab(tabId); ready = false; native = null; }, tabId); }
+  });
   await test('external element replacement invalidates', async () => {
     const t = await claim(); await page.evaluate(() => { const a = document.querySelector('#a'); a.replaceWith(a.cloneNode()); document.querySelector('#a').focus(); });
     assert.equal((await append(t, 'unsafe')).outcome, 'rejected');

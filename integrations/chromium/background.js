@@ -98,9 +98,21 @@ function invalidateTab(tabId) {
   }
 }
 chrome.tabs.onRemoved.addListener(invalidateTab);
-chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if ((tabs.has(tabId) || pendingTabs.has(tabId)) && (change.status === 'loading' || typeof change.url === 'string')) {
-    chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
-    invalidateTab(tabId);
-  }
+chrome.tabs.onUpdated.addListener(async (tabId, change) => {
+  if (change.status !== 'loading' && typeof change.url !== 'string') return;
+  const documentId = tabs.get(tabId);
+  if (documentId) {
+    // Chrome reports a frame that navigates inside the page, and a URL the page changes
+    // without loading another document, as it reports a new page. Only the top frame
+    // knows which it was: the tab stays on while the armed document answers from there,
+    // and a page that doesn't answer within a second counts as gone.
+    const top = await Promise.race([
+      chrome.tabs.sendMessage(tabId, {type: 'identify'}, {frameId: 0}),
+      new Promise(resolve => setTimeout(resolve, 1000)),
+    ]).catch(() => null);
+    // A late answer about an earlier page must not clear a newer authorization.
+    if (top?.documentId === documentId || tabs.get(tabId) !== documentId) return;
+  } else if (!pendingTabs.has(tabId)) return;
+  chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
+  invalidateTab(tabId);
 });
