@@ -587,7 +587,7 @@ try {
         // at the next dictation request, with every device boundary still mocked.
         await page.evaluate(({ backend, failure }) => {
           const state = window.store.getState();
-          if (backend === 'native') state.setNativeCaptureSource(window.source);
+          if (backend === 'native') state.setNativeCaptureSource(window.source, true);
           else state.setMicrophoneReady(true);
           state.setSurface('hidden');
           const original = window.nativeCall;
@@ -648,7 +648,7 @@ try {
         window.listeners['voco:toggle-dictation'], backend);
       await page.evaluate(({ backend, failure }) => {
         if (backend === 'native') {
-          window.store.getState().setNativeCaptureSource(window.source);
+          window.store.getState().setNativeCaptureSource(window.source, true);
           window.allowBegin = failure !== 'microphone';
         } else window.store.getState().setMicrophoneReady(true);
         window.store.getState().setSurface('hidden');
@@ -814,11 +814,23 @@ try {
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
     await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
     assert.equal(await streamStarts(),1,'A tail failure must not start another transcription');
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='syncRuntimeStatus').at(-1)[1].nativeMicrophoneReady),false);
     // The recorder's own name for the failure, stream-failed, stays in the log.
     assert.equal(await page.evaluate(()=>window.store.getState().error),plainWords.disconnected);
     assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').at(-1).slice(1)),['Dictation interrupted','Nothing was typed. '+plainWords.disconnected]);
     assert.equal((await state()).streams,0);assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,1);
     expected.push('native-tail-failure-clears-prefix-without-auto-transcription');record(expected.at(-1));
+    // The same failure of the system default, which nobody chose: there is nothing to choose again, so the tray keeps its Start and the next one takes the default anew.
+    await load('enabled');
+    await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
+    await page.waitForFunction(()=>window.ack===4);await page.evaluate(()=>window.unhealthy=true);
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error&&
+      window.calls.filter(c=>c[0]==='syncRuntimeStatus').at(-1)[1].dictationStatus==='idle');
+    assert.equal((await state()).source,null);
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='syncRuntimeStatus').at(-1)[1].nativeMicrophoneReady),null);
+    await page.evaluate(()=>{window.unhealthy=false;window.listeners['voco:toggle-dictation']({payload:null});});
+    await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.store.getState().status==='recording');
+    expected.push('failed-default-microphone-asks-for-no-choice');record(expected.at(-1));
     await load('enabled');await page.getByRole('combobox', { name: 'Microphone', exact: true }).waitFor();
     await page.evaluate(()=>{window.source={...window.source,objectSerial:null};window.catalog={revision:'unsupported',sources:[window.source],defaultSelectionToken:'token-1'};});
     await page.getByRole('button',{name:'Refresh devices'}).click();

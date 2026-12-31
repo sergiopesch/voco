@@ -4,6 +4,7 @@ import {
   deriveNativeMicrophoneReady,
   deriveStatusLabel,
 } from "@/lib/dictationPresentation";
+import { useStore } from "@/store/useStore";
 
 describe("status label presentation", () => {
   const ready = {
@@ -98,6 +99,20 @@ describe("native microphone readiness", () => {
     const lost = deriveNativeMicrophoneReady({ mode: "native", selected: false, lost: true, microphoneReady: false, defaultAvailable: true });
     expect(lost).toBe(false);
     expect(deriveStatusLabel({ ...idle, nativeMicrophoneReady: lost, microphoneReady: false })).toBe("Microphone setup required");
+  });
+
+  it("asks for a new choice only when the microphone that failed was chosen", () => {
+    const failed = (chosen: boolean) => {
+      const store = useStore.getState();
+      store.setCaptureBackendMode("native");
+      store.setNativeCaptureSource({ selectionToken: "token", name: "built-in", label: "Microphone", index: 1, objectSerial: "59", isMonitor: false }, chosen);
+      store.loseNativeCaptureSource();
+      const { nativeCaptureSource, nativeCaptureSourceLost, microphoneReady } = useStore.getState();
+      return deriveNativeMicrophoneReady({ mode: "native", selected: Boolean(nativeCaptureSource), lost: nativeCaptureSourceLost, microphoneReady, defaultAvailable: true });
+    };
+    expect(failed(true)).toBe(false);
+    // The system default VOCO took for a start: the next start takes it anew.
+    expect(failed(false)).toBeNull();
   });
 
   it("is ready with a chosen microphone and leaves WebKit to its permission prompt", () => {
