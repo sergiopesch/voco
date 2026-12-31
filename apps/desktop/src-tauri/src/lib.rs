@@ -3147,8 +3147,11 @@ pub fn run() -> Result<(), String> {
                     if let Ok(mut pending_backend) = PENDING_TOGGLE_BACKEND.lock() {
                         *pending_backend = None;
                     }
-                    let stop =
-                        serde_json::json!({ "triggerId": "session:locked", "action": "stop" });
+                    let stop = serde_json::json!({
+                        "triggerId": "session:locked",
+                        "action": "stop",
+                        "detail": desktop_session::stop_detail(said),
+                    });
                     if let Err(error) = lock_app.emit_to("main", TOGGLE_DICTATION_EVENT, stop) {
                         error!("Could not stop dictation for the screen lock: {error}");
                     }

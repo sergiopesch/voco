@@ -31,6 +31,9 @@ const LOCKED_DETAIL: &str = "The screen is locked, so VOCO sent no paste keys.";
 /// Shown when the person presses the shortcut: they may sit at another desktop
 /// than the locked one, where nothing else would say why VOCO stays silent.
 pub const UNSURE_DETAIL: &str = "One of your desktops on this computer is locked or not in front, and VOCO can't tell whether it runs there, so it neither listens nor types. Unlock that desktop or sign out of it. If you started VOCO over SSH, quit it and open it from the desktop you are using instead.";
+/// What VOCO says when such a login ended a dictation: the screen in front of
+/// the person may not have locked.
+const UNSURE_STOP: &str = "VOCO stopped listening because one of your desktops on this computer was locked or no longer in front, and VOCO can't tell whether it runs there.";
 pub const LOGIND_DENIED_DETAIL: &str = "The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
 /// A snap receives no session signals, so it reads its login this often. A
 /// locker's process tells nobody either, so VOCO looks for one as often while
@@ -486,6 +489,12 @@ impl Locker {
     fn bit(self) -> u8 {
         1 << self as u8
     }
+}
+
+/// What to say of a stop that `watch_lock` reports as `said`, where the
+/// renderer's own sentence, that the screen locked, may not be true.
+pub fn stop_detail(said: &str) -> Option<&'static str> {
+    (said == Locker::Unsure.label()).then_some(UNSURE_STOP)
 }
 
 /// The lockers that say the screen is locked, one bit each. The screen is
@@ -2416,6 +2425,10 @@ mod tests {
         say(&two, "IdleHint", true);
         assert_eq!(*stopped.borrow(), [Locker::Unsure]);
         assert_eq!(state.detail(), Some(UNSURE_DETAIL));
+        // Nor does a dictation it stopped say that the screen locked.
+        assert_eq!(stop_detail(Locker::Unsure.label()), Some(UNSURE_STOP));
+        assert_eq!(stop_detail(Locker::Logind.label()), None);
+        assert_eq!(stop_detail(LOCK_ASKED), None);
         // Both locked, and one unlocked: nothing is free yet.
         say(&two, "LockedHint", true);
         say(&one, "LockedHint", false);

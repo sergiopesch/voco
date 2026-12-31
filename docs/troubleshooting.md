@@ -136,6 +136,11 @@ console, and, with the `.deb` or RPM, when a tool such as swayidle or
 `loginctl lock-session` asks your session to lock. The words it hadn't typed are on the clipboard. Unlock, or
 come back to your session, and start again.
 
+Where VOCO can't tell which of your desktops it is on, any of them that locks
+stops it, and it says **VOCO stopped listening because one of your desktops on
+this computer was locked or no longer in front**. The shortcut then says what to
+do, as in [The shortcut does nothing](#the-shortcut-does-nothing).
+
 If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it
 sees and gives a lock script for any other.

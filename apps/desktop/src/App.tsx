@@ -364,7 +364,7 @@ export function App() {
   const runtimeConfigurationError = startupConfigError !== null;
   const canHandleHotkey =
     initComplete && config !== null && !runtimeConfigurationError;
-  const handleToggleRequest = useCallback(async (triggerId?: string, action?: DictationTriggerAction, stopSession?: string) => {
+  const handleToggleRequest = useCallback(async (triggerId?: string, action?: DictationTriggerAction, stopSession?: string, detail?: string) => {
     // A queued panel Stop must not cross into another capture or renderer.
     if (stopSession !== undefined) {
       if (triggerId !== "tray:stop" || action !== "stop" || runtimeStatusEpoch === null ||
@@ -465,9 +465,9 @@ export function App() {
       ).catch(() => {});
       return true;
     }
-    const stopped = toggle(triggerId, action);
+    const stopped = toggle(triggerId, action, undefined, detail);
     if (triggerId === "session:locked" && stopped) {
-      await showNotification("Dictation stopped", STOPPED_AT_LOCK).catch(() => {});
+      await showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {});
     }
     return true;
   }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle]);
