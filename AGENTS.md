@@ -1295,6 +1295,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
   window loads.
+- The journal never holds up a dictation, or a slow disk would take its first
+  words. The microphone opens while the journal still does, and words recognized
+  before then wait in memory. Stop gives the disk half a second to delete the
+  checkpoint; then the next dictation can start, also one a press during Stop
+  asked for. The deletion goes on by itself and notifies if it fails, and the
+  next journal opens after it.
+  The journal's commands wait for the disk outside the async runtime: with one
+  processor, one thread there answers every command of the window.
 - The journal is owner-only, bounded, local and text only, never audio. Keep
   earlier entries until the user discards them: at most five, the oldest evicted
   by a sixth. Without a checkpoint dictation continues and notifies. The state
@@ -1346,7 +1354,10 @@ and the update check. [The snap](#the-snap) lists its rules.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
-  `/usr/bin/voco`, not an earlier PATH entry.
+  `/usr/bin/voco`, not an earlier PATH entry. It moves the VOCO it starts out of
+  the terminal's systemd unit into one of VOCO's own
+  ([When memory runs out](docs/linux-packaging.md#when-memory-runs-out)), or VOCO
+  and the terminal's shell would end together.
 - **Install update** follows the installer's verification, in VOCO's own code:
   download the release's `voco_checksums.txt`, its signature and the one
   package for this system (the `.deb` where `apt-get` and `dpkg-query` exist,
@@ -1393,13 +1404,26 @@ and the update check. [The snap](#the-snap) lists its rules.
   Every Debian dependency needs its Fedora name in `DEBIAN_TO_FEDORA`
   (`scripts/rpm_package.py`), and the spec requires exactly those. The RPM's
   only scriptlet is `packaging/rpm/post.sh`, the same best-effort rule
-  application as the Debian `postinst`. It owns only VOCO's folders and the
+  application as the Debian `postinst`, which also has the systemd of everyone
+  signed in read the drop-ins below; Fedora's systemd does that for every
+  package. It owns only VOCO's folders and the
   shared ones no dependency creates, declares no weak dependencies or
   configuration files, and keeps automatic requires and provides off for the
   private speech runtime. `check-devops.sh` checks the spec and the mapping, and
   `verify-rpm-package.sh` the built package. CI's Debian 13 and Fedora 44 jobs
   install the dependencies by those names (`scripts/distro-dependencies.py`) and
   run the speech runtime there; hosted CI never builds a package.
+- GNOME, KDE Plasma, Cinnamon from 6.8 and Fedora's Sway put VOCO in a systemd unit
+  of its own, and systemd's default for a user's units, `OOMPolicy=stop`, ends the whole
+  unit once Linux's memory killer takes one of its processes: VOCO was gone
+  without a word where it would have replaced a lost speech worker or window
+  itself. The packages carry drop-ins with `OOMPolicy=continue` for exactly those
+  units ([When memory runs out](docs/linux-packaging.md#when-memory-runs-out)).
+  systemd takes the setting only from a unit's creator or its files, never for a
+  unit that runs, and a scope VOCO made for itself would lose the name the
+  desktop and `activation.rs` know it by. Their names follow the names of
+  `VOCO.desktop`, `voco-login.desktop` and the program: rename any of them and
+  `scripts/unit_drop_ins.py` together.
 
 ### The snap
 

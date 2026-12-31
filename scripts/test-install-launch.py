@@ -57,6 +57,17 @@ time.sleep(15)
             # private copy. Popen, detachment, guards and environment stay real.
             helper = helper.replace('app = "/usr/bin/voco"', f'app = {str(app)!r}', 1)
             helper = helper.replace('x11_root = Path("/tmp/.X11-unix")', f'x11_root = Path({str(x11)!r})', 1)
+            # The unit the installer runs in, and systemd's answer to a new one.
+            unit = root / 'cgroup'
+            owner = os.getuid() or 65534
+            unit.write_text(f'0::/user.slice/user-{owner}.slice/' + (
+                f'user@{owner}.service/app.slice/vte-spawn-fixture.scope' if case.startswith('terminal')
+                else 'session-2.scope') + '\n')
+            busctl, asked = root / 'busctl', root / 'units-asked'
+            busctl.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {asked}\nexit {int(case == "terminal-refused")}\n')
+            busctl.chmod(0o755)
+            for path, fixture in (('"/proc/self/cgroup"', unit), ('"/usr/bin/busctl"', busctl)):
+                helper = helper.replace(path, repr(str(fixture)), 1)
             env = {**os.environ, 'XDG_RUNTIME_DIR': str(runtime), 'WAYLAND_DISPLAY': 'wayland-fixture',
                    'DISPLAY': ':97.0', 'XDG_SESSION_TYPE': 'wayland', 'GDK_BACKEND': 'wayland',
                    'DBUS_SESSION_BUS_ADDRESS': f'unix:path={runtime}/bus', 'XAUTHORITY': str(root / 'authority'),
@@ -146,7 +157,8 @@ time.sleep(15)
                         os.kill(record['pid'], 0)  # The child outlives the installer shell.
                 if expected == 1:
                     self.assertIn('automatically', result.stdout)
-                return {'case': case, 'exit': result.returncode, 'elapsed': elapsed, 'record': record}
+                return {'case': case, 'exit': result.returncode, 'elapsed': elapsed, 'record': record,
+                        'units': asked.read_text().splitlines() if asked.exists() else []}
             finally:
                 if marker.exists():
                     record = json.loads(marker.read_text())
@@ -200,6 +212,19 @@ time.sleep(15)
         for case in ('exit-failure', 'missing-app'):
             with self.subTest(case=case):
                 self.run_launch(case)
+
+    def test_voco_leaves_the_terminals_unit_so_that_neither_ends_the_other(self):
+        # systemd ends all of a terminal's unit when Linux ends one of its processes
+        # for memory; the package keeps VOCO in units of this name.
+        for case in ('terminal', 'terminal-refused'):
+            with self.subTest(case=case):
+                started = self.run_launch(case)
+                pid = started['record']['pid']
+                self.assertEqual(len(started['units']), 1)
+                self.assertIn(f' StartTransientUnit ssa(sv)a(sa(sv)) app-VOCO-{pid}.scope fail ', started['units'][0])
+                self.assertIn(f' PIDs au 1 {pid} ', started['units'][0])
+        # The login session's own scope has no such rule, so VOCO stays there.
+        self.assertEqual(self.run_launch('wayland')['units'], [])
 
 
 if __name__ == '__main__':

@@ -7,8 +7,9 @@ export class CrashJournalCleanupError extends Error {
   constructor() { super("Temporary dictation text could not be deleted. VOCO will retry cleanup before the next recording."); }
 }
 
-/** One bounded, serialized checkpoint stream. A slow disk coalesces superseded
- * text; finish waits for the latest write before deleting the active journal. */
+/** One bounded, serialized checkpoint stream. Text that comes before the journal
+ * is open waits for it. A slow disk coalesces superseded text; finish waits for
+ * the latest write before deleting the active journal. */
 export class CrashJournal {
   private sequence = 0;
   private next: string | null = null;
@@ -16,13 +17,17 @@ export class CrashJournal {
   private opening: Promise<void> | null = null;
   private error: unknown = null;
   private closed = false;
+  /** Set once the journal is open. */
   private epoch: number | null = null;
   cleanupComplete = false;
   constructor(private readonly id: string) {}
-  async begin() {
+  /** Opens the journal once `earlier`, the end of the one before, is through. */
+  async begin(earlier: Promise<void> = Promise.resolve()) {
     this.opening = (async () => {
-      this.epoch = await invoke<number>("get_crash_journal_epoch");
-      await invoke("begin_crash_journal", { id: this.id, epoch: this.epoch });
+      await earlier;
+      const epoch = await invoke<number>("get_crash_journal_epoch");
+      await invoke("begin_crash_journal", { id: this.id, epoch });
+      this.epoch = epoch;
     })();
     await this.opening;
   }
@@ -39,9 +44,12 @@ export class CrashJournal {
     });
   }
   private async drain() {
+    if (this.epoch === null) await this.opening?.catch(() => {});
     while (this.next !== null) {
       const text = this.next;
       this.next = null;
+      // A journal that can't be opened keeps nothing, as begin has reported.
+      if (this.epoch === null) continue;
       await invoke("update_crash_journal", { id: this.id, epoch: this.epoch, sequence: ++this.sequence, text });
     }
   }

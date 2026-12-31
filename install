@@ -1673,10 +1673,30 @@ try:
 except OSError:
     skip("The desktop display is unavailable. Open VOCO from your desktop.")
 
+
+def leave_the_terminal(pid):
+    # A terminal's programs share its systemd unit. When memory runs out and Linux
+    # ends one of them, such as VOCO's speech recognition, systemd ends all the
+    # rest, the shell too. So give VOCO a unit of its own, as the desktop does,
+    # under a name the package has a drop-in for. The login session's own scope
+    # has no such rule. Without the move VOCO runs all the same.
+    try:
+        if f"/user@{owner}.service/" not in Path("/proc/self/cgroup").read_text():
+            return
+        subprocess.run(["/usr/bin/busctl", "--user", "--timeout=2", "--", "call", "org.freedesktop.systemd1",
+                        "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager", "StartTransientUnit",
+                        "ssa(sv)a(sa(sv))", f"app-VOCO-{pid}.scope", "fail", "2", "PIDs", "au", "1", str(pid),
+                        "CollectMode", "s", "inactive-or-failed", "0"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 app = "/usr/bin/voco"
 try:
     process = subprocess.Popen([app], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+    leave_the_terminal(process.pid)
     try:
         result = process.wait(timeout=0.35)
     except subprocess.TimeoutExpired:

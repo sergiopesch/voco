@@ -286,10 +286,11 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 
 - `udev/70-voco-uinput.rules` — The `uaccess` rule that gives the user of the active local session access to `/dev/uinput`.
 - `udev/voco-uinput.conf` — Loads the `uinput` module at boot, from `/usr/lib/modules-load.d/`.
+- `systemd/voco-scope.conf`, `systemd/voco-service.conf` — The drop-ins that keep VOCO when memory runs out and Linux ends one of its processes, for a scope and for a service. `scripts/unit_drop_ins.py` names the units.
 - `ibus/voco.xml`, `ibus/voco-ibus-engine` — IBus component and engine launcher.
 - `chromium/com.voco.exact_field.json` — Native messaging host manifest.
 - `tauri/VOCO.desktop`, `tauri/com.sergiopesch.voco.metainfo.xml` — Desktop entry and AppStream metadata.
-- `debian/postinst.py.in` — The Debian package's only maintainer action: repairs group-writable VOCO directories to 0755 and applies the `/dev/uinput` rule.
+- `debian/postinst.py.in` — The Debian package's only maintainer action: repairs group-writable VOCO directories to 0755, applies the `/dev/uinput` rule, and has the systemd of everyone signed in read the drop-ins.
 - `rpm/voco.spec.in` — The Fedora RPM's spec template: the Fedora requirements, no build stages, and the payload and dependency-generator settings.
 - `rpm/post.sh` — The RPM's only scriptlet: applies the `/dev/uinput` rule, as the Debian `postinst` does.
 - `polkit/com.sergiopesch.voco.update.policy` — The polkit action that lets `pkexec` run only `voco-update-helper`, always with an administrator's password.
@@ -308,6 +309,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `package-nvidia.py` — Turns the base package into the complete one: speech runtime, notices, documentation and the maintainer script. With `--rpm` and `--snap`, it also builds the Fedora RPM and the strict snap from the same staged tree.
 - `rpm_package.py` — Renders the RPM spec for the staged tree and runs rpmbuild, and holds the RPM checks: scriptlets, folder ownership, requirements, and file and dependency parity with the Debian package.
 - `snap_package.py` — Copies the staged tree's snap payload, renders the snap recipe with the store listing from the metainfo and runs snapcraft, and holds the snap checks: the recipe's reviewed lines, the built metadata, the wrappers, library resolution and file parity with the Debian package.
+- `unit_drop_ins.py` — Names the units desktops start VOCO in and their drop-ins, and checks them in an unpacked package.
 - `package-gnome-panel.py` — Builds a reproducible companion zip.
 - `provision-ci-speech.sh` — Copies the speech payload of a checksum-pinned published package into `runtime/speech/` for CI.
 - `check-privacy.sh` and `privacy/` — Run a release build in a pinned container, offline and online, trace its network calls and DNS, and judge them (`privacy/analyze.py`, tested by `test-check-privacy.py`).
@@ -381,6 +383,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test-dictation-renderer.mjs`, `test-microphone-app-renderer.mjs`, `test-english-spelling-renderer.mjs`, `test-my-words-renderer.mjs`, `test-setup-words-renderer.mjs`, `test-update-checks-renderer.mjs`, `renderer-fixture.mjs`, `test-brand-motion.mjs`, `audio-worklet-capture.test.mjs` — Renderer and AudioWorklet.
 - `test-speech-package.py`, `test-speech-worker.py`, `test-audio-continuity.py` — Speech packaging and worker pipes.
 - `test-rpm-package.py` — The RPM's file list, spec, header policy and parity checks; with rpmbuild installed, a real build.
+- `test-unit-drop-ins.py` — Each unit a desktop starts VOCO in keeps VOCO when Linux ends one of its processes, by systemd's rule for finding drop-ins.
 - `test-snap-package.py` — The snap's payload, store listing, recipe and build command, and each of its checks against deliberate mistakes.
 - `test-snap-dbus-probe.py` — What a strict snap's `dbus` slot allows, with the probe snap in `fixtures/snap-dbus-probe`: an unconfined caller's pending call answered, the snap's own calls to it refused.
 - `test-model-tokenizer.py` — The tokenizer graft adds one metadata entry, keeps every tensor byte, fetches one bounded range and replaces a model only with the pinned result.
