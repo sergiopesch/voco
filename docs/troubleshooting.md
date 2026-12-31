@@ -246,6 +246,7 @@ the rest of the recording:
 | The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
 | Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
 | Recognition revised words it had already given | Start again. |
+| Speech recognition stopped unexpectedly, or couldn't start | Start again: VOCO loads its speech model again. If that keeps failing, see [The tray says Speech model needs attention](#the-tray-says-speech-model-needs-attention). |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |
 
 The words VOCO already typed stay in your app. When recognition fell behind

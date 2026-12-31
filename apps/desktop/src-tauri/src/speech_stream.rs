@@ -288,6 +288,22 @@ fn readiness_after(
     }
 }
 
+/// What a failed request says to the person, whose notification shows it. The
+/// reason itself names VOCO's parts and stays in the logs. The processor's
+/// message is already written for them.
+fn told(op: &str, error: String) -> String {
+    if crate::performance::worker_error_code(&error) == "processor_unsupported" {
+        return error;
+    }
+    log::warn!("Speech recognition failed at {op}: {error}");
+    if op == "start" {
+        "Speech recognition couldn't start. Close programs you don't need, then try again. If that doesn't help, install VOCO again."
+    } else {
+        "Speech recognition stopped unexpectedly. Start again."
+    }
+    .into()
+}
+
 #[tauri::command]
 pub async fn speech_stream(app: tauri::AppHandle, request: Value) -> Result<Value, String> {
     if request["op"] == "quality" {
@@ -326,7 +342,7 @@ pub async fn speech_stream(app: tauri::AppHandle, request: Value) -> Result<Valu
     if (op == "start" && result.is_err()) || op == "finish" || op == "cancel" {
         crate::update_install::session_ended(&session);
     }
-    result
+    result.map_err(|error| told(&op, error))
 }
 #[cfg(test)]
 mod tests {
@@ -560,6 +576,25 @@ mod tests {
         }
         let unsupported = Err(crate::processor::tests::LACKS_F16C.to_string());
         assert_eq!(readiness_after("start", &unsupported), None);
+    }
+
+    #[test]
+    fn a_failure_tells_the_person_what_to_do_and_names_no_part_of_voco() {
+        for reason in [
+            "worker closed output",
+            "worker lost",
+            "worker response timed out",
+            "worker warm-up timed out",
+            "VOCO_STREAM_WORKER must name an absolute local file",
+        ] {
+            for (op, advice) in [("start", "try again"), ("push", "Start again.")] {
+                let message = told(op, reason.into());
+                assert!(message.contains(advice), "{message}");
+                assert!(!message.contains("worker") && !message.contains('_'));
+            }
+        }
+        let unsupported = crate::processor::tests::LACKS_F16C;
+        assert_eq!(told("start", unsupported.into()), unsupported);
     }
 
     #[test]

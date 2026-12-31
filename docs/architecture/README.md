@@ -141,7 +141,8 @@ that long to read the model, and 10 seconds for each response, and a response li
 may be at most 1 MiB. VOCO warms the worker at startup before it reports ready.
 Every session start then sets the model's status in the tray and the panel
 again, since it loads the model when no worker has it: **Speech model needs
-attention** goes as soon as a start works.
+attention** goes as soon as a start works. A failed request's reason names
+VOCO's parts, so it stays in the logs, and the person reads what to do instead.
 The runtime needs AVX2, FMA and F16C, so `processor.rs` reads the first
 `flags` line of `/proc/cpuinfo` once. When one is missing, no worker starts:
 startup notifies once, the tray and panel read **Processor not supported**, and
