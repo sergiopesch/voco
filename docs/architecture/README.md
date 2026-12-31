@@ -831,6 +831,9 @@ connects to PipeWire, which settles what a snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
 connected, then connects, and the next recording works without a restart.
+Where the list has no default microphone, `useNativeCaptureSettings` asks
+`microphone_access` too: a plug taken away while VOCO runs is named as the
+reason, and a chosen microphone stays chosen until the list is back.
 In an X11 session, a snap that couldn't record when it started asks the sound
 server nothing and leaves the recording to its window. WebKit lists its
 microphones once, through its own PipeWire connection, so there a plug
