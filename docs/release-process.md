@@ -52,7 +52,9 @@ that differs; `npm run rehearse:release` checks the installer's tag.
   limits. The GitHub release links to this file at the tag, and the assembler
   stops without it. If `integrations/chromium/background.js` changed, its
   upgrade steps tell people with the Chromium extension to choose **Reload** at
-  `chrome://extensions`: Chromium runs the earlier file until they do.
+  `chrome://extensions`, then to load the pages where they use it again:
+  Chromium runs the earlier file until they do the first, and `Alt+Shift+V` does
+  nothing in a page where the extension was on until they do the second.
 - Add a `## [<version>] - <date>` section at the top of [CHANGELOG.md](../CHANGELOG.md),
   with its compare link at the bottom.
 - Put a `<release version="<version>" date="<date>">` element with a short

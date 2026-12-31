@@ -133,6 +133,9 @@ the window and holds each Stop until the window acknowledges it.
   person reloads the extension at `chrome://extensions`. It reads `content.js`
   from the folder each time, so a new one must work with an earlier
   `background.js`.
+- A page where the extension was on when it was reloaded keeps the earlier
+  `content.js`, which can't reach VOCO any more but still takes `Alt+Shift+V`,
+  though a click on the button shows **ON**. It must be loaded again.
 - `beforeinput` and `input` are untrusted events, so editors that need trusted
   events or rich text don't work, and undo may not remove dictated text.
 - The page can read what VOCO writes, as it can read typing, and eligibility
