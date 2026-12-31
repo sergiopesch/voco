@@ -682,11 +682,15 @@ fn restore_hotkey(
     }
 }
 
+/// The settings in the file. A shortcut VOCO can't use there is an error, but not
+/// for a window that reads them `to_change` another one, as a save doesn't mind it.
 #[tauri::command]
-fn get_config() -> Result<ConfigSnapshot, String> {
+fn get_config(to_change: bool) -> Result<ConfigSnapshot, String> {
     let _guard = config_writer()?;
     let config = AppConfig::load().map_err(|error| error.to_string())?;
-    validate_loaded_config(&config)?;
+    if !to_change {
+        validate_loaded_config(&config)?;
+    }
     Ok(ConfigSnapshot {
         revision: CONFIG_REVISION.load(Ordering::SeqCst),
         config,
@@ -1814,7 +1818,7 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             if refresh_shortcut_config(
                 &mut shortcut_config,
                 CONFIG_REVISION.load(Ordering::SeqCst),
-                get_config,
+                || get_config(false),
             )
             .is_err()
             {

@@ -736,8 +736,8 @@ export function App() {
     );
   }, [configLoaded, settleLaunchDiagnostics]);
 
-  const refreshAuthoritativeConfig = useCallback(async () => {
-    const snapshot = await getConfig();
+  const refreshAuthoritativeConfig = useCallback(async (toChange = false) => {
+    const snapshot = await getConfig(toChange);
     applyAuthoritativeConfig(snapshot);
     return snapshot.config;
   }, [applyAuthoritativeConfig]);
@@ -809,7 +809,7 @@ export function App() {
       const operation = configSaveQueueRef.current.then(async () => {
         try {
           // The file may have changed since this window read it, as by hand.
-          const changes = typeof patch === "function" ? patch(await refreshAuthoritativeConfig()) : patch;
+          const changes = typeof patch === "function" ? patch(await refreshAuthoritativeConfig(true)) : patch;
           const authoritativeSnapshot = await saveConfigPatch(changes);
           applyAuthoritativeConfig(authoritativeSnapshot);
           if (configSaveRequestVersionRef.current === requestVersion) {

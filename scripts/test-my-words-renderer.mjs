@@ -32,6 +32,11 @@ try {
     await page.addInitScript(() => {
         window.config = { ...window.config, ...JSON.parse(new URLSearchParams(location.search).get('config') || '{}') };
         window.saves = [];
+        // Rust refuses a file with a shortcut VOCO can't use, but not to change another setting.
+        window.nativeHandlers.getConfig = ([toChange]) => {
+            if (window.config.hotkey === 'Banana' && !toChange) throw new Error('"Banana" isn\'t a shortcut VOCO can use.');
+            return { revision: 1, config: window.config };
+        };
         window.nativeHandlers.saveConfigPatch = ([patch]) => {
             if (window.failNextSave) {
                 window.failNextSave = false;
@@ -275,6 +280,12 @@ try {
     await page.getByRole('button', { name: 'Remove Siobhán', exact: true }).click();
     await page.waitForFunction(() => window.saves.length === 3);
     assert.deepEqual(await saved(), [['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne'], []]);
+    // A shortcut VOCO can't use, written into the same file, stops no word.
+    await page.evaluate(() => { window.config = { ...window.config, hotkey: 'Banana' }; });
+    await inFile(['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne', 'Ifeoma']);
+    await add('Yam');
+    await page.waitForFunction(() => window.saves.length === 4, null, { timeout: 5000 });
+    assert.deepEqual(await saved(), [['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne', 'Ifeoma', 'Yam'], []]);
     results.push({ case: 'the-file-changes-while-the-page-shows-it', passed: true });
 
     // However long such a list is, the page shows no more than dictation can
