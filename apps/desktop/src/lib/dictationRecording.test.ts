@@ -326,6 +326,27 @@ it.each(["onboarding:test", "words:check"])("says so for a recording that only V
   }
 });
 
+it("gives a failed voice test one piece of advice, the failure's own", async () => {
+  const h = harness();
+  const reason = "The speech model is still loading. Wait a minute, then start again.";
+  let answered = false;
+  ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+    if (command !== "speech_stream") return undefined;
+    if (args?.request?.op === "start") { answered = true; throw new Error(reason); }
+    return { ...args?.request, mode: "append-only", text: null };
+  });
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+    descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+  } as unknown as NativeCaptureSession);
+  await h.startRecording("onboarding:test");
+  await vi.waitFor(() => expect(answered && h.setError.mock.calls.length).toBeTruthy());
+  // Setup itself says to finish the test, and offers Test again after that.
+  expect(h.setError).toHaveBeenLastCalledWith(`Voice test paused: ${reason}`);
+  await h.stopRecording();
+  expect(h.setError).toHaveBeenLastCalledWith(`Voice test stopped: ${reason}`);
+});
+
 it("copies the words a recognition failure left untyped, then reports the interruption", async () => {
   const h = harness();
   h.recordingWith(() => Promise.reject(new RecognitionFailure(new Error("worker response timed out"), "rest of the words", false)));

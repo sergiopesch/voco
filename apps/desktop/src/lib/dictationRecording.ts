@@ -573,7 +573,9 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         }, (error, kind) => {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
           traceDictationEvent("dictation_desktop_stream_failed").catch(() => {});
-          if (onboardingTest) setError(`Voice test paused: ${sentence(error.message)} Finish test, then try again.`);
+          // The reason may say what to do itself, and setup's own line and button
+          // say to finish the test and test again.
+          if (onboardingTest) setError(`Voice test paused: ${sentence(error.message)}`);
           else if (localTest) setError(`VOCO couldn't check that: ${sentence(error.message)}`);
           else if (sessionRef.current.phase === "recording") {
             if (kind === "delivery") {
@@ -799,7 +801,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       await finishJournal().catch(failure => { cleanupFailure = failure; });
       traceDictationEvent("dictation_desktop_stream_failed").catch(() => {});
       interruptRecording(cleanupFailure ? errorMessage(cleanupFailure) : cancelledRef.current ?? (useStore.getState().dictationPurpose === "onboarding"
-        ? `Voice test stopped: ${sentence(errorMessage(error))} You can try the test again.`
+        ? `Voice test stopped: ${sentence(errorMessage(error))}`
         : sentence(errorMessage(error))));
     }
   }
