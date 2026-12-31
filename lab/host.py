@@ -858,6 +858,9 @@ def layout():
     under("Super+X with Russian first and English second", ["ru", "us"], "meta_l+x")
     control("with Russian first and English second", "meta_l+y")
     under("Super+X with Russian alone", ["ru"], "meta_l+x")
+    if DE == "gnome" and SESSION == "wayland" and LAB["distro"] == "ubuntu2404" and not SNAP: # Its input method takes Super with a letter first; the guide names Alt+D.
+        swap = lambda a, b: (quit_voco(), me(f"sed -i 's/\"hotkey\": \"{a}\"/\"hotkey\": \"{b}\"/' {CONFIG}/config.json"), start_voco(), open_terminal())
+        set_(["us"]); swap("Super+X", "Alt+D"); time.sleep(4); under("Alt+D with Russian alone, which the guide recommends there", ["ru"], "alt+d"); set_(["us"]); swap("Alt+D", "Super+X"); time.sleep(4)
     if DE == "gnome":
         set_(["us", "ru"]); time.sleep(3); b = terminal_text(); q.chord("meta_l+spc"); time.sleep(2); q.chord("x"); time.sleep(.6); log("after Super+Space the X key types", repr(terminal_text()[len(b):]))
         good("layout: Super+X with English first, after switching to Russian") or good("layout: Super+X with English first, after switching to Russian, second try"); control("with English first, after switching to Russian", "meta_l+y"); stop_now()
