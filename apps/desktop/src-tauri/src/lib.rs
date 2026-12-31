@@ -2285,8 +2285,8 @@ fn install_socket_cleanup_signal_handler() {
                 continue;
             }
 
-            native_capture_commands::shutdown();
             crash_recovery::clean_exit();
+            native_capture_commands::shutdown();
             cleanup_socket_files();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
@@ -3196,9 +3196,9 @@ pub fn run() -> Result<(), String> {
         .map_err(|error| error.to_string())?
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                crash_recovery::clean_exit();
                 #[cfg(target_os = "linux")]
                 portal_keys::end();
-                crash_recovery::clean_exit();
                 performance::shutdown();
                 native_capture_commands::shutdown();
                 app.state::<ibus_shortcut::IbusShortcutService>()

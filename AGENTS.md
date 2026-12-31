@@ -92,8 +92,9 @@ setup and pull requests.
   no switch, and it and setup's last screen give the line to add to the
   compositor's configuration and never say VOCO starts by itself. The entry is
   kept all the same.
-- A normal session keeps nothing. Review only holds text that survived a crash, or
-  that a Stop could neither paste nor copy.
+- A normal session keeps nothing. Review only holds text of a dictation that VOCO
+  ended in the middle of, by a crash, Quit VOCO, a sign-out or a signal, or that a
+  Stop could neither paste nor copy.
 
 ## Architecture
 
@@ -1100,9 +1101,16 @@ and the update check. [The snap](#the-snap) lists its rules.
 
 - Normal completion and handled failures clear text and audio and delete the
   active checkpoint; they never expose a saved transcript.
-- Only an earlier unexpected exit, a replaced renderer, or a Stop or a
+- Only an earlier exit during a dictation, a replaced renderer, or a Stop or a
   recognition failure that could neither paste nor copy its remainder, puts
   text into Review. Review never opens, pastes or retries by itself.
+- An orderly exit (Quit VOCO, SIGTERM, SIGINT) keeps a running dictation as a
+  crash does: words the app hasn't taken are nowhere else, and a sign-out ends
+  VOCO by a signal or by its display going away, whichever comes first.
+  `clean_exit` leaves the active entry for the next start to move to Review, and
+  deletes one without words or whose dictation is over. It runs before the
+  microphone stops, and nothing changes the journal after it: stopping the
+  microphone interrupts the dictation, and an interruption deletes its entry.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
   in five minutes. `renderer_replaced` runs on every main page load and on a
   refused reload: toggles wait for the next renderer, the active entry moves to
