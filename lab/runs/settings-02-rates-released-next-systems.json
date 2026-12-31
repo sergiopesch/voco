@@ -1,0 +1,15 @@
+{
+ "about": "Settings, files and My words, second round on three computers. Every scenario of the first round again with its wrong assumptions corrected (Fedora's Settings was never pressed: its accessibility names buttons differently). New: how often a shortcut pressed while the settings can't be read comes back later by itself (after Retry, after Reset, with and without the press), on this branch and on the published 2026.0.82; a link to nothing, 105 to 20,000 words written by hand and hand edits while Settings is open; folders left open to everyone, umask 000, XDG folders and a HOME with spaces and other letters, unwritable or relative; the update check against a stand-in GitHub that refuses, stalls, sends a sign-in page or can't be found; ten languages of the desktop; an autostart folder that can't be written; shortcuts the desktop itself holds.",
+ "defaults": {"minutes": 118},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland, settings", "distro": "fedora44", "session": "wayland", "packages": "dbus-tools",
+   "scenarios": ["settings_tour", "settings_words", "settings_files", "settings_known", "settings_edit", "settings_places", "settings_updates"],
+   "params": {"settings_known": {"times": 6}}},
+  {"name": "Ubuntu 26.04 GNOME Wayland, settings, then the published release", "distro": "ubuntu2604", "session": "wayland", "packages": "dbus-bin",
+   "scenarios": ["settings_tour", "settings_words", "settings_files", "settings_places", "settings_locales", "settings_edit", "settings_known"],
+   "params": {"settings_known": {"times": 6, "package": "released"}}},
+  {"name": "Debian 13 GNOME X11, settings", "distro": "debian13", "session": "x11", "packages": "dbus-bin",
+   "scenarios": ["settings_tour", "settings_known", "settings_updates", "settings_files", "settings_words", "settings_locales", "settings_edit", "settings_places"],
+   "params": {"settings_known": {"times": 6}}}
+ ]
+}

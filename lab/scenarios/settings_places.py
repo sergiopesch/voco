@@ -25,7 +25,7 @@ def umask_zero():
     L.me("grep -i umask /proc/$(pgrep -x voco | head -1)/status", quiet=False)
     owner_only("umask 000, first run: the settings and state VOCO creates are the owner's alone")
     # 2. Files someone left open to everyone.
-    S.stop_voco(); S.bash(f"mkdir -p {C} {STATE}; cd {C}; printf '%s' '{GOOD}' > config.json; touch config.json.last update-cache.json; chmod 666 config.json config.json.last update-cache.json; chmod 777 .; chmod -R a+rwX {STATE}")
+    S.stop_voco(); S.bash(f"mkdir -p {C} {STATE}; cd {C}; rm -rf {STATE}/performance; printf '%s' '{GOOD}' > config.json; touch config.json.last update-cache.json; chmod 666 config.json config.json.last update-cache.json; chmod 777 .; chmod -R a+rwX {STATE}")
     before = listing()
     S.start_voco(umask="0000"); time.sleep(3)
     owner_only("umask 000, files left open to everyone: a start closes the settings and state again")
@@ -106,6 +106,8 @@ def places():
     L.check("XDG_CONFIG_HOME unwritable: VOCO says its settings need attention rather than run on settings it cannot keep", any("need attention" in (r["text"] + r["name"]) for r in got) or None, f"microphone at the shortcut={rec}; nothing in ~/.config/voco: {L.me('ls ~/.config/voco 2>&1')[1][:120]}; window: {S.said(got)[:500]}")
     place("XDG_STATE_HOME where the person may not write", {"XDG_STATE_HOME": "/opt/lab-ro"}, f"rm -rf {C} {STATE}", seed="/home/tester/.config/voco", root_prep=ro, expect_files=([], ["/opt/lab-ro/"]))
     place("XDG_DATA_HOME where the person may not write", {"XDG_DATA_HOME": "/opt/lab-ro"}, f"rm -rf {C} {STATE}", seed="/home/tester/.config/voco", root_prep=ro, expect_files=([], ["/opt/lab-ro/"]))
+    L.check("XDG_DATA_HOME where the person may not write: VOCO runs, or tells the person why it can't", bool(L.voco_pid()) or "VOCO" in S.notices(), f"running={L.voco_pid()}; told: {S.notices()[-300:]!r}; {L.voco_log(8)[-500:]}")
+    place("XDG_CACHE_HOME where the person may not write", {"XDG_CACHE_HOME": "/opt/lab-ro"}, f"rm -rf {C} {STATE}", seed="/home/tester/.config/voco", root_prep=ro, expect_files=([], ["/opt/lab-ro/"]))
     pid, new, _ = place("a relative XDG_CONFIG_HOME and XDG_STATE_HOME, which the XDG rules say to ignore", {"XDG_CONFIG_HOME": "relative/config", "XDG_STATE_HOME": "relative/state"}, f"rm -rf {C} {STATE} ~/relative /relative 2>/dev/null",
                         seed="/home/tester/.config/voco", expect_files=([], ["relative/"]))
     place("an empty XDG_CONFIG_HOME, which the XDG rules say to ignore", {"XDG_CONFIG_HOME": "", "XDG_STATE_HOME": ""}, f"rm -rf {C} {STATE} ~/relative", seed="/home/tester/.config/voco", expect_files=(["~/.local/state/voco/"], []))

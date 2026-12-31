@@ -32,7 +32,7 @@ def one(loc, have):
         L.close_terminal()
     if S.open_settings("My words"):
         got = S.rows(); n = next((r["text"] for r in got if r["text"].endswith(" of 100")), "")
-        listed = [r["name"][len("Remove "):] for r in got if r["role"] == "push button" and r["name"].startswith("Remove ")]
+        listed = S.listed()
         L.check(f"{label}: Settings lists the entries as the file holds them", listed == WORDS, f"{n!r} {listed}")
         for text in ("ISTANBUL", "illustration", "dowson"):
             S.fill("Word or name*", text); S.press("Add", "push button", 0, 2.5); time.sleep(1.1); now = (S.read_config() or {}).get("myWords") or []

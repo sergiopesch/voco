@@ -2,7 +2,7 @@
 downloaded unless the person chooses Install update. GitHub's names are pointed at a stand-in inside the computer
 (/etc/hosts, a certificate authority of the lab in the system's trust), which answers as told and records every
 request it gets: which name, which path, which headers. Nothing leaves the computer."""
-import json, time
+import json, re, time
 import vmlib as L
 import scenarios.settings_common as S
 
@@ -44,8 +44,9 @@ class H(http.server.BaseHTTPRequestHandler):
         if mode == "beta": return self.send(200, json.dumps([release("voco.2099.2.1-beta.1", True), release("voco." + VERSION)]).encode())
         if mode == "hostile":
             evil = [release("voco.2099.1.1/../../evil"), release("voco.2099.1.1\nx"), release("v2099.1.1"), release("VOCO.2099.1.1"), release("voco.2099.1.1" + "9" * 80),
-                    {"tag_name": 5, "draft": False, "prerelease": False}, None, "voco.2099.1.1", release("voco.2099.9.9", name="<img src=x onerror=alert(1)><script>document.title='pwned'</script>" + "A" * 5000)]
+                    {"tag_name": 5, "draft": False, "prerelease": False}, None, "voco.2099.1.1"]
             return self.send(200, json.dumps(evil).encode())
+        if mode == "markup": return self.send(200, json.dumps([release("voco.2099.9.9", name="<img src=x onerror=alert(1)><script>document.title='pwned'</script>" + "A" * 5000)]).encode())
         if mode == "403": return self.send(403, b'{"message":"API rate limit exceeded for 203.0.113.7. (But here\'s the good news: Authenticated requests get a higher rate limit.)","documentation_url":"https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting"}')
         if mode == "500": return self.send(500, b"<html>Unicorn!</html>", "text/html")
         if mode == "html": return self.send(200, b"<html><body>Sign in to the hotel's Wi-Fi to continue</body></html>", "text/html")
@@ -109,6 +110,8 @@ def status(got=None):
     got = got if got is not None else S.rows()
     return " / ".join(r["text"] for r in got if r["role"] == "status bar" and r["text"])
 def checking(got=None): return any(r["role"] == "push button" and r["name"].startswith("Checking") for r in (got if got is not None else S.rows()))
+# What a browser engine says of its own errors: no person should have to read these in Settings.
+ENGINE = re.compile(r"load failed|json|unexpected|expected pattern|syntaxerror|typeerror|undefined|not an object|iterable|is not a function|cancelled", re.I)
 def cache(): return L.me(f"cat {S.C}/update-cache.json 2>&1 | head -c 600")[1]
 
 
@@ -159,14 +162,18 @@ def body(P):
 
     # 3. GitHub wrong, slow or hostile: each check must end with a plain reason and leave the button usable.
     if not S.open_settings("Updates"): return L.check("Updates: Settings opens", False)
+    reasons = {}
     for m, what, limit in (("403", "GitHub refuses (rate limit)", 12), ("500", "GitHub fails", 12), ("html", "a sign-in page answers instead of GitHub", 12), ("empty", "an empty answer", 12),
                            ("object", "an answer that is no list", 12), ("cut", "an answer cut off", 12), ("redirect", "a redirect elsewhere", 12), ("reset", "a connection closed at once", 12),
                            ("hostile", "release names that are no VOCO releases", 12), ("huge", "a 30 MB answer", 40), ("slow-headers", "a server that never answers", 25), ("current", "the installed release is the latest", 12)):
-        mode(m); took, said = check_now(what, limit + 20); got = requests()
+        mode(m); took, said = check_now(what, limit + 20); got = requests(); reasons[what] = said
         ok = took is not None and took <= limit + 3 and bool(said) and only_the_check(got) and "pwned" not in json.dumps(S.rows()) and not any(r["name"] == "Install update" for r in S.rows())
         L.check(f"Updates: {what}: the check ends with a reason, offers nothing and downloads nothing", ok, f"{'never ended' if took is None else f'{took:.0f} s'}; Settings says: {said!r}; requests {brief(got)}")
         if took is None:
             L.q.shot("updates-stuck-" + m); S.stop_voco(); L.me(f"rm -f {S.C}/update-cache.json"); S.restore({"automaticUpdateChecks": False}); S.open_settings("Updates")
+    mode("markup"); took, said = check_now("a real release whose title is markup"); got = S.rows()
+    L.check("Updates: a release whose title is markup is offered by its version alone", "2099.9.9" in said and "pwned" not in json.dumps(got) and "<img" not in json.dumps(got), f"{said!r}; {S.said(got)[-300:]}")
+    mode("current"); check_now("the installed release again")
     L.check("Updates: after all of it VOCO's window is its own page still", any(r["name"] == "Check for updates" for r in S.rows()), status())
 
     # 4. The answer's headers arrive, then nothing more.
@@ -182,7 +189,14 @@ def body(P):
 
     # 5. GitHub unreachable: nothing listens.
     L.sh("systemctl stop lab-gh"); took, said = check_now("GitHub unreachable", 30)
+    L.q.shot("updates-unreachable"); reasons["GitHub unreachable"] = said
     L.check("Updates: GitHub unreachable: the check ends with a reason", took is not None and took < 20 and bool(said), f"{took}; {said!r}")
+    L.sh("cp /etc/hosts /tmp/lab-hosts; cp /etc/nsswitch.conf /tmp/lab-nsswitch; sed -i '/lab-standin/d' /etc/hosts; sed -i 's/^hosts:.*/hosts: files/' /etc/nsswitch.conf")
+    try: L.log("without names:", L.me("getent hosts api.github.com || echo none")[1]); took, said = check_now("no name server", 40); reasons["no network"] = said
+    finally: L.sh("cat /tmp/lab-nsswitch > /etc/nsswitch.conf; cat /tmp/lab-hosts > /etc/hosts")
+    L.check("Updates: no name can be looked up (no network): the check ends with a reason", took is not None and took < 25 and bool(said), f"{took}; {said!r}")
+    raw = {k: v for k, v in reasons.items() if ENGINE.search(v)}
+    L.check("Updates: every reason is in VOCO's own words, none is the browser engine's", not raw, f"the engine's own: {json.dumps(raw, ensure_ascii=False)} | all: {json.dumps(reasons, ensure_ascii=False)}")
     L.sh(f"systemd-run -q --unit=lab-gh python3 /root/lab-gh/server.py {L.VERSION}; sleep 1.5")
 
     # 6. The beta channel, then Install update against a GitHub whose files are not VOCO's.

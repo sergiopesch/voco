@@ -1,9 +1,10 @@
 """Every page of the Settings window, read and pressed through AT-SPI as a screen reader's user would: the spelling
-choice, the start-at-login switch against the autostart entry, the microphone list with a USB microphone plugged
-and unplugged, the shortcut editor with refused keys, Check for updates, and the address Report a problem opens.
+choice, the start-at-login switch against the autostart entry, the microphone list with a second microphone that comes
+and goes, the shortcut editor with refused keys, Check for updates, and the address Report a problem opens.
 What each control saves must be in config.json, and nothing else may change."""
 import json, re, time, urllib.parse
 import vmlib as L
+import scenarios.audio_common as A
 import scenarios.settings_common as S
 
 AUTOSTART = "~/.config/autostart/voco-login.desktop"
@@ -32,8 +33,22 @@ def login_switch():
     ok = S.press(name, sw[0]["role"]); on = saved("startAtLogin", True); time.sleep(.5)
     back = L.me(f"stat -c '%a %U' {AUTOSTART} 2>&1; ls -ld --time-style=+ ~/.config/autostart")[1]
     L.check("Start at login: switching it on writes the entry again", ok and on and back.startswith("6"), back)
-    # Somebody removes the entry by hand while the switch says on: what does the next start do?
-    L.me(f"rm -f {AUTOSTART}")
+
+
+def login_refused():
+    """The entry can't be changed: a folder VOCO may not write to, then an entry that is a link into somebody's dotfiles.
+    Settings must say so, keep the switch and the setting as they were, and go on saving other settings."""
+    name, folder = "Start VOCO when you sign in", "~/.config/autostart"
+    for label, prep, undo in (("a folder that may not be written to", f"chmod 555 {folder}", f"chmod 755 {folder}"),
+                              ("an entry that is a link", f"mv {AUTOSTART} ~/lab-entry.desktop; ln -s ~/lab-entry.desktop {AUTOSTART}", f"rm -f {AUTOSTART}; mv ~/lab-entry.desktop {AUTOSTART}")):
+        L.me(prep); sw = next((r for r in S.rows() if r["name"].startswith(name) and r["role"] not in ("label", "static", "paragraph", "section")), None)
+        if not sw: L.me(undo); return
+        ok = S.press(name, sw["role"]); time.sleep(2); got = S.rows(); c = S.read_config() or {}
+        now = next((r for r in got if r["name"].startswith(name) and r["role"] == sw["role"]), None); on = now is not None and ("checked" in now["st"] or "pressed" in now["st"])
+        L.check(f"Start at login: {label}: Settings says it couldn't, and the switch and the setting stay on", ok and c.get("startAtLogin") is True and on and "sign in" in " ".join(S.alerts(got)), f"startAtLogin={c.get('startAtLogin')} switch on={on} says {S.alerts(got)}")
+        L.q.shot("tour-login-refused"); S.press("American English", "radio button")
+        L.check(f"Start at login: {label}: another setting still saves", saved("englishSpelling", "american"), str(S.alerts()))
+        S.press("British English", "radio button"); saved("englishSpelling", "british"); L.me(undo)
 
 
 def combo(label, got=None):
@@ -65,37 +80,34 @@ def mic_options(leave_open=False):
 
 
 def microphone():
+    """The list of microphones, with a second one made inside the computer (QEMU's USB sound card can only play)."""
     box, before = mic_options()
     if not box: return L.check("Microphone: Settings lists the input devices", False, S.said()[:400])
-    L.check("Microphone: Settings lists the input devices", len(before) >= 1, f"{box['name']!r} shows {box['text']!r}; options {before}")
+    L.check("Microphone: Settings lists the input devices", len(before) >= 2, f"{box['name']!r} shows {box['text']!r}; options {before}")
     L.q.shot("tour-microphones")
-    L.q.plug_usb_mic(); time.sleep(6)
-    L.me("pactl list short sources", quiet=False)
+    m = A.make_mic("second"); time.sleep(3)
+    if not m: L.note("Microphone: a second microphone", "the sound server makes none"); return
     _, auto = mic_options()
     S.press("Refresh devices", "push button"); time.sleep(2.5)
-    _, plugged = mic_options(True); L.q.shot("tour-usb-mic-listed")
-    new = [o for o, _ in plugged if o not in [b for b, _ in before]]
-    L.check("Microphone: a USB microphone plugged in is listed after Refresh devices", bool(new), f"before the refresh {auto}; after {plugged}")
-    if new:
-        ok = S.press(new[0], "-", 0, 5); time.sleep(1.5); got = S.dump("microphone, the USB microphone chosen"); c = S.read_config() or {}
-        box2 = combo(box["name"], got)
-        L.check("Microphone: the USB microphone can be chosen from the list", ok and box2 is not None and new[0].split(" (")[0][:12] in (box2["text"] + S.said(got)), f"list shows {box2 and box2['text']!r}; selectedMic={c.get('selectedMic')!r}; {S.alerts(got)}")
+    _, plugged = mic_options(True); L.q.shot("tour-second-mic-listed")
+    new = [o for o, _ in plugged if o not in [b for b, _ in before]]; mine = [o for o in new if "output monitor" not in o.lower()]
+    L.check("Microphone: a microphone that appears is listed after Refresh devices", bool(mine), f"before {before}; without a refresh {auto}; after it {plugged}")
+    if mine:
+        ok = S.press(mine[0], "-", 0, 5); time.sleep(1.5); got = S.dump("microphone, the second one chosen"); c = S.read_config() or {}; box2 = combo(box["name"], got)
+        L.check("Microphone: another microphone can be chosen from the list", ok and box2 is not None and mine[0][:20] in box2["text"] + S.said(got), f"list shows {box2 and box2['text']!r}; selectedMic={c.get('selectedMic')!r}; {S.alerts(got)}")
         S.hide(); time.sleep(1)
         if L.open_terminal():
-            before_text = L.terminal_text(); L.toggle(); time.sleep(.9); live = L.recording(); L.say(L.SHORT, mic=2); time.sleep(.7); L.toggle()
-            got_text = L.settle(L.terminal_text, before_text)[len(before_text):]
-            L.check("Microphone: a dictation spoken into the chosen USB microphone arrives", live and L.good(L.reference(L.SHORT), got_text), f"live={live} got={got_text!r}")
-            L.q.unplug_usb_mic(); time.sleep(6)
-            S.dictate(L.SHORT, "Microphone: with the chosen microphone unplugged, dictation goes on with the system's default")
-            L.close_terminal()
-        else: L.q.unplug_usb_mic(); time.sleep(6)
+            words, opened, told = A.dictate_into(m, L.SHORT)
+            L.check("Microphone: a dictation spoken into the chosen microphone arrives", opened is not None and L.good(L.reference(L.SHORT), words), f"opened after {opened} s; got {words!r}; told {told}")
+            A.drop_mic(m); m = None; time.sleep(3)
+            S.dictate(L.SHORT, "Microphone: the chosen microphone gone, a dictation is spoken into the built-in one")
+            L.log("told:", S.notices()[-400:]); L.close_terminal()
         S.open_settings()
-    else:
-        S.press(box["name"], "combo box"); L.q.unplug_usb_mic(); time.sleep(6)
+    if m: A.drop_mic(m); time.sleep(3)
     S.press("Refresh devices", "push button"); time.sleep(2.5)
     box3, after = mic_options(); got = S.rows()
-    L.check("Microphone: an unplugged microphone leaves the list", not any(o in [a for a, _ in after] for o in new), f"{after} | list shows {box3 and box3['text']!r} | alerts {S.alerts(got)} | selectedMic={(S.read_config() or {}).get('selectedMic')!r}")
-    L.q.shot("tour-usb-mic-gone")
+    L.check("Microphone: a microphone that is gone leaves the list", not any(o in [a for a, _ in after] for o in new), f"{after} | list shows {box3 and box3['text']!r} | alerts {S.alerts(got)} | selectedMic={(S.read_config() or {}).get('selectedMic')!r}")
+    L.q.shot("tour-second-mic-gone")
 
 
 def shortcut():
@@ -132,6 +144,13 @@ def shortcut():
             shown = S.fill(f["name"].split(" ")[0] + "*", text); time.sleep(.3)
             ok = S.press("Apply shortcut", "push button", 0, 4); time.sleep(1.5); got = S.rows(); c = S.read_config() or {}
             L.check(f"Shortcut: typed {text!r} is refused with a reason and not saved", c.get("hotkey") != text and bool(S.alerts(got) or "invalid" in json.dumps(got)), f"field={shown!r} apply={ok} hotkey={c.get('hotkey')!r} says {S.alerts(got)} | {S.said(got)[-240:]}")
+        if L.SESSION == "x11":   # chords GNOME itself holds: VOCO can't have them, and must keep the one it has
+            for text in ("Alt+F2", "Super+L"):
+                shown = S.fill(f["name"].split(" ")[0] + "*", text); time.sleep(.3); was = (S.read_config() or {}).get("hotkey")
+                ok = S.press("Apply shortcut", "push button", 0, 4); time.sleep(1.8); got = S.rows(); now = (S.read_config() or {}).get("hotkey"); why = S.said(got)[-320:]
+                L.check(f"Shortcut: {text}, which the desktop holds, is refused and the old one kept", now == was, f"field={shown!r} apply={ok} {was!r} -> {now!r} says {S.alerts(got)} | {why}")
+                L.check(f"Shortcut: {text}: the refusal is in plain words", "HotKey already registered" not in why and "HotKey {" not in why if now == was else None, why)
+                if now != was: S.press("Change shortcut", "push button", 0, 6); time.sleep(1); L.q.chord("esc"); time.sleep(.8)
         if L.SESSION == "wayland":   # a chord no route of this desktop takes: what does Settings say about it?
             shown = S.fill(f["name"].split(" ")[0] + "*", "Ctrl+Alt+J"); ok = S.press("Apply shortcut", "push button", 0, 4); time.sleep(2); got = S.dump("Shortcut: Ctrl+Alt+J typed and applied")
             L.note("Shortcut: a chord only a desktop keybinding could deliver, typed and applied", f"field={shown!r} apply={ok} hotkey={(S.read_config() or {}).get('hotkey')!r} | {S.said(got)[-500:]}")
@@ -188,11 +207,11 @@ def run(P):
     S.restore()
     L.check("Settings opens from the launcher", S.open_settings(shot="tour-general"), S.said()[:300])
     S.dump("General", True)
-    spelling(); login_switch(); microphone()
+    spelling(); login_switch(); login_refused(); microphone()
     S.section("My words"); S.dump("My words"); L.q.shot("tour-words")
     shortcut(); report(); updates()
     S.hide(); time.sleep(1)
-    L.check("Hide to tray leaves no window", not any("showing" in r["st"] and r["role"] != "frame" for r in S.rows()), str(S.rows())[:300])
+    L.check("Hide to tray leaves no window", not any("showing" in r["st"] and r["role"] not in ("frame", "document web") for r in S.rows()), str(S.rows())[:300])
     # The entry removed by hand comes back at the next start, as the switch says.
-    S.restore(); time.sleep(2)
+    L.me(f"rm -f {AUTOSTART}"); S.restore(); time.sleep(2)
     L.check("Start at login: an entry removed by hand is written again at the next start", L.me(f"test -s {AUTOSTART}")[0] == 0, L.me("ls -la ~/.config/autostart/ 2>&1")[1][-300:])

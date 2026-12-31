@@ -2,7 +2,7 @@
 the field as a person would: what the contract allows must be saved as written, what it refuses must be refused
 with a reason and never saved, the 101st entry too. A listed term must be written as listed, a taught version must
 be rewritten, spelling must follow the choice, and none of the words may reach a log."""
-import json, re, time
+import json, re, subprocess, time
 import vmlib as L
 import scenarios.settings_common as S
 
@@ -48,8 +48,7 @@ def adding():
         else: L.check(f"My words: {text!r} is refused with a reason and not saved", not took and (bool(said) or not ok), detail)
         if shown is not None and not took and must and text.strip() not in (shown or ""): L.q.shot("words-field")
     L.q.shot("words-added"); got = S.dump("My words, after the entries")
-    listed = [r["name"][len("Remove "):] for r in got if r["role"] == "push button" and r["name"].startswith("Remove ")]
-    L.check("My words: the window lists exactly what the file holds, in the same order", listed == words(), f"window {listed}\nfile {words()}")
+    L.check("My words: the window lists exactly what the file holds, in the same order", S.listed() == words(), f"window {S.listed()}\nfile {words()}")
     # Remove, and the entry it blocked can then be added.
     ok = S.press("Remove Zo\u00eb", "push button"); time.sleep(1.2)
     L.check("My words: Remove takes an entry out of the file", ok and "Zo\u00eb" not in words(), str(words())[:300])
@@ -95,15 +94,19 @@ def spelling_and_terms():
     if L.open_terminal():
         S.dictate(PEPPER, "My words: a listed term is written as listed (LongPepper)", expect=["LongPepper"])
         S.dictate(DANCE, "My words: a listed name is written as listed in a long sentence (DOWSON)", expect=["DOWSON"])
-        S.dictate(HONOR, "My words: British spelling leaves a listed word alone (Honor)", expect=["Honor"], refuse=["onour"])
         L.close_terminal()
+    # The recogniser writes "honour" by itself, so the listed word that the other spelling must leave alone is that one.
+    S.restore({"englishSpelling": "american", "myWords": ["honour"]})
+    if L.open_terminal():
+        S.dictate(HONOR, "My words: American spelling leaves the listed word honour alone", expect=["honour"], refuse=["honor "]); L.close_terminal()
 
 
-def say_it(press_name, clips, seconds=14):
+def say_it(press_name, clips, seconds=14, wav=None):
     """Presses an entry's Say it, speaks, and returns what the window then says."""
     if not S.press(press_name, "push button", 0, 6): return None
     time.sleep(1.2); live = L.recording()
     if clips: L.say(clips)
+    if wav: L.play(wav).wait()
     end = time.monotonic() + seconds
     while time.monotonic() < end:      # the check has ended once its button offers to say it again
         if any(r["role"] == "push button" and r["name"].startswith("Say it again: ") for r in S.rows()): break
@@ -112,6 +115,25 @@ def say_it(press_name, clips, seconds=14):
     return live, S.rows()
 
 
+def refused(label, got, why=()):
+    """Nothing may offer to teach what was just heard, and the window must say one of these reasons."""
+    offers, said = [x["name"] for x in got if x["name"] in ("Teach VOCO", "Teach anyway")], S.said(got)
+    L.check(label, not offers and "VOCO heard" in said and any(w in said for w in why) and not (S.read_config() or {}).get("myWordsHeard"), f"offers {offers} | {said[-420:]}")
+def refusals():
+    """What Say it hears but must not learn: a sentence, a version across a pause, another entry of the list."""
+    r = say_it("Say it*", L.LONGER, 25); live, got = r or (False, [])
+    refused("Say it: a whole sentence is not offered for teaching, and VOCO asks for the word alone", got, ("Say just",))
+    # The end of the longer clip, which the recogniser writes "Ernest Dowson, etcetera.": three words with a comma inside.
+    w = L.W / "comma.wav"; subprocess.run(f"sox {L.clip(L.LONGER[0])} {w} trim -2.5 pad .3 .6", shell=True)
+    r = say_it("Say it*", None, 14, wav=w); live, got = r or (False, []); said = S.said(got); offers = [x["name"] for x in got if x["name"] in ("Teach VOCO", "Teach anyway")]
+    heard = re.search(r"VOCO heard \u201c([^\u201d]*)", said); comma = bool(heard and "," in heard[1])
+    L.check("Say it: a version across a pause's comma is not offered, and VOCO asks for it without the pause", not offers and "without stopping" in said if comma else None, f"heard {heard and heard[1]!r}; offers {offers} | {said[-420:]}")
+    # What VOCO hears is another entry of the list.
+    S.hide(); S.restore({"myWords": ["Quixotica", "Illustration long pepper"]})
+    if S.open_settings("My words"):
+        r = say_it("Say it: Quixotica", PEPPER); live, got = r or (False, [])
+        refused("Say it: what is another entry already is not offered for teaching", got, ("already writes",)); S.hide()
+    S.restore({"myWords": ["Quixotica", "Zxqvoco"]}); S.open_settings("My words")
 def teaching():
     S.restore({"myWords": ["Quixotica", "Zxqvoco"]})
     L.open_terminal(); typed = L.terminal_text(); S.clip("lab-sentinel-clipboard")
@@ -121,10 +143,7 @@ def teaching():
     if not r: return L.check("Say it: its button can be pressed", False, S.said()[:300])
     live, got = r
     L.check("Say it: the microphone opens, and with nothing said VOCO says so and closes it", live and "hear anything" in S.said(got) and not L.recording(), f"microphone opened={live} open now={L.recording()} | {S.said(got)[-300:]}")
-    # A pause in the middle: the comma's version is never offered.
-    r = say_it("Say it*", L.SHORT); live, got = r or (False, [])
-    L.note("Say it: after 'Go, do you hear?'", S.said(got)[-400:] + " | buttons " + str([x["name"] for x in got if x["role"] == "push button" and "each" in x["name"].lower()]))
-    L.check("Say it: a version across a pause is not offered for teaching", not any(x["name"] in ("Teach VOCO", "Teach anyway") for x in got) or "," not in S.said(got)[-200:], S.said(got)[-300:])
+    refusals()
     # Heard wrong: teach it.
     r = say_it("Say it*", PEPPER); live, got = r or (False, [])
     L.q.shot("words-heard"); L.log("after the pepper clip:\n" + "\n".join(S.line(x) for x in got[-14:]))

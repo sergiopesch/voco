@@ -31,7 +31,7 @@ def edit(patch):
     if rc: L.log("edit failed", out)
     return rc == 0
 def words(): return (S.read_config() or {}).get("myWords") or []
-def listed(got=None): return [r["name"][len("Remove "):] for r in (got if got is not None else S.rows()) if r["role"] == "push button" and r["name"].startswith("Remove ")]
+listed = S.listed
 def web_mb(): return max([m for n, t, m, f, th in L.procs().values() if n.startswith("WebKitWeb")] or [0])
 def panel(got): return any("need attention" in (r["text"] + r["name"]) for r in got)
 
@@ -54,12 +54,12 @@ def opened():
     """Settings open while the file changes under it."""
     if not S.open_settings("My words"): return L.check("hand edit: Settings opens", False)
     got = S.rows()
-    L.check("Settings opened after a hand edit shows what the file holds", listed(got) == ["LongPepper"], f"{listed(got)}")
+    L.check("Settings opened after a hand edit shows what the file holds", listed() == ["LongPepper"], f"{listed()}")
     edit({"myWords+": "Kubernetes", "updateChannel": "beta"}); time.sleep(3)
     seen = listed()
     L.note("A word added to the file while Settings is open", f"the window lists {seen} two seconds later; the file holds {words()}")
     S.fill("Word or name*", "Zebra"); S.press("Add", "push button", 0, 3); time.sleep(1.5); got = S.rows(); now = words()
-    L.check("A word added to the file by hand while Settings is open survives the next word added in Settings", "Kubernetes" in now and "Zebra" in now, f"the file now holds {now}; the window lists {listed(got)}; VOCO said {S.alerts(got)}")
+    L.check("A word added to the file by hand while Settings is open survives the next word added in Settings", "Kubernetes" in now and "Zebra" in now, f"the file now holds {now}; the window lists {listed()}; VOCO said {S.alerts(got)}")
     L.q.shot("edit-lost-word")
     S.section("Settings"); S.press("British English", "radio button"); time.sleep(1.5); c = S.read_config() or {}
     L.check("Another setting changed in the file by hand survives a change made in Settings", c.get("updateChannel") == "beta" and c.get("englishSpelling") == "british", json.dumps(c)[:300])
@@ -99,7 +99,7 @@ def odd_lists():
     S.restore({"myWords": odd, "myWordsHeard": [{"heard": "long paper", "writes": "Gone"}, {"heard": "zoe", "writes": "Zo\u00eb"}]}); t0 = L.now(); time.sleep(2)
     c = S.read_config() or {}
     opened = S.open_settings("My words"); got = S.dump("My words with a list written by hand"); L.q.shot("edit-odd-list")
-    L.note("A hand-written list with duplicates, an emoji, empty and overlong entries", f"file after the start holds {c.get('myWords')} and {c.get('myWordsHeard')}; recovery panel={panel(got)}; window lists {listed(got)}; says {S.alerts(got)}; journal {S.journal(t0, 'words|settings|config')[-300:]}")
+    L.note("A hand-written list with duplicates, an emoji, empty and overlong entries", f"file after the start holds {c.get('myWords')} and {c.get('myWordsHeard')}; recovery panel={panel(got)}; window lists {listed()}; says {S.alerts(got)}; journal {S.journal(t0, 'words|settings|config')[-300:]}")
     if opened and not panel(got):
         S.fill("Word or name*", "Kubernetes"); S.press("Add", "push button", 0, 3); time.sleep(1.5); got = S.rows()
         L.check("With an odd hand-written list a new entry can still be added in Settings", "Kubernetes" in words(), f"VOCO said {S.alerts(got)}; the file holds {words()}")

@@ -36,7 +36,7 @@ def rows(hidden=False):
             try:
                 s = n.get_state_set(); st = [k for k, v in NAMES if s.contains(v)]
                 if "showing" not in st and not hidden: continue
-                role = n.get_role_name()
+                role = {"button": "push button"}.get(n.get_role_name(), n.get_role_name())   # AT-SPI 2.54 and later say "button"
                 if role == "image": continue
                 yield n, {"d": d, "role": role, "name": (n.get_name() or "").strip(), "text": " ".join(text(n).replace("\ufffc", " ").split()),
                           "desc": (n.get_description() or "").strip(), "st": st, "acts": n.get_n_actions()}
@@ -135,10 +135,12 @@ def same(have, want): return have.startswith(want[:-1]) if want.endswith("*") el
 
 
 def window_active():
-    return any(r["role"] == "frame" and "active" in r["st"] for r in rows())
+    """Whether VOCO's window has the keyboard; None where AT-SPI shows no frame of it to ask (GNOME on Wayland)."""
+    f = [r for r in rows() if r["role"] == "frame"]
+    return any("active" in r["st"] for r in f) if f else None
 def keyboard():
     """Makes sure VOCO's window has the keyboard, as after a person's click on its title."""
-    if window_active(): return True
+    if window_active() is not False: return True
     L.log("VOCO's window is shown without the keyboard, so its name in the window is clicked"); L.click_words("VOCO", 10); time.sleep(.8)
     ok = window_active()
     if not ok: L.q.shot("no-keyboard"); L.note("VOCO's window has the keyboard", "it does not, even after a click on it")
@@ -174,7 +176,7 @@ def start_voco(env=None, umask=None, wait=True):
     e = " ".join(f"-E {shlex.quote(k + '=' + v)}" for k, v in (env or {}).items())
     u = f"-p UMask={umask}" if umask else ""
     L.me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
-    rc, out = L.me(f"systemd-run --user --collect -q --unit=lab-voco {u} -E VOCO_PERFORMANCE_LOG=1 {e} -- voco")
+    rc, out = L.me(f"systemd-run --user --collect -q --unit=lab-voco -p KillMode=process {u} -E VOCO_PERFORMANCE_LOG=1 {e} -- voco")
     if rc: L.log("start_voco", out)
     return L.ready(90) if wait else L.wait("VOCO", L.voco_pid, 30)
 def restore(extra=None):
@@ -197,9 +199,11 @@ def modes(paths=None):
     where = paths or f"{C} {STATE}"
     return L.me(f"find {where} -printf '%m %u %y %p\\n' 2>&1 | sed \"s|$HOME|~|\" | sort -k4")[1]
 def loose(listing):
-    """The entries that someone else could read or change: any group or other bit, or another owner."""
+    """The entries that someone else could read or change: any group or other bit, or another owner. What Reset set aside
+    keeps its own modes and owner; VOCO's folder around it, which nobody else can enter, is what protects it."""
     bad = []
     for l in listing.splitlines():
+        if "/config.recovery-backup-" in l: continue
         p = l.split(" ", 3)
         if len(p) == 4 and p[0].isdigit() and (int(p[0], 8) & 0o077 or p[1] != "tester") and p[2] != "l": bad.append(l)
     return bad
@@ -216,9 +220,11 @@ def journal(since, pattern="."):
     return L.me(f"journalctl --user --since=@{since} --no-pager -o cat _COMM=voco 2>/dev/null | grep -E {shlex.quote(pattern)} | tail -40 | cut -c1-330", 40)[1]
 
 
+PEPPER, WER_PEPPER = ["1919-142785-0000"], .7      # "Illustration long pepper": three words, so LongPepper written as one is two errors of three
 def dictate(ids, label, expect=None, refuse=None, wer=.34):
     """One dictation into the open terminal. Checks the microphone opened and the words arrived; expect and refuse are
     words that must and must not be in what was typed. Returns what was typed."""
+    if ids == PEPPER and wer is not None: wer = WER_PEPPER
     got, ref, live = L.dictate(L.terminal_text, ids); e = L.wer(ref, got)
     ok = live and "[2~" not in got and (e <= wer if wer is not None else bool(got.strip()))
     for w in expect or []: ok = ok and w in got
@@ -226,3 +232,24 @@ def dictate(ids, label, expect=None, refuse=None, wer=.34):
     L.check(label, ok, f"live={live} wer={e:.2f} expect={expect} refuse={refuse} got={got!r}")
     if not ok: L.q.shot(re.sub(r"\W+", "-", label)[:40]); L.log("VOCO said:\n" + L.voco_log(25))
     return got
+
+
+def listed(got=None):
+    """The entries My words shows, those scrolled out of sight too."""
+    return [r["name"][len("Remove "):] for r in (got if got is not None else rows(True)) if r["role"] == "push button" and r["name"].startswith("Remove ")]
+def silence(seconds):
+    """How long VOCO kept the microphone closed while nobody pressed anything: None if it stayed closed for all of it."""
+    t = time.monotonic()
+    while time.monotonic() - t < seconds:
+        if L.recording(): return round(time.monotonic() - t, 1)
+        time.sleep(.3)
+    return None
+def rest():
+    """The microphone closed, whatever state the last check left VOCO in."""
+    for _ in range(3):
+        if not L.recording(): return True
+        L.toggle(); time.sleep(3)
+    return not L.recording()
+def trace(n=12, pattern="toggle|surface|recording_state|handoff"):
+    """VOCO's own trace of what reached it, without any dictated words: event and time."""
+    return L.me(f"cat {STATE}/hotkey-trace.jsonl {STATE}/performance/hotkey*.jsonl 2>/dev/null | grep -E {shlex.quote(pattern)} | tail -{n} | cut -c1-220")[1]
