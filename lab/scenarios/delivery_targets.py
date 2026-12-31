@@ -46,6 +46,7 @@ def web(browser, fields):
     try:
         for field in fields:
             t.focus(field)
+            if not L.focused(t.read, f"{browser} {field}"): continue
             for n, (text, plan) in enumerate(((C.PLAIN, {"pauses": PAUSE, "every": 2}), (C.UNICODE, {"every": 2}))):
                 got, facts = C.dictate(text, t, **plan); want = C.expected(text)
                 hard = got.count("\u00a0"); got = got.replace("\u00a0", " ")
@@ -65,14 +66,13 @@ def office(app):
         else:
             t.edit(); L.me(f": > {C.WLOG}"); mark = C.perf_mark(); seconds = C.write_plan(C.PLAIN, pauses=PAUSE, every=2)
             live = C.start_dictation(); C.said_all(seconds + 12); time.sleep(1.3); C.stop_dictation(); time.sleep(3); t.commit()
-            rows = t.read().split("\n"); facts = {"live": live, "said": True, "perf": C.perf_since(mark)}; facts["summary"] = C.pastes(facts["perf"])
-            if not C.exact("LibreOffice Calc, a cell being edited: a sentence with a pause, exactly", rows[1] if len(rows) > 1 else "", C.expected(C.PLAIN).rstrip(" "), facts): L.q.shot("targets-calc-edit")
-            # A cell that is only selected, as after a click: each paste replaces the cell.
+            cells = t.read().split("\n"); facts = {"live": live, "said": True, "perf": C.perf_since(mark)}; facts["summary"] = C.pastes(facts["perf"])
+            if not C.exact("LibreOffice Calc, a cell being edited: a sentence with a pause, exactly", cells[1] if len(cells) > 1 else "", C.expected(C.PLAIN), facts): L.q.shot("targets-calc-edit")
+            # A cell that is only selected, as after one click: does each paste replace what the one before it left?
             L.q.chord("down"); time.sleep(.4); L.me(f": > {C.WLOG}"); seconds = C.write_plan(C.FRAGMENT, every=3)
             C.start_dictation(); C.said_all(seconds + 12); time.sleep(1.3); C.stop_dictation(); time.sleep(3); L.q.shot("targets-calc-selected")
-            L.q.chord("esc"); time.sleep(.5); L.q.chord("ret"); time.sleep(.5); rows = t.read().split("\n")
-            got = rows[3] if len(rows) > 3 else rows[2] if len(rows) > 2 else ""
-            L.check("LibreOffice Calc, a cell that is only selected: the words arrive", None if got != C.FRAGMENT else True, f"said {C.FRAGMENT!r}; the sheet's rows are {rows!r}")
+            L.q.chord("ret"); time.sleep(.5); now = t.read().split("\n"); got = now[2] if len(now) > 2 else ""
+            L.check("LibreOffice Calc, a cell that is only selected, as after one click: the words are in it", got == C.FRAGMENT, f"said {C.FRAGMENT!r}; the cell holds {got!r}; the sheet's cells are {now!r}")
     finally: t.close()
 
 

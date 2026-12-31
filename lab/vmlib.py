@@ -530,7 +530,8 @@ def start_voco():
     if DE in ("sway", "hyprland"): return app("/home/tester/start-voco", "lab-voco-start")
     me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
     exe = "snap run voco" if SNAP else "voco"
-    return me(f"systemd-run --user --collect -q --unit=lab-voco -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
+    # KillMode=process: VOCO's clipboard helpers outlive it and block SIGTERM, so the unit would take 90 s to stop and the next start would fail.
+    return me(f"systemd-run --user --collect -q --unit=lab-voco -p KillMode=process -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
 
 
 def procs():
