@@ -548,7 +548,10 @@ fn download_and_verify(
         )
         .map_err(|error| match error {
             DownloadError::Cancelled => Stop::Cancelled,
-            error => Stop::Failed(error.to_string()),
+            error => {
+                log::warn!("Install update's download failed: {error:?}");
+                Stop::Failed(error.to_string())
+            }
         })?;
     }
     if cancel.is_cancelled() {

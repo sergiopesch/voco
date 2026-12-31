@@ -50,6 +50,7 @@ pub enum DownloadError {
     /// A redirect to anywhere but GitHub's asset host, or too many of them.
     Redirect,
     TooLarge,
+    /// With what the library said, for VOCO's log only.
     Network(String),
     Disk(String),
 }
@@ -69,8 +70,11 @@ impl std::fmt::Display for DownloadError {
                 formatter.write_str("The download was sent somewhere other than GitHub.")
             }
             Self::TooLarge => formatter.write_str("The download is larger than any VOCO release."),
-            Self::Network(detail) => write!(formatter, "The download stopped: {detail}"),
-            Self::Disk(detail) => write!(formatter, "VOCO couldn't save the download: {detail}"),
+            Self::Network(_) => formatter
+                .write_str("The download stopped. Check your internet connection, then try again."),
+            Self::Disk(_) => formatter.write_str(
+                "VOCO couldn't save the download. Check that your disk has room, then try again.",
+            ),
         }
     }
 }
@@ -459,6 +463,24 @@ mod tests {
             Err(DownloadError::Network(_))
         ));
         assert!(!target.exists());
+    }
+
+    #[test]
+    fn a_broken_download_says_what_to_do_not_what_the_library_said() {
+        let dir = Dir::new();
+        let nobody = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
+        let url = format!("http://{}", nobody.unwrap());
+        let get = |url: &str, name: &str| {
+            fetch(url, &dir.0.join(name), 1024, &Cancel::default(), |_| {}).unwrap_err()
+        };
+        assert_eq!(
+            get(&url, "p").to_string(),
+            "The download stopped. Check your internet connection, then try again."
+        );
+        assert_eq!(
+            get(&serve(vec![ok(b"x")]), "no-such-folder/p").to_string(),
+            "VOCO couldn't save the download. Check that your disk has room, then try again."
+        );
     }
 
     #[test]

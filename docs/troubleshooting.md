@@ -382,7 +382,7 @@ downloaded. The message says which step stopped:
 | Message | What to do |
 | --- | --- |
 | `This release has no package for this system yet.` | The release doesn't have this system's package yet. Try again later, or use the installer. |
-| `The download stopped: …` or `GitHub answered the download with status …` | Check your connection, then choose **Try again**. |
+| `The download stopped.` or `GitHub answered the download with status …` | Check your connection, then choose **Try again**. |
 | `The release's signature didn't verify with VOCO's release key.` | Don't install this download. Choose **Try again**; if it repeats, use the installer from the release page, which checks the same signature, and report it. |
 | `The password prompt was dismissed` | Choose **Try again** and enter an administrator's password. |
 | `This account isn't allowed to install updates` | Your account isn't an administrator, or the session isn't local and active. Ask an administrator, or run the installer. |
