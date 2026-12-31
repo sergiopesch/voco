@@ -210,14 +210,26 @@ def races(times):
             if L.sh(f"sha256sum {GOOD}/{NAME(V)} | cut -c1-64")[1].strip() != good or L.sh(f"cmp {GOOD}/voco_checksums.txt {REL(V)}/voco_checksums.txt")[0] != 0:
                 L.check(f"race, {mode}: the lab's swapper left the folder as it found it", False, L.sh(f"ls -la {GOOD} {BASE}")[1][-600:])
                 L.sh(f"rm -rf {GOOD} {BASE}/good.away {BASE}/alike; mkdir -p {GOOD} {BASE}/alike; cp {REL(V)}/voco_checksums.txt {REL(V)}/voco_checksums.txt.asc {REL(V)}/{NAME(V)} {GOOD}/; cp {REL(OLD)}/voco_checksums.txt {REL(OLD)}/voco_checksums.txt.asc {BASE}/alike/; cp {REL(OLD)}/{NAME(OLD)} {BASE}/alike/{NAME(V)}; chown -R tester: {BASE}; chmod 700 {GOOD} {BASE}/alike", timeout=600)
+    finally:
+        stub(False)
+    L.check("the lab put the real package manager back", L.sh(f"{PM} --version >/dev/null 2>&1 && test ! -e {PM}.lab-real")[0] == 0 and C.health("after the races"), L.sh(f"ls -l {PM}*")[1])
+
+
+def together(times=4):
+    """Two helpers at once, as when Install update is chosen in two sessions; then a helper killed half-way."""
+    if not C.installed(OLD) and not put_earlier(): return
+    stub(True)
+    try:
         # Two helpers at once: the second clears the staging folder the first one's package manager is reading from.
-        L.sh("echo 6 > /root/stub.sleep; : > /root/stub.log")
-        L.sh(f"(cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h1.out 2>&1; echo status=$? >> /root/h1.out) & sleep 3; (cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h2.out 2>&1; echo status=$? >> /root/h2.out) & wait", timeout=300)
-        both = L.sh("cat /root/stub.log; echo --; tail -3 /root/h1.out; echo --; tail -3 /root/h2.out")[1]
-        L.check("two helpers at once: neither takes the other's staged package away", "GONE" not in both, both[-700:])
+        gone = 0; both = ""
+        for i in range(times):
+            L.sh("echo 6 > /root/stub.sleep; : > /root/stub.log; rm -f /root/h?.out")
+            L.sh(f"(cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h1.out 2>&1; echo status=$? >> /root/h1.out) & for i in $(seq 120); do grep -q installing /root/h1.out && break; sleep .25; done; sleep 1; (cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h2.out 2>&1; echo status=$? >> /root/h2.out) & wait", timeout=300)
+            both = L.sh("cat /root/stub.log; echo --; tail -3 /root/h1.out; echo --; tail -3 /root/h2.out")[1]; gone += "GONE" in both; L.log(f"two helpers at once, {i + 1} of {times}:", both[-400:])
+        L.check(f"two helpers at once, {times} times: neither takes the other's staged package away", not gone, f"taken away {gone} of {times} times; the last: {both[-600:]}")
         # A helper killed while the package manager works leaves its copy of the package behind.
-        L.sh("echo 20 > /root/stub.sleep")
-        L.sh(f"(cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h3.out 2>&1 &) ; for i in $(seq 60); do grep -q installing /root/h3.out && break; sleep .5; done; sleep 1; pkill -KILL -f '^{HELPER} '; pkill -f 'sleep 20'; sleep 1", timeout=120)
+        L.sh("echo 20 > /root/stub.sleep; rm -f /root/h3.out")
+        L.sh(f"(cd / && env -i PATH=/usr/sbin:/usr/bin PKEXEC_UID={UID[0]} {HELPER} {GOOD} {V} > /root/h3.out 2>&1 &) ; for i in $(seq 60); do grep -q installing /root/h3.out && break; sleep .5; done; sleep 1; pkill -KILL -f '^{HELPER} '; pkill -f '[s]leep 20'; sleep 1", timeout=120)
         left = staged(); L.note("a helper killed while the package manager works: what stays in the staging folder (megabytes last)", left or "nothing")
         L.sh("echo 0 > /root/stub.sleep"); status, out, seconds = call(GOOD, V, timeout=300)
         L.check("the next run of the helper clears what a killed one left", not staged(), f"status={status}, staging {staged()!r}")
@@ -265,7 +277,7 @@ def parent_dies(delays):
 def locked():
     if not C.installed(OLD) and not put_earlier(): return
     C.hold_locks("/var/lib/dpkg/lock-frontend") if C.APT else C.hold_locks("/usr/lib/sysimage/rpm/.rpm.lock")
-    status, out, seconds = call(GOOD, V, timeout=400); C.release_locks()
+    status, out, seconds = call(GOOD, V, timeout=300); C.release_locks(); C.idle(); time.sleep(3)
     L.note("the helper while another program holds the package manager's lock", f"status={status} after {seconds}s, VOCO {C.state()!r}: {out[-500:]!r}")
     L.check("a locked package manager: the helper gives up with status 11 (or installs once the lock is free), within its two minutes or so", (status == 11 and seconds < 200 and C.installed(OLD)) or (status == 0 and C.installed(V)), f"status={status} after {seconds}s")
     L.check("a locked package manager: nothing stays staged, the package manager in order", not staged() and C.health("after the lock"), staged())
@@ -281,7 +293,7 @@ def polkit():
 def run(P):
     C.setup(); C.mend(); since = L.now()
     if not prepare(): return
-    for name, f, a in (("arguments", arguments, ()), ("hostile files", hostile, ()), ("polkit", polkit, ()), ("real path", real_path, ()), ("races", races, (int(P.get("races", 30)),)),
+    for name, f, a in (("arguments", arguments, ()), ("hostile files", hostile, ()), ("polkit", polkit, ()), ("real path", real_path, ()), ("races", races, (int(P.get("races", 30)),)), ("together", together, (int(P.get("together", 4)),)),
                        ("parent dies", parent_dies, (P.get("delays", [0.3, 2, 5, 9]),)), ("locked", locked, ())):
         if P.get("only") and name not in P["only"]: continue
         if name in P.get("skip", []): continue

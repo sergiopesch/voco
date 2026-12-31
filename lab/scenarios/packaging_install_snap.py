@@ -28,7 +28,7 @@ def run(P):
     L.note("with the snap and the package both installed: launchers and login entries", both)
     L.check("with the snap installed: 'Opening VOCO' opens the VOCO that was just installed, not the snap's", "/usr/bin/voco" in after and "/snap/" not in after, f"running after the installer: {after}")
     # What the person now has: two launchers named VOCO. Which one answers?
-    L.me("pkill -x voco; sleep 3; pkill -9 -x voco; true"); pid = L.launch(seconds=30); time.sleep(6)
+    L.me("pkill -x voco; sleep 3; pkill -9 -x voco; true"); L.launch(seconds=30); time.sleep(6)
     L.note("after quitting both, a click on the package's launcher starts", procs()); L.q.shot("snap-launcher")
     L.me("pkill -x voco; sleep 2; true")
     rc, out = L.sh("snap remove --purge voco 2>&1 | tail -2", timeout=600, quiet=False)

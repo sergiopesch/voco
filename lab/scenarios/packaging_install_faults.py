@@ -22,7 +22,7 @@ def kept_log(run):
     """The private log an installer kept, when it names one."""
     m = re.search(r"(?:Details|Installation details): (\S+)", run.text)
     return L.sh(f"tail -c 1500 {m[1]}; stat -c 'mode %a owner %U' {m[1]}")[1] if m else "(no log named)"
-UNPACKING = r"Package setup · [1-9]|Unpacking voco|Installing +: +voco|\] voco-0:2026|Installing voco"
+UNPACKING = r"Package setup · [1-9]|Unpacking voco|Installing +: +voco|\] voco-0:2026|(Installing|Upgrading|Reinstalling) +voco"
 
 
 def facts():
@@ -38,7 +38,7 @@ def facts():
 def by_sh():
     # Stopped at the download if it gets that far: bash calling itself sh still runs it on Fedora.
     r = C.installer("run by sh", shell="sh", env=PLAIN, timeout=180, acts=[{"re": r"Includes English speech|VOCO v2026", "delay": 1, "do": "ctrl_c"}])
-    if r.status == 130: L.note("run by sh: this system's sh ran the installer as far as the download", r.tail(300)); C.stray("run by sh")
+    if r.status == 130: L.check("run by sh: the installer runs, as with bash", True, r.tail(300)); C.stray("run by sh")
     else: stopped(r, "run by sh", r"(?i)\bbash\b")
 
 
@@ -79,12 +79,13 @@ def github_silent():
 
 def slow_then_ctrl_c():
     C.net(inp="tcp sport 443 limit rate over 400 kbytes/second burst 400 kbytes drop;")
-    r = C.installer("a slow download, then Ctrl+C", timeout=200, acts=[{"at": 40, "do": "ctrl_c"}])
+    had = C.logs(); r = C.installer("a slow download, then Ctrl+C", timeout=200, acts=[{"at": 40, "do": "ctrl_c"}])
     L.check("a slow download: progress is shown in bytes received", r.has(r"\d+\.\d (KiB|MiB)"), r.tail(500))
     L.check("Ctrl+C during the download: ends at once, with the shell's status for it (130; the page lists only 0, 1 and 2)", r.status == 130 and r.seconds < 50, f"status={r.status} after {r.seconds}s")
     hide, show = r.raw.rfind("\x1b[?25l"), r.raw.rfind("\x1b[?25h")
     L.check("Ctrl+C during the download: the cursor is given back", hide < 0 or show > hide, f"last hide at {hide}, last show at {show}")
-    L.check("Ctrl+C during the download: VOCO is not installed", C.state() == "", C.state()); C.stray("Ctrl+C during the download", "; ls /tmp/voco-install.*.log 2>/dev/null")
+    L.check("Ctrl+C during the download: VOCO is not installed", C.state() == "", C.state()); C.stray("Ctrl+C during the download")
+    L.check("Ctrl+C during the download: no log is kept", not C.logs() - had, sorted(C.logs() - had))
 
 
 def stalled_then_back():
@@ -185,7 +186,16 @@ def no_sudo_rights():
     C.sudo_rule("none")
     r = C.installer("an account without sudo rights", env=PLAIN, timeout=500)
     stopped(r, "an account without sudo rights", r"(?i)not in the sudoers|not allowed|may not run sudo|I'm sorry|can't do that")
+    L.check("without sudo rights: the message says how to get them", r.has(r"usermod -aG|administrator"), r.tail(500))
     L.check("without sudo rights: the installer says so before the 670 MB download", not r.has("received"), r.tail(500))
+
+
+def password_times_out():
+    """The password is asked for after the download. Nobody is there to type it: what does sudo's own time-out cost?"""
+    C.sudo_rule("password"); L.sh("echo 'Defaults passwd_timeout=0.2' > /etc/sudoers.d/lab-timeout; chmod 440 /etc/sudoers.d/lab-timeout; sudo --version 2>&1 | head -1", quiet=False)
+    r = C.installer("nobody answers sudo's question", timeout=500, answers=[]); L.sh("rm -f /etc/sudoers.d/lab-timeout")
+    L.note("nobody answers sudo's question (its time-out set to 12 s): status, last words, what is left", f"status={r.status} after {r.seconds}s timed_out={r.timed_out} downloads left: {C.downloads()!r}\n{r.tail(600)}")
+    if not r.timed_out: stopped(r, "nobody answers sudo's question", r"(?i)password|run the installer again")
 
 
 def ctrl_c_while_unpacking():
@@ -200,11 +210,12 @@ def ctrl_c_while_unpacking():
 
 def run(P):
     C.setup(); C.mend(); facts()
-    if C.state(): L.note("VOCO was already installed, so it was removed first", C.state()); C.remove()
+    if C.state() or L.PKG != "none":
+        L.note("VOCO was already installed, so it and the person's settings were removed first, and the computer restarted", C.state()); C.remove(purge=True); C.clean_person(); L.restart()
     for name, f in (("run by sh", by_sh), ("missing tools and kinds of terminal", missing_tools), ("GitHub refuses", github_refused), ("no DNS", no_dns), ("GitHub silent", github_silent),
                     ("slow, Ctrl+C", slow_then_ctrl_c), ("stall and resume", stalled_then_back), ("cut with resets", cut_with_resets), ("no room for the download", disk_full_download),
                     ("locked", locked), ("dpkg interrupted", interrupted_dpkg), ("sources unreachable", sources_unreachable), ("half-configured", half_configured),
-                    ("disk fills while unpacking", disk_full_unpack), ("wrong password", wrong_password), ("no sudo rights", no_sudo_rights), ("Ctrl+C while unpacking", ctrl_c_while_unpacking)):
+                    ("disk fills while unpacking", disk_full_unpack), ("wrong password", wrong_password), ("no sudo rights", no_sudo_rights), ("password unanswered", password_times_out), ("Ctrl+C while unpacking", ctrl_c_while_unpacking)):
         if P.get("only") and name not in P["only"]: continue
         if name in P.get("skip", []): continue
         C.step(name, f)

@@ -14,7 +14,7 @@ STAGES = ((r"Downloading VOCO", "downloading"), (r"Checking the release", "verif
 DIALOG = r"Authentication Required|Authenticate|Authentication is (needed|required)"
 
 
-def earlier(branch_helper):
+def earlier(branch_helper, sign_in=False):
     """2026.0.81 installed, set up and open, as it was before the update came out. Returns VOCO's process id."""
     L.quit_voco(); L.me("pkill -9 -x voco; pkill -9 -f stream_worker.py; true")
     path = C.fetch_release(OLD); rc, out = C.pm(path)
@@ -24,6 +24,7 @@ def earlier(branch_helper):
         L.sh(f"mkdir -p /root/tree && cd /root/tree && {take} && install -m 755 usr/libexec/voco-update-helper /usr/libexec/voco-update-helper && restorecon /usr/libexec/voco-update-helper 2>/dev/null; sha256sum /usr/libexec/voco-update-helper | cut -c1-80", quiet=False, timeout=600)
     C.admin(True); L.sh("rm -rf /var/cache/voco-update"); L.me(f"rm -rf {FOLDER}; rm -f ~/.local/state/voco/update-check.json ~/.config/voco/update-check.json 2>/dev/null; ls ~/.local/state/voco ~/.config/voco 2>/dev/null | tr '\\n' ' '", quiet=False)
     if L.config() is None: L.seed_config()
+    if sign_in: L.restart(); L.log("signed in with the earlier release and its panel:", C.companion())
     pid = L.launch(seconds=40); L.ready(90); time.sleep(6)
     return pid
 
@@ -80,9 +81,9 @@ def after_update(tag, before):
 
 
 def dismiss_wrong_right(branch_helper):
-    before = earlier(branch_helper)
+    before = earlier(branch_helper, sign_in=True)
     if not before or not open_updates(): return
-    L.press("Install update", 10); t0 = time.monotonic()
+    L.press("Install update", 10)
     seen, words = follow("dismiss", 420, on_dialog=lambda: L.q.chord("esc"), until=lambda s, w: s in ("failed", "cancelled"))
     L.check("the password dialog appears, and dismissing it ends the update with the reason", any(s == "dialog" for _, s in seen) and bool(re.search(r"dismissed", words)), f"{seen}\n{words[-500:]}")
     L.note("dismissed: seconds from Install update to each stage", str(seen))
@@ -114,7 +115,9 @@ def cut_and_kill(branch_helper):
     # Try again, and this time VOCO is killed while the package manager is at work.
     L.press("Try again", 10); done = []
     def kill(stage):
-        if stage == "installing": time.sleep(float(done.append(1) or 2)); L.me("pkill -9 -x voco"); L.log("VOCO was killed while the update installs")
+        if stage != "installing" or done: return
+        done.append(1); busy = L.sh("for i in $(seq 240); do pgrep -x 'dpkg|dnf|dnf5' && break; sleep .25; done; sleep 1.2", timeout=90)[1]
+        L.me("pkill -9 -x voco"); L.log("VOCO was killed while the update installs, the package manager at work:", busy or "no", C.state())
     seen, words = follow("kill", 600, on_dialog=lambda: L.q.type(C.PASSWORD + "\n"), on_stage=kill, until=lambda s, w: bool(done) or s in ("failed", "cancelled", "restarting"))
     if not done: L.note("VOCO killed mid-install: the kill never happened", f"{seen}\n{words[-400:]}")
     for i in range(90):

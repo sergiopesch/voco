@@ -106,10 +106,13 @@ class Run:
 
 
 COUNT = [0]
+# Which installer the scenarios run: this branch's own, or another the lab holds, such as one with fixes that aren't on
+# the branch yet ("params": {"packaging_common": {"installer": "lab/guest/..."}} in the run file).
+SOURCE = L.LAB.get("params", {}).get("packaging_common", {}).get("installer", "install")
 def setup():
-    """Puts the terminal driver and this branch's installer into the computer. Safe to call again."""
+    """Puts the terminal driver and the installer under test into the computer. Safe to call again."""
     L.sh(f"mkdir -p {BOX}; chmod 1777 {BOX}; cat > {BOX}/drive.py; chmod 644 {BOX}/drive.py", stdin=DRIVER)
-    L.put(L.REPO / "install", INSTALLER); L.sh(f"chmod 644 {INSTALLER}; sha256sum {INSTALLER}", quiet=False)
+    L.put(L.REPO / SOURCE, INSTALLER); L.sh(f"chmod 644 {INSTALLER}; echo '{SOURCE}'; sha256sum {INSTALLER}", quiet=False)
 
 
 def drive(label, argv, how="session", env=None, unset=(), cols=100, rows=30, timeout=900, answers=(), acts=(), pipe=False, quiet=False):
@@ -145,7 +148,8 @@ def installer(label, shell="bash", **k):
 # ── What is installed ───────────────────────────────────────────────────
 def state():
     """The package manager's word on VOCO: '' when it isn't installed, else e.g. 'ii 2026.0.82' (dpkg's status letters first)."""
-    if APT: return L.sh("dpkg-query -W -f '${db:Status-Abbrev}${Version}\\n' voco 2>/dev/null")[1].strip()
+    if APT:   # the second letter is the present state: 'un' and 'in' aren't installed, the latter only asked for
+        now = L.sh("dpkg-query -W -f '${db:Status-Abbrev}${Version}\\n' voco 2>/dev/null")[1].strip(); return "" if now[1:2] == "n" else now
     return " ".join(L.sh("rpm -q --qf 'ii %{VERSION}-%{RELEASE}\\n' voco 2>/dev/null | grep '^ii'")[1].split("\n")).strip()
 def installed(version=RELEASED): return state() in (f"ii {version}", f"ii {version}-1")
 def health(label):
@@ -155,8 +159,39 @@ def health(label):
     return L.check(f"{label}: the package manager is left in order", not out.strip(), out[-700:])
 def stray(label, also=""):
     """Nothing of an ended installer still runs, and its downloads are gone."""
-    rc, out = L.sh(f"pgrep -a -x 'wget|wget2|apt-get|dpkg|dnf|dnf5|gpgv'; ls -d /tmp/tmp.*/voco* /tmp/tmp.*/ui-timer /tmp/tmp.*/apt-output 2>/dev/null | head -5 {also}")
+    rc, out = L.sh(f"pgrep -a -x 'wget|wget2|apt-get|dpkg|dnf|dnf5|gpgv'; du -sm /tmp/tmp.*/voco* 2>/dev/null | head -3; ls -d /tmp/tmp.*/voco* /tmp/tmp.*/ui-timer /tmp/tmp.*/apt-output 2>/dev/null | head -5 {also}")
     return L.check(f"{label}: nothing is left running or downloaded", not out.strip(), out[-600:])
+def idle(seconds=240):
+    """Waits until no package manager runs any more."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if L.sh("pgrep -x 'apt-get|dpkg|dnf|dnf5|rpm'")[0] != 0: return True
+        time.sleep(3)
+    L.log("still at work:", L.sh("pgrep -a -x 'apt-get|dpkg|dnf|dnf5|rpm'")[1]); return False
+def logs():
+    """The private logs installers have kept so far."""
+    return set(L.sh("ls /tmp/voco-install.*.log 2>/dev/null")[1].split())
+def downloads():
+    """Megabytes that ended installers' download folders still take in /tmp, by folder."""
+    return L.sh("for d in /tmp/tmp.*/; do ls \"$d\" 2>/dev/null | grep -qE '^(voco|ui-|apt-)' && du -sm \"$d\"; done; true")[1].strip()
+def clean_person():
+    """Forgets the person's VOCO: a computer that never had it, once it is removed and the person signs in again."""
+    L.me("pkill -x voco; sleep 1; pkill -9 -x voco; pkill -9 -f '[s]tream_worker.py'; rm -rf ~/.config/voco ~/.local/state/voco ~/.cache/voco ~/.local/share/voco ~/.config/autostart/voco-login.desktop; gsettings reset org.gnome.shell enabled-extensions; true")
+def notices_start():
+    """Begins to record what any program tells the person with a desktop notification."""
+    L.me("systemctl --user stop lab-pkgnotes 2>/dev/null; rm -f /tmp/pkg-notes.log; systemd-run --user --collect -q --unit=lab-pkgnotes -- sh -c \"exec stdbuf -oL dbus-monitor --session \\\"interface='org.freedesktop.Notifications',member='Notify'\\\" > /tmp/pkg-notes.log 2>&1\"; sleep .7")
+def notices():
+    """The notifications since notices_start(), each one once: their titles and texts."""
+    lines = L.me("grep -E '^   string \"' /tmp/pkg-notes.log 2>/dev/null | cut -c12-700")[1].splitlines(); seen = []
+    for l in (l.strip().rstrip('"') for l in lines):
+        if len(l) > 12 and not l.startswith(("dialog-", "/", "file:")) and l not in seen: seen.append(l)
+    return seen
+UUID = "voco-panel@sergiopesch.com"
+def companion():
+    """The GNOME panel's version as GNOME Shell loaded it, the one on the disk, and VOCO's own word on it."""
+    loaded = re.search(r"'version-name': <'(\d+)'>", L.me(f"gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Extensions.GetExtensionInfo {UUID} 2>&1")[1])
+    disk = re.search(r'"version-name": "(\d+)"', L.sh(f"cat /usr/share/gnome-shell/extensions/{UUID}/metadata.json 2>/dev/null")[1])
+    return (loaded and loaded[1], disk and disk[1], L.me("voco --check-panel 2>&1 | tail -2")[1].strip())
 def remove(purge=False, quit=True):
     """Takes VOCO off again with the package manager, after ending any VOCO that runs (unless quit is False)."""
     if quit: L.me("pkill -x voco; true")
