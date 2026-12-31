@@ -117,6 +117,14 @@ async function shownWorkArea(): Promise<PhysicalMonitorBounds> {
   };
 }
 
+/** A placement's size as the window is asked for it: in logical pixels, with
+ * the scale of the monitor it was placed on. tao divides device pixels by the
+ * window's own scale. A hidden Wayland window keeps the one of the monitor it
+ * was last on, while GTK names the monitor at the layout's origin. */
+function windowSize(placed: { width: number; height: number }, on: PhysicalMonitorBounds): LogicalSize {
+  return new PhysicalSize(placed.width, placed.height).toLogical(on.scaleFactor);
+}
+
 function cleanupDeferredListener(
   registration: Promise<() => void>,
   label: string,
@@ -232,6 +240,7 @@ export function App() {
     primeRecordingStream,
     cursorDeliveryState,
     dictationInProgress,
+    takeQueuedStart,
     discardRecovery,
     finishOnboardingTest,
     toggle,
@@ -387,11 +396,12 @@ export function App() {
       return true;
     }
     if (shortcutCaptureRef.current || performance.now() - shortcutCaptureReleasedAtRef.current < 350) { rejectBrowserStart(); return false; }
-    // Stop (or a second toggle) must cancel admission while device setup awaits.
-    // Duplicate explicit starts leave the original request in control.
+    // Stop (or a second toggle) must cancel admission while device setup awaits,
+    // and a third toggle asks for the start again. Duplicate explicit starts
+    // leave the original request in control.
     if (startRequestRef.current) {
       if (cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
-        startRequestRef.current.cancelled = true;
+        startRequestRef.current.cancelled = action === "stop" || !startRequestRef.current.cancelled;
       }
       rejectBrowserStart();
       return true;
@@ -523,15 +533,11 @@ export function App() {
     if (!dismissInteractiveSurface()) return;
     await hideStatusOverlay().catch(() => {});
     // Once per launch, naming the shortcut only when it is verified to work.
-    if (prepareNotifiedRef.current) return;
-    prepareNotifiedRef.current = true;
     const hotkey = useStore.getState().config?.hotkey ?? DEFAULT_HOTKEY;
-    await showNotification(
-      "Ready to try dictation",
-      shortcutPresentation(hotkey, runtimeDiagnostics?.shortcut).available
-        ? `Click where you want the text, then press ${hotkey}. VOCO's bars move once it is listening.`
-        : "Click where you want the text, then choose Start dictation in the VOCO tray menu.",
-    ).catch(() => {});
+    const { ready } = shortcutPresentation(hotkey, runtimeDiagnostics?.shortcut, runtimeDiagnostics?.desktopInput);
+    if (!ready || prepareNotifiedRef.current) return;
+    prepareNotifiedRef.current = true;
+    await showNotification("Ready to try dictation", ready).catch(() => {});
   }, [dismissInteractiveSurface, runtimeDiagnostics]);
 
   useGlobalShortcut(
@@ -996,6 +1002,13 @@ export function App() {
     status,
   ]);
 
+  // A press while the last words went out asked for the next dictation. It
+  // starts here, after the effect above, so Rust hears that the last one ended
+  // first: in the snap that closes the typing session a start opens.
+  useEffect(() => {
+    if (status === "idle" && takeQueuedStart()) void handleToggleRequest();
+  }, [handleToggleRequest, status, takeQueuedStart]);
+
   useEffect(() => {
     const currentWindow = getCurrentWindow();
     const syncVersion = surfaceSyncVersionRef.current + 1;
@@ -1043,8 +1056,9 @@ export function App() {
         if (!isCurrentRequest()) {
           return;
         }
+        const workArea = await shownWorkArea();
         const placement = placeTrayPopover(
-          await shownWorkArea(),
+          workArea,
           { width: POPOVER_SIZE.width, height: POPOVER_SIZE.height },
         );
         if (!isCurrentRequest()) return;
@@ -1058,7 +1072,7 @@ export function App() {
           // on X11 the resize alone can be lost to the move that follows it.
           resize: async () => {
             await fixWindowSize(placement.width, placement.height, "while-shown").catch(() => {});
-            await currentWindow.setSize(new PhysicalSize(placement.width, placement.height));
+            await currentWindow.setSize(windowSize(placement, workArea));
           },
           position: () => currentWindow.setPosition(new PhysicalPosition(placement.x, placement.y)).catch(() => {}),
           show: () => currentWindow.show(),
@@ -1084,7 +1098,8 @@ export function App() {
       }
       // The place comes from the size asked for, never from the window's own centre():
       // on X11 that reads the size the window still has, the popover's or the hidden one's.
-      const panel = placePanel(await shownWorkArea(), wanted, PANEL_MIN_SIZE);
+      const workArea = await shownWorkArea();
+      const panel = placePanel(workArea, wanted, PANEL_MIN_SIZE);
       if (!isCurrentRequest()) return;
       await showInteractiveWindow({
         request: syncVersion,
@@ -1097,7 +1112,7 @@ export function App() {
         resize: async () => {
           panelSettlesAtRef.current = performance.now() + PANEL_SETTLING_MS;
           await fixWindowSize(panel.width, panel.height, "while-settling").catch(() => {});
-          await currentWindow.setSize(new PhysicalSize(panel.width, panel.height));
+          await currentWindow.setSize(windowSize(panel, workArea));
         },
         position: () => currentWindow.setPosition(new PhysicalPosition(panel.x, panel.y)).catch(() => {}),
         show: () => currentWindow.show(),
@@ -1302,7 +1317,9 @@ export function App() {
         testPreparing={testPreparing || !initComplete}
         surface={surface}
         config={config}
-        errorMessage={error ?? settingsError}
+        // Each of setup's saves says where it was made why it failed; only a
+        // recording's failure stands in the way of its voice test.
+        errorMessage={surface === "onboarding" ? error : error ?? settingsError}
         statusLabel={statusLabel}
         updateState={updateState}
         runtimeDiagnostics={runtimeDiagnostics}

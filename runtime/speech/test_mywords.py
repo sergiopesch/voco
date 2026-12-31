@@ -63,6 +63,44 @@ class RestoreTests(unittest.TestCase):
         restored, _, settled = words.restore('we met at St.', final=False)
         self.assertEqual(restored[:settled], 'we met at ')
 
+    def test_the_words_of_a_sentence_are_not_a_split_entry(self):
+        cases = [
+            ('USA', 'Please send us a copy and tell us a bit more.'),
+            ('WeWork', 'On Mondays we work from home. We work late too.'),
+            ('Isa', 'This is a test. Is a test enough? It is - a test.'),
+            ('Bea', 'She wants to be a doctor.'),
+            ('Andi', 'You and I should talk.'),
+            ('Avery', 'It took a very long time.'),
+            ('Orin', 'Now or in an hour. I to you, or in to it.'),
+            ('a.m.', 'I am here. Am I late?'),
+            ('U.S.', 'Tell us about it.'),
+        ]
+        for entry, said in cases:
+            with self.subTest(entry=entry, said=said):
+                self.assertEqual(written(Words([entry]), said), said)
+
+    def test_a_split_entry_is_still_joined(self):
+        cases = [
+            ('PipeWire', 'I restarted pipe wire', 'I restarted PipeWire'),
+            ('OnePlus', 'my one plus', 'my OnePlus'),
+            ('ProtonUp', 'I ran proton up', 'I ran ProtonUp'),
+            ('Byword', 'I write in by word', 'I write in Byword'),
+            ('iPhone', 'my I phone', 'my iPhone'),
+            # Letters spelled out, "a" among them, and one word the recognizer
+            # wrote as a name or an abbreviation, not as the sentence's own.
+            ('USA', 'in the U S A. u s a', 'in the USA. USA'),
+            ('AI', 'A I is new', 'AI is new'),
+            ('WeWork', 'a desk at We work', 'a desk at WeWork'),
+            ('U.S.', 'the US office', 'the U.S. office'),
+            ('a.m.', 'at 9 AM and 10 a.m.', 'at 9 a.m. and 10 a.m.'),
+            # An entry's own words are said as it is listed.
+            ('A History of Costume', 'read a history of costume', 'read A History of Costume'),
+            ('The Who', 'I saw the who', 'I saw The Who'),
+        ]
+        for entry, heard, expected in cases:
+            with self.subTest(entry=entry, heard=heard):
+                self.assertEqual(written(Words([entry]), heard), expected)
+
     def test_an_apostrophe_after_a_listed_word_waits_for_what_follows(self):
         words = Words(['can', 'GitHub'])
         for hypothesis in ("I can'", "github'", "github's"):
@@ -114,6 +152,12 @@ class TaughtTests(unittest.TestCase):
         for heard, expected in cases.items():
             with self.subTest(heard=heard):
                 self.assertEqual(written(words, heard), expected)
+
+    def test_a_taught_version_of_everyday_words_is_still_written(self):
+        words = Words(['Mairéad Kelly'], [{'heard': 'My raid', 'writes': 'Mairéad'}])
+        self.assertEqual(written(words, "my raid said my raid Kelly's here"), "Mairéad said Mairéad Kelly's here")
+        # Taught as one word, it isn't the same letters in the sentence's own words.
+        self.assertEqual(written(Words(['Izzy'], [{'heard': 'Isa', 'writes': 'Izzy'}]), 'Isa is a friend'), 'Izzy is a friend')
 
     def test_a_version_of_one_word_writes_the_whole_entry_said_in_full(self):
         words = Words(['José García', 'Dr. Siobhán Kelly'], [{'heard': 'Hosay', 'writes': 'José'},
@@ -236,7 +280,9 @@ class StabilityTests(unittest.TestCase):
         vocabulary += ["can't", "github's", "can"]
         vocabulary += ['shi', 'von', 'Shivon']
         taught = [{'heard': 'Shi von', 'writes': 'Siobhán'}, {'heard': 'new zeal', 'writes': 'New Zealand'}]
-        for words in (self.words, Words(LIST + ['St. Ives', 'Acme Inc.', 'can']), Words(LIST, taught)):
+        vocabulary += ['is', 'us', 'we', 'We', 'work', 'am', 'm']
+        sentence = Words(['USA', 'Isa', 'WeWork', 'a.m.', 'Asa Kelly', 'U.S.'])
+        for words in (self.words, Words(LIST + ['St. Ives', 'Acme Inc.', 'can']), Words(LIST, taught), sentence):
             for _ in range(400):
                 final = ' '.join(rng.choice(vocabulary) + rng.choice(punctuation) for _ in range(rng.randint(1, 9)))
                 done = written(words, final)

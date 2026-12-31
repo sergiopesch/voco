@@ -16,7 +16,7 @@ assert.equal(manifest.host_permissions, undefined);
 // scripts run unchanged in the extension isolated world; no user profile is used.
 manifest.host_permissions = ['http://127.0.0.1/*'];
 await fs.writeFile(path.join(extension, 'manifest.json'), JSON.stringify(manifest));
-const server = http.createServer((_req, res) => res.end('<!doctype html><textarea id="a"></textarea><textarea id="b"></textarea><input id="single"><input id="password" type="password"><div contenteditable id="rich"></div>'));
+const server = http.createServer((req, res) => setTimeout(() => res.end('<!doctype html><textarea id="a"></textarea><textarea id="b"></textarea><input id="single"><input id="password" type="password"><div contenteditable id="rich"></div>'), req.url === '/slow' ? 700 : 0));
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const cargoTarget = path.resolve(process.env.CARGO_TARGET_DIR || 'apps/desktop/src-tauri/target');
 const hostBinary = process.env.VOCO_BROWSER_HOST_BINARY || path.join(cargoTarget, 'debug/voco-browser-host');
@@ -243,6 +243,79 @@ try {
   await test('carriage return is rejected before mutation', async () => { const t = await claim(); assert.equal((await append(t, 'a\rb')).outcome, 'rejected'); assert.equal(await page.locator('#a').inputValue(), ''); });
   await test('UTF8 limit is enforced before mutation', async () => { const t = await claim(); assert.equal((await append(t, '🦊'.repeat(25_001))).outcome, 'rejected'); assert.equal(await page.locator('#a').inputValue(), ''); });
   await test('claim expires after two seconds', async () => { const t = await trigger(); await page.waitForTimeout(2100); assert.equal((await request(t, 'claim')).outcome, 'rejected'); });
+  await test('without VOCO the button says to start it', async () => {
+    await worker.evaluate(async tabId => enableTab(await chrome.tabs.get(tabId)), tabId);
+    assert.equal(await worker.evaluate(tabId => chrome.action.getTitle({tabId}), tabId), 'Start VOCO, then click again');
+    assert.equal(await worker.evaluate(tabId => chrome.action.getBadgeText({tabId}), tabId), '');
+  });
+  // The extension's own page-change handling, with a stand-in for the native port.
+  await worker.evaluate(() => {
+    globalThis.connectNative = chrome.runtime.connectNative;
+    globalThis.loading = [];
+    chrome.runtime.connectNative = () => {
+      globalThis.portMessages = [];
+      return {postMessage: message => portMessages.push(message), onDisconnect: {addListener() {}},
+        onMessage: {addListener: listener => setTimeout(() => listener({protocol: 1, type: 'ready', capabilities: ['plain-text-atomic-v1']}))}};
+    };
+    chrome.tabs.onUpdated.addListener((id, change) => { if (change.status === 'loading') loading.push(id); });
+  });
+  const until = async (check, what) => {
+    for (let i = 0; i < 200; i++) { if (await check()) return; await page.waitForTimeout(10); }
+    assert.fail(what);
+  };
+  const badge = () => worker.evaluate(tabId => chrome.action.getBadgeText({tabId}), tabId);
+  const stops = token => worker.evaluate(token => portMessages.filter(m => m.token === token && m.type !== 'trigger').map(m => m.type), token);
+  async function enabledClaim() {
+    await until(async () => await badge() === '', 'the reload turned the tab off');
+    await worker.evaluate(async tabId => enableTab(await chrome.tabs.get(tabId)), tabId);
+    assert.equal(await badge(), 'ON');
+    await page.evaluate(async () => {
+      const frame = document.createElement('iframe'); frame.src = '/frame';
+      await new Promise(resolve => { frame.onload = resolve; document.body.append(frame); });
+    });
+    await page.locator('#a').focus();
+    const t = await claim();
+    await worker.evaluate(() => { globalThis.loading = []; });
+    return t;
+  }
+  for (const [name, change] of [
+    ['replaceState', () => history.replaceState({at: 1}, '')],
+    ['pushState', () => history.pushState({}, '', '/next')],
+    ['hash change', () => { location.hash = 'part'; }],
+    ['frame navigation', () => { document.querySelector('iframe').src = '/other'; }],
+  ]) await test(`${name} in the same page keeps the recording`, async () => {
+    const t = await enabledClaim();
+    await page.evaluate(change);
+    await until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
+    // This goes to the page after the extension's question, and is answered after it.
+    assert.equal((await append(t, 'safe', {final: false})).outcome, 'applied');
+    assert.equal(await page.locator('#a').inputValue(), 'safe');
+    assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');
+  });
+  await test('a page that mirrors its field in its address keeps taking text', async () => {
+    const t = await enabledClaim();
+    await page.evaluate(() => document.querySelector('#a').addEventListener('input', e => history.replaceState(null, '', '?q=' + encodeURIComponent(e.target.value))));
+    assert.equal((await append(t, 'one', {final: false})).outcome, 'applied');
+    await until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
+    assert.equal((await append(t, ' two', {sequence: 2, expectedCommittedCharacters: 3, final: false})).outcome, 'applied');
+    assert.equal(await page.locator('#a').inputValue(), 'one two');
+    assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');
+  });
+  for (const [name, leave] of [
+    ['a link', () => page.evaluate(() => { location.href = '/next'; })],
+    ['a slow page', () => page.evaluate(() => { location.href = '/slow'; })],
+    ['a reload', () => page.reload()],
+    ['another site', () => page.goto('about:blank')],
+  ]) await test(`leaving for ${name} stops the recording`, async () => {
+    const t = await enabledClaim();
+    await leave();
+    await until(async () => (await stops(t.token)).includes('stop') && await badge() === '', 'the recording stops and the tab turns off');
+    assert.equal((await stops(t.token))[0], 'invalidate');
+    assert.equal(await append(t, 'unsafe').catch(() => null), null);
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    assert.equal(await page.locator('#a').inputValue(), '');
+  });
+  await worker.evaluate(() => { disconnect(); chrome.runtime.connectNative = connectNative; });
   if (nativeMode) for (const nativeCase of ['applied', 'focus-loss', 'disable']) {
     const reject = nativeCase !== 'applied';
     await reset();

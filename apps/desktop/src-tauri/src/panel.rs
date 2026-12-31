@@ -573,8 +573,8 @@ fn handle(
         return Ok(Some((companion_asks_for_work(),).to_variant()));
     }
     if method == "Toggle" && toggle_admitted() {
-        // Answered whatever the press did, a repeat included: the shortcut's
-        // command falls back to `voco --toggle` only when this call fails.
+        // Answered whatever the press did, a repeat included: after any error
+        // the shortcut's command runs `voco --toggle`.
         host.shortcut_press();
         return Ok(None);
     }

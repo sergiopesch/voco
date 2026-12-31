@@ -22,10 +22,13 @@ with no host permissions and no automatic content script.
    Otherwise the tooltip reads "Start VOCO, then click again", or "VOCO cannot
    access this page" where Chromium blocks extensions.
 2. **Key press.** `content.js` takes a trusted `Alt+Shift+V`, notes the focused
-   field, its value and its caret, and sends a trigger with a random token.
-   VOCO cancels the trigger if it is busy or its window doesn't respond.
+   field, its value and its caret, and sends a trigger with a random token. V is
+   the key that types it in the keyboard layout in use, or the key in its place
+   on a US keyboard where that one types no Latin letter, as in Russian. VOCO
+   cancels the trigger if it is busy or its window doesn't respond.
 3. **Claim.** Before it opens the microphone, VOCO claims the field for up to
-   600 seconds. The claim must come within 2 seconds, with focus, value and
+   660 seconds, a minute more than the longest recording, for its start and its
+   final words. The claim must come within 2 seconds, with focus, value and
    caret unchanged.
 4. **Append.** Each new phrase carries the count of characters VOCO has written
    so far and a 1.5-second deadline. `content.js` checks the field, dispatches a
@@ -36,7 +39,8 @@ with no host permissions and no automatic content script.
    the recording, and VOCO releases the field, which closes the session. Each
    append already had its receipt, so VOCO doesn't check the field again after
    the last one, just as it never checks a desktop paste. Words the field
-   didn't take go to the clipboard, or to Review if the copy fails.
+   didn't take go to the clipboard, or to Review if the copy fails. Until the
+   session closes, `Alt+Shift+V` only repeats the Stop.
 
 ## When the field stops taking text
 
@@ -48,8 +52,11 @@ the field's value, selection or caret, when the field or an ancestor is removed
 or changes `type`, `readonly`, `disabled`, `autocomplete`, `data-voco-private`
 or `inert`, and when a handler cancels `beforeinput` or changes the value during
 `input`. Closing or navigating the tab, clicking the button again or losing the
-connection to VOCO stops the recording too. While one tab takes dictation, VOCO
-cancels triggers from other tabs.
+connection to VOCO stops the recording too. A page that changes only its own
+address, or a frame that navigates, doesn't: Chromium reports both the way it
+reports a new page, so `background.js` asks `content.js` whether its page is
+still there, and stops the recording if it was left or doesn't answer within a
+second. While one tab takes dictation, VOCO cancels triggers from other tabs.
 
 ## Fields it accepts
 

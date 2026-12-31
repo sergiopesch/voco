@@ -43,6 +43,10 @@ pub enum DictationStatus {
     Recording,
     Processing,
     Error,
+    /// VOCO gave up on its window, which runs dictation, and only a new start
+    /// brings it back. Rust alone says so.
+    #[serde(skip)]
+    WindowClosed,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default, Deserialize)]
@@ -97,8 +101,9 @@ pub struct RuntimeStatusSnapshot {
     pub cursor_delivery: CursorDeliveryState,
     pub cursor_required: bool,
     pub cursor_setup_state: String,
-    // Rust's startup thread owns model readiness. A renderer snapshot always
-    // arrives as Checking, so both runtime transitions keep this field.
+    // Rust owns model readiness: VOCO's warm-up sets it, then every session start
+    // (`exchange_in_slot` in `speech_stream.rs`). A renderer snapshot always arrives as Checking, so
+    // both runtime transitions keep this field.
     #[serde(skip)]
     model_download_status: ModelDownloadStatus,
 }
@@ -146,6 +151,16 @@ pub fn dictation_active(app: &tauri::AppHandle) -> bool {
     })
 }
 
+/// Whether the renderer last reported that it can't load VOCO's settings, which
+/// pauses dictation until the person fixes them in its window.
+pub fn settings_unreadable(app: &tauri::AppHandle) -> bool {
+    app.try_state::<TrayMutex>().is_some_and(|state| {
+        state
+            .lock()
+            .is_ok_and(|state| state.runtime.configuration_error)
+    })
+}
+
 /// Desktop-input diagnostics arrive after the runtime initializes. Until then an
 /// empty setup state is unknown, not missing setup, so the launch presentation
 /// holds instead of flashing a setup warning. It never gates Start.
@@ -158,7 +173,8 @@ fn desktop_setup_pending(snapshot: &RuntimeStatusSnapshot) -> bool {
 
 fn derive_tray_presentation(snapshot: &RuntimeStatusSnapshot) -> TrayPresentation {
     let dictation_active = dictation_is_active(snapshot.dictation_status);
-    let (visual_state, status_text) = if !snapshot.runtime_initialized {
+    let window_closed = snapshot.dictation_status == DictationStatus::WindowClosed;
+    let (visual_state, status_text) = if !snapshot.runtime_initialized && !window_closed {
         match snapshot.model_download_status {
             ModelDownloadStatus::Failed => (
                 TrayVisualState::NotReady,
@@ -190,6 +206,10 @@ fn derive_tray_presentation(snapshot: &RuntimeStatusSnapshot) -> TrayPresentatio
                 }
             }
             DictationStatus::Processing => (TrayVisualState::Processing, "VOCO — Transcribing"),
+            DictationStatus::WindowClosed => (
+                TrayVisualState::NotReady,
+                "VOCO — Stopped working · quit VOCO, then open it again",
+            ),
             // Nothing else can make dictation work here, so it goes first.
             DictationStatus::Idle | DictationStatus::Error
                 if snapshot.model_download_status == ModelDownloadStatus::UnsupportedProcessor =>
@@ -257,7 +277,9 @@ fn derive_tray_presentation(snapshot: &RuntimeStatusSnapshot) -> TrayPresentatio
         DictationStatus::Idle | DictationStatus::Error if dictation_allowed => {
             TrayDictationAction::Toggle
         }
-        DictationStatus::Idle | DictationStatus::Error => TrayDictationAction::Ignore,
+        DictationStatus::Idle | DictationStatus::Error | DictationStatus::WindowClosed => {
+            TrayDictationAction::Ignore
+        }
     };
     let stop_label = if snapshot.dictation_status == DictationStatus::Starting {
         "Stop after microphone starts"
@@ -270,6 +292,8 @@ fn derive_tray_presentation(snapshot: &RuntimeStatusSnapshot) -> TrayPresentatio
     // Only states that need the user carry a label beside the icon. Ready and
     // dictating share the bare icon, so toggling never shifts the panel.
     let title = match snapshot.dictation_status {
+        // Nothing else in the menu works, so the label says what does.
+        DictationStatus::WindowClosed => "Quit and reopen VOCO",
         _ if !snapshot.runtime_initialized && snapshot.model_download_status.needs_attention() => {
             "Check setup"
         }
@@ -471,6 +495,8 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
         return;
     };
 
+    #[cfg(target_os = "linux")]
+    let was_dictating = dictation_is_active(tray_state.runtime.dictation_status);
     if !apply_runtime_snapshot(&mut tray_state.runtime, snapshot) {
         return;
     }
@@ -483,6 +509,10 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
     // included, is done: the snap's typing session closes (AGENTS.md).
     #[cfg(target_os = "linux")]
     crate::portal_keys::note_dictating(dictating);
+    #[cfg(target_os = "linux")]
+    if was_dictating && !dictating {
+        crate::window_focus::dictation_ended(app);
+    }
     // The lockers that tell nobody are looked for only during a dictation.
     #[cfg(target_os = "linux")]
     if dictating {
@@ -717,12 +747,41 @@ fn begin_runtime_session(current: &mut RuntimeStatusSnapshot) -> u64 {
     current.epoch
 }
 
+/// No renderer follows: what the last one still sends is stale, and nothing
+/// but a new start of VOCO dictates again.
+fn close_runtime_session(current: &mut RuntimeStatusSnapshot) -> u64 {
+    begin_runtime_session(current);
+    current.dictation_status = DictationStatus::WindowClosed;
+    current.epoch
+}
+
 pub fn begin_runtime_status_session(app: &tauri::AppHandle) -> Result<u64, String> {
+    replace_runtime_session(app, begin_runtime_session)
+}
+
+/// VOCO gave up on its window.
+pub fn window_closed(app: &tauri::AppHandle) -> Result<(), String> {
+    replace_runtime_session(app, close_runtime_session).map(drop)
+}
+
+/// Whether VOCO gave up on its window, so nothing answers the person there.
+pub fn window_is_closed(app: &tauri::AppHandle) -> bool {
+    app.try_state::<TrayMutex>().is_some_and(|state| {
+        state
+            .lock()
+            .is_ok_and(|state| state.runtime.dictation_status == DictationStatus::WindowClosed)
+    })
+}
+
+fn replace_runtime_session(
+    app: &tauri::AppHandle,
+    replace: fn(&mut RuntimeStatusSnapshot) -> u64,
+) -> Result<u64, String> {
     let state = app.state::<TrayMutex>();
     let mut tray_state = state
         .lock()
         .map_err(|_| "Failed to lock tray state".to_string())?;
-    let epoch = begin_runtime_session(&mut tray_state.runtime);
+    let epoch = replace(&mut tray_state.runtime);
     // A shortcut lease proven for the previous renderer never carries over.
     #[cfg(target_os = "linux")]
     crate::panel::clear_shortcut();
@@ -738,6 +797,10 @@ pub fn update_model_download_status(app: &tauri::AppHandle, status: ModelDownloa
         error!("Failed to lock tray state while updating model download status");
         return;
     };
+    // Every session start reports here, and most change nothing.
+    if tray_state.runtime.model_download_status == status {
+        return;
+    }
     tray_state.runtime.model_download_status = status;
     drop(tray_state);
     refresh_tray(app);
@@ -766,6 +829,7 @@ fn panel_accelerator(wayland: bool, hotkey: &str) -> Option<&'static str> {
 fn panel_presentation(snapshot: &RuntimeStatusSnapshot) -> serde_json::Value {
     let presentation = derive_tray_presentation(snapshot);
     let status = match snapshot.dictation_status {
+        DictationStatus::WindowClosed => "attention",
         _ if !snapshot.runtime_initialized && !snapshot.model_download_status.needs_attention() => {
             "initializing"
         }
@@ -784,6 +848,7 @@ fn panel_presentation(snapshot: &RuntimeStatusSnapshot) -> serde_json::Value {
     };
     serde_json::json!({
         "version": 1, "status": status, "description": presentation.status_text,
+        "label": presentation.title,
         "token": format!("{}:{}", snapshot.epoch, snapshot.revision),
         // Presentation revisions can change while a Stop chord is held.
         "stopSession": (snapshot.dictation_session_id > 0).then(||
@@ -940,6 +1005,7 @@ mod tests {
                 "canQuit",
                 "canStop",
                 "description",
+                "label",
                 "level",
                 "status",
                 "stopSession",
@@ -1502,6 +1568,43 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn a_window_voco_gave_up_on_says_what_to_do() {
+        for model in [ModelDownloadStatus::Ready, ModelDownloadStatus::Checking] {
+            let mut current = RuntimeStatusSnapshot {
+                epoch: 4,
+                revision: 8,
+                dictation_status: DictationStatus::Recording,
+                model_download_status: model,
+                ..ready_snapshot()
+            };
+            assert_eq!(close_runtime_session(&mut current), 5);
+            let presentation = derive_tray_presentation(&current);
+            assert_eq!(presentation.visual_state, TrayVisualState::NotReady);
+            assert_eq!(
+                presentation.status_text,
+                "VOCO — Stopped working · quit VOCO, then open it again"
+            );
+            assert_eq!(presentation.title, "Quit and reopen VOCO");
+            assert_eq!(presentation.dictation_action, TrayDictationAction::Ignore);
+            // The page that would open is gone.
+            assert!(!presentation.popover_enabled);
+            assert!(!presentation.settings_enabled);
+            assert!(!presentation.hotkey_menu_enabled);
+            #[cfg(target_os = "linux")]
+            {
+                let panel = panel_presentation(&current);
+                assert_eq!(panel["status"], "attention");
+                assert_eq!(panel["label"], "Quit and reopen VOCO");
+                assert_eq!(panel["canOpen"], false);
+                assert_eq!(panel["canStop"], false);
+                assert_eq!(panel["canQuit"], true);
+            }
+        }
+        // Only Rust says so.
+        assert!(serde_json::from_str::<DictationStatus>("\"windowclosed\"").is_err());
     }
 
     #[test]

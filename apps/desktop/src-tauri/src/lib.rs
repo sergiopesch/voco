@@ -11,6 +11,7 @@ mod browser_socket;
 mod command_binding;
 mod config;
 mod confinement;
+mod core_dumps;
 mod crash_recovery;
 #[cfg(target_os = "linux")]
 mod desktop_notifications;
@@ -62,7 +63,11 @@ mod window_focus;
 #[cfg(target_os = "linux")]
 mod window_size;
 #[cfg(target_os = "linux")]
+mod worker_priority;
+#[cfg(target_os = "linux")]
 mod worker_sandbox;
+#[cfg(target_os = "linux")]
+mod worker_threads;
 #[cfg(target_os = "linux")]
 mod x11_keyboard;
 
@@ -362,6 +367,7 @@ fn is_supported_dictation_trace_event(event: &str) -> bool {
             | "dictation_desktop_remainder_kept"
             | "dictation_desktop_stop_space_dispatched"
             | "dictation_desktop_stop_space_failed"
+            | "dictation_speech_model_loading"
             | "recording_state_requested"
             | "recording_get_user_media_started"
             | "recording_get_user_media_constraints_fallback"
@@ -591,6 +597,13 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
+    // The parser reads a key by its capital, and that of ı names the i key.
+    if hotkey.contains('ı') {
+        return Err(
+            "VOCO can't use the ı key in a shortcut, because its capital, I, names the i key. Choose another key."
+                .to_string(),
+        );
+    }
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
         .map_err(|error| format!("Invalid hotkey '{hotkey}': {error}"))?;
@@ -809,6 +822,10 @@ fn persist_config_patch(
         }
         return Err(restore_after(error.to_string()));
     }
+    #[cfg(target_os = "linux")]
+    if hotkey_changed {
+        gnome_shortcut::drop_outdated(&config.hotkey);
+    }
 
     let snapshot = publish_config(app, config, "authoritative");
     if hotkey_changed && notify_hotkey_change {
@@ -861,6 +878,7 @@ fn sync_runtime_status(
     snapshot: tray::RuntimeStatusSnapshot,
 ) -> Result<(), String> {
     tray::update_runtime_status(&app, snapshot);
+    refuse_pending_toggle_while_paused(&app);
     Ok(())
 }
 
@@ -877,6 +895,24 @@ fn send_notification(summary: &str, body: &str) {
             }
         }
     });
+}
+
+/// Says that a dictation VOCO ended in the middle of is in Review. Nobody was
+/// there to say so then.
+fn announce_review() {
+    if !crash_recovery::take_unannounced() {
+        return;
+    }
+    let notify = || {
+        send_notification(
+            "Dictation saved in Review",
+            "VOCO closed before your last dictation ended. Choose Review in VOCO's menu to copy what it heard.",
+        );
+    };
+    #[cfg(target_os = "linux")]
+    desktop_notifications::when_served(notify);
+    #[cfg(not(target_os = "linux"))]
+    notify();
 }
 
 #[tauri::command]
@@ -1216,15 +1252,18 @@ fn shortcut_runtime_status(
     bridge_available: bool,
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
+    // Before the config lock, both: a companion check that isn't cached asks
+    // GNOME, and the tray's host is asked over the session bus.
+    let desktop_binding = desktop_binding();
+    let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
         hotkey: String::new(),
         route: None,
         state: "unknown",
-        detail: "Shortcut configuration is unavailable. Start dictation from the tray.",
+        detail: "Shortcut configuration is unavailable.",
         by_hand: login_start::compositor(),
+        tray_start,
     };
-    // Before the config lock: a companion check that isn't cached asks GNOME.
-    let desktop_binding = desktop_binding();
     // Match the writer's lock order and keep config/runtime observations within
     // one committed generation. This read never registers or arms a shortcut.
     let Ok(_guard) = CONFIG_WRITE_LOCK.lock() else {
@@ -1261,6 +1300,7 @@ fn shortcut_runtime_status(
         gnome_bound: gnome_shortcut_holds(&config.hotkey),
         desktop_binding,
         compositor: login_start::compositor(),
+        tray_start,
     })
 }
 
@@ -1496,6 +1536,37 @@ fn web_process_reload_allowed(
     true
 }
 
+/// What a crashed window that loads again says about the dictation it ended,
+/// given whether that dictation's text is in Review.
+fn window_restarted_notice(heard: bool) -> &'static str {
+    if heard {
+        "VOCO's window stopped unexpectedly and has restarted. Choose Review in VOCO's menu to copy what it heard."
+    } else {
+        "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again."
+    }
+}
+
+/// The same for a window that stays closed. Only the next VOCO can show Review.
+/// GNOME without the panel or a tray shows no menu to quit it from.
+fn window_closed_notice(heard: bool) -> &'static str {
+    if heard {
+        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again. Choose Review in its menu to copy what it heard."
+    } else {
+        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again."
+    }
+}
+
+/// Whether the dictation that the closed window ended is in Review. The next
+/// VOCO doesn't say so, since this one did.
+static CLOSED_WINDOW_LEFT_WORDS: AtomicBool = AtomicBool::new(false);
+
+/// Said when VOCO gives up on its window, and again when the person then asks
+/// for something only the window could do, which would otherwise do nothing.
+pub(crate) fn say_window_closed() {
+    let heard = CLOSED_WINDOW_LEFT_WORDS.load(Ordering::SeqCst);
+    send_notification("VOCO stopped working", window_closed_notice(heard));
+}
+
 #[cfg(target_os = "linux")]
 fn reload_when_web_process_stops(app: &tauri::App) {
     use glib::object::Cast;
@@ -1516,6 +1587,7 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         return;
                     }
                     let interrupted = tray::dictation_active(&handle);
+                    let heard = crash_recovery::window_died();
                     renderer_not_ready();
                     // Before the reload, whose page load comes only once a new
                     // web process is up: until then the engine would take a
@@ -1526,11 +1598,8 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         trace_hotkey_event("web_process_reloaded", None);
                         webview.reload();
                         // The renderer that would say so is gone.
-                        if interrupted {
-                            send_notification(
-                                "Dictation interrupted",
-                                "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again.",
-                            );
+                        if interrupted || heard {
+                            send_notification("Dictation interrupted", window_restarted_notice(heard));
                         }
                     } else {
                         error!(
@@ -1538,13 +1607,11 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         );
                         // No page load follows to end what the window held.
                         renderer_replaced(&handle);
-                        if let Err(error) = tray::begin_runtime_status_session(&handle) {
+                        CLOSED_WINDOW_LEFT_WORDS.store(heard, Ordering::SeqCst);
+                        if let Err(error) = tray::window_closed(&handle) {
                             warn!("{error}");
                         }
-                        send_notification(
-                            "VOCO stopped working",
-                            "Its window keeps closing. Quit VOCO from its menu and open it again.",
-                        );
+                        say_window_closed();
                     }
                 });
             })
@@ -1594,14 +1661,18 @@ fn prepare_model_at_startup(app: &tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
     info!("Preparing bundled Nemotron streaming model at startup");
-    speech_stream::warmup()?;
+    speech_stream::warmup(app)?;
     info!("Bundled Nemotron streaming model ready");
-    tray::update_model_download_status(app, tray::ModelDownloadStatus::Ready);
     Ok(())
 }
 
 fn shortcut_monotonic_ms() -> i64 {
-    i64::try_from(TRACE_START.elapsed().as_millis()).unwrap_or(i64::MAX)
+    shortcut_monotonic_ms_at(Instant::now())
+}
+
+fn shortcut_monotonic_ms_at(at: Instant) -> i64 {
+    let elapsed = at.saturating_duration_since(*TRACE_START);
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn shortcut_heartbeat_is_current(last: i64, now: i64) -> bool {
@@ -1928,6 +1999,30 @@ fn replay_pending_toggle(app_handle: &tauri::AppHandle) {
     }
 }
 
+/// Takes the toggle that waited, when VOCO can't read its settings. No renderer
+/// takes toggles until the person fixes them and the window loads again, and
+/// replayed then, perhaps hours later, it would open the microphone by itself.
+fn take_paused_toggle(pending: &Mutex<Option<String>>, settings_unreadable: bool) -> bool {
+    let backend_used = settings_unreadable
+        .then(|| pending.lock().ok()?.take())
+        .flatten();
+    if let Some(backend_used) = &backend_used {
+        trace_hotkey_event("pending_toggle_dropped_paused", Some(backend_used));
+    }
+    backend_used.is_some()
+}
+
+/// Runs after a toggle was kept and after the renderer reported its settings,
+/// so whichever comes second answers the press.
+fn refuse_pending_toggle_while_paused(app_handle: &tauri::AppHandle) {
+    if take_paused_toggle(
+        &PENDING_TOGGLE_BACKEND,
+        tray::settings_unreadable(app_handle),
+    ) {
+        send_notification(DICTATION_PAUSED.0, DICTATION_PAUSED.1);
+    }
+}
+
 fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
     BROWSER_EVENT_DELIVERY.replay(|stop| {
         app_handle
@@ -1937,6 +2032,11 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 }
 
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
+    eval_press_with_backend(app_handle, backend_used, Instant::now());
+}
+
+/// A toggle whose press reached VOCO at `pressed`, which the debounce goes by.
+fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pressed: Instant) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
     // A passive listener still hears the chord on the lock screen; never start
@@ -1952,7 +2052,7 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     }
     if !shortcut_arbitration::admit_toggle(
         &LAST_TOGGLE_MS,
-        shortcut_monotonic_ms(),
+        shortcut_monotonic_ms_at(pressed),
         TOGGLE_DEBOUNCE_MS,
     ) {
         trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
@@ -1963,7 +2063,13 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     }
 
     if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) {
-        buffer_toggle_until_frontend_ready(backend_used);
+        if tray::window_is_closed(app_handle) {
+            // No renderer follows to take a toggle that waits.
+            say_window_closed();
+        } else {
+            buffer_toggle_until_frontend_ready(backend_used);
+            refuse_pending_toggle_while_paused(app_handle);
+        }
         return;
     }
 
@@ -2005,16 +2111,19 @@ fn repair_invalid_configured_hotkey(config: &mut AppConfig) -> Option<String> {
     ))
 }
 
+/// Said at startup and for each press while VOCO can't read its settings.
+const DICTATION_PAUSED: (&str, &str) = (
+    "Dictation paused",
+    "VOCO could not load your settings. Open VOCO to fix them.",
+);
+
 // A settings file VOCO cannot load or repair also fails get_config, so the
 // window pauses dictation until the user fixes it there.
 fn configured_hotkey() -> ConfiguredHotkey {
     let Ok(mut config) = AppConfig::load() else {
         return ConfiguredHotkey {
             hotkey: DEFAULT_HOTKEY.to_string(),
-            notice: Some((
-                "Dictation paused",
-                "VOCO could not load your settings. Open VOCO to fix them.".to_string(),
-            )),
+            notice: Some((DICTATION_PAUSED.0, DICTATION_PAUSED.1.to_string())),
         };
     };
     let invalid_hotkey = config.hotkey.clone();
@@ -2285,8 +2394,9 @@ fn install_socket_cleanup_signal_handler() {
                 continue;
             }
 
-            native_capture_commands::shutdown();
             crash_recovery::clean_exit();
+            x11_keyboard::end();
+            native_capture_commands::shutdown();
             cleanup_socket_files();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
@@ -2312,7 +2422,8 @@ pub(crate) fn command_modifier_held() -> Option<bool> {
 /// A `voco --toggle` outside the snap, from a desktop shortcut that runs it
 /// for the press and for each repeat while its key is held. Only a press
 /// toggles. One that could still be a held key's first repeat waits
-/// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs).
+/// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs),
+/// and still counts from when it came: evdev may have read the same press.
 fn command_toggle(app_handle: &tauri::AppHandle) {
     use shortcut_arbitration::{CommandCall, CommandCalls, COMMAND_TRAIN};
     static CALLS: Mutex<CommandCalls> = Mutex::new(CommandCalls::new());
@@ -2326,18 +2437,19 @@ fn command_toggle(app_handle: &tauri::AppHandle) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
     let (earlier, call) = calls().note(now);
-    if earlier {
-        eval_toggle_with_backend(app_handle, "socket");
+    if let Some(pressed) = earlier {
+        eval_press_with_backend(app_handle, "socket", pressed);
     }
     match call {
-        CommandCall::Press => eval_toggle_with_backend(app_handle, "socket"),
+        CommandCall::Press => eval_press_with_backend(app_handle, "socket", now),
         CommandCall::Repeat => trace_hotkey_event("socket_toggle_repeat_ignored", Some("socket")),
         CommandCall::Unsettled(serial) => {
             let app = app_handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(COMMAND_TRAIN);
-                if calls().settle(serial) {
-                    eval_toggle_with_backend(&app, "socket");
+                let settled = calls().settle(serial);
+                if let Some(pressed) = settled {
+                    eval_press_with_backend(&app, "socket", pressed);
                 }
             });
         }
@@ -2814,6 +2926,20 @@ fn top_bar_is_empty() -> bool {
     !panel::is_attached() && status_notifier_host_present() == Some(false)
 }
 
+#[cfg(target_os = "linux")]
+fn tray_starts_dictation() -> bool {
+    shortcut_readiness::tray_starts(
+        panel::is_attached(),
+        login_start::compositor(),
+        status_notifier_host_present,
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_starts_dictation() -> bool {
+    true
+}
+
 /// Without the companion or a StatusNotifier host, which stock Debian and
 /// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
 /// usual attach time, say so once and how to add one.
@@ -2903,18 +3029,25 @@ fn retire_legacy_input_service() {
 }
 
 pub fn run() -> Result<(), String> {
-    let single_instance_guard = match single_instance::acquire() {
-        Ok(guard) => guard,
+    // First of all: no crash may write one, and every process VOCO starts
+    // takes this over.
+    let dumps_refused = core_dumps::refuse();
+    let lock = activation::lock_or_ask(|| match single_instance::acquire() {
+        Ok(guard) => Ok(Some(guard)),
         #[cfg(target_os = "linux")]
-        Err(single_instance::SingleInstanceError::AlreadyRunning { .. }) => {
-            return activation::request()
-        }
-        Err(error) => return Err(error.to_string()),
+        Err(single_instance::SingleInstanceError::AlreadyRunning { .. }) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    })?;
+    let Some(single_instance_guard) = lock else {
+        return Ok(());
     };
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
         .format_timestamp_millis()
         .init();
+    if let Err(error) = dumps_refused {
+        warn!("A crash could write dictated words to a core dump: {error}");
+    }
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
 
@@ -2945,6 +3078,7 @@ pub fn run() -> Result<(), String> {
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
         warn!("Crash recovery is unavailable: {error}");
     }
+    update_install::clear_interrupted_install();
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
     confinement::note_startup();
@@ -3178,14 +3312,11 @@ pub fn run() -> Result<(), String> {
                 warn!("{notice}");
                 send_notification(title, &notice);
             }
+            announce_review();
 
             let model_handle = app.handle().clone();
             std::thread::spawn(move || {
                 if let Err(error) = prepare_model_at_startup(&model_handle) {
-                    tray::update_model_download_status(
-                        &model_handle,
-                        tray::ModelDownloadStatus::Failed,
-                    );
                     error!("Selected speech model startup failed: {error}");
                 }
             });
@@ -3196,9 +3327,12 @@ pub fn run() -> Result<(), String> {
         .map_err(|error| error.to_string())?
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                #[cfg(target_os = "linux")]
-                portal_keys::end();
                 crash_recovery::clean_exit();
+                #[cfg(target_os = "linux")]
+                {
+                    x11_keyboard::end();
+                    portal_keys::end();
+                }
                 performance::shutdown();
                 native_capture_commands::shutdown();
                 app.state::<ibus_shortcut::IbusShortcutService>()
@@ -3250,6 +3384,36 @@ mod tests {
             Some("evdev")
         );
         assert_eq!(take_pending_toggle(&pending, false), None);
+    }
+
+    #[test]
+    fn a_press_while_the_settings_are_unreadable_is_answered_and_never_replayed() {
+        let pending = Mutex::new(Some("global_shortcut".to_string()));
+        // Readable, or not reported yet: it goes on waiting for the renderer.
+        assert!(!take_paused_toggle(&pending, false));
+        assert!(pending.lock().unwrap().is_some());
+        // Unreadable: answered once, and the renderer that follows the repair
+        // finds nothing to replay.
+        assert!(take_paused_toggle(&pending, true));
+        assert!(!take_paused_toggle(&pending, true));
+        assert_eq!(take_pending_toggle(&pending, false), None);
+        // A press while the window then loads waits for it as at any start.
+        *pending.lock().unwrap() = Some("socket".to_string());
+        assert!(!take_paused_toggle(&pending, false));
+        assert_eq!(
+            take_pending_toggle(&pending, false).as_deref(),
+            Some("socket")
+        );
+    }
+
+    #[test]
+    fn a_crashed_window_names_review_when_the_dictation_is_there() {
+        for notice in [window_restarted_notice, window_closed_notice] {
+            assert!(notice(true).contains("Review in"));
+            assert!(!notice(false).contains("Review"));
+        }
+        // Review opens only in a VOCO whose window loads.
+        assert!(window_closed_notice(true).contains("open it again. Choose Review in its menu"));
     }
 
     #[test]

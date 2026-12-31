@@ -102,6 +102,9 @@ export function CheckResult({ state, entry, words, heard, saving, inSetup = fals
         case "unclear":
           mark = "attention"; title = <>VOCO heard “{outcome.heard}”.</>;
           detail = outcome.pause ? <>Say “{entry}” again, without stopping between its words.</> : <>Say just “{entry}”, on its own.</>; break;
+        case "kept":
+          mark = "attention"; title = <>VOCO heard “{outcome.heard}”.</>;
+          detail = <>Sentences are full of words like these, so VOCO leaves them as they are. Try saying “{entry}” again.</>; break;
         case "partial":
           mark = "attention"; title = <>VOCO heard only “{outcome.heard}”.</>;
           detail = <>Say all of “{entry}”.</>; break;

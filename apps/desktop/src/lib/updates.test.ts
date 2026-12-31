@@ -157,6 +157,36 @@ describe("checkForUpdates", () => {
 
     await assertion;
   });
+
+  // As fetch does: it answers at the headers, and its signal ends the body too.
+  const stalledBody = (_url: string, init?: RequestInit) => Promise.resolve(new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('[{"draft":false'));
+      init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+    },
+  })));
+
+  it("times out a release check whose answer stops halfway", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(stalledBody));
+    const outcome = vi.fn();
+    checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" }).catch((error: Error) => outcome(error.message));
+
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(outcome).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(outcome).toHaveBeenCalledWith("GitHub release lookup timed out.");
+  });
+
+  it("reports an answer that isn't a release list as its own error, with no timer left", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>")));
+    await expect(checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" })).rejects.toThrow(SyntaxError);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 403 })));
+    await expect(checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" }))
+      .rejects.toThrow("GitHub release lookup failed with status 403.");
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe("update cache helpers", () => {

@@ -62,7 +62,7 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:native-capture-renderer` | Native source selection and capture-failure recovery; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
-| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping |
+| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
 | `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; and Report a problem |
 | `npm run test:brand-motion` | The setup, popover, settings and Review surfaces with synthetic state, as [Branding](../branding.md#check-the-presentation) describes |
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
@@ -116,7 +116,10 @@ has fifteen cases:
 - **`lock`:** a fake logind on a private system bus (`fixtures/fake-logind.py`)
   serves the session, locked when VOCO starts. The shortcut starts nothing until
   it unlocks. A lock then stops a running dictation, the clip reaches no field,
-  and after unlocking a dictation delivers as in `delivery`.
+  and after unlocking a dictation delivers as in `delivery`. On the same bus a
+  stand-in for RealtimeKit (`fixtures/fake-realtimekit.py`) must be asked for a
+  higher priority for each of the speech worker's threads that recognize, and
+  for no other.
 - **`screensaver`:** a stand-in for xfce4-screensaver
   (`fixtures/fake-screensaver.py`), which locks Xfce without telling logind,
   takes its name on the session bus after VOCO started, already active. The
@@ -167,16 +170,30 @@ has fifteen cases:
   desktop shortcut runs it for a key held a second and a half, at GNOME's
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
-  apart must start and stop a dictation.
+  apart must start and stop a dictation. In a last dictation, of nothing, the
+  harness gives VOCO's hidden window the keyboard: the window must stay mapped,
+  and give the keyboard back once the dictation ends.
+- **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
+  Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
+  second layout, switched to and back, then Dvorak and Russian after it
+  (`fixtures/x11-keyboard-layout.py`, which also presses the keys by their
+  numbers, in the layout in use). The shortcut must be the key that types `d`
+  in the layout in use and no other, and under Russian, which has no `d`, the
+  key marked D on a US keyboard. Before each press, every top-level window must
+  have the grab on that key too, since GNOME delivers the shortcut through those
+  alone. It dictates nothing.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
-  itself once it's ready, with no second launch. The harness then tells the
-  popover it has the hidden window's size, as a window manager's answer to
-  VOCO's move does, and the popover must go on telling the X server its own
-  size and no other. Settings, opened from that popover while the harness
-  sends such answers with the popover's size, must keep its own size, stand in
-  the middle of its work area, and accept its minimum size again a second
-  later.
+  itself once it's ready, with no second launch. Escape must hide it, and the
+  hidden window must give the keyboard back then and each time the harness
+  gives it the keyboard again, until the harness insists. Mapped again, it must
+  ask to be left out of the taskbar and the pager. After a second launch the
+  harness tells the popover it has the hidden window's size, as a window
+  manager's answer to VOCO's move does, and the popover must go on telling the
+  X server its own size and no other. Settings, opened from that popover while
+  the harness sends such answers with the popover's size, must keep its own
+  size, stand in the middle of its work area, and accept its minimum size again
+  a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray.
 
@@ -426,8 +443,10 @@ account, because dictation replaces the clipboard, and made-up sentences.
    keeps only what it had.
 6. Watch the tray icon or GNOME panel as the microphone starts, while you speak
    and while VOCO finishes. Open Settings and Review from its menu.
-7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again,
-   open Review, and find the interrupted dictation with Copy transcript and Discard.
+7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again:
+   it notifies "Dictation saved in Review". Open Review, and find the interrupted
+   dictation with Copy transcript and Discard. Do the same with `pkill -x voco`,
+   and with Quit VOCO in the tray menu.
 8. Start VOCO with `VOCO_PERFORMANCE_LOG=1 voco`, dictate, quit, and run the
    [report scripts](../troubleshooting.md#performance-logs).
    `npm run report:linux-runtime` prints the session, desktop and paste helpers.

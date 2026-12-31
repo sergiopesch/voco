@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 /** The `voco:update-install` events Rust sends while Install update runs. */
 export type UpdateInstallEvent =
   | { stage: "downloading"; version: string; file: number; files: number; received: number; total: number | null }
-  | { stage: "verifying" | "authorizing" | "installing" | "installed" | "restarting" | "cancelled"; version: string }
+  | { stage: "verifying" | "waiting" | "authorizing" | "installing" | "installed" | "restarting" | "cancelled"; version: string }
   | { stage: "failed"; version: string; message: string };
 
 export type UpdateInstallStage = "idle" | "starting" | UpdateInstallEvent["stage"];
@@ -40,6 +40,7 @@ const STEP_OF: Partial<Record<UpdateInstallStage, InstallStepKey>> = {
   starting: "download",
   downloading: "download",
   verifying: "verify",
+  waiting: "install",
   authorizing: "install",
   installing: "install",
   installed: "restart",
@@ -55,9 +56,9 @@ export function installBusy(state: UpdateInstallState): boolean {
   return currentStep(state.stage) !== null;
 }
 
-/** Only the download can be cancelled; the password prompt is the system's. */
+/** The download and the wait for dictation can be cancelled; the password prompt is the system's. */
 export function canCancel(state: UpdateInstallState): boolean {
-  return state.stage === "starting" || state.stage === "downloading";
+  return state.stage === "starting" || state.stage === "downloading" || state.stage === "waiting";
 }
 
 /**
@@ -91,7 +92,7 @@ function applyEvent(state: UpdateInstallState, event: UpdateInstallEvent): Updat
     case "failed":
       return { ...state, stage: "failed", version: event.version, message: event.message };
     case "cancelled":
-      return { ...state, stage: "cancelled", version: event.version, message: "The download was cancelled. Nothing was installed." };
+      return { ...state, stage: "cancelled", version: event.version, message: "The update was cancelled. Nothing was installed." };
     default:
       return { ...state, stage: event.stage, version: event.version, progress: 1, message: null };
   }
@@ -119,6 +120,8 @@ export function stageHeadline(state: UpdateInstallState): string {
       return `Downloading ${version}…`;
     case "verifying":
       return "Checking the release’s signature and checksum…";
+    case "waiting":
+      return `${version} is ready. VOCO installs it when dictation ends.`;
     case "authorizing":
       return "Enter your password to install it.";
     case "installing":

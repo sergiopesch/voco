@@ -4,8 +4,8 @@
 //!
 //! One install runs at a time, on its own thread. The renderer follows it
 //! through `voco:update-install` events and can cancel until the password
-//! prompt, the checks after the download included: once the prompt is up,
-//! the system owns what happens.
+//! prompt, the checks after the download and a wait for dictation to end
+//! included: once the prompt is up, the system owns what happens.
 
 use crate::update_download::{self, Cancel, DownloadError, Progress};
 use crate::update_verify::{self, PackageKind, VerifyError, Version};
@@ -23,10 +23,11 @@ use tauri::Emitter;
 pub const EVENT: &str = "voco:update-install";
 const PKEXEC: &str = "/usr/bin/pkexec";
 const HELPER: &str = "/usr/libexec/voco-update-helper";
-/// The packages' VOCO: the one Install update restarts, and the one a login
-/// start's `Exec=voco` finds (`login_start.rs`).
+/// The packages' VOCO: the one Install update restarts, and the one their
+/// login start entry names (`login_start.rs`).
 pub(crate) const INSTALLED_APP: &str = "/usr/bin/voco";
-/// pkexec's own exit codes: the prompt dismissed, or the action not allowed.
+/// pkexec's own exit codes: the prompt dismissed; or the action not allowed,
+/// or no way to ask for the password, as on a desktop with no polkit agent.
 const PKEXEC_DISMISSED: i32 = 126;
 const PKEXEC_NOT_AUTHORIZED: i32 = 127;
 /// The helper's, from `voco-update-helper.rs`.
@@ -51,6 +52,10 @@ pub enum InstallEvent {
         total: Option<u64>,
     },
     Verifying {
+        version: String,
+    },
+    /// Verified; waiting for dictation to end.
+    Waiting {
         version: String,
     },
     /// The system's password prompt is up.
@@ -80,6 +85,19 @@ pub enum InstallEvent {
 /// the renderer reports dictation, which can lag the start request.
 const FRESH_SESSION: Duration = Duration::from_secs(5);
 
+/// How long the password prompt stays away after a dictation. The prompt takes
+/// the keyboard: the app may not have read the last paste yet, since a paste
+/// can end with its keys (`insertion.rs`), and the next dictation, which the
+/// closed gate would refuse, often follows within moments.
+const AFTER_DICTATION: Duration = Duration::from_secs(3);
+
+/// The longest a release that is ready waits for dictation to end. A recording
+/// ends by itself after 10 minutes, so only one that never ends, or dictations
+/// without a pause of AFTER_DICTATION between them, reach this.
+const DICTATION_WAIT: Duration = Duration::from_secs(15 * 60);
+/// How often it looks, and so how soon it hears Cancel.
+const DICTATION_POLL: Duration = Duration::from_millis(250);
+
 /// Where Install update stands. `specs/tla/UpdateInstall.tla` models these
 /// stages with the recognition sessions they exclude.
 #[derive(Default)]
@@ -87,7 +105,8 @@ enum Install {
     /// No install is running.
     #[default]
     Idle,
-    /// Downloading the release or checking it. Cancel still stops it.
+    /// Downloading the release, checking it, or waiting for dictation to end.
+    /// Cancel still stops it.
     Fetching(Cancel),
     /// The system's password prompt or the package manager. Nothing cancels
     /// it now, and no recognition starts.
@@ -101,9 +120,9 @@ enum Install {
 /// Why an install didn't go on to the password prompt.
 #[derive(Debug, PartialEq, Eq)]
 enum Unclosed {
-    /// Cancel was chosen while the release was downloaded or checked.
+    /// Cancel was chosen before the prompt.
     Cancelled,
-    /// A recognition session may be running.
+    /// A recognition session may be running, or ended a moment ago.
     Dictating,
 }
 
@@ -114,6 +133,9 @@ enum Unclosed {
 struct Gate {
     /// The open session and when it started.
     open: Option<(String, std::time::Instant)>,
+    /// When a session was last known to run: at its end, or when `close`
+    /// last found one.
+    ran: Option<std::time::Instant>,
     install: Install,
 }
 
@@ -134,9 +156,10 @@ impl Gate {
         Ok(())
     }
 
-    fn end(&mut self, session: &str) {
+    fn end(&mut self, session: &str, now: std::time::Instant) {
         if self.open.as_ref().is_some_and(|(open, _)| open == session) {
             self.open = None;
+            self.ran = Some(now);
         }
     }
 
@@ -179,11 +202,14 @@ impl Gate {
 
     /// The release is downloaded and checked: close the gate for the
     /// password prompt, unless Cancel was chosen meanwhile or a session may
-    /// still be running. The renderer reports dictation, or a session started
-    /// moments ago; one the renderer abandoned without finishing doesn't
-    /// block for ever. Cancel is taken under the same lock that reads it
+    /// still be running, or ran within AFTER_DICTATION. The renderer reports
+    /// dictation, or a session started moments ago; one the renderer abandoned
+    /// without finishing doesn't block for ever. A Stop's last text is pasted
+    /// after its session ended, while the renderer still reports dictation, so
+    /// each look counts as well. Cancel is taken under the same lock that reads it
     /// here, so one that was accepted is never passed over. A refusal leaves
-    /// the install as it is, for `abandon` to end.
+    /// the install as it is: `close_when_quiet` asks again while a dictation
+    /// runs, and `abandon` ends it.
     fn close(&mut self, dictating: bool, now: std::time::Instant) -> Result<(), Unclosed> {
         let Install::Fetching(cancel) = &self.install else {
             return Err(Unclosed::Cancelled);
@@ -193,12 +219,17 @@ impl Gate {
             .open
             .as_ref()
             .is_some_and(|(_, started)| now.duration_since(*started) < FRESH_SESSION);
-        if cancelled || dictating || fresh {
-            return Err(if cancelled {
-                Unclosed::Cancelled
-            } else {
-                Unclosed::Dictating
-            });
+        if dictating || fresh {
+            self.ran = Some(now);
+        }
+        if cancelled {
+            return Err(Unclosed::Cancelled);
+        }
+        if self
+            .ran
+            .is_some_and(|ran| now.duration_since(ran) < AFTER_DICTATION)
+        {
+            return Err(Unclosed::Dictating);
         }
         self.install = Install::Installing;
         Ok(())
@@ -226,8 +257,31 @@ impl Gate {
     }
 }
 
+/// Close the gate once no dictation runs: where one does, or just did,
+/// `waiting` hears it once and the gate is asked again every `poll`, for at
+/// most `patience`.
+/// Cancel still counts while it waits.
+fn close_when_quiet(
+    mut close: impl FnMut() -> Result<(), Unclosed>,
+    waiting: impl FnOnce(),
+    patience: Duration,
+    poll: Duration,
+) -> Result<(), Unclosed> {
+    let mut closed = close();
+    if closed == Err(Unclosed::Dictating) {
+        waiting();
+        let since = std::time::Instant::now();
+        while closed == Err(Unclosed::Dictating) && since.elapsed() < patience {
+            std::thread::sleep(poll);
+            closed = close();
+        }
+    }
+    closed
+}
+
 static GATE: Mutex<Gate> = Mutex::new(Gate {
     open: None,
+    ran: None,
     install: Install::Idle,
 });
 
@@ -243,7 +297,7 @@ pub fn session_starting(session: &str) -> Result<(), String> {
 
 /// A recognition session finished, was cancelled, or failed to start.
 pub fn session_ended(session: &str) {
-    with_gate(|gate| gate.end(session));
+    with_gate(|gate| gate.end(session, std::time::Instant::now()));
 }
 
 /// Why Install update can't run here, if it can't: the snap and the source
@@ -263,6 +317,16 @@ pub fn unavailable_reason(
         return Some("This system has neither APT nor DNF.");
     }
     None
+}
+
+/// Whether this process, whose `current_exe` is `executable`, came from the
+/// package. The kernel adds " (deleted)" to that path once an upgrade or a
+/// reinstall has replaced the file under a running VOCO. Such a copy still
+/// can't install an update (`unavailable_reason`).
+pub(crate) fn from_the_package(executable: Option<&Path>) -> bool {
+    executable
+        .and_then(Path::to_str)
+        .is_some_and(|path| path.strip_suffix(" (deleted)").unwrap_or(path) == INSTALLED_APP)
 }
 
 /// The guided installer's choice, as the helper makes it.
@@ -353,8 +417,8 @@ pub fn install_update(app: tauri::AppHandle, version: String) -> Result<(), Stri
     Ok(())
 }
 
-/// Stop the download or the checks after it. Once the password prompt is up,
-/// nothing is cancelled. True when the install will stop.
+/// Stop the download, the checks after it or the wait for dictation. Once the
+/// password prompt is up, nothing is cancelled. True when the install will stop.
 #[tauri::command]
 pub fn cancel_update_install() -> bool {
     with_gate(Gate::cancel)
@@ -391,6 +455,21 @@ fn emit(app: &tauri::AppHandle, event: InstallEvent) {
     remember(&event);
     if let Err(error) = app.emit_to("main", EVENT, &event) {
         log::warn!("Failed to report the update's progress: {error}");
+    }
+}
+
+/// VOCO starts: remove the download of an install that Quit, a crash or the
+/// end of the session interrupted. Only the installed VOCO installs, and it
+/// calls this with the instance lock held and before a window can ask for an
+/// install, so none of its own is running. A helper that an earlier VOCO left
+/// at the password prompt then finds no package and refuses, instead of
+/// replacing the files under this VOCO.
+pub fn clear_interrupted_install() {
+    if std::env::current_exe().ok().as_deref() != Some(Path::new(INSTALLED_APP)) {
+        return;
+    }
+    if let Err(error) = update_download::clear_interrupted(&crate::xdg_state_home()) {
+        log::warn!("Couldn't remove the download of an interrupted update: {error}");
     }
 }
 
@@ -439,15 +518,32 @@ fn run(app: &tauri::AppHandle, kind: PackageKind, version: Version, cancel: &Can
     }
     // From here nothing is cancelled, the prompt being the system's, and
     // until VOCO exits no recognition may start. A Cancel chosen while the
-    // release was checked still stops the install here.
-    let dictating = crate::tray::dictation_active(app);
-    match with_gate(|gate| gate.close(dictating, std::time::Instant::now())) {
+    // release was checked, or while a dictation holds the install back, still
+    // stops it here.
+    let closed = close_when_quiet(
+        || {
+            let dictating = crate::tray::dictation_active(app);
+            with_gate(|gate| gate.close(dictating, std::time::Instant::now()))
+        },
+        || {
+            emit(
+                app,
+                InstallEvent::Waiting {
+                    version: name.clone(),
+                },
+            )
+        },
+        DICTATION_WAIT,
+        DICTATION_POLL,
+    );
+    match closed {
         Ok(()) => {}
         Err(Unclosed::Cancelled) => return finish(cancelled()),
         Err(Unclosed::Dictating) => {
-            return finish(failed(
-                "A dictation started, so VOCO didn't install the update.".into(),
-            ))
+            return finish(failed(format!(
+                "Dictation didn't end within {} minutes, so VOCO didn't install the update.",
+                DICTATION_WAIT.as_secs() / 60
+            )))
         }
     }
     emit(
@@ -595,7 +691,7 @@ fn helper_failure(code: Option<i32>, detail: &str) -> String {
             "The password prompt was dismissed, so nothing was installed.".into()
         }
         Some(PKEXEC_NOT_AUTHORIZED) => {
-            "This account isn't allowed to install updates, so nothing was installed.".into()
+            "Your system didn't allow the update, or couldn't ask for a password, so nothing was installed.".into()
         }
         Some(HELPER_REFUSED) => format!(
             "{} Nothing was installed.",
@@ -729,6 +825,8 @@ fn relaunch_command(pid: u32, app: &str) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // The new VOCO sets the limit itself, and gives this one back to what it opens.
+    crate::core_dumps::allow_again(&mut command);
     command
 }
 
@@ -800,7 +898,12 @@ mod tests {
         );
         assert_eq!(stage_event("Reading package lists...", "2026.0.66"), None);
         assert!(helper_failure(Some(126), "").contains("dismissed"));
-        assert!(helper_failure(Some(127), "").contains("allowed"));
+        // pkexec exits 127 for an account that may not, and as well where
+        // the desktop runs nothing that could ask for a password.
+        assert_eq!(
+            helper_failure(Some(127), ""),
+            "Your system didn't allow the update, or couldn't ask for a password, so nothing was installed."
+        );
         assert_eq!(
             helper_failure(Some(10), "noise\nvoco-update-helper: VOCO 2026.0.66 is installed, not older than 2026.0.66\n"),
             "The update was refused: VOCO 2026.0.66 is installed, not older than 2026.0.66. Nothing was installed."
@@ -917,7 +1020,7 @@ mod tests {
         );
         let (mut gate, _) = fetching();
         gate.start("a", start).unwrap();
-        gate.end("a");
+        gate.end("a", start);
         assert_eq!(gate.close(false, later), Ok(()));
         assert!(
             gate.start("b", later).is_err(),
@@ -931,8 +1034,106 @@ mod tests {
         // Ending another session leaves the open one.
         let (mut gate, _) = fetching();
         gate.start("c", start).unwrap();
-        gate.end("other");
+        gate.end("other", start);
         assert_eq!(gate.close(false, start), Err(Unclosed::Dictating));
+    }
+
+    /// `close_when_quiet` on `gate`, one second passing for it from each look
+    /// to the next, with `dictating` naming what the renderer reports at each
+    /// look, by its number. Returns how often it looked and how often it said
+    /// that it waits.
+    fn wait_for_quiet(
+        gate: &mut Gate,
+        patience: Duration,
+        mut dictating: impl FnMut(&mut Gate, u32) -> bool,
+    ) -> (Result<(), Unclosed>, u32, u32) {
+        let start = std::time::Instant::now();
+        let (mut looks, mut said) = (0, 0);
+        let closed = close_when_quiet(
+            || {
+                looks += 1;
+                let dictating = dictating(gate, looks);
+                gate.close(dictating, start + Duration::from_secs(looks.into()))
+            },
+            || said += 1,
+            patience,
+            Duration::from_millis(1),
+        );
+        (closed, looks, said)
+    }
+
+    #[test]
+    fn a_release_that_is_ready_waits_for_dictation_to_end() {
+        let long = Duration::from_secs(60);
+        // Nobody dictates: the prompt comes at once, and nothing says it waits.
+        let (mut gate, _) = fetching();
+        assert_eq!(
+            wait_for_quiet(&mut gate, long, |_, _| false),
+            (Ok(()), 1, 0)
+        );
+        // A dictation under way as the checks end keeps its download: the
+        // gate closes three seconds after the last look that finds one.
+        let (mut gate, _) = fetching();
+        assert_eq!(
+            wait_for_quiet(&mut gate, long, |gate, look| {
+                assert!(gate.running(), "still this install while it waits");
+                look < 4
+            }),
+            (Ok(()), 6, 1)
+        );
+        assert!(gate.start("b", std::time::Instant::now()).is_err());
+    }
+
+    #[test]
+    fn the_password_prompt_stays_away_for_a_moment_after_a_dictation() {
+        let start = std::time::Instant::now();
+        let at = |milliseconds| start + Duration::from_millis(milliseconds);
+        let (mut gate, _) = fetching();
+        gate.start("a", at(0)).unwrap();
+        gate.end("a", at(8_000));
+        // Its last text is pasted after its session ended.
+        assert_eq!(gate.close(true, at(9_000)), Err(Unclosed::Dictating));
+        assert_eq!(
+            gate.close(false, at(9_250)),
+            Err(Unclosed::Dictating),
+            "the app may still be reading the last paste"
+        );
+        // The next dictation follows within that moment and isn't refused.
+        gate.start("b", at(11_000)).unwrap();
+        gate.end("b", at(20_000));
+        // No look found that one: its end counts.
+        assert_eq!(gate.close(false, at(20_250)), Err(Unclosed::Dictating));
+        assert_eq!(gate.close(false, at(22_750)), Err(Unclosed::Dictating));
+        assert_eq!(gate.close(false, at(23_000)), Ok(()));
+        // Cancel counts in that moment too.
+        let (mut gate, _) = fetching();
+        assert_eq!(gate.close(true, at(0)), Err(Unclosed::Dictating));
+        assert!(gate.cancel());
+        assert_eq!(gate.close(false, at(250)), Err(Unclosed::Cancelled));
+    }
+
+    #[test]
+    fn the_wait_for_dictation_can_be_cancelled_and_ends_by_itself() {
+        let (mut gate, _) = fetching();
+        assert_eq!(
+            wait_for_quiet(&mut gate, Duration::from_secs(60), |gate, look| {
+                if look == 3 {
+                    assert!(gate.cancel(), "Cancel is accepted while it waits");
+                }
+                true
+            }),
+            (Err(Unclosed::Cancelled), 3, 1)
+        );
+        // A dictation that never ends: the install gives up, not installed.
+        let (mut gate, _) = fetching();
+        let started = std::time::Instant::now();
+        let (closed, looks, said) =
+            wait_for_quiet(&mut gate, Duration::from_millis(30), |_, _| true);
+        assert_eq!((closed, said), (Err(Unclosed::Dictating), 1));
+        assert!(looks > 1, "it asked again");
+        assert!(started.elapsed() >= Duration::from_millis(30));
+        gate.abandon();
+        assert!(!gate.running());
     }
 
     #[test]
@@ -992,7 +1193,7 @@ mod tests {
         // The helper installed nothing: recognition and Install update are back.
         gate.reopen();
         gate.start("a", now).unwrap();
-        gate.end("a");
+        gate.end("a", now);
         gate.begin(Cancel::default()).unwrap();
         assert_eq!(gate.close(false, now + FRESH_SESSION), Ok(()));
         // Installed: this VOCO only waits to be replaced. No session starts,
@@ -1033,6 +1234,48 @@ mod tests {
         assert!(relaunch.wait().unwrap().success());
         assert!(marker.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_new_voco_starts_with_the_core_limit_this_one_started_with() {
+        // The limit is the whole process's, so the rest runs in one of its own.
+        let Some(dir) = std::env::var_os("VOCO_RELAUNCH_LIMIT_FIXTURE") else {
+            let dir =
+                std::env::temp_dir().join(format!("voco-relaunch-limit-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "update_install::tests::the_new_voco_starts_with_the_core_limit_this_one_started_with",
+                ])
+                .env("VOCO_RELAUNCH_LIMIT_FIXTURE", &dir)
+                .stdout(Stdio::null())
+                .status()
+                .unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(status.success());
+            return;
+        };
+        // SAFETY: both calls use the live structure they are given.
+        unsafe {
+            let mut limit = std::mem::zeroed::<libc::rlimit>();
+            assert_eq!(libc::getrlimit(libc::RLIMIT_CORE, &raw mut limit), 0);
+            limit.rlim_cur = 0;
+            assert_eq!(libc::setrlimit(libc::RLIMIT_CORE, &raw const limit), 0);
+        }
+        let _ = crate::core_dumps::refuse();
+        let limits = PathBuf::from(dir).join("limits");
+        let app = limits.with_file_name("app.sh");
+        let script = format!("#!/bin/sh\ncat /proc/self/limits >'{}'\n", limits.display());
+        std::fs::write(&app, script).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // No process has this ID, so the start waits for none.
+        let status = relaunch_command(i32::MAX as u32, app.to_str().unwrap()).status();
+        assert!(status.unwrap().success());
+        let limits = std::fs::read_to_string(&limits).unwrap();
+        let line = limits.lines().find(|line| line.contains("core file size"));
+        assert_eq!(line.unwrap().split_whitespace().nth(4), Some("0"));
     }
 
     #[test]

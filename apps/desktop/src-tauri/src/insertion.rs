@@ -855,6 +855,19 @@ fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionErr
     }
 }
 
+/// A Hyprland that refused both forms of the request, or was never asked, sent
+/// no key: the text goes again, after a refusal through VOCO's own keyboard.
+#[cfg(target_os = "linux")]
+fn hyprland_failure(failure: crate::hyprland_keys::PasteError) -> InsertionError {
+    match failure {
+        crate::hyprland_keys::PasteError::NoMutation(message) => InsertionError {
+            held_back: true,
+            ..InsertionError::no_mutation(message)
+        },
+        crate::hyprland_keys::PasteError::Uncertain(message) => InsertionError::uncertain(message),
+    }
+}
+
 /// Shift+Insert through the companion, VOCO's virtual keyboard or the portal
 /// on Wayland, or VOCO's X connection on X11. Returns when the Insert press
 /// went out. `copied` holds the selections where its helpers tell of the
@@ -892,18 +905,9 @@ fn send_paste_keys(
         }
         #[cfg(target_os = "linux")]
         // No modifier to read: Hyprland sends the keys under Shift alone.
-        PasteKeys::Hyprland => {
-            crate::hyprland_keys::paste()
-                .map(Some)
-                .map_err(|failure| match failure {
-                    crate::hyprland_keys::PasteError::NoMutation(message) => {
-                        InsertionError::no_mutation(message)
-                    }
-                    crate::hyprland_keys::PasteError::Uncertain(message) => {
-                        InsertionError::uncertain(message)
-                    }
-                })
-        }
+        PasteKeys::Hyprland => crate::hyprland_keys::paste()
+            .map(Some)
+            .map_err(hyprland_failure),
         #[cfg(target_os = "linux")]
         // No modifier to read here either: this keyboard has only its own.
         PasteKeys::Sway => crate::wayland_keyboard::paste()
@@ -1944,6 +1948,28 @@ mod tests {
         )
         .map(|_| ())
         .unwrap_err();
+        assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_hyprland_that_refused_the_keys_keeps_the_text_pending() {
+        use crate::hyprland_keys::PasteError;
+        let paste = |failure| {
+            paste_transaction(|| Ok(()), || Ok(()), |_| Err(hyprland_failure(failure)))
+                .map(|_| ())
+                .unwrap_err()
+        };
+        // It typed nothing: the next try goes through VOCO's own keyboard, as
+        // the message says, so the text must still be there for it.
+        let error = paste(PasteError::NoMutation(
+            "VOCO's own keyboard types from now on.".into(),
+        ));
+        assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+        assert!(error.clipboard_changed && error.held_back);
+        assert_eq!(error.message, "VOCO's own keyboard types from now on.");
+        // Asked and silent, Hyprland may have sent the keys: never again.
+        let error = paste(PasteError::Uncertain("Hyprland didn't say.".into()));
         assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
     }
 

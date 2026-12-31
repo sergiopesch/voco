@@ -13,8 +13,10 @@ follows a recording.
 
 The pill sits at the start of the top bar's right side and shows VOCO's icon.
 It appears once VOCO answers, and stays hidden while VOCO isn't running. It adds
-"Starting VOCO" while VOCO loads and runs its first checks, and "Check setup"
-when something needs attention, such as the microphone or the paste helpers.
+"Starting VOCO" while VOCO loads and runs its first checks, "Check setup"
+when something needs attention, such as the microphone or the paste helpers,
+and "Quit and reopen VOCO" when VOCO's window crashed so often that VOCO gave up
+on it. The words are VOCO's own, the label beside its tray icon.
 While you record, seven bars follow the microphone level; while VOCO processes,
 they rest at about a third of their height and pulse. The pill takes a light
 tint whenever VOCO isn't idle.
@@ -48,7 +50,12 @@ which the guided installer runs, or with **Enable live panel** on VOCO's Help
 page or last onboarding step. Setup turns on only this extension, asks the
 running Shell first, and never restarts Shell or changes GNOME's switch that
 turns off all extensions. It also moves an enabled copy under the companion's
-earlier UUID, `voco-panel@voco.local`, to this one.
+earlier UUID, `voco-panel@voco.local`, to this one, and takes this extension,
+and only it, off `disabled-extensions`: Shell loads nothing on that list,
+whatever `enabled-extensions` says, and `gnome-extensions disable` and the
+Extensions app put the companion there. A companion on it reads as `disabled`,
+never as `restart`. Where a policy locks the list with the companion on it,
+setup changes nothing and reports `blocked`.
 
 A Shell that started before the files arrived finds them at the next login, so
 after installing, save your work and sign out and back in. After an upgrade
@@ -111,7 +118,7 @@ bus name.
 
 `GetState` returns `version` (1), `status` (`initializing`, `starting`,
 `recording`, `processing`, `attention` or `idle`), `description` (the tray
-menu's status line), `token`, `stopSession`, `canStop`, `canOpen`, `canQuit`, `level` (0
+menu's status line), `label` (the pill's words, empty for none), `token`, `stopSession`, `canStop`, `canOpen`, `canQuit`, `level` (0
 to 1, only while recording, 0 after 250 ms without a new level),
 and `shortcutAccelerator`. The accelerator is `<Super>x`, `<Alt>d`,
 `<Alt><Shift>d` or null, and null on X11; a companion from before version 23
@@ -177,7 +184,8 @@ writes a reproducible archive of these ten files, attached to each release.
 - `node --test scripts/test-panel-model.mjs` checks state validation, meter
   bounds and accelerator filtering.
 - `python3 scripts/test-panel-setup.py`, part of `npm test`, checks the setup
-  statuses and that the two version numbers match.
+  statuses, that the two version numbers match and, against a stand-in for
+  Shell and its two lists, what setup changes.
 - `scripts/test-gnome-panel.sh` runs the installed GNOME Shell on Wayland in
   bubblewrap, with its own D-Bus, XDG directories and display, against a
   synthetic VOCO service. GNOME 46 and 48 run nested in a private Xvfb, driven

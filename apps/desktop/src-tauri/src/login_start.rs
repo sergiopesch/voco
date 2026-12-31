@@ -4,6 +4,7 @@
 //! `XDG_CONFIG_HOME` is its own `$SNAP_USER_DATA/.config`, where snapd's
 //! `autostart:` app key looks for it. A source build keeps no entry.
 use crate::config::AppConfig;
+use crate::update_install::INSTALLED_APP;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -13,23 +14,30 @@ use std::path::{Path, PathBuf};
 /// The snap's recipe names it in the app's `autostart:` key.
 pub const ENTRY_NAME: &str = "voco-login.desktop";
 
-/// The entry. `TryExec` makes the session skip it once the package that
-/// provides `voco` is removed. snapd runs the snap's app for it and keeps only
-/// the arguments of `Exec`, of which there are none: a login start stays in
-/// the tray. `StartupNotify=false` as in the launcher's entry: a tray start
-/// shows no window to end a startup sequence.
-pub const ENTRY: &str = "[Desktop Entry]
+/// The entry. A removed package leaves its entry behind, and `TryExec` makes
+/// the session skip it. The packages' entry names VOCO by its path: a bare
+/// `voco` would find the snap's once that is installed, and the snap's own
+/// switch can't reach this file. snapd runs the snap's app for the snap's
+/// entry and keeps only the arguments of `Exec`, of which there are none: a
+/// login start stays in the tray. `StartupNotify=false` as in the launcher's
+/// entry: a tray start shows no window to end a startup sequence.
+fn entry(snap: bool) -> String {
+    let program = if snap { "voco" } else { INSTALLED_APP };
+    format!(
+        "[Desktop Entry]
 Type=Application
 Name=VOCO
 Comment=Start VOCO when you sign in
-Exec=voco
-TryExec=voco
+Exec={program}
+TryExec={program}
 Icon=voco
 Terminal=false
 NoDisplay=true
 StartupNotify=false
 X-GNOME-Autostart-enabled=true
-";
+"
+    )
+}
 
 /// What keeping the entry in step did.
 #[derive(Debug, PartialEq, Eq)]
@@ -45,7 +53,7 @@ pub fn wanted(config: &AppConfig) -> bool {
 }
 
 /// Whether this VOCO can start at login: the packages' `/usr/bin/voco`, which
-/// `Exec=voco` finds, or the snap, which snapd starts. A source build's entry
+/// their entry names, or the snap, which snapd starts. A source build's entry
 /// would start the packaged VOCO, or nothing.
 pub fn supported() -> bool {
     supported_for(
@@ -55,7 +63,7 @@ pub fn supported() -> bool {
 }
 
 fn supported_for(snap: bool, executable: Option<&Path>) -> bool {
-    snap || executable == Some(Path::new(crate::update_install::INSTALLED_APP))
+    snap || crate::update_install::from_the_package(executable)
 }
 
 /// Whether Settings offers the switch, and setup says VOCO starts at login.
@@ -165,6 +173,7 @@ fn sync_with(
 /// the entry is touched only when it is a regular file this user owns: never
 /// through a link, and never another user's file.
 fn sync_at(directory: &Path, wanted: bool) -> io::Result<Change> {
+    let entry = entry(crate::confinement::is_snap());
     let path = directory.join(ENTRY_NAME);
     let present = match fs::symlink_metadata(&path) {
         Ok(metadata) => {
@@ -180,9 +189,9 @@ fn sync_at(directory: &Path, wanted: bool) -> io::Result<Change> {
             fs::remove_file(&path)?;
             Ok(Change::Removed)
         }
-        (true, true) if fs::read(&path)? == ENTRY.as_bytes() => Ok(Change::Unchanged),
+        (true, true) if fs::read(&path)? == entry.as_bytes() => Ok(Change::Unchanged),
         (true, _) => {
-            crate::config::atomic_write(&path, ENTRY)?;
+            crate::config::atomic_write(&path, &entry)?;
             Ok(Change::Written)
         }
     }
@@ -234,12 +243,15 @@ mod tests {
 
     #[test]
     fn the_entry_starts_the_installed_voco_and_only_while_it_is_installed() {
-        assert_eq!(ENTRY.lines().next(), Some("[Desktop Entry]"));
-        let keys = keys(ENTRY);
+        let entry = entry(false);
+        assert_eq!(entry.lines().next(), Some("[Desktop Entry]"));
+        let keys = keys(&entry);
         assert_eq!(keys["Type"], "Application");
         assert_eq!(keys["Name"], "VOCO");
-        // TryExec guards the very program Exec runs, with no arguments.
-        assert_eq!(keys["Exec"], "voco");
+        // TryExec guards the very program Exec runs, with no arguments. By its
+        // path: a session looks a bare `voco` up on a PATH that has /snap/bin,
+        // so the entry a removed package leaves would start the snap.
+        assert_eq!(keys["Exec"], "/usr/bin/voco");
         assert_eq!(keys["TryExec"], keys["Exec"]);
         assert_eq!(keys["NoDisplay"], "true");
         assert_eq!(keys["StartupNotify"], "false");
@@ -253,6 +265,8 @@ mod tests {
         ] {
             assert!(!keys.contains_key(key), "{key}");
         }
+        // The snap's differs only in the program, which snapd replaces.
+        assert_eq!(super::entry(true), entry.replace("/usr/bin/voco", "voco"));
     }
 
     #[test]
@@ -303,6 +317,11 @@ mod tests {
     #[test]
     fn only_the_packages_and_the_snap_start_at_login() {
         assert!(supported_for(false, Some(Path::new("/usr/bin/voco"))));
+        // Still the package once an upgrade replaced the file it runs from.
+        assert!(supported_for(
+            false,
+            Some(Path::new("/usr/bin/voco (deleted)"))
+        ));
         assert!(supported_for(
             true,
             Some(Path::new("/snap/voco/3/usr/bin/voco"))
@@ -311,6 +330,7 @@ mod tests {
         for build in [
             "/home/u/voco/apps/desktop/src-tauri/target/release/voco",
             "/usr/local/bin/voco",
+            "/usr/local/bin/voco (deleted)",
         ] {
             assert!(!supported_for(false, Some(Path::new(build))), "{build}");
         }
@@ -376,7 +396,7 @@ mod tests {
         assert!(!autostart.exists());
 
         assert_eq!(sync_at(&autostart, true).unwrap(), Change::Written);
-        assert_eq!(fs::read_to_string(&path).unwrap(), ENTRY);
+        assert_eq!(fs::read_to_string(&path).unwrap(), entry(false));
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
@@ -389,10 +409,11 @@ mod tests {
             (kept.ino(), kept.mtime_nsec()),
             (written.ino(), written.mtime_nsec())
         );
-        // An entry an earlier VOCO, or a hand edit, left differently is replaced.
-        fs::write(&path, "[Desktop Entry]\nExec=voco --old\n").unwrap();
+        // An entry an earlier VOCO, or a hand edit, left differently is
+        // replaced: the packages' once named a bare `voco`, as the snap's does.
+        fs::write(&path, entry(true)).unwrap();
         assert_eq!(sync_at(&autostart, true).unwrap(), Change::Written);
-        assert_eq!(fs::read_to_string(&path).unwrap(), ENTRY);
+        assert_eq!(fs::read_to_string(&path).unwrap(), entry(false));
 
         // Removing touches only VOCO's own entry.
         let other = autostart.join("VOCO.desktop");
