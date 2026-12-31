@@ -26,7 +26,8 @@ indefinitely. Registration/unregistration propagate actor send or reply-channel
 failure instead of reporting success after actor shutdown.
 
 Modified upstream files: `Cargo.toml` and `src/platform_impl/x11/mod.rs`. New
-production module: `src/platform_impl/x11/wake.rs`. The X11 actor's
+production modules: `src/platform_impl/x11/wake.rs` and
+`src/platform_impl/x11/layout.rs`. The X11 actor's
 bulk-registration response now sends one terminal result, avoiding a bounded
 reply-channel deadlock on a partial registration failure. Unregister checks all
 server replies before reporting success, so a buffered write cannot report a
@@ -44,6 +45,14 @@ succeeded; errors from the other windows are ignored, since a window can vanish
 and another client may hold the same grab on it. Unregistering removes the
 grabs from the root and from its children.
 
-Tests live beside the new module and in the X11 actor. The application's
+Upstream grabs the lowest keycode that has the hotkey's symbol in any layout of
+the keymap and at any level, and refuses a hotkey no layout has. `layout.rs`
+reads the keymap and the layout in use through XKB instead. It takes the key that
+types the symbol in that layout, the one that needs the fewest modifiers where
+several do, then the first other layout that has it, and for a letter or digit
+that none has, its place on a US keyboard.
+
+Tests live beside the new modules and in the X11 actor. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
-that keeps Super as Mutter does.
+that keeps Super as Mutter does, and its X11 delivery suite runs the grab in one
+keyboard layout after another.

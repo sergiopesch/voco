@@ -201,6 +201,10 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
 - `browser`: a Chromium input, a textarea, empty editors, a placeholder, a
   selection, non-ASCII text, a focus change and the address bar. All must pass.
 
+With the production paste, `applications` on `x11` also gives its Xvfb one
+keyboard layout after another with `setxkbmap`, and VOCO's shortcut grab must
+take the key that types the shortcut in each.
+
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
 On `gnome-wayland` that code types through VOCO's real virtual keyboard, which

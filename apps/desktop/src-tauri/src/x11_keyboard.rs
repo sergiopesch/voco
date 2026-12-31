@@ -318,4 +318,101 @@ mod tests {
         assert!(breaks_the_chord(down));
         assert_eq!(modifiers_held(), Some(false));
     }
+
+    fn private_server() -> Server {
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        connect().expect("the private X server")
+    }
+
+    /// A keyboard layout of the private server, by setxkbmap's arguments, and
+    /// which of its layouts is in use.
+    fn choose_layout(person: &Server, arguments: &str, in_use: u8) {
+        use x11rb::protocol::xkb::{ConnectionExt as _, Group, ID};
+        use x11rb::protocol::xproto::ModMask;
+        let status = std::process::Command::new("setxkbmap")
+            .args(["-option", "", "-layout"])
+            .args(arguments.split(' '))
+            .status();
+        assert!(status.expect("setxkbmap").success(), "{arguments}");
+        let none = ModMask::default();
+        let connection = &person.connection;
+        connection.xkb_use_extension(1, 0).unwrap().reply().unwrap();
+        connection
+            .xkb_latch_lock_state(
+                ID::USE_CORE_KBD.into(),
+                none,
+                none,
+                true,
+                Group::from(in_use),
+                none,
+                false,
+                0,
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+        // Time for the programs that follow it.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+
+    /// Whether the shortcut VOCO holds takes `key` pressed with `modifier`.
+    fn takes(person: &Server, modifier: u8, key: u8) -> bool {
+        for (key, pressed) in [
+            (modifier, true),
+            (key, true),
+            (key, false),
+            (modifier, false),
+        ] {
+            person.key(key, pressed).unwrap();
+            std::thread::sleep(KEY_GAP);
+        }
+        let quiet = std::time::Duration::from_millis(150);
+        let events = global_hotkey::GlobalHotKeyEvent::receiver();
+        std::iter::from_fn(|| events.recv_timeout(quiet).ok()).count() == 2
+    }
+
+    /// The keys by their place, as keycodes: what they type is the layout's.
+    const US_X: u8 = 53;
+    const DVORAK_X: u8 = 56;
+    /// A shortcut, and the keycode of its modifier.
+    const SUPER_X: (&str, u8) = ("Super+X", 133);
+
+    /// VOCO's X11 shortcut, which global-hotkey grabs, in one layout after
+    /// another. Run by the X11 application delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn the_shortcut_is_the_key_that_types_it_on_a_real_server() {
+        let person = private_server();
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        for (layout, in_use, (shortcut, modifier), its_key, another) in [
+            ("us", 0, SUPER_X, US_X, DVORAK_X),
+            ("us -variant dvorak", 0, SUPER_X, DVORAK_X, US_X),
+            // Two layouts, and the one in use has the X elsewhere.
+            ("us,us -variant ,dvorak", 0, SUPER_X, US_X, DVORAK_X),
+            ("us,us -variant ,dvorak", 1, SUPER_X, DVORAK_X, US_X),
+            ("us,fr", 0, ("Super+A", 133), 38, 24),
+            // No X in the layout in use, and none in the whole keymap.
+            ("us,ru", 1, SUPER_X, US_X, DVORAK_X),
+            ("ru", 0, SUPER_X, US_X, DVORAK_X),
+            ("gr", 0, ("Alt+D", 64), 40, 43),
+            ("ara", 0, ("Ctrl+1", 37), 10, 11),
+            // British types [ with AltGr+8 too.
+            ("gb", 0, ("Ctrl+[", 37), 34, 17),
+        ] {
+            choose_layout(&person, layout, in_use);
+            let hotkey = shortcut.parse().unwrap();
+            let case = format!("{shortcut} in {layout}, layout {in_use}");
+            if let Err(error) = manager.register(hotkey) {
+                panic!("{case}: {error}");
+            }
+            assert!(takes(&person, modifier, its_key), "{case}: not its key");
+            assert!(!takes(&person, modifier, another), "{case}: another key");
+            manager.unregister(hotkey).unwrap();
+            assert!(!takes(&person, modifier, its_key), "{case}: still held");
+        }
+        choose_layout(&person, "us", 0);
+    }
 }

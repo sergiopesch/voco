@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::os::fd::AsFd;
 
+mod layout;
 mod wake;
 
 use crossbeam_channel::Sender;
@@ -195,7 +196,9 @@ fn register_hotkey(
         )));
     };
 
-    let keycode = keysym_to_keycode(conn, key).map_err(Error::FailedToRegister)?;
+    let keycode = layout::Layout::read(conn)
+        .map_err(Error::FailedToRegister)?
+        .keycode(key);
 
     let Some(keycode) = keycode else {
         return Err(Error::FailedToRegister(format!(
@@ -270,7 +273,9 @@ fn unregister_hotkey(
         return Err(Error::FailedToUnRegister(hotkey));
     };
 
-    let keycode = keysym_to_keycode(conn, key).map_err(|_err| Error::FailedToUnRegister(hotkey))?;
+    let keycode = layout::Layout::read(conn)
+        .map_err(|_err| Error::FailedToUnRegister(hotkey))?
+        .keycode(key);
 
     let Some(keycode) = keycode else {
         return Err(Error::FailedToUnRegister(hotkey));
@@ -578,29 +583,6 @@ fn modifiers_to_x11_mods(modifiers: Modifiers) -> ModMask {
         x11mods |= ModMask::CONTROL;
     }
     x11mods
-}
-
-fn keysym_to_keycode(conn: &RustConnection, keysym: RawKeysym) -> Result<Option<Keycode>, String> {
-    let setup = conn.setup();
-    let min_keycode = setup.min_keycode;
-    let max_keycode = setup.max_keycode;
-    let count = max_keycode - min_keycode + 1;
-
-    let mapping = conn
-        .get_keyboard_mapping(min_keycode, count)
-        .map_err(|err| err.to_string())?
-        .reply()
-        .map_err(|err| err.to_string())?;
-
-    let keysyms_per_keycode = mapping.keysyms_per_keycode as usize;
-
-    for (i, keysyms) in mapping.keysyms.chunks(keysyms_per_keycode).enumerate() {
-        if keysyms.contains(&keysym) {
-            return Ok(Some(min_keycode + i as u8));
-        }
-    }
-
-    Ok(None)
 }
 
 #[cfg(test)]
