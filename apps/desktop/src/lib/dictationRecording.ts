@@ -176,6 +176,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   let processorProblem: string | null | undefined;
   let journal: CrashJournal | null = null;
   let journalCleanup: Promise<void> = Promise.resolve();
+  /** Whether the latest start opened a checkpoint, which replaces the one before. */
+  let journalOpened: Promise<boolean> = Promise.resolve(false);
+  /** The checkpoint whose failed deletion a notification has named. */
+  let journalTold: CrashJournal | null = null;
   // Start, Stop and the stream callbacks share these across recordings.
   let captureGeneration = 0;
   let recordingStartedAtMs: number | null = null;
@@ -183,18 +187,25 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   let initialHotkeyLatencyLogged = false;
   /** Deletes the checkpoint. VOCO isn't ready for the next dictation until this
    * returns, so on a slow disk the rest goes on alone and reports for itself. */
-  async function finishJournal() {
+  async function finishJournal(alone = false) {
     const owned = journal;
     if (!owned) return;
-    let alone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finished = owned.finish().finally(() => {
       clearTimeout(timer);
       if (owned.cleanupComplete && journal === owned) journal = null;
     });
-    journalCleanup = finished.catch(failure => {
-      if (!alone || journal !== owned || !(failure instanceof CrashJournalCleanupError)) return;
-      void showNotification("Dictation interrupted", failure.message).catch(() => {});
+    const cleanup = finished.catch(() => {});
+    journalCleanup = cleanup;
+    void finished.catch(async failure => {
+      if (!(failure instanceof CrashJournalCleanupError)) return;
+      if (alone) {
+        // A later try answers for this one, and the next checkpoint, once it's
+        // open, has replaced the text.
+        if (journalCleanup !== cleanup || journalTold === owned || (journal !== owned && await journalOpened)) return;
+        void showNotification("Dictation interrupted", failure.message).catch(() => {});
+      }
+      journalTold = owned;
     });
     await Promise.race([finished, new Promise<void>(resolve => {
       timer = setTimeout(() => { alone = true; resolve(); }, JOURNAL_FINISH_MS);
@@ -360,8 +371,9 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     try {
       // A previous checkpoint that could not be deleted is retried here but
       // never holds up a new dictation, whose own checkpoint replaces its text.
-      void finishJournal().catch(() => {});
+      void finishJournal(true).catch(() => {});
       journal = null;
+      journalOpened = Promise.resolve(false);
       // The speech runtime can't run on such a processor, so nothing records
       // and the reason replaces a recognizer failure. No answer, no refusal.
       if (processorProblem === undefined) processorProblem = await speechProcessorProblem().catch(() => undefined);
@@ -433,15 +445,16 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         journal = owned;
         // The disk can take seconds to open it, and the first words are spoken
         // by then, so the microphone doesn't wait for it.
-        void owned.begin(journalCleanup).catch(() => {
+        journalOpened = owned.begin(journalCleanup).then(() => true, () => {
           // Crash protection is optional: dictate without a checkpoint.
           if (journal === owned) journal = null;
           const { phase } = sessionRef.current;
-          if (!isCurrentSession(startingSessionId) || cancelledRef.current || (phase !== "starting" && phase !== "recording")) return;
+          if (!isCurrentSession(startingSessionId) || cancelledRef.current || (phase !== "starting" && phase !== "recording")) return false;
           if (!crashRecoveryUnavailableNotified) {
             crashRecoveryUnavailableNotified = true;
             void showNotification("Crash recovery unavailable", "Dictation continues, but VOCO can't recover it if VOCO exits unexpectedly.").catch(() => {});
           }
+          return false;
         });
       }
       if (captureSelection.backend === "native") {

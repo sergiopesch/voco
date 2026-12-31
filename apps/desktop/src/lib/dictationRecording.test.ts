@@ -481,6 +481,41 @@ it("reports a checkpoint that turns out not to be deletable once VOCO is ready a
   await vi.waitFor(() => expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation interrupted", expect.stringContaining("could not be deleted")));
 });
 
+it.each(["it finds no desktop input", "it is the voice test", "its own can't be opened"])(
+  "reports a checkpoint that can't be deleted after a start that replaces none: %s", async (start) => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  await h.stopRecording();
+  if (start.includes("input")) h.pasteStatus.mockResolvedValue({ ...await h.pasteStatus(), available: false });
+  if (start.includes("own")) failing.add("begin_crash_journal");
+  await h.startRecording(start.includes("test") ? "onboarding:test" : undefined);
+  const failures = () => h.notify.mock.calls.filter(([, body]) => String(body).includes("could not be deleted"));
+  expect(failures()).toEqual([]);
+  failing.add("finish_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(failures()).toHaveLength(1));
+  await h.stopRecording();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(failures()).toHaveLength(1);
+});
+
+it("names a checkpoint that can't be deleted once, however long the second try takes", async () => {
+  const h = harness();
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  failing.add("finish_crash_journal");
+  const disk = deferred(), answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (name: string, args?: object) => {
+    if (journalDeletions().length > 1) await disk.promise;
+    return answer(name, args);
+  });
+  await h.stopRecording();
+  expect(journalDeletions()).toHaveLength(2);
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation interrupted", expect.stringContaining("could not be deleted"));
+  disk.resolve();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(h.notify).toHaveBeenCalledOnce();
+});
+
 it("a checkpoint that still cannot be deleted does not block the next Start", async () => {
   const h = harness();
   failing.add("finish_crash_journal");
