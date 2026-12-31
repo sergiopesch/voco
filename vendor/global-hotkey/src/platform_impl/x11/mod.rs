@@ -237,22 +237,25 @@ fn grab_on_root(
 ///
 /// A hotkey beside the same one without Shift is that one's key: VOCO adds it
 /// for a press that lands while VOCO itself holds Shift for a paste.
+///
+/// With the symbol goes whether the key types it alone, for a hotkey without
+/// Shift of its own.
 fn typed_keysym(
     hotkeys: &BTreeMap<Keycode, Vec<HotKeyState>>,
     hotkey: HotKey,
-) -> Option<RawKeysym> {
+) -> Option<(RawKeysym, bool)> {
     let keysym = keycode_to_x11_keysym(hotkey.key)?;
-    if !(xkeysym::key::A..=xkeysym::key::Z).contains(&keysym) {
-        return Some(keysym);
-    }
     let mods = modifiers_to_x11_mods(hotkey.mods);
-    let small = keysym - xkeysym::key::A + xkeysym::key::a;
+    let small = match keysym {
+        xkeysym::key::A..=xkeysym::key::Z => keysym - xkeysym::key::A + xkeysym::key::a,
+        _ => keysym,
+    };
     let plain = |state: &HotKeyState| state.keysym == small && state.mods | ModMask::SHIFT == mods;
     let with_shift = hotkey.mods.contains(Modifiers::SHIFT);
     if with_shift && !hotkeys.values().flatten().any(plain) {
-        Some(keysym)
+        Some((keysym, false))
     } else {
-        Some(small)
+        Some((small, true))
     }
 }
 
@@ -268,14 +271,14 @@ fn register_hotkey(
         typed_keysym(hotkeys, hotkey),
     );
 
-    let Some(keysym) = key else {
+    let Some((keysym, alone)) = key else {
         return Err(Error::FailedToRegister(format!(
             "Unknown scancode for key: {}",
             hotkey.key
         )));
     };
 
-    let keycode = keysym_to_keycode(conn, keysym).map_err(Error::FailedToRegister)?;
+    let keycode = keysym_to_keycode(conn, keysym, alone).map_err(Error::FailedToRegister)?;
 
     let Some(keycode) = keycode else {
         return Err(Error::FailedToRegister(format!(
@@ -302,6 +305,7 @@ fn register_hotkey(
                 id: hotkey.id(),
                 mods,
                 keysym,
+                alone,
                 held: Held::No,
             };
             entry.push(state);
@@ -395,7 +399,7 @@ fn follow_keyboard(
         .flat_map(|(from, states)| {
             let layout = &layout;
             states.iter().filter_map(move |state| {
-                let to = layout.keycode_of(state.keysym)?;
+                let to = layout.keycode_of(state.keysym, state.alone)?;
                 (to != *from).then_some((*from, state.id, to))
             })
         })
@@ -533,9 +537,12 @@ impl Layout {
     /// another level: Mongolian has an X on the third level of its minus key.
     /// Any other symbol is the key that types it alone or with Shift, before
     /// one that has it only on another level: a UK keyboard has [ on its 8 key
-    /// too, with AltGr. A digit is its lowest key on any level: Settings names
-    /// a key of the number row that types something else by its digit.
-    fn keycode_of(&self, keysym: RawKeysym) -> Option<Keycode> {
+    /// too, with AltGr. For a hotkey without Shift of its own (`alone`), the
+    /// key that types it alone comes first: Russian has / alone on the key
+    /// beside the left Shift, and with Shift on its backslash key, which is
+    /// the lower one. A digit is its lowest key on any level: Settings names a
+    /// key of the number row that types something else by its digit.
+    fn keycode_of(&self, keysym: RawKeysym, alone: bool) -> Option<Keycode> {
         let letter = matches!(
             keysym,
             xkeysym::key::a..=xkeysym::key::z | xkeysym::key::A..=xkeysym::key::Z
@@ -547,6 +554,8 @@ impl Layout {
             xkeysym::key::_0..=xkeysym::key::_9 => has(levels),
             _ => levels.iter().take(2).any(|level| *level == keysym),
         };
+        let alone = alone && !matches!(keysym, xkeysym::key::_0..=xkeysym::key::_9);
+        let types_alone = |levels: &[RawKeysym]| alone && levels.first() == Some(&keysym);
         // A key without symbols has a width of 0, which `chunks` refuses.
         let width = |key: &xkb::KeySymMap| usize::from(key.width).max(1);
         let in_use = |wanted: &dyn Fn(&[RawKeysym]) -> bool| {
@@ -561,8 +570,10 @@ impl Layout {
                 .iter()
                 .position(|key| key.syms.chunks(width(key)).any(wanted))
         };
-        let index = in_use(&types)
+        let index = in_use(&types_alone)
+            .or_else(|| in_use(&types))
             .or_else(|| in_use(&has))
+            .or_else(|| in_any(&types_alone))
             .or_else(|| in_any(&types))
             .or_else(|| in_any(&has));
         match index {
@@ -631,6 +642,8 @@ struct HotKeyState {
     /// What the hotkey's key types (typed_keysym), to find that key again in
     /// another layout.
     keysym: RawKeysym,
+    /// It types that alone, for a hotkey without Shift of its own.
+    alone: bool,
 }
 
 impl HotKeyState {
@@ -989,9 +1002,13 @@ fn modifiers_to_x11_mods(modifiers: Modifiers) -> ModMask {
 
 /// The key to grab for `keysym` by the keyboard's layouts (Layout::keycode_of),
 /// or by the core mapping when XKB gives no map.
-fn keysym_to_keycode(conn: &RustConnection, keysym: RawKeysym) -> Result<Option<Keycode>, String> {
+fn keysym_to_keycode(
+    conn: &RustConnection,
+    keysym: RawKeysym,
+    alone: bool,
+) -> Result<Option<Keycode>, String> {
     if let Some(layout) = Layout::read(conn) {
-        return Ok(layout.keycode_of(keysym));
+        return Ok(layout.keycode_of(keysym, alone));
     }
 
     let setup = conn.setup();
@@ -1025,6 +1042,10 @@ mod layout_tests {
     const H: RawKeysym = xkeysym::key::H;
     const CHE: RawKeysym = 0x6de; // Cyrillic_che, where a Russian layout has no Latin letter
 
+    // Whether a hotkey has no Shift of its own (typed_keysym).
+    const ALONE: bool = true;
+    const WITH_SHIFT: bool = false;
+
     fn key<const WIDTH: usize>(
         layouts: u8,
         out_of_range: u8,
@@ -1055,16 +1076,16 @@ mod layout_tests {
 
     #[test]
     fn a_hotkey_is_the_key_that_types_it_in_the_layout_in_use() {
-        assert_eq!(us_then_dvorak(0).keycode_of(D), Some(40));
-        assert_eq!(us_then_dvorak(1).keycode_of(D), Some(43));
-        assert_eq!(us_then_dvorak(0).keycode_of(H), Some(43));
-        assert_eq!(us_then_dvorak(1).keycode_of(E), Some(40));
+        assert_eq!(us_then_dvorak(0).keycode_of(D, WITH_SHIFT), Some(40));
+        assert_eq!(us_then_dvorak(1).keycode_of(D, WITH_SHIFT), Some(43));
+        assert_eq!(us_then_dvorak(0).keycode_of(H, WITH_SHIFT), Some(43));
+        assert_eq!(us_then_dvorak(1).keycode_of(E, WITH_SHIFT), Some(40));
     }
 
     #[test]
     fn a_layout_without_the_letter_keeps_the_key_of_one_that_has_it() {
-        assert_eq!(us_then_dvorak(1).keycode_of(H), Some(43));
-        assert_eq!(us_then_dvorak(0).keycode_of(E), Some(40));
+        assert_eq!(us_then_dvorak(1).keycode_of(H, WITH_SHIFT), Some(43));
+        assert_eq!(us_then_dvorak(0).keycode_of(E, WITH_SHIFT), Some(40));
     }
 
     #[test]
@@ -1077,8 +1098,8 @@ mod layout_tests {
             keys: vec![key(1, 0, &[[idotless, I]]), key(1, 0, &[[i, Iabovedot]])],
             group: 0,
         };
-        assert_eq!(turkish.keycode_of(i), Some(48));
-        assert_eq!(turkish.keycode_of(I), Some(47));
+        assert_eq!(turkish.keycode_of(i, ALONE), Some(48));
+        assert_eq!(turkish.keycode_of(I, WITH_SHIFT), Some(47));
         // US, then Mongolian, whose minus key has X on its third level.
         let us_then_mongolian = |group| Layout {
             first: 52,
@@ -1089,8 +1110,8 @@ mod layout_tests {
             group,
         };
         for group in [0, 1] {
-            assert_eq!(us_then_mongolian(group).keycode_of(x), Some(53));
-            assert_eq!(us_then_mongolian(group).keycode_of(X), Some(53));
+            assert_eq!(us_then_mongolian(group).keycode_of(x, ALONE), Some(53));
+            assert_eq!(us_then_mongolian(group).keycode_of(X, WITH_SHIFT), Some(53));
         }
         // Portuguese Esperanto has x only on the third level of its ĉ key.
         let esperanto = Layout {
@@ -1098,7 +1119,7 @@ mod layout_tests {
             keys: vec![key(1, 0, &[[ccircumflex, Ccircumflex, x, X]])],
             group: 0,
         };
-        assert_eq!(esperanto.keycode_of(x), Some(53));
+        assert_eq!(esperanto.keycode_of(x, ALONE), Some(53));
         // Any other symbol is the key that types it with Shift too: / is
         // Shift+7 in German.
         let german = Layout {
@@ -1106,7 +1127,40 @@ mod layout_tests {
             keys: vec![key(1, 0, &[[_7, slash]])],
             group: 0,
         };
-        assert_eq!(german.keycode_of(slash), Some(16));
+        assert_eq!(german.keycode_of(slash, WITH_SHIFT), Some(16));
+        assert_eq!(german.keycode_of(slash, ALONE), Some(16));
+    }
+
+    #[test]
+    fn a_symbol_without_shift_is_the_key_that_types_it_alone() {
+        use xkeysym::key::{backslash, bar, slash, XF86_AudioPause, XF86_AudioPlay};
+        // Russian has / with Shift on its backslash key, and alone on the key
+        // beside the left Shift. Armenian has none.
+        let russian_and_armenian = |group| Layout {
+            first: 93,
+            keys: vec![
+                key(2, 0, &[[backslash, slash], [CHE, CHE]]),
+                key(2, 0, &[[slash, bar], [CHE, CHE]]),
+            ],
+            group,
+        };
+        for group in [0, 1] {
+            let layout = russian_and_armenian(group);
+            assert_eq!(layout.keycode_of(slash, ALONE), Some(94));
+            assert_eq!(layout.keycode_of(slash, WITH_SHIFT), Some(93));
+        }
+        // Some keyboards have a Pause key beside a Play key that is Pause
+        // with Shift.
+        let media = Layout {
+            first: 172,
+            keys: vec![
+                key(1, 0, &[[XF86_AudioPlay, XF86_AudioPause]]),
+                key(1, 0, &[[XF86_AudioPause, 0]]),
+            ],
+            group: 0,
+        };
+        assert_eq!(media.keycode_of(XF86_AudioPause, ALONE), Some(173));
+        assert_eq!(media.keycode_of(XF86_AudioPause, WITH_SHIFT), Some(172));
     }
 
     #[test]
@@ -1122,14 +1176,14 @@ mod layout_tests {
             ],
             group: 0,
         };
-        assert_eq!(uk.keycode_of(bracketleft), Some(18));
+        assert_eq!(uk.keycode_of(bracketleft, WITH_SHIFT), Some(18));
         // Neo has the arrows on letter keys.
         let neo = Layout {
             first: 46,
             keys: vec![key(1, 0, &[[l, L, 0, Left]]), key(1, 0, &[[Left, 0]])],
             group: 0,
         };
-        assert_eq!(neo.keycode_of(Left), Some(47));
+        assert_eq!(neo.keycode_of(Left, WITH_SHIFT), Some(47));
         // US, then Russian, which has / with Shift on its backslash key, then
         // a layout that has it with AltGr alone. The one in use still decides.
         let us_and_more = |group| Layout {
@@ -1145,16 +1199,21 @@ mod layout_tests {
             ],
             group,
         };
-        assert_eq!(us_and_more(0).keycode_of(slash), Some(52));
-        assert_eq!(us_and_more(1).keycode_of(slash), Some(51));
-        assert_eq!(us_and_more(2).keycode_of(slash), Some(53));
+        for shift in [ALONE, WITH_SHIFT] {
+            assert_eq!(us_and_more(0).keycode_of(slash, shift), Some(52));
+            assert_eq!(us_and_more(1).keycode_of(slash, shift), Some(51));
+            assert_eq!(us_and_more(2).keycode_of(slash, shift), Some(53));
+        }
         // Russian in use beside German, whose [ is on AltGr alone.
         let german_and_russian = Layout {
             first: 17,
             keys: vec![key(2, 0, &[[_8, 0, bracketleft], [_8, asterisk, 0]])],
             group: 1,
         };
-        assert_eq!(german_and_russian.keycode_of(bracketleft), Some(17));
+        assert_eq!(
+            german_and_russian.keycode_of(bracketleft, WITH_SHIFT),
+            Some(17)
+        );
         // Czech's Russian layout has 4 with AltGr on the 4 key, which Settings
         // records by that name, and with Shift on another key.
         let czech_russian = Layout {
@@ -1162,7 +1221,8 @@ mod layout_tests {
             keys: vec![key(1, 0, &[[CHE, CHE, _4]]), key(1, 0, &[[plus, _4, 0]])],
             group: 0,
         };
-        assert_eq!(czech_russian.keycode_of(_4), Some(13));
+        assert_eq!(czech_russian.keycode_of(_4, WITH_SHIFT), Some(13));
+        assert_eq!(czech_russian.keycode_of(_4, ALONE), Some(13));
     }
 
     #[test]
@@ -1171,23 +1231,36 @@ mod layout_tests {
         let typed = |hotkeys: &_, name: &str| typed_keysym(hotkeys, name.parse().unwrap());
         let beside = |name: &str| {
             let hotkey: HotKey = name.parse().unwrap();
+            let (keysym, alone) = typed_keysym(&BTreeMap::new(), hotkey).unwrap();
             let state = HotKeyState {
                 id: hotkey.id(),
                 held: Held::No,
                 mods: modifiers_to_x11_mods(hotkey.mods),
-                keysym: typed_keysym(&BTreeMap::new(), hotkey).unwrap(),
+                keysym,
+                alone,
             };
             BTreeMap::from([(40, vec![state])])
         };
         let alone = BTreeMap::new();
-        assert_eq!(typed(&alone, "Alt+D"), Some(d));
-        assert_eq!(typed(&alone, "Alt+Shift+D"), Some(D));
-        assert_eq!(typed(&alone, "Alt+Shift+Slash"), Some(slash));
-        // VOCO's own Shift: the same key, whichever one types D with Shift.
-        assert_eq!(typed(&beside("Alt+D"), "Shift+Alt+D"), Some(d));
+        assert_eq!(typed(&alone, "Alt+D"), Some((d, ALONE)));
+        assert_eq!(typed(&alone, "Alt+Shift+D"), Some((D, WITH_SHIFT)));
+        assert_eq!(typed(&alone, "Alt+Slash"), Some((slash, ALONE)));
+        assert_eq!(typed(&alone, "Alt+Shift+Slash"), Some((slash, WITH_SHIFT)));
+        // VOCO's own Shift: the same key, whichever one types D or / with Shift.
+        assert_eq!(typed(&beside("Alt+D"), "Shift+Alt+D"), Some((d, ALONE)));
+        assert_eq!(
+            typed(&beside("Alt+Slash"), "Shift+Alt+Slash"),
+            Some((slash, ALONE))
+        );
         // Another letter or other modifiers say nothing about this one.
-        assert_eq!(typed(&beside("Alt+E"), "Alt+Shift+D"), Some(D));
-        assert_eq!(typed(&beside("Super+D"), "Alt+Shift+D"), Some(D));
+        assert_eq!(
+            typed(&beside("Alt+E"), "Alt+Shift+D"),
+            Some((D, WITH_SHIFT))
+        );
+        assert_eq!(
+            typed(&beside("Super+D"), "Alt+Shift+D"),
+            Some((D, WITH_SHIFT))
+        );
     }
 
     #[test]
@@ -1197,13 +1270,16 @@ mod layout_tests {
             keys: vec![key(1, 0, &[[CHE, CHE]])],
             group: 0,
         };
-        assert_eq!(russian.keycode_of(D), Some(40));
-        assert_eq!(russian.keycode_of(xkeysym::key::x), Some(53));
-        assert_eq!(russian.keycode_of(xkeysym::key::P), Some(33));
-        assert_eq!(russian.keycode_of(xkeysym::key::_1), Some(10));
-        assert_eq!(russian.keycode_of(xkeysym::key::_0), Some(19));
+        assert_eq!(russian.keycode_of(D, WITH_SHIFT), Some(40));
+        assert_eq!(russian.keycode_of(xkeysym::key::x, ALONE), Some(53));
+        assert_eq!(russian.keycode_of(xkeysym::key::P, WITH_SHIFT), Some(33));
+        assert_eq!(russian.keycode_of(xkeysym::key::_1, WITH_SHIFT), Some(10));
+        assert_eq!(russian.keycode_of(xkeysym::key::_0, WITH_SHIFT), Some(19));
         // Another key's name says nothing about where it is.
-        assert_eq!(russian.keycode_of(xkeysym::key::semicolon), None);
+        assert_eq!(
+            russian.keycode_of(xkeysym::key::semicolon, WITH_SHIFT),
+            None
+        );
     }
 
     /// Every key VOCO's Settings can record, by the name it records, on the
@@ -1302,20 +1378,22 @@ mod layout_tests {
                     .map(|hotkey| (*keycode, hotkey))
             })
             .filter_map(|(keycode, hotkey)| {
-                let keysym = typed_keysym(&BTreeMap::new(), hotkey.parse().unwrap());
-                let found = keysym.and_then(|keysym| us.keycode_of(keysym));
+                let typed = typed_keysym(&BTreeMap::new(), hotkey.parse().unwrap());
+                let found = typed.and_then(|(keysym, alone)| us.keycode_of(keysym, alone));
                 (found != Some(keycode)).then_some((hotkey, keycode, found))
             })
             .collect();
         assert_eq!(wrong, []);
-        let pause = typed_keysym(&BTreeMap::new(), "Ctrl+Shift+MediaPause".parse().unwrap());
-        assert_eq!(us.keycode_of(pause.unwrap()), Some(172));
+        assert_eq!(
+            us.keycode_of(xkeysym::key::XF86_AudioPause, WITH_SHIFT),
+            Some(172)
+        );
     }
 
     #[test]
     fn a_key_with_fewer_layouts_answers_as_xkb_says() {
         // One layout answers for every layout of the keyboard.
-        assert_eq!(us_then_dvorak(1).keycode_of(CHE), Some(41));
+        assert_eq!(us_then_dvorak(1).keycode_of(CHE, WITH_SHIFT), Some(41));
         assert_eq!(key_layout(0, 0), None);
         assert_eq!(key_layout(2, 0), Some(0));
         assert_eq!(key_layout(2, 1), Some(1));
@@ -1335,6 +1413,7 @@ mod layout_tests {
             held: Held::No,
             mods: ModMask::M1,
             keysym: D,
+            alone: WITH_SHIFT,
         };
         let mut hotkeys = BTreeMap::from([(40, vec![state(1), state(2)])]);
         assert!(forget(&mut hotkeys, 40, 3).is_none());

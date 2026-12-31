@@ -68,7 +68,9 @@ without it is that one's key (`typed_keysym`): VOCO adds it during a dictation,
 for a press that lands while it holds Shift itself. Any symbol but a letter or a
 digit is the key that types it alone or with Shift, before one that has it on
 another level: a UK keyboard has [ on its 8 key too, with AltGr, and Neo the
-arrows on letter keys, where upstream takes the lowest of them. Where no layout
+arrows on letter keys, where upstream takes the lowest of them. For a hotkey
+without Shift the key that types it alone comes first: a Russian keyboard has /
+beside the left Shift, and with Shift on its backslash key. Where no layout
 has the symbol, as with Russian alone, a letter or a digit is its key on a US
 keyboard (`us_position`), where upstream refuses the hotkey. The core mapping
 decides only where XKB gives no map. It asks XKB for NewKeyboardNotify,
