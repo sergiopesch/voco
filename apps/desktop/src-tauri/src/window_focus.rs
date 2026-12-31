@@ -28,14 +28,19 @@
 //! window mapped that way next in line behind the window in front, so the
 //! hidden window gets the keyboard whenever that one closes. Only a window
 //! manager that insists is left alone ([`REMEMBERED_AT_MOST`]), after one more
-//! look: several windows closed in a row are the same to VOCO at first.
+//! look: several windows closed in a row are the same to VOCO at first. And
+//! only while the window itself records does it keep the keyboard, until the
+//! dictation ends: unmapped, it would record nothing.
+//!
+//! While it has the keyboard, for whichever of these reasons, a paste would go
+//! into it and be lost, so none is sent ([`hidden_window_has_keyboard`]).
 //!
 //! A window manager may forget the state of a window that is unmapped, as
 //! Mutter does. The window is to be in no list of windows while it is hidden,
 //! so each time it is mapped again it asks to be left out of the taskbar and
 //! the pager.
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use gtk::glib::Cast;
@@ -86,9 +91,12 @@ const LOOKS_AGAIN_IN: Duration = Duration::from_millis(2_500);
 
 static SURFACE: Mutex<Surface> = Mutex::new(Surface::Shown);
 
+/// The X server's number for the window that stays mapped while hidden.
+static WINDOW: OnceLock<u32> = OnceLock::new();
+
 /// What the window is after this, and what it does about the keyboard now.
-/// Never anything during a dictation: the microphone needs the window mapped.
-fn step(surface: Surface, has_keyboard: bool, dictating: bool, now: Instant) -> (Surface, Answer) {
+/// Never anything while it records: the microphone needs the window mapped.
+fn step(surface: Surface, has_keyboard: bool, recording: bool, now: Instant) -> (Surface, Answer) {
     let Surface::Hidden {
         forgotten,
         looked_again,
@@ -96,7 +104,7 @@ fn step(surface: Surface, has_keyboard: bool, dictating: bool, now: Instant) -> 
     else {
         return (surface, Answer::Nothing);
     };
-    if !has_keyboard || dictating {
+    if !has_keyboard || recording {
         return (surface, Answer::Nothing);
     }
     let remembered = forgotten.saturating_duration_since(now);
@@ -152,8 +160,11 @@ pub(crate) fn watch(window: &tauri::WebviewWindow<tauri::Wry>) {
     let Ok(gtk_window) = window.gtk_window() else {
         return;
     };
-    if x11_window(&gtk_window).is_none() {
+    let Some(x11_window) = x11_window(&gtk_window) else {
         return;
+    };
+    if let Ok(number) = u32::try_from(x11_window.xid()) {
+        let _ = WINDOW.set(number);
     }
     let window = window.clone();
     gtk_window.connect_focus_in_event(move |_, _| {
@@ -183,6 +194,19 @@ pub(crate) fn hidden(window: &tauri::WebviewWindow<tauri::Wry>) {
     look(window);
 }
 
+/// Whether a paste would go into the hidden window, where nobody sees it.
+/// Shown, the window takes a paste as any other does. The X server says who
+/// has the keyboard, since it sends the keys: GTK hears of a change later.
+pub(crate) fn hidden_window_has_keyboard() -> bool {
+    let hidden = SURFACE
+        .lock()
+        .is_ok_and(|surface| *surface != Surface::Shown);
+    hidden
+        && WINDOW
+            .get()
+            .is_some_and(|window| crate::x11_keyboard::keyboard_is_in(*window) == Some(true))
+}
+
 /// Gives the keyboard back if the window has it now.
 fn look(window: &tauri::WebviewWindow<tauri::Wry>) {
     if let Ok(gtk_window) = window.gtk_window() {
@@ -191,8 +215,8 @@ fn look(window: &tauri::WebviewWindow<tauri::Wry>) {
 }
 
 /// A dictation ended. The keyboard may have arrived at the hidden window
-/// during it, when the window had to stay mapped, and nothing more arrives
-/// that would tell VOCO so.
+/// while it recorded and had to stay mapped, and nothing more arrives that
+/// would tell VOCO so.
 pub(crate) fn dictation_ended(app: &tauri::AppHandle) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
@@ -211,9 +235,11 @@ fn give_back(window: &tauri::WebviewWindow<tauri::Wry>, has_keyboard: bool) {
     let Some(x11_window) = x11_window(&gtk_window) else {
         return;
     };
-    let dictating = crate::tray::dictation_active(window.app_handle());
+    // VOCO's own recorder needs no window.
+    let recording = crate::tray::dictation_active(window.app_handle())
+        && crate::native_capture_commands::window_may_record();
     let answer = SURFACE.lock().map_or(Answer::Nothing, |mut surface| {
-        let (next, answer) = step(*surface, has_keyboard, dictating, Instant::now());
+        let (next, answer) = step(*surface, has_keyboard, recording, Instant::now());
         *surface = next;
         answer
     });
@@ -292,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hidden_window_gives_the_keyboard_back_and_never_while_dictating() {
+    fn the_hidden_window_gives_the_keyboard_back_and_never_while_it_records() {
         let now = Instant::now();
         // Shown, the keyboard is the person's choice.
         assert_eq!(

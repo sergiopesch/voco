@@ -166,6 +166,14 @@ impl Server {
         while let Ok(Some(_)) = self.connection.poll_for_event() {}
     }
 
+    /// Whether keys sent now would reach `window`. GTK can keep the keyboard
+    /// in a window of its own inside the toplevel, so a child counts too.
+    fn keyboard_is_in(&self, window: Window) -> Option<bool> {
+        let focus = self.connection.get_input_focus().ok()?.reply().ok()?.focus;
+        let inside = self.connection.query_tree(window).ok()?.reply().ok()?;
+        Some(focus == window || inside.children.contains(&focus))
+    }
+
     /// One key event, for the server to make as soon as it reads it.
     fn send(&self, keycode: u8, pressed: bool) -> Result<VoidCookie<'_, RustConnection>, String> {
         let kind = if pressed {
@@ -230,36 +238,38 @@ pub fn let_go_of_left_keys() {
     connected.forget_events();
 }
 
-/// Whether Shift, Control, Alt, Super or AltGr is down on the X server. Unknown
-/// without a server to ask, which never blocks delivery.
-pub fn modifiers_held() -> Option<bool> {
+/// One question to the server. A connection that doesn't answer is dropped, and
+/// the next use opens another.
+fn ask<T>(question: impl FnOnce(&Server) -> Option<T>) -> Option<T> {
     let mut server = slot();
     if server.is_none() {
         *server = connect();
     }
     let connected = server.as_ref()?;
-    let mask = connected.mask();
+    let answer = question(connected);
     connected.forget_events();
-    if mask.is_none() {
+    if answer.is_none() {
         *server = None;
     }
-    mask.map(holds_modifier)
+    answer
+}
+
+/// Whether Shift, Control, Alt, Super or AltGr is down on the X server. Unknown
+/// without a server to ask, which never blocks delivery.
+pub fn modifiers_held() -> Option<bool> {
+    ask(Server::mask).map(holds_modifier)
+}
+
+/// Whether the paste keys would reach `window`, which is VOCO's own. Unknown
+/// without a server to ask, which never blocks delivery either.
+pub fn keyboard_is_in(window: Window) -> Option<bool> {
+    ask(|server| server.keyboard_is_in(window))
 }
 
 /// Whether something shows X11 tray icons, such as i3's bar. Unknown without a
 /// server to ask.
 pub fn shows_tray_icons() -> Option<bool> {
-    let mut server = slot();
-    if server.is_none() {
-        *server = connect();
-    }
-    let connected = server.as_ref()?;
-    let tray = connected.has_tray();
-    connected.forget_events();
-    if tray.is_none() {
-        *server = None;
-    }
-    tray
+    ask(Server::has_tray)
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -281,9 +291,10 @@ pub fn check() -> Result<(), String> {
 }
 
 /// Send one paste gesture: Shift+Insert, each event answered by the server,
-/// Insert 12 ms after Shift, with both releases in the same message. The caller has already copied the text and waited for the
-/// modifiers to be released; `also_held` is its other source for them, the
-/// shortcut's grab. Returns when the Insert press went out.
+/// Insert 12 ms after Shift, with both releases in the same message. The caller
+/// has already copied the text and waited for the modifiers to be released;
+/// `also_held` is its other source for them, the shortcut's grab. Returns when
+/// the Insert press went out.
 pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError> {
     paste_with(also_held, || std::thread::sleep(KEY_GAP))
 }

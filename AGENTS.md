@@ -175,29 +175,35 @@ window that asks for no keyboard: when it has the keyboard as it hides, and
 when the keyboard arrives while it is hidden. GTK writes that zero only when
 focus-on-map changes and a present leaves its own time there, so VOCO writes
 it before each map, and asks for the hidden place again, since a window
-mapped again is placed anew. It does so every time the keyboard arrives:
-Mutter puts the hidden window next in line behind the window in front, and
-gives it the keyboard whenever that one closes. Never during a dictation,
-which needs the window mapped: a keyboard that arrived then is given back when
-the dictation ends (`dictation_ended`), since no event says so again. A window
-manager that focuses every window it maps would give the keyboard straight
-back for ever, so each hand-back is remembered for two seconds, one after
-another, and with three remembered the window is left alone (`step`). Four
-windows closed one right after another, as by an app that quits, look the
-same, and the keyboard would stay with the hidden window, so a window left
-alone looks once more two and a half seconds later, and only once until every
-hand-back is forgotten. Once mapped again, the window asks again to be left
-out of the taskbar and the pager: Mutter clears the state of a window that is
+mapped again is placed anew. It does so every time the keyboard arrives: Mutter
+puts the hidden window next in line behind the window in front, and gives it
+the keyboard whenever that one closes. It does so during a dictation too,
+unless the window itself records, which needs it mapped (`window_may_record`):
+a keyboard that arrived then is given back when the dictation ends
+(`dictation_ended`), since no event says so again. A window manager that
+focuses every window it maps would give the keyboard straight back for ever, so
+each hand-back is remembered for two seconds, one after another, and with three
+remembered the window is left alone (`step`). Four windows closed one right
+after another, as by an app that quits, look the same, and the keyboard would
+stay with the hidden window, so a window left alone looks once more two and a
+half seconds later, and only once until every hand-back is forgotten. As long
+as the hidden window has the keyboard, for whichever reason, every paste is
+`no-mutation`, checked before the copy and again just before the keys
+(`check_own_window`): the text would go into VOCO's own window and count as
+typed. It waits for the next window that gets the keyboard, and Stop copies
+what still waits. Once mapped again, the window asks again to be left out of
+the taskbar and the pager: Mutter clears the state of a window that is
 unmapped, and GNOME would announce "VOCO is ready" and list the hidden window
 in Alt+Tab and the overview. It asks on the GDK window, since GtkWindow asks
 for nothing it believes is set. Never refuse the keyboard instead
 (`accept_focus`): KWin counts a window it asked to take the keyboard as the
-last one activated and ignores that window's own request after it, so a
-popover opened next got no keyboard and never closed when the person turned
-away. The full-app `launcher` case covers the hand-back at Escape and at the
-arrivals after it, and what the window asks for once mapped, where no window
-manager runs and the X server passes the keyboard on, and `held-command` the
-one after a dictation.
+last one activated and ignores that window's own request after it, so a popover
+opened next got no keyboard and never closed when the person turned away. The
+full-app `launcher` case covers the hand-back at Escape and at the arrivals
+after it, and what the window asks for once mapped, where no window manager
+runs and the X server passes the keyboard on, `held-command` the one during a
+dictation, and `default-microphone` the pastes that wait while the window
+records and the hand-back after it.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
@@ -410,8 +416,9 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Delivery
 
 - Each chunk pastes into whatever has keyboard focus when it is ready. There is no
-  destination token, focus probe, terminal detection or per-app route. Desktop
-  setup checks the paste prerequisites, never a caret or an app.
+  destination token, focus probe, terminal detection or per-app route. Only
+  VOCO's own hidden window on X11 is never pasted into (`check_own_window`).
+  Desktop setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
   and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
   paste CLIPBOARD and terminals paste PRIMARY. Spaces travel inside pasted

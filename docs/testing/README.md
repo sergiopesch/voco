@@ -160,8 +160,13 @@ has fifteen cases:
   default, and no microphone is chosen in VOCO. The window's capture must
   record from the system default, found by its
   label, and the stream VOCO opened first, so that WebKit names its
-  microphones, must be gone: one stream is left. Otherwise it delivers as in
-  `delivery`.
+  microphones, must be gone: one stream is left. The clip plays twice, the
+  first time with the keyboard at VOCO's hidden window, as when the window in
+  front closes. That window must stay mapped while it records, nothing may be
+  pasted into it, and its words must reach the field with the second
+  playback's, each once. In a last dictation, of nothing, the hidden window
+  must give the keyboard back once the dictation ends. Otherwise it delivers
+  as in `delivery`.
 - **`recognition-failure`:** the speech worker stops answering once the first
   words are in the field, and recognition falls three seconds behind. VOCO
   must type the rest of what it had recognized, end the dictation by itself
@@ -173,8 +178,8 @@ has fifteen cases:
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
   apart must start and stop a dictation. In a last dictation, of nothing, the
-  harness gives VOCO's hidden window the keyboard: the window must stay mapped,
-  and give the keyboard back once the dictation ends.
+  harness gives VOCO's hidden window the keyboard: the window must give it back
+  while the dictation goes on.
 - **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it

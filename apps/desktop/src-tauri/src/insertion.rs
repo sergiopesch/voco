@@ -379,6 +379,7 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     // and on Wayland they reach whichever login owns the seat. Checked after
     // the waits, just before the copy, and again before keys, on every route.
     check_session(wayland)?;
+    check_own_window(wayland)?;
     let mut modifier_wait_ms = 0;
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
@@ -396,7 +397,8 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     };
     let before_paste = || {
         modifier_wait_ms = wait_for_modifier_release(MODIFIER_RELEASE_TIMEOUT, held)?;
-        check_session(wayland)
+        check_session(wayland)?;
+        check_own_window(wayland)
     };
     let mut held = None;
     let result = match reads_for(preflight.session, helper) {
@@ -727,6 +729,22 @@ fn check_session(wayland: bool) -> Result<(), InsertionError> {
         if let Some(detail) = crate::desktop_session::refusal() {
             return Err(InsertionError::no_mutation(detail));
         }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = wayland;
+    Ok(())
+}
+
+/// The check beside check_session's, for VOCO's own hidden window, which stays
+/// mapped on X11: a window manager can give it the keyboard, as Mutter does
+/// when the window in front closes (window_focus.rs). The paste would go into
+/// it and count as typed. The text waits until another window has the keyboard.
+fn check_own_window(wayland: bool) -> Result<(), InsertionError> {
+    #[cfg(target_os = "linux")]
+    if !wayland && crate::window_focus::hidden_window_has_keyboard() {
+        return Err(InsertionError::no_mutation(
+            "VOCO's hidden window has the keyboard, so no paste keys were sent.",
+        ));
     }
     #[cfg(not(target_os = "linux"))]
     let _ = wayland;
