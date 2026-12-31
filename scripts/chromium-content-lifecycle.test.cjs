@@ -119,24 +119,6 @@ console.log('Chromium mutation observer lifecycle regressions passed');
 {
   const { messages, hotkey, windowEvents, receive } = fixture();
   hotkey();
-  const { documentId } = messages.find(message => message.type === 'trigger');
-  assert.equal(receive({ type: 'identify' })?.documentId, documentId, 'an armed page names its document');
-  hotkey();
-  assert.deepEqual(messages.map(message => message.type), ['trigger', 'stop'],
-    'naming the document changes neither the session nor the shortcut');
-  windowEvents.get('pagehide')();
-  assert.equal(receive({ type: 'identify' }), null, 'a page that was left no longer keeps its tab enabled');
-}
-{
-  const { receive } = fixture();
-  receive({ type: 'disarm' });
-  assert.equal(receive({ type: 'identify' }), null, 'a disarmed page no longer keeps its tab enabled');
-}
-console.log('Chromium content identity regressions passed');
-
-{
-  const { messages, hotkey, windowEvents, receive } = fixture();
-  hotkey();
   windowEvents.get('pagehide')();
   // Back restores the same document with this script's state, and the toolbar click arms it again.
   receive({ type: 'arm' });

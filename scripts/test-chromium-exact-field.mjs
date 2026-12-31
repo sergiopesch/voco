@@ -123,7 +123,8 @@ try {
     try {
       await page.evaluate(() => new Promise(resolve => { const frame = document.createElement('iframe'); frame.onload = resolve; frame.src = '/frame'; document.body.append(frame); }));
       await page.locator('#a').focus(); await page.keyboard.press('Alt+Shift+v');
-      for (const change of [() => { document.querySelector('iframe').src = '/frame?2'; }, () => history.replaceState(null, '', '/?q=hello'), () => { location.hash = 'x'; }]) {
+      for (const change of [() => { document.querySelector('iframe').src = '/frame?2'; }, () => history.replaceState(null, '', '/?q=hello'), () => { location.hash = 'x'; },
+        () => { history.pushState(null, '', '/?route=2'); const end = performance.now() + 1500; while (performance.now() < end) { /* a page busy drawing its next view */ } }]) {
         await page.evaluate(change); await page.waitForTimeout(300);
         assert.deepEqual(await state(), {enabled: true, badge: 'ON', posted: ['trigger']});
       }

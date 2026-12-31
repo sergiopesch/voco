@@ -335,7 +335,7 @@ The Chromium extension comes with the `.deb` and RPM, not the snap.
 | --- | --- |
 | **Start VOCO, then click again** | VOCO isn't running, or the browser can't reach it. Open VOCO, then click the button again. |
 | **VOCO cannot access this page** | Browser pages and some sites block extensions. Use a normal web page. |
-| **Enable VOCO in this tab** | The extension is off in this tab. It turns off when the page changes or VOCO quits. Click it to turn it on. |
+| **Enable VOCO in this tab** | The extension is off in this tab. It turns off when the tab loads another page, the page crashes or VOCO quits. Click it to turn it on. |
 
 The package registers VOCO for Google Chrome and Chromium in
 `/etc/opt/chrome/native-messaging-hosts` and

@@ -60,7 +60,7 @@ async function enableTab(tab) {
     if (!current() || native !== port || !ready) return;
     if (!/^[a-f0-9]{48}$/.test(response?.documentId || '')) throw new Error('Invalid document identity');
     tabs.set(tab.id, response.documentId);
-    // Chrome reports no tab update when a page crashes or is discarded, only that this port closed.
+    // Chrome closes this port when the page goes: another page loads, or it crashes or is discarded.
     chrome.tabs.connect(tab.id, {frameId: 0}).onDisconnect.addListener(() => {
       if (tabs.get(tab.id) === response.documentId) invalidateTab(tab.id);
     });
@@ -104,21 +104,12 @@ function invalidateTab(tabId) {
   }
 }
 chrome.tabs.onRemoved.addListener(invalidateTab);
-chrome.tabs.onUpdated.addListener(async (tabId, change) => {
-  if (change.status !== 'loading' && typeof change.url !== 'string') return;
-  const documentId = tabs.get(tabId);
-  if (documentId) {
-    // Chrome reports a frame that navigates inside the page, and a URL the page changes
-    // without loading another document, as it reports a new page. Only the top frame
-    // knows which it was: the tab stays on while the armed document answers from there,
-    // and a page that doesn't answer within a second counts as gone.
-    const top = await Promise.race([
-      chrome.tabs.sendMessage(tabId, {type: 'identify'}, {frameId: 0}),
-      new Promise(resolve => setTimeout(resolve, 1000)),
-    ]).catch(() => null);
-    // A late answer about an earlier page must not clear a newer authorization.
-    if (top?.documentId === documentId || tabs.get(tabId) !== documentId) return;
-  } else if (!pendingTabs.has(tabId)) return;
-  chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
-  invalidateTab(tabId);
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  // Only a click still waiting is cancelled here. Chrome reports a frame that navigates inside
+  // the page, and a URL the page changes without loading another document, as it reports a new
+  // page. An enabled tab goes off when its page's port closes, which only a real departure does.
+  if (pendingTabs.has(tabId) && (change.status === 'loading' || typeof change.url === 'string')) {
+    chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
+    invalidateTab(tabId);
+  }
 });

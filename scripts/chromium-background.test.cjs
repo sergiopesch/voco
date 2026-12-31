@@ -16,11 +16,13 @@ vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),co
  assert.equal(ports[1].sent.some(m=>m.type==='receipt'), false, 'late receipt must stay in its original native connection generation');
  ports[0].onDisconnect.listeners[0]();
  assert.equal(vm.runInContext('native !== null', context), true, 'old disconnect cannot clear a new native port');
- vm.runInContext("tabs.set(8,'document'); routes.set('new-token',{documentId:'document',tabId:8});",context);
- const navigated=chrome.tabs.onUpdated.listeners[0](8,{status:'loading'});
- assert.equal(messages.at(-1)[1].type,'identify'); assert.equal(messages.at(-1)[2].frameId,0);
- resolveReply(null); await navigated;
- assert.equal(ports[1].sent.at(-2).type,'invalidate', 'navigation revokes insertion once the top frame no longer holds the armed page');
+ const pagePort={onDisconnect:listener()}; chrome.tabs.connect=()=>pagePort; chrome.scripting.executeScript=()=>Promise.resolve([]);
+ const enabling=vm.runInContext('enableTab({id:8})',context); await new Promise(setImmediate);
+ resolveReply({documentId:'8'.repeat(48)}); await enabling;
+ vm.runInContext("routes.set('new-token',{documentId:'document',tabId:8});",context);
+ // A new page closes the port to the page it replaces.
+ chrome.tabs.onUpdated.listeners[0](8,{status:'loading'}); pagePort.onDisconnect.listeners[0]();
+ assert.equal(ports[1].sent.at(-2).type,'invalidate', 'navigation revokes insertion without waiting for the content script');
  assert.equal(ports[1].sent.at(-2).token,'new-token');
  assert.equal(ports[1].sent.at(-2).documentId,'document');
  assert.equal(ports[1].sent.at(-1).type,'stop', 'navigation stops the tab recording');
@@ -128,51 +130,22 @@ function enableFixture() {
  console.log('Chromium pending enable lifecycle regressions passed');
 })();
 
-function navigationFixture(top) {
- const sent=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
- const fixtureChrome={runtime:{connectNative:()=>port,onMessage:listener()},
-  tabs:{sendMessage(tabId,message,options){sent.push({tabId,message,options});return message.type==='identify'?top():Promise.resolve({});},onRemoved:listener(),onUpdated:listener()},
-  action:{onClicked:listener(),setTitle:()=>Promise.resolve(),setBadgeText:()=>Promise.resolve()},scripting:{}};
- const state=vm.createContext({chrome:fixtureChrome,setTimeout,console});
- vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),state);
- vm.runInContext("connect(); ready=true; tabs.set(30,'c'.repeat(48)); routes.set('t'.repeat(48),{created:Date.now(),tabId:30,browserDocumentId:'browser30',documentId:'c'.repeat(48)});",state);
- const posted=()=>port.sent.filter(m=>m.type!=='hello').map(m=>m.type);
- return {state,sent,posted,enabled:()=>vm.runInContext("tabs.has(30) && routes.has('t'.repeat(48))",state),update:change=>fixtureChrome.tabs.onUpdated.listeners[0](30,change)};
-}
 (async()=>{
  // Chrome reports a frame that navigates inside the page as {status:'loading'}, and a URL
- // the page changes without loading another document as {status:'loading',url}.
- for (const change of [{status:'loading'},{status:'loading',url:'http://127.0.0.1/?q=hello'},{url:'http://127.0.0.1/#x'}]) {
-  const f=navigationFixture(()=>Promise.resolve({documentId:'c'.repeat(48)}));
-  await f.update(change);
-  assert.deepEqual(f.posted(),[],`the armed page still in the top frame keeps its recording: ${JSON.stringify(change)}`);
-  assert.equal(f.enabled(),true,'the armed page still in the top frame keeps the tab enabled');
-  assert.equal(f.sent.some(s=>s.message.type==='disarm'),false,'the armed page still in the top frame is not disarmed');
-  assert.equal(f.sent[0].message.type,'identify'); assert.equal(f.sent[0].options.frameId,0,'only the top frame is asked which page it holds');
- }
- for (const [name,top] of [
-  ['a new page, which has no content script',()=>Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'))],
-  ['another page restored with its own content script',()=>Promise.resolve({documentId:'d'.repeat(48)})],
-  ['a page that is no longer armed',()=>Promise.resolve(null)],
- ]) {
-  const f=navigationFixture(top);
-  await f.update({status:'loading'});
-  assert.deepEqual(f.posted(),['invalidate','stop'],`navigation revokes insertion, then stops the recording: ${name}`);
-  assert.equal(f.enabled(),false,`navigation turns the tab off: ${name}`);
-  assert.equal(f.sent.at(-1).message.type,'disarm',`navigation disarms the tab: ${name}`);
- }
- {
-  const f=navigationFixture(()=>new Promise(()=>{})), started=Date.now();
-  await f.update({status:'loading'});
-  assert.deepEqual(f.posted(),['invalidate','stop'],'a page that does not answer never keeps a recording');
-  assert.ok(Date.now()-started<2500,'a page that does not answer is given up after a second');
- }
- {
-  const f=navigationFixture(()=>new Promise(()=>{}));
-  const pending=f.update({status:'loading'});
-  vm.runInContext("invalidateTab(30); tabs.set(30,'e'.repeat(48));",f.state);
-  await pending;
-  assert.equal(vm.runInContext("tabs.get(30)",f.state),'e'.repeat(48),'a late answer about an earlier page cannot turn off a newer authorization');
- }
+ // the page changes without loading another document as {status:'loading',url}. A page that is
+ // busy drawing answers nothing meanwhile, for as long as it likes.
+ const f=enableFixture(), pending=f.enable();
+ f.injections[0]([]); await new Promise(setImmediate); f.arms[0]({documentId:'c'.repeat(48)}); await pending;
+ vm.runInContext("routes.set('t'.repeat(48),{created:Date.now(),tabId:20,browserDocumentId:'browser20',documentId:'c'.repeat(48)});",f.state);
+ f.chrome.tabs.sendMessage=(tabId,message)=>{f.sent.push({tabId,message});return new Promise(()=>{});};
+ const asked=f.sent.length;
+ for (const change of [{status:'loading'},{status:'loading',url:'http://127.0.0.1/?q=hello'},{url:'http://127.0.0.1/#x'}]) f.chrome.tabs.onUpdated.listeners[0](20,change);
+ await new Promise(resolve=>setTimeout(resolve,1200));
+ assert.deepEqual(f.port.sent.filter(m=>m.type!=='hello').map(m=>m.type),[],'a page that is still there keeps its recording, however long it is busy');
+ assert.equal(vm.runInContext("tabs.has(20) && routes.has('t'.repeat(48))",f.state),true,'a page that is still there keeps its tab enabled');
+ assert.equal(f.sent.length,asked,'a tab update neither asks nor disarms a page that is still there');
+ for (const p of f.pagePorts) p.onDisconnect.listeners[0]();
+ assert.deepEqual(f.port.sent.filter(m=>m.type!=='hello').map(m=>m.type),['invalidate','stop'],'the page leaving still revokes insertion, then stops its recording');
+ assert.equal(vm.runInContext("tabs.has(20) || routes.has('t'.repeat(48))",f.state),false,'the page leaving still turns the tab off');
  console.log('Chromium tab update regressions passed');
 })();
