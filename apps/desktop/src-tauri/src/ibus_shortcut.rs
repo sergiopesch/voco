@@ -2,7 +2,9 @@ use crate::browser_socket::{effective_uid, peer_uid};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -109,17 +111,17 @@ impl SocketBridge {
 
     fn connect_to(socket_path: &Path) -> Result<Self, String> {
         validate_socket_path(socket_path)?;
-        let writer = UnixStream::connect(socket_path).map_err(|error| {
+        let writer = connect_within_timeout(socket_path).map_err(|error| {
+            // The engine runs but takes no connection: it is stopped or stuck.
+            if error.kind() == io::ErrorKind::WouldBlock {
+                return "VOCO Dictation did not take a connection in time.".to_string();
+            }
             format!(
                 "VOCO Dictation is not active at {}: {error}",
                 socket_path.display()
             )
         })?;
         validate_peer(&writer)?;
-        writer
-            .set_read_timeout(Some(IPC_TIMEOUT))
-            .and_then(|_| writer.set_write_timeout(Some(IPC_TIMEOUT)))
-            .map_err(|error| format!("Failed to bound VOCO input method IPC: {error}"))?;
         let reader = BufReader::new(
             writer
                 .try_clone()
@@ -334,6 +336,45 @@ impl IbusShortcutService {
             }
         }
     }
+}
+
+/// Connects with the timeouts already set, so the connect has one too. The
+/// standard library's waits for as long as the engine's queue is full, which a
+/// stopped engine's is after a few attempts, and the caller holds the bridge,
+/// which Quit and each page load wait for on GTK's thread.
+fn connect_within_timeout(socket_path: &Path) -> io::Result<UnixStream> {
+    let path = socket_path.as_os_str().as_bytes();
+    // SAFETY: an all-zero sockaddr_un is valid, and its path ends in a zero.
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    if path.len() >= address.sun_path.len() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (target, byte) in address.sun_path.iter_mut().zip(path) {
+        *target = *byte as libc::c_char;
+    }
+    // SAFETY: a socket call that succeeds returns a new descriptor.
+    let stream = unsafe {
+        let descriptor = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+        if descriptor < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        UnixStream::from(OwnedFd::from_raw_fd(descriptor))
+    };
+    stream.set_read_timeout(Some(IPC_TIMEOUT))?;
+    stream.set_write_timeout(Some(IPC_TIMEOUT))?;
+    // SAFETY: the descriptor is open and the address is as long as it says.
+    let connected = unsafe {
+        libc::connect(
+            stream.as_raw_fd(),
+            (&address as *const libc::sockaddr_un).cast(),
+            std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
+        )
+    };
+    if connected != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(stream)
 }
 
 fn runtime_socket_path() -> Result<PathBuf, String> {
@@ -843,6 +884,44 @@ mod tests {
         assert!(!failure.may_have_armed);
         fs::remove_dir(socket_path.parent().expect("socket parent"))
             .expect("remove fake directory");
+    }
+
+    #[test]
+    fn an_engine_that_takes_no_connection_never_holds_up_quit() {
+        use std::sync::{mpsc, Arc};
+        let socket_path = temporary_socket_path("stalled");
+        let listener = UnixListener::bind(&socket_path).expect("bind stalled engine");
+        fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600)).unwrap();
+        // A stopped engine accepts nothing, so VOCO's earlier attempts fill its
+        // queue, here of one, and the next connect has nowhere to go.
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 0) }, 0);
+        let _queued = UnixStream::connect(&socket_path).expect("fill the queue");
+
+        let service = Arc::new(IbusShortcutService::default());
+        let polling = Arc::clone(&service);
+        let path = socket_path.clone();
+        let (polled, poll) = mpsc::channel();
+        thread::spawn(move || {
+            let connect = || {
+                let connected = SocketBridge::connect_to(&path);
+                let _ = polled.send(connected.as_ref().err().cloned());
+                connected
+            };
+            polling.poll_trigger_from(connect, "Alt+D", false, || panic!("nothing was sent"))
+        });
+        // Quit, on GTK's thread, waits for the poll that holds the bridge.
+        thread::sleep(Duration::from_millis(100));
+        let (quit, closed) = mpsc::channel();
+        thread::spawn(move || service.shutdown(|| quit.send(()).unwrap()));
+
+        let quit_in_time = closed.recv_timeout(IPC_TIMEOUT * 3);
+        // Refuses a connect that still waits, so its thread ends.
+        drop(listener);
+        quit_in_time.expect("Quit waits for the engine");
+        let error = poll.recv().unwrap().expect("no connection was made");
+        assert_eq!(classify_unavailable_status(&error, true).0, "error");
+        fs::remove_file(&socket_path).unwrap();
+        fs::remove_dir(socket_path.parent().unwrap()).unwrap();
     }
 
     #[test]
