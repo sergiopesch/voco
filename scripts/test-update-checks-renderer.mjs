@@ -228,6 +228,29 @@ try {
         results.push({ case: `the-desktops-binding-leaves-a-recording-alone-${first}`, passed: true });
     }
 
+    // Hiding VOCO says once how to start. It names VOCO's own keys, and none
+    // where only the desktop's binding reaches VOCO: the saved ones do nothing.
+    // Setup's last screen, run again there, names none either.
+    for (const [route, press] of [['evdev', 'Super+X'], ['desktop-binding', "your desktop's shortcut"]]) {
+        await settingsWithRoute(route);
+        await page.evaluate(() => window.store.getState().setSurface('popover'));
+        await button('Hide to tray').click();
+        await page.waitForFunction(() => window.calls.some(([name]) => name === 'showNotification'));
+        assert.deepEqual(await page.evaluate(() => window.calls.filter(([name]) => name === 'showNotification')),
+            [['showNotification', 'Ready to try dictation', `Click where you want the text, then press ${press}. VOCO's bars move once it is listening.`]]);
+        await page.evaluate(() => {
+            const store = window.store.getState();
+            window.nativeHandlers.getDesktopInputStatus = () => ({ available: true, detail: '' });
+            store.confirmOnboardingSpelling();
+            store.confirmOnboardingWords(true);
+            window.store.setState({ onboardingTestPassed: true, surface: 'onboarding' });
+        });
+        const handoff = page.locator('.voco-setup__handoff p').first();
+        await handoff.waitFor();
+        assert.ok((await handoff.innerText()).startsWith(`Choose Done, click where you want the text and press ${press.replace("'", '’')}. Press again to finish.`), await handoff.innerText());
+        results.push({ case: `hiding-names-only-keys-that-work-${route}`, passed: true });
+    }
+
     // A typed shortcut that isn't saved yet outlives the same news, whether
     // the person hides VOCO, keeps editing, applies it or cancels.
     for (const choice of ['Save and hide', 'Keep editing', 'Apply shortcut', 'Cancel']) {

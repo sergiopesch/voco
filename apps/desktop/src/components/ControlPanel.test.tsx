@@ -171,6 +171,18 @@ describe("ControlPanel", () => {
     expect(hyprland).not.toContain("keyboard settings");
   });
 
+  it("tells how to dictate without naming the saved keys where only the desktop's own binding reaches VOCO", () => {
+    const support = { available: false, requiredCommands: [], missingCommands: [], detail: "Fixture" };
+    const help = (route: "desktop-binding" | "evdev") => renderPanel({ surface: "settings", requestedSection: "Advanced", runtimeDiagnostics: {
+      shortcut: { hotkey: "Alt+D", route, state: "available", detail: "Fixture shortcut" },
+      sessionType: "wayland", typeSimulation: support, clipboard: support,
+      ibusShortcut: { available: false, setupState: "not-installed", detail: "Fixture", error: null },
+    } });
+    expect(help("evdev")).toContain("Click where you want your words and press <kbd>Alt+D</kbd>. VOCO’s bars move");
+    expect(help("desktop-binding")).toContain("Click where you want your words and press your desktop’s shortcut. VOCO’s bars move");
+    expect(help("desktop-binding")).not.toContain("<kbd>Alt+D</kbd>");
+  });
+
   it("explains a leaking Wayland shortcut without blocking dictation", () => {
     const support = { available: true, requiredCommands: [], missingCommands: [], detail: "Fixture" };
     const runtimeDiagnostics = {

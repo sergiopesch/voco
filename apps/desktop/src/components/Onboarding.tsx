@@ -37,6 +37,9 @@ interface OnboardingProps {
   saving: boolean;
   blocked: boolean;
   hotkey: string;
+  /** Only the desktop's own binding reaches VOCO, so the hotkey isn't what
+   * the person presses and the last step doesn't name it. */
+  desktopShortcut?: boolean;
   microphoneControls?: (onSelected: () => void) => ReactNode;
   desktopReady?: boolean;
   onStart: () => void;
@@ -66,7 +69,7 @@ interface OnboardingProps {
 }
 
 export function Onboarding({ microphone, status, passed,
-  failed, preparing, saving, blocked, hotkey, microphoneControls, desktopReady = false,
+  failed, preparing, saving, blocked, hotkey, desktopShortcut = false, microphoneControls, desktopReady = false,
   onStart, onStop, onFinish, attempted, setupError, finishError = null, onRetrySetup, desktopSetupError, desktopSetupArea = null,
   shortcutArea = null, storeSetup = false,
   checkingDesktopSetup, onCheckDesktopSetup, onOpenDesktopSetupGuide, spelling = "british", focusPrimary = false,
@@ -155,6 +158,8 @@ export function Onboarding({ microphone, status, passed,
           ? <p>Choose Done first. After you sign back in, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>
           // Which keys will reach VOCO is the desktop's to say, so none is named.
           : <p>Choose Done first. Once a shortcut reaches VOCO, click where you want the text and press it. Press again to finish.</p>
+        : desktopShortcut
+        ? <p>Choose Done, click where you want the text and press your desktop’s shortcut. Press again to finish.</p>
         : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>}
       {/* Never "starts by itself" where the session runs no startup apps. */}
       <p>{startByHand ? <>VOCO is running now. <StartByHand compositor={startByHand} /></>

@@ -207,3 +207,19 @@ it("says VOCO is running and starts at sign-in only where it will", () => {
   expect(reopens).toContain("After you sign in again, open it from your app launcher.");
   expect(reopens).not.toContain("each time you sign in");
 });
+
+it("ends on the desktop's shortcut, not the saved keys, where only the desktop's own binding reaches VOCO", () => {
+  const props = {
+    microphone: "System default", status: "idle" as const, passed: true, failed: false, attempted: true,
+    setupError: null, desktopSetupError: null, checkingDesktopSetup: false, preparing: false, saving: false,
+    blocked: false, hotkey: "Super+X", desktopReady: true, onStart: vi.fn(), onStop: vi.fn(), onFinish: vi.fn(async () => {}),
+    wordsDone: true, wordsChecked: true,
+  };
+  // The binding has reached VOCO, so no note is left, and Super+X still reaches nothing.
+  const bound = renderToStaticMarkup(<Onboarding {...props} desktopShortcut />);
+  expect(bound).toContain("Choose Done, click where you want the text and press your desktop’s shortcut. Press again to finish.");
+  expect(bound).not.toContain("<kbd");
+  expect(bound).not.toContain("Super");
+  const own = renderToStaticMarkup(<Onboarding {...props} />);
+  expect(own).toContain(">Super+X</kbd>. Press again to finish. Super is the key with the Windows or logo symbol.");
+});
