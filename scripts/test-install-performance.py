@@ -653,24 +653,27 @@ printf '\nChoice accepted\n'
 
     def test_sudo_rs_waits_once_for_another_programs_lock(self):
         # APT has waited its two minutes and has nothing to ask, so running it
-        # again on the terminal would only wait two more.
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder)
-            (root/'sudo').write_text('#!/bin/bash\n[[ "$1" == --version ]] && { echo "sudo-rs 0.2.13-0ubuntu1.2"; exit 0; }\n'
-                                     'if [[ "$1" == -v || "$1" == -n ]]; then exit 0; fi\nexec "$@"\n')
-            # What APT 2.8.4 says when its wait runs out.
-            refusal='E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?'
-            (root/'apt-get').write_text(f'#!/bin/bash\necho run >> "$FIXTURE_CALLS"\necho "{refusal}" >&2\nexit 100\n')
-            for path in root.iterdir():
-                path.chmod(0o755)
-            calls=root/'calls'
-            env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color','FIXTURE_CALLS':str(calls)}
-            env.pop('NO_COLOR',None)
-            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
-            self.assertEqual(code,100,output.decode(errors='replace'))
-            self.assertIn(refusal.encode(),output)
-            self.assertEqual(calls.read_text(),'run\n')
-            self.assertNotIn(b'runs again here',output)
+        # again on the terminal would only wait two more. The first two are what
+        # apt-get 2.8.4 says when its wait for either of dpkg's locks runs out;
+        # APT 3 writes "Error:" where it writes for people.
+        for refusal in ('E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?',
+                        'E: Unable to lock the administration directory (/var/lib/dpkg/), is another process using it?',
+                        'Error: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?'):
+            with self.subTest(refusal=refusal), tempfile.TemporaryDirectory() as folder:
+                root=Path(folder)
+                (root/'sudo').write_text('#!/bin/bash\n[[ "$1" == --version ]] && { echo "sudo-rs 0.2.13-0ubuntu1.2"; exit 0; }\n'
+                                         'if [[ "$1" == -v || "$1" == -n ]]; then exit 0; fi\nexec "$@"\n')
+                (root/'apt-get').write_text(f'#!/bin/bash\necho run >> "$FIXTURE_CALLS"\necho "{refusal}" >&2\nexit 100\n')
+                for path in root.iterdir():
+                    path.chmod(0o755)
+                calls=root/'calls'
+                env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color','FIXTURE_CALLS':str(calls)}
+                env.pop('NO_COLOR',None)
+                code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+                self.assertEqual(code,100,output.decode(errors='replace'))
+                self.assertIn(refusal.encode(),output)
+                self.assertEqual(calls.read_text(),'run\n')
+                self.assertNotIn(b'runs again here',output)
 
     def test_logging_failure_does_not_break_output_or_process_status(self):
         with tempfile.TemporaryDirectory() as folder:

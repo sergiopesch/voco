@@ -1131,7 +1131,7 @@ voco_run_apt() {
   exec {output_fd}>&-
   voco_ui_release
   if (( result != 0 )) && [[ "$sudo_rs" == true ]] &&
-      ! grep -q '^E: .*, is another process using it?' "$VOCO_INSTALL_LOG"; then
+      ! grep -qF ', is another process using it?' "$VOCO_INSTALL_LOG"; then
     dim 'VOCO · APT runs again here, where it can ask you.'
     sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     result=$?
