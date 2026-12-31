@@ -1794,7 +1794,7 @@ elif [[ "$VOCO_PANEL_DETAIL" == *'Panel enabled. Sign out and back in'* || "$VOC
   if [[ "$VOCO_TERMINAL_MOTION" != true ]]; then warn "$VOCO_UI_NOTE"; fi
 else
   warn "$VOCO_PANEL_DETAIL"
-  dim "You can check again in VOCO's setup or Help. The tray menu remains available."
+  dim "You can check again in VOCO's setup or Help, which open from your app menu."
 fi
 
 # ─── Done ───────────────────────────────────────────────

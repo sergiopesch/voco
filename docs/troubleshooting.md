@@ -105,7 +105,8 @@ it, before DNF started. After a manual install, the checks in
 
 ## The shortcut does nothing
 
-1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is.
+1. Check that VOCO is running. Its tray icon or GNOME panel shows when it is;
+   where your desktop shows neither, open VOCO from your app menu.
    If VOCO didn't start when you signed in, check
    [Start when you sign in](everyday-use.md#start-when-you-sign-in).
 2. Open **Help**, then **My shortcut is not working**. It says how the shortcut

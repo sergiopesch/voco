@@ -3,7 +3,7 @@ import { enableGnomePanel, getPanelSetupStatus, openExternalUrl } from "@/lib/ta
 import type { PanelSetupStatus } from "@/lib/tauri";
 
 const unavailable: PanelSetupStatus = { status: "unavailable", canEnable: false,
-  detail: "Panel status is unavailable. Use the VOCO tray menu for status and Stop." };
+  detail: "Panel status is unavailable. The shortcut that starts a dictation also stops it, and VOCO opens from the app menu." };
 
 /** `note` stands in for the panel's own status line. */
 export function PanelSetup({ disabled = false, note = null }: { disabled?: boolean; note?: string | null }) {
