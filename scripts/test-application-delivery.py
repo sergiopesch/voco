@@ -38,6 +38,7 @@ assert not companion or os.path.samefile('/dev/uinput', '/dev/null')
 fixtures = Path(__file__).with_name('fixtures')
 results = []; processes = []; windows = []
 HELD_BACK_TEST = 'x11_keyboard::tests::a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
+UNREAD_TEST = 'x11_keyboard::tests::what_a_real_server_tells_unasked_does_not_pile_up'
 QUIT_TEST = 'x11_keyboard::tests::an_exit_during_a_paste_leaves_no_key_down_on_a_real_server'
 SCREENSHOT = """import sys
 import gi
@@ -185,6 +186,7 @@ def modifier_under_shift():
         subprocess.run(['xclip', '-selection', selection, '-in'], input=b'never typed', stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=True, timeout=5)
     real_server(HELD_BACK_TEST)
+    real_server(UNREAD_TEST)
     time.sleep(.3)
     assert ask() == empty, 'A key reached the field though VOCO held its paste back'
     paste('Typed once.')

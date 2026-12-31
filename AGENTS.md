@@ -600,7 +600,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   other compositors still lose the paste a modifier lands in.
 - On X11 the keys go through the XTEST extension on VOCO's own connection to
   the X server (`x11_keyboard.rs`): one connection per process, opened by its
-  first use and dropped after an error. Never a helper program, which costs a
+  first use and dropped after an error. The server tells it unasked of each
+  change of the keyboard in use, so each use ends by dropping what came, which
+  the connection would keep for good. Never a helper program, which costs a
   program start for each paste and can read nothing between its keys. Each
   paste sends Shift, Insert and their releases, each answered by the server,
   12 ms apart, never another key. It reads the server's modifiers once more

@@ -134,6 +134,15 @@ impl Server {
         Some(codes)
     }
 
+    /// Drops what the server told this connection unasked. It says that the
+    /// keyboard changed each time VOCO's keys follow another keyboard's, and
+    /// the connection would keep every one of those for the life of the
+    /// process: VOCO asks for the keyboard at each paste, so it needs none.
+    /// Waits for nothing; a broken connection shows at its next request.
+    fn forget_events(&self) {
+        while let Ok(Some(_)) = self.connection.poll_for_event() {}
+    }
+
     /// One key event, answered by the server before this returns.
     fn key(&self, keycode: u8, pressed: bool) -> Result<(), String> {
         let kind = if pressed {
@@ -156,7 +165,9 @@ pub fn modifiers_held() -> Option<bool> {
     if server.is_none() {
         *server = connect();
     }
-    let mask = server.as_ref()?.mask();
+    let connected = server.as_ref()?;
+    let mask = connected.mask();
+    connected.forget_events();
     if mask.is_none() {
         *server = None;
     }
@@ -174,6 +185,7 @@ pub fn check() -> Result<(), String> {
         return Err(NO_SERVER.into());
     };
     if connected.has_xtest() && connected.keycodes([SHIFT_L, INSERT]).is_some() {
+        connected.forget_events();
         return Ok(());
     }
     *server = None;
@@ -241,6 +253,7 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
         || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
         |_| gap(),
     );
+    connected.forget_events();
     match result {
         Ok(inserted) => Ok(inserted),
         Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),
@@ -412,5 +425,45 @@ mod tests {
             person.key(key, false).unwrap();
         }
         assert_eq!(held, Some(false), "Shift stayed down after VOCO quit");
+    }
+
+    /// The real server, which tells every connection of each change of the
+    /// keyboard, unasked: also when VOCO's own keys follow the person's. Run by
+    /// the X11 application delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn what_a_real_server_tells_unasked_does_not_pile_up() {
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        check().unwrap();
+        let person = connect().expect("a second connection to the X server");
+        let uses: [(&str, fn()); 3] = [
+            ("the check", || check().unwrap()),
+            ("the modifiers", || {
+                assert_eq!(modifiers_held(), Some(false))
+            }),
+            ("a paste", || {
+                let held = paste_with(|| Some(true), || {});
+                assert!(matches!(held, Err(PasteError::HeldBack(_))), "{held:?}");
+            }),
+        ];
+        for (name, uses_the_connection) in uses {
+            // One key keeps its symbols, which the server tells all the same.
+            let key = person.connection.setup().max_keycode;
+            let row = person.connection.get_keyboard_mapping(key, 1).unwrap();
+            let row = row.reply().unwrap();
+            person
+                .connection
+                .change_keyboard_mapping(1, key, row.keysyms_per_keycode, &row.keysyms)
+                .unwrap()
+                .check()
+                .unwrap();
+            uses_the_connection();
+            let server = slot();
+            let kept = server.as_ref().unwrap().connection.poll_for_event();
+            assert!(kept.unwrap().is_none(), "{name} left an event unread");
+        }
     }
 }
