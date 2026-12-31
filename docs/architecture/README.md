@@ -824,7 +824,11 @@ only once it is, so a refusal logs no AppArmor denial at each poll. So
 `voco --check-desktop-input` sees the refusal, and a plug connected a moment
 ago counts at once. The once-a-second read stops at its first refusal for the
 same reason, and goes on once a paste check, or a look at the plug every ten
-seconds, finds logind answering again.
+seconds, finds logind answering again. That first refusal, whichever question
+logind refused, also stops a dictation as a lock does (`Locker::Unseen`): no lock
+could stop it from then on. The stop brings its own sentence (`stop_detail`),
+since no screen locked. It never counts as a lock, so a later press reaches the
+paste check, which names the `snap connect` command.
 
 Until the store auto-connects `login-session-observe` and `audio-record`, a user
 connects them. So before each recording, the voice test and Say it included, the snap

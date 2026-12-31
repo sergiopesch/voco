@@ -1242,7 +1242,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   connected, both checks reject (`no-mutation`), on X11 as on Wayland, and
   Start is refused with the `snap connect` remedy. AppArmor logs each read it
   refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
-  every ten seconds, and at each check, whether the plug is back.
+  every ten seconds, and at each check, whether the plug is back. A refusal
+  during a dictation stops it as a lock does and names the permission: from
+  then on no lock could stop it.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left

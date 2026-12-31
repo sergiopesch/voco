@@ -771,6 +771,14 @@ try {
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().transcript==='');
     assert.equal(await page.evaluate(()=>window.auditUploads.length),0);
     expected.push('native-start-stop-ack-completion');record(expected.at(-1));
+    // The snap stops a dictation with no lock to blame when it can no longer
+    // see one, and says that instead of that the screen locked.
+    await activate();const blind='VOCO stopped listening because the snap can no longer see whether the screen is locked.';
+    await page.evaluate(detail=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail}}),blind);
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',blind]]);
+    expected.push('a-stop-for-the-lock-says-the-reason-it-brings');record(expected.at(-1));
     await activate();await page.evaluate(()=>window.transcriptionError=true);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);

@@ -128,6 +128,11 @@ console, and, with the `.deb` or RPM, when a tool such as swayidle or
 `loginctl lock-session` asks your session to lock. The words it hadn't typed are on the clipboard. Unlock, or
 come back to your session, and start again.
 
+The snap also stops a dictation when you turn its session permission off, and
+says **VOCO stopped listening because the snap can no longer see whether the
+screen is locked**. Turn the permission on again, as in
+[The VOCO snap](#the-voco-snap), then start again.
+
 If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it
 sees and gives a lock script for any other.
@@ -396,6 +401,7 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | `The VOCO snap can't use the microphone yet. …, then try again.` | In Settings, open **Apps**, then **VOCO**, and allow the microphone. Or run `snap connect voco:audio-record`, which asks for your password. Then start dictation again. |
 | `The VOCO snap can't use the microphone yet. … Then quit VOCO and open it again.` | In an X11 session, a VOCO that couldn't use the microphone when it started lists microphones once, at startup. Allow the microphone in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:audio-record`. Then quit VOCO and open it again. |
 | `The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. …` | Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then dictate again. VOCO checks the session before each paste. |
+| `VOCO stopped listening because the snap can no longer see whether the screen is locked. …` | Its session permission was turned off during the dictation, so VOCO could no longer stop when the screen locks. Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then start again. |
 | `VOCO types into your apps through GNOME, which asks you once. …` | Choose **Allow typing** in setup or on the **Help** page. In GNOME's **Remote Desktop** dialog, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `GNOME didn't remember the permission. …` | **Remember This Selection** was unticked in GNOME's dialog, so its answer counted once only. Choose **Allow typing** again, leave that box ticked, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `VOCO isn't allowed to type yet. …` | The same: choose **Allow typing** on the **Help** page and allow it in GNOME's dialog. |

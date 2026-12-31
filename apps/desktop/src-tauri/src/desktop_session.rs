@@ -24,6 +24,9 @@ const KEYBOARD_SEAT: &str = "seat0";
 const REFUSED: &str = "This desktop session isn't the active local session for VOCO's keyboard, so VOCO sent no paste keys.";
 const LOCKED_DETAIL: &str = "The screen is locked, so VOCO sent no paste keys.";
 pub const LOGIND_DENIED_DETAIL: &str = "The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
+/// What VOCO says when a dictation ended because logind began to refuse the
+/// snap: from then on no lock could stop it.
+const UNSEEN_STOP: &str = "VOCO stopped listening because the snap can no longer see whether the screen is locked. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then start again.";
 /// A snap receives no session signals, so it reads its login this often. A
 /// locker's process tells nobody either, so VOCO looks for one as often while
 /// a dictation runs or starts.
@@ -322,6 +325,10 @@ pub enum Locker {
     Away,
     /// A process named in `locker_processes::LOCKERS` runs.
     Process,
+    /// logind refuses the snap, which can no longer see a lock. It stops a
+    /// dictation once and never joins the set: a later start asks for the
+    /// permission by name, where a lock would refuse it in silence.
+    Unseen,
 }
 
 impl Locker {
@@ -334,12 +341,19 @@ impl Locker {
             Self::Mate => "mate-screensaver",
             Self::Away => "session-inactive",
             Self::Process => "locker-process",
+            Self::Unseen => "logind-denied",
         }
     }
 
     fn bit(self) -> u8 {
         1 << self as u8
     }
+}
+
+/// What to say of a stop that `watch_lock` reports as `said`, where the
+/// renderer's own sentence, that the screen locked, may not be true.
+pub fn stop_detail(said: &str) -> Option<&'static str> {
+    (said == Locker::Unseen.label()).then_some(UNSEEN_STOP)
 }
 
 /// The lockers that say the screen is locked, one bit each. The screen is
@@ -384,7 +398,8 @@ type OnAsk = Arc<dyn Fn() + Send + Sync>;
 /// LockedHint and Active, logind's request to lock it, the screensavers that
 /// lock without setting the hint, and, while a dictation runs or starts, the
 /// lockers known by their process. `on_stop` runs on the GTK main thread each
-/// time the screen locks, with the name a trace gives what said so. While
+/// time the screen locks, with the name a trace gives what said so, and once
+/// logind refuses the snap, which can then no longer see a lock. While
 /// logind doesn't answer or the login isn't bound yet, the watch tries again,
 /// waiting up to 30 s between tries; a refused binding has no login to follow.
 pub fn watch_lock(on_stop: impl Fn(&'static str) + Send + Sync + 'static) {
@@ -569,6 +584,11 @@ fn follow_lock(bus: gio::DBusConnection, path: String, on_lock: OnLock, on_ask: 
                     refused,
                     LOGIND_DENIED.load(Ordering::SeqCst),
                     || poll_session(&bus, &path, &on_lock),
+                    || {
+                        if let Some(on_lock) = ON_LOCK.get() {
+                            on_lock(Locker::Unseen);
+                        }
+                    },
                     // Off GTK's thread, since snapctl can take a while.
                     || drop(std::thread::spawn(logind_denied)),
                 );
@@ -642,18 +662,28 @@ fn read_session(bus: gio::DBusConnection, path: String, on_lock: OnLock, delay: 
 /// One second of the snap's poll: `read` the login while logind answers. A
 /// refusal logs an AppArmor denial, so once logind has `denied` a read there
 /// is no other until it answers again, which `check` finds out now and then
-/// and a paste or an open VOCO window at once. Takes and returns how many
-/// seconds in a row logind has refused.
-fn poll(refused: u32, denied: bool, read: impl FnOnce(), check: impl FnOnce()) -> u32 {
+/// and a paste or an open VOCO window at once. The first refused second runs
+/// `lost`, whichever question logind refused: no lock can stop a dictation
+/// from then on. Takes and returns how many seconds in a row logind has
+/// refused.
+fn poll(
+    refused: u32,
+    denied: bool,
+    read: impl FnOnce(),
+    lost: impl FnOnce(),
+    check: impl FnOnce(),
+) -> u32 {
     if !denied {
         read();
         return 0;
     }
-    if refused + 1 < REFUSED_POLLS {
-        return refused + 1;
+    let refused = refused.saturating_add(1);
+    if refused == 1 {
+        lost();
+    } else if refused.is_multiple_of(REFUSED_POLLS) {
+        check();
     }
-    check();
-    0
+    refused
 }
 
 /// One read of LockedHint and Active for the snap's poll. A refusal is
@@ -1166,6 +1196,7 @@ mod tests {
     fn a_poll_that_logind_refuses_stops_until_the_plug_is_back() {
         let (answered, denied) = (AtomicBool::new(true), AtomicBool::new(false));
         let (reads, refusals) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let stops = std::cell::Cell::new(0);
         let mut refused = 0;
         // One second of the poll, with the plug connected or not: logind
         // refuses each question it is asked without it.
@@ -1178,26 +1209,51 @@ mod tests {
                 reads.set(reads.get() + 1);
                 ask();
             };
-            refused = poll(refused, denied.load(Ordering::SeqCst), read, || {
-                denied_after(&answered, &denied, || Some(plug), ask);
-            });
+            refused = poll(
+                refused,
+                denied.load(Ordering::SeqCst),
+                read,
+                || stops.set(stops.get() + 1),
+                || {
+                    denied_after(&answered, &denied, || Some(plug), ask);
+                },
+            );
         };
         for _ in 0..60 {
             second(true);
         }
-        assert_eq!((reads.get(), refusals.get()), (60, 0));
-        // The plug is taken away for an hour: one refusal, not 3,600.
+        assert_eq!((reads.get(), refusals.get(), stops.get()), (60, 0, 0));
+        // The plug is taken away while a dictation may run, which no lock
+        // could stop any more: it stops within two seconds, for that reason.
+        second(false);
+        second(false);
+        assert_eq!(stops.get(), 1);
+        // It stays away for an hour: one refusal, not 3,600, and one stop.
         for _ in 0..3_600 {
             second(false);
         }
-        assert_eq!((reads.get(), refusals.get()), (61, 1));
+        assert_eq!((reads.get(), refusals.get(), stops.get()), (61, 1, 1));
         // Connected again, it is read every second once more, ten seconds
         // later at most.
         for _ in 0..60 {
             second(true);
         }
         assert!(reads.get() >= 61 + 50, "{} reads", reads.get());
-        assert_eq!(refusals.get(), 1);
+        assert_eq!((refusals.get(), stops.get()), (1, 1));
+        // Taken away once more, it stops the next dictation too.
+        second(false);
+        second(false);
+        assert_eq!(stops.get(), 2);
+    }
+
+    #[test]
+    fn a_snap_that_lost_sight_of_the_lock_names_the_permission() {
+        let detail = stop_detail(Locker::Unseen.label()).unwrap();
+        assert!(detail.contains("snap connect voco:login-session-observe"));
+        // A lock says that the screen locked, in the renderer's own words.
+        for locked in [Locker::Logind.label(), Locker::Away.label(), LOCK_ASKED] {
+            assert_eq!(stop_detail(locked), None);
+        }
     }
 
     #[test]
