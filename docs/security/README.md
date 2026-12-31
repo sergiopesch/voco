@@ -185,7 +185,10 @@ access.
 Each package runs one script as root when it is installed or upgraded: it loads
 the `uinput` module, reloads the udev rules and re-triggers `/dev/uinput`, each
 step limited to 10 seconds, and ignores their failures. The Debian script also
-changes VOCO's own directories from 0775 to 0755. Neither package runs anything
+changes VOCO's own directories from 0775 to 0755, and has the systemd of everyone
+signed in read its unit files again, for the
+[memory drop-ins](../linux-packaging.md#when-memory-runs-out), as Fedora's systemd
+does after any package that brings some. Neither package runs anything
 at removal, declares configuration files, or changes users, groups, services,
 GNOME extensions or files in a home folder.
 
