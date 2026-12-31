@@ -493,6 +493,27 @@ try {
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
       await noOutput();
       results.push({case:'alt-d-stops-test-and-keeps-setup-open',passed:true});
+      // The test shows "starting" and its microphone isn't open yet. The person's
+      // shortcut there finishes the test once it is; the screen lock opens none.
+      for (const [trigger, begins] of [[null, 1], ['session:locked', 0]]) {
+        await loadTest();
+        await page.evaluate(() => {
+          const held=new Promise(resolve=>{window.releaseMicrophoneAccess=resolve;});
+          window.nativeHandlers.microphoneAccess=async()=>{await held;return {allowed:true};};
+        });
+        await page.getByRole('button',{name:'Start test',exact:true}).click();
+        await page.waitForFunction(()=>window.store.getState().status==='starting');
+        await page.evaluate(trigger=>window.listeners['voco:toggle-dictation']({payload:trigger?{triggerId:trigger,action:'stop'}:null}),trigger);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await page.evaluate(()=>window.releaseMicrophoneAccess());
+        await page.waitForFunction(()=>window.store.getState().status==='idle');
+        assert.equal(await page.evaluate(()=>window.nativeCommands.filter(c=>c.name==='native_capture_begin').length),begins,
+          `A voice test stopped by ${trigger??'the shortcut'} as it starts must open the microphone ${begins} time(s)`);
+        assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
+        await noOutput();
+      }
+      await page.getByRole('button',{name:'Test again',exact:true}).waitFor();
+      results.push({case:'a-lock-as-the-test-starts-opens-no-microphone',passed:true});
       await loadTest();
       await page.evaluate(()=>window.store.getState().setSurface('hidden'));
       // Use the app's actual registered global-shortcut event.

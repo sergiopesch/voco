@@ -397,12 +397,15 @@ export function App() {
       return true;
     }
     const currentState = useStore.getState();
+    // The lock's Stop keeps its own id: it cancels a start in flight, where a
+    // person's waits for the microphone to open.
+    const locked = triggerId === "session:locked";
     if (currentState.surface === "onboarding" && currentState.dictationPurpose === "onboarding" && isDictationActive(currentState.status)) {
       if (!canStopOnboardingTest(triggerId)) {
         rejectBrowserStart();
         return true;
       }
-      toggle("onboarding:test", "stop");
+      toggle(locked ? triggerId : "onboarding:test", "stop");
       return true;
     }
     // The shortcut ends a Say it check the way it ends dictation.
@@ -411,7 +414,7 @@ export function App() {
         rejectBrowserStart();
         return true;
       }
-      toggle("words:check", "stop");
+      toggle(locked ? triggerId : "words:check", "stop");
       return true;
     }
     const currentSurface = currentState.surface;

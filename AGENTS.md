@@ -653,7 +653,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   (`browser_event_delivery.rs`); a toggle that waited
   for the renderer is dropped, and the change to locked stops a running one
   and cancels one still starting where it stands, even before the renderer
-  shows "starting", so no typing session or microphone opens behind the lock.
+  shows "starting", so no typing session or microphone opens behind the lock,
+  the voice test's and Say it's included.
   A Stop of the person's own asked of a start in flight is queued and runs the
   moment the microphone is live. An origin that isn't active is behind a
   greeter, as light-locker's lock leaves it without setting the hint, behind

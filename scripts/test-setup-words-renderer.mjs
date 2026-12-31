@@ -191,6 +191,26 @@ try {
         { status: 'idle', error: null });
     results.push({ case: 'a-failed-start-is-reported-in-place', passed: true });
 
+    // The screen locks after the check shows "starting" and before its
+    // microphone opens: none opens behind the lock, and the check just ends.
+    const streams = () => page.evaluate(() => window.streamRequests || 0);
+    const before = await streams();
+    await page.evaluate(() => {
+        const held = new Promise(resolve => { window.releaseMicrophoneAccess = resolve; });
+        window.nativeHandlers.microphoneAccess = async () => { await held; return { allowed: true }; };
+    });
+    await page.locator('.voco-words-name').getByRole('button', { name: /^Say it/ }).click();
+    await page.waitForFunction(() => window.store.getState().status === 'starting');
+    // The check looks for its start every 50 ms.
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } }));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.evaluate(() => { window.releaseMicrophoneAccess(); delete window.nativeHandlers.microphoneAccess; });
+    await page.waitForFunction(() => window.store.getState().status === 'idle');
+    assert.equal(await streams(), before, 'A lock as the check starts opened the microphone');
+    await result().getByText('VOCO didn’t hear anything.').waitFor();
+    results.push({ case: 'a-lock-as-a-check-starts-opens-no-microphone', passed: true });
+
     // Anything else is theirs to type, and checks the same way.
     const more = page.getByRole('textbox', { name: 'Anything else VOCO should know?' });
     assert.equal(await more.getAttribute('placeholder'), 'Type a word or name');
