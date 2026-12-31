@@ -57,6 +57,7 @@ mod virtual_keyboard;
 mod wayland_keyboard;
 #[cfg(target_os = "linux")]
 mod wayland_wire;
+mod window_data;
 #[cfg(target_os = "linux")]
 mod window_focus;
 #[cfg(target_os = "linux")]
@@ -3005,6 +3006,14 @@ pub fn run() -> Result<(), String> {
     // a full or unwritable one takes the ordinary startup-failure path.
     let tray_icons = tray_icons::TrayIcons::new(single_instance_guard.directory())
         .map_err(|error| format!("could not write the tray icons: {error}"))?;
+    let context = tauri::generate_context!();
+    // Before Tauri starts, for the same reason.
+    let window_data = window_data::directory(
+        dirs::data_local_dir(),
+        &context.config().identifier,
+        single_instance_guard.directory(),
+    )
+    .map_err(|error| format!("could not make a folder for its window: {error}"))?;
 
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -3092,6 +3101,10 @@ pub fn run() -> Result<(), String> {
             get_account_name,
         ])
         .setup(|app| {
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+                .data_directory(window_data)
+                .build()?;
+
             let browser_app = app.handle().clone();
             let browser = browser_broker::BrowserBroker::bind(move |trigger| {
                 BROWSER_EVENT_DELIVERY.dispatch(
@@ -3243,7 +3256,7 @@ pub fn run() -> Result<(), String> {
 
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .map_err(|error| error.to_string())?
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
