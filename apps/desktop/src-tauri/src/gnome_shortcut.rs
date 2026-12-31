@@ -524,8 +524,9 @@ fn follow(binding: &str) {
 /// `launchers` are where snapd puts the snap's `voco`.
 fn start(hotkey: &str, launchers: &[&str]) {
     if crate::confinement::is_snap() {
-        // One that a VOCO which ended in the middle of a dictation left
-        // behind. GNOME runs it in its X11 session too.
+        // GNOME runs both entries in its X11 session too. The one with Shift
+        // is from a VOCO that ended in the middle of a dictation.
+        custom::update_command();
         let _ = custom::hold_shifted(None);
     } else if !launchers
         .iter()
@@ -534,7 +535,6 @@ fn start(hotkey: &str, launchers: &[&str]) {
         custom::remove_left_by_snap();
     }
     if available() {
-        custom::update_command();
         add_once(hotkey);
     }
 }
@@ -976,10 +976,15 @@ mod tests {
         let earlier = "sh -c 'dbus-send --session --print-reply --reply-timeout=2000 \
              --dest=com.sergiopesch.voco.Panel /com/sergiopesch/voco/Panel \
              com.sergiopesch.voco.Panel1.Toggle >/dev/null 2>&1 || /snap/bin/voco --toggle'";
-        for command in [earlier, "/snap/bin/voco --toggle"] {
+        for (command, kind) in [
+            (earlier, "wayland"),
+            ("/snap/bin/voco --toggle", "wayland"),
+            // GNOME runs the entry in its X11 session too.
+            (earlier, "x11"),
+        ] {
             let steps = [&format!("command {command}"), "start Super+X"];
-            let started = desk.session(Some("voco"), "wayland", &steps);
-            assert_eq!(started, ["<Super>x", &current, ""], "{command}");
+            let started = desk.session(Some("voco"), kind, &steps);
+            assert_eq!(started, ["<Super>x", &current, ""], "{command} on {kind}");
         }
         // One the person wrote stays theirs.
         let steps = ["command voco-wrapper --toggle", "start Super+X"];

@@ -906,9 +906,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   `voco --toggle`: a system without `dbus-send`, or a VOCO from before `Toggle`
   after a revert. Never run it where only the answer is late (`NoReply`): VOCO
   has that call and toggles once GTK's thread runs, so with the launch too one
-  press toggled twice. A start gives a shortcut that still has a command from
-  an earlier VOCO (`earlier_commands`) this one, and touches nothing else of
-  it. GNOME runs the command for the press and again for each repeat while the
+  press toggled twice. A start, in GNOME's X11 session too, gives a shortcut
+  that still has a command from an earlier VOCO (`earlier_commands`) this one,
+  and touches nothing else of it. GNOME runs the command for the press and again for each repeat while the
   chord is held, about every 30 ms after the keyboard's repeat delay, and
   reports no release of either key. A `Toggle` call is therefore told from a
   press by GNOME's repeat timing: after a press, a call within 100 ms of one
