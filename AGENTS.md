@@ -1198,15 +1198,17 @@ and the update check. [The snap](#the-snap) lists its rules.
   without one the tray library shows an X11 icon with the same menu, so VOCO
   asks the X server whether anything owns the screen's tray selection
   (`_NET_SYSTEM_TRAY_S0` on the first): i3's bar does, and nothing does in
-  GNOME or in i3 without a bar. Rust decides it (`tray_starts` and `tray_shown`
-  in `shortcut_readiness.rs`) and `shortcutPresentation.ts` alone words it; no
-  shortcut detail from Rust names the tray. Without a tray the texts give the
-  `voco --toggle` binding, or first the sign-in the shortcut waits for, and
-  Hide to tray says nothing while the shortcut still waits: the notice that it
-  can't reach VOCO yet says what for. While Rust is asked again, as when a
-  window opens or the shortcut changes, the last answer about the tray holds
-  (`unknownShortcut`), and Hide to tray says nothing, which leaves its one
-  notice for when VOCO knows.
+  GNOME without an extension or in i3 without a bar. Rust decides it
+  (`tray_starts` and `tray_shown` in `shortcut_readiness.rs`) and
+  `shortcutPresentation.ts` alone words it; no shortcut detail from Rust names
+  the tray, and the panel's line in Help (`other_desktop` in `panel_setup.rs`)
+  goes by the same answer. Without a tray the texts give the `voco --toggle`
+  binding, or first the sign-in the shortcut waits for, and Hide to tray says
+  nothing while the shortcut still waits: the notice that it can't reach VOCO
+  yet says what for. While Rust is asked again, as when a window opens or the
+  shortcut changes, the last answer about the tray holds (`unknownShortcut`),
+  and Hide to tray says nothing, which leaves its one notice for when VOCO
+  knows.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns

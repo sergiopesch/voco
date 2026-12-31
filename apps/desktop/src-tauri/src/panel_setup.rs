@@ -171,30 +171,41 @@ fn shortcut_remedy(
 }
 
 pub fn check(enable: bool) -> Result<PanelSetupStatus, String> {
-    #[cfg(target_os = "linux")]
-    if crate::confinement::is_snap() {
-        return Ok(snap_status(
-            &crate::current_desktop(),
-            crate::session_type_from_environment() == crate::SessionType::Wayland,
-            crate::panel::companion_asks_for_voco(),
-        ));
-    }
-    check_on(&crate::current_desktop(), || run_helper(enable))
+    let desktop = crate::current_desktop();
+    check_on(&desktop, crate::tray_starts_dictation, || {
+        #[cfg(target_os = "linux")]
+        if crate::confinement::is_snap() {
+            return Ok(snap_status(
+                crate::session_type_from_environment() == crate::SessionType::Wayland,
+                crate::panel::companion_asks_for_voco(),
+            ));
+        }
+        run_helper(enable)
+    })
 }
 
 /// Only GNOME can load the companion, so elsewhere VOCO doesn't start python3
-/// and GI to learn that.
-fn check_on(desktop: &str, helper: impl FnOnce() -> CheckResult) -> CheckResult {
+/// and GI to learn that. `tray_menu` is whether the tray's menu can be opened.
+fn check_on(
+    desktop: &str,
+    tray_menu: impl FnOnce() -> bool,
+    gnome: impl FnOnce() -> CheckResult,
+) -> CheckResult {
     if !crate::is_gnome_desktop(desktop) {
-        return Ok(other_desktop());
+        return Ok(other_desktop(tray_menu()));
     }
-    helper()
+    gnome()
 }
 
-fn other_desktop() -> PanelSetupStatus {
+fn other_desktop(tray_menu: bool) -> PanelSetupStatus {
     PanelSetupStatus {
         status: "other-desktop".into(),
-        detail: "Use the VOCO tray menu for status and Stop. Labels depend on your desktop.".into(),
+        detail: if tray_menu {
+            "Use the VOCO tray menu for status and Stop. Labels depend on your desktop."
+        } else {
+            "The VOCO panel needs GNOME. The shortcut that starts a dictation also stops it."
+        }
+        .into(),
         can_enable: false,
         url: None,
     }
@@ -204,10 +215,7 @@ fn other_desktop() -> PanelSetupStatus {
 /// companion's own attachment says it runs: `asking`, from the running VOCO,
 /// None when none answered. Without it, setup points to the page the snap's
 /// companion comes from.
-fn snap_status(desktop: &str, wayland: bool, asking: Option<bool>) -> PanelSetupStatus {
-    if !crate::is_gnome_desktop(desktop) {
-        return other_desktop();
-    }
+fn snap_status(wayland: bool, asking: Option<bool>) -> PanelSetupStatus {
     match asking {
         // The snap types without it, through GNOME's portal on Wayland and
         // its own X connection on X11; the panel only adds its meter and Stop.
@@ -324,30 +332,22 @@ mod tests {
     fn the_snap_learns_its_companion_from_the_attachment_and_offers_it_as_optional() {
         // The snap types through GNOME's portal without it (AGENTS.md).
         for wayland in [true, false] {
-            let missing = snap_status("ubuntu:GNOME", wayland, Some(false));
+            let missing = snap_status(wayland, Some(false));
             assert_eq!(missing.status, "optional");
             assert_eq!(missing.url.as_deref(), Some(COMPANION_PAGE));
             assert!(!missing.can_enable, "the snap can't enable an extension");
             assert!(missing.detail.starts_with("Optional:"));
         }
-        assert!(snap_status("ubuntu:GNOME", true, Some(false))
+        assert!(snap_status(true, Some(false))
             .detail
             .contains("without GNOME's orange icon"));
-        let active = snap_status("ubuntu:GNOME", true, Some(true));
+        let active = snap_status(true, Some(true));
         assert_eq!((active.status.as_str(), active.url), ("active", None));
-        assert_eq!(
-            snap_status("ubuntu:GNOME", false, Some(true)).status,
-            "active"
-        );
+        assert_eq!(snap_status(false, Some(true)).status, "active");
         // A check outside VOCO, with no VOCO to ask, claims neither.
-        let unknown = snap_status("ubuntu:GNOME", true, None);
+        let unknown = snap_status(true, None);
         assert_eq!(unknown.status, "unavailable");
         assert!(unknown.detail.contains("Open VOCO, then check again"));
-        for asking in [None, Some(false), Some(true)] {
-            for wayland in [true, false] {
-                assert_eq!(snap_status("KDE", wayland, asking).status, "other-desktop");
-            }
-        }
     }
 
     #[test]
@@ -541,20 +541,23 @@ mod tests {
             runs.set(runs.get() + 1);
             panel("active")
         };
-        for desktop in ["KDE", "", "X-Cinnamon"] {
-            let status = check_on(desktop, helper).unwrap();
-            assert_eq!(
-                (status.status.as_str(), status.can_enable),
-                ("other-desktop", false)
-            );
-            assert_eq!(
-                status.detail,
-                "Use the VOCO tray menu for status and Stop. Labels depend on your desktop."
-            );
+        for desktop in ["KDE", "", "X-Cinnamon", "sway", "i3"] {
+            // Sway's own bar shows no tray menu, and i3 without a bar no tray.
+            for (tray_menu, detail) in [
+                (true, "Use the VOCO tray menu for status and Stop. Labels depend on your desktop."),
+                (false, "The VOCO panel needs GNOME. The shortcut that starts a dictation also stops it."),
+            ] {
+                let status = check_on(desktop, || tray_menu, helper).unwrap();
+                assert_eq!(
+                    (status.status.as_str(), status.can_enable),
+                    ("other-desktop", false)
+                );
+                assert_eq!(status.detail, detail);
+            }
         }
         assert_eq!(runs.get(), 0);
         for desktop in ["ubuntu:GNOME", "GNOME", "GNOME-Flashback:GNOME"] {
-            assert_eq!(check_on(desktop, helper).unwrap().status, "active");
+            assert_eq!(check_on(desktop, || true, helper).unwrap().status, "active");
         }
         assert_eq!(runs.get(), 3);
     }

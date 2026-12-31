@@ -336,7 +336,9 @@ when the panel needs a step.
 - With the `.deb` or RPM, if the panel files are missing, reinstall the VOCO
   package. With the snap, install the panel again from extensions.gnome.org.
 - On other GNOME versions, `voco --check-panel` says that the panel supports
-  GNOME 46, 48, 50 and 51. There and on other desktops, use the tray menu.
+  GNOME 46, 48, 50 and 51. There and on other desktops, use the tray menu. Where
+  your desktop shows none, as in Sway's own bar, the shortcut that starts a
+  dictation also stops it.
 
 On Debian 13 and Fedora 44, VOCO's tray icon needs an AppIndicator extension,
 which they don't turn on, so until the panel loads VOCO has no icon in the top
