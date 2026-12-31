@@ -75,7 +75,13 @@ setup and pull requests.
   that asked for it, on the launcher or a menu, never reaches VOCO as an X
   event, and GTK left to itself sends the time of the last click in a VOCO
   window. xfwm4 gives no keyboard focus for a time that old, so the popover
-  never closed when the person turned away. The desktop entry keeps `StartupNotify=false`: a tray start shows no
+  never closed when the person turned away. The shortcut pressed while a VOCO
+  window is open hides that window, starts nothing and says so: VOCO can't
+  know which app the person wants the text in. The popover on X11 is the
+  exception. A grabbed key takes the keyboard from it, whether VOCO or the
+  desktop grabbed it, which closes it as any loss of focus does, so the press
+  finds no window open and starts; the text goes to the app that was in front.
+  The desktop entry keeps `StartupNotify=false`: a tray start shows no
   window, so it can't complete a launcher's startup sequence, and GNOME would
   show its busy cursor until a 15 s timeout.
 - Settings are the microphone, the shortcut, English spelling, My words with

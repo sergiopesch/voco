@@ -466,6 +466,19 @@ try {
       const surfaceTrace=await page.evaluate(()=>window.calls.filter(c=>c[0]==='traceHotkeyEvent'&&/^(popover_focus|interactive_surface)_/.test(c[1])).map(c=>c[1]));
       assert.deepEqual(surfaceTrace,['interactive_surface_shown','popover_focus_gained','popover_focus_lost','popover_focus_loss_ignored','popover_focus_lost','interactive_surface_dismissed']);
       results.push({case:'an-x11-focus-loss-closes-the-popover-and-says-so',passed:true});
+      // The shortcut's grab is such a focus loss, a moment before the press arrives. The press then
+      // starts, where a press that finds the popover open, as on Wayland, hides it and says so.
+      const starts=()=>page.evaluate(()=>window.nativeCommands.filter(c=>c.name==='native_capture_begin').length);
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin'));
+      assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='VOCO hidden')),false);
+      await page.goto(origin + '/app-microphone-check?scenario=enabled&onboarded=1&launcher=pending');
+      await page.waitForFunction(()=>window.store?.getState().surface==='popover');
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='VOCO hidden'));
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'hidden');
+      assert.equal(await starts(),0,'A press that found the popover open started a dictation');
+      results.push({case:'a-press-with-the-popover-open-starts-on-x11-alone',passed:true});
       await page.setViewportSize({width:1100,height:800});
       await loadTest();
       await page.evaluate(()=>window.silentFixture=true);

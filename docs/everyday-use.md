@@ -16,7 +16,9 @@ your computer. To set VOCO up, see [Install VOCO](install.md).
 You can also start and stop from the tray menu. The GNOME panel replaces the
 tray icon and can stop a dictation, but you start with the shortcut. If a VOCO
 window is open when you press the shortcut, VOCO hides it instead of starting.
-Click in your app and press the shortcut again.
+Click in your app and press the shortcut again. In an X11 session the small
+window that VOCO's launcher opens closes as you press the shortcut, so there
+VOCO starts at once and types in the app you used before.
 
 You can press the shortcut again while VOCO still types your last words. The
 next dictation starts as soon as they are in, so wait for **Listening** before
