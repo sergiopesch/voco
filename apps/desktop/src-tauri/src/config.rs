@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 pub const APP_DIR_NAME: &str = "voco";
 pub const LEGACY_APP_DIR_NAME: &str = "voice";
@@ -683,23 +684,47 @@ fn load_at(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::error::Erro
             if let Some(restored) = restore_dropped_settings(path, &read) {
                 config = restored;
             }
-            if let Err(error) = save_at(&config, path) {
-                warn!(
-                    "Loaded VOCO settings, but could not save them in the current format: {error}"
-                );
-            }
+            write_from_load(path, "save them in the current format", || {
+                save_at(&config, path)
+            });
         } else if copy_is_stale(path) {
             // Settings VOCO didn't save, or whose copy is gone or older, as a
             // failed copy write or a crash between the two writes leaves it.
-            if let Err(error) = keep_copy(&config, path) {
-                warn!("Loaded VOCO settings, but could not keep their copy: {error}");
-            }
+            write_from_load(path, "keep their copy", || keep_copy(&config, path));
         }
         Ok(config)
     } else {
         let config = AppConfig::default();
         save_at(&config, path)?;
         Ok(config)
+    }
+}
+
+/// How long loads write nothing after one of their writes failed. Settings load
+/// every second while a window is open, and a full disk or a file that can't be
+/// replaced fails each time.
+const FAILED_WRITE_PAUSE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The settings file whose write from a load last failed, and when.
+static FAILED_WRITE: Mutex<Option<(PathBuf, std::time::Instant)>> = Mutex::new(None);
+
+/// Runs a load's own write of the settings or their copy, which the load does
+/// not need, unless one for the same settings failed moments ago.
+fn write_from_load(
+    path: &std::path::Path,
+    what: &str,
+    write: impl FnOnce() -> Result<(), Box<dyn std::error::Error>>,
+) {
+    let mut failed = FAILED_WRITE.lock().unwrap_or_else(PoisonError::into_inner);
+    if failed
+        .as_ref()
+        .is_some_and(|(settings, at)| settings == path && at.elapsed() < FAILED_WRITE_PAUSE)
+    {
+        return;
+    }
+    if let Err(error) = write() {
+        warn!("Loaded VOCO settings, but could not {what}: {error}");
+        *failed = Some((path.to_path_buf(), std::time::Instant::now()));
     }
 }
 
@@ -919,12 +944,10 @@ pub(crate) fn atomic_write(path: &std::path::Path, content: &str) -> Result<(), 
         Ok::<(), std::io::Error>(())
     })();
 
-    if let Err(error) = write_result {
+    if let Err(error) = write_result.and_then(|()| fs::rename(&tmp_path, path)) {
         let _ = fs::remove_file(&tmp_path);
         return Err(error);
     }
-
-    fs::rename(&tmp_path, path)?;
 
     if let Ok(dir) = fs::File::open(parent) {
         let _ = dir.sync_all();
@@ -1324,6 +1347,54 @@ mod tests {
         load_at(&path).unwrap();
 
         assert_eq!(read_json(&copy), serde_json::to_value(&settings).unwrap());
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_failed_rename_leaves_no_temporary_file() {
+        let directory = test_directory("blocked-rename");
+        // A directory in its place makes the rename fail, even for root.
+        let path = directory.join("config.json");
+        fs::create_dir(&path).unwrap();
+
+        assert!(atomic_write(&path, "{}").is_err());
+
+        let left: Vec<_> = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["config.json"]);
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_written_is_not_tried_again_at_every_load() {
+        let directory = test_directory("blocked-copy");
+        let path = directory.join("config.json");
+        // A directory in its place makes the copy's write fail, even for root.
+        let copy = directory.join(SAVED_COPY);
+        fs::create_dir(&copy).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let settings = serde_json::to_value(settings_with_my_words()).unwrap();
+        atomic_write(&path, &settings.to_string()).unwrap();
+
+        // Settings load every second while a window is open.
+        let (_, first) = logged(|| load_at(&path).unwrap());
+        assert_eq!(first.len(), 1, "{first:?}");
+        let (loaded, later) = logged(|| {
+            load_at(&path).unwrap();
+            load_at(&path).unwrap()
+        });
+
+        assert_eq!(later, [""; 0]);
+        assert_eq!(serde_json::to_value(&loaded).unwrap(), settings);
+
+        // A while later a load tries again, and the copy is there once it can be.
+        fs::remove_dir(&copy).unwrap();
+        *FAILED_WRITE.lock().unwrap() =
+            Some((path.clone(), std::time::Instant::now() - FAILED_WRITE_PAUSE));
+        load_at(&path).unwrap();
+        assert_eq!(read_json(&copy), settings);
         let _ = fs::remove_dir_all(&directory);
     }
 
