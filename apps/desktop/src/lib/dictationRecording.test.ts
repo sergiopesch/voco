@@ -144,12 +144,12 @@ const journalCalls = (name: string) => ipc.mock.calls
 const journalDeletions = () => journalCalls("finish_crash_journal");
 
 // A native recording with an open crash journal, stopped through a fixture queue.
-async function journaledRecording(h: ReturnType<typeof harness>, finish: () => Promise<{ undelivered: string }>) {
+async function journaledRecording(h: ReturnType<typeof harness>, finish: () => Promise<{ undelivered: string }>, trigger?: string) {
   h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
   vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
     descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
   } as unknown as NativeCaptureSession);
-  await h.startRecording();
+  await h.startRecording(trigger);
   expect(h.current.current.phase).toBe("recording");
   h.queue.current?.cancel();
   h.queue.current = { finish: vi.fn(finish), cancel: vi.fn() };
@@ -386,6 +386,48 @@ it("says some words may be missing only when words were recognized", async () =>
   await journaledRecording(quiet, async () => ({ undelivered: "" }));
   await quiet.cancelRecording("Native microphone capture interrupted");
   expect(quiet.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Nothing was typed. Native microphone capture interrupted.");
+});
+
+// Starts a native recording and returns what the recorder reports to.
+async function nativeRecording(h: ReturnType<typeof harness>, trigger?: string) {
+  await journaledRecording(h, async () => ({ undelivered: "" }), trigger);
+  return vi.mocked(h.env.beginNativeCapture).mock.lastCall![0];
+}
+
+it.each([
+  ["stream-failed", "The microphone was disconnected or stopped working. Check its connection, then try again."],
+  ["audio-server-disconnected", "VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in."],
+  ["capture-duration-deficit", "Some of the microphone's audio was lost. Close busy programs, then try again."],
+  ["Native microphone stopped delivering audio", "The microphone sent no audio. Check its connection and your sound settings, then try again."],
+  ["a-reason-added-later", "VOCO couldn't record from the microphone. Try again. If it happens again, choose the microphone again in Settings."],
+])("says in plain words why the recorder ended a dictation: %s", async (reason, words) => {
+  const h = harness();
+  (await nativeRecording(h)).onInterrupted(reason);
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", `Nothing was typed. ${words}`);
+  expect(h.setError).toHaveBeenLastCalledWith(words);
+});
+
+it("says in plain words why the voice test's recorder failed", async () => {
+  const h = harness();
+  (await nativeRecording(h, "onboarding:test")).onInterrupted("source-removed");
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("error"));
+  expect(h.setError).toHaveBeenLastCalledWith("The microphone was disconnected or stopped working. Check its connection, then try again.");
+});
+
+it("says in plain words why the recorder couldn't start, and passes on what was written for the person", async () => {
+  for (const [reason, words] of [
+    ["source-suspended-at-start", "Your system has paused the microphone. Check your sound settings, then try again."],
+    ["The sound server couldn't provide the required audio format (16-bit stereo at 44,100 Hz).", "The sound server couldn't provide the required audio format (16-bit stereo at 44,100 Hz)."],
+  ] as const) {
+    const h = harness();
+    h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+    vi.mocked(h.env.beginNativeCapture).mockRejectedValue(reason);
+    await h.startRecording();
+    expect(h.current.current.phase).toBe("error");
+    expect(h.notify).toHaveBeenLastCalledWith("Microphone could not start", words);
+    expect(h.setError).toHaveBeenLastCalledWith(words);
+  }
 });
 
 it("does not query desktop input for an explicit browser recording", async () => {

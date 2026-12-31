@@ -254,6 +254,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   healthy local ACKs alone don't prove source continuity.
 - Audio from the unverified ScriptProcessor fallback never enters automatic
   delivery.
+- The recorder's codes and internal messages never reach the person: the log
+  keeps them, and `plainFailure.ts` says in plain words what happened to the
+  microphone and what to do. A message that ends as a sentence does counts as
+  written for a person and is shown as it is, so end no code that way. Its
+  test fails for a code of the C shim without words.
 - VOCO never recognizes audio a second time. A failed recording notifies and
   returns to idle; the voice test's "Test again" records anew. A desktop or
   browser dictation ends the moment recognition fails, without waiting for a

@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { defaultSourceStep, type NativeCaptureSource, type NativeCaptureSourceList } from "@/lib/nativeCaptureSettings";
+import { describe, expect, it, vi } from "vitest";
+import {
+  defaultSourceStep, listNativeCaptureSources, selectNativeCaptureSource,
+  type NativeCaptureSource, type NativeCaptureSourceList,
+} from "@/lib/nativeCaptureSettings";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 const builtIn: NativeCaptureSource = {
   selectionToken: "token-built-in", name: "built-in", label: "Digital Microphone", index: 1, objectSerial: "59", isMonitor: false,
@@ -38,5 +44,15 @@ describe("the microphone of a start with none chosen", () => {
     expect(defaultSourceStep(list(null), builtIn)).toEqual({ kind: "unavailable" });
     expect(defaultSourceStep(list("token-monitor"), builtIn)).toEqual({ kind: "unavailable" });
     expect(defaultSourceStep(list("token-built-in", [{ ...builtIn, objectSerial: null }, headset]), headset)).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("a microphone list or choice the recorder refuses", () => {
+  it("says in plain words what happened and what to do", async () => {
+    invoke.mockRejectedValueOnce("Existing per-user Pulse socket unavailable").mockRejectedValueOnce("Source selection is stale");
+    await expect(listNativeCaptureSources()).rejects.toThrow(
+      /^VOCO can't reach your system's sound server\. Try again in a moment\. If that doesn't help, sign out and back in\.$/);
+    await expect(selectNativeCaptureSource("token-headset")).rejects.toThrow(
+      /^The microphone list has changed\. Choose Refresh devices, then pick the microphone again\.$/);
   });
 });

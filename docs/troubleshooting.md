@@ -234,6 +234,9 @@ the rest of the recording:
 | Cause | What to do |
 | --- | --- |
 | The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
+| Your system paused the microphone | Check your sound settings, then start again. |
+| Some of the microphone's audio was lost | Close busy programs, then start again. |
+| VOCO can't reach your system's sound server, which stopped or restarted | Start again in a moment. If that doesn't help, sign out and back in. |
 | Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
 | Recognition revised words it had already given | Start again. |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |
@@ -262,7 +265,8 @@ the rest, the text is in [Review](everyday-use.md#review).
 | `VOCO requires a microphone sample rate from 8 to 96 kHz.` | Choose a supported format in your sound settings, then restart VOCO. |
 | **Microphone setup required**, with **No default microphone is available.** | Connect a microphone, or choose one on the **Settings** page. If your system's default input is a speaker monitor, choose a microphone instead. |
 | **Microphone setup required** after a microphone failed or was unplugged | VOCO stopped using the microphone you chose. Choose one again on the **Settings** page. |
-| **Source selection is stale** | The microphone list changed since Settings showed it. Choose **Refresh devices**, then pick the microphone again. |
+| **The microphone list has changed.** | It changed since Settings showed it. Choose **Refresh devices**, then pick the microphone again. |
+| **VOCO can't reach your system's sound server.** | The sound server isn't running or doesn't answer. Try again in a moment, then sign out and back in. |
 | **VOCO couldn't verify the selected microphone.** | VOCO stopped before recording because the sound server didn't confirm the input. In **Settings**, choose **Refresh devices** and select the microphone again. |
 | **The sound server couldn't provide the required audio format** | Try another input in **Settings**. The sound server needs to supply 16-bit stereo at 44,100 Hz to VOCO. It can convert a mono microphone or a different sample rate. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |

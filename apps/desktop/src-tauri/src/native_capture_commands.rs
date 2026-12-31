@@ -298,6 +298,8 @@ async fn perform(window: WebviewWindow, operation: Operation) -> Result<Response
         })
         .await
         .map_err(|e| e.to_string())?
+        // The person reads what it means instead (plainFailure.ts).
+        .inspect_err(|error| log::warn!("Native capture request failed: {error}"))
     }
     #[cfg(not(all(target_os = "linux", feature = "native-capture")))]
     {
