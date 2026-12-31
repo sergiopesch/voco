@@ -262,6 +262,14 @@ impl Journal {
         if !safe_id(&id) {
             return Err("Invalid crash recovery session".into());
         }
+        // Text that couldn't move to Review before, as on a full disk, moves
+        // now: this session takes its place. Where it still can't, this session
+        // can't be saved either, and the text stays.
+        if self.active.is_none() {
+            if let Err(error) = self.recover_active() {
+                log::warn!("Interrupted dictation could not be moved to Review: {error}");
+            }
+        }
         let created_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_millis() as u64);
@@ -474,7 +482,7 @@ pub async fn dismiss_crash_recovery(id: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn begin_crash_journal(id: String, epoch: u64) -> Result<(), String> {
     let begun = state().current(epoch).and_then(|journal| journal.begin(id));
-    // A journal that couldn't be opened as VOCO started may have opened here.
+    // What VOCO couldn't move to Review as it started may have moved here.
     crate::announce_review();
     begun
 }
@@ -706,6 +714,29 @@ mod tests {
         );
         state.finish(OTHER, 2).unwrap();
         assert_eq!(Journal::open(&root).unwrap().recovered[0].id, ID);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_next_dictation_never_replaces_text_that_could_not_move_to_review() {
+        let root = root();
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Cut short".into()).unwrap();
+        // A directory in the staging slot makes every save fail, as a full disk
+        // does, even for root.
+        let blocker = root.join("voco/crash-recovery/pending.tmp");
+        fs::create_dir(&blocker).unwrap();
+        let mut state = opened(&root);
+        assert!(state.current(0).unwrap().begin(OTHER.into()).is_err());
+        assert!(!state.take_unannounced());
+        fs::remove_dir(&blocker).unwrap();
+        state.current(0).unwrap().begin(OTHER.into()).unwrap();
+        let recovered = &state.journal().unwrap().recovered;
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(recovered[0].text, "Cut short");
+        assert!(state.take_unannounced());
         fs::remove_dir_all(root).unwrap();
     }
 
