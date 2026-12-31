@@ -90,13 +90,14 @@ impl Journal {
             .create(root)
             .map_err(|_| "Cannot create state directory")?;
         // The state root is only an anchor: it may be shared or group-writable
-        // (umask 002 is common). Privacy rests on the children, which are opened
-        // through their parent's descriptor without following links, must be ours
-        // and are kept 0700; another writer can only remove or replace one, and a
-        // replacement is refused.
+        // (umask 002 is common), or a link to a folder on another disk. Privacy
+        // rests on the children, which are opened through their parent's
+        // descriptor without following links, must be ours and are kept 0700;
+        // another writer can only remove or replace one, and a replacement is
+        // refused.
         let parent = fs::OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC)
+            .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
             .open(root)
             .map_err(|_| "Cannot open state directory")?;
         let app = private_child(&parent, c"voco")?;
@@ -693,6 +694,29 @@ mod tests {
         fs::remove_file(&directory).unwrap();
         fs::write(&directory, b"").unwrap();
         assert!(Journal::open(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_linked_state_root_keeps_its_journal() {
+        // ~/.local/state moved to another disk, with a link in its place.
+        let root = root();
+        let link = root.with_extension("link");
+        symlink(&root, &link).unwrap();
+        let mut journal = Journal::open(&link).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Crash fixture".into()).unwrap();
+        drop(journal);
+        assert!(root.join("voco/crash-recovery/active.json").is_file());
+        assert_eq!(
+            Journal::open(&link).unwrap().recovered[0].text,
+            "Crash fixture"
+        );
+        // The folders that hold the text are still never reached by a link.
+        fs::rename(root.join("voco"), root.join("elsewhere")).unwrap();
+        symlink(root.join("elsewhere"), root.join("voco")).unwrap();
+        assert!(Journal::open(&link).is_err());
+        fs::remove_file(link).unwrap();
         fs::remove_dir_all(root).unwrap();
     }
 
