@@ -44,6 +44,25 @@ succeeded; errors from the other windows are ignored, since a window can vanish
 and another client may hold the same grab on it. Unregistering removes the
 grabs from the root and from its children.
 
+A grab names a key by its number, and upstream finds that number once, when the
+hotkey is registered, in the core keyboard mapping. The key that types a
+hotkey's symbol is another one after the layout changes, or when another of the
+keyboard's layouts comes into use: with Dvorak set after registration, the
+hotkey's own key did nothing and its letter reached the application, while the
+key marked with the old letter fired. The actor now reads the keyboard through
+XKB (`Layout`): a hotkey is the lowest key that types its symbol in the layout
+in use, else in any layout, and the core mapping decides only where XKB gives
+no map. It asks XKB for NewKeyboardNotify, MapNotify for key symbols and
+StateNotify for the layout in use alone, since a client that uses XKB gets no
+core MappingNotify for a new keyboard, and after each burst of them moves every
+hotkey to the key that types it then (`follow_keyboard`), on the root and on
+its children. A hotkey that no key types any more, or whose new key another
+client holds, stays where it is, and one held down through a move is reported
+released. Unregistering removes a hotkey from the key it is grabbed on, found
+by its id, where upstream looked the key up again and so left the old grab
+behind after a layout change.
+
 Tests live beside the new module and in the X11 actor. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
-that keeps Super as Mutter does.
+that keeps Super as Mutter does, and its `layout-change` case changes and
+switches the layout under a registered shortcut.

@@ -929,6 +929,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   the root grab decides whether a registration succeeded; the others' errors
   are ignored, and unregistering removes them all. The full-app `super-key`
   case covers it with a stand-in that keeps Super the same way.
+- That grab names a key by its number, so on X11 the shortcut follows the
+  keyboard: it is the key that types its letter in the layout in use, else in
+  any of the keyboard's layouts, and the actor moves it there each time the
+  layout changes or another of its layouts comes into use (`follow_keyboard`
+  in the vendored global-hotkey). Found once, when VOCO started, it stayed on
+  the key that typed the letter then: with Dvorak set afterwards, as a
+  desktop's settings daemon does at login, the shortcut's own key did nothing
+  and typed its letter into the app, and the key marked with the old letter
+  toggled. Under a layout without the letter, such as Russian alone, the
+  shortcut stays on the key it had. Never move it by the core keyboard
+  mapping's events alone: a client that uses XKB gets none for a new keyboard.
+  The full-app `layout-change` case covers it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,

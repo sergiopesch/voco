@@ -72,6 +72,12 @@ from 500 ms on. One held key must start one dictation and, after the fixture, an
 held key must stop it, with the words delivered as in delivery. Two single runs half a
 second apart, where a held key's first repeat would come, must then start and stop a
 dictation: a second press is not taken for a repeat (#356).
+layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
+keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
+to and back, then Russian. The shortcut must be the key that types d in the layout in
+use, and no other: a grab names a key by its number, and stayed on the key that typed d
+when VOCO started. Under Russian, which has no d, it must stay where it was. It
+dictates nothing.
 Every other dictation case fails on IBus preedit or commit, a non-append field change, paste
 refusal or failure, a copied remainder, recovery or fallback capture, then checks the real
 tray menu and the Ready popover through AT-SPI.
@@ -110,7 +116,7 @@ assert os.environ['XDG_RUNTIME_DIR'] == str(root / 'runtime')
 assert os.environ['PULSE_SERVER'] == 'unix:' + str(root / 'runtime/pulse.sock')
 assert os.environ['DISPLAY'] == ':0'
 case = os.environ.get('VOCO_NATIVE_APP_CASE', 'delivery')
-assert case in ['delivery', 'focus-switch', 'spelling', 'lock', 'screensaver', 'lockers', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone', 'recognition-failure', 'held-command', 'launcher', 'autostart'], 'Unsupported native application case'
+assert case in ['delivery', 'focus-switch', 'spelling', 'lock', 'screensaver', 'lockers', 'web-process', 'modifier-hold', 'slow-reader', 'super-key', 'default-microphone', 'recognition-failure', 'held-command', 'layout-change', 'launcher', 'autostart'], 'Unsupported native application case'
 # What the harness presses, for xdotool and for the stop gesture's fixture.
 SHORTCUT = dict(keys='super+x', name='Super+X') if case == 'super-key' else dict(keys='alt+d', name='Alt+D')
 trace_path = root / 'state/voco/hotkey-trace.jsonl'
@@ -433,7 +439,7 @@ bus = IBus.Bus()
 assert bus.is_connected() and bus.preload_engines(['voco'])
 pump(.3)
 # Without the VOCO input source, VOCO's own X11 grab holds the shortcut.
-assert case == 'super-key' or bus.set_global_engine('voco')
+assert case in ('super-key', 'layout-change') or bus.set_global_engine('voco')
 window = Gtk.Window(title='VOCO private full application acceptance')
 window.set_default_size(1100, 220)
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -825,6 +831,54 @@ try:
         wait_for(lambda: since(before)['idle'] == 1, 'the second press to stop what the first started', timeout=35)
         seen = since(before)
         assert (seen['received'], seen['emitted'], seen['started'], seen['stopped']) == (2, 2, 1, 1), 'Two presses did not toggle twice: %r' % seen
+        wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
+        tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
+        passed = True
+        raise SystemExit(0)
+    if case == 'layout-change':
+        # The keyboard gets another layout, and switches between two, while VOCO holds the
+        # shortcut with its own X11 grab. The shortcut is the key that types d in the layout
+        # in use; where that layout has no d, the key of a layout that has one.
+        results = []
+        def keyboard(*args):
+            subprocess.run(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-keyboard-layout.py'), *args], check=True)
+            pump(.5)
+        def press(key, layout, toggles):
+            before = counts()
+            # 64 is the left Alt. xdotool would switch to the first layout around each key.
+            keyboard('press', '64', str(key))
+            deadline = time.monotonic() + (3 if toggles else 1.5)
+            while time.monotonic() < deadline and counts()['toggle_event_emitted'] == before['toggle_event_emitted']:
+                pump(.05)
+            toggled = counts()['toggle_event_emitted'] > before['toggle_event_emitted']
+            results.append(dict(layout=layout, key=key, toggled=toggled, wanted=toggles))
+            if toggled:
+                wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'capture under ' + layout)
+                pump(.8)
+                subprocess.run([str(root / 'voco'), '--toggle'], check=True)
+                wait_for(lambda: counts()['dictation_stop_to_idle'] > before['dictation_stop_to_idle'], 'the dictation under %s to return to idle' % layout, timeout=35)
+                # Past the two seconds in which a command's next call could be a held key's repeat.
+                pump(2.5)
+        # Keys by their number: 40 is the key marked D, and 43 the key marked H, where Dvorak has d.
+        press(40, 'US', True)
+        keyboard('set', 'us', 'dvorak')
+        press(43, 'Dvorak, set while VOCO runs', True)
+        press(40, 'Dvorak, set while VOCO runs', False)
+        keyboard('set', 'us,us', ',dvorak')
+        press(40, 'US with Dvorak second, US in use', True)
+        press(43, 'US with Dvorak second, US in use', False)
+        keyboard('use', '1')
+        press(43, 'US with Dvorak second, Dvorak in use', True)
+        press(40, 'US with Dvorak second, Dvorak in use', False)
+        keyboard('use', '0')
+        press(40, 'US with Dvorak second, US in use again', True)
+        keyboard('set', 'ru')
+        press(40, 'Russian, which has no d', True)
+        keyboard('set', 'us')
+        (root / 'evidence/layout-change.json').write_text(json.dumps(results, indent=2) + '\n')
+        wrong = [r for r in results if r['toggled'] != r['wanted']]
+        assert not wrong, 'The shortcut did not follow the keyboard layout: %r' % wrong
+        assert field.get_text() == other.get_text() == '', 'A key of the shortcut reached a field: %r' % field.get_text()
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True
