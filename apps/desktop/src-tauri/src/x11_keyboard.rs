@@ -12,8 +12,8 @@
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
 //! as a helper's XTEST keys did.
 
-use std::sync::{Mutex, MutexGuard};
-use std::time::Instant;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::{Duration, Instant};
 
 use evdev::KeyCode;
 use x11rb::connection::Connection;
@@ -28,6 +28,10 @@ use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP};
 /// The keysyms of the two keys of a paste.
 const SHIFT_L: u32 = 0xffe1;
 const INSERT: u32 = 0xff63;
+
+/// The longest VOCO's exit waits for the keys of a paste, which take about
+/// 40 ms: an X server that no longer answers must not keep VOCO from quitting.
+const EXIT_WAIT: Duration = Duration::from_millis(250);
 
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
 pub const NO_XTEST: &str =
@@ -184,6 +188,29 @@ pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError
     paste_with(also_held, || std::thread::sleep(KEY_GAP))
 }
 
+/// For VOCO's exit: waits for a gesture in flight, at most EXIT_WAIT, and lets
+/// no other begin. The X server keeps a key down after the client that pressed
+/// it has gone: a VOCO that quit between Shift's press and its release left the
+/// person typing and clicking under Shift, and under Insert's the paste
+/// repeated.
+pub fn end() {
+    // Kept until the process ends, so nothing sends a key any more.
+    std::mem::forget(lock_within(&SERVER, EXIT_WAIT));
+}
+
+/// The lock, unless another thread keeps it for longer than `wait`.
+fn lock_within<T>(mutex: &Mutex<T>, wait: Duration) -> Option<MutexGuard<'_, T>> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match mutex.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) if Instant::now() >= deadline => return None,
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
+        }
+    }
+}
+
 fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<Instant, PasteError> {
     let mut server = slot();
     if server.is_none() {
@@ -279,6 +306,30 @@ mod tests {
         assert_eq!(keycode_of(254, 2, &mapping, INSERT), None);
     }
 
+    #[test]
+    fn an_exit_waits_for_the_paste_in_flight_and_never_for_a_stuck_one() {
+        let keys = Mutex::new(());
+        let (began, in_flight) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let paste = scope.spawn(|| {
+                let sending = keys.lock().unwrap();
+                began.send(()).unwrap();
+                std::thread::sleep(KEY_GAP * 3);
+                let released = Instant::now();
+                drop(sending);
+                released
+            });
+            in_flight.recv().unwrap();
+            let kept = lock_within(&keys, Duration::from_secs(5)).expect("the paste ended");
+            assert!(Instant::now() >= paste.join().unwrap());
+            // Kept by a paste that never ends, it is given up in time.
+            let asked = Instant::now();
+            assert!(lock_within(&keys, KEY_GAP).is_none());
+            assert!(asked.elapsed() >= KEY_GAP);
+            drop(kept);
+        });
+    }
+
     /// The real server. A second connection plays the person: its Super goes
     /// down in the gap after VOCO's Shift, as the shortcut's does when it is
     /// pressed to stop just as words go out. Run by the X11 application
@@ -317,5 +368,49 @@ mod tests {
         );
         assert!(breaks_the_chord(down));
         assert_eq!(modifiers_held(), Some(false));
+    }
+
+    /// The real server. A child process plays the VOCO that quits: it exits
+    /// as soon as its gesture's Shift is down. The X server keeps a key
+    /// pressed for a client that has gone, so the person would type and click
+    /// under Shift from then on. Run by the X11 application delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn an_exit_during_a_paste_leaves_no_key_down_on_a_real_server() {
+        const QUITS: &str = "VOCO_TEST_QUITS_UNDER_SHIFT";
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        if std::env::var_os(QUITS).is_some() {
+            let (went_down, shift_down) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                paste_with(
+                    || Some(false),
+                    || {
+                        let _ = went_down.send(());
+                        std::thread::sleep(KEY_GAP);
+                    },
+                )
+            });
+            shift_down.recv().unwrap();
+            end();
+            std::process::exit(0);
+        }
+        assert_eq!(modifiers_held(), Some(false));
+        let quit = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact"])
+            .arg("x11_keyboard::tests::an_exit_during_a_paste_leaves_no_key_down_on_a_real_server")
+            .env(QUITS, "1")
+            .output()
+            .unwrap();
+        assert!(quit.status.success(), "{quit:?}");
+        let held = modifiers_held();
+        // Leave the server as it was, whatever the outcome.
+        let person = connect().expect("a second connection to the X server");
+        for key in person.keycodes([SHIFT_L, INSERT]).unwrap() {
+            person.key(key, false).unwrap();
+        }
+        assert_eq!(held, Some(false), "Shift stayed down after VOCO quit");
     }
 }

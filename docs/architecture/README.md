@@ -396,7 +396,9 @@ shortcut listener ignores the device by name, so its keys never count as the
 shortcut or a held modifier. Where VOCO reads no keyboard on KDE Plasma from
 6.3, the read just before Insert asks KWin instead, leaving out Shift, which
 KWin counts for VOCO's own key. When VOCO exits, the kernel removes the device
-and releases any key it still held.
+and releases any key it still held. An X server keeps a key down after the
+program that pressed it has gone, so on X11 VOCO's exit first waits, at most
+250 ms, for a paste whose keys are going out, and starts no other.
 
 On Hyprland and Sway the compositor's own route sends the keys, and the
 virtual keyboard only where the compositor refuses it, for the rest of that
