@@ -319,7 +319,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   microphone the person chose stays until VOCO quits or it disappears, also
   when a new page replaces the one it was chosen in: Rust remembers which it
   was (`chosen` in `native_capture/mod.rs`), which grants nothing, and the new
-  page selects it again after its first list. Where the window captures, a shortcut pressed while VOCO launches
+  page selects it again after its first list. If it is gone, that page's next
+  start stops once and says so, because its list says it only in Settings. Where the window captures, a shortcut pressed while VOCO launches
   opens the microphone stream ahead of its start: a start that fails before
   its capture closes that stream, and one that no start took within 5 s is
   closed (`primedStream.ts`). There the default is

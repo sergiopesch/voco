@@ -923,6 +923,19 @@ try {
     await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceLost===true);
     assert.equal((await state()).source,null);assert.equal((await state()).ready,false);
     await load('enabled&choice=kept');await chosenIs('token-2');
+    // Gone while the page was replaced: that page's own list says so only in
+    // Settings, so the next start stops once and says it. The one after that
+    // records from the system default.
+    await load('enabled&choice=unplugged');
+    await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceLost===true);
+    await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');});
+    await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+    await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='native_capture_begin')||window.calls.some(x=>x[0]==='showNotification'));
+    assert.deepEqual((await state()).commands.filter(x=>x.name==='native_capture_begin'),[],'A start must not take the system default for a chosen microphone that is gone');
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(x=>x[0]==='showNotification')),[['showNotification','Microphone setup required','The microphone list changed. Choose a microphone again.']]);
+    assert.equal(await dictateFrom(1),'token-1');
+    await load('enabled&choice=kept');
     await chooseNative('token-1');await chosenIs('token-1');await chooseNative('system-default');
     await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===false&&window.store.getState().nativeCaptureSource!==null);
     await load('enabled&choice=kept');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();

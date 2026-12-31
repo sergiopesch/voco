@@ -54,7 +54,9 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     const listed = list.sources.some((source) => source.selectionToken === token);
     const source = token && listed ? await selectNativeCaptureSource(token, true) : null;
     if (!mounted.current || request.current !== id) return "none";
-    adopted.current = true;
+    // One that is gone waits for the next start, which stops once and says so:
+    // the list alone says it only in Settings.
+    if (source || !token) adopted.current = true;
     if (source) useStore.getState().setNativeCaptureSource(source, true);
     return source ? "taken" : token ? "gone" : "none";
   }, []);
@@ -120,6 +122,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     try {
       const source = await selectNativeCaptureSource(token, true);
       if (!mounted.current || request.current !== id) return false;
+      adopted.current = true;
       useStore.getState().setNativeCaptureSource(source, true);
       setError(null);
       return true;
@@ -152,6 +155,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       const adoption = await adoptChoice(next, id);
       assertCurrent();
       if (adoption === "gone") {
+        adopted.current = true;
         useStore.getState().loseNativeCaptureSource();
         throw new Error(CHOOSE_AGAIN);
       }
