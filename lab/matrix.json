@@ -1,14 +1,53 @@
 [
  {
-  "name": "Fedora 44 KDE Wayland",
-  "distro": "fedora44",
-  "session": "wayland",
-  "desktop": "kde"
- },
- {
-  "name": "Debian 13 Hyprland",
+  "name": "Sway with Firefox 1",
   "distro": "debian13",
   "session": "wayland",
-  "desktop": "hyprland"
+  "desktop": "sway",
+  "stress": 2,
+  "minutes": 30,
+  "direct": 1
+ },
+ {
+  "name": "Sway with Firefox 2",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 2,
+  "minutes": 30
+ },
+ {
+  "name": "Sway with Firefox 3",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 2,
+  "minutes": 30,
+  "direct": 1
+ },
+ {
+  "name": "Sway with Firefox 4",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 2,
+  "minutes": 30
+ },
+ {
+  "name": "Sway with Firefox 5",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 2,
+  "minutes": 30,
+  "direct": 1
+ },
+ {
+  "name": "Sway with Firefox 6",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 2,
+  "minutes": 30
  }
 ]

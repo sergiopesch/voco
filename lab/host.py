@@ -491,6 +491,8 @@ def stress():
     open_terminal(); fds = lambda: me(f"ls /proc/{first}/fd | wc -l; for p in $(pgrep -x sway) $(pgrep -x foot); do ls /proc/$p/fd | wc -l; done; grep VmRSS /proc/{first}/status")[1].replace("\n", " ")
     log("open files of voco, sway, foot; memory:", fds())
     while time.monotonic() < end and voco_pid() == first:
+        if LAB["stress"] == 2:   # the sequence VOCO once ended in: Firefox opens, takes words, closes, then a terminal
+            close_terminal(); open_browser(); [dictate(browser_text, c, toggle) for c in (SHORT, LONGER)]; close_browser(); open_terminal()
         got, ref, live = dictate(terminal_text, ids, toggle); n += 1; e = wer(ref, got); bad += e > .34
         log(n, f"live={live} wer={e:.2f}", fds())
     alive = voco_pid() == first
