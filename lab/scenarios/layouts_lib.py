@@ -1,7 +1,7 @@
 """Helpers of the layouts scenarios, not a scenario: the desktop's keyboard settings as a person changes them, keys
 by their place on the keyboard (QEMU's names are a US keyboard's places), and a dictation that says which key
 started and stopped it, so a shortcut that fails is told apart from a paste that fails."""
-import re, time
+import json, re, time
 import vmlib as L
 
 X11 = L.SESSION == "x11"
@@ -68,17 +68,25 @@ def mic(open_=True, seconds=2.5):
     return False
 
 
-def dictation(read, ids, keys=None, during=None, lead=.5, tail=.7, hold=.08, stop=None, command=False):
+def slowly(chord, each=.5):
+    """A chord as a Slow Keys user presses it: each key held until the desktop takes it, then the next, all of them down."""
+    ks = chord.split("+")
+    for k in ks: L.q.key(k, True); time.sleep(each)
+    for k in reversed(ks): L.q.key(k, False); time.sleep(.05)
+
+
+def dictation(read, ids, keys=None, during=None, lead=.5, tail=.7, hold=.08, stop=None, command=False, each=0):
     """One dictation into the target `read` reads. `keys` is [(what, chord)], tried in turn to start it; when none
     opens the microphone, `voco --toggle` does, so the paste is still tested. It is stopped with the key that started
-    it (or `stop`), else with the command. `during()` runs while the first clip plays.
+    it (or `stop`), else with the command. `during()` runs while the first clip plays. `each`: see slowly().
     Returns {"start": what started it or None, "stop": what stopped it or None, "got": the text that arrived}."""
     keys = [] if command else keys or [("the shortcut", SHORTCUT)]   # command: `voco --toggle` alone, no key at all
+    chord = (lambda k: slowly(k, each)) if each else (lambda k: L.q.chord(k, hold))
     if L.recording():
         L.log("a microphone was open before the dictation; closing it"); L.cli_toggle(); mic(False, 4)
     before = read(); start = key = None
     for what, k in keys:
-        L.q.chord(k, hold)
+        chord(k)
         if mic(): start, key = what, k; break
     if not start:
         L.cli_toggle()
@@ -90,7 +98,7 @@ def dictation(read, ids, keys=None, during=None, lead=.5, tail=.7, hold=.08, sto
     time.sleep(tail); end = None
     stop = stop or key
     if stop:
-        L.q.chord(stop, hold)
+        chord(stop)
         if mic(False, 3): end = "the shortcut"
     if not end and L.recording():
         L.cli_toggle()
@@ -117,10 +125,24 @@ def problems(got, ids, base=None):
     return bad
 
 
+PASTES = r"""
+import collections, glob, json, os, sys
+n = collections.Counter()
+for f in sorted(glob.glob(os.path.expanduser(sys.argv[1]) + "/**/performance*.jsonl", recursive=True)):
+    for l in open(f, errors="replace"):
+        if "native_dispatch" not in l: continue
+        try: r = json.loads(l)
+        except ValueError: continue
+        o = r.get("outcome")
+        if o: n[o + ("" if o != "dispatched" else f", by {r.get('paste_keys')}, read: {r.get('selection_read')}")] += 1
+print("PASTES " + json.dumps(n))
+"""
 def tally():
-    """How many pastes VOCO has sent so far, by outcome, counted from its own timing log (it holds no words)."""
-    out = L.me(f"f=$(find {L.STATE_DIR} -name performance.jsonl 2>/dev/null | head -1); [ -n \"$f\" ] && grep -a 'native_dispatch' \"$f\" | grep -aoE '\"outcome\": ?\"[a-z-]*\"' | tr -d ' ' | sort | uniq -c", 40)[1]
-    return {m[2]: int(m[1]) for m in (re.match(r"\s*(\d+) \"outcome\":\"([a-z-]+)\"", l) for l in out.splitlines()) if m}
+    """How many pastes VOCO has sent so far, by outcome, the keyboard that sent them and the read VOCO saw, counted from
+    its own timing log (it holds no words). "read: none": VOCO itself saw that no app took the paste."""
+    out = L.py(PASTES, args=L.STATE_DIR, timeout=40)[1]
+    m = re.search(r"^PASTES (.*)$", out, re.M)
+    return json.loads(m[1]) if m else {}
 def since(a):
     b = tally(); return {k: b.get(k, 0) - a.get(k, 0) for k in sorted(set(a) | set(b)) if b.get(k, 0) != a.get(k, 0)}
 
@@ -134,5 +156,28 @@ def clipboard():
     return L.me("(xclip -o -selection clipboard 2>/dev/null || wl-paste -n 2>/dev/null) | head -c 500", 15)[1]
 
 
+def copy(text, hold=20):
+    """Puts text on the clipboard and the primary selection the way VOCO does on this desktop, for `hold` seconds at most."""
+    if L.DE == "kde" and not X11: cmd = "wl-copy < /tmp/lab-copy; wl-copy --primary < /tmp/lab-copy"
+    else: cmd = f"(timeout {hold} xclip -selection primary -i /tmp/lab-copy & timeout {hold} xclip -selection clipboard -i /tmp/lab-copy &)"
+    L.me(f"cat > /tmp/lab-copy; {{ {cmd}; }} >/dev/null 2>&1; sleep .5", stdin=text)
+
+
 def refocus():
     L.q.click(640, 420); time.sleep(.5)
+
+
+# ── What the person is told ─────────────────────────────────────────────
+def listen():
+    """Begins to record the desktop's notifications (lab/guest/ui_notes.py)."""
+    L.me("systemctl --user stop lab-lnotes 2>/dev/null; rm -f /tmp/lab-lnotes.jsonl"); L.app("python3 /home/tester/guest/ui_notes.py /tmp/lab-lnotes.jsonl", "lab-lnotes"); time.sleep(.8)
+def told(clear=True):
+    """The notifications of VOCO since listen() or the last call: "title: body" of each, repeats left out."""
+    out, seen = L.me("cat /tmp/lab-lnotes.jsonl 2>/dev/null")[1], []
+    if clear: L.me(": > /tmp/lab-lnotes.jsonl")
+    for l in out.splitlines():
+        try: r = json.loads(l)
+        except ValueError: continue
+        t = f"{r.get('title')}: {r.get('body')}"
+        if r.get("title") and t not in seen: seen.append(t)
+    return seen

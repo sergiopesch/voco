@@ -5,6 +5,7 @@ The key that toggles must be the key the page names, and no other key may toggle
 import time, traceback
 import vmlib as L
 import scenarios.layouts_lib as K
+import scenarios.settings_common as S
 
 
 def with_hotkey(hotkey):
@@ -25,7 +26,7 @@ def toggles(chord, hold=.08):
 
 def seeded(P):
     """Shortcuts as the config holds them after a save, with VOCO started afresh, on the US layout."""
-    cases = [("Ctrl+Alt+D", "ctrl+alt+d", []), ("Ctrl+F9", "ctrl+f9", ["f9"]), ("Alt+Shift+D", "alt+shift+d", ["alt+d"]), ("Ctrl+Shift+F8", "ctrl+shift+f8", ["ctrl+f8"]),
+    cases = [("Ctrl+Alt+D", "ctrl+alt+d", []), ("Ctrl+Alt+J", "ctrl+alt+j", []), ("Ctrl+F9", "ctrl+f9", ["f9"]), ("Alt+Shift+D", "alt+shift+d", ["alt+d"]), ("Ctrl+Shift+F8", "ctrl+shift+f8", ["ctrl+f8"]),
              ("Alt+D", "alt+d", []), ("Ctrl+Alt+'", "ctrl+alt+apostrophe", ["ctrl+alt+9"]), ("Ctrl+NumLock", "ctrl+num_lock", ["ctrl+f1"]), ("Ctrl+Alt+;", "ctrl+alt+semicolon", [])]
     K.set_layout(["us"])
     for hotkey, chord, others in cases:
@@ -35,14 +36,26 @@ def seeded(P):
         saved = (L.config() or {}).get("hotkey"); before = L.terminal_text(); got = toggles(chord); stray = {o: toggles(o) for o in others}
         typed = L.terminal_text()[len(before):]
         own = K.X11 or L.DE == "gnome" and hotkey in ("Super+X", "Alt+D", "Alt+Shift+D")   # the routes VOCO holds itself
+        if hotkey == "Ctrl+Alt+D" and got == "nothing": own = False   # Xfce and Ubuntu keep it for "show desktop"; VOCO's words about it are in the log
         if hotkey == "Ctrl+NumLock" and got == "nothing": K.tap("num_lock")   # one press alone changed the lock
-        L.check(f"{hotkey}, saved and VOCO started: its keys start and stop dictation", (got == "toggles" and saved == hotkey) if own else None, f"{chord}: {got}; the config holds {saved!r}; the terminal got {typed!r}")
+        L.check(f"{hotkey}, saved and VOCO started: its keys start and stop dictation", (got == "toggles" and saved == hotkey) if own else None, f"{chord}: {got}; the config holds {saved!r}; the terminal got {typed!r}; the person was told {K.told()}")
         L.check(f"{hotkey}: no other keys toggle", all(v == "nothing" for v in stray.values()), repr(stray))
         if got == "toggles":
             r = K.dictation(L.terminal_text, K.MID, [("the shortcut", chord)]); bad = K.problems(r["got"], K.MID)
             L.check(f"{hotkey}: a dictation by it arrives as recognised", not bad and r["stop"] == "the shortcut", f"{'; '.join(bad) or 'exact'} | started by {r['start']}, stopped by {r['stop']} | {r['got']!r}")
         elif K.X11: K.explain(10)
         L.close_terminal()
+
+
+def letters(P):
+    """GNOME Wayland's own route, the companion: Alt+D saved, on layouts whose D is elsewhere or that have none."""
+    if L.DE != "gnome" or K.X11: return
+    with_hotkey("Alt+D")
+    if not L.open_terminal(): return
+    for name, xkb, letter in (("US", "us", "d"), ("French AZERTY", "fr", "d"), ("Dvorak", "us+dvorak", "h"), ("Russian", "ru", "d"), ("Greek", "gr", "d")):
+        K.set_layout([xkb]); K.refocus(); before = L.terminal_text(); got = toggles(f"alt+{letter}"); other = toggles("alt+d") if letter != "d" else "the same key"
+        L.check(f"{name}: Alt+D toggles with the key that types d (its place where there is none)", got == "toggles", f"{letter.upper()}'s place: {got}; D's place: {other}; the terminal got {L.terminal_text()[len(before):]!r}")
+    K.set_layout(["us"]); L.close_terminal()
 
 
 def by_layout(P):
@@ -60,36 +73,30 @@ def by_layout(P):
         L.close_terminal()
 
 
-def settings_page():
-    """Opens Settings on its Shortcut page as a person does: the launcher, then the buttons. Says what the page shows."""
-    L.launch(); L.ready(60); time.sleep(4); L.log("the popover shows\n" + L.names()[:1500])
-    ok = L.press("Settings", 15); time.sleep(3); ok = L.press("Shortcut", 15) and ok; time.sleep(2)
-    page = L.names(); L.log("the Shortcut page shows\n" + page[:2500]); L.q.shot("shortcut-page"); return ok, page
-
-
 def recorder(P):
     """Change shortcut, then one physical chord, on each layout; then the same physical chord must toggle."""
     for name, xkb, chord, expect in (("US", "us", "ctrl+alt+k", "Ctrl+Alt+K"), ("French AZERTY", "fr", "ctrl+alt+q", "Ctrl+Alt+A"), ("German", "de", "ctrl+alt+y", "Ctrl+Alt+Z"),
                                      ("Dvorak", "us+dvorak", "ctrl+alt+x", "Ctrl+Alt+Q"), ("Russian with US second", "ru,us", "ctrl+alt+k", "Ctrl+Alt+K"), ("Russian alone", "ru", "ctrl+alt+k", "Ctrl+Alt+K")):
         if P.get("layouts") and xkb not in P["layouts"]: continue
         K.set_layout(xkb.split(","), ["grp:alt_shift_toggle"] if "," in xkb and L.DE != "gnome" else [])
-        L.quit_voco(); time.sleep(1); L.seed_config(); ok, page = settings_page()
-        if not ok: L.check(f"{name}: Settings opens on its Shortcut page", None, page[:300]); continue
-        clicked = L.click_words("Change shortcut", 12) or L.press("Change shortcut", 8); time.sleep(1.5); L.q.shot(f"recorder-{xkb}-1")
-        L.q.chord(chord, .15); time.sleep(2.5); after = L.names(); L.q.shot(f"recorder-{xkb}-2")
-        saved = (L.config() or {}).get("hotkey"); L.log("after recording\n" + after[:1800])
-        L.check(f"{name}: the recorder saves the keys pressed ({chord} by place)", saved == expect if clicked else None, f"saved {saved!r}, expected {expect!r}")
-        L.q.chord("esc"); time.sleep(1); L.q.chord("esc"); time.sleep(1)
+        L.quit_voco(); time.sleep(1); L.seed_config(); ok = S.open_settings("Shortcut")
+        if not ok: L.check(f"{name}: Settings opens on its Shortcut page", None); continue
+        clicked = S.press("Change shortcut", "push button", 0, 8); time.sleep(1.5)
+        L.q.chord(chord, .15); time.sleep(2.5); page = S.said(); L.q.shot(f"recorder-{xkb}")
+        saved = (L.config() or {}).get("hotkey")
+        L.check(f"{name}: the recorder saves the keys pressed ({chord} by place), and the page names them", saved == expect and expect.split("+")[-1] in page if clicked else None, f"saved {saved!r}, expected {expect!r}; the page says {page[-420:]!r}")
+        S.hide(); time.sleep(1)
         if not L.open_terminal(): continue
         before = L.terminal_text(); again = toggles(chord); typed = L.terminal_text()[len(before):]
-        L.check(f"{name}: the same keys, pressed again, start and stop dictation", (again == "toggles") if K.X11 and saved != "Super+X" else None, f"{chord}: {again}; the terminal got {typed!r}; the page shows the shortcut as in the log above")
+        L.check(f"{name}: the same keys, pressed again, start and stop dictation", (again == "toggles") if K.X11 and saved != "Super+X" else None, f"{chord}: {again}; the terminal got {typed!r}")
         if again != "toggles": K.explain(12)
         L.close_terminal()
 
 
 def run(P):
     try:
-        for part in (seeded, by_layout, recorder):
+        K.listen()
+        for part in (seeded, letters, by_layout, recorder):
             if P.get("parts") and part.__name__ not in P["parts"]: continue
             try: part(P)
             except Exception as e: traceback.print_exc(); L.check(f"shortcut, {part.__name__}: ran to its end", False, repr(e)); L.q.shot(f"shortcut-{part.__name__}")

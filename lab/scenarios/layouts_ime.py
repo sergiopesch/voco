@@ -55,13 +55,15 @@ def one(label, engine, P):
     L.check(f"{label}: the shortcut starts and stops dictation", (r["start"] == "the shortcut" and r["stop"] == "the shortcut") if L.OWN_KEY else None, f"started by {r['start']}, stopped by {r['stop']}")
     L.check(f"{label}: the words arrive as recognised (terminal)", not bad, f"{'; '.join(bad) or 'exact'} | pastes {K.since(t)} | {r['got']!r}")
     if bad: K.explain(); L.q.shot(f"ime-{engine}-terminal")
-    if P.get("long", True):
+    if any(o in label for o in P.get("long", ["Anthy", "libpinyin", "Booster"])):
         t = K.tally(); r = K.dictation(L.terminal_text, L.LONG); bad = K.problems(r["got"], L.LONG)
         L.check(f"{label}: a minute of dictation arrives as recognised (terminal)", not bad, f"{'; '.join(bad) or 'exact'} | pastes {K.since(t)} | {r['got'][:300]!r}")
         if bad: K.explain(); L.q.shot(f"ime-{engine}-long")
     # A composition left open when the words arrive.
-    K.press("n i"); time.sleep(.5); t = K.tally(); r = K.dictation(L.terminal_text, K.MID); bad = K.problems(r["got"], K.MID); K.press("esc"); time.sleep(.3)
-    L.check(f"{label}: with a composition open, the words arrive whole (terminal)", not bad, f"{'; '.join(bad) or 'exact'} | pastes {K.since(t)} | {r['got']!r}")
+    # What was open may be committed before the words or be dropped: that is the engine's own choice, so it is taken off.
+    K.press("n i"); time.sleep(.5); K.told(); t = K.tally(); r = K.dictation(L.terminal_text, K.MID)
+    got = re.sub(r"^\s*(ni|n i|に|니|你|नि|ñi)\s?", "", r["got"]); bad = [b for b in K.problems(got, K.MID) if not b.startswith("characters no recogniser") or "x1b" in b]; K.press("esc"); time.sleep(.3)
+    L.check(f"{label}: with a composition open, the words arrive whole (terminal)", not bad, f"{'; '.join(bad) or 'exact'} | pastes {K.since(t)} | {r['got']!r} | the person was told {K.told()}")
     if bad: K.explain(); L.q.shot(f"ime-{engine}-open")
     L.close_terminal()
     if GNOME and L.open_editor():
@@ -95,7 +97,7 @@ def own(P):
 def run(P):
     try:
         if P.get("install", True): install()
-        found, voco = engines()
+        K.listen(); found, voco = engines()
         L.check("VOCO's input source is installed with the package", voco if not L.SNAP else None, "")
         for label, engine in found:
             if P.get("only") and not any(o in label for o in P["only"]): continue

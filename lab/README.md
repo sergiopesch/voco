@@ -81,6 +81,7 @@ Rules that keep the lab usable for everyone working on this branch at once:
 | `params` | `{"<scenario>": {...}}`, handed to that scenario's `run(P)` | `{}` |
 | `minutes` | no new scenario starts after this many; the job is killed 50 minutes later | 75 |
 | `cpus`, `ram`, `disk` | the computer's size, e.g. `2`, `"4G"`, `"32G"` | 4, `"9G"`, `"32G"` |
+| `cpu` | QEMU's processor model, e.g. `"host,-avx2"` for a processor VOCO must refuse | `"host"` |
 | `packages` | more of the distribution's packages, by that family's names, installed with the desktop | none |
 | `log` | `RUST_LOG` for VOCO where the compositor starts it (Sway, Hyprland) | `info` |
 

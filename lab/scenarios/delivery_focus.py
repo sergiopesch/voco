@@ -4,7 +4,7 @@ window opened, and while the target app is stopped for a moment (SIGSTOP, as a b
 arrive once, in order, in the window that had the keyboard at its time; the stops look for the longest pause of
 an app that VOCO's pastes survive.
 
-Params: parts (switch, close, none, own, stall), stalls ({seconds: times}), words."""
+Params: parts (switch, close, none, own, stall, page), stalls ({seconds: times}), words."""
 import time
 import vmlib as L
 from scenarios import delivery_common as C
@@ -121,7 +121,22 @@ def stalls(P):
         finally: target.close()
 
 
-PARTS = {"switch": switching, "close": closing, "none": nothing, "own": own_window, "stall": stalls}
+def busy_page(P):
+    """The same pause, made as the web makes it: the page's own script is busy for a moment every few seconds."""
+    t = C.Web(P.get("browser", "firefox"))
+    if not C.opened(t): return
+    try:
+        t.focus("textarea")
+        if not L.focused(t.read, "the busy page's textarea"): return
+        for ms in P.get("busy", [200, 600, 1200]):
+            L.me(f"echo '{ms} 2500' > /tmp/lab-dweb.busy"); time.sleep(3)
+            words = C.many(60); got, facts = C.dictate(words, t, every=2, tail=5.0); miss, extra = C.losses(got, C.expected(words))
+            C.exact(f"{t.browser}, a page whose script is busy {ms} ms in every 2.5 s: every word once, in order", got, C.expected(words), facts)
+            L.log(f"busy page {ms} ms: {miss} of 60 words missing, {extra} extra"); L.me("rm -f /tmp/lab-dweb.busy"); time.sleep(3)
+    finally: L.me("rm -f /tmp/lab-dweb.busy"); t.close()
+
+
+PARTS = {"switch": switching, "close": closing, "none": nothing, "own": own_window, "stall": stalls, "page": busy_page}
 def run(P):
     if not C.scripted_voco(): C.real_voco(); return
     try:

@@ -45,11 +45,12 @@ def image():
 
 
 def boot():
-    """Starts the computer. LAB's cpus and ram size it (4 and 9G), as a person's laptop would differ."""
+    """Starts the computer. LAB's cpus and ram size it (4 and 9G), as a person's laptop would differ; LAB's cpu is
+    QEMU's processor model (the runner's own by default; "host,-avx2" is one without AVX2, which VOCO must refuse)."""
     global qemu
     (W / "qmp").unlink(missing_ok=True)
     pa = "server=unix:/tmp/labpulse.sock,in.latency=40000,timer-period=5000"
-    qemu = subprocess.Popen(["qemu-system-x86_64", "-machine", "q35", "-accel", "kvm", "-cpu", "host", "-smp", str(LAB.get("cpus", 4)), "-m", str(LAB.get("ram", "9G")),
+    qemu = subprocess.Popen(["qemu-system-x86_64", "-machine", "q35", "-accel", "kvm", "-cpu", str(LAB.get("cpu", "host")), "-smp", str(LAB.get("cpus", 4)), "-m", str(LAB.get("ram", "9G")),
         "-drive", f"file={W}/disk.qcow2,if=virtio,cache=unsafe", "-drive", f"file={W}/seed.img,if=virtio,format=raw",
         "-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:2222-:22", "-device", "virtio-net-pci,netdev=n",
         "-vga", "none", "-device", "virtio-vga,xres=1280,yres=800", "-display", "none",
@@ -231,7 +232,7 @@ def desktop():
         sh(f"printf '[daemon]\\nAutomaticLoginEnable=True\\nAutomaticLogin=tester\\nWaylandEnable={'false' if SESSION == 'x11' else 'true'}\\n' > {conf}")
     elif OTHER[DE][1]:
         dm, session = OTHER[DE][1:3]
-        sh(f"""ls /usr/share/xsessions /usr/share/wayland-sessions; mkdir -p /etc/lightdm/lightdm.conf.d /etc/sddm.conf.d; groupadd -rf autologin; groupadd -rf nopasswdlogin; usermod -aG autologin,nopasswdlogin tester
+        sh(f"""ls /usr/share/xsessions /usr/share/wayland-sessions; mkdir -p /etc/lightdm/lightdm.conf.d /etc/sddm.conf.d; groupadd -rf autologin; usermod -aG autologin tester
 printf '[Seat:*]\\nautologin-user=tester\\nautologin-session={session}\\nuser-session={session}\\n' > /etc/lightdm/lightdm.conf.d/50-lab.conf
 printf '[Autologin]\\nUser=tester\\nSession={session}\\n' > /etc/sddm.conf.d/50-lab.conf
 command -v {dm} > /etc/X11/default-display-manager; systemctl disable gdm3 gdm lightdm sddm plasmalogin 2>/dev/null; systemctl enable --force {dm}""", quiet=False)
@@ -256,14 +257,23 @@ systemctl disable --now apport 2>/dev/null; true""", timeout=200)
     sh("""mkdir -p ~/.config; echo yes > ~/.config/gnome-initial-setup-done
 g() { dbus-run-session gsettings set "$@"; }
 g org.gnome.desktop.session idle-delay 0; g org.gnome.shell welcome-dialog-last-shown-version 99.0; g org.cinnamon.desktop.session idle-delay 0; g org.cinnamon.desktop.interface toolkit-accessibility true; g org.mate.screensaver idle-activation-enabled false; g org.mate.interface accessibility true
+g com.ubuntu.update-notifier show-apport-crashes false 2>/dev/null; systemctl --user mask update-notifier-crash.path update-notifier-crash.service 2>/dev/null   # its window takes the keyboard after any crash
 g org.gnome.desktop.interface toolkit-accessibility true; g org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing""", "tester", quiet=False)
     put(REPO / "lab/guest", ""); put(REPO / "scripts/report-performance.py", "")
     restart()
 
 
 UP = "gnome-shell" if DE == "gnome" else OTHER[DE][3]
-def restart():
-    """Restarts the computer and waits for the person's desktop session (automatic login)."""
+def restart(tries=3):
+    """Restarts the computer and waits for the person's desktop session (automatic login), on a screen that shows it."""
+    for attempt in range(tries):
+        restart_once()
+        # Seen once on Ubuntu 24.04 GNOME: the session ran, but the VM's screen stayed on the boot console and
+        # no click or typed text reached any window. That is the VM's display, not VOCO, so start again.
+        if len(re.findall(r"\d\.\d{6}\]", screen_words())) < 3: return
+        q.shot("boot-console"); log("the VM's screen still shows the boot console, not the desktop: restarting it again")
+    note("the VM's screen shows the desktop", "it never did: clicks and typed text may go nowhere")
+def restart_once():
     global q
     if sh("systemctl reboot")[0] == 124: q = q or QMP(); q.q("system_reset")
     for u in ("root", "tester"): subprocess.run(SSH + ["-O", "exit", f"{u}@127.0.0.1"], capture_output=True)
@@ -521,7 +531,8 @@ def start_voco():
     if DE in ("sway", "hyprland"): return app("/home/tester/start-voco", "lab-voco-start")
     me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
     exe = "snap run voco" if SNAP else "voco"
-    return me(f"systemd-run --user --collect -q --unit=lab-voco -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
+    # KillMode=process: VOCO's clipboard helpers outlive it and block SIGTERM, so the unit would take 90 s to stop and the next start would fail.
+    return me(f"systemd-run --user --collect -q --unit=lab-voco -p KillMode=process -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
 
 
 def procs():

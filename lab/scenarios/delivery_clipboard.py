@@ -3,8 +3,8 @@ dictations with a clipboard manager running (CopyQ everywhere, xfce4-clipman on 
 GNOME when asked): does every word still arrive once and in order while the manager reads each copy, and how
 many of VOCO's pieces end up in the manager's history?
 
-Params: managers (default by desktop), words."""
-import json, shlex, time
+Params: parts (before, copying, managers), managers (default by desktop), words, copies."""
+import json, re, shlex, time
 import vmlib as L
 from scenarios import delivery_common as C
 
@@ -111,14 +111,55 @@ def with_manager(P, m):
     finally: m.stop()
 
 
+MINE = r"\[MINE\d+\]"
+def judge(target, how, got, words, facts):
+    """The person's own copies must not land in the app, and VOCO's words must all be there."""
+    theirs = re.findall(MINE, got); mine = re.sub(MINE, "", got); miss, extra = C.losses(mine, C.expected(words))
+    L.check(f"{target.name}: {how} while VOCO types: none of it lands in the app", not theirs, f"{len(theirs)} landed: {theirs[:12]}")
+    C.exact(f"{target.name}: {how} while VOCO types: every word once, in order", mine, C.expected(words), facts); L.log(f"{how}: {miss} of {len(words.split())} words missing, {extra} extra")
+
+
+def copying(P):
+    """The person copies other things while VOCO types, as with Ctrl+C or a selection made with the mouse. What they
+    copied must never land in the app, and none of VOCO's words may be lost to it."""
+    times = P.get("copies", 40)
+    for target, primary in ((C.GtkLogger("k"), False), (C.RawTerm("k"), True)):
+        if not C.opened(target): continue
+        try:
+            words = C.many(P.get("copy_words", 90))
+            tool = (f"xclip -selection {'primary' if primary else 'clipboard'} -in >/dev/null 2>&1") if C.XCLIP else f"wl-copy {'-p' if primary else ''} >/dev/null 2>&1"
+            def storm(t0, seconds):
+                time.sleep(1.0); gap = max(.05, (seconds - 2) / times)
+                # Uneven gaps, so that the copies don't fall into step with the pastes.
+                L.me(f"for i in $(seq {times}); do printf '[MINE%s]' $i | {tool}; sleep $(python3 -c 'import random; print(random.uniform({gap * .4}, {gap * 1.6}))'); done", timeout=int(seconds) + 60)
+            got, facts = C.dictate(words, target, every=2, during=storm, tail=4.0)
+            judge(target, f"{times} things {'selected with the mouse' if primary else 'copied'}", got, words, facts)
+            if primary: continue
+            # Ctrl+C in the app itself. VOCO waits for Ctrl's release with its own text already copied.
+            for lead in (.03, .15):       # how long Ctrl is down before the C, as fingers do it
+                count = [0]
+                def by_key(t0, seconds):
+                    while time.monotonic() - t0 < seconds - 1.5:
+                        time.sleep(.9); L.q.key("ctrl", True)
+                        try: time.sleep(lead); L.q.chord("c", hold=.06)
+                        finally: L.q.key("ctrl", False); count[0] += 1
+                made = len([e for e in target.events() if "copied" in e]); got, facts = C.dictate(words, target, every=2, during=by_key, tail=4.0)
+                L.log("Ctrl+C pressed", count[0], "times, copies made", len([e for e in target.events() if "copied" in e]) - made)
+                judge(target, f"Ctrl+C pressed {count[0]} times, Ctrl down {lead} s before the C,", got, words, facts)
+        finally: L.q.key("ctrl", False); target.close()
+
+
 def run(P):
     if not C.scripted_voco(): C.real_voco(); return
     try:
-        try: before_after(P)
+        parts = P.get("parts", ["before", "copying", "managers"])
+        try:
+            if "before" in parts: before_after(P)
+            if "copying" in parts: copying(P)
         except Exception as e:
-            import traceback; traceback.print_exc(); L.check("clipboard before and after: ran to its end", False, repr(e))
+            import traceback; traceback.print_exc(); L.check("the clipboard before, during and after: ran to its end", False, repr(e))
         default = ["copyq"] + (["clipman"] if L.DE == "xfce" else []) + (["klipper"] if L.DE == "kde" else [])
-        for name in P.get("managers", default):
+        for name in P.get("managers", default) if "managers" in parts else []:
             try: with_manager(P, MANAGERS[name]())
             except Exception as e:
                 import traceback; traceback.print_exc(); L.check(f"{name}: ran to its end", False, repr(e)); L.q.shot(f"clipboard-{name}-exception")

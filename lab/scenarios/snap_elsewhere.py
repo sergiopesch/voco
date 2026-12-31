@@ -13,7 +13,18 @@ WORDS = ("types only on gnome", ".deb or rpm")
 def says(text): return all(w in " ".join(text.lower().split()) for w in WORDS)
 
 
+def pretended():
+    """On GNOME, a VOCO told that it runs on Cinnamon: the refusal of a dictation alone, not setup."""
+    S.notes_start(); L.quit_voco(); time.sleep(1); L.me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null; systemd-run --user --collect -q --unit=lab-voco -E XDG_CURRENT_DESKTOP=X-Cinnamon -E DESKTOP_SESSION=cinnamon-wayland -- snap run voco"); L.ready(90); time.sleep(8)
+    out = L.me("XDG_CURRENT_DESKTOP=X-Cinnamon DESKTOP_SESSION=cinnamon-wayland voco --check-desktop-input; echo check-desktop-input=$?")[1]
+    L.check("told it runs on Cinnamon under Wayland, voco --check-desktop-input says the snap can't type there", says(out) and "check-desktop-input=0" not in out, out[-600:])
+    t = S.clock(); L.me("voco --toggle"); time.sleep(4); live = L.recording(); n = S.notes(t); L.q.shot("elsewhere-pretended")
+    L.check("told it runs on Cinnamon under Wayland, a dictation is refused with the reason and opens no microphone", not live and any(says(a + " " + b) for _, a, b in n), f"live={live} notifications={n}")
+    L.quit_voco(); L.start_voco(); L.ready(90); time.sleep(6); S.rest()
+
+
 def run(P):
+    if L.SNAP and L.DE == "gnome" and L.SESSION == "wayland" and P.get("pretend"): return pretended()
     if not L.SNAP or L.SESSION != "wayland" or L.DE == "gnome": return L.note("snap_elsewhere", "for the snap on a Wayland desktop other than GNOME")
     S.notes_start()
     L.sh("snap list voco; snap connections voco", quiet=False)

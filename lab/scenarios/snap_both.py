@@ -63,6 +63,9 @@ def run(P):
         L.note("after a sign-in with both installed and the package's panel enabled", who()); L.q.shot("both-after-login"); S.crop("both-bar")
         one_press("after a sign-in with the package's panel")
         L.me("gnome-extensions disable voco-panel@sergiopesch.com; true")
+    # The same window as a screen reader finds it: the package's, to compare with the snap's (snap_quiet).
+    L.me("pkill -x voco"); time.sleep(3); L.launch("/usr/share/applications/VOCO.desktop"); time.sleep(12); L.q.shot("package-window")
+    L.note("the package's window through AT-SPI", f"{L.names()[:500]!r} | on the screen: {L.screen_words()[:200]}")
     # Back to the snap alone.
     L.me("pkill -x voco"); time.sleep(3)
     L.sh("export DEBIAN_FRONTEND=noninteractive; apt-get remove -y voco 2>&1 | tail -3; rm -rf /home/tester/.config/voco /home/tester/.local/state/voco /home/tester/.config/autostart/voco-login.desktop /home/tester/.local/share/gnome-shell/extensions/voco-panel*", timeout=300, quiet=False)
