@@ -359,8 +359,88 @@ describe('append-only dictation stream',()=>{
   expect(requests().filter(r=>r.op==='push')).toHaveLength(2);
  });
  it('bounds queued audio and retains recovery without sending a partial backlog',async()=>{
-  const {queue,failure}=make();queue.pushAudio(new Float32Array(16000*4),16000);
+  // The start has answered, so what waits is audio the recognizer is behind on.
+  worker.mockImplementation(async(_c,{request:r})=>r.op==='start'?{...r,mode:'append-only',text:null}:new Promise(()=>{}));
+  const {queue,failure}=make();await new Promise(resolve=>setTimeout(resolve,5));
+  queue.pushAudio(new Float32Array(16000*4),16000);
   await expect(queue.finish()).rejects.toThrow('three seconds');expect(failure).toHaveBeenCalledOnce();expect(transport).toHaveBeenCalledWith('speech_stream',{request:expect.objectContaining({op:'diagnostic',reason:'backlog_limit'})});
+  expect(requests().map(r=>r.op)).toEqual(['start']);
+ });
+ describe('a session start that is slow to answer',()=>{
+  // Rust starts a missing worker inside the start exchange, and a start made
+  // while VOCO launches waits for the warm-up: the answer can take many seconds.
+  const slowStart=()=>{
+   let answer!:()=>void;const answered=new Promise<void>(done=>{answer=done;});const state={stalled:false};
+   worker.mockImplementation(async(_c,{request:r})=>{
+    if(r.op==='start')await answered;else if(state.stalled)await new Promise(()=>{});
+    return {...r,mode:'append-only',text:r.op==='finish'?'Hello world.':null};});
+   return {answer,state};
+  };
+  const pushed=()=>requests().filter(r=>r.op==='push');
+  const settle=()=>new Promise(resolve=>setTimeout(resolve,5));
+  it('keeps what was said while the start is unanswered and recognizes it afterwards',async()=>{
+   const {answer}=slowStart();const {queue,paste,failure}=make();
+   // Five seconds of speech in 100 ms callbacks while nothing can answer.
+   const audio=Float32Array.from({length:16000*5},(_,i)=>Math.sin(i/37));
+   for(let offset=0;offset<audio.length;offset+=1600)queue.pushAudio(audio.subarray(offset,offset+1600),16000);
+   await settle();
+   expect(failure).not.toHaveBeenCalled();
+   expect(requests().map(r=>r.op)).toEqual(['start']);
+   answer();queue.enqueue();
+   await expect(queue.finish()).resolves.toEqual({undelivered:'',uncertain:false,complete:true,text:'Hello world.'});
+   expect(pushed()).toHaveLength(50);
+   expect(sent().filter(r=>r.op==='push').flatMap(r=>r.audio)).toEqual(Array.from(audio));
+   expect(paste.mock.calls.map(c=>c[0]).join('')).toBe('Hello world.');
+   expect(quality()[quality().length-1]).toMatchObject({outcome:'finished',captured_samples:80000,enqueued_samples:80000,responded_samples:80000});
+  });
+  it('lets a recognizer that works faster than speech catch up after a ten-second start',async()=>{
+   vi.useFakeTimers();
+   try{
+    const wait=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+    // Each 100 ms packet takes 50 ms to recognize, so the backlog shrinks by half a second each second.
+    worker.mockImplementation(async(_c,{request:r})=>{await wait(r.op==='start'?10000:r.op==='push'?50:0);return {...r,mode:'append-only',text:r.op==='finish'?'Hello world.':null};});
+    const {queue,failure}=make();
+    for(let packet=0;packet<300;packet++){queue.pushAudio(new Float32Array(1600),16000);await vi.advanceTimersByTimeAsync(100);}
+    expect(failure).not.toHaveBeenCalled();
+    queue.enqueue();const finished=queue.finish();
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(finished).resolves.toMatchObject({complete:true,text:'Hello world.'});
+    expect(pushed()).toHaveLength(300);
+   }finally{vi.useRealTimers();}
+  });
+  it('holds recognition to three seconds behind what the start left',async()=>{
+   const {answer,state}=slowStart();const {queue,failure}=make();
+   queue.pushAudio(new Float32Array(16000*5),16000);
+   state.stalled=true;answer();await settle();
+   // The start left five seconds, and the recognizer answers none of them.
+   queue.pushAudio(new Float32Array(1600*29),16000);
+   expect(failure).not.toHaveBeenCalled();
+   queue.pushAudio(new Float32Array(1600*2),16000);
+   await expect(queue.finish()).rejects.toThrow('three seconds');
+   expect(failure).toHaveBeenCalledOnce();
+  });
+  it('is back at three seconds once the recognizer has caught up',async()=>{
+   const {answer,state}=slowStart();const {queue,failure}=make();
+   queue.pushAudio(new Float32Array(16000*5),16000);
+   answer();await vi.waitFor(()=>expect(pushed()).toHaveLength(50));await settle();
+   state.stalled=true;
+   queue.pushAudio(new Float32Array(1600*29),16000);
+   expect(failure).not.toHaveBeenCalled();
+   queue.pushAudio(new Float32Array(1600*2),16000);
+   await expect(queue.finish()).rejects.toThrow('three seconds');
+   expect(failure).toHaveBeenCalledOnce();
+  });
+  it('bounds the audio that waits for a start that never answers',async()=>{
+   slowStart();const {queue,failure}=make();await settle();
+   // 40 s: the 30 the worker has to report ready and the 10 for its answer.
+   queue.pushAudio(new Float32Array(1600*399),16000);
+   expect(failure).not.toHaveBeenCalled();
+   queue.pushAudio(new Float32Array(1600*2),16000);
+   await expect(queue.finish()).rejects.toThrow('too long to start');
+   expect(failure).toHaveBeenCalledOnce();
+   expect(requests().map(r=>r.op)).toEqual(['start']);
+   expect(transport).toHaveBeenCalledWith('speech_stream',{request:expect.objectContaining({op:'diagnostic',reason:'backlog_limit'})});
+  });
  });
  it('ignores an in-flight response after cancellation',async()=>{
   let resolve!:(x:unknown)=>void;let inflight:Record<string,unknown>={};

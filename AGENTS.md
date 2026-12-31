@@ -250,7 +250,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   replay a whole recording. Recreate a dead worker only at a session boundary.
 - Keep bounded queues, deadlines and sequence/sample accounting. Worker IPC groups
   100 ms of audio and Stop flushes the partial packet. Keep the three-second
-  backlog bound and account for every sample. A packet's samples travel as
+  backlog bound and account for every sample. Audio captured while a session's
+  start is unanswered, as while the worker starts or warms up, isn't the
+  recognizer's backlog: up to 40 s of it waits (`START_BACKLOG_S`), and the
+  bound then counts from what the start left, less as the recognizer catches
+  up and never more again. Charged for it, a dictation whose worker had to
+  start first ended after three seconds with nothing typed. A packet's samples travel as
   little-endian float32 in base64 (`audio_f32`), the same samples bit for bit
   as a JSON list of numbers in a quarter of the bytes; the worker still takes
   that list (`audio`) from fixtures and research tools, and a push names

@@ -50,6 +50,10 @@ export function desktopChunk(suffix: string): string {
  * catches up on speech it hasn't recognized yet. */
 const QUIET_RELEASE_S = 0.75;
 
+/** How much audio may wait for the session's start to answer: Rust gives a
+ * worker that has to start first 30 s to report ready and 10 s to answer. */
+const START_BACKLOG_S = 40;
+
 /** Whether text ends a sentence: its last character is . ? ! or …, perhaps
  * followed by closing quotes or brackets. Stop leaves a space after one; a text
  * that already ends in a blank, as a space or a control is pasted, gets none. */
@@ -125,6 +129,10 @@ export class DictationStream {
   private rate = 16000;
   private captureRate: number | null = null;
   private queuedSeconds = 0;
+  // The audio that waited for the session's start, which the recognizer is
+  // not behind on: null until the start answers, then what was queued at that
+  // moment, less as the recognizer catches up and never more again.
+  private startBacklog: number | null = null;
   private session = crypto.randomUUID();
   private seq = 0;
   private ending = false;
@@ -246,7 +254,15 @@ export class DictationStream {
     const queuedAt = performance.now();
     const seconds = (audio?.length ?? 0) / rate;
     this.queuedSeconds += seconds;
-    if (this.queuedSeconds > 3) {
+    // A start can wait for the worker to start, or for its warm-up while VOCO
+    // launches. What is said meanwhile is kept, within a bound of its own, and
+    // the three-second bound counts from what the start left.
+    if (this.startBacklog === null) {
+      if (this.queuedSeconds > START_BACKLOG_S) {
+        this.fail(new Error("The speech model took too long to start, so VOCO stopped transcribing."), "backlog_limit");
+        return;
+      }
+    } else if (this.queuedSeconds > this.startBacklog + 3) {
       this.fail(new Error("Recognition fell more than three seconds behind, so VOCO stopped transcribing."), "backlog_limit");
       return;
     }
@@ -271,6 +287,7 @@ export class DictationStream {
           throw new Error("Unexpected recognizer response");
         }
         this.respondedSamples += audio?.length ?? 0;
+        if (op === "start") this.startBacklog = this.queuedSeconds;
         if (op === "finish") this.finishResponded = true;
         if (op === "push" && (response.text === null || response.text === this.latest)) this.quiet(audio?.length ?? 0);
         if (response.text === null) return;
@@ -305,6 +322,7 @@ export class DictationStream {
         this.fail(error, phase);
       } finally {
         this.queuedSeconds -= seconds;
+        if (this.startBacklog !== null) this.startBacklog = Math.max(0, Math.min(this.startBacklog, this.queuedSeconds));
       }
     });
   }
