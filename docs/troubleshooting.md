@@ -283,8 +283,9 @@ Where VOCO's window records, on X11 with PulseAudio itself or with
 be typed** means VOCO can't confirm it receives all of your audio. Stop and try
 again. If it happens again, quit and reopen VOCO.
 
-If VOCO or its window closed during a dictation, or VOCO couldn't paste or copy
-the rest, the text is in [Review](everyday-use.md#review).
+If VOCO or its window closed during a dictation, whether it crashed or you quit
+or signed out, or VOCO couldn't paste or copy the rest, the text is in
+[Review](everyday-use.md#review).
 
 ## Microphone problems
 

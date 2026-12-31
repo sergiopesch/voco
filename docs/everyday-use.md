@@ -296,11 +296,12 @@ turn the extension off for the tab, click its toolbar button again.
 ## Review
 
 Review keeps text that didn't reach your app: a dictation that was running when
-VOCO closed unexpectedly, or one VOCO could neither paste nor copy. Choose
-**Review** in the tray menu or the GNOME panel menu. Each
-**Interrupted dictation** has **Copy transcript** and **Discard**, and some of
-its words may already be in your app. VOCO keeps the five most recent entries
-until you discard them.
+VOCO closed, or one VOCO could neither paste nor copy. VOCO can close during a
+dictation because it crashed, or because you quit it, signed out or shut down
+before you stopped dictating. Choose **Review** in the tray menu or the GNOME
+panel menu. Each **Interrupted dictation** has **Copy transcript** and
+**Discard**, and some of its words may already be in your app. VOCO keeps the
+five most recent entries until you discard them.
 
 ## What VOCO keeps
 
@@ -308,7 +309,7 @@ until you discard them.
 | --- | --- |
 | `~/.config/voco/` | Settings and a copy of them, the last update check, and a backup of old settings if you reset them |
 | `~/.config/autostart/voco-login.desktop` | The entry that starts VOCO when you sign in, while that's on |
-| `~/.local/state/voco/crash-recovery/` | A copy of the text while you dictate, deleted when the dictation ends normally, and Review entries |
+| `~/.local/state/voco/crash-recovery/` | A copy of the text while you dictate, deleted when the dictation ends normally and kept for Review when VOCO closes first, and Review entries |
 | `~/.local/state/voco/` | Diagnostic logs, only if you turn them on (see [Performance logs](troubleshooting.md#performance-logs)) |
 | `~/.local/share/com.sergiopesch.voco/` | Data and cache for VOCO's window |
 

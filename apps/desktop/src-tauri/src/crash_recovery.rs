@@ -1,6 +1,6 @@
 //! Text-only crash journal. Normal completion deletes the active entry; Review
-//! shows a previous process's unfinished entry, or a Stop that could neither
-//! paste nor copy its text. No output replay. Best effort: damaged files are
+//! shows a previous process's unfinished entry, however that process ended, or
+//! a Stop that could neither paste nor copy its text. No output replay. Best effort: damaged files are
 //! skipped, and no earlier session or failure can block a new one.
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -337,11 +337,10 @@ impl Journal {
     }
 
     fn finish(&mut self, id: &str) -> Result<(), String> {
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|(entry, _)| entry.id == id)
-        {
+        if let Some((entry, _)) = self.active.as_mut().filter(|(entry, _)| entry.id == id) {
+            // The dictation is over even when its file can't be deleted, so an
+            // exit deletes that file rather than leave it for Review.
+            entry.text.clear();
             self.remove(ACTIVE)?;
             self.active = None;
         }
@@ -384,7 +383,7 @@ impl State {
         Ok(self.journal.insert(journal))
     }
 
-    /// Only the current renderer may write, and nothing after a clean exit.
+    /// Only the current renderer may write, and nothing once VOCO is ending.
     fn current(&mut self, epoch: u64) -> Result<&mut Journal, String> {
         if self.closed || self.epoch != epoch {
             return Err("Recovery renderer is no longer current".into());
@@ -398,20 +397,34 @@ impl State {
         Ok(())
     }
 
+    /// VOCO is ending. A dictation still running may have words that reached no
+    /// app, so its text stays where a crash leaves it, for the next start to
+    /// move to Review. Any other leaves nothing.
     fn close(&mut self) {
         self.closed = true;
-        if let Some(journal) = self.journal.as_mut() {
-            journal.active = None;
-            if let Err(error) = journal.remove(ACTIVE) {
-                log::warn!("Crash journal cleanup failed: {error}");
+        let Some(journal) = self.journal.as_ref() else {
+            return;
+        };
+        if let Some((entry, _)) = &journal.active {
+            if entry.text.trim().is_empty() {
+                if let Err(error) = journal.remove(ACTIVE) {
+                    log::warn!("Crash journal cleanup failed: {error}");
+                }
             }
         }
+    }
+
+    /// The journal while a session may still end or move. Not once VOCO is
+    /// ending: that interrupts a running dictation, and the window's answer to
+    /// an interruption would delete the text `close` left for the next start.
+    fn open_journal(&mut self) -> Option<&mut Journal> {
+        self.journal.as_mut().filter(|_| !self.closed)
     }
 
     fn renderer_restarted(&mut self, epoch: u64) -> Result<(), String> {
         self.epoch = epoch;
         // The replaced renderer cannot finish its session; keep its text for Review.
-        match self.journal.as_mut() {
+        match self.open_journal() {
             Some(journal) => journal.recover_active(),
             None => Ok(()),
         }
@@ -420,15 +433,17 @@ impl State {
     /// Idempotent and session-bound: a repeated, superseded or stale-renderer
     /// finish has nothing of its own left to delete.
     fn finish(&mut self, id: &str, epoch: u64) -> Result<(), String> {
-        match self.journal.as_mut() {
-            Some(journal) if epoch == self.epoch => journal.finish(id),
+        let current = epoch == self.epoch;
+        match self.open_journal() {
+            Some(journal) if current => journal.finish(id),
             _ => Ok(()),
         }
     }
 
     fn keep(&mut self, id: &str, epoch: u64) -> Result<(), String> {
-        match self.journal.as_mut() {
-            Some(journal) if epoch == self.epoch => journal.keep(id),
+        let current = epoch == self.epoch;
+        match self.open_journal() {
+            Some(journal) if current => journal.keep(id),
             _ => Ok(()),
         }
     }
@@ -443,6 +458,8 @@ pub fn initialize(root: &Path) -> Result<(), String> {
     state().initialize(root)
 }
 
+/// Before anything of VOCO stops: stopping the microphone interrupts a running
+/// dictation, whose text this leaves for the next start.
 pub fn clean_exit() {
     state().close();
 }
@@ -564,7 +581,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
-    fn empty_crash_is_not_review_and_clean_closed_journal_refuses_new_writes() {
+    fn a_dictation_without_words_is_not_review_and_an_exit_refuses_new_writes() {
         let root = root();
         let mut journal = Journal::open(&root).unwrap();
         journal.begin(ID.into()).unwrap();
@@ -573,11 +590,51 @@ mod tests {
         let journal = state.current(0).unwrap();
         assert!(journal.recovered.is_empty());
         journal.begin(OTHER.into()).unwrap();
-        journal
-            .update(OTHER, 1, "Clean exit fixture".into())
-            .unwrap();
         state.close();
         assert!(state.current(0).is_err());
+        assert!(!root.join("voco/crash-recovery/active.json").exists());
+        assert!(Journal::open(&root).unwrap().recovered.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_dictation_running_as_voco_ends_waits_in_review() {
+        let root = root();
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Not typed yet".into()).unwrap();
+        state.close();
+        // Stopping the microphone interrupts the dictation, and the window
+        // answers while VOCO ends: none of that may lose the text.
+        state.finish(ID, 0).unwrap();
+        state.renderer_restarted(1).unwrap();
+        state.finish(ID, 1).unwrap();
+        assert!(state.current(1).is_err());
+        let journal = Journal::open(&root).unwrap();
+        assert_eq!(journal.recovered.len(), 1);
+        assert_eq!(journal.recovered[0].text, "Not typed yet");
+        assert!(journal.read(ACTIVE).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_finished_dictation_is_never_kept_as_voco_ends() {
+        let root = root();
+        let path = root.join("voco/crash-recovery/active.json");
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Typed in full".into()).unwrap();
+        // A directory in its place makes the delete fail, even for root.
+        let typed = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(state.finish(ID, 0).is_err());
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, typed).unwrap();
+        state.close();
+        assert!(!path.exists());
         assert!(Journal::open(&root).unwrap().recovered.is_empty());
         fs::remove_dir_all(root).unwrap();
     }
