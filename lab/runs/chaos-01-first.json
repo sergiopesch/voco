@@ -1,0 +1,9 @@
+{
+ "about": "What a kill leaves behind: VOCO itself, its speech worker, its window's processes and the programs around it, killed, crashed and frozen at rest, while it hears, as it stops, at the instant it holds Shift and while it starts.",
+ "defaults": {"minutes": 95},
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland", "scenarios": ["chaos_voco", "chaos_worker"]},
+  {"name": "Ubuntu 24.04 GNOME X11", "distro": "ubuntu2404", "session": "x11", "scenarios": ["chaos_voco", "chaos_webkit", "chaos_helpers"],
+   "params": {"chaos_voco": {"signals": ["SEGV"], "stops": [0.15], "shift": ["KILL", "KILL", "STOP"], "startup": [["KILL", 1.5]], "frozen": false, "thirty": 0}, "chaos_helpers": {"shell": true}}}
+ ]
+}
