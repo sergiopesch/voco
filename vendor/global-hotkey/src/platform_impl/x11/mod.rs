@@ -531,25 +531,40 @@ impl Layout {
     /// A small letter is the key that types it alone, and a capital the key
     /// that types it with Shift (typed_keysym), never one that has it on
     /// another level: Mongolian has an X on the third level of its minus key.
+    /// Any other symbol is the key that types it alone or with Shift, before
+    /// one that has it only on another level: a UK keyboard has [ on its 8 key
+    /// too, with AltGr. A digit is its lowest key on any level: Settings names
+    /// a key of the number row that types something else by its digit.
     fn keycode_of(&self, keysym: RawKeysym) -> Option<Keycode> {
+        let letter = matches!(
+            keysym,
+            xkeysym::key::a..=xkeysym::key::z | xkeysym::key::A..=xkeysym::key::Z
+        );
+        let has = |levels: &[RawKeysym]| !letter && levels.contains(&keysym);
         let types = |levels: &[RawKeysym]| match keysym {
             xkeysym::key::a..=xkeysym::key::z => levels.first() == Some(&keysym),
             xkeysym::key::A..=xkeysym::key::Z => levels.get(1) == Some(&keysym),
-            _ => levels.contains(&keysym),
+            xkeysym::key::_0..=xkeysym::key::_9 => has(levels),
+            _ => levels.iter().take(2).any(|level| *level == keysym),
         };
         // A key without symbols has a width of 0, which `chunks` refuses.
         let width = |key: &xkb::KeySymMap| usize::from(key.width).max(1);
-        let in_use = |key: &xkb::KeySymMap| {
-            key_layout(key.group_info, self.group)
-                .and_then(|layout| key.syms.chunks(width(key)).nth(usize::from(layout)))
-                .is_some_and(types)
+        let in_use = |wanted: &dyn Fn(&[RawKeysym]) -> bool| {
+            self.keys.iter().position(|key| {
+                key_layout(key.group_info, self.group)
+                    .and_then(|layout| key.syms.chunks(width(key)).nth(usize::from(layout)))
+                    .is_some_and(wanted)
+            })
         };
-        let in_any = |key: &xkb::KeySymMap| key.syms.chunks(width(key)).any(types);
-        let index = self
-            .keys
-            .iter()
-            .position(in_use)
-            .or_else(|| self.keys.iter().position(in_any));
+        let in_any = |wanted: &dyn Fn(&[RawKeysym]) -> bool| {
+            self.keys
+                .iter()
+                .position(|key| key.syms.chunks(width(key)).any(wanted))
+        };
+        let index = in_use(&types)
+            .or_else(|| in_use(&has))
+            .or_else(|| in_any(&types))
+            .or_else(|| in_any(&has));
         match index {
             Some(index) => u8::try_from(index).ok()?.checked_add(self.first),
             None => us_position(keysym),
@@ -1084,13 +1099,62 @@ mod layout_tests {
             group: 0,
         };
         assert_eq!(esperanto.keycode_of(x), Some(53));
-        // Any other symbol is its key at any level: / is Shift+7 in German.
+        // Any other symbol is the key that types it with Shift too: / is
+        // Shift+7 in German.
         let german = Layout {
             first: 16,
             keys: vec![key(1, 0, &[[_7, slash]])],
             group: 0,
         };
         assert_eq!(german.keycode_of(slash), Some(16));
+    }
+
+    #[test]
+    fn a_symbol_is_the_key_that_types_it_without_altgr() {
+        use xkeysym::key::{asterisk, backslash, braceleft, bracketleft, comma, l, period};
+        use xkeysym::key::{plus, slash, Left, _4, _8, L};
+        // UK: [ is on its own key, and with AltGr on the 8 key too.
+        let uk = Layout {
+            first: 17,
+            keys: vec![
+                key(1, 0, &[[_8, asterisk, bracketleft]]),
+                key(1, 0, &[[bracketleft, braceleft, 0]]),
+            ],
+            group: 0,
+        };
+        assert_eq!(uk.keycode_of(bracketleft), Some(18));
+        // Neo has the arrows on letter keys.
+        let neo = Layout {
+            first: 46,
+            keys: vec![key(1, 0, &[[l, L, 0, Left]]), key(1, 0, &[[Left, 0]])],
+            group: 0,
+        };
+        assert_eq!(neo.keycode_of(Left), Some(47));
+        // US, then Russian, which has / with Shift on its backslash key, then
+        // a layout that has it with AltGr alone. The one in use still decides.
+        let us_and_more = |group| Layout {
+            first: 51,
+            keys: vec![
+                key(
+                    3,
+                    0,
+                    &[[backslash, 0, 0], [backslash, slash, 0], [plus, 0, slash]],
+                ),
+                key(3, 0, &[[slash, 0, 0], [period, comma, 0], [CHE, CHE, 0]]),
+            ],
+            group,
+        };
+        assert_eq!(us_and_more(0).keycode_of(slash), Some(52));
+        assert_eq!(us_and_more(1).keycode_of(slash), Some(51));
+        assert_eq!(us_and_more(2).keycode_of(slash), Some(51));
+        // Czech's Russian layout has 4 with AltGr on the 4 key, which Settings
+        // records by that name, and with Shift on another key.
+        let czech_russian = Layout {
+            first: 13,
+            keys: vec![key(1, 0, &[[CHE, CHE, _4]]), key(1, 0, &[[plus, _4, 0]])],
+            group: 0,
+        };
+        assert_eq!(czech_russian.keycode_of(_4), Some(13));
     }
 
     #[test]

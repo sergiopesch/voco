@@ -65,21 +65,25 @@ hotkey's own Shift: the small letter without Shift, the capital with it.
 Upstream looks for the capital on any level, and a Turkish keyboard has i on
 one key and I on another, its ı key. A hotkey with Shift beside the same one
 without it is that one's key (`typed_keysym`): VOCO adds it during a dictation,
-for a press that lands while it holds Shift itself. Where no layout has the
-symbol, as with Russian alone, a letter or a digit is its key on a US keyboard
-(`us_position`), where upstream refuses the hotkey. The core mapping decides
-only where XKB gives no map. It asks XKB for NewKeyboardNotify, MapNotify for
-key symbols and StateNotify for the layout in use alone, since a client that
-uses XKB gets no core MappingNotify for a new keyboard, and after each burst of
-them moves every hotkey to the key that types it then (`follow_keyboard`), on
-the root and on its children. The actor sends what moved before it waits for
-the next event, or the windows would keep the grab of the layout before. A
-hotkey that has no such key, or whose new key another client holds, stays where
-it is; in the second case the actor tries again four times over some four
-seconds, since a desktop moves its own shortcuts on the same events and may
-leave that key a moment later (`TRY_AGAIN`). One held down through a move is reported released. Unregistering
-removes a hotkey from the key it is grabbed on, found by its id, where upstream
-looked the key up again and so left the old grab behind after a layout change.
+for a press that lands while it holds Shift itself. Any symbol but a letter or a
+digit is the key that types it alone or with Shift, before one that has it on
+another level: a UK keyboard has [ on its 8 key too, with AltGr, and Neo the
+arrows on letter keys, where upstream takes the lowest of them. Where no layout
+has the symbol, as with Russian alone, a letter or a digit is its key on a US
+keyboard (`us_position`), where upstream refuses the hotkey. The core mapping
+decides only where XKB gives no map. It asks XKB for NewKeyboardNotify,
+MapNotify for key symbols and StateNotify for the layout in use alone, since a
+client that uses XKB gets no core MappingNotify for a new keyboard, and after
+each burst of them moves every hotkey to the key that types it then
+(`follow_keyboard`), on the root and on its children. The actor sends what moved
+before it waits for the next event, or the windows would keep the grab of the
+layout before. A hotkey that has no such key, or whose new key another client
+holds, stays where it is; in the second case the actor tries again four times
+over some four seconds, since a desktop moves its own shortcuts on the same
+events and may leave that key a moment later (`TRY_AGAIN`). One held down
+through a move is reported released. Unregistering removes a hotkey from the key
+it is grabbed on, found by its id, where upstream looked the key up again and so
+left the old grab behind after a layout change.
 
 Two names in the table of keys (`keycode_to_x11_keysym`) are not upstream's:
 `Quote` is the apostrophe, where upstream has a quotation mark no US keyboard
