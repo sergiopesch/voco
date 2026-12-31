@@ -1,20 +1,72 @@
 [
  {
-  "name": "Snap Ubuntu 24.04 GNOME Wayland",
-  "distro": "ubuntu2404",
+  "name": "Sway stress 1",
+  "distro": "debian13",
   "session": "wayland",
-  "package": "snap"
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 22,
+  "direct": 1
  },
  {
-  "name": "Snap Ubuntu 24.04 GNOME X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "package": "snap"
+  "name": "Sway stress 2",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 22
  },
  {
-  "name": "Snap Ubuntu 26.04 GNOME Wayland",
-  "distro": "ubuntu2604",
+  "name": "Sway stress 3",
+  "distro": "debian13",
   "session": "wayland",
-  "package": "snap"
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 22,
+  "direct": 1,
+  "trace": 1
+ },
+ {
+  "name": "Sway stress 4",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 22,
+  "trace": 1
+ },
+ {
+  "name": "Sway stress 5",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 22,
+  "direct": 1
+ },
+ {
+  "name": "Sway stress 6",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 22
+ },
+ {
+  "name": "Sway stress 7",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 22,
+  "direct": 1
+ },
+ {
+  "name": "Sway stress 8",
+  "distro": "debian13",
+  "session": "wayland",
+  "desktop": "sway",
+  "stress": 1,
+  "minutes": 22
  }
 ]

@@ -182,7 +182,7 @@ command -v {dm} > /etc/X11/default-display-manager; systemctl disable gdm3 gdm l
     else:
         exe = OTHER[DE][2]
         up_ = "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE"
-        conf = (f"exec {up_}\ninclude /etc/sway/config\nbindsym F8 exec voco --toggle\nbindsym Shift+F8 exec voco --toggle\nexec ~/start-voco\n" if DE == "sway"
+        conf = (f"exec {up_}\ninclude /etc/sway/config\nbindsym F8 exec voco --toggle\nbindsym Shift+F8 exec voco --toggle\nexec {'VOCO_PERFORMANCE_LOG=1 voco' if LAB.get('direct') else '~/start-voco'}\n" if DE == "sway"
             else f"exec-once = {up_}\nmonitor = ,1280x800,0x0,1\nmisc {{\n disable_hyprland_logo = true\n}}\nbind = , F8, exec, voco --toggle\nbind = SHIFT, F8, exec, voco --toggle\nexec-once = ~/start-voco\n")
         path = "/home/tester/.config/sway/config" if DE == "sway" else "/home/tester/.config/hypr/hyprland.conf"
         sh(f"""mkdir -p {os.path.dirname(path)} /etc/systemd/system/getty@tty1.service.d; cat > {path}
@@ -458,6 +458,26 @@ def journey_other():
     sh("tail -40 ~tester/voco.log ~tester/session.log 2>/dev/null; coredumpctl list --no-pager 2>/dev/null | tail -5; coredumpctl info --no-pager 2>/dev/null | head -80; ls /var/crash 2>/dev/null; dmesg | tail -5", quiet=False)
 
 
+def stress():
+    """Long dictations one after another until VOCO ends or the time is up, then how it ended."""
+    install(); me("""mkdir -p ~/.config/voco; echo '{"onboardingCompleted":true,"englishSpelling":"british"}' > ~/.config/voco/config.json""")
+    sh("printf 'kernel.core_pattern=|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d %F\\n' > /dev/null; mkdir -p /etc/systemd/coredump.conf.d; printf '[Coredump]\\nProcessSizeMax=8G\\nExternalSizeMax=8G\\n' > /etc/systemd/coredump.conf.d/a.conf; apt-get install -yq gdb strace >/dev/null 2>&1")
+    restart(); wait("VOCO", voco_pid, 40); wait("worker", worker_ready, 40); time.sleep(8); first = voco_pid()
+    if LAB.get("trace"): sh(f"systemd-run -q --unit=lab-trace strace -f -tt -e trace=exit_group,kill,tgkill,rt_sigqueueinfo -e signal=all -o /root/trace -p {first}")
+    ids, n, bad = [i for i in CLIPS][1:6], 0, 0; end = time.monotonic() + 60 * LAB.get("minutes", 25); toggle = lambda: q.chord("f8")
+    open_terminal(); fds = lambda: me(f"ls /proc/{first}/fd | wc -l; for p in $(pgrep -x sway) $(pgrep -x foot); do ls /proc/$p/fd | wc -l; done; grep VmRSS /proc/{first}/status")[1].replace("\n", " ")
+    log("open files of voco, sway, foot; memory:", fds())
+    while time.monotonic() < end and voco_pid() == first:
+        got, ref, live = dictate(terminal_text, ids, toggle); n += 1; e = wer(ref, got); bad += e > .34
+        log(n, f"live={live} wer={e:.2f}", fds())
+    alive = voco_pid() == first
+    check(f"VOCO outlives {n} long dictations", alive and not bad, f"alive={alive} bad={bad}")
+    if not alive: q.shot("ended")
+    for c in ("tail -60 ~tester/voco.log", "tail -60 ~tester/session.log", "tail -40 /root/trace", "coredumpctl list --no-pager | tail", "coredumpctl info --no-pager | head -150", "dmesg | grep -v audit | tail", "journalctl -b --no-pager | grep -iE 'voco|sway|oom|killed' | tail -40"):
+        sh(c, quiet=False, timeout=200)
+    if not alive: sh("coredumpctl gdb -A '-batch -ex \"thread apply all bt 25\"' 2>/dev/null | tail -250 | cut -c1-220", quiet=False, timeout=300)
+
+
 def journey_snap():
     """The Snap Store's VOCO, then the same snap with this branch's program mounted over its own."""
     rc, out = sh("snap install voco 2>&1; snap list voco; snap connections voco", timeout=600, quiet=False); check("snap install voco", rc == 0, out[-300:])
@@ -506,7 +526,7 @@ def update():
 
 host_audio()
 try:
-    prepare(); desktop(); (journey_snap if LAB.get('package') == 'snap' else journey if DE == 'gnome' else journey_other)()
+    prepare(); desktop(); (stress if LAB.get('stress') else journey_snap if LAB.get('package') == 'snap' else journey if DE == 'gnome' else journey_other)()
 except SystemExit: raise
 except Exception as e:
     import traceback; traceback.print_exc(); check("lab", False, repr(e))
