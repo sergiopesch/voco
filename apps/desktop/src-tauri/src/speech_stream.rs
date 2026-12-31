@@ -646,6 +646,30 @@ mod tests {
     }
 
     #[test]
+    fn a_warmup_that_works_reports_the_model_ready_and_audio_reports_nothing() {
+        let slot = Mutex::new(None);
+        let statuses = std::cell::RefCell::new(Vec::new());
+        let report = |status| statuses.borrow_mut().push(status);
+        let create = |_| Ok(live_worker(Default::default(), false));
+
+        exchange_in_slot(
+            serde_json::json!({"op":"warmup"}),
+            &slot,
+            free,
+            create,
+            report,
+        )
+        .unwrap();
+        assert_eq!(*statuses.borrow(), [ModelDownloadStatus::Ready]);
+
+        for op in ["push", "finish", "cancel"] {
+            let request = serde_json::json!({"op":op, "session":"fixture", "seq":1});
+            exchange_in_slot(request, &slot, free, create, report).unwrap();
+        }
+        assert_eq!(statuses.borrow().len(), 1);
+    }
+
+    #[test]
     fn a_failed_warmup_is_reported_before_a_waiting_start_gets_the_worker_slot() {
         let slot = Mutex::new(None);
         let mut slot_was_held = false;
