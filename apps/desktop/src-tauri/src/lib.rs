@@ -1602,7 +1602,12 @@ fn prepare_model_at_startup(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 fn shortcut_monotonic_ms() -> i64 {
-    i64::try_from(TRACE_START.elapsed().as_millis()).unwrap_or(i64::MAX)
+    shortcut_monotonic_ms_at(Instant::now())
+}
+
+fn shortcut_monotonic_ms_at(at: Instant) -> i64 {
+    let elapsed = at.saturating_duration_since(*TRACE_START);
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn shortcut_heartbeat_is_current(last: i64, now: i64) -> bool {
@@ -1938,6 +1943,11 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 }
 
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
+    eval_press_with_backend(app_handle, backend_used, Instant::now());
+}
+
+/// A toggle whose press reached VOCO at `pressed`, which the debounce goes by.
+fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pressed: Instant) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
     // A passive listener still hears the chord on the lock screen; never start
@@ -1953,7 +1963,7 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     }
     if !shortcut_arbitration::admit_toggle(
         &LAST_TOGGLE_MS,
-        shortcut_monotonic_ms(),
+        shortcut_monotonic_ms_at(pressed),
         TOGGLE_DEBOUNCE_MS,
     ) {
         trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
@@ -2313,7 +2323,8 @@ pub(crate) fn command_modifier_held() -> Option<bool> {
 /// A `voco --toggle` outside the snap, from a desktop shortcut that runs it
 /// for the press and for each repeat while its key is held. Only a press
 /// toggles. One that could still be a held key's first repeat waits
-/// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs).
+/// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs),
+/// and still counts from when it came: evdev may have read the same press.
 fn command_toggle(app_handle: &tauri::AppHandle) {
     use shortcut_arbitration::{CommandCall, CommandCalls, COMMAND_TRAIN};
     static CALLS: Mutex<CommandCalls> = Mutex::new(CommandCalls::new());
@@ -2327,18 +2338,19 @@ fn command_toggle(app_handle: &tauri::AppHandle) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
     let (earlier, call) = calls().note(now);
-    if earlier {
-        eval_toggle_with_backend(app_handle, "socket");
+    if let Some(pressed) = earlier {
+        eval_press_with_backend(app_handle, "socket", pressed);
     }
     match call {
-        CommandCall::Press => eval_toggle_with_backend(app_handle, "socket"),
+        CommandCall::Press => eval_press_with_backend(app_handle, "socket", now),
         CommandCall::Repeat => trace_hotkey_event("socket_toggle_repeat_ignored", Some("socket")),
         CommandCall::Unsettled(serial) => {
             let app = app_handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(COMMAND_TRAIN);
-                if calls().settle(serial) {
-                    eval_toggle_with_backend(&app, "socket");
+                let settled = calls().settle(serial);
+                if let Some(pressed) = settled {
+                    eval_press_with_backend(&app, "socket", pressed);
                 }
             });
         }

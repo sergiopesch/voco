@@ -811,7 +811,11 @@ and the update check. [The snap](#the-snap) lists its rules.
 
 ### Shortcut
 
-- Toggles are debounced for 120 ms (`TOGGLE_DEBOUNCE_MS`).
+- Toggles are debounced for 120 ms (`TOGGLE_DEBOUNCE_MS`) over all routes,
+  each counted from when its press reached VOCO. Where evdev reads keys that
+  the desktop also binds to `voco --toggle`, one press comes by both, and the
+  command's can wait 150 ms to be told from a repeat: counted from the end of
+  that wait, it stopped the dictation the same press had just started.
 - The presets (`Preset` in `lib.rs`, in the tray's order) are Super+X, the
   default for a new setup and for a reset or repair, then Alt+D and
   Alt+Shift+D; any other valid chord is custom. Never migrate a saved shortcut.
