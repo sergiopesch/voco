@@ -1169,7 +1169,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   the tray. Without a tray the texts give the `voco --toggle` binding, or
   first the sign-in the shortcut waits for, and Hide to tray says nothing
   while the shortcut still waits: the notice that it can't reach VOCO yet says
-  what for.
+  what for. While Rust is asked again, as when a window opens or the shortcut
+  changes, the last answer about the tray holds (`unknownShortcut`), and Hide
+  to tray says nothing, which leaves its one notice for when VOCO knows.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns

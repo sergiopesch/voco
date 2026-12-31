@@ -582,6 +582,8 @@ only where `trayStart` says that menu can be opened: no companion stands in for
 the tray, a StatusNotifier host runs, and the compositor isn't Sway, whose own
 bar shows the icon without its menu. In an X11 session outside GNOME it doesn't
 take a host: the tray library then shows an X11 tray icon with the same menu.
+While Rust is asked again, the last `trayStart` holds, and Hide to tray calls
+nothing ready.
 
 ## Tray and GNOME companion
 
