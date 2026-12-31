@@ -506,7 +506,8 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 Every route ends in `admit_toggle`, which ignores a second toggle within 120 ms.
 It counts each from when its press reached VOCO, so a press that both evdev and
 `voco --toggle` report toggles once, also when the command waits to be told from
-a repeat.
+a repeat. Only a command that takes 120 ms or longer to reach VOCO still toggles
+again.
 One toggle that arrives before the renderer is ready is kept and applied once
 it is. A screen lock drops it, and so does Retry or Reset once settings that
 VOCO couldn't read are back: dictation was paused when it was made.
@@ -947,7 +948,7 @@ cases are easy to miss, each checked with TLC by `scripts/check-specs.sh`:
 | `NativeCapture` | `nativeCapture.ts` | Polling starts only at activation, one report of an interruption, and a stopped capture is a complete one |
 | `UpdateCheck` | `updateCheckCoordinator.ts` | "Checking" is never left on screen once every check has ended, whatever order they end in |
 | `UpdateInstall` | `Install` and `Gate` in `update_install.rs` | An accepted Cancel stops the install, no recognition starts at the prompt or after, and installed is final |
-| `CommandCalls` | `CommandTrain` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, no call toggles twice, and neither does a press that another route reports too |
+| `CommandCalls` | `CommandTrain` in `shortcut_arbitration.rs` | A held key bound to `voco --toggle` toggles once, every tap toggles, no call toggles twice, and neither does a press that another route reports within the debounce |
 | `ShortcutPresses` | `Presses` in `gnome_shortcut.rs` | A held chord of the snap's GNOME shortcut toggles once, also when GNOME delivers its press twice, and at most once more when its first repeat comes late |
 
 A model covers the decisions of its state machine, not the code around it:
