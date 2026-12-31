@@ -2,7 +2,7 @@ import { DeviceSelect } from "./DeviceSelect";
 import { StatusMark } from "./StatusMark";
 import { UpdateInstall } from "./UpdateInstall";
 import { Tooltip } from "./Tooltip";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
@@ -53,6 +53,8 @@ interface ControlPanelProps {
   surface: "onboarding" | "settings" | "popover";
   config: AppConfig;
   errorMessage: string | null;
+  /** The person left, or gave up, what a failed save was about. */
+  onClearSaveError?: () => void;
   statusLabel: string;
   updateState: UpdateCheckState;
   /** The snap: the Snap Store updates VOCO, so Settings has no update controls. */
@@ -178,6 +180,7 @@ export function ControlPanel({
   surface,
   config,
   errorMessage,
+  onClearSaveError,
   statusLabel,
   updateState,
   updatesByStore = false,
@@ -229,6 +232,7 @@ export function ControlPanel({
   );
   const [savingCount, setSavingCount] = useState(0);
   const [finishingTest, setFinishingTest] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [saveOutcome, setSaveOutcome] = useState<"idle" | "success" | "attention">("idle");
   const [confirmHide, setConfirmHide] = useState(false);
@@ -422,7 +426,12 @@ export function ControlPanel({
 
   useEffect(() => () => onShortcutCaptureChange?.(false), [onShortcutCaptureChange]);
 
-  useEffect(() => { setSaveFeedback(null); }, [activeSection, surface]);
+  // Before the next page is painted, so it never shows with the last one's error.
+  useLayoutEffect(() => {
+    setSaveFeedback(null);
+    setFinishError(null);
+    onClearSaveError?.();
+  }, [activeSection, surface, onClearSaveError]);
 
   useEffect(() => {
     headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
@@ -764,6 +773,7 @@ export function ControlPanel({
     if (saving || finishingTest || testPreparing || checkingInput) return;
     if (dictationBusy && (dictationStatus !== "recording" || !onFinishTest)) return;
     setFinishingTest(true);
+    setFinishError(null);
     void traceHotkeyEvent("onboarding_handoff_requested").catch(() => {});
     try {
       const passed = onFinishTest ? await onFinishTest() : testPassed;
@@ -774,7 +784,7 @@ export function ControlPanel({
         useStore.getState().setDictationPurpose("cursor");
         onDraftStateChange?.(false);
         onSurfaceChange("hidden");
-      }
+      } else setFinishError(`Failed to save settings: ${result.message}`);
     } finally { setFinishingTest(false); }
   }
 
@@ -921,6 +931,7 @@ export function ControlPanel({
             failed={Boolean(setupError)}
             attempted={testPurpose === "onboarding"}
             setupError={nativeMicrophone?.error ?? setupError}
+            finishError={finishError}
             onRetrySetup={nativeMicrophone?.error ? () => void nativeMicrophone.initialize().catch(() => {}) : undefined}
             desktopSetupError={desktopSetupError}
             desktopSetupArea={desktopInput?.available === false ? desktopInput.setupArea ?? null : null}
@@ -1065,7 +1076,7 @@ export function ControlPanel({
                         <Tooltip text="Press a modifier and key; Escape cancels."><button className="voco-button voco-button--secondary" disabled={saving} onClick={beginShortcutCapture}>Record keys</button></Tooltip>
                         {hotkeyDirty || hotkeyError ? <button className="voco-button voco-button--primary" disabled={saving} aria-disabled={recordingShortcut || undefined}
                           onMouseDown={(event) => { if (recordingShortcut) event.preventDefault(); }} onClick={() => { if (!recordingShortcut) void saveHotkey(); }}>Apply shortcut</button> : null}
-                        <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setEditingShortcut(false); }}>Cancel</button>
+                        <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setSaveFeedback(null); onClearSaveError?.(); setEditingShortcut(false); }}>Cancel</button>
                       </div>}
                       <p className="voco-preferences__helper" id="voco-hotkey-feedback" role="status">{recordingShortcut ? needsModifier ? "Hold Ctrl, Alt or Super and press that key. Escape cancels." : "Press a modifier and key. Escape cancels."
                         : hotkeyError ?? (!gnomeHoldsShortcut ? shortcut.instruction

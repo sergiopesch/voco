@@ -331,6 +331,35 @@ try {
     assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4', 'Alt+D']);
     results.push({ case: 'a-recording-never-applies-the-draft-it-covers', passed: true });
 
+    // A refused shortcut that the person gives up leaves nothing saying that
+    // it couldn't be saved: not on this page, on another or in the popover.
+    const saveError = page.locator('.voco-panel__error');
+    const refused = saveError.filter({ hasText: 'Failed to save settings: Alt+F4 closes windows.' });
+    await button('Change shortcut').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('Cancel').click();
+    await button('Change shortcut').waitFor();
+    assert.equal(await saveError.count(), 0, 'Cancel gives the refused shortcut up');
+    assert.equal(await page.locator('.voco-preferences__feedback').count(), 0);
+    await button('Change shortcut').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('My words').click();
+    await page.getByRole('heading', { name: 'My words', exact: true }).waitFor();
+    assert.equal(await saveError.count(), 0, 'Another page has its own errors');
+    await button('Shortcut').click();
+    await button('Record keys').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('Hide to tray').click();
+    await button('Discard and hide').click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await page.evaluate(() => window.store.getState().setSurface('popover'));
+    await button('Help').waitFor();
+    assert.equal(await saveError.count(), 0, 'The popover opens without it');
+    results.push({ case: 'a-refused-save-goes-with-what-was-given-up', passed: true });
+
     // Start at login: a switch in Settings where Rust says VOCO can, saved by
     // its own patch. A refused save puts the saved setting back and says why.
     const patches = () => page.evaluate(() => window.calls.filter(([name]) => name === 'saveConfigPatch').map(([, patch]) => patch));

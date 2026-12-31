@@ -19,6 +19,8 @@ interface OnboardingProps {
   failed: boolean;
   attempted: boolean;
   setupError?: string | null;
+  /** Why Done couldn't save; choosing it again saves again. */
+  finishError?: string | null;
   desktopSetupError?: string | null;
   /** Where the desktop failure is fixed: the panel's setup, or, in the snap,
    * GNOME's portal permissions. */
@@ -65,7 +67,7 @@ interface OnboardingProps {
 
 export function Onboarding({ microphone, status, passed,
   failed, preparing, saving, blocked, hotkey, microphoneControls, desktopReady = false,
-  onStart, onStop, onFinish, attempted, setupError, onRetrySetup, desktopSetupError, desktopSetupArea = null,
+  onStart, onStop, onFinish, attempted, setupError, finishError = null, onRetrySetup, desktopSetupError, desktopSetupArea = null,
   shortcutArea = null, storeSetup = false,
   checkingDesktopSetup, onCheckDesktopSetup, onOpenDesktopSetupGuide, spelling = "british", focusPrimary = false,
   wordsDone = true, wordsChecked = true, onContinue, shortcutNote = null, shortcutWaitsFor = null, startsAtLogin = false, startByHand = null }: OnboardingProps) {
@@ -103,7 +105,7 @@ export function Onboarding({ microphone, status, passed,
   const initialFocus = useRef(focusPrimary);
   useEffect(() => { if (initialFocus.current) primaryRef.current?.focus(); }, []);
   const suggestion = spelling === "as-recognised" ? "This is my voice, typed." : ENGLISH_VARIETIES[spelling].prompt;
-  const problem = setupError || (failed || (status === "error" && !passed) ? "The voice test couldn't finish. Try again." : null);
+  const problem = setupError || (handoff ? finishError : null) || (failed || (status === "error" && !passed) ? "The voice test couldn't finish. Try again." : null);
   const statusText = checkingDesktopSetup ? "Checking desktop setup…"
     : preparing || status === "starting" ? "Getting ready…"
     : recording ? problem ? "Finish the test, then try again." : "Listening…"

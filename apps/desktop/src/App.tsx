@@ -266,6 +266,7 @@ export function App() {
   const [runtimeDiagnosticsFailed, setRuntimeDiagnosticsFailed] = useState(false);
   const [runtimeStatusEpoch, setRuntimeStatusEpoch] = useState<number | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const clearSettingsError = useCallback(() => setSettingsError(null), []);
   const [startupConfigError, setStartupConfigError] = useState<string | null>(null);
   const [settingsRequest, setSettingsRequest] = useState<{
     section: PanelSection;
@@ -1303,6 +1304,9 @@ export function App() {
 
   if (surface === "hidden") return null;
 
+  // Setup shows a failed save on the step it happened in, which can save again.
+  const shownError = error ?? (surface === "onboarding" ? null : settingsError);
+
   return (
     <>
       <ControlPanel
@@ -1316,7 +1320,8 @@ export function App() {
         testPreparing={testPreparing || !initComplete}
         surface={surface}
         config={config}
-        errorMessage={error ?? settingsError}
+        errorMessage={shownError}
+        onClearSaveError={clearSettingsError}
         statusLabel={statusLabel}
         updateState={updateState}
         runtimeDiagnostics={runtimeDiagnostics}

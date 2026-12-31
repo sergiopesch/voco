@@ -320,6 +320,39 @@ try {
     assert.equal(await page.getByText('No space left on device', { exact: false }).count(), 0);
     results.push({ case: 'a-failed-save-never-blocks-done', passed: true });
 
+    // Done's own save fails once, as on a full disk: the screen says why and
+    // keeps Done, which saves again.
+    await page.evaluate(() => { window.failNextSave = true; });
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: 'Failed to save settings: No space left on device' }).waitFor();
+    await page.waitForFunction(() => !document.querySelector('.voco-setup__status').textContent.includes('Checking'));
+    assert.equal(await page.locator('.voco-setup__intro').innerText(), 'Your voice, ready.');
+    assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).isEnabled(), true);
+    assert.equal(await page.evaluate(() => window.store.getState().config.onboardingCompleted), false);
+    await shot('setup-ready-save-failed');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    assert.deepEqual((await saves()).at(-1), { onboardingCompleted: true });
+    results.push({ case: 'done-saves-again-after-a-failed-save', passed: true });
+
+    // A microphone choice that couldn't be saved says so where it was made and
+    // never stands in the way of a voice test that passes.
+    await page.goto(origin + '/app-microphone-check?' + new URLSearchParams({ config: JSON.stringify({ onboardingCompleted: false, englishSpelling: 'british', myWords: [] }) }));
+    await page.waitForFunction(() => window.store?.getState().availableDevices.length === 1);
+    await page.getByRole('button', { name: 'Change microphone', exact: true }).click();
+    await page.evaluate(() => { window.failNextSave = true; });
+    await page.getByRole('combobox', { name: 'Microphone', exact: true }).click();
+    await page.getByRole('option', { name: 'Mic A' }).click();
+    await page.getByRole('alert').filter({ hasText: 'No space left on device' }).waitFor();
+    await page.getByRole('button', { name: 'Back to test', exact: true }).click();
+    await page.evaluate(() => {
+        window.store.getState().setDictationPurpose('onboarding');
+        window.store.getState().setOnboardingTestPassed(true);
+    });
+    await page.getByRole('heading', { name: 'VOCO heard you.' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Continue', exact: true }).isEnabled(), true);
+    results.push({ case: 'a-failed-microphone-save-never-blocks-the-test', passed: true });
+
     // Skip saves nothing, and the last screen says where My words is for later.
     await load();
     await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
