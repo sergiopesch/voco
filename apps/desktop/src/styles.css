@@ -910,6 +910,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; }
 .voco-portal-setup__done .voco-status-mark { flex: none; margin-top: 2px; }
 .voco-portal-setup__problem { margin: 0; color: var(--voco-error); line-height: 1.5; }
 .voco-setup__microphone .voco-preferences__disclosure > summary { padding: 10px 0; font-size: 13px; }
+.voco-setup__microphone .voco-preferences__disclosure > p { margin-inline: 0; }
 /* Keep the completion action painted while its scroll container is resized. */
 .voco-panel[data-surface="onboarding"] .voco-setup__actions .voco-button--primary { -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (max-width: 700px) { .voco-setup__devices { grid-template-columns: 1fr; gap: 10px; } }

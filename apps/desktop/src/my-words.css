@@ -189,8 +189,7 @@
 }
 .voco-taught__forget:hover:not(:disabled) { background: #ffffff14; color: var(--voco-text); }
 .voco-taught__forget:disabled { opacity: .5; cursor: default; }
-.voco-my-words__help p { margin: 0; padding: 0 20px 14px; color: var(--preferences-muted); font-size: 14px; line-height: 1.55; }
-.voco-my-words__help p:first-of-type { padding-top: 14px; }
+.voco-my-words__help p { color: var(--preferences-muted); font-size: 14px; line-height: 1.55; }
 .voco-preferences .voco-my-words .voco-preferences__disclosure { border: 1px solid var(--preferences-line); border-radius: 14px; }
 
 /* The smallest window keeps the name card, Continue and Skip without scrolling. */
