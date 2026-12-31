@@ -551,7 +551,8 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
                 self.assertNotIn(refusal.encode(),output)
 
     def test_the_wait_for_another_programs_lock_is_said(self):
-        # Behind the display APT waits without a word.
+        # Behind the display APT waits without a word, and its error after two
+        # minutes doesn't name the program.
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder)
             (root/'sudo').write_text('#!/bin/bash\nif [[ "$1" == -v || "$1" == -n ]]; then exit 0; fi\nexec "$@"\n')
@@ -560,22 +561,26 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
                 path.chmod(0o755)
             env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
-            for locked in (True,False):
-                body=f'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_dpkg_locked() {{ {str(locked).lower()}; }}\nvoco_run_apt /synthetic.deb\n'
+            said='Waiting for another program to finish installing software'
+            for holder in ('printf unattended-upgr','true','false'):
+                body=f'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_dpkg_lock_holder() {{ {holder}; }}\nvoco_run_apt /synthetic.deb\n'
                 code,output=terminal(['bash','-c',PREFIX+body],env)
                 self.assertEqual(code,0,output.decode(errors='replace'))
-                self.assertEqual(b'Waiting for another program to finish installing software.' in output,locked,output)
-            # The lock is root's, but any account can see that a program holds it.
+                expected={'printf unattended-upgr':said+': unattended-upgr.','true':said+'.'}.get(holder)
+                self.assertEqual((expected or said).encode() in output,bool(expected),output)
+            # The lock is root's, but any account can see which program holds it.
             lock=root/'lock-frontend'
-            def locked():
-                return subprocess.run(['bash','-c',PREFIX+'\nvoco_dpkg_locked "$1"\n','fixture',str(lock)],
-                                      env=env,capture_output=True,timeout=5).returncode==0
-            self.assertFalse(locked())
+            def holder():
+                run=subprocess.run(['bash','-c',PREFIX+'\nvoco_dpkg_lock_holder "$1"\n','fixture',str(lock)],
+                                   env=env,capture_output=True,text=True,timeout=5)
+                self.assertEqual(run.stderr,'')
+                return run.stdout if run.returncode==0 else None
+            self.assertIsNone(holder())
             with lock.open('w') as held:
-                self.assertFalse(locked())
+                self.assertIsNone(holder())
                 fcntl.lockf(held,fcntl.LOCK_EX)
-                self.assertTrue(locked())
-            self.assertFalse(locked())
+                self.assertEqual(holder(),Path('/proc/self/comm').read_text().strip())
+            self.assertIsNone(holder())
 
     def test_sudo_rs_keeps_the_display_and_apt_never_reads_the_terminal(self):
         # sudo-rs runs a piped APT in the background of its pty, where the first

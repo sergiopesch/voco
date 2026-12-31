@@ -1311,9 +1311,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   Every `apt-get install` it runs waits up to two minutes for another program's
   lock (`DPkg::Lock::Timeout`), as the update helper's does: `apt-get` alone
   fails at once, and the verified download is lost. Behind the progress display
-  APT waits without a word, so the installer first says that it waits, and APT
-  and dpkg write English (`LC_ALL=C.UTF-8`): the display knows their routine
-  lines by that text, and any other line ends it.
+  APT waits without a word and never names the program that holds the lock, so
+  the installer first says that it waits, and for which program. APT and dpkg
+  write English there (`LC_ALL=C.UTF-8`): the display knows their routine lines
+  by that text, and any other line ends it.
   The person may go back to an earlier release (`--allow-downgrades`), and the
   installer says so before the download.
 - After setup succeeds, request one detached launch as the invoking desktop user;

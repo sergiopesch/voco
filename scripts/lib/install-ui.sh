@@ -828,12 +828,16 @@ voco_system_name() {
   printf '%s' "${name:-Your system}"
 }
 
-# Whether another program holds dpkg's lock. Only root can try the lock itself,
-# but the kernel lists each one held, by its file's inode, for anyone to read.
-voco_dpkg_locked() {
-  local inode
+# The program that holds dpkg's lock, by the name APT gives it; fails when none
+# does. Only root can try the lock itself, but the kernel lists each one held, by
+# its holder's process and its file's inode, for anyone to read.
+voco_dpkg_lock_holder() {
+  local inode lock pid
   inode=$(stat -c %i -- "${1:-/var/lib/dpkg/lock-frontend}" 2>/dev/null) || return 1
-  grep -q ":${inode} " /proc/locks 2>/dev/null
+  lock=$(grep -m 1 ":${inode} " /proc/locks 2>/dev/null) || return 1
+  read -r _ _ _ _ pid _ <<< "$lock"
+  # It may end at any moment, or be one this account can't look at.
+  LC_ALL=C tr -cd 'A-Za-z0-9 ._/+-' 2>/dev/null < "/proc/$pid/comm" || true
 }
 
 # Every APT run waits up to two minutes for another program's lock, such as an
@@ -841,7 +845,7 @@ voco_dpkg_locked() {
 # run may go back to an earlier release, which -y alone refuses. Behind the
 # display APT and dpkg write English, the text the display knows as routine.
 voco_run_apt() {
-  local result=0 sudo_rs=false
+  local result=0 sudo_rs=false holder
   local wrapper='exec 3>&1 1>&2; exec env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
   local -a statuses
@@ -876,8 +880,10 @@ voco_run_apt() {
     return $?
   fi
   voco_ui_release
-  # APT at -q=2 waits for the lock without a word.
-  if voco_dpkg_locked; then dim 'VOCO · Waiting for another program to finish installing software.'; fi
+  # APT at -q=2 waits for the lock without a word, and doesn't name its holder.
+  if holder=$(voco_dpkg_lock_holder); then
+    dim "VOCO · Waiting for another program to finish installing software${holder:+: $holder}."
+  fi
   # The APT renderer owns and clears its canvas, including prompt handoffs.
   [[ -n "$VOCO_INSTALL_LOG" ]] || VOCO_INSTALL_LOG=$(mktemp "${TMPDIR:-/tmp}/voco-install.XXXXXX.log")
   mkfifo -m 600 "$fifo"
