@@ -949,7 +949,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   toggled. Under a layout without the letter, such as Russian alone, the
   shortcut stays on the key it had. Never move it by the core keyboard
   mapping's events alone: a client that uses XKB gets none for a new keyboard.
-  The full-app `layout-change` case covers it.
+  Flush the moved grabs before the actor waits again: left in its buffer, the
+  windows kept the key of the layout before while the root had the new one, and
+  in GNOME, which delivers through the windows, neither key worked. The full-app `layout-change` case covers it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,

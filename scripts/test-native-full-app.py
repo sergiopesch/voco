@@ -76,7 +76,8 @@ layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
 to and back, then Russian. The shortcut must be the key that types d in the layout in
 use, and no other: a grab names a key by its number, and stayed on the key that typed d
-when VOCO started. Under Russian, which has no d, it must stay where it was. It
+when VOCO started. Under Russian, which has no d, it must stay where it was. Every
+top-level window must have the grab on the same key as the root before the press. It
 dictates nothing.
 Every other dictation case fails on IBus preedit or commit, a non-append field change, paste
 refusal or failure, a copied remainder, recovery or fallback capture, then checks the real
@@ -841,17 +842,20 @@ try:
         # in use; where that layout has no d, the key of a layout that has one.
         results = []
         def keyboard(*args):
-            subprocess.run(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-keyboard-layout.py'), *args], check=True)
+            said = subprocess.run(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-keyboard-layout.py'), *args],
+                                  check=True, capture_output=True, text=True).stdout.strip()
             pump(.5)
+            return said
         def press(key, layout, toggles):
             before = counts()
+            free = keyboard('free', str(key), '8') if toggles else ''
             # 64 is the left Alt. xdotool would switch to the first layout around each key.
             keyboard('press', '64', str(key))
             deadline = time.monotonic() + (3 if toggles else 1.5)
             while time.monotonic() < deadline and counts()['toggle_event_emitted'] == before['toggle_event_emitted']:
                 pump(.05)
             toggled = counts()['toggle_event_emitted'] > before['toggle_event_emitted']
-            results.append(dict(layout=layout, key=key, toggled=toggled, wanted=toggles))
+            results.append(dict(layout=layout, key=key, toggled=toggled, wanted=toggles, windows_without_it=free.split()))
             if toggled:
                 wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'capture under ' + layout)
                 pump(.8)
@@ -878,6 +882,9 @@ try:
         (root / 'evidence/layout-change.json').write_text(json.dumps(results, indent=2) + '\n')
         wrong = [r for r in results if r['toggled'] != r['wanted']]
         assert not wrong, 'The shortcut did not follow the keyboard layout: %r' % wrong
+        # GNOME delivers it through the grabs on the windows alone (super-key).
+        lagging = [r for r in results if r['windows_without_it']]
+        assert not lagging, 'The shortcut did not follow the keyboard layout on every window: %r' % lagging
         assert field.get_text() == other.get_text() == '', 'A key of the shortcut reached a field: %r' % field.get_text()
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])

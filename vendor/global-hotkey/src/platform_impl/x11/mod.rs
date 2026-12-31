@@ -567,6 +567,7 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
             .map_err(|_| "X11 output connection failed".to_string())?;
         let mut events_drained = false;
         let mut keyboard_changed = false;
+        let mut grabs_moved = false;
         for _ in 0..512 {
             let Some(event) = conn
                 .poll_for_event()
@@ -611,9 +612,11 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                 }
                 Event::CreateNotify(event) if event.parent == root => {
                     follow_top_level_window(&conn, &hotkeys, event.window, true);
+                    grabs_moved = true;
                 }
                 Event::ReparentNotify(event) if event.event == root => {
                     follow_top_level_window(&conn, &hotkeys, event.window, event.parent == root);
+                    grabs_moved = true;
                 }
                 Event::XkbNewKeyboardNotify(_)
                 | Event::XkbMapNotify(_)
@@ -625,6 +628,7 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         // Once for a burst: a new layout arrives as several events.
         if keyboard_changed {
             follow_keyboard(&conn, root, &mut hotkeys);
+            grabs_moved = true;
         }
 
         // Recheck the queue after draining wake bytes. A sender queues first,
@@ -659,8 +663,10 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
             Err(crossbeam_channel::TryRecvError::Empty) => {
                 // poll_for_event above drains x11rb's internal queue as well as
                 // the socket. Do not block merely because the raw fd is empty
-                // while an already-buffered X event remains unprocessed.
-                if events_drained {
+                // while an already-buffered X event remains unprocessed. Nor before
+                // the grabs moved above are on their way: the flush at the top
+                // of the loop sends them, and may buffer events as it writes.
+                if events_drained && !grabs_moved {
                     thread_rx
                         .wait(conn.stream().as_fd(), None)
                         .map_err(|_| "X11 event wait failed".to_string())?;
