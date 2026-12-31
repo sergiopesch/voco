@@ -640,6 +640,8 @@ pub fn paste() -> Result<Instant, PortalPasteError> {
     let connection = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
         .map_err(|error| PortalPasteError::NoMutation(error.to_string()))?;
     key(&connection, &session, KEY_LEFTSHIFT, true).map_err(|error| {
+        // GNOME can still take a press it didn't answer in time.
+        let _ = key(&connection, &session, KEY_LEFTSHIFT, false);
         PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
     })?;
     let uncertain = |error: String| {
