@@ -26,7 +26,7 @@ import {
 } from "@/lib/dictationSession";
 import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
-import { MICROPHONE_FAILED,microphoneFailure,recognitionFailure } from "@/lib/plainFailure";
+import { microphoneFailure,recognitionFailure,windowMicrophoneFailure } from "@/lib/plainFailure";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
 import type { useStore as appStore } from "@/store/useStore";
 import type { CursorDeliveryState,DesktopPasteStatus,DictationStatus } from "@/types";
@@ -205,10 +205,9 @@ export function createDictationRecording(env: DictationRecordingEnv) {
 
   /** What the person reads for a failure. The log gets the failure's own words
    * where these are others, or nobody could say later which one it was. */
-  function told(error: unknown, words: (error: unknown) => string): string {
+  function told(error: unknown, words: (error: unknown) => string, own = errorMessage(error)): string {
     const message = words(error);
-    const own = errorMessage(error);
-    if (message !== own) void logDictationFailure(error instanceof DOMException ? `${error.name}: ${own}` : own).catch(() => {});
+    if (message !== own) void logDictationFailure(own).catch(() => {});
     return message;
   }
 
@@ -672,12 +671,11 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       }
       setStatus("error");
       sessionRef.current = failSession(sessionRef.current);
-      // The browser engine's own message says neither what happened nor what to do.
-      const message = !(err instanceof DOMException) ? errorMessage(err) : told(err, () =>
-        err.name === "NotAllowedError" ? "Microphone access denied. Check system permissions, then try recording again."
-        : err.name === "NotFoundError" ? "No microphone found. Connect a microphone, then try recording again."
-        : err.name === "NotReadableError" ? "Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings."
-        : MICROPHONE_FAILED);
+      // An error with a name of its own is the browser engine's, whose message
+      // says neither what happened nor what to do. Not all are DOMExceptions.
+      const name = String((err as { name?: unknown } | null)?.name ?? "Error");
+      const message = name === "Error" ? errorMessage(err)
+        : told(err, () => windowMicrophoneFailure(name), `${name}: ${errorMessage(err)}`);
       setError(message);
       // A Say it check says why where it was asked.
       if (!localTest || onboardingTest) void showNotification(startFailureTitle, message).catch(() => {});

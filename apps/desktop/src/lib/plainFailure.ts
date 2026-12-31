@@ -33,7 +33,7 @@ const MICROPHONE_FAILURES: Record<string, string[]> = {
     "Native stop boundary was not acknowledged", "Native capture tail unconfirmed", "Native capture stop/drain deadline exceeded",
   ],
 };
-export const MICROPHONE_FAILED = "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings.";
+const MICROPHONE_FAILED = "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings.";
 
 // The speech worker's failures (speech_stream.rs). None says "try again": what
 // follows it in setup does.
@@ -56,6 +56,19 @@ export function microphoneFailure(error: unknown): string {
   return written(message)
     ?? Object.entries(MICROPHONE_FAILURES).find(([, reasons]) => reasons.includes(message))?.[0]
     ?? MICROPHONE_FAILED;
+}
+
+/** What a person reads when the browser engine, by its name for the error, opens
+ * no microphone for VOCO's window. With none connected WebKitGTK refuses even a
+ * request without constraints as an OverconstrainedError. */
+export function windowMicrophoneFailure(name: string): string {
+  switch (name) {
+    case "NotAllowedError": return "Microphone access denied. Check system permissions, then try recording again.";
+    case "NotFoundError":
+    case "OverconstrainedError": return "No microphone found. Connect a microphone, then try recording again.";
+    case "NotReadableError": return "Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings.";
+    default: return MICROPHONE_FAILED;
+  }
 }
 
 /** What a person reads when recognition fails. */

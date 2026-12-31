@@ -526,7 +526,9 @@ it.each([
 it.each([
   ["NotAllowedError", "The request is not allowed by the user agent or the platform in the current context.",
     "Microphone access denied. Check system permissions, then try recording again."],
-  ["NotFoundError", "Invalid constraint", "No microphone found. Connect a microphone, then try recording again."],
+  ["NotFoundError", "The object can not be found here.", "No microphone found. Connect a microphone, then try recording again."],
+  // What WebKitGTK answers with no microphone connected, however plainly it is asked. It is no DOMException.
+  ["OverconstrainedError", "Invalid constraint", "No microphone found. Connect a microphone, then try recording again."],
   ["NotReadableError", "Could not start audio source",
     "Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings."],
   // An error no name tells apart, in a sentence of the browser engine's.
@@ -536,7 +538,8 @@ it.each([
   const h = harness();
   h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
   vi.mocked(h.env.ensureAudioContext).mockResolvedValue({ sampleRate: 44100 } as AudioContext);
-  vi.mocked(h.env.openTracedMicrophoneStream).mockRejectedValue(new DOMException(browserWords, name));
+  vi.mocked(h.env.openTracedMicrophoneStream).mockRejectedValue(
+    name === "OverconstrainedError" ? { name, message: browserWords, constraint: "" } : new DOMException(browserWords, name));
   await h.startRecording();
   expect(h.setError).toHaveBeenLastCalledWith(words);
   expect(h.notify.mock.calls).toEqual([["Microphone could not start", words]]);
