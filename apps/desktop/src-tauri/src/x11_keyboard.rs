@@ -361,6 +361,41 @@ mod tests {
         assert_eq!(modifiers_held(), Some(false));
     }
 
+    /// The real server. A second connection plays the person, who holds
+    /// Control and copies just as words go out. Run as above, with a field
+    /// focused that must receive the words once and nothing else.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_copy_under_a_held_control_never_lands_from_a_real_server() {
+        const CONTROL_L: u32 = 0xffe3;
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let clipboard = |shell: &str| {
+            let mut command = std::process::Command::new("/bin/sh");
+            command
+                .args(["-c", shell])
+                .stderr(std::process::Stdio::null());
+            String::from_utf8(command.output().unwrap().stdout).unwrap()
+        };
+        clipboard("printf 'copied before' | xclip -selection clipboard >/dev/null");
+        check().unwrap();
+        let person = connect().expect("a second connection to the X server");
+        let [control] = person.keycodes([CONTROL_L]).expect("a Control key");
+        person.key(control, true).unwrap();
+        let copies = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            let found = clipboard("xclip -selection clipboard -o");
+            clipboard("printf 'copied since' | xclip -selection clipboard >/dev/null");
+            person.key(control, false).unwrap();
+            found
+        });
+        crate::insertion::desktop_paste("Typed after the copy.").unwrap();
+        // VOCO copies nothing until the person's copy is done.
+        assert_eq!(copies.join().unwrap(), "copied before");
+    }
+
     /// The real server. A second connection plays the window manager, which
     /// keeps the keyboard for a moment after Alt+Tab with no modifier down. Run
     /// as above, with a field focused that must receive the text once.
