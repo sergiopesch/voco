@@ -2112,8 +2112,20 @@ fn listen_for_plugin_shortcut(
             );
             eval_toggle_with_backend(&handle, "global_shortcut");
         })
-        .map_err(|e| format!("Failed to register global shortcut {chord}: {e}"))?;
+        .map_err(|error| refused_shortcut(chord, &error))?;
     Ok(())
+}
+
+/// Why `chord` can't be grabbed, for the Shortcut page. For a chord the desktop
+/// or another program holds, the library prints its own record of the shortcut.
+fn refused_shortcut(chord: &str, error: &tauri_plugin_global_shortcut::Error) -> String {
+    let error = error.to_string();
+    // The plugin hands on only the library's text.
+    if error.starts_with("HotKey already registered") {
+        format!("Your desktop or another program already uses {chord}. Choose another shortcut.")
+    } else {
+        format!("Failed to register global shortcut {chord}: {error}")
+    }
 }
 
 fn sync_global_shortcut_binding(
@@ -3660,6 +3672,23 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_shortcut_another_program_holds_is_explained_in_plain_words() {
+        let chord = "Ctrl+Alt+K";
+        let refusal = |error: global_hotkey::Error| refused_shortcut(chord, &error.into());
+        assert_eq!(
+            refusal(global_hotkey::Error::AlreadyRegistered(
+                chord.parse().unwrap()
+            )),
+            "Your desktop or another program already uses Ctrl+Alt+K. Choose another shortcut."
+        );
+        assert_eq!(
+            refusal(global_hotkey::Error::FailedToRegister("no server".into())),
+            "Failed to register global shortcut Ctrl+Alt+K: Unable to register hotkey: no server"
+        );
     }
 
     #[test]

@@ -223,7 +223,9 @@ To type a shortcut instead, press Esc, type it and choose **Apply shortcut**;
 Recording names the key you press rather than the symbol it types, so
 Ctrl+Shift+1 records as `Ctrl+Shift+1`, and a letter on a non-Latin layout as
 its Latin key. Keys your desktop already uses for something else, such as
-Super+L, don't reach VOCO, so they can't be recorded.
+Super+L, don't reach VOCO, so they can't be recorded. In an X11 session VOCO
+says when your desktop or another program holds the shortcut you typed, and
+keeps your earlier one.
 If your saved shortcut isn't valid, VOCO sets it back to `Super+X` and shows
 **Shortcut reset**. VOCO never changes a valid shortcut you saved.
 
