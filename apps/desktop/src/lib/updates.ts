@@ -206,7 +206,9 @@ export async function readCachedUpdateState(
   channel: UpdateChannel,
   currentVersion: string,
 ): Promise<UpdateCheckState | null> {
-  const cache = await loadCachedUpdateState();
+  // It only holds GitHub's last answer. One VOCO can't read counts as none, or
+  // it would stop every check to come: the next answer replaces it.
+  const cache = await loadCachedUpdateState().catch(() => null);
   if (!cache) {
     return null;
   }

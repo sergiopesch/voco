@@ -39,7 +39,8 @@ The directories that hold this data are 0700 and the files 0600, owned by you.
 VOCO refuses symbolic links and files that another account owns. It writes
 settings through a private temporary file and a rename, and opens journal files
 without following links and only when they have a single hard link. When a file
-can't be opened safely, VOCO reports it rather than using it. The login start
+can't be opened safely, VOCO reports it rather than using it; a kept release
+check it only asks for again. The login start
 entry's folder is the one exception: it is the desktop's shared startup folder,
 whose permissions VOCO leaves alone. The entry itself is 0600, written the same
 way, and VOCO replaces or removes it only when it is a regular file you own.
