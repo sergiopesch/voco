@@ -117,6 +117,10 @@ it, before DNF started. After a manual install, the checks in
    shortcut's letter where a QWERTY keyboard has it. If your layout puts it
    elsewhere, as Dvorak does, press that key, or bind a key of your own to
    `voco --toggle`.
+6. On X11, another program may already use the shortcut. Shortly after VOCO
+   starts it says **Your shortcut can't reach VOCO yet**. Choose another
+   shortcut in VOCO, or turn it off in the other program. With the snap, then
+   quit VOCO and open it again.
 
 If `voco --toggle` prints `Could not reach VOCO's private control socket`, VOCO
 isn't running in this desktop session. Open VOCO, then try again. To record key

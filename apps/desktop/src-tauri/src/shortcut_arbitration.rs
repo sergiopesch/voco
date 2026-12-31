@@ -151,6 +151,31 @@ impl ArbitrationPosts {
     }
 }
 
+/// The last answer to VOCO's own grab of the shortcut. X11 refuses it while
+/// another program holds the keys, and VOCO asks again every second, so the
+/// log gets each refusal once and not once a second.
+pub struct GrabAnswer {
+    refusal: Option<String>,
+}
+
+impl GrabAnswer {
+    pub const fn new() -> Self {
+        Self { refusal: None }
+    }
+
+    /// Keeps the answer, and returns a refusal that differs from the last one.
+    pub fn new_refusal(&mut self, answer: Result<(), String>) -> Option<String> {
+        let last = std::mem::replace(&mut self.refusal, answer.err());
+        self.refusal
+            .clone()
+            .filter(|refusal| last.as_ref() != Some(refusal))
+    }
+
+    pub fn is_refusal(&self) -> bool {
+        self.refusal.is_some()
+    }
+}
+
 pub fn admit_toggle(last: &AtomicI64, now: i64, debounce_ms: i64) -> bool {
     let mut observed = last.load(Ordering::SeqCst);
     loop {
@@ -825,5 +850,25 @@ mod tests {
             "an unchanged pass retries after 1 s"
         );
         assert!(!posts.should_post(2, true, 1_300));
+    }
+
+    #[test]
+    fn a_grab_refused_every_second_is_logged_once() {
+        let refused = |chord: &str| Err(format!("Failed to register global shortcut {chord}"));
+        let mut posts = ArbitrationPosts::default();
+        let mut grab = GrabAnswer::new();
+        let mut logged = Vec::from_iter(grab.new_refusal(refused("Super+X")));
+        // An hour of the listener's passes while another program holds the keys.
+        for now in (0..3_600_000).step_by(50) {
+            if posts.should_post(1, true, now) {
+                logged.extend(grab.new_refusal(refused("Super+X")));
+            }
+        }
+        assert_eq!(logged.len(), 1);
+        assert!(grab.is_refusal());
+        assert!(grab.new_refusal(refused("Alt+D")).is_some(), "other keys");
+        assert_eq!(grab.new_refusal(Ok(())), None);
+        assert!(!grab.is_refusal());
+        assert!(grab.new_refusal(refused("Alt+D")).is_some(), "refused anew");
     }
 }

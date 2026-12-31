@@ -146,6 +146,8 @@ static TRACE_MODES: LazyLock<(bool, bool)> = LazyLock::new(|| {
 static CONFIG_WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 static CONFIG_REVISION: AtomicU64 = AtomicU64::new(0);
 static REGISTERED_PLUGIN_SHORTCUT: Mutex<Option<PluginShortcut>> = Mutex::new(None);
+static GRAB_ANSWER: Mutex<shortcut_arbitration::GrabAnswer> =
+    Mutex::new(shortcut_arbitration::GrabAnswer::new());
 /// The binding version and the chord grabbed for it under VOCO's own Shift.
 static SHIFTED_PLUGIN_SHORTCUT: Mutex<Option<(u64, String)>> = Mutex::new(None);
 #[cfg(target_os = "linux")]
@@ -1723,11 +1725,8 @@ fn schedule_shortcut_arbitration(
             IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
         );
         let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
-        match result {
-            Ok(()) => {}
-            Err(error) => {
-                warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
-            }
+        if let Some(error) = new_grab_refusal(result) {
+            warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
         }
     });
 }
@@ -1759,7 +1758,8 @@ fn close_ibus_channel(app: &tauri::AppHandle) {
         is_wayland_session(),
         IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
     );
-    if let Err(error) = sync_global_shortcut_binding(app, &hotkey, enable_plugin) {
+    let result = sync_global_shortcut_binding(app, &hotkey, enable_plugin);
+    if let Some(error) = new_grab_refusal(result) {
         warn!("Could not bring back the global shortcut after closing the IBus channel: {error}");
     }
 }
@@ -2133,6 +2133,11 @@ fn sync_global_shortcut_binding(
     result
 }
 
+/// A refused grab the log doesn't have yet: VOCO asks again every second.
+fn new_grab_refusal(answer: Result<(), String>) -> Option<String> {
+    GRAB_ANSWER.lock().ok()?.new_refusal(answer)
+}
+
 fn bind_plugin_shortcut(
     app: &tauri::AppHandle,
     hotkey: &str,
@@ -2409,6 +2414,11 @@ fn start_socket_listener(app_handle: tauri::AppHandle) {
                         // each repeat while the chord is held (gnome_shortcut.rs).
                         #[cfg(target_os = "linux")]
                         if confinement::is_snap() {
+                            // The snap's own GNOME shortcut is Wayland's alone:
+                            // on X11 only a key the person bound runs this.
+                            if !is_wayland_session() {
+                                command_binding::note();
+                            }
                             if gnome_shortcut::note_command_press() {
                                 eval_toggle_with_backend(&handle, "socket");
                             } else {
@@ -2836,6 +2846,30 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
     }
 }
 
+/// Where another program holds the chord on X11, VOCO's grab is refused at
+/// startup and pressing it never reaches VOCO. Say so once, unless that program
+/// let go in the meantime, or the keys are the person's own for `voco --toggle`:
+/// their desktop holds those, and they work.
+#[cfg(target_os = "linux")]
+fn notify_refused_grab(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        let registered = REGISTERED_PLUGIN_SHORTCUT
+            .lock()
+            .is_ok_and(|binding| binding.is_some());
+        let refused = GRAB_ANSWER.lock().is_ok_and(|answer| answer.is_refusal());
+        if registered || !refused || command_binding::seen() {
+            return;
+        }
+        if let Ok(hotkey) = tray::current_hotkey(&app) {
+            send_notification(
+                "Your shortcut can't reach VOCO yet",
+                &panel_setup::refused_shortcut_detail(&hotkey),
+            );
+        }
+    });
+}
+
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
@@ -3166,12 +3200,15 @@ pub fn run() -> Result<(), String> {
             }
 
             // No IBus engine has answered yet, so only the session decides.
-            if let Err(e) = sync_global_shortcut_binding(
+            let result = sync_global_shortcut_binding(
                 &app_handle,
                 &hotkey,
                 should_register_shortcut_fallback(wayland_session, false),
-            ) {
+            );
+            if let Some(e) = new_grab_refusal(result) {
                 warn!("{e}");
+                #[cfg(target_os = "linux")]
+                notify_refused_grab(app_handle.clone());
             }
 
             if use_evdev_hotkey {

@@ -1008,6 +1008,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
   otherwise once a second, and the main-thread closure re-checks its inputs.
+  X11 refuses the grab while another program holds the keys: each of those tries
+  asks again, and the log gets a refusal once (`GrabAnswer`). Refused at startup
+  and still 20 s later, VOCO notifies once (`notify_refused_grab`), unless the
+  command has toggled VOCO: the keys may then be the person's own for it.
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll

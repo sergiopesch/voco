@@ -535,6 +535,11 @@ that desktop's shortcut with the route `desktop-binding`, available once the
 note exists, and the renderer then names no keys: the saved shortcut isn't
 the key the desktop bound.
 
+On X11 the server refuses VOCO's grab while another program holds the keys.
+VOCO asks again once a second, except in the snap, and logs the refusal once.
+If the grab was refused at startup and still is 20 seconds later, VOCO notifies
+once, unless that note exists.
+
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion and GNOME's keyboard shortcuts
 consume only the letter of a chord, so the focused app still sees its modifier
