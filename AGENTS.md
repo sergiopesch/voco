@@ -968,7 +968,9 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
-  otherwise once a second, and the main-thread closure re-checks its inputs.
+  otherwise once a second, and the main-thread closure re-checks its inputs. It
+  logs a failure once until it changes (`FallbackFailure`): another program that
+  holds the shortcut on X11 fails every pass alike.
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll

@@ -145,6 +145,8 @@ static CONFIG_REVISION: AtomicU64 = AtomicU64::new(0);
 static REGISTERED_PLUGIN_SHORTCUT: Mutex<Option<PluginShortcut>> = Mutex::new(None);
 /// The binding version and the chord grabbed for it under VOCO's own Shift.
 static SHIFTED_PLUGIN_SHORTCUT: Mutex<Option<(u64, String)>> = Mutex::new(None);
+static FALLBACK_FAILURE: Mutex<shortcut_arbitration::FallbackFailure> =
+    Mutex::new(shortcut_arbitration::FallbackFailure::new());
 #[cfg(target_os = "linux")]
 static EVDEV_WATCHED_PATHS: LazyLock<Mutex<std::collections::HashSet<std::path::PathBuf>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
@@ -1681,6 +1683,15 @@ fn should_register_shortcut_fallback(session_is_wayland: bool, consuming_context
     !session_is_wayland && !consuming_context
 }
 
+/// The failure of a try to register the fallback, unless the last one failed
+/// alike.
+fn new_fallback_failure(result: Result<(), String>) -> Option<String> {
+    FALLBACK_FAILURE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .changed(result)
+}
+
 fn schedule_shortcut_arbitration(
     app: &tauri::AppHandle,
     snapshot: &ConfigSnapshot,
@@ -1710,11 +1721,8 @@ fn schedule_shortcut_arbitration(
             IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
         );
         let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
-        match result {
-            Ok(()) => {}
-            Err(error) => {
-                warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
-            }
+        if let Some(error) = new_fallback_failure(result) {
+            warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
         }
     });
 }
@@ -3161,11 +3169,12 @@ pub fn run() -> Result<(), String> {
             }
 
             // No IBus engine has answered yet, so only the session decides.
-            if let Err(e) = sync_global_shortcut_binding(
+            let registered = sync_global_shortcut_binding(
                 &app_handle,
                 &hotkey,
                 should_register_shortcut_fallback(wayland_session, false),
-            ) {
+            );
+            if let Some(e) = new_fallback_failure(registered) {
                 warn!("{e}");
             }
 

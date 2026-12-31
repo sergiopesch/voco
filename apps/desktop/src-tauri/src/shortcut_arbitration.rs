@@ -129,6 +129,27 @@ impl ConsumingLease {
     }
 }
 
+/// What the last try to register the fallback failed with. A pass tries again
+/// each second, and another program that holds the shortcut fails every one of
+/// them alike, for as long as it runs.
+pub struct FallbackFailure(Option<String>);
+
+impl FallbackFailure {
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    /// The failure to log: one unlike the last try's.
+    pub fn changed(&mut self, result: Result<(), String>) -> Option<String> {
+        let failure = result.err();
+        if self.0 == failure {
+            return None;
+        }
+        self.0.clone_from(&failure);
+        failure
+    }
+}
+
 /// Fallback arbitration on the main thread is idempotent and re-checks its own
 /// inputs, so the listener posts it only when the configuration revision or the
 /// fallback decision changes, and otherwise once a second.
@@ -741,6 +762,24 @@ mod tests {
         assert!(!admit_toggle(&last, 1089, 90));
         assert!(admit_toggle(&last, 1090, 90));
         assert!(lease.suppresses_backend("evdev", 1090));
+    }
+
+    #[test]
+    fn a_failure_of_the_fallback_is_logged_once_until_it_changes() {
+        let held = |chord: &str| Err(format!("{chord} is held by another program"));
+        let mut failure = FallbackFailure::new();
+        // The start's try, and the pass each second while the program runs.
+        assert_eq!(failure.changed(held("Alt+D")), held("Alt+D").err());
+        for _ in 0..60 {
+            assert_eq!(failure.changed(held("Alt+D")), None);
+        }
+        // Another shortcut fails for its own reason.
+        assert_eq!(failure.changed(held("Super+X")), held("Super+X").err());
+        assert_eq!(failure.changed(held("Super+X")), None);
+        // Free again, and taken again later: that is news.
+        assert_eq!(failure.changed(Ok(())), None);
+        assert_eq!(failure.changed(Ok(())), None);
+        assert_eq!(failure.changed(held("Super+X")), held("Super+X").err());
     }
 
     #[test]
