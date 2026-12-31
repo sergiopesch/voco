@@ -595,12 +595,13 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
-    // The parser reads a key by its capital, and that of ı names the i key.
-    if hotkey.contains('ı') {
-        return Err(
-            "VOCO can't use the ı key in a shortcut, because its capital, I, names the i key. Choose another key."
-                .to_string(),
-        );
+    // The Turkish letters: the parser would take ı, whose capital is I, for
+    // the i key, and refuse İ without a reason.
+    let key = hotkey.rsplit('+').next().unwrap_or_default().trim();
+    if matches!(key, "ı" | "İ") {
+        return Err(format!(
+            "VOCO can't tell {key} from I in a shortcut. Choose another key."
+        ));
     }
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
@@ -3641,6 +3642,21 @@ mod tests {
                 "unsafe hotkey was not rejected: {hotkey}"
             );
         }
+    }
+
+    #[test]
+    fn the_turkish_i_letters_are_refused_as_the_key_alone() {
+        for hotkey in ["Ctrl+Alt+ı", "ctrl + alt + ı ", "Ctrl+Shift+İ"] {
+            assert!(
+                validate_dictation_hotkey(hotkey)
+                    .unwrap_err()
+                    .contains("from I in a shortcut"),
+                "{hotkey}"
+            );
+        }
+        // Typed on a Turkish keyboard, a modifier's name may have ı too.
+        assert!(validate_dictation_hotkey("Alt+Shıft+D").is_ok());
+        assert!(validate_dictation_hotkey("Ctrl+Alt+I").is_ok());
     }
 
     #[test]

@@ -51,10 +51,13 @@ keyboard's layouts comes into use: with Dvorak set after registration, the
 hotkey's own key did nothing and its letter reached the application, while the
 key marked with the old letter fired. The actor now reads the keyboard through
 XKB (`Layout`): a hotkey is the lowest key that types its symbol in the layout
-in use, else in any layout. For a letter that is the key that types it without
-Shift, since a Turkish keyboard has the capital I on its ı key, not its i key,
-where upstream looks for the capital on any level. Where no layout has it, as
-with Russian alone, a letter or a digit is its key on a US keyboard
+in use, else in any layout. For a letter that is the key that types it with the
+hotkey's own Shift: the small letter without Shift, the capital with it.
+Upstream looks for the capital on any level, and a Turkish keyboard has i on
+one key and I on another, its ı key. A hotkey with Shift beside the same one
+without it is that one's key (`typed_keysym`): VOCO adds it during a dictation,
+for a press that lands while it holds Shift itself. Where no layout has the
+symbol, as with Russian alone, a letter or a digit is its key on a US keyboard
 (`us_position`), where upstream refuses the hotkey. The core mapping decides
 only where XKB gives no map. It asks XKB for NewKeyboardNotify, MapNotify for
 key symbols and StateNotify for the layout in use alone, since a client that

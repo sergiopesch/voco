@@ -129,9 +129,9 @@ function shortcutKey(event: ShortcutKeyEvent): string {
   if (key === " ") return "Space";
   if (key.length !== 1) return key;
   if (PARSER_CHARACTERS.test(key)) return key.toUpperCase();
-  // Turkish ı is on its own key, and its capital would name the i key instead.
-  // Rust refuses it and says so.
-  if (key === "ı") return key;
+  // Turkish ı and İ are on two keys, and either's capital or code can name
+  // another key than the one pressed. Rust refuses both and says why.
+  if (key === "ı" || key === "İ") return key;
   // AltGr chose the character; the physical key alone is a different chord.
   // Call it on the event: React's getModifierState reads the event through `this`.
   if (!event.getModifierState("AltGraph")) {

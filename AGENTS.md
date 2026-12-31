@@ -1035,25 +1035,29 @@ and the update check. [The snap](#the-snap) lists its rules.
   are ignored, and unregistering removes them all. The full-app `super-key`
   case covers it with a stand-in that keeps Super the same way.
 - That grab names a key by its number, so on X11 the shortcut follows the
-  keyboard: it is the key that types its letter without Shift in the layout in
-  use, else in any of the keyboard's layouts, and the actor moves it there each
-  time the layout changes or another of its layouts comes into use
-  (`follow_keyboard` in the vendored global-hotkey). Found once, when VOCO
-  started, it stayed on the key that typed the letter then: with Dvorak set
-  afterwards, as a desktop's settings daemon does at login, the shortcut's own
-  key did nothing and typed its letter into the app, and the key marked with
-  the old letter toggled. Never look a letter up by its capital: a Turkish
-  keyboard has I on its ı key, not its i key, and Mongolian has X on its minus
-  key too. Settings refuses ı, whose capital the parser would read as the i
-  key; with Shift it types I, and no key event tells it from the i key of a US
-  keyboard. Where no layout has the letter or digit, as with Russian alone, it
-  is that letter's key on a US keyboard (`us_position`), which Settings records
-  by that name: refused there, no letter could be a shortcut. Never move it by
-  the core keyboard mapping's events alone: a client that uses XKB gets none
-  for a new keyboard. Flush the moved grabs before the actor waits again: left
-  in its buffer, the windows kept the key of the layout before while the root
-  had the new one, and in GNOME, which delivers through the windows, neither
-  key worked. The full-app `layout-change` case covers it.
+  keyboard: it is the key that types its letter, with Shift only when the
+  shortcut has Shift, in the layout in use, else in any of the keyboard's
+  layouts, and the actor moves it there each time the layout changes or another
+  of its layouts comes into use (`follow_keyboard` in the vendored
+  global-hotkey). Found once, when VOCO started, it stayed on the key that typed
+  the letter then: with Dvorak set afterwards, as a desktop's settings daemon
+  does at login, the shortcut's own key did nothing and typed its letter into
+  the app, and the key marked with the old letter toggled. Never look a letter
+  up by its capital on any level: Mongolian has X on its minus key too, and a
+  Turkish keyboard has i on one key and I, with Shift, on another, the ı key. So
+  there Ctrl+Alt+I is the i key and Ctrl+Shift+I the ı key, which Settings
+  records by those names: no key event tells the ı key with Shift from the i key
+  of a US keyboard. The chord VOCO adds for its own Shift during a dictation
+  stays on the shortcut's own key (`typed_keysym`), or a press to stop would be
+  lost. Settings refuses ı and İ, which the parser can't tell from I. Where no
+  layout has the letter or digit, as with Russian alone, it is that letter's key
+  on a US keyboard (`us_position`), which Settings records by that name: refused
+  there, no letter could be a shortcut. Never move it by the core keyboard
+  mapping's events alone: a client that uses XKB gets none for a new keyboard.
+  Flush the moved grabs before the actor waits again: left in its buffer, the
+  windows kept the key of the layout before while the root had the new one, and
+  in GNOME, which delivers through the windows, neither key worked. The full-app
+  `layout-change` case covers it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
