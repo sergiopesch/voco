@@ -1231,15 +1231,18 @@ fn shortcut_runtime_status(
     bridge_available: bool,
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
+    // Before the config lock, both: a companion check that isn't cached asks
+    // GNOME, and the tray's host is asked over the session bus.
+    let desktop_binding = desktop_binding();
+    let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
         hotkey: String::new(),
         route: None,
         state: "unknown",
-        detail: "Shortcut configuration is unavailable. Start dictation from the tray.",
+        detail: "Shortcut configuration is unavailable.",
         by_hand: login_start::compositor(),
+        tray_start,
     };
-    // Before the config lock: a companion check that isn't cached asks GNOME.
-    let desktop_binding = desktop_binding();
     // Match the writer's lock order and keep config/runtime observations within
     // one committed generation. This read never registers or arms a shortcut.
     let Ok(_guard) = CONFIG_WRITE_LOCK.lock() else {
@@ -1276,6 +1279,7 @@ fn shortcut_runtime_status(
         gnome_bound: gnome_shortcut_holds(&config.hotkey),
         desktop_binding,
         compositor: login_start::compositor(),
+        tray_start,
     })
 }
 
@@ -2848,6 +2852,20 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
     !panel::is_attached() && status_notifier_host_present() == Some(false)
+}
+
+#[cfg(target_os = "linux")]
+fn tray_starts_dictation() -> bool {
+    shortcut_readiness::tray_starts(
+        panel::is_attached(),
+        login_start::compositor(),
+        status_notifier_host_present,
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_starts_dictation() -> bool {
+    true
 }
 
 /// Without the companion or a StatusNotifier host, which stock Debian and

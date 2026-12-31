@@ -523,10 +523,11 @@ export function App() {
     if (!dismissInteractiveSurface()) return;
     await hideStatusOverlay().catch(() => {});
     // Once per launch, naming the shortcut only when it is verified to work.
-    if (prepareNotifiedRef.current) return;
-    prepareNotifiedRef.current = true;
     const hotkey = useStore.getState().config?.hotkey ?? DEFAULT_HOTKEY;
-    await showNotification("Ready to try dictation", shortcutPresentation(hotkey, runtimeDiagnostics?.shortcut).ready).catch(() => {});
+    const { ready } = shortcutPresentation(hotkey, runtimeDiagnostics?.shortcut, runtimeDiagnostics?.desktopInput);
+    if (!ready || prepareNotifiedRef.current) return;
+    prepareNotifiedRef.current = true;
+    await showNotification("Ready to try dictation", ready).catch(() => {});
   }, [dismissInteractiveSurface, runtimeDiagnostics]);
 
   useGlobalShortcut(

@@ -15,12 +15,11 @@ export const BIND_BY_HAND = {
 } as const;
 export type BindByHand = keyof typeof BIND_BY_HAND;
 
-function anyApp(byHand: BindByHand | null): string {
-  const how = byHand
+function bindStep(byHand: BindByHand | null): string {
+  return byHand
     ? `add ${BIND_BY_HAND[byHand].files.map(({ file, lines }) =>
       `${lines.length === 1 ? "a line" : "lines"} such as ${lines.join(" and ")} to ${file}`).join(", or ")}`
     : "assign the command voco --toggle to a shortcut in your desktop's keyboard settings";
-  return `To dictate into other apps, start dictation from the tray or ${how}.`;
 }
 
 /** What the person presses where only their desktop's binding reaches VOCO,
@@ -49,6 +48,14 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
   const desktopBinding = current.route === "desktop-binding";
   const keys = desktopBinding ? null : hotkey;
   const byHand = current.byHand ?? null;
+  // About the desktop, not the keys: it holds for a shortcut only just saved.
+  const trayStart = observation?.trayStart !== false;
+  const waitsFor = desktopInput?.shortcutWaitsFor;
+  const anyApp = !trayStart && waitsFor === "login"
+    ? `${desktopInput?.detail} Until then, you can ${bindStep(byHand)}.`
+    : `To dictate into other apps, ${trayStart ? "start dictation from the tray or " : ""}${bindStep(byHand)}.`;
+  const start = trayStart ? "Start dictation from the tray." : "Shortcut help says how to start dictation.";
+  const press = (key: string) => `Click where you want the text, then press ${key}. VOCO's bars move once it is listening.`;
   return {
     available,
     unavailable: current.state === "unavailable",
@@ -59,21 +66,26 @@ export function shortcutPresentation(hotkey: string, observation?: ShortcutDiagn
     instruction: desktopInput?.available === false
       ? `Desktop setup needed. ${desktopInput.detail}`
       : desktopBinding
-      ? available ? "Press your desktop's shortcut to dictate at your cursor." : "Start dictation from the tray."
+      ? available ? "Press your desktop's shortcut to dictate at your cursor." : start
       : available
       ? `Press ${hotkey} to dictate at your cursor.`
-      : `Shortcut configured: ${hotkey}. Start dictation from the tray.`,
-    /** The notice after Hide to tray: what starts a dictation now. */
-    ready: available
-      ? `Click where you want the text, then press ${keys ?? BOUND_KEY}. VOCO's bars move once it is listening.`
-      : "Click where you want the text, then choose Start dictation in the VOCO tray menu.",
+      : `Shortcut configured: ${hotkey}. ${start}`,
+    /** The notice after Hide to tray: what starts a dictation now. Null where
+     *  nothing does yet, which Rust's own notice says with what it waits for. */
+    ready: available ? press(keys ?? BOUND_KEY)
+      : trayStart ? "Click where you want the text, then choose Start dictation in the VOCO tray menu."
+      : waitsFor ? null
+      : press(BOUND_KEY),
     detail: current.detail,
     // Text is pasted into the focused app whichever route starts dictation.
     setup: current.state === "focus-required"
-      ? `The optional VOCO Dictation input source handles this shortcut only in supported text fields. ${anyApp(byHand)}`
-      : !available && !desktopBinding
-        ? anyApp(byHand)
-        : null,
+      ? `The optional VOCO Dictation input source handles this shortcut only in supported text fields. ${anyApp}`
+      : available
+      ? null
+      // The route's own detail already says how to bind a key.
+      : desktopBinding
+      ? trayStart ? "You can also start dictation from the tray." : null
+      : anyApp,
   };
 }
 
