@@ -1221,7 +1221,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   earlier entries until the user discards them: at most five, the oldest evicted
   by a sixth. Without a checkpoint dictation continues and notifies. The state
   home that holds it may be a link the user made, as to another volume; a link
-  another user made there, or any link inside it, is refused.
+  another user made there, or any link inside it, is refused, and so is a volume
+  that can't make the journal's folders 0700.
 
 ### Privacy and logs
 

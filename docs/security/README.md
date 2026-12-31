@@ -38,13 +38,14 @@ only network request is the [release check](#release-check); only
 The directories that hold this data are 0700 and the files 0600, owned by you.
 VOCO refuses symbolic links and files that another account owns. Above them,
 `$XDG_STATE_HOME` itself may be a symbolic link you made, as to another volume,
-except for debug audio. VOCO writes settings through a private temporary file
-and a rename, and opens journal files without following links and only when
-they have a single hard link. When a file can't be opened safely, VOCO reports
-it rather than using it. The login start entry's folder is the one exception:
-it is the desktop's shared startup folder, whose permissions VOCO leaves alone.
-The entry itself is 0600, written the same way, and VOCO replaces or removes it
-only when it is a regular file you own.
+except for debug audio. On a volume that can't keep these folders private, as
+FAT and exFAT usually can't, VOCO keeps no crash journal. VOCO writes settings
+through a private temporary file and a rename, and opens journal files without
+following links and only when they have a single hard link. When a file can't
+be opened safely, VOCO reports it rather than using it. The login start entry's
+folder is the one exception: it is the desktop's shared startup folder, whose
+permissions VOCO leaves alone. The entry itself is 0600, written the same way,
+and VOCO replaces or removes it only when it is a regular file you own.
 
 The crash journal and Review hold dictated text, in plain form, up to 256 KiB
 per entry. The opt-in logs hold timings and counters, with no dictated text,

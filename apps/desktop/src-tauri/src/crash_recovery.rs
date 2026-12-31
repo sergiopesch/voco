@@ -9,7 +9,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -87,6 +87,18 @@ fn open_root(root: &Path, user: u32) -> std::io::Result<File> {
     )
 }
 
+/// Whether a directory of ours is private, once `repair` has changed the loose
+/// mode it may have inherited from a umask. FAT and exFAT, as on a removable
+/// volume, accept that change and ignore it, so the mode is read again.
+fn made_private(directory: &File, repair: impl FnOnce(&File) -> std::io::Result<()>) -> bool {
+    let private = || {
+        directory
+            .metadata()
+            .is_ok_and(|metadata| metadata.mode() & 0o077 == 0)
+    };
+    private() || (repair(directory).is_ok() && private())
+}
+
 fn private_child(parent: &File, name: &CStr) -> Result<File, String> {
     // All child operations stay anchored to an open directory and never follow links.
     let made = unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) };
@@ -110,8 +122,9 @@ fn private_child(parent: &File, name: &CStr) -> Result<File, String> {
     if metadata.uid() != crate::browser_socket::effective_uid() {
         return Err("Recovery directory must be owned by you".into());
     }
-    // A directory we own may have inherited a loose umask; repair it in place.
-    if metadata.mode() & 0o077 != 0 && unsafe { libc::fchmod(file.as_raw_fd(), 0o700) } != 0 {
+    if !made_private(&file, |directory| {
+        directory.set_permissions(fs::Permissions::from_mode(0o700))
+    }) {
         return Err("Cannot make recovery directory private (0700)".into());
     }
     Ok(file)
@@ -476,7 +489,7 @@ pub async fn keep_crash_journal(id: String, epoch: u64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::fs::symlink;
     const ID: &str = "11111111-1111-1111-1111-111111111111";
     const OTHER: &str = "22222222-2222-2222-2222-222222222222";
     fn root() -> std::path::PathBuf {
@@ -740,6 +753,25 @@ mod tests {
         assert!(Journal::open(&link).is_err());
         fs::write(&target, b"").unwrap();
         assert!(Journal::open(&link).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_volume_that_ignores_permissions_keeps_no_journal() {
+        let root = root();
+        let set = |mode| fs::set_permissions(&root, fs::Permissions::from_mode(mode)).unwrap();
+        let directory = File::open(&root).unwrap();
+        let repair =
+            |directory: &File| directory.set_permissions(fs::Permissions::from_mode(0o700));
+        set(0o755);
+        assert!(!made_private(&directory, |_| Ok(())), "ignored, as on FAT");
+        assert!(!made_private(&directory, |_| Err(
+            std::io::ErrorKind::PermissionDenied.into()
+        )));
+        assert!(made_private(&directory, repair));
+        assert_eq!(directory.metadata().unwrap().mode() & 0o777, 0o700);
+        // One that is private already, as FAT mounted so, needs no change.
+        assert!(made_private(&directory, |_| unreachable!()));
         fs::remove_dir_all(root).unwrap();
     }
 
