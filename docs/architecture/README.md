@@ -480,7 +480,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held or went down under VOCO's Shift, the companion, Hyprland or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
@@ -831,8 +831,9 @@ GNOME to resume the device, about 10 ms. The paste keys then go out on that
 socket, each with its frame, between `start_emulating` and `stop_emulating`.
 Before Insert it reads the reported modifiers again, and when one other than
 its own Shift is down it releases Shift and returns `HeldBack`:
-`paste_transaction` keeps that `no-mutation`, where any other failure at the
-keys is uncertain, so the text stays pending.
+`paste_transaction` keeps that `no-mutation`, as it does any failure whose
+keyboard says it sent no Insert, so the text stays pending. A failure that may
+have sent it is uncertain.
 From GNOME 50 the same socket carries `ei_keyboard.modifiers` whenever the
 seat's modifier state changes, from any keyboard, so `modifiers_held` knows
 whether Shift, Control, Alt, Super or AltGr is down, and the paste's modifier

@@ -127,10 +127,6 @@ pub struct InsertionError {
     pub outcome: DeliveryOutcome,
     pub message: String,
     pub clipboard_changed: bool,
-    /// The keyboard held its paste keys back after the copy, having typed
-    /// nothing: the text stays pending, as after a wait for a modifier.
-    #[serde(skip)]
-    pub held_back: bool,
 }
 
 impl InsertionError {
@@ -139,7 +135,6 @@ impl InsertionError {
             outcome: DeliveryOutcome::Rejected,
             message: message.into(),
             clipboard_changed: false,
-            held_back: false,
         }
     }
 
@@ -148,7 +143,6 @@ impl InsertionError {
             outcome: DeliveryOutcome::NoMutation,
             message: message.into(),
             clipboard_changed: false,
-            held_back: false,
         }
     }
 
@@ -157,7 +151,6 @@ impl InsertionError {
             outcome: DeliveryOutcome::Uncertain,
             message: message.into(),
             clipboard_changed: false,
-            held_back: false,
         }
     }
 }
@@ -843,14 +836,13 @@ fn companion_asks_for_voco() -> Option<bool> {
 
 /// A companion that sent no Insert held the paste back: it refused, before its
 /// gesture or with a modifier down under its Shift, or never took the request.
-/// The text goes again, as after the portal's keyboard holds one back.
+/// The text goes again.
 #[cfg(target_os = "linux")]
 fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionError {
     match failure {
-        crate::panel::CompanionPasteError::NoMutation(message) => InsertionError {
-            held_back: true,
-            ..InsertionError::no_mutation(message)
-        },
+        crate::panel::CompanionPasteError::NoMutation(message) => {
+            InsertionError::no_mutation(message)
+        }
         crate::panel::CompanionPasteError::Uncertain(message) => InsertionError::uncertain(message),
     }
 }
@@ -860,10 +852,9 @@ fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionErr
 #[cfg(target_os = "linux")]
 fn hyprland_failure(failure: crate::hyprland_keys::PasteError) -> InsertionError {
     match failure {
-        crate::hyprland_keys::PasteError::NoMutation(message) => InsertionError {
-            held_back: true,
-            ..InsertionError::no_mutation(message)
-        },
+        crate::hyprland_keys::PasteError::NoMutation(message) => {
+            InsertionError::no_mutation(message)
+        }
         crate::hyprland_keys::PasteError::Uncertain(message) => InsertionError::uncertain(message),
     }
 }
@@ -891,11 +882,8 @@ fn send_paste_keys(
             })
             .map(Some)
             .map_err(|failure| match failure {
-                crate::virtual_keyboard::PasteError::HeldBack(message) => InsertionError {
-                    held_back: true,
-                    ..InsertionError::no_mutation(message)
-                },
-                crate::virtual_keyboard::PasteError::NoMutation(message) => {
+                crate::virtual_keyboard::PasteError::HeldBack(message)
+                | crate::virtual_keyboard::PasteError::NoMutation(message) => {
                     InsertionError::no_mutation(message)
                 }
                 crate::virtual_keyboard::PasteError::Uncertain(message) => {
@@ -925,13 +913,10 @@ fn send_paste_keys(
             crate::portal_keys::paste()
                 .map(Some)
                 .map_err(|failure| match failure {
-                    crate::portal_keys::PortalPasteError::NoMutation(message) => {
+                    crate::portal_keys::PortalPasteError::NoMutation(message)
+                    | crate::portal_keys::PortalPasteError::HeldBack(message) => {
                         InsertionError::no_mutation(message)
                     }
-                    crate::portal_keys::PortalPasteError::HeldBack(message) => InsertionError {
-                        held_back: true,
-                        ..InsertionError::no_mutation(message)
-                    },
                     crate::portal_keys::PortalPasteError::Uncertain(message) => {
                         InsertionError::uncertain(message)
                     }
@@ -943,13 +928,10 @@ fn send_paste_keys(
         PasteKeys::Xtest => crate::x11_keyboard::paste(x11_shortcut_held)
             .map(Some)
             .map_err(|failure| match failure {
-                crate::x11_keyboard::PasteError::NoMutation(message) => {
+                crate::x11_keyboard::PasteError::NoMutation(message)
+                | crate::x11_keyboard::PasteError::HeldBack(message) => {
                     InsertionError::no_mutation(message)
                 }
-                crate::x11_keyboard::PasteError::HeldBack(message) => InsertionError {
-                    held_back: true,
-                    ..InsertionError::no_mutation(message)
-                },
                 crate::x11_keyboard::PasteError::Uncertain(message) => {
                     InsertionError::uncertain(message)
                 }
@@ -1288,10 +1270,10 @@ fn paste_transaction<T>(
     let keys_started = Instant::now();
     let inserted = send_keys(&copied).map_err(|mut error| {
         error.clipboard_changed = true;
-        // A keyboard that says it sent no Insert, as one that saw a modifier
-        // go down under its Shift does, typed nothing: the text goes again
-        // once the modifier is up, as after the wait above.
-        if error.held_back {
+        // A keyboard that says it sent no Insert typed nothing, whether it
+        // can't type now or saw a modifier go down under its Shift: the text
+        // goes again, as after the wait above.
+        if error.outcome == DeliveryOutcome::NoMutation {
             return error;
         }
         // Otherwise the clipboard changed and some key may have gone out. No
@@ -1429,7 +1411,6 @@ fn owner_error(error: OwnerError, primary_changed: bool) -> InsertionError {
                 "{message} Text may have been partially delivered; automatic retry was stopped."
             ),
             clipboard_changed: true,
-            held_back: false,
         },
     }
 }
@@ -1931,7 +1912,7 @@ mod tests {
         .map(|_| ())
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
-        assert!(error.clipboard_changed && error.held_back);
+        assert!(error.clipboard_changed);
         assert_eq!(
             error.message,
             "Keyboard modifiers are held; no paste keys were sent."
@@ -1966,7 +1947,7 @@ mod tests {
             "VOCO's own keyboard types from now on.".into(),
         ));
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
-        assert!(error.clipboard_changed && error.held_back);
+        assert!(error.clipboard_changed);
         assert_eq!(error.message, "VOCO's own keyboard types from now on.");
         // Asked and silent, Hyprland may have sent the keys: never again.
         let error = paste(PasteError::Uncertain("Hyprland didn't say.".into()));
@@ -1974,50 +1955,26 @@ mod tests {
     }
 
     #[test]
-    fn keys_held_back_after_the_copy_keep_the_text_pending() {
+    fn only_keys_that_may_have_gone_out_end_the_typing() {
+        let paste = |failure: InsertionError| {
+            paste_transaction(|| Ok(()), || Ok(()), |_| Err(failure))
+                .map(|_| ())
+                .unwrap_err()
+        };
         // A keyboard that saw a modifier go down under its Shift sent no
-        // Insert: nothing typed, the clipboard changed, and no "uncertain".
-        let error = paste_transaction(
-            || Ok(()),
-            || Ok(()),
-            |_| {
-                Err(InsertionError {
-                    held_back: true,
-                    ..InsertionError::no_mutation("A modifier key went down.")
-                })
-            },
-        )
-        .map(|_| ())
-        .unwrap_err();
-        assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
-        assert!(error.clipboard_changed);
-        assert_eq!(error.message, "A modifier key went down.");
-        // Any other failure at the keys stays uncertain, whatever it claims.
-        let error = paste_transaction(
-            || Ok(()),
-            || Ok(()),
-            |_| Err(InsertionError::no_mutation("The keyboard refused.")),
-        )
-        .map(|_| ())
-        .unwrap_err();
-        assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
-    }
-
-    #[test]
-    fn failed_paste_after_copy_is_uncertain_even_if_paste_never_spawned() {
-        let mut clipboard = process_runner::command("/bin/cat");
-        let mut primary = process_runner::command("/bin/cat");
-        let mut paste = process_runner::command("/definitely-missing-voco-test-helper");
-        let error = clipboard_transaction(
-            "transcript",
-            &mut clipboard,
-            &mut primary,
-            || Ok(()),
-            || run_helper(&mut paste, None, Duration::from_secs(5)),
-        )
-        .unwrap_err();
+        // Insert, and one that says it can't type sent no key: nothing typed,
+        // though the clipboard changed.
+        for message in ["A modifier key went down.", "There is no X server."] {
+            let error = paste(InsertionError::no_mutation(message));
+            assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+            assert!(error.clipboard_changed);
+            assert_eq!(error.message, message);
+        }
+        // A key that may have gone out is never followed by the same text.
+        let error = paste(InsertionError::uncertain("The keyboard stopped."));
         assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
         assert!(error.clipboard_changed);
+        assert!(error.message.contains("to avoid duplicates"));
     }
 
     #[test]
