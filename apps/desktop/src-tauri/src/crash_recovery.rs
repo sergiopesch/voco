@@ -1129,4 +1129,71 @@ mod tests {
         assert!(journal.read(ACTIVE).is_none());
         fs::remove_dir_all(root).unwrap();
     }
+
+    /// The next test's child: a dictation with words, and VOCO's own signal
+    /// thread waiting.
+    #[test]
+    fn signalled_child() {
+        let Some(root) = std::env::var_os("VOCO_JOURNAL_SIGNAL_FIXTURE") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        initialize(&root).unwrap();
+        let mut state = state();
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Not typed yet".into()).unwrap();
+        drop(state);
+        crate::install_socket_cleanup_signal_handler();
+        fs::write(root.join("ready"), b"ready").unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+
+    #[test]
+    fn a_signal_that_ends_voco_leaves_the_words_for_review_at_once() {
+        use std::os::unix::process::CommandExt;
+        let root = root();
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "crash_recovery::tests::signalled_child",
+                "--nocapture",
+            ])
+            .env("VOCO_JOURNAL_SIGNAL_FIXTURE", &root)
+            .stdout(std::process::Stdio::null());
+        // VOCO blocks the signal before its first thread starts. The test harness
+        // has threads by then, so its child starts with it blocked.
+        // SAFETY: both calls are async-signal-safe, and the set is initialized.
+        unsafe {
+            command.pre_exec(|| {
+                let mut signals = std::mem::zeroed::<libc::sigset_t>();
+                libc::sigaddset(&mut signals, libc::SIGTERM);
+                libc::sigprocmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+                Ok(())
+            });
+        }
+        let mut child = command.spawn().unwrap();
+        let wait = |seconds, done: &mut dyn FnMut() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+            while !done() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        wait(20, &mut || root.join("ready").exists());
+        // SAFETY: a signal to this test's own child, which is not reaped yet.
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+        // A sign-out doesn't wait for a Stop, so VOCO doesn't either.
+        wait(5, &mut || child.try_wait().unwrap().is_some());
+        // Does nothing to a child the signal has ended.
+        child.kill().unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(status.code(), Some(128 + libc::SIGTERM));
+        let journal = Journal::open(&root).unwrap();
+        assert_eq!(journal.recovered.len(), 1);
+        assert_eq!(journal.recovered[0].text, "Not typed yet");
+        fs::remove_dir_all(root).unwrap();
+    }
 }
