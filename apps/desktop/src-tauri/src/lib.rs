@@ -18,6 +18,8 @@ mod desktop_notifications;
 mod desktop_session;
 mod digest_hex;
 #[cfg(target_os = "linux")]
+mod graphics;
+#[cfg(target_os = "linux")]
 mod hotkey_state;
 mod hotkey_trace;
 #[cfg(target_os = "linux")]
@@ -2933,6 +2935,8 @@ pub fn run() -> Result<(), String> {
         .init();
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
+    #[cfg(target_os = "linux")]
+    graphics::draw_without_opengl_where_no_card_helps();
 
     #[cfg(target_os = "linux")]
     if is_wayland_session() {

@@ -187,6 +187,15 @@ now and then the one Settings asked for. The full-app `launcher` case covers
 the window, with the harness sending the window manager's answers, and the
 native-capture renderer suite what the renderer remembers.
 
+Without a graphics card, as in most virtual machines, WebKit's OpenGL runs on
+the processor, and the first picture of each window came seconds late, at the
+size the window had before. VOCO turns WebKit's OpenGL off there
+(`graphics.rs`), with `WEBKIT_DISABLE_COMPOSITING_MODE` before GTK starts:
+changing WebKit's setting on the running view crashed its web process. To see
+VOCO in a virtual machine as a graphics card draws it, start it with that
+variable set to 0. The blur behind the glass needs OpenGL; nothing else on a
+page may.
+
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain
 differs. `.editorconfig` sets the formatting basics. Keep Vite 8 and the React plugin 6
