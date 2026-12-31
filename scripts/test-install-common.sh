@@ -45,6 +45,11 @@ printf 'apt-get\t%s\n' "$*" >> "${MOCK_PACKAGE_LOG:?}"
 if [[ "${MOCK_APT_EXIT:-0}" != "0" ]]; then
   exit "${MOCK_APT_EXIT}"
 fi
+# APT 2.8, 3.0 and 3.2 can't reinstall a release that isn't configured yet.
+if [[ " $* " == *" --reinstall "* ]] && grep -Eqs "^install ok (unpacked|half-configured)" "${MOCK_PACKAGE_STATE:?}"; then
+  echo "E: Internal Error, No file name for voco:amd64" >&2
+  exit 100
+fi
 case "${MOCK_APT_OUTCOME:-installed}" in
   installed)
     printf 'install ok installed\t%s\t%s\n' \
@@ -98,12 +103,29 @@ for session in x11 wayland; do
   export XDG_SESSION_TYPE="$session"
   voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
     fail "APT install was rejected: ${VOCO_INSTALL_ERROR}"
-  # --reinstall, or APT leaves a broken installation of this release as it is.
-  grep -Fxq $'apt-get\tinstall --reinstall -y -- '"${MOCK_DEB}" "${MOCK_PACKAGE_LOG}" ||
-    fail "installer did not ask APT to resolve exactly the local package, reinstalling it"
+  grep -Fxq $'apt-get\tinstall -y -- '"${MOCK_DEB}" "${MOCK_PACKAGE_LOG}" ||
+    fail "installer did not ask APT to resolve exactly the local package"
   if grep -q '^dpkg\s' "${MOCK_PACKAGE_LOG}"; then
     fail "installer bypassed APT dependency resolution"
   fi
+done
+
+# APT calls an installed release done, whatever its files, and one whose
+# reinstallation was cut off too: only --reinstall puts the files back. A release
+# that is unpacked and not configured yet is finished by a plain install.
+for recorded in 'install ok installed|2026.0.20|install' \
+  "install ok installed|${MOCK_EXPECTED_VERSION}|install --reinstall" \
+  "install ok unpacked|${MOCK_EXPECTED_VERSION}|install" \
+  "install ok half-configured|${MOCK_EXPECTED_VERSION}|install" \
+  'install reinstreq half-installed|2026.0.20|install' \
+  "install reinstreq half-installed|${MOCK_EXPECTED_VERSION}|install --reinstall"; do
+  reset_mock_package_case
+  IFS='|' read -r status version action <<< "${recorded}"
+  printf '%s\t%s\t%s\n' "${status}" "${version}" "${MOCK_EXPECTED_ARCHITECTURE}" > "${MOCK_PACKAGE_STATE}"
+  voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
+    fail "APT install over '${status}' ${version} was rejected: ${VOCO_INSTALL_ERROR}"
+  grep -Fxq $'apt-get\t'"${action} -y -- ${MOCK_DEB}" "${MOCK_PACKAGE_LOG}" ||
+    fail "installer did not ask APT to ${action} over '${status}' ${version}"
 done
 
 for outcome in removed wrong-version wrong-architecture unpacked; do

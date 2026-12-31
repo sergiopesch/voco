@@ -1134,8 +1134,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   Give DNF the package's absolute path and never a `--` before it: Fedora 44's
   DNF 5 refuses that as an unknown argument and installs nothing.
   Over the same release the package is installed again, which repairs it:
-  `apt-get install --reinstall`, and `dnf reinstall` only then, because it
-  installs nothing where that release isn't installed.
+  `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
+  reinstall a release that is unpacked but not configured, as after a package's
+  script failed, and `dnf reinstall` installs nothing where that release isn't
+  installed. Decide again before APT's second run under sudo-rs.
 - What would make an installation pointless stops the installer before the
   download: a system VOCO can't run on, an account that may not use `sudo`, and
   VOCO's snap. Outside the person's own desktop session (root, SSH, a text

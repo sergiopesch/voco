@@ -834,15 +834,18 @@ voco_system_name() {
 }
 
 voco_run_apt() {
-  local result=0 sudo_rs=false
-  local wrapper='exec 3>&1 1>&2; exec apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 install --reinstall -y -- "$@"'
+  # The release to install, then its package.
+  local version="$1" result=0 sudo_rs=false
+  shift
+  local wrapper='exec 3>&1 1>&2; exec apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 "$@"'
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
   local -a statuses
+  voco_apt_action "$version"
   # Minimal systems use APT's own presentation until Python is installed. There
   # is never a download/install of a framework just to display progress.
   if [[ "$VOCO_TERMINAL_MOTION" != true || ! -t 0 ]] || ! command -v python3 >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install --reinstall -y -- "$@"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" -y -- "$@"
     return $?
   fi
   # sudo-rs, Ubuntu 26.04's sudo, runs a command whose output feeds a pipe in
@@ -854,7 +857,7 @@ voco_run_apt() {
   # the terminal, where it can ask.
   if sudo --version 2>/dev/null | grep -q '^sudo-rs'; then
     sudo_rs=true
-    wrapper='exec 3>&1 1>&2 </dev/null; exec env DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --reinstall -y -- "$@"'
+    wrapper='exec 3>&1 1>&2 </dev/null; exec env DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"'
   fi
   if ! sudo -n -v >/dev/null 2>&1; then
     voco_ui_release
@@ -863,9 +866,9 @@ voco_run_apt() {
   fi
   # Respect sudo policies that permit apt-get but not an exec wrapper. Do not ask
   # owners to broaden permissions just for presentation.
-  if ! sudo -n -l -- sh -c "$wrapper" voco-apt "$@" >/dev/null 2>&1; then
+  if ! sudo -n -l -- sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" -y -- "$@" >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install --reinstall -y -- "$@"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" -y -- "$@"
     return $?
   fi
   voco_ui_release
@@ -879,7 +882,7 @@ voco_run_apt() {
   # 3 AFTER sudo, with a fixed wrapper and separate arguments (never interpolation).
   voco_ui_apt_card
   VOCO_UI_APT_DRAWING=true
-  if sudo sh -c "$wrapper" voco-apt "$@" 2>&"$output_fd" |
+  if sudo sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" -y -- "$@" 2>&"$output_fd" |
       voco_apt_display "$VOCO_INSTALL_LOG" "$VOCO_UI_NO_MOTION" separate "${VERSION:-}" "$VOCO_UI_LINES" \
         "$VOCO_UI_APT_CARD" "$VOCO_UI_APT_SHINE" "${VOCO_UI_PLACE[14]:-}" "$VOCO_UI_UNPLACE" 4<&"$output_fd"; then
     result=0
@@ -893,7 +896,9 @@ voco_run_apt() {
   voco_ui_release
   if (( result != 0 )) && [[ "$sudo_rs" == true ]]; then
     dim 'VOCO · APT runs again here, where it can ask you.'
-    sudo apt-get install --reinstall -y -- "$@"
+    # The first run may have unpacked VOCO, which changes what APT must do.
+    voco_apt_action "$version"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" -y -- "$@"
     result=$?
   fi
   if (( result != 0 )); then

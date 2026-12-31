@@ -43,9 +43,9 @@ def main():
                 subprocess.run(['dpkg-deb','--root-owner-group','--build',str(stage),str(deb)],check=True,stdout=subprocess.DEVNULL)
                 env={**os.environ,'TERM':'xterm-256color','TMPDIR':str(root),'XDG_CURRENT_DESKTOP':''}
                 env.pop('NO_COLOR',None)
-                body='\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt "$1"\n'
+                body='\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt "$1" "$2"\n'
                 reply=(b'Fixture confirmation (type yes): ',b'yes\n') if version==1 else (b'[default=N] ?',b'N\n')
-                code,output=module.terminal(['bash','-c',PREFIX+body,'fixture',str(deb)],env,reply=reply,timeout=30)
+                code,output=module.terminal(['bash','-c',PREFIX+body,'fixture',str(version),str(deb)],env,reply=reply,timeout=30)
                 print(output.decode(errors='replace'),flush=True)
                 if code:
                     raise SystemExit(f'APT fixture {version} failed: {code}')

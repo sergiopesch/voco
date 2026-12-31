@@ -373,7 +373,7 @@ exit "$FIXTURE_EXIT"
                     path.chmod(0o755)
                 env = {**os.environ, 'TMPDIR': folder, 'PATH': folder+':'+os.environ['PATH'], 'TERM':'xterm-256color', 'FIXTURE_EXIT':str(outcome)}
                 env.pop('NO_COLOR', None)
-                body = '\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'
+                body = '\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'
                 code, output = terminal(['bash','-c',PREFIX+body], env, reply=(b'Fixture choice [y/N]: ', b'yes\n'))
                 self.assertEqual(code, outcome, output.decode(errors='replace'))
                 self.assertIn(b'Choice accepted', output)
@@ -485,9 +485,9 @@ voco_ui_pause
             sudo.chmod(0o755)
             env={**os.environ,'PATH':folder+':'+os.environ['PATH'],'TMPDIR':folder,'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
-            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'],env)
             self.assertEqual(code,0,output)
-            self.assertIn(b'ORDINARY APT: apt-get install --reinstall -y -- /synthetic.deb',output)
+            self.assertIn(b'ORDINARY APT: apt-get install -y -- /synthetic.deb',output)
 
     def test_sudo_rs_keeps_the_display_and_apt_never_reads_the_terminal(self):
         # sudo-rs runs a piped APT in the background of its pty, where the first
@@ -507,7 +507,7 @@ printf 'Unpacking voco (test) ...\n'
                 path.chmod(0o755)
             env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
-            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'],env)
             self.assertEqual(code,0,output.decode(errors='replace'))
             self.assertIn(b'Setting up VOCO.',output)
             self.assertNotIn(b'Unpacking voco (test)',output)
@@ -519,8 +519,18 @@ printf 'Unpacking voco (test) ...\n'
             root=Path(folder)
             (root/'sudo').write_text('#!/bin/bash\n[[ "$1" == --version ]] && { echo "sudo-rs 0.2.13-0ubuntu1.2"; exit 0; }\n'
                                      'if [[ "$1" == -v || "$1" == -n ]]; then exit 0; fi\nexec "$@"\n')
+            (root/'dpkg-query').write_text('#!/bin/bash\ncat "$TMPDIR/state"\n')
+            # This release is installed, and the first run leaves it unpacked: APT
+            # reinstalls the one and can't reinstall the other.
+            (root/'state').write_text('install ok installed\t2\tamd64\n')
             (root/'apt-get').write_text('''#!/bin/bash
-[[ -t 0 ]] || { printf 'pmstatus:voco:20:Unpacking voco\n' >&3; exit 100; }
+if [[ ! -t 0 ]]; then
+  [[ " $* " == *" install --reinstall -y -- /synthetic.deb " ]] || exit 66
+  printf 'install ok half-configured\t2\tamd64\n' > "$TMPDIR/state"
+  printf 'pmstatus:voco:20:Unpacking voco\n' >&3
+  exit 100
+fi
+[[ "$*" == "install -y -- /synthetic.deb" ]] || { echo 'E: Internal Error, No file name for voco:amd64'; exit 100; }
 printf 'Fixture choice [y/N]: '
 read -r answer
 [[ "$answer" == yes ]] || exit 55
@@ -530,7 +540,7 @@ printf '\nChoice accepted\n'
                 path.chmod(0o755)
             env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color'}
             env.pop('NO_COLOR',None)
-            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env,
+            code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt 2 /synthetic.deb\n'],env,
                                  reply=(b'Fixture choice [y/N]: ',b'yes\n'))
             self.assertEqual(code,0,output.decode(errors='replace'))
             self.assertIn(b'APT runs again here, where it can ask you.',output)

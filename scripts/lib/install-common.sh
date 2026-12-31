@@ -38,6 +38,20 @@ voco_verify_installed_package() {
   return 0
 }
 
+voco_apt_action() {
+  # A plain install leaves the files of a release that is installed already as they
+  # are, and one whose reinstallation was cut off as broken as it is, and reports
+  # success: --reinstall puts them back. But APT can't reinstall a release that is
+  # unpacked and not configured yet, as after a package's script failed. A plain
+  # install finishes that one.
+  local package_record
+  VOCO_APT_ACTION=(install)
+  package_record="$(LC_ALL=C dpkg-query -W -f='${Status}\t${Version}\t${Architecture}\n' voco 2>/dev/null)" || return 0
+  case "${package_record}" in
+    $'install ok installed\t'"$1"$'\t'* | $'install reinstreq half-installed\t'"$1"$'\t'*) VOCO_APT_ACTION+=(--reinstall) ;;
+  esac
+}
+
 voco_install_deb_package() {
   local deb_file="$1"
   local expected_version="$2"
@@ -47,11 +61,9 @@ voco_install_deb_package() {
   VOCO_INSTALL_ERROR=""
   deb_file="$(realpath -- "${deb_file}")" || return 1
   packages=("${deb_file}")
-  # --reinstall changes only what APT does when this release is installed already:
-  # it puts the package's files back, where a plain install leaves a broken
-  # installation as it is and reports success.
-  local -a install_command=(sudo apt-get install --reinstall -y --)
-  if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt); fi
+  voco_apt_action "${expected_version}"
+  local -a install_command=(sudo apt-get "${VOCO_APT_ACTION[@]}" -y --)
+  if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt "${expected_version}"); fi
   if ! "${install_command[@]}" "${packages[@]}"; then
     VOCO_INSTALL_ERROR="APT could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
     return 1
