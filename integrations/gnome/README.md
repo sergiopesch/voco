@@ -65,7 +65,7 @@ date; setup then turns the new one on if needed and reports `restart`.
 | Status | Meaning | Exit status |
 | --- | --- | --- |
 | `active` | Loaded and current. | 0 |
-| `other-desktop`, `unsupported` | Not GNOME, or a GNOME other than 46, 48, 50 or 51. VOCO uses its tray. | 0 |
+| `other-desktop`, `unsupported` | Not GNOME, or a GNOME other than 46, 48, 50 or 51. VOCO uses its tray where the desktop shows one. | 0 |
 | `disabled`, `restart` | Off, or turned on or upgraded but not loaded yet. | 2 |
 | `missing`, `blocked`, `error`, `pending`, `unavailable` | Files missing, extensions off or forbidden, a load failure, activation in progress, or no answer. The message says which. | 2 |
 

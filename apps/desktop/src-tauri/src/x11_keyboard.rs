@@ -1,12 +1,11 @@
 //! X11 paste keys through the XTEST extension, on VOCO's own connection to the
 //! X server.
 //!
-//! One connection per process: the first paste, check or modifier read opens
-//! it, and an error drops it so the next one opens another. The connection
-//! that sends the keys also reads which modifiers are down, so the gesture
-//! reads them once more just before Insert, as VOCO's other keyboards do. A
-//! helper program that sends both keys in one run can't, and costs a program
-//! start for each paste.
+//! One connection per process: its first use opens it, and an error drops it so
+//! the next use opens another. The connection that sends the keys also reads
+//! which modifiers are down, so the gesture reads them once more just before
+//! Insert, as VOCO's other keyboards do. A helper program that sends both keys
+//! in one run can't, and costs a program start for each paste.
 //!
 //! XTEST keys are the server's own input: they reach whichever window has the
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
