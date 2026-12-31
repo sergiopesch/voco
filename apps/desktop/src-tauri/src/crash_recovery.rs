@@ -355,9 +355,12 @@ impl State {
 
     fn close(&mut self) {
         self.closed = true;
+        // An entry still here belongs to a dictation that Quit VOCO or a
+        // signal is ending without its Stop. Nothing can paste or copy its
+        // words now, and a logout must not wait for a Stop, so they are kept
+        // for Review. A dictation that ended deleted its entry before this.
         if let Some(journal) = self.journal.as_mut() {
-            journal.active = None;
-            if let Err(error) = journal.remove(ACTIVE) {
+            if let Err(error) = journal.recover_active() {
                 log::warn!("Crash journal cleanup failed: {error}");
             }
         }
@@ -531,9 +534,39 @@ mod tests {
         journal
             .update(OTHER, 1, "Clean exit fixture".into())
             .unwrap();
+        // The dictation ended before VOCO did.
+        state.finish(OTHER, 0).unwrap();
         state.close();
         assert!(state.current(0).is_err());
         assert!(Journal::open(&root).unwrap().recovered.is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_exit_during_a_dictation_keeps_its_text_for_review() {
+        let root = root();
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal
+            .update(ID, 1, "Unfinished at quit fixture".into())
+            .unwrap();
+        state.close();
+        assert!(state.current(0).is_err());
+        // Kept before the process ends, not left for the next start to find.
+        let journal = state.journal().unwrap();
+        assert!(journal.active.is_none() && journal.read(ACTIVE).is_none());
+        assert_eq!(journal.recovered[0].text, "Unfinished at quit fixture");
+        let reopened = Journal::open(&root).unwrap();
+        assert_eq!(reopened.recovered.len(), 1);
+        assert_eq!(reopened.recovered[0].id, ID);
+        // A dictation that had recognized nothing leaves nothing.
+        let mut state = opened(&root);
+        state.current(0).unwrap().begin(OTHER.into()).unwrap();
+        state.close();
+        let journal = state.journal().unwrap();
+        assert!(journal.read(ACTIVE).is_none());
+        assert_eq!(journal.recovered.len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 

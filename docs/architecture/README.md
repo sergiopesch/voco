@@ -556,7 +556,9 @@ While you dictate, each new result updates a text-only journal in
 `$XDG_STATE_HOME/voco/crash-recovery`, owner-only and bounded to 256 KiB per
 entry. A normal finish deletes the entry. After an unexpected exit, the next
 start moves the unfinished entry to Review, which keeps up to five entries and
-evicts the oldest. Review opens only from VOCO's menu, in the tray or the GNOME
+evicts the oldest. A dictation still running when VOCO quits, from **Quit
+VOCO** or a signal such as a logout's, isn't stopped first, so nothing waits:
+its entry moves to Review too. Review opens only from VOCO's menu, in the tray or the GNOME
 panel. It lets you copy or discard each transcript, and never pastes or retries
 by itself. If the journal
 can't be created, dictation continues and VOCO notifies you.

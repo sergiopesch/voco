@@ -3248,6 +3248,105 @@ mod tests {
         assert!(!web_process_reload_allowed(&mut reloads, at(300)));
     }
 
+    #[cfg(target_os = "linux")]
+    const SIGNALLED_ID: &str = "11111111-1111-1111-1111-111111111111";
+
+    /// The next test's child: a dictation with words in its journal, and
+    /// VOCO's signal thread waiting.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn signalled_child() {
+        let Some(root) = std::env::var_os("VOCO_SIGNALLED_FIXTURE") else {
+            return;
+        };
+        let root = std::path::PathBuf::from(root);
+        crash_recovery::initialize(&root).unwrap();
+        tauri::async_runtime::block_on(async {
+            crash_recovery::begin_crash_journal(SIGNALLED_ID.into(), 0)
+                .await
+                .unwrap();
+            let text = "Synthetic words no app has yet.".to_string();
+            crash_recovery::update_crash_journal(SIGNALLED_ID.into(), 0, 1, text)
+                .await
+                .unwrap();
+        });
+        install_socket_cleanup_signal_handler();
+        std::fs::write(root.join("ready"), b"ready").unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_signal_that_ends_voco_during_a_dictation_keeps_its_text_for_review() {
+        use std::os::unix::fs::DirBuilderExt;
+        use std::os::unix::process::CommandExt;
+        let root = std::env::temp_dir().join(format!(
+            "voco-signalled-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "tests::signalled_child", "--nocapture"])
+            .env("VOCO_SIGNALLED_FIXTURE", &root)
+            .stdout(std::process::Stdio::null());
+        // VOCO blocks both signals before its first thread starts. The test
+        // harness has threads by then, so its child starts with them blocked.
+        // SAFETY: sigprocmask is async-signal-safe and the set is initialized.
+        unsafe {
+            command.pre_exec(|| {
+                let mut signals = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
+                libc::sigemptyset(signals.as_mut_ptr());
+                libc::sigaddset(signals.as_mut_ptr(), libc::SIGINT);
+                libc::sigaddset(signals.as_mut_ptr(), libc::SIGTERM);
+                libc::sigprocmask(libc::SIG_BLOCK, signals.as_ptr(), std::ptr::null_mut());
+                Ok(())
+            });
+        }
+        let mut child = command.spawn().unwrap();
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        while !root.join("ready").exists() && Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let ready = root.join("ready").exists();
+        // SAFETY: a signal to this test's own child, which is not reaped yet.
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+        // A logout must not wait for VOCO: the signal ends it at once.
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        // Does nothing to a child the signal already ended.
+        child.kill().unwrap();
+        let status = child.wait().unwrap();
+        assert!(ready, "the child did not save its synthetic checkpoint");
+        assert_eq!(
+            status.code(),
+            Some(128 + libc::SIGTERM),
+            "VOCO's signal thread did not end the child"
+        );
+        let journal = root.join("voco/crash-recovery");
+        assert!(!journal.join("active.json").exists());
+        let review: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(journal.join("recovered.json"))
+                .expect("the dictation's words were deleted, not kept for Review"),
+        )
+        .unwrap();
+        assert_eq!(review[0]["id"], SIGNALLED_ID);
+        assert_eq!(review[0]["text"], "Synthetic words no app has yet.");
+        assert_eq!(review.as_array().unwrap().len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn hotkey_trace_requires_explicit_opt_in() {
         assert_eq!(trace_modes(None, None), (false, false));
