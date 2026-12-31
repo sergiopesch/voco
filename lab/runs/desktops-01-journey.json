@@ -1,0 +1,8 @@
+{
+ "about": "A new person's whole journey on two desktops, to prove the scenario: the guided installer typed into the desktop's own terminal, this branch's package over it, setup on the screen, a restart, the tray or panel, the launcher and the popover, Settings in light and dark, then everyday use, stops and the lock screen.",
+ "defaults": {"scenarios": ["desktops_journey", "basics", "stops", "desktops_lock"], "minutes": 80, "setup": "none"},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland", "distro": "fedora44", "session": "wayland"},
+  {"name": "Ubuntu 24.04 Xfce X11", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce"}
+ ]
+}

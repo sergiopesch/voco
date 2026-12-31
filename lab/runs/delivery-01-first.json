@@ -1,0 +1,9 @@
+{
+ "about": "Where the words land, first round: exact text from a scripted worker into many apps, focus changes, the person's own keys, the clipboard with managers, hundreds of pastes, dictations back to back; X11 on Xfce and GNOME Wayland with and without the companion.",
+ "defaults": {"scenarios": ["delivery_pace", "delivery_hands", "delivery_focus", "delivery_clipboard", "delivery_pairs", "delivery_targets"], "minutes": 125},
+ "vms": [
+  {"name": "Ubuntu 24.04 Xfce X11", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce"},
+  {"name": "Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland",
+   "scenarios": ["delivery_pace", "delivery_hands", "delivery_focus", "delivery_clipboard", "delivery_pairs", "delivery_uinput", "delivery_targets"]}
+ ]
+}

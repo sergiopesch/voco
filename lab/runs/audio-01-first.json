@@ -1,0 +1,10 @@
+{
+ "about": "Audio round 1: sound servers restarted, killed and frozen, the microphone muted, suspended, switched and unplugged, sources of every rate, a ten-minute dictation, and a microphone chosen in Settings, on the oldest and the newest PipeWire.",
+ "defaults": {"minutes": 105},
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland",
+   "scenarios": ["audio_servers", "audio_source", "audio_formats", "audio_settings"]},
+  {"name": "Fedora 44 GNOME Wayland", "distro": "fedora44", "session": "wayland",
+   "scenarios": ["audio_formats", "audio_source", "audio_long", "audio_servers"]}
+ ]
+}

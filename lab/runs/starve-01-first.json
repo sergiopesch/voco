@@ -1,0 +1,11 @@
+{
+ "about": "Scarce processors, memory, disk and files, a first look: every processor busy, the speech worker frozen, killed and held back, the clock stepping, the kernel's memory killer, full and slow disks, limits on open files and tasks.",
+ "defaults": {"session": "wayland", "minutes": 95},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland, processors and the worker", "distro": "fedora44",
+   "scenarios": ["starve_kit", "starve_cpu", "starve_worker", "starve_clock", "starve_oom"]},
+  {"name": "Ubuntu 24.04 GNOME Wayland, disk and limits", "distro": "ubuntu2404",
+   "scenarios": ["starve_kit", "starve_disk", "starve_limits", "starve_small"],
+   "params": {"starve_small": {"parts": ["start", "dictate"]}}}
+ ]
+}

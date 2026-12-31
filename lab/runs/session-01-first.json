@@ -1,0 +1,12 @@
+{
+ "about": "Locks, a console switch, sleep, logout and login, ending VOCO mid-dictation, SSH and the start-at-login switch: the session scenarios' first run, on GNOME Wayland and on Sway.",
+ "defaults": {"minutes": 100},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland", "distro": "fedora44", "session": "wayland",
+   "scenarios": ["session_lock", "session_away", "session_cli", "session_relogin", "session_power", "session_users", "session_sleep"],
+   "params": {"session_lock": {"idle": 12}}},
+  {"name": "Debian 13 Sway", "distro": "debian13", "session": "wayland", "desktop": "sway", "packages": "swayidle",
+   "scenarios": ["session_lock", "session_away", "session_cli", "session_relogin", "session_power", "session_sleep"],
+   "params": {"session_lock": {"idle": 8}}}
+ ]
+}
