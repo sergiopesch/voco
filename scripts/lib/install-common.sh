@@ -109,6 +109,18 @@ voco_check_sudo_rights() {
   fi
 }
 
+voco_check_snap() {
+  # Both claim the same name on the session bus, so the snap's VOCO would answer
+  # when the package's is opened. Fedora's snapd has no /snap of its own.
+  local root="${1:-}" folder
+  VOCO_SNAP_ERROR=""
+  for folder in "${root}/snap" "${root}/var/lib/snapd/snap"; do
+    [[ -e "${folder}/voco/current" ]] || continue
+    VOCO_SNAP_ERROR="VOCO is installed as a snap, and only one VOCO can run. To install this one instead, run: sudo snap remove voco. Then run the installer again. To keep the snap, do nothing: the Snap Store updates it."
+    return 1
+  done
+}
+
 voco_verify_installed_rpm() {
   local expected_version="$1"
   local expected_architecture="$2"

@@ -38,8 +38,8 @@ The installer asks for your password when APT or DNF needs it, and:
 
 1. Checks that it runs on x86-64 Linux, and picks APT if the system has it,
    otherwise DNF. Then it checks for the other tools it needs, for glibc 2.39
-   or later, that the processor has AVX2, FMA and F16C, and that your account
-   can use `sudo`.
+   or later, that the processor has AVX2, FMA and F16C, that your account can
+   use `sudo`, and that VOCO's [snap](#snap-store) isn't installed.
 2. Downloads the package for that package manager, the Debian package for APT
    or the RPM for DNF, and the release's signed checksum list, trying each
    download up to three times.
@@ -127,7 +127,8 @@ it.
 The snap also leaves out the IBus input source and the Chromium extension. Its
 settings live in `~/snap/voco`, apart from the packages', so moving between the
 snap and a package starts setup again. Install only one of them: both claim the
-same name on the session bus. Remove the snap with `sudo snap remove voco`.
+same name on the session bus. Remove the snap with `sudo snap remove voco`; the
+installer stops before its download while the snap is installed.
 
 The Snap Store updates the snap in the background. While VOCO runs, snapd holds
 an update back and notifies you that it is pending: choose **Quit VOCO** in the

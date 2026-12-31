@@ -293,4 +293,16 @@ for answer in 'Sorry, user fixture may not run sudo on fixture.' "sudo: I'm sorr
 done
 if sudo_rights 'Sorry, user fixture may not run sudo on fixture.' dnf; then fail "Fedora's account was accepted"; fi
 [[ "${VOCO_SUDO_ERROR}" == *"usermod -aG wheel $(id -un)."* ]] || fail "Fedora's group for administrators is wheel"
+
+# VOCO's snap, where snapd keeps it on Ubuntu and on Fedora.
+SNAP_ROOT="${TEST_ROOT}/snap-root"
+mkdir -p "${SNAP_ROOT}/snap/other/current" "${SNAP_ROOT}/snap/voco"
+voco_check_snap "${SNAP_ROOT}" || fail "Another snap, or what a removed one left, was taken for VOCO's"
+for folder in snap var/lib/snapd/snap; do
+  rm -rf "${SNAP_ROOT}"
+  mkdir -p "${SNAP_ROOT}/${folder}/voco/x1"
+  ln -s x1 "${SNAP_ROOT}/${folder}/voco/current"
+  if voco_check_snap "${SNAP_ROOT}"; then fail "VOCO's snap in /${folder} was not seen"; fi
+  [[ "${VOCO_SNAP_ERROR}" == *"sudo snap remove voco"* ]] || fail "No remedy for VOCO's snap"
+done
 echo "Installer helper behavior is valid."

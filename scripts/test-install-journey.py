@@ -156,11 +156,17 @@ voco_ui_close
         floors = 'voco_check_platform_floors ||'
         self.assertIn(floors, body)
         body = body.replace(floors, 'voco_check_platform_floors "$FIXTURE_CPUINFO" ||', 1)
+        # Nor does the snap check read the host's snaps.
+        snap = 'voco_check_snap ||'
+        self.assertIn(snap, body)
+        body = body.replace(snap, 'voco_check_snap "$FIXTURE_ROOT" ||', 1)
         with tempfile.TemporaryDirectory(prefix='voco-journey-') as folder:
             root = Path(folder)
             (root / 'sudo').write_text('#!/bin/bash\n[[ "$1" == -v || "$1" == -n ]] && exit 0\nexec "$@"\n')
             if platform_case == 'no-sudo-rights':
                 (root / 'sudo').write_text('#!/bin/bash\necho "Sorry, user fixture may not run sudo on fixture." >&2\nexit 1\n')
+            if platform_case == 'snap':
+                (root / 'snap/voco/current').mkdir(parents=True)
             (root / 'getconf').write_text('#!/bin/bash\nprintf "glibc %s\\n" "$FIXTURE_GLIBC"\n')
             flags = 'fpu sse2 avx fma f16c' if platform_case == 'no-avx2' else 'fpu sse2 avx avx2 fma f16c'
             (root / 'cpuinfo').write_text(f'processor\t: 0\nflags\t\t: {flags}\n')
@@ -262,6 +268,7 @@ voco_ui_close
                    'FIXTURE_APT_CALL': str(root / 'apt-called'), 'FIXTURE_LAUNCH_CALL': str(root / 'launch-called'),
                    'FIXTURE_MANAGER': manager, 'FIXTURE_DNF_CALL': str(root / 'dnf-called'),
                    'FIXTURE_PACKAGE_URL': str(root / 'package-url'), 'FIXTURE_CPUINFO': str(root / 'cpuinfo'),
+                   'FIXTURE_ROOT': str(root),
                    'FIXTURE_GLIBC': '2.36' if platform_case == 'old-glibc' else '2.39',
                    'FIXTURE_DPKG_CALL': str(root / 'dpkg-called'), 'FIXTURE_PROC': str(root / 'proc'),
                    'FIXTURE_PANEL_DETAIL': PANEL_RESTARTS[panel_result]['detail'],
@@ -292,7 +299,8 @@ voco_ui_close
             if platform_case != 'supported':
                 # An unsupported system stops before any download.
                 self.assertIn({'old-glibc': 'glibc 2.39 or later', 'no-avx2': 'lacks AVX2',
-                               'no-sudo-rights': 'usermod -aG'}[platform_case], raw.decode(errors='replace'))
+                               'no-sudo-rights': 'usermod -aG',
+                               'snap': 'sudo snap remove voco'}[platform_case], raw.decode(errors='replace'))
                 for call in ('package-url', 'apt-called', 'dnf-called', 'launch-called'):
                     self.assertFalse((root / call).exists(), call)
                 return
@@ -451,9 +459,9 @@ voco_ui_close
         explained = {status for row in table.splitlines() for status in re.findall(r'\d+', row.split('|')[1])}
         self.assertEqual(ends | {'0'}, explained)
 
-    def test_unsupported_system_or_account_stops_before_downloading(self):
+    def test_unsupported_system_account_or_snap_stops_before_downloading(self):
         for manager in ('apt', 'dnf'):
-            for platform_case in ('old-glibc', 'no-avx2', 'no-sudo-rights'):
+            for platform_case in ('old-glibc', 'no-avx2', 'no-sudo-rights', 'snap'):
                 with self.subTest(manager=manager, platform_case=platform_case):
                     self.run_journey('plain', manager=manager, platform_case=platform_case)
 
