@@ -37,8 +37,10 @@ setup and pull requests.
 - My words is the user's list of up to 100 names and terms, each at most four
   words. The recognizer leans toward the listed words, and the worker writes
   each occurrence the way it is listed, matching without case, accents, or the
-  spaces and hyphens inside a term. Spelling never converts a listed word. An
-  empty list leaves recognition exactly as it is without the feature.
+  spaces and hyphens inside a term. Words that hold a sentence together are
+  never taken for a split term: with Isa listed, "is a" stays. Spelling never
+  converts a listed word. An empty list leaves recognition exactly as it is
+  without the feature.
 - Say it checks one entry: VOCO listens once and shows, in its own window only,
   what it heard. When it heard the entry wrong, the user can teach VOCO that
   version, without the punctuation around it: up to five for each entry, each at
@@ -315,6 +317,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   SentencePiece tokenizer: the shipped model is NVIDIA's pinned file with only
   that metadata key added, and its other entries and every tensor copied
   unchanged.
+- Joining split words must not eat a sentence. The recognizer writes "is a",
+  "in a" and "us a" as they are said, also with Isa, Ina and USA boosted, so a
+  word of `SENTENCE_WORDS` in `mywords.py`, or a run of `NAME_WORDS` alone,
+  makes no term that isn't listed or taught with it, unless it is spelled out or
+  has a capital its place in the sentence doesn't give it. Prepositions belong
+  in `NAME_WORDS`: the recognizer splits names there, as in "proton up" for
+  ProtonUp.
 - Generate `everyday-words.txt` only with `scripts/generate-everyday-words.py`
   from the pinned 12dicts files, and keep its notices and those in
   `vendor/THIRD-PARTY-NOTICES.txt`.

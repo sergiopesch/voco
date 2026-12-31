@@ -156,6 +156,12 @@ describe("Say it", () => {
     expect(judge("Siobhán, Kelly.", ["Siobhán Kelly"])).toEqual({ kind: "unclear", heard: "Siobhán, Kelly", pause: true });
   });
 
+  it("says when VOCO heard the entry as a sentence's own words, which the worker leaves", () => {
+    expect(judge("We work.", ["WeWork"])).toEqual({ kind: "kept", heard: "We work" });
+    expect(judge("Us.", ["U.S."])).toEqual({ kind: "kept", heard: "Us" });
+    expect(judge("Us. A.", ["U.S.A."])).toMatchObject({ kind: "unclear", pause: true });
+  });
+
   it("teaches a version without the possessive VOCO heard on it", () => {
     expect(judge("Shivon's.", ["Siobhán"])).toMatchObject({ kind: "teach", heard: "Shivon's", teaching: { heard: "Shivon", writes: "Siobhán" } });
     expect(judge("Shivon Kelly's", ["Siobhán Kelly"])).toMatchObject({ teaching: { heard: "Shivon", writes: "Siobhán" } });
