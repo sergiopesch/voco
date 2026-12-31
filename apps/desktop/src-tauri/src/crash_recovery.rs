@@ -4,10 +4,11 @@
 //! skipped, and no earlier session or failure can block a new one.
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::ffi::CStr;
+use std::ffi::{CStr, OsStr};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -55,16 +56,35 @@ fn valid_entry(entry: &Entry) -> bool {
 /// Opens the state root. It may be a link `user` made, as to another volume;
 /// one another user planted there is never followed.
 fn open_root(root: &Path, user: u32) -> std::io::Result<File> {
-    let link = fs::symlink_metadata(root)?;
-    let follow = if link.is_symlink() && link.uid() == user {
-        0
-    } else {
-        libc::O_NOFOLLOW
+    let open = |path: &Path, flags| {
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(flags | libc::O_CLOEXEC)
+            .open(path)
     };
-    fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(follow | libc::O_DIRECTORY | libc::O_CLOEXEC)
-        .open(root)
+    // The link is held open, so the one that is read is the one whose owner was
+    // checked, whatever takes its place meanwhile.
+    let link = open(root, libc::O_PATH | libc::O_NOFOLLOW)?;
+    let metadata = link.metadata()?;
+    if !metadata.is_symlink() || metadata.uid() != user {
+        return open(root, libc::O_NOFOLLOW | libc::O_DIRECTORY);
+    }
+    let mut target = [0u8; libc::PATH_MAX as usize];
+    let length = unsafe {
+        libc::readlinkat(
+            link.as_raw_fd(),
+            c"".as_ptr(),
+            target.as_mut_ptr().cast(),
+            target.len(),
+        )
+    };
+    let length = usize::try_from(length).map_err(|_| std::io::Error::last_os_error())?;
+    // A relative target starts at the link's own folder.
+    let folder = root.parent().unwrap_or(Path::new("/"));
+    open(
+        &folder.join(OsStr::from_bytes(&target[..length])),
+        libc::O_DIRECTORY,
+    )
 }
 
 fn private_child(parent: &File, name: &CStr) -> Result<File, String> {
@@ -705,6 +725,10 @@ mod tests {
             fs::remove_file(path).unwrap();
             fs::rename(&elsewhere, path).unwrap();
         }
+        assert_eq!(Journal::open(&link).unwrap().recovered.len(), 1);
+        // A relative target starts at the link's own folder.
+        fs::remove_file(&link).unwrap();
+        symlink("volume", &link).unwrap();
         assert_eq!(Journal::open(&link).unwrap().recovered.len(), 1);
         // To anyone but the link's owner, it is a link another user planted.
         let user = fs::symlink_metadata(&link).unwrap().uid();
