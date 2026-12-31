@@ -92,6 +92,20 @@ voco_check_platform_floors() {
   fi
 }
 
+voco_check_sudo_rights() {
+  # sudo and sudo-rs both say without a password that an account may use nothing
+  # through sudo. Any other answer, "a password is required" above all, is left to
+  # the install step, which asks for the password when it needs it.
+  local answer group=sudo
+  VOCO_SUDO_ERROR=""
+  answer="$(LC_ALL=C sudo -n -v 2>&1)" && return 0
+  if [[ "${answer}" == *"may not run sudo"* || "${answer}" == *"I'm afraid I can't do that"* ]]; then
+    if [[ "${VOCO_PACKAGE_MANAGER}" == dnf ]]; then group=wheel; fi
+    VOCO_SUDO_ERROR="Your account may not run sudo, which VOCO needs to install. Ask an administrator, or as root (su -) run: usermod -aG ${group} $(id -un). Then sign out and back in, and run the installer again."
+    return 1
+  fi
+}
+
 voco_verify_installed_rpm() {
   local expected_version="$1"
   local expected_architecture="$2"

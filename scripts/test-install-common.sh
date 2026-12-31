@@ -257,4 +257,29 @@ if platform_floors 'glibc 2.39' "${TEST_ROOT}/cpuinfo-old"; then fail "A process
 for cpuinfo in "${TEST_ROOT}/missing-cpuinfo" "${TEST_ROOT}/cpuinfo-no-flags"; do
   platform_floors 'glibc 2.39' "${cpuinfo}" || fail "Unreadable processor flags blocked the install"
 done
+
+# sudo's own words, from sudo 1.9.15 and 1.9.17 and sudo-rs 0.2.13, to `sudo -n -v`.
+SUDO_BIN="${TEST_ROOT}/sudo-bin"
+mkdir -p "${SUDO_BIN}"
+cat > "${SUDO_BIN}/sudo" <<'SH'
+#!/usr/bin/env bash
+[[ "$*" == "-n -v" && "${LC_ALL:-}" == C ]] || exit 64
+if [[ -z "${MOCK_SUDO_ANSWER}" ]]; then exit 0; fi
+printf '%s\n' "${MOCK_SUDO_ANSWER}" >&2
+exit 1
+SH
+chmod 0700 "${SUDO_BIN}/sudo"
+sudo_rights() {
+  hash -r
+  MOCK_SUDO_ANSWER="$1" VOCO_PACKAGE_MANAGER="${2:-apt}" PATH="${SUDO_BIN}:${ORIGINAL_PATH}" voco_check_sudo_rights
+}
+for answer in '' 'sudo: a password is required' 'sudo: interactive authentication is required' 'sudo: something new'; do
+  sudo_rights "${answer}" || fail "'${answer}' was taken for an account without sudo rights"
+done
+for answer in 'Sorry, user fixture may not run sudo on fixture.' "sudo: I'm sorry fixture. I'm afraid I can't do that"; do
+  if sudo_rights "${answer}"; then fail "'${answer}' was not understood"; fi
+  [[ "${VOCO_SUDO_ERROR}" == *"usermod -aG sudo $(id -un)."* ]] || fail "No remedy for an account without sudo rights"
+done
+if sudo_rights 'Sorry, user fixture may not run sudo on fixture.' dnf; then fail "Fedora's account was accepted"; fi
+[[ "${VOCO_SUDO_ERROR}" == *"usermod -aG wheel $(id -un)."* ]] || fail "Fedora's group for administrators is wheel"
 echo "Installer helper behavior is valid."
