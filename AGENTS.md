@@ -1136,6 +1136,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   Over the same release the package is installed again, which repairs it:
   `apt-get install --reinstall`, and `dnf reinstall` only then, because it
   installs nothing where that release isn't installed.
+- What would make an installation pointless stops the installer before the
+  download: a system VOCO can't run on, an account that may not use `sudo`, and
+  VOCO's snap. Outside the person's own desktop session (root, SSH, a text
+  console) it ends after the installation, with status 0. It never ends a VOCO
+  that still runs from the replaced program: it says to quit it. Run by `sh`, it
+  continues in bash.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
