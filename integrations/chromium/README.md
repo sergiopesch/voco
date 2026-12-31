@@ -39,7 +39,8 @@ with no host permissions and no automatic content script.
    the recording, and VOCO releases the field, which closes the session. Each
    append already had its receipt, so VOCO doesn't check the field again after
    the last one, just as it never checks a desktop paste. Words the field
-   didn't take go to the clipboard, or to Review if the copy fails.
+   didn't take go to the clipboard, or to Review if the copy fails. Until the
+   session closes, `Alt+Shift+V` only repeats the Stop.
 
 ## When the field stops taking text
 

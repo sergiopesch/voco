@@ -709,7 +709,6 @@ fn reload_config_from_disk(app: tauri::AppHandle) -> Result<ConfigSnapshot, Stri
             apply_hotkey_runtime_state(&app, hotkey)
         })
     })?;
-    drop_toggle_from_the_pause(&PENDING_TOGGLE_BACKEND);
     Ok(publish_config(&app, config, "reloaded"))
 }
 
@@ -731,7 +730,6 @@ fn reset_config_to_defaults(app: tauri::AppHandle) -> Result<ConfigSnapshot, Str
         gnome_shortcut::forget();
         command_binding::forget();
     }
-    drop_toggle_from_the_pause(&PENDING_TOGGLE_BACKEND);
     Ok(publish_config(&app, config, "recovered"))
 }
 
@@ -878,6 +876,7 @@ fn sync_runtime_status(
     snapshot: tray::RuntimeStatusSnapshot,
 ) -> Result<(), String> {
     tray::update_runtime_status(&app, snapshot);
+    refuse_pending_toggle_while_paused(&app);
     Ok(())
 }
 
@@ -1942,15 +1941,6 @@ fn take_pending_toggle(pending: &Mutex<Option<String>>, locked: bool) -> Option<
     Some(backend_used)
 }
 
-/// Settings VOCO couldn't read paused dictation, and are read again or reset
-/// now. The page loads again next, and would start a dictation for a press
-/// made during the pause, however long ago.
-fn drop_toggle_from_the_pause(pending: &Mutex<Option<String>>) {
-    if let Some(backend_used) = take_pending_toggle(pending, false) {
-        trace_hotkey_event("pending_toggle_dropped_paused", Some(&backend_used));
-    }
-}
-
 fn replay_pending_toggle(app_handle: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
     let locked = desktop_session::is_locked();
@@ -1959,6 +1949,30 @@ fn replay_pending_toggle(app_handle: &tauri::AppHandle) {
     if let Some(backend_used) = take_pending_toggle(&PENDING_TOGGLE_BACKEND, locked) {
         trace_hotkey_event("pending_toggle_replayed", Some(&backend_used));
         emit_toggle_event(app_handle, &backend_used);
+    }
+}
+
+/// Takes the toggle that waited, when VOCO can't read its settings. No renderer
+/// takes toggles until the person fixes them and the window loads again, and
+/// replayed then, perhaps hours later, it would open the microphone by itself.
+fn take_paused_toggle(pending: &Mutex<Option<String>>, settings_unreadable: bool) -> bool {
+    let backend_used = settings_unreadable
+        .then(|| pending.lock().ok()?.take())
+        .flatten();
+    if let Some(backend_used) = &backend_used {
+        trace_hotkey_event("pending_toggle_dropped_paused", Some(backend_used));
+    }
+    backend_used.is_some()
+}
+
+/// Runs after a toggle was kept and after the renderer reported its settings,
+/// so whichever comes second answers the press.
+fn refuse_pending_toggle_while_paused(app_handle: &tauri::AppHandle) {
+    if take_paused_toggle(
+        &PENDING_TOGGLE_BACKEND,
+        tray::settings_unreadable(app_handle),
+    ) {
+        send_notification(DICTATION_PAUSED.0, DICTATION_PAUSED.1);
     }
 }
 
@@ -2003,6 +2017,7 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
 
     if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) {
         buffer_toggle_until_frontend_ready(backend_used);
+        refuse_pending_toggle_while_paused(app_handle);
         return;
     }
 
@@ -2044,16 +2059,19 @@ fn repair_invalid_configured_hotkey(config: &mut AppConfig) -> Option<String> {
     ))
 }
 
+/// Said at startup and for each press while VOCO can't read its settings.
+const DICTATION_PAUSED: (&str, &str) = (
+    "Dictation paused",
+    "VOCO could not load your settings. Open VOCO to fix them.",
+);
+
 // A settings file VOCO cannot load or repair also fails get_config, so the
 // window pauses dictation until the user fixes it there.
 fn configured_hotkey() -> ConfiguredHotkey {
     let Ok(mut config) = AppConfig::load() else {
         return ConfiguredHotkey {
             hotkey: DEFAULT_HOTKEY.to_string(),
-            notice: Some((
-                "Dictation paused",
-                "VOCO could not load your settings. Open VOCO to fix them.".to_string(),
-            )),
+            notice: Some((DICTATION_PAUSED.0, DICTATION_PAUSED.1.to_string())),
         };
     };
     let invalid_hotkey = config.hotkey.clone();
@@ -3309,12 +3327,19 @@ mod tests {
     }
 
     #[test]
-    fn a_repair_of_the_settings_drops_the_toggle_made_while_dictation_was_paused() {
-        let pending = Mutex::new(Some("socket".to_string()));
-        drop_toggle_from_the_pause(&pending);
+    fn a_press_while_the_settings_are_unreadable_is_answered_and_never_replayed() {
+        let pending = Mutex::new(Some("global_shortcut".to_string()));
+        // Readable, or not reported yet: it goes on waiting for the renderer.
+        assert!(!take_paused_toggle(&pending, false));
+        assert!(pending.lock().unwrap().is_some());
+        // Unreadable: answered once, and the renderer that follows the repair
+        // finds nothing to replay.
+        assert!(take_paused_toggle(&pending, true));
+        assert!(!take_paused_toggle(&pending, true));
         assert_eq!(take_pending_toggle(&pending, false), None);
-        // A press while the page then loads waits for it as at any start.
+        // A press while the window then loads waits for it as at any start.
         *pending.lock().unwrap() = Some("socket".to_string());
+        assert!(!take_paused_toggle(&pending, false));
         assert_eq!(
             take_pending_toggle(&pending, false).as_deref(),
             Some("socket")

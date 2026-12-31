@@ -869,7 +869,35 @@ and the update check. [The snap](#the-snap) lists its rules.
   the desktop also binds to `voco --toggle`, one press comes by both, and the
   command's can wait 150 ms to be told from a repeat: counted from the end of
   that wait, it stopped the dictation the same press had just started. A command
-  that takes 120 ms or longer to reach VOCO still toggles again.
+  that takes 120 ms or longer to reach VOCO still toggles again: it stops what
+  the press started, or starts the next dictation behind the press that stopped
+  this one.
+- What a press of the shortcut does to a running session
+  (`dictationSession.ts`). One that comes during a start queues its Stop and
+  another takes it back, while a Stop from the tray stays a Stop, however often
+  it is chosen. One that comes while the person's own Stop still finishes queues
+  the next start, which App runs once the session is idle and Rust has heard so;
+  each further press flips it. Never drop that press: a Stop took 0.3 to 0.7 s
+  in virtual machines, and what was said after a press within that time was lost
+  whole. While VOCO ends a recording by itself (`ending`: its limit, a failure,
+  a cancel), the first press is the Stop the person didn't know was over, and
+  starts nothing. The screen lock drops a start that waits, and says nothing. So
+  does a Stop that still arrives then: neither menu offers one while VOCO
+  finishes, but one may have been chosen just before, and in the snap GNOME's
+  remote-access icon has its own. A Stop that ends in a notification refuses it,
+  and the notification says so (`refuseQueuedStart`): words copied to the
+  clipboard, which the next dictation would replace, words kept in Review, which
+  can't open while VOCO dictates, and an interruption. Each asks the person to
+  see to their words first, and VOCO listening again would belie it. The
+  Chromium extension's `Alt+Shift+V` takes no part: pressed while VOCO finishes,
+  it only repeats its Stop, because a start there claims the field as its press
+  finds it.
+- One toggle that comes before the renderer takes them waits for it and is
+  replayed (`PENDING_TOGGLE_BACKEND`); more that come meanwhile change nothing.
+  While the renderer reports that it can't load the settings, no toggle waits:
+  each is answered with the **Dictation paused** notification. The window loads
+  again once the person repairs them, and a toggle kept until then opened the
+  microphone by itself, however long ago the press was.
 - The presets (`Preset` in `lib.rs`, in the tray's order) are Super+X, the
   default for a new setup and for a reset or repair, then Alt+D and
   Alt+Shift+D; any other valid chord is custom. Never migrate a saved shortcut.

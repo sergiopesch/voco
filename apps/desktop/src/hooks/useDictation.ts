@@ -15,10 +15,12 @@ import { isDictationActive } from "@/lib/activityMode";
 import { createDesktopCaptureTail } from "@/lib/desktopCaptureTail";
 import { createDictationRecording } from "@/lib/dictationRecording";
 import {
+  consumeQueuedStart,
   createDictationSessionState,
+  dropQueuedStart,
   requestToggle as requestSessionToggle,
 } from "@/lib/dictationSession";
-import { admitsDictationTrigger,STOPPED_AT_LOCK,type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { admitsDictationTrigger,isBrowserTrigger,STOPPED_AT_LOCK,type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
 import { encodeNativeRetainedSource,type NativeCaptureTerminalOutcome } from "@/lib/nativeCaptureAudit";
 import type { HotkeyTraceFields } from "@/lib/tauri";
@@ -247,7 +249,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
       nativeCaptureRef,
       cancelledRef,
       recordingSampleRate,
-      stopRecording: () => { void recordingRef.current?.stopRecording(); },
+      stopRecording: () => { void recordingRef.current?.endRecording(); },
       persistNativeRetainedSource,
       flushCaptureSamples,
       disconnectAudioGraph,
@@ -499,10 +501,18 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
   }
 
   // Start publishes "starting" only after its checks; until then only the
-  // session knows a dictation began.
+  // session knows a dictation began, or that one waits for the last to end.
   const dictationInProgress = useCallback(() => {
-    const { phase } = sessionRef.current;
-    return phase !== "idle" && phase !== "error";
+    const { phase, queuedAction } = sessionRef.current;
+    return (phase !== "idle" && phase !== "error") || queuedAction === "start";
+  }, []);
+
+  /** Whether a press asked for the next dictation while the last one stopped,
+   * and that one is over now. The caller starts it, once for each press. */
+  const takeQueuedStart = useCallback(() => {
+    const queued = consumeQueuedStart(sessionRef.current);
+    sessionRef.current = queued.state;
+    return queued.shouldStart;
   }, []);
 
   function discardRecovery() {
@@ -536,6 +546,8 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     if (!admitsDictationTrigger(sessionRef.current.phase, activeTriggerIdRef.current, triggerId, action)) {
       void traceDictationEvent(action === "start" ? "dictation_trigger_start_rejected" : "dictation_trigger_stop_rejected").catch(() => {});
       if (action === "start" && triggerId !== activeTriggerIdRef.current) releaseRecordingOrigin(triggerId);
+      // The screen lock, or a Stop from VOCO's own menus: nothing may start after it.
+      if (action === "stop" && !isBrowserTrigger(triggerId)) sessionRef.current = dropQueuedStart(sessionRef.current);
       return false;
     }
     // The screen locked while a start was in flight. Nothing may record behind
@@ -549,7 +561,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     }
     // Admission is authorization/phase validation, not proof capture or teardown completed.
     void traceDictationEvent(action === "start" ? "dictation_trigger_start_admitted" : action === "stop" ? "dictation_trigger_stop_admitted" : "dictation_trigger_toggle_admitted").catch(() => {});
-    const toggleRequest = requestSessionToggle(sessionRef.current);
+    const toggleRequest = requestSessionToggle(sessionRef.current, action === "stop");
     sessionRef.current = toggleRequest.state;
 
     switch (toggleRequest.action) {
@@ -594,6 +606,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     primeRecordingStream,
     cursorDeliveryState,
     dictationInProgress,
+    takeQueuedStart,
     discardRecovery,
     finishOnboardingTest,
     toggle,

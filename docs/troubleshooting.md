@@ -263,7 +263,8 @@ or stopped answering, VOCO first types the words it had already recognised,
 and copies them to the clipboard if it can't. When the speech model didn't
 start, VOCO recognised nothing, so nothing was typed. In the other cases,
 words it hadn't typed yet aren't kept. Either way VOCO heard nothing after the
-interruption, so check the end of your text and start again.
+interruption, so check the end of your text and start again. A next dictation
+you had already asked for doesn't start by itself.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with
 `VOCO_WINDOW_CAPTURE=1`, **Dictation won't
@@ -347,7 +348,8 @@ folder is a symbolic link or belongs to another user. VOCO fixes their
 permissions itself. On a first start VOCO copies an older `~/.config/voice/config.json` if
 it finds one, and shows the panel when that file is a symbolic link, isn't a
 regular file or belongs to another user. A **Dictation paused** notification
-may ask you to open VOCO.
+may ask you to open VOCO, and the shortcut shows it again until the settings
+load.
 
 - **Retry loading settings** tries again after you correct the file.
 - **Open config directory** opens the folder that holds the file.

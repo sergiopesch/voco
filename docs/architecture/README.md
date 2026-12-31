@@ -508,16 +508,33 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - A capture interruption copies nothing. VOCO notifies "Dictation interrupted"
   and asks you to check the text field.
 
+A press of the shortcut while the person's own Stop still finishes asks for the
+next dictation. It waits in the session (`queuedAction`) and starts once this one
+is over and Rust has heard so; each further press flips it, and the screen lock
+drops it. So does a Stop that still arrives then, though the tray and panel offer
+none while VOCO finishes: one chosen just before, or the one on GNOME's
+remote-access icon in the snap. When this Stop ends in one of the
+notifications above it is refused, and the notification says so: the next
+dictation's first paste would replace words on the clipboard, Review can't open
+while VOCO dictates, and after an interruption the person is asked to check
+their text first. When VOCO ends a recording by itself, at its limit
+or for a failure, a press that comes meanwhile was meant to stop it, so it
+starts nothing.
+
 ## Shortcuts
 
 Every route ends in `admit_toggle`, which ignores a second toggle within 120 ms.
 It counts each from when its press reached VOCO, so a press that both evdev and
 `voco --toggle` report toggles once, also when the command waits to be told from
 a repeat. Only a command that takes 120 ms or longer to reach VOCO still toggles
-again.
+again: after a press that starts, it stops that dictation, and after one that
+stops, it asks for the next.
 One toggle that arrives before the renderer is ready is kept and applied once
-it is. A screen lock drops it, and so does Retry or Reset once settings that
-VOCO couldn't read are back: dictation was paused when it was made.
+it is, unless the screen locks first. While VOCO can't read its settings none is
+kept: each press is answered with the **Dictation paused** notification, so that
+repairing them starts nothing. Once a dictation is starting, each press before
+the microphone is live flips whether it stops as soon as it is; a Stop from the
+tray or panel stays one.
 
 | Route | When | Behaviour |
 | --- | --- | --- |
@@ -953,7 +970,7 @@ cases are easy to miss, each checked with TLC by `scripts/check-specs.sh`:
 
 | Model | Code | What TLC checks |
 | --- | --- | --- |
-| `DictationSession` | `dictationSession.ts`, driven by `dictationRecording.ts`, `useDictation.ts` and `App.tsx` | A Stop or a cancel asked of a session, also while it starts, never leaves it recording, and the session ends |
+| `DictationSession` | `dictationSession.ts`, driven by `dictationRecording.ts`, `useDictation.ts` and `App.tsx` | A Stop or a cancel asked of a session, also while it starts, never leaves it recording, and the session ends. A start asked for while it stops runs, or something the person did or was told drops it; behind the screen lock nothing records or waits to |
 | `NativeCapture` | `nativeCapture.ts` | Polling starts only at activation, one report of an interruption, and a stopped capture is a complete one |
 | `UpdateCheck` | `updateCheckCoordinator.ts` | "Checking" is never left on screen once every check has ended, whatever order they end in |
 | `UpdateInstall` | `Install` and `Gate` in `update_install.rs` | An accepted Cancel stops the install, no recognition starts at the prompt or after, and installed is final |

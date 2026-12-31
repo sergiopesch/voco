@@ -167,7 +167,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `crashRecovery.test.ts` — Journal updates and failures.
 - `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit, error text helpers and the sentence for each failure of native capture.
 - `dictationRecovery.test.ts` — Recovery helpers.
-- `dictationSession.ts` — Session state machine and a queued Stop.
+- `dictationSession.ts` — Session state machine, with a queued Stop and a queued next start.
 - `dictationSession.test.ts` — Session state machine.
 - `dictationTrigger.ts` — Rules for which triggers may start or stop a recording.
 - `dictationTrigger.test.ts` — Browser trigger rules.
@@ -418,7 +418,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 ## Specifications: `specs/`
 
 - `tla/README.md` — What each TLA+ model covers, what it assumes, and how to check it.
-- `tla/DictationSession.tla` — One recording at a time: start, queued Stop, cancel and their completions.
+- `tla/DictationSession.tla` — One recording at a time: start, queued Stop, queued next start, cancel, the screen lock and their completions.
 - `tla/NativeCapture.tla` — The renderer's native capture: Begin, polling, Stop, cancel and interruptions.
 - `tla/UpdateCheck.tla` — Update checks that overlap or outlive their channel.
 - `tla/UpdateInstall.tla` — Install update's stages and the recognition sessions they exclude.

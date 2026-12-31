@@ -11,13 +11,19 @@ your computer. To set VOCO up, see [Install VOCO](install.md).
 3. Speak. Your words appear a phrase at a time, with punctuation and capital
    letters.
 4. Press `Super+X` again to finish. VOCO types the last words, which takes up
-   to a second. A press in that moment does nothing, so wait for the last
-   words before you start again.
+   to a second.
 
 You can also start and stop from the tray menu. The GNOME panel replaces the
 tray icon and can stop a dictation, but you start with the shortcut. If a VOCO
 window is open when you press the shortcut, VOCO hides it instead of starting.
 Click in your app and press the shortcut again.
+
+You can press the shortcut again while VOCO still types your last words. The
+next dictation starts as soon as they are in, so wait for **Listening** before
+you speak. Another press before then takes it back. If VOCO tells you that those
+words went to the clipboard or to [Review](#review), or that the dictation was
+interrupted, it doesn't start the next one: see to your words, then press the
+shortcut again.
 
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen
@@ -273,7 +279,9 @@ pasting.
 
 1. Click the extension's toolbar button in the tab. Each new page needs this.
 2. Click in a text field and press `Alt+Shift+V`.
-3. Speak, then press `Alt+Shift+V` again to finish.
+3. Speak, then press `Alt+Shift+V` again to finish. Wait until your last words
+   are in before you press it for the next dictation: a press before then starts
+   nothing.
 
 It works in multi-line text boxes and in text, search, URL and phone number
 fields on the main page, with no text selected. It rejects password, one-time

@@ -50,6 +50,7 @@ try {
           if(name==='speech_stream') {
             const r=args.request;
             if(['quality','diagnostic','cancel'].includes(r.op))return {};
+            if(r.op==='finish'&&window.holdFinish)await window.holdFinish;
             if(window.recognitionError || window.transcriptionError)throw {message:'Speech engine unavailable for this test.'};
             const text=window.onboardingFixture ? (window.silentFixture?'':r.op==='finish'?'This is my voice test.':'This is my voice test') : (r.op==='finish'?'Fixture transcript':null);
             return {...r,mode:'append-only',text:r.op==='start'?null:text};
@@ -742,6 +743,32 @@ try {
     }),[]);
     await page.waitForFunction(()=>window.store.getState().status==='idle');
     expected.push('stop-before-starting-is-shown-is-queued');record(expected.at(-1));
+    // Each press of the shortcut counts while the start is in flight: a second
+    // takes it back and a third asks for it again. The tray's Stop, however
+    // often, stays a Stop.
+    const pressHeldStart=async(...triggers)=>{
+      await holdStart();
+      for (const payload of triggers) await page.evaluate(payload=>window.listeners['voco:toggle-dictation']({payload}),payload);
+      await page.evaluate(()=>window.releasePasteStatus());
+      await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='native_capture_begin'));await page.waitForTimeout(300);
+      return page.evaluate(()=>window.store.getState().status);
+    };
+    const trayStop={triggerId:'tray:stop',action:'stop'};
+    assert.equal(await pressHeldStart(null),'idle');
+    assert.equal(await pressHeldStart(null,null),'recording');
+    assert.equal(await pressHeldStart(trayStop,trayStop),'idle');
+    // With no microphone chosen, VOCO first asks for the system default.
+    for (const [presses,begins] of [[2,0],[3,1]]) {
+      await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
+      await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');
+        window.holdCatalog=new Promise(resolve=>{window.releaseCatalog=resolve;});});
+      await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+      for (let press=0;press<presses;press+=1) await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.evaluate(()=>window.releaseCatalog());await page.waitForTimeout(800);
+      assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,begins,`${presses} presses`);
+      assert.equal(await page.evaluate(()=>window.store.getState().status),begins?'recording':'idle',`${presses} presses`);
+    }
+    expected.push('each-press-counts-while-a-start-is-in-flight');record(expected.at(-1));
     await holdStart();
     await stopHeldStart('session:locked');
     await page.waitForFunction(()=>window.store.getState().captureNotice==='VOCO stopped listening when the screen locked.');
@@ -787,6 +814,63 @@ try {
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().transcript==='');
     assert.equal(await page.evaluate(()=>window.auditUploads.length),0);
     expected.push('native-start-stop-ack-completion');record(expected.at(-1));
+    // A press while the last words are still being recognized or typed asks for
+    // the next dictation, which starts once they are out. Another press takes it
+    // back, the screen lock drops it, and it is refused when VOCO has to say that
+    // the words didn't all arrive.
+    const press=()=>page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    const begins=async()=>(await state()).commands.filter(x=>x.name==='native_capture_begin').length;
+    const stopSlowly=async()=>{
+      await activate();
+      await page.evaluate(()=>{window.holdFinish=new Promise(resolve=>{window.releaseFinish=resolve;});});
+      await press();
+      await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='speech_stream'&&x.args.request.op==='finish'));
+      assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');
+    };
+    const releaseFinish=()=>page.evaluate(()=>{window.holdFinish=null;window.releaseFinish();});
+    await stopSlowly();
+    const stoppedSession=await page.evaluate(()=>window.captureIdentity.sessionId);
+    await press();
+    assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');assert.equal(await begins(),1);
+    await releaseFinish();
+    await page.waitForFunction(()=>window.store.getState().status==='recording');
+    assert.equal(await begins(),2);assert.ok(await page.evaluate(()=>window.captureIdentity.sessionId)>stoppedSession);
+    // Rust hears that the first dictation ended before the next one opens its
+    // typing session: told so afterwards, it would close that session.
+    assert.deepEqual(await page.evaluate(()=>window.calls.flatMap(call=>call[0]==='pasteDesktopText'?[call[1]]
+      :call[0]==='syncRuntimeStatus'?[call[1].dictationStatus]:call[0]==='beginDesktopTyping'?[call[0]]:[])
+      .filter((step,index,steps)=>step!==steps[index-1]).slice(-6)),['processing','Fixture transcript','idle','beginDesktopTyping','starting','recording']);
+    await press();await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal(await page.evaluate(()=>window.calls.filter(call=>call[0]==='pasteDesktopText').length),2);
+    expected.push('press-while-a-stop-finishes-starts-the-next-dictation');record(expected.at(-1));
+    for (const change of ['another-press','screen-lock']) {
+      await stopSlowly();await press();
+      if (change==='another-press') await press();
+      else await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop'}}));
+      await releaseFinish();
+      await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(300);
+      assert.equal(await begins(),1);assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+      expected.push(change+'-drops-the-start-that-waits-for-a-stop');record(expected.at(-1));
+    }
+    const later="VOCO hasn't started the next dictation: press the shortcut again when you're ready.";
+    for (const [end,title,body] of [
+      ['words-left-on-the-clipboard','Dictation copied to clipboard',"Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest. VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again."],
+      ['words-kept-in-review','Dictation saved in Review',"VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it. "+later],
+      ['an-interruption','Dictation interrupted','Nothing was typed. Speech engine unavailable for this test. '+later],
+    ]) {
+      await stopSlowly();
+      await page.evaluate(end=>{
+        if(end==='an-interruption'){window.transcriptionError=true;return;}
+        window.nativeHandlers.pasteDesktopText=()=>{throw {outcome:'uncertain',message:'Fixture paste failed',clipboardChanged:true};};
+        window.failClipboard=end==='words-kept-in-review';
+      },end);
+      await press();await releaseFinish();
+      await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(300);
+      assert.equal(await begins(),1,end);assert.equal(await page.evaluate(()=>window.store.getState().status),'idle',end);
+      if(end==='words-left-on-the-clipboard')assert.equal(await page.evaluate(()=>window.copiedText),'Fixture transcript');
+      assert.deepEqual(await page.evaluate(()=>window.calls.filter(call=>call[0]==='showNotification').map(call=>call.slice(1))),[[title,body]],end);
+      expected.push(end+'-keeps-the-next-dictation-from-starting');record(expected.at(-1));
+    }
     await activate();await page.evaluate(()=>window.transcriptionError=true);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
