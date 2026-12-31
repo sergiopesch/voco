@@ -283,6 +283,12 @@ when the panel needs a step.
   doesn't need the panel. To add it anyway, choose **Get the VOCO panel** on the
   **Help** page and install it from extensions.gnome.org, which loads a first
   install at once.
+- If you turned the panel off, in the Extensions app or with
+  `gnome-extensions disable voco-panel@sergiopesch.com`, GNOME keeps it off,
+  whether or not VOCO is installed, until something turns it on again:
+  **Enable live panel**, `voco --setup-panel`, which the guided installer
+  runs, or VOCO's switch in the Extensions app. If VOCO says a desktop policy
+  keeps the panel turned off, ask your administrator.
 - If GNOME extensions are turned off, turn them on in the Extensions app. If a
   policy blocks them, ask your administrator.
 - With the `.deb` or RPM, if it names another copy of the panel in your home

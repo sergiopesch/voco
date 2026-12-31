@@ -991,7 +991,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   testing it. A Shell without `Meta.is_wayland_compositor()` (GNOME 50 and later)
   is Wayland-only. Enable the companion only through the user-run setup
   (`voco --setup-panel`), which also moves an enabled `voco-panel@voco.local` to
-  the new UUID; package hooks never change enabled extensions. The snap can't
+  the new UUID and takes the companion, and only it, off GNOME's
+  `disabled-extensions`; package hooks never change enabled extensions. Shell
+  loads no UUID on that list, whatever `enabled-extensions` says, and
+  `gnome-extensions disable` and the Extensions app put the companion there. So
+  a companion on it never counts as enabled: setup offers to enable it, through
+  Shell's `EnableExtension` where Shell has found the companion, and never
+  reports `restart`, which no sign-in would end. Where a policy locks the list
+  with the companion on it, setup changes neither list and reports `blocked`,
+  since the Extensions app can't turn it on either. The snap can't
   enable extensions, since GNOME's Extensions interface is out of its reach. For
   the snap the companion is optional: setup never asks for it, and Settings offers
   its page on extensions.gnome.org, opened through the portal, as a top-bar meter

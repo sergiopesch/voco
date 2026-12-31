@@ -298,7 +298,9 @@ guided installer turns it on. Otherwise, run `voco --setup-panel` or choose
 back in to load the panel. To check it without changing anything, run
 `voco --check-panel`.
 
-Panel setup adds only VOCO to GNOME's enabled extensions. It doesn't change
+Panel setup adds only VOCO to GNOME's enabled extensions, and takes only VOCO
+off GNOME's list of extensions that are turned off, where the Extensions app
+and `gnome-extensions disable` put it. It doesn't change
 other extensions or settings an administrator controls. Other GNOME versions
 and other desktops use the system tray. On GNOME the tray needs an AppIndicator
 extension. Ubuntu includes one, so without the panel VOCO shows a tray icon
