@@ -1237,7 +1237,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   its own reads as a request to sign in again.
 - Finish must flush capture and recognition successfully. Check the desktop input
   prerequisites without sending keys or changing the clipboard; only then save
-  completion. Done returns straight to the hidden tray surface without presenting
+  completion. A Say it or a dictation after the passed voice test never takes its
+  result back: the last screen names the shortcut, so people press it before
+  Done. Done returns straight to the hidden tray surface without presenting
   or focusing a Ready window.
 
 ### Review and the crash journal

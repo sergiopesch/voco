@@ -275,6 +275,52 @@ try {
     await shot('setup-ready-skipped');
     results.push({ case: 'skip-saves-nothing-and-says-where-to-come-back', passed: true });
 
+    // The last screen names the shortcut, so it is also pressed before Done:
+    // the first press hides setup, the next dictates. Neither that dictation
+    // nor a start VOCO refuses takes the passed voice test back, so Done
+    // finishes setup once the launcher brings it up again.
+    const press = () => page.evaluate(() => { window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'shortcut' } }); });
+    const reopen = async () => {
+        await page.evaluate(() => {
+            window.nativeHandlers.takeLauncherActivation = () => { const opened = window.launched; window.launched = false; return Boolean(opened); };
+            window.launched = true;
+            window.listeners['voco:activate']({ payload: null });
+        });
+        await page.locator('.voco-setup').waitFor();
+    };
+    for (const available of [true, false]) {
+        await load({ config: { myWords: ['Siobhán Kelly'] } });
+        await page.evaluate(available => {
+            window.nativeHandlers.getDesktopPasteStatus = () => ({ enabled: true, available, streamingEnabled: true, detail: 'VOCO can’t type yet.' });
+            window.nativeHandlers.pasteDesktopText = () => ({ outcome: 'dispatched', pasteMetrics: null });
+            window.heardNext = 'Words for the editor.';
+        }, available);
+        await page.getByRole('button', { name: 'Continue', exact: true }).click();
+        await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+        await press();
+        await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+        await press();
+        if (available) {
+            await page.waitForFunction(() => window.store.getState().status === 'recording');
+            await page.evaluate(() => {
+                const loud = Float32Array.from({ length: 1600 }, (_, i) => Math.sin(i / 20) * 0.2);
+                window.captureWorklet.port.onmessage({ data: { type: 'samples', data: loud } });
+            });
+            await press();
+            await page.waitForFunction(() => window.store.getState().status === 'idle');
+            assert.ok(await pastes() > 0, 'The dictation pasted its words');
+        } else {
+            await page.waitForFunction(() => window.calls.some(call => call[0] === 'showNotification' && call[1] === 'Dictation setup incomplete'));
+        }
+        await reopen();
+        await page.getByText('Voice test complete.', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Done', exact: true }).click();
+        await page.waitForFunction(() => window.store.getState().surface === 'hidden', null, { timeout: 3000 })
+            .catch(() => assert.fail(`Done did nothing after ${available ? 'a dictation' : 'a refused start'} from the shortcut`));
+        assert.deepEqual(await saves(), [{ onboardingCompleted: true }]);
+    }
+    results.push({ case: 'done-finishes-setup-after-a-dictation-from-the-shortcut', passed: true });
+
     // A fresh install's panel loads at the next login. Until then the focused
     // app also gets the shortcut, so the last screen leads with that and the fix.
     const signOut = 'Panel enabled. Sign out and back in to load it; saving your work first is recommended.';
