@@ -422,7 +422,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   once somebody has read it. Never send the unread paste again: a busy app would
   paste it twice. Nor tell the person to paste where the app hangs, which does
   the same: the notice says to wait there, and to paste only where no text field
-  had the keyboard. It shows once. The
+  had the keyboard. It shows once for each wait, and not after Stop, which says
+  itself where the words went. The
   compositor's own read of a copy on GNOME and Cinnamon
   isn't an app's. When only a program that reads copies by itself, such as a
   clipboard manager, read one before its keys, the app may have it from there:

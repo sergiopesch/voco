@@ -318,7 +318,7 @@ dictation unread. Where its xclip helpers say that nobody has read the last one
 (on GNOME and Cinnamon Wayland, nobody but the compositor), the next paste
 waits until 3 seconds after those keys (`UNREAD_WAIT`). Then `Delivery::hold`
 refuses it, the words stay pending, and VOCO notifies "VOCO is waiting to type"
-once. Each new result and each quiet stretch tries again without a
+once for each wait. Each new result and each quiet stretch tries again without a
 wait, so the words go out soon after the app reads. VOCO never sends the unread
 text again: a busy app would paste it twice, and so would a person who pasted it
 there, which is why the notice says to wait for a busy app and to paste only

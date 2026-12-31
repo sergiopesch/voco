@@ -564,6 +564,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           traceDictationEvent("dictation_desktop_paste_requested").catch(() => {});
           const result = await pasteDesktopText(text, correlation);
           if (result.outcome !== "dispatched") throw new Error("Desktop phrase paste was not dispatched.");
+          // Words go out again, so another wait is worth saying again.
+          waitNotified = false;
           // The old queue still records its actual native outcome, but a late
           // completion must not update a replacement session's UI or timings.
           if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
@@ -595,8 +597,9 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           }
         }, (event, durationMs) => {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current || localTest) return;
-          if (event === "unread" && !waitNotified) {
+          if (event === "unread" && !waitNotified && sessionRef.current.phase === "recording") {
             // The app is busy, or nothing that takes text has the keyboard.
+            // Stop says itself where the words went.
             waitNotified = true;
             void showNotification("VOCO is waiting to type", `${UNREAD_COPY} VOCO then types the rest, or copies it all if you stop.`).catch(() => {});
           }

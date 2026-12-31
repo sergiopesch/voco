@@ -602,7 +602,7 @@ it("asks the user to check the app first when a chunk may already be there", asy
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("Some words may already be in the app"));
 });
 
-it("says once that it waits to type while no app takes the last words", async () => {
+it("says once for each wait that it waits to type while no app takes the last words", async () => {
   const h = harness();
   h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
   vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
@@ -613,15 +613,40 @@ it("says once that it waits to type while no app takes the last words", async ()
     if (command === "get_crash_journal_epoch") return 1;
     if (command === "speech_stream") return { ...args?.request, mode: "append-only", text: args?.request?.op === "push" ? "word ".repeat(++packets) : null };
   });
+  await h.startRecording();
+  const tries = vi.mocked(h.env.pasteDesktopText);
+  const speak = async (paste: () => Promise<unknown>) => {
+    tries.mockReset().mockImplementation(paste as never);
+    h.env.dictationStreamRef.current!.pushAudio!(new Float32Array(1600), 16000);
+    await vi.waitFor(() => expect(tries).toHaveBeenCalledOnce());
+    await new Promise((done) => setTimeout(done));
+  };
+  const unread = () => Promise.reject({ outcome: "no-mutation", message: "Nobody read it.", clipboardChanged: false, heldBack: "unread" });
+  const waits = (times: number) => expect(h.notify.mock.calls).toEqual(Array(times).fill(["VOCO is waiting to type",
+    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO then types the rest, or copies it all if you stop."]));
+  for (const once of [1, 1, 1]) { await speak(unread); waits(once); }
+  // The app took them, and the rest went out. A later wait is another one.
+  await speak(async () => ({ outcome: "dispatched" })); waits(1);
+  for (const twice of [2, 2]) { await speak(unread); waits(twice); }
+});
+
+it("says only that it copied the words where they first wait at Stop", async () => {
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+    descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+  } as unknown as NativeCaptureSession);
+  ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+    if (command === "get_crash_journal_epoch") return 1;
+    if (command === "speech_stream") return { ...args?.request, mode: "append-only", text: args?.request?.op === "finish" ? "Nobody took this." : null };
+  });
+  h.copy.mockResolvedValue(true);
   vi.mocked(h.env.pasteDesktopText).mockRejectedValue({ outcome: "no-mutation", message: "Nobody read it.", clipboardChanged: false, heldBack: "unread" });
   await h.startRecording();
-  const waiting = () => h.trace.mock.calls.filter(([event]) => event === "dictation_desktop_paste_deferred").length;
-  const stream = h.env.dictationStreamRef.current!;
-  for (const tries of [1, 2, 3]) {
-    stream.pushAudio!(new Float32Array(1600), 16000);
-    await vi.waitFor(() => expect(waiting()).toBe(tries));
-  }
-  expect(h.notify).toHaveBeenCalledExactlyOnceWith("VOCO is waiting to type", "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO then types the rest, or copies it all if you stop.");
+  h.env.dictationStreamRef.current!.enqueue!();
+  await h.stopRecording();
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Nobody took this.", expect.any(String));
+  expect(h.notify.mock.calls.map(([title]) => title)).toEqual(["Dictation copied to clipboard"]);
 });
 
 it("copies the words no app has taken with the rest, and says they may still appear", async () => {
