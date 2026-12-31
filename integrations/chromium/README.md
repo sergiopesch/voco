@@ -22,8 +22,10 @@ with no host permissions and no automatic content script.
    Otherwise the tooltip reads "Start VOCO, then click again", or "VOCO cannot
    access this page" where Chromium blocks extensions.
 2. **Key press.** `content.js` takes a trusted `Alt+Shift+V`, notes the focused
-   field, its value and its caret, and sends a trigger with a random token.
-   VOCO cancels the trigger if it is busy or its window doesn't respond.
+   field, its value and its caret, and sends a trigger with a random token. V is
+   the key that types it in the keyboard layout in use, or the key in its place
+   on a US keyboard where that one types no Latin letter, as in Russian. VOCO
+   cancels the trigger if it is busy or its window doesn't respond.
 3. **Claim.** Before it opens the microphone, VOCO claims the field for up to
    660 seconds, a minute more than the longest recording, for its start and its
    final words. The claim must come within 2 seconds, with focus, value and

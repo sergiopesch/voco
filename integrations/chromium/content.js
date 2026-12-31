@@ -51,8 +51,11 @@
     if (session && !valid()) invalidate('field-changed');
     if (session && ['input', 'beforeinput'].includes(name)) invalidate('field-changed');
   }, true);
+  // The key that types V in the layout in use. A key that types no Latin letter, as in Russian,
+  // counts by its place: V's on a US keyboard.
+  const typesV = event => /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() === 'v' : event.code === 'KeyV';
   document.addEventListener('keydown', event => {
-    if (!armed || !event.isTrusted || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || event.code !== 'KeyV') return;
+    if (!armed || !event.isTrusted || !event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey || !typesV(event)) return;
     event.preventDefault(); event.stopImmediatePropagation();
     if (event.repeat) return;
     if (session && !session.finished) { send({type: 'stop', token: session.token}); return; }

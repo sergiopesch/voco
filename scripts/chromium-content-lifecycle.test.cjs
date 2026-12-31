@@ -49,8 +49,8 @@ function fixture(clock = Date) {
     Date: clock, HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
-  const hotkey = () => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
-    ctrlKey: false, metaKey: false, code: 'KeyV', repeat: false,
+  const hotkey = (key = 'V', code = 'KeyV') => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
+    ctrlKey: false, metaKey: false, key, code, repeat: false,
     preventDefault() {}, stopImmediatePropagation() {} });
   const receive = message => {
     let response;
@@ -155,3 +155,20 @@ console.log('Chromium mutation observer lifecycle regressions passed');
   assert.equal(request({ type: 'append', sequence: 2, expectedCommittedCharacters: 10, text: ' too late', final: false }).outcome, 'rejected');
 }
 console.log('Chromium field session limit regression passed');
+
+for (const [layout, key, code, starts] of [
+  ['US', 'V', 'KeyV', true],
+  ['US with Caps Lock', 'v', 'KeyV', true],
+  ['Dvorak', 'V', 'Period', true],
+  ['Dvorak', 'K', 'KeyV', false],
+  ['Neo', 'V', 'KeyW', true],
+  ['Neo', 'P', 'KeyV', false],
+  ['Russian', 'М', 'KeyV', true],
+  ['Greek', 'Ω', 'KeyV', true],
+  ['Russian', 'С', 'KeyC', false],
+]) {
+  const { messages, hotkey } = fixture();
+  hotkey(key, code);
+  assert.equal(messages.some(message => message.type === 'trigger'), starts, `${layout}: ${key} on ${code}`);
+}
+console.log('Chromium shortcut layout regression passed');
