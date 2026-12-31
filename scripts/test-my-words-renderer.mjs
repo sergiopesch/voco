@@ -228,6 +228,27 @@ try {
     assert.equal((await saves()).length, 0);
     results.push({ case: 'a-full-list', passed: true });
 
+    // The screen locks while a check's microphone is still opening: the start
+    // is cancelled where it stands, so nothing is recorded behind the lock.
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['GitHub'] });
+    await page.evaluate(() => {
+        window.deferProbe = true;
+        window.statuses = [];
+        window.store.subscribe(state => window.statuses.push(state.status));
+    });
+    await page.getByRole('button', { name: 'Say it: GitHub' }).click();
+    await page.waitForFunction(() => window.probes.length > 0 && window.store.getState().status === 'starting');
+    await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } }));
+    await page.evaluate(() => {
+        window.deferProbe = false;
+        window.probes.splice(0).forEach(probe => probe.resolve());
+    });
+    await page.waitForFunction(() => window.store.getState().status === 'idle');
+    assert.ok(!(await page.evaluate(() => window.statuses)).includes('recording'));
+    assert.deepEqual(await page.evaluate(() => (window.speechRequests ?? []).filter(request => request.op === 'start')), []);
+    await page.waitForFunction(() => window.tracks.every(track => track.readyState === 'ended'));
+    results.push({ case: 'lock-while-a-check-starts-cancels-the-start', passed: true });
+
     assert.deepEqual(errors, []);
     await save('RESULTS.json', { passed: true, results, errors, mockedPlatform: true });
 }

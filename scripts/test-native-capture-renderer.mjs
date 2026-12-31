@@ -493,6 +493,34 @@ try {
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
       await noOutput();
       results.push({case:'alt-d-stops-test-and-keeps-setup-open',passed:true});
+      // The screen locks while the test's microphone is still opening. The
+      // start is cancelled where it stands, as a dictation's is: the capture
+      // that opens is cancelled, and nothing is recorded or recognized.
+      await loadTest();
+      await page.evaluate(()=>{
+        const previous=window.nativeInvoke;
+        window.nativeInvoke=async(name,args)=>{
+          if(name==='native_capture_begin')await new Promise(resolve=>{window.openMicrophone=resolve;});
+          return previous(name,args);
+        };
+        window.statuses=[];window.store.subscribe(state=>window.statuses.push(state.status));
+      });
+      await page.getByRole('button',{name:'Start test',exact:true}).click();
+      await page.waitForFunction(()=>typeof window.openMicrophone==='function'&&window.store.getState().status==='starting');
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop'}}));
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      await page.evaluate(()=>window.openMicrophone());
+      await page.waitForFunction(()=>window.store.getState().status==='idle');
+      await page.waitForTimeout(300);
+      assert.deepEqual(await page.evaluate(()=>window.nativeCommands.map(x=>x.name==='speech_stream'?x.args.request.op:x.name)
+        .filter(step=>['native_capture_begin','native_capture_cancel','native_capture_drain','native_capture_stop','start','push','finish'].includes(step))),
+        ['native_capture_begin','native_capture_cancel']);
+      assert.ok(!(await page.evaluate(()=>window.statuses)).includes('recording'));
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
+      // Setup offers the test again, as after one that heard nothing.
+      await page.getByRole('button',{name:'Test again',exact:true}).waitFor();
+      await noOutput();
+      results.push({case:'lock-while-the-test-starts-cancels-the-start',passed:true});
       await loadTest();
       await page.evaluate(()=>window.store.getState().setSurface('hidden'));
       // Use the app's actual registered global-shortcut event.
