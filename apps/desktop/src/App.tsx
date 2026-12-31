@@ -1298,7 +1298,9 @@ export function App() {
         testPreparing={testPreparing || !initComplete}
         surface={surface}
         config={config}
-        errorMessage={error ?? settingsError}
+        // Each of setup's saves says where it was made why it failed; only a
+        // recording's failure stands in the way of its voice test.
+        errorMessage={surface === "onboarding" ? error : error ?? settingsError}
         statusLabel={statusLabel}
         updateState={updateState}
         runtimeDiagnostics={runtimeDiagnostics}

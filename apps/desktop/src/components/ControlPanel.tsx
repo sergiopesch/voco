@@ -232,6 +232,7 @@ export function ControlPanel({
   );
   const [savingCount, setSavingCount] = useState(0);
   const [finishingTest, setFinishingTest] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [saveOutcome, setSaveOutcome] = useState<"idle" | "success" | "attention">("idle");
   const [confirmHide, setConfirmHide] = useState(false);
@@ -764,6 +765,7 @@ export function ControlPanel({
     if (saving || finishingTest || testPreparing || checkingInput) return;
     if (dictationBusy && (dictationStatus !== "recording" || !onFinishTest)) return;
     setFinishingTest(true);
+    setFinishError(null);
     void traceHotkeyEvent("onboarding_handoff_requested").catch(() => {});
     try {
       const passed = onFinishTest ? await onFinishTest() : testPassed;
@@ -774,7 +776,7 @@ export function ControlPanel({
         useStore.getState().setDictationPurpose("cursor");
         onDraftStateChange?.(false);
         onSurfaceChange("hidden");
-      }
+      } else setFinishError(result.message);
     } finally { setFinishingTest(false); }
   }
 
@@ -948,6 +950,7 @@ export function ControlPanel({
             onStart={() => onStartTest?.()}
             onStop={() => onStopTest?.()}
             onFinish={prepareFirstDictation}
+            finishError={finishError}
           />
         ) : (
           <section className="voco-settings voco-preferences">

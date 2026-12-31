@@ -1241,6 +1241,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   result back: the last screen names the shortcut, so people press it before
   Done. Done returns straight to the hidden tray surface without presenting
   or focusing a Ready window.
+- No screen of setup is left without a way on. A microphone that fails after the
+  test passed, as at a start from the shortcut, brings back the test and the
+  choice of microphone, and a test that passes returns to where setup was. When
+  Done's own save fails, setup says why and Done saves again.
 
 ### Review and the crash journal
 

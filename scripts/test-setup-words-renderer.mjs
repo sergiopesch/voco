@@ -321,6 +321,52 @@ try {
     }
     results.push({ case: 'done-finishes-setup-after-a-dictation-from-the-shortcut', passed: true });
 
+    // A start from the shortcut whose microphone fails puts that voice test in
+    // doubt. Setup says what went wrong and offers the test and the microphone
+    // again, and a test that passes leads straight back to Done.
+    const lastScreen = async () => {
+        await load({ config: { myWords: ['Siobhán Kelly'] } });
+        await page.getByRole('button', { name: 'Continue', exact: true }).click();
+        await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    };
+    await lastScreen();
+    await page.evaluate(() => {
+        window.nativeHandlers.getDesktopPasteStatus = () => ({ enabled: true, available: true, streamingEnabled: true, detail: '' });
+        window.failNextStream = true;
+    });
+    await press();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await press();
+    await page.waitForFunction(() => window.store.getState().status === 'error');
+    await reopen();
+    await page.getByRole('alert').filter({ hasText: 'Initial preview failure' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 0);
+    const enabledButtons = () => page.locator('.voco-setup button:enabled').allInnerTexts();
+    assert.deepEqual(await enabledButtons(), ['Change microphone', 'Test again'], 'A microphone that failed left setup no way on');
+    await shot('setup-microphone-failed-after-words');
+    await page.evaluate(() => { window.heardNext = 'This is my voice, typed.'; });
+    await page.getByRole('button', { name: 'Test again', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().status === 'recording');
+    await page.evaluate(() => window.say());
+    await page.getByRole('button', { name: 'Finish test', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    assert.deepEqual(await saves(), [{ onboardingCompleted: true }]);
+    results.push({ case: 'a-microphone-that-fails-after-the-words-step-can-be-tested-again', passed: true });
+
+    // Done's own save can fail, as on a full disk: setup says why, and Done saves again.
+    await lastScreen();
+    await page.evaluate(() => { window.failNextSave = true; });
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.getByRole('alert').filter({ hasText: 'No space left on device' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 1, 'A save that failed once took Done away');
+    await shot('setup-done-not-saved');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    assert.deepEqual(await saves(), [{ onboardingCompleted: true }]);
+    results.push({ case: 'done-saves-again-after-a-failed-save', passed: true });
+
     // A fresh install's panel loads at the next login. Until then the focused
     // app also gets the shortcut, so the last screen leads with that and the fix.
     const signOut = 'Panel enabled. Sign out and back in to load it; saving your work first is recommended.';

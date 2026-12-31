@@ -98,6 +98,43 @@ it("reaches the words step before desktop setup is ready, and checks it before D
   expect(last).not.toContain("Test again");
 });
 
+it("offers the voice test and the microphone again when a start fails after the words step", () => {
+  const props = {
+    microphone: "USB headset", status: "error" as const, passed: true, failed: true, attempted: false,
+    setupError: "Microphone error: The chosen microphone is not available.", desktopSetupError: null, checkingDesktopSetup: false,
+    preparing: false, saving: false, blocked: false, hotkey: "Alt+D", desktopReady: true, microphoneControls: () => null,
+    onStart: vi.fn(), onStop: vi.fn(), onFinish: vi.fn(async () => {}), wordsDone: true, wordsChecked: true,
+  };
+  const failed = renderToStaticMarkup(<Onboarding {...props} />);
+  expect(failed).toContain("The chosen microphone is not available.");
+  expect(failed).toContain("Test again</span></button>");
+  expect(failed).toContain("Change microphone</button>");
+  expect(failed).not.toContain("disabled");
+  expect(failed).not.toContain("Check desktop setup");
+  expect(failed).not.toContain(">Done</button>");
+  // A microphone list VOCO couldn't read is asked for again first.
+  const unlisted = renderToStaticMarkup(<Onboarding {...props} status="idle" onRetrySetup={vi.fn()} />);
+  expect(unlisted).toContain("Retry microphone setup</span></button>");
+  // The chosen microphone went away: the message says to choose one, so the choice is there.
+  const gone = renderToStaticMarkup(<Onboarding {...props} status="idle" passed={false}
+    setupError="The microphone list changed. Choose a microphone again." />);
+  expect(gone).toContain("Change microphone</button>");
+  // Without a fault the last screen shows no microphone.
+  const ready = renderToStaticMarkup(<Onboarding {...props} status="idle" failed={false} setupError={null} />);
+  expect(ready).toContain(">Done</button>");
+  expect(ready).not.toContain("Change microphone");
+});
+
+it("says why Done couldn't save and keeps Done to try again", () => {
+  const markup = renderToStaticMarkup(<Onboarding
+    microphone="System default" status="idle" passed failed={false} attempted setupError={null} desktopSetupError={null}
+    checkingDesktopSetup={false} preparing={false} saving={false} blocked={false} hotkey="Alt+D" desktopReady
+    finishError="No space left on device" onStart={vi.fn()} onStop={vi.fn()} onFinish={vi.fn(async () => {})}
+  />);
+  expect(markup).toContain('role="alert">No space left on device</p>');
+  expect(markup).toMatch(/<button class="voco-button voco-button--primary">Done<\/button>/);
+});
+
 it("offers only the panel or GNOME's permissions when that is what desktop setup needs", () => {
   const props = {
     microphone: "System default", status: "idle" as const, passed: false, failed: false, attempted: false,
