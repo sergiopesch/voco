@@ -27,7 +27,7 @@ function harness(rate = 16000, limitSeconds = 600) {
     isRecording: () => phase.current === "recording", audioBufferRef: { current: buffer },
     dictationStreamRef: { current: queue },
     desktopStreamedSampleCountRef: sent,
-    traceDictationEvent: vi.fn(async () => {}), stopRecording: vi.fn(),
+    traceDictationEvent: vi.fn(async () => {}), stopAtLimit: vi.fn(),
     nativeCaptureRef: native, cancelledRef: { current: null },
     persistNativeRetainedSource: vi.fn(),
     flushCaptureSamples: flush, disconnectAudioGraph: disconnect,

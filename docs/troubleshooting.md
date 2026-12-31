@@ -122,7 +122,11 @@ i3lock: VOCO takes the screen for locked for as long as that program runs.
 
 ## Dictation stopped by itself
 
-VOCO shows **Dictation stopped** and **VOCO stopped listening when the screen
+VOCO shows **Dictation stopped** and **VOCO listens for at most 10 minutes at a
+time.** when a dictation reaches its time limit. Every word up to then is typed
+as after a normal stop. Press your shortcut to start again.
+
+It shows **Dictation stopped** and **VOCO stopped listening when the screen
 locked.** when the screen locks, when you switch to another user or to a text
 console, and, with the `.deb` or RPM, when a tool such as swayidle or
 `loginctl lock-session` asks your session to lock. The words it hadn't typed are on the clipboard. Unlock, or

@@ -331,7 +331,8 @@ rm -f ~/.config/autostart/voco-login.desktop
 
 - VOCO recognizes English only.
 - A dictation stops after 10 minutes, or sooner if your microphone records
-  above about 56 kHz.
+  above about 56 kHz. VOCO types what it heard and says why it stopped; press
+  your shortcut to carry on.
 - When it pastes, VOCO can't tell a password field from other fields, so don't
   dictate into one. The Chromium extension refuses password fields.
 - VOCO only adds text. It can't correct words after it pastes them.

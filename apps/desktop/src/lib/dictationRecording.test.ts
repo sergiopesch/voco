@@ -441,6 +441,46 @@ it("says in plain words why the recorder couldn't start, and passes on what was 
   }
 });
 
+const stoppedAtLimit = ["Dictation stopped", "VOCO listens for at most 10 minutes at a time. Start again to carry on."];
+
+it("says why a dictation ended when it reaches the time limit, once", async () => {
+  const h = harness();
+  const capture = await nativeRecording(h);
+  // The last block and the recorder's receipt report the same limit.
+  capture.onLimit();
+  capture.onLimit();
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  expect(h.notify.mock.calls).toEqual([stoppedAtLimit]);
+  expect(h.queue.current).toBeNull();
+});
+
+it("says so where the window records too", async () => {
+  vi.useFakeTimers();
+  try {
+    const h = harness();
+    h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
+    vi.mocked(h.env.ensureAudioContext).mockResolvedValue({ sampleRate: 16000, createMediaStreamSource: () => ({}) } as unknown as AudioContext);
+    const track = Object.assign(new EventTarget(), { readyState: "live", muted: false, stop: vi.fn() });
+    vi.mocked(h.env.openTracedMicrophoneStream).mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream);
+    await h.startRecording();
+    expect(h.current.current.phase).toBe("recording");
+    for (let second = 0; second < 601; second++) {
+      (h.env.captureHealthRef.current as { samplesReceived?(): void } | null)?.samplesReceived?.();
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(h.notify.mock.calls).toEqual([stoppedAtLimit]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("a voice test that reaches the limit ends in VOCO's own window, without a notification", async () => {
+  const h = harness();
+  (await nativeRecording(h, "onboarding:test")).onLimit();
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  expect(h.notify).not.toHaveBeenCalled();
+});
+
 it("does not query desktop input for an explicit browser recording", async () => {
   const h = harness();
   await h.startRecording("browser:test");

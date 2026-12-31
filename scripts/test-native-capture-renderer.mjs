@@ -829,6 +829,16 @@ try {
     await activate();await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
     await beginAgain();expected.push('same-app-second-recording-after-healthy-stop');record(expected.at(-1));
+    // The fixture's 0.8 s of audio reaches a limit that short, as 10 minutes reach the real one: the dictation ends by itself, its words are typed and VOCO says why, once.
+    const shortLimit=async route=>{const response=await route.fetch();const source=await response.text();assert.ok(source.includes('MAX_RECORDING_SECONDS = 600'));await route.fulfill({response,body:source.replace('MAX_RECORDING_SECONDS = 600','MAX_RECORDING_SECONDS = 0.8')});};
+    await page.route(/\/dictationRecovery\.ts/,shortLimit);
+    await activate();await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.ok(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText'&&c[1]==='Fixture transcript')));
+    const limitNotices=await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1)));
+    assert.equal(limitNotices.length,1);assert.equal(limitNotices[0][0],'Dictation stopped');assert.match(limitNotices[0][1],/^VOCO listens for at most .* minutes at a time\. Start again to carry on\.$/);
+    assert.equal((await state()).ready,true);
+    await page.unroute(/\/dictationRecovery\.ts/,shortLimit);
+    expected.push('dictation-that-reaches-the-time-limit-says-why-it-stopped');record(expected.at(-1));
     await activate();await page.evaluate(()=>window.unhealthy=true);
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
     assert.equal((await state()).source,null);assert.equal((await state()).ready,false);

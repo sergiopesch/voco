@@ -13,7 +13,7 @@ import {
   type CaptureSelection,
 } from "@/lib/captureDescriptor";
 import { monitorCaptureHealth } from "@/lib/captureHealth";
-import { errorMessage,sentence } from "@/lib/dictationRecovery";
+import { errorMessage,MAX_RECORDING_SECONDS,sentence } from "@/lib/dictationRecovery";
 import {
   consumeQueuedStop,
   failSession,
@@ -34,6 +34,8 @@ import type { Ref } from "./desktopCaptureTail";
 
 /** Unverified capture is never typed; Stop explains that with this sentence. */
 const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your audio, so it didn't type this recording. Try again.";
+
+const STOPPED_AT_LIMIT = `VOCO listens for at most ${MAX_RECORDING_SECONDS / 60} minutes at a time. Start again to carry on.`;
 
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
@@ -447,7 +449,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
               void cancelRecording(microphoneFailure(reason));
             }
           },
-          onLimit: () => { if (isCurrentSession(startingSessionId)) void stopRecording(); },
+          onLimit: () => { if (isCurrentSession(startingSessionId)) void stopAtLimit(); },
         }).catch((error: unknown) => { throw new Error(microphoneFailure(error)); });
         if (!isCurrentSession(startingSessionId) || cancelledRef.current) {
           await native.cancel().catch(() => {});
@@ -534,7 +536,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
             traceDictationEvent("dictation_capture_health_interrupted").catch(() => {});
             void cancelRecording(reason);
           },
-          onDurationLimit: () => { void stopRecording(); },
+          onDurationLimit: () => { void stopAtLimit(); },
         });
       } else {
         setMicrophoneReadyState(true);
@@ -796,6 +798,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     }
   }
 
+  /** A capture at its limit ends the dictation as a Stop does. Nobody pressed
+   * one, and the person may still be talking, so VOCO says why. */
+  async function stopAtLimit() {
+    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor") {
+      void showNotification("Dictation stopped", STOPPED_AT_LIMIT).catch(() => {});
+    }
+    await stopRecording();
+  }
+
   async function cancelRecording(reason: string) {
     const { phase } = sessionRef.current;
     if (phase === "idle" || phase === "error" || cancelledRef.current) return;
@@ -851,6 +862,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   return {
     startRecording,
     stopRecording,
+    stopAtLimit,
     cancelRecording,
     finalizeIdleState,
     isCurrentSession,
