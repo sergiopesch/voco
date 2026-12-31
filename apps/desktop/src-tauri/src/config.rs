@@ -684,10 +684,18 @@ fn load_at(path: &std::path::Path) -> Result<AppConfig, Box<dyn std::error::Erro
         // the microphone, shortcut and other current settings are kept, and
         // those an earlier VOCO dropped come back.
         if serde_json::to_value(&config)? != read {
-            if let Some(restored) = restore_dropped_settings(path, &read) {
+            let mut left_out = 0;
+            if let Some((restored, clashing)) = restore_dropped_settings(path, &read) {
                 config = restored;
+                left_out = clashing;
             }
             write_from_load(path, "save them in the current format", || {
+                // Said with the save: where that fails, every load restores them.
+                if left_out > 0 {
+                    warn!(
+                        "Restored the settings an earlier VOCO dropped, except {left_out} taught version(s) that clash with My words"
+                    );
+                }
                 save_at(&config, path)
             });
         } else if copy_is_stale(path) {
@@ -772,9 +780,13 @@ fn read_copy(copy: &std::path::Path) -> Option<serde_json::Map<String, serde_jso
 }
 
 /// The settings read from `config.json`, with those it lacks taken from the
-/// saved copy, or None without a usable copy. A Reset since the copy was
-/// saved, by this VOCO or an earlier one, keeps what it cleared.
-fn restore_dropped_settings(path: &std::path::Path, read: &serde_json::Value) -> Option<AppConfig> {
+/// saved copy, or None without a usable copy, and how many taught versions that
+/// clash with My words were left out. A Reset since the copy was saved, by this
+/// VOCO or an earlier one, keeps what it cleared.
+fn restore_dropped_settings(
+    path: &std::path::Path,
+    read: &serde_json::Value,
+) -> Option<(AppConfig, usize)> {
     let copy = path.with_file_name(SAVED_COPY);
     let modified = fs::symlink_metadata(&copy).ok()?.modified().ok()?;
     let saved_at = modified
@@ -796,6 +808,7 @@ fn restore_dropped_settings(path: &std::path::Path, read: &serde_json::Value) ->
         settings.entry(key).or_insert(value);
     }
     let mut config: AppConfig = serde_json::from_value(serde_json::Value::Object(settings)).ok()?;
+    let mut left_out = 0;
     if versions_restored {
         // The earlier VOCO may have changed the list. Keep each version that
         // it still allows alongside the ones kept before it.
@@ -807,14 +820,9 @@ fn restore_dropped_settings(path: &std::path::Path, read: &serde_json::Value) ->
                 config.my_words_heard.pop();
             }
         }
-        let dropped = total - config.my_words_heard.len();
-        if dropped > 0 {
-            warn!(
-                "Restored the settings an earlier VOCO dropped, except {dropped} taught version(s) that clash with My words"
-            );
-        }
+        left_out = total - config.my_words_heard.len();
     }
-    Some(config)
+    Some((config, left_out))
 }
 
 /// The backups that resets left beside the settings, each with the time of its
@@ -1407,8 +1415,12 @@ mod tests {
         let _ = fs::remove_dir_all(&directory);
     }
 
+    /// VOCO notes one failed write, so the tests that make one take turns.
+    static FAILED_WRITE_TESTS: Mutex<()> = Mutex::new(());
+
     #[test]
     fn a_copy_that_cannot_be_written_is_not_tried_again_at_every_load() {
+        let _alone = FAILED_WRITE_TESTS.lock();
         let directory = test_directory("blocked-copy");
         let path = directory.join("config.json");
         // A directory in its place makes the copy's write fail, even for root.
@@ -1493,6 +1505,38 @@ mod tests {
             logged,
             ["Restored the settings an earlier VOCO dropped, except 1 taught version(s) that clash with My words"]
         );
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn restored_settings_that_cannot_be_saved_are_not_reported_at_every_load() {
+        let _alone = FAILED_WRITE_TESTS.lock();
+        let directory = test_directory("clashing-versions-kept");
+        let path = directory.join("config.json");
+        let mut settings = settings_with_my_words();
+        save_at(&settings, &path).unwrap();
+        settings.my_words[1] = "Neeve".to_string();
+        let dropped = saved_by_earlier_voco(&settings, &["myWordsHeard"]);
+        atomic_write(&path, &dropped).unwrap();
+        // The first load told the log, and couldn't replace config.json.
+        *FAILED_WRITE.lock().unwrap() = Some((path.clone(), std::time::Instant::now()));
+
+        // Settings load every second while a window is open.
+        let (loaded, later) = logged(|| {
+            load_at(&path).unwrap();
+            load_at(&path).unwrap()
+        });
+
+        assert_eq!(later, [""; 0]);
+        assert_eq!(loaded.my_words_heard, settings.my_words_heard[..1]);
+        assert_eq!(fs::read_to_string(&path).unwrap(), dropped);
+
+        // The next try to save them says it again.
+        *FAILED_WRITE.lock().unwrap() =
+            Some((path.clone(), std::time::Instant::now() - FAILED_WRITE_PAUSE));
+        let (_, retried) = logged(|| load_at(&path).unwrap());
+        assert_eq!(retried.len(), 1, "{retried:?}");
+        assert_eq!(read_json(&path), serde_json::to_value(&loaded).unwrap());
         let _ = fs::remove_dir_all(&directory);
     }
 
