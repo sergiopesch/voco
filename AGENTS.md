@@ -81,7 +81,9 @@ setup and pull requests.
   runs to hand the start to and before anything else starts. Without the
   desktop's variables VOCO would treat the session as none at all, yet GTK
   takes the desktop on Wayland's default socket, so on GNOME VOCO ran half
-  connected; with no display to take, Tauri panicked.
+  connected; with no display to take, Tauri panicked. For the same reason `run`
+  has GTK try X11 first in a session VOCO takes for X11: in a VNC or RDP desktop
+  the window opened on the person's Wayland desktop at the computer.
 - Settings are the microphone, the shortcut, English spelling, My words with
   its taught versions, whether VOCO starts at login, the update channel and
   whether VOCO checks for updates at startup. Onboarding state and the

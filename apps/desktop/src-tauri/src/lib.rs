@@ -2943,8 +2943,17 @@ pub fn run() -> Result<(), String> {
     // a Wayland desktop on the default socket, where VOCO could do nothing, and
     // where GTK finds no display the Tauri library panics.
     #[cfg(target_os = "linux")]
-    if session_type_from_environment() == SessionType::NoDesktop || gtk::init().is_err() {
-        return Err(insertion::NO_DESKTOP_SESSION_DETAIL.into());
+    {
+        let session = session_type_from_environment();
+        if session == SessionType::X11OrOther {
+            // Left to itself GTK looks for Wayland first, so in an X11 desktop
+            // over VNC or RDP the window opened on the person's Wayland desktop
+            // at the computer.
+            gtk::gdk::set_allowed_backends("x11,*");
+        }
+        if session == SessionType::NoDesktop || gtk::init().is_err() {
+            return Err(insertion::NO_DESKTOP_SESSION_DETAIL.into());
+        }
     }
 
     #[cfg(target_os = "linux")]

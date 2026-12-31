@@ -5,7 +5,7 @@
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 const SENTENCE: &str = "VOCO could not start: VOCO can't find a desktop session. Open VOCO from your desktop, not from a text console or over SSH.";
@@ -30,7 +30,11 @@ impl Login {
     }
 
     fn voco(&self, variables: &[(&str, &str)]) -> Output {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_voco"))
+        ended(self.start(variables), || ())
+    }
+
+    fn start(&self, variables: &[(&str, &str)]) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_voco"))
             .env_clear()
             .env("PATH", &self.0)
             .env("HOME", &self.0)
@@ -40,17 +44,22 @@ impl Login {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while child.try_wait().unwrap().is_none() {
-            if Instant::now() > deadline {
-                child.kill().unwrap();
-                panic!("voco ran on: {:?}", child.wait_with_output().unwrap());
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        child.wait_with_output().unwrap()
+            .unwrap()
     }
+}
+
+/// What the program said, with `meanwhile` run until it ended.
+fn ended(mut child: Child, mut meanwhile: impl FnMut()) -> Output {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            panic!("voco ran on: {:?}", child.wait_with_output().unwrap());
+        }
+        meanwhile();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    child.wait_with_output().unwrap()
 }
 
 impl Drop for Login {
@@ -110,4 +119,35 @@ fn a_running_voco_is_reached_without_a_desktop() {
     );
     listener.set_nonblocking(true).unwrap();
     listener.accept().unwrap();
+}
+
+#[test]
+fn an_x11_desktop_is_asked_before_a_wayland_one_on_the_default_socket() {
+    // An X11 desktop over VNC or RDP, beside the person's Wayland desktop at
+    // the computer. Neither of these two lets VOCO in, so it asks both.
+    let login = Login::new("beside");
+    let wayland = std::os::unix::net::UnixListener::bind(login.0.join("wayland-0")).unwrap();
+    wayland.set_nonblocking(true).unwrap();
+    let (x11, display) = (6100..7000)
+        .find_map(|port| {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", port)).ok()?;
+            Some((listener, format!("127.0.0.1:{}", port - 6000)))
+        })
+        .unwrap();
+    x11.set_nonblocking(true).unwrap();
+    for session in ["x11", "tty"] {
+        let mut asked = Vec::new();
+        let voco = login.start(&[("XDG_SESSION_TYPE", session), ("DISPLAY", &display)]);
+        let output = ended(voco, || {
+            // GTK waits for each before it tries the next, so none is missed.
+            if x11.accept().is_ok() {
+                asked.push("x11");
+            }
+            if wayland.accept().is_ok() {
+                asked.push("wayland");
+            }
+        });
+        assert_eq!(asked.first(), Some(&"x11"), "{session}: {asked:?}");
+        assert_eq!(output.status.code(), Some(1), "{session}");
+    }
 }
