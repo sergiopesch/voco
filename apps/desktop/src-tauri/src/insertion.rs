@@ -737,13 +737,14 @@ fn check_session(wayland: bool) -> Result<(), InsertionError> {
 
 /// The check beside check_session's, for VOCO's own hidden window, which stays
 /// mapped on X11: a window manager can give it the keyboard, as Mutter does
-/// when the window in front closes (window_focus.rs). The paste would go into
-/// it and count as typed. The text waits until another window has the keyboard.
+/// when the window in front closes, and there may be no other window to give it
+/// back to (window_focus.rs). The paste would be lost and count as typed. The
+/// text waits until another window has the keyboard.
 fn check_own_window(wayland: bool) -> Result<(), InsertionError> {
     #[cfg(target_os = "linux")]
-    if !wayland && crate::window_focus::hidden_window_has_keyboard() {
+    if !wayland && crate::window_focus::nobody_would_see_a_paste() {
         return Err(InsertionError::no_mutation(
-            "VOCO's hidden window has the keyboard, so no paste keys were sent.",
+            "No window you can see has the keyboard, so no paste keys were sent.",
         ));
     }
     #[cfg(not(target_os = "linux"))]

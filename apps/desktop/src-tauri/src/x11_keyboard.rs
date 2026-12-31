@@ -23,7 +23,7 @@ use evdev::KeyCode;
 use x11rb::connection::Connection;
 use x11rb::cookie::VoidCookie;
 use x11rb::protocol::xproto::{
-    ConnectionExt as _, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    ConnectionExt as _, InputFocus, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -52,6 +52,18 @@ pub enum PasteError {
     HeldBack(String),
     /// A key may have gone out.
     Uncertain(String),
+}
+
+/// Who gets the keys the server is sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keyboard {
+    /// VOCO's own window.
+    Own,
+    /// No window of any app. With none to give the keyboard to, a window
+    /// manager gives it to a window of its own that nobody sees, and the keys
+    /// are lost there.
+    Nobody,
+    Another,
 }
 
 struct Server {
@@ -93,6 +105,12 @@ fn breaks_the_chord(mask: KeyButMask) -> bool {
 /// held Shift is someone's key; under it, Shift is VOCO's own.
 fn holds_modifier(mask: KeyButMask) -> bool {
     breaks_the_chord(mask) || u16::from(mask & KeyButMask::SHIFT) != 0
+}
+
+/// Whether a window ends left of the screen or above it, where a window
+/// manager keeps its own.
+fn before_the_screen(x: i16, width: u16, y: i16, height: u16) -> bool {
+    i32::from(x) + i32::from(width) <= 0 || i32::from(y) + i32::from(height) <= 0
 }
 
 /// The first keycode whose unshifted symbol is `keysym`, in a keyboard mapping
@@ -166,12 +184,33 @@ impl Server {
         while let Ok(Some(_)) = self.connection.poll_for_event() {}
     }
 
-    /// Whether keys sent now would reach `window`. GTK can keep the keyboard
-    /// in a window of its own inside the toplevel, so a child counts too.
-    fn keyboard_is_in(&self, window: Window) -> Option<bool> {
-        let focus = self.connection.get_input_focus().ok()?.reply().ok()?.focus;
-        let inside = self.connection.query_tree(window).ok()?.reply().ok()?;
-        Some(focus == window || inside.children.contains(&focus))
+    /// Who gets keys sent now; `own` is VOCO's window. GTK can keep the
+    /// keyboard in a window of its own inside the toplevel, so a child counts
+    /// too.
+    fn keyboard(&self, own: Window) -> Option<Keyboard> {
+        let x = &self.connection;
+        let focus = x.get_input_focus().ok()?.reply().ok()?.focus;
+        let inside = x.query_tree(own).ok()?.reply().ok()?;
+        if focus == own || inside.children.contains(&focus) {
+            return Some(Keyboard::Own);
+        }
+        if focus == x11rb::NONE {
+            return Some(Keyboard::Nobody);
+        }
+        if focus == u32::from(InputFocus::POINTER_ROOT) || focus == self.root {
+            return Some(Keyboard::Another);
+        }
+        let attributes = x.get_window_attributes(focus).ok()?.reply().ok()?;
+        let place = x.get_geometry(focus).ok()?.reply().ok()?;
+        let toplevel = x.query_tree(focus).ok()?.reply().ok()?.parent == self.root;
+        let stand_in = toplevel
+            && attributes.override_redirect
+            && before_the_screen(place.x, place.width, place.y, place.height);
+        Some(if stand_in {
+            Keyboard::Nobody
+        } else {
+            Keyboard::Another
+        })
     }
 
     /// One key event, for the server to make as soon as it reads it.
@@ -260,10 +299,10 @@ pub fn modifiers_held() -> Option<bool> {
     ask(Server::mask).map(holds_modifier)
 }
 
-/// Whether the paste keys would reach `window`, which is VOCO's own. Unknown
-/// without a server to ask, which never blocks delivery either.
-pub fn keyboard_is_in(window: Window) -> Option<bool> {
-    ask(|server| server.keyboard_is_in(window))
+/// Who the paste keys would reach; `own` is VOCO's window. Unknown without a
+/// server to ask, which never blocks delivery either.
+pub fn keyboard(own: Window) -> Option<Keyboard> {
+    ask(|server| server.keyboard(own))
 }
 
 /// Whether something shows X11 tray icons, such as i3's bar. Unknown without a
@@ -407,6 +446,16 @@ mod tests {
         for other in [Mask::CONTROL, Mask::MOD1, Mask::MOD4, Mask::MOD5] {
             assert!(breaks_the_chord(Mask::SHIFT | other), "{other:?}");
         }
+    }
+
+    #[test]
+    fn a_window_managers_own_window_lies_before_the_screen() {
+        // Mutter's, and one that ends where the screen begins.
+        assert!(before_the_screen(-100, 1, -100, 1));
+        assert!(before_the_screen(-1, 1, -1, 1));
+        // Two that reach the screen.
+        assert!(!before_the_screen(0, 1, 0, 1));
+        assert!(!before_the_screen(-100, 800, -30, 600));
     }
 
     #[test]

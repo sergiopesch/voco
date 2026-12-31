@@ -298,8 +298,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 4. Just before the copy it checks that the screen isn't locked and the session
    is still active, and again just before the keys. On X11 it checks both times
    too that VOCO's own hidden window, which stays mapped there, doesn't have
-   the keyboard: the text would go into it and count as typed. It copies the
-   text to CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
+   the keyboard, and that some window took it if the hidden one gave it back
+   during this dictation: the text would be lost and count as typed. It copies
+   the text to CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
    failure there only logs a warning. On GNOME Wayland and on X11 the helpers
    are xclip in the foreground (`selection_owner.rs`), which report each request
    they answer and keep their selection until the next copy. On GNOME Wayland
@@ -482,7 +483,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window had the keyboard on X11, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window had the keyboard on X11, or gave it back and no window took it, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
