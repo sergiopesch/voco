@@ -306,6 +306,12 @@ passwords included, so prefer the GNOME companion, a `voco --toggle` binding or
 the IBus input source. VOCO finds keyboards as they appear, through inotify or
 polling, and keeps watching when none is readable at startup.
 
+These are keys, not letters: VOCO watches the ones that type X and D on a QWERTY
+keyboard, the same on AZERTY and QWERTZ. On Dvorak and BÉPO both letters are on
+other keys, and on Colemak and Workman D is. There use the companion, or save a
+shortcut other than the three presets, which VOCO doesn't watch, and bind it to
+`voco --toggle`.
+
 ## Known limits
 
 - Recognition is English only.

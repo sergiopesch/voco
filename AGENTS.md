@@ -826,7 +826,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   with a letter. Passive evdev and the IBus engine match the shortcut with
   exactly its own modifiers held, on any keyboard: Super+X never with Alt, Control or
   Shift, Alt+D never with Super or Shift. The engine alone also takes it with
-  Shift while VOCO's polls say it dictates (below).
+  Shift while VOCO's polls say it dictates (below). Evdev gives keys and no
+  layout, so it takes the letter's key on a QWERTY keyboard, where AZERTY and
+  QWERTZ have X and D too. On Dvorak and BÉPO that is another letter's key, and
+  the docs send those people to the panel, or to a shortcut of their own bound
+  to `voco --toggle`. The compositor's keymap wouldn't settle it: it lists
+  every layout of the keyboard, and only the focused app is told which is in
+  use.
 - Every route that VOCO itself holds also takes the shortcut with Shift while a
   dictation is under way: the X11 grab (`sync_shifted_shortcut`), the companion's
   grab, the IBus engine and, in the snap on GNOME Wayland, a second custom
