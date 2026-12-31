@@ -1236,7 +1236,7 @@ fn shortcut_runtime_status(
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
     // Before the config lock, both: a companion check that isn't cached asks
-    // GNOME, and the tray's host is asked over the session bus.
+    // GNOME, and whether tray icons show is asked over the session bus and in X.
     let desktop_binding = desktop_binding();
     let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
@@ -2860,11 +2860,16 @@ fn top_bar_is_empty() -> bool {
 
 #[cfg(target_os = "linux")]
 fn tray_starts_dictation() -> bool {
-    shortcut_readiness::tray_starts(
-        panel::is_attached(),
-        login_start::compositor(),
-        !is_wayland_session() && !is_gnome_desktop(&current_desktop()),
-        status_notifier_host_present,
+    shortcut_readiness::tray_starts(panel::is_attached(), login_start::compositor(), tray_shown)
+}
+
+/// Whether the desktop shows tray icons; None when unknown.
+#[cfg(target_os = "linux")]
+fn tray_shown() -> Option<bool> {
+    shortcut_readiness::tray_shown(
+        status_notifier_host_present(),
+        is_wayland_session(),
+        x11_keyboard::shows_tray_icons,
     )
 }
 
@@ -3326,6 +3331,34 @@ mod tests {
             take_pending_toggle(&pending, false).as_deref(),
             Some("socket")
         );
+    }
+
+    /// The tray of a bar that shows X11 icons only, such as i3's: it owns the
+    /// screen's tray selection as long as this connection lasts.
+    #[cfg(target_os = "linux")]
+    fn x11_tray() -> x11rb::rust_connection::RustConnection {
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        let (bar, screen) = x11rb::connect(None).expect("the private X server");
+        let window = bar.setup().roots[screen].root;
+        let name = bar.intern_atom(false, b"_NET_SYSTEM_TRAY_S0").unwrap();
+        let selection = name.reply().unwrap().atom;
+        bar.set_selection_owner(window, selection, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        bar
+    }
+
+    /// The real server, and a session bus without a StatusNotifier host. Run
+    /// by the X11 application delivery suite.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "Needs a private X server and session bus without a tray"]
+    fn on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons() {
+        assert_eq!(status_notifier_host_present(), Some(false));
+        assert!(!tray_starts_dictation(), "no icon has a menu to open");
+        let _bar = x11_tray();
+        assert!(tray_starts_dictation(), "the X11 icon has the menu");
     }
 
     #[test]

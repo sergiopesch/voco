@@ -11,6 +11,9 @@
 //! XTEST keys are the server's own input: they reach whichever window has the
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
 //! as a helper's XTEST keys did.
+//!
+//! The connection also answers whether anything shows X11 tray icons, which
+//! VOCO's texts about its tray depend on.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -54,6 +57,7 @@ pub enum PasteError {
 
 struct Server {
     connection: RustConnection,
+    screen: usize,
     root: Window,
 }
 
@@ -71,7 +75,11 @@ fn slot() -> MutexGuard<'static, Option<Server>> {
 fn connect() -> Option<Server> {
     let (connection, screen) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots.get(screen)?.root;
-    Some(Server { connection, root })
+    Some(Server {
+        connection,
+        screen,
+        root,
+    })
 }
 
 /// Control, Alt (Mod1), Super (Mod4) and AltGr (Mod5): with one of them down,
@@ -110,6 +118,16 @@ impl Server {
             .reply()
             .ok()?;
         Some(reply.mask)
+    }
+
+    /// Whether a tray for X11 icons runs on this screen: it owns the screen's
+    /// tray selection, by freedesktop.org's system tray protocol.
+    fn has_tray(&self) -> Option<bool> {
+        let name = format!("_NET_SYSTEM_TRAY_S{}", self.screen);
+        let atom = self.connection.intern_atom(false, name.as_bytes()).ok()?;
+        let selection = atom.reply().ok()?.atom;
+        let owner = self.connection.get_selection_owner(selection).ok()?;
+        Some(owner.reply().ok()?.owner != x11rb::NONE)
     }
 
     fn has_xtest(&self) -> bool {
@@ -227,6 +245,22 @@ pub fn modifiers_held() -> Option<bool> {
         *server = None;
     }
     mask.map(holds_modifier)
+}
+
+/// Whether something shows X11 tray icons, such as i3's bar. Unknown without a
+/// server to ask.
+pub fn shows_tray_icons() -> Option<bool> {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let connected = server.as_ref()?;
+    let tray = connected.has_tray();
+    connected.forget_events();
+    if tray.is_none() {
+        *server = None;
+    }
+    tray
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -565,8 +599,9 @@ mod tests {
         );
         check().unwrap();
         let person = connect().expect("a second connection to the X server");
-        let uses: [(&str, fn()); 3] = [
+        let uses: [(&str, fn()); 4] = [
             ("the check", || check().unwrap()),
+            ("the tray", || assert_eq!(shows_tray_icons(), Some(false))),
             ("the modifiers", || {
                 assert_eq!(modifiers_held(), Some(false))
             }),

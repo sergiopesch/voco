@@ -1191,19 +1191,22 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shell a primary click on the pill stops or opens Settings, and other buttons,
   Menu and Shift+F10 open the menu: from GNOME 50, the panel's click gesture must
   leave primary presses and touches to the pill.
-- Only the tray's menu offers Start dictation, so a text sends the person
-  there only where that menu can be opened: not while the companion is
-  attached, not without a StatusNotifier host, and never in Sway, whose own
-  bar shows the icon without its menu. An X11 session outside GNOME needs no
-  host: the tray library shows an X11 tray icon with the same menu there.
-  Rust decides it (`tray_starts` in `shortcut_readiness.rs`) and
-  `shortcutPresentation.ts` alone words it; no shortcut detail from Rust names
-  the tray. Without a tray the texts give the `voco --toggle` binding, or
-  first the sign-in the shortcut waits for, and Hide to tray says nothing
-  while the shortcut still waits: the notice that it can't reach VOCO yet says
-  what for. While Rust is asked again, as when a window opens or the shortcut
-  changes, the last answer about the tray holds (`unknownShortcut`), and Hide
-  to tray says nothing, which leaves its one notice for when VOCO knows.
+- Only the tray's menu offers Start dictation, so a text sends the person there
+  only where that menu can be opened: not while the companion is attached, not
+  where nothing shows tray icons, and never in Sway, whose own bar shows the
+  icon without its menu. A StatusNotifier host shows them. In an X11 session
+  without one the tray library shows an X11 icon with the same menu, so VOCO
+  asks the X server whether anything owns the screen's tray selection
+  (`_NET_SYSTEM_TRAY_S0` on the first): i3's bar does, and nothing does in
+  GNOME or in i3 without a bar. Rust decides it (`tray_starts` and `tray_shown`
+  in `shortcut_readiness.rs`) and `shortcutPresentation.ts` alone words it; no
+  shortcut detail from Rust names the tray. Without a tray the texts give the
+  `voco --toggle` binding, or first the sign-in the shortcut waits for, and
+  Hide to tray says nothing while the shortcut still waits: the notice that it
+  can't reach VOCO yet says what for. While Rust is asked again, as when a
+  window opens or the shortcut changes, the last answer about the tray holds
+  (`unknownShortcut`), and Hide to tray says nothing, which leaves its one
+  notice for when VOCO knows.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns

@@ -3,8 +3,9 @@
 Every case pastes with the one production chord through fixtures/focused-paste.py
 and reads the result back from the application itself. On x11 with
 VOCO_FIXTURE_PASTE_BINARY the keys are VOCO's own, through XTEST on the private
-Xvfb, and one more case presses a modifier under VOCO's Shift, then quits VOCO
-under it. On gnome-wayland the applications are clients of a nested GNOME Shell,
+Xvfb, one more case presses a modifier under VOCO's Shift, then quits VOCO
+under it, and another gives that Xvfb a tray and asks VOCO for it. On
+gnome-wayland the applications are clients of a nested GNOME Shell,
 whose private probe reports their windows. Never run this on the owner desktop.
 """
 import contextlib
@@ -41,6 +42,7 @@ HELD_BACK_TEST = 'x11_keyboard::tests::a_modifier_pressed_under_shift_gets_no_in
 UNREAD_TEST = 'x11_keyboard::tests::what_a_real_server_tells_unasked_does_not_pile_up'
 QUIT_TEST = 'x11_keyboard::tests::an_exit_during_a_paste_leaves_no_key_down_on_a_real_server'
 KILL_TEST = 'x11_keyboard::tests::a_kill_during_a_paste_leaves_no_key_down_on_a_real_server'
+TRAY_TEST = 'tests::on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons'
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -164,7 +166,7 @@ def toolkit(kind):
 
 
 def real_server(test):
-    """Runs one of x11_keyboard.rs's tests on the private Xvfb."""
+    """Runs one of the library's tests on the private Xvfb."""
     ran = subprocess.run([os.environ['VOCO_FIXTURE_PASTE_BINARY'], '--ignored', '--exact', test],
                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
     # libtest also exits 0 when its filter matches nothing.
@@ -327,6 +329,7 @@ try:
         trial(f'{kind} native fields', lambda kind=kind: toolkit(kind))
     if not wayland:
         trial("A modifier pressed under VOCO's Shift", modifier_under_shift, 'VOCO_FIXTURE_PASTE_BINARY')
+        trial('A tray of X11 icons', lambda: real_server(TRAY_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
     trial('GNOME Text Editor', text_editor)
     trial('GNOME Terminal / Bash', lambda: bash('VOCO-bash-fixture', gnome_terminal('VOCO-bash-fixture')))
     trial('GNOME Terminal / nano', lambda: nano('VOCO-nano-fixture', gnome_terminal('VOCO-nano-fixture')))
