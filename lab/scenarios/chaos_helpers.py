@@ -1,5 +1,5 @@
 """The programs around VOCO killed while it works: the clipboard helpers that hold each paste (xclip, wl-copy), GNOME's
-panel companion (disabled and enabled again, also at the instant of a paste; gnome-shell killed on X11), ibus-daemon
+panel companion (disabled and enabled again, also at the instant of a paste; gnome-shell started again on X11), ibus-daemon
 and xdg-desktop-portal. What must hold: VOCO keeps running, a dictation can always be stopped, the words arrive or the
 person is told where they are, no Shift stays held, and dictation works afterwards."""
 import time
@@ -94,18 +94,19 @@ def bystander(kind, label, when):
 
 
 def shell(when):
-    """GNOME Shell itself dies in an X11 session, where the session starts it again and windows stay."""
-    pids = C.others("shell"); name = f"gnome-shell killed {'at rest' if when == 'rest' else 'in mid-sentence'}"
+    """GNOME Shell starts again under an X11 session (Alt+F2, r), as a person does when it misbehaves: windows stay.
+    Killing it instead makes GNOME show "Oh no! Something has gone wrong", which only a new login ends."""
+    name = f"gnome-shell started again {'at rest' if when == 'rest' else 'in mid-sentence'}"
     before, n = L.terminal_text(), C.mark()
     if when != "rest":
         if C.begin() is None: return L.check(f"{name}: the dictation started", False, L.voco_log(15))
         speech = L.play(L.clip(L.LONGER[0])); time.sleep(6)
-    for p in pids: C.sig(p, "KILL")
-    again = L.wait("gnome-shell to come back", lambda: [p for p in C.others("shell") if p not in pids], 30, 1); time.sleep(8)
+    began = L.now(); L.q.chord("alt+f2"); time.sleep(1.2); L.q.type("r"); time.sleep(.3); L.q.chord("ret")
+    again = L.wait("gnome-shell to come back", lambda: L.sh(f"journalctl --since=@{began} --no-pager -o cat | grep -cE 'GNOME Shell started|Running GNOME Shell'")[1].strip() not in ("0", ""), 30, 1); time.sleep(8)
     if when != "rest":
         speech.wait(); time.sleep(.5); by = stop_somehow(); got = C.arrived(before, 10); e = L.wer(REF, got)
         L.check(f"{name}: the dictation can be stopped, and the words arrive or the person is told", not L.recording() and (e <= .34 or bool(C.since(n))), f"stopped by {by} wer={e:.2f} told={C.since(n)} got={got!r}")
-    L.q.shot(f"shell-{when}"); L.q.click(640, 420); time.sleep(1)
+    L.q.shot(f"shell-{when}"); L.q.click(640, 420); time.sleep(1); C.target()
     got, opened, shut = C.dictate(L.SHORT, 12)
     L.check(f"{name}: VOCO runs and the shortcut and dictation work once the Shell is back", bool(again) and bool(C.main()) and opened is not None and L.good(L.reference(L.SHORT), got),
             f"shell back={bool(again)} microphone after {opened}s got={got!r} {panel()} told={C.since(n)}")
@@ -127,6 +128,6 @@ def run(P):
         if not C.companion_types(): enable()
     elif L.DE == "gnome": L.note("companion", f"not loaded here, so nothing to disable: {panel()}")
     if P.get("shell") and L.DE == "gnome" and L.SESSION == "x11":
-        C.step("gnome-shell killed at rest", shell, "rest")
-        C.step("gnome-shell killed in mid-sentence", shell, "hearing")
+        C.step("gnome-shell started again at rest", shell, "rest")
+        C.step("gnome-shell started again in mid-sentence", shell, "hearing")
     C.finish("chaos_helpers", since)
