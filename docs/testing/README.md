@@ -229,7 +229,7 @@ them to its focused window. Keyboards come and go with each VOCO process. Only
 Shift+Insert is accepted. Any other key, a dropped
 event, or a keyboard that leaves before its grab or in the middle of a paste is
 rejected; the bridge then replays nothing more and the suite fails. So is a
-keyboard that declares any key but Shift and Insert: the bridge reads each
+keyboard that declares any key but the two Shifts and Insert: the bridge reads each
 device's key bitmap (`EVIOCGBIT`) as it grabs it, so an extra key fails the suite
 even if VOCO never sends it.
 

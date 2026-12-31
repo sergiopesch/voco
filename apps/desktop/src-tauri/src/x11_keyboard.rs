@@ -23,15 +23,16 @@ use x11rb::protocol::xproto::{
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
-use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP};
+use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP, NO_SHIFT};
 
-/// The keysyms of the two keys of a paste.
+/// The keysyms of the two keys of a paste, and of the other Shift key.
 const SHIFT_L: u32 = 0xffe1;
+const SHIFT_R: u32 = 0xffe2;
 const INSERT: u32 = 0xff63;
 
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
 pub const NO_XTEST: &str =
-    "This X server has no XTEST extension or no Insert key, so VOCO can't send the paste keys.";
+    "This X server has no XTEST extension, so VOCO can't send the paste keys.";
 
 /// Why a paste gesture typed nothing, or may have typed something.
 #[derive(Debug, PartialEq, Eq)]
@@ -79,14 +80,24 @@ fn holds_modifier(mask: KeyButMask) -> bool {
 }
 
 /// The first keycode whose unshifted symbol is `keysym`, in a keyboard mapping
-/// whose rows start at keycode `first`.
+/// whose rows start at keycode `first`. A layout can give the left Shift
+/// another job, such as switching layouts: with no key that is the left one,
+/// the right one stands in. Nothing stands in for Insert: under Shift, the
+/// Compose key that some layouts put there can be Insert, but xterm pastes
+/// nothing with it.
 fn keycode_of(first: u8, per_keycode: usize, keysyms: &[u32], keysym: u32) -> Option<u8> {
     if per_keycode == 0 {
         return None;
     }
-    let row = keysyms
-        .chunks(per_keycode)
-        .position(|symbols| symbols.first() == Some(&keysym))?;
+    let find = |keysym| {
+        keysyms
+            .chunks(per_keycode)
+            .position(|symbols| symbols.first() == Some(&keysym))
+    };
+    let row = match (find(keysym), keysym) {
+        (None, SHIFT_L) => find(SHIFT_R),
+        (row, _) => row,
+    }?;
     u8::try_from(row).ok()?.checked_add(first)
 }
 
@@ -169,11 +180,15 @@ pub fn check() -> Result<(), String> {
     let Some(connected) = server.as_ref() else {
         return Err(NO_SERVER.into());
     };
-    if connected.has_xtest() && connected.keycodes([SHIFT_L, INSERT]).is_some() {
+    let refusal = if !connected.has_xtest() {
+        NO_XTEST
+    } else if connected.keycodes([SHIFT_L, INSERT]).is_none() {
+        NO_SHIFT
+    } else {
         return Ok(());
-    }
+    };
     *server = None;
-    Err(NO_XTEST.into())
+    Err(refusal.into())
 }
 
 /// Send one paste gesture: Shift+Insert, each event answered by the server,
@@ -192,13 +207,13 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
     let Some(connected) = server.as_ref() else {
         return Err(PasteError::NoMutation(NO_SERVER.into()));
     };
-    let keys = connected
-        .has_xtest()
-        .then(|| connected.keycodes([SHIFT_L, INSERT]))
-        .flatten();
-    let Some([shift, insert]) = keys else {
+    if !connected.has_xtest() {
         *server = None;
         return Err(PasteError::NoMutation(NO_XTEST.into()));
+    }
+    let Some([shift, insert]) = connected.keycodes([SHIFT_L, INSERT]) else {
+        *server = None;
+        return Err(PasteError::NoMutation(NO_SHIFT.into()));
     };
     let result = gesture(
         KeyCode::KEY_LEFTSHIFT,
@@ -279,6 +294,25 @@ mod tests {
         assert_eq!(keycode_of(254, 2, &mapping, INSERT), None);
     }
 
+    #[test]
+    fn the_right_shift_stands_in_where_the_left_one_has_another_job() {
+        const ISO_NEXT_GROUP: u32 = 0xfe08;
+        const MULTI_KEY: u32 = 0xff20;
+        // Four keycodes from 50, two symbols each, as a server maps them with
+        // the layout option grp:lshift_toggle.
+        let left_switches = [ISO_NEXT_GROUP, 0, 0x0020, 0, SHIFT_R, 0, INSERT, 0];
+        assert_eq!(keycode_of(50, 2, &left_switches, SHIFT_L), Some(52));
+        assert_eq!(keycode_of(50, 2, &left_switches, INSERT), Some(53));
+        // The left one wherever it is there, and nothing for another key:
+        // with compose:ins Insert is there only under Shift.
+        let insert_composes = [SHIFT_R, 0, SHIFT_L, 0, 0x0020, 0, MULTI_KEY, INSERT];
+        assert_eq!(keycode_of(50, 2, &insert_composes, SHIFT_L), Some(51));
+        assert_eq!(keycode_of(50, 2, &insert_composes, INSERT), None);
+        // A layout with neither Shift key has none for VOCO.
+        let neither = [ISO_NEXT_GROUP, 0, 0x0020, 0, 0xffe3, 0, INSERT, 0];
+        assert_eq!(keycode_of(50, 2, &neither, SHIFT_L), None);
+    }
+
     /// The real server. A second connection plays the person: its Super goes
     /// down in the gap after VOCO's Shift, as the shortcut's does when it is
     /// pressed to stop just as words go out. Run by the X11 application
@@ -317,5 +351,95 @@ mod tests {
         );
         assert!(breaks_the_chord(down));
         assert_eq!(modifiers_held(), Some(false));
+    }
+
+    /// A window of `app`'s that has the keyboard focus and reports its keys.
+    fn focused_window(app: &Server) -> Window {
+        use x11rb::protocol::xproto::{CreateWindowAux, EventMask, InputFocus, WindowClass};
+        let window = app.connection.generate_id().unwrap();
+        let reports =
+            CreateWindowAux::new().event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE);
+        app.connection
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                window,
+                app.root,
+                0,
+                0,
+                10,
+                10,
+                0,
+                WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &reports,
+            )
+            .unwrap();
+        app.connection.map_window(window).unwrap();
+        app.connection
+            .set_input_focus(InputFocus::POINTER_ROOT, window, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        window
+    }
+
+    /// The keys `app`'s window got within `wait`: whether each is a press,
+    /// its keycode, and whether Shift was down before it.
+    fn keys_seen(app: &Server, wait: std::time::Duration) -> Vec<(bool, u8, bool)> {
+        use x11rb::protocol::Event;
+        std::thread::sleep(wait);
+        app.connection.get_input_focus().unwrap().reply().unwrap();
+        let mut seen = Vec::new();
+        while let Some(event) = app.connection.poll_for_event().unwrap() {
+            let (pressed, key) = match event {
+                Event::KeyPress(key) => (true, key),
+                Event::KeyRelease(key) => (false, key),
+                _ => continue,
+            };
+            let shifted = u16::from(key.state & KeyButMask::SHIFT) != 0;
+            seen.push((pressed, key.detail, shifted));
+        }
+        seen
+    }
+
+    /// The real server, with the left Shift key made the one that switches
+    /// layouts, as the layout option grp:lshift_toggle makes it.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_left_shift_that_switches_layouts_gives_way_to_the_right_one_on_a_real_server() {
+        const ISO_NEXT_GROUP: u32 = 0xfe08;
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let app = connect().expect("a second connection to the X server");
+        let [left, right, insert] = app
+            .keycodes([SHIFT_L, SHIFT_R, INSERT])
+            .expect("both Shift keys and Insert");
+        let remap = |symbol| {
+            app.connection
+                .change_keyboard_mapping(1, left, 1, &[symbol])
+                .unwrap()
+                .check()
+                .unwrap();
+        };
+        remap(ISO_NEXT_GROUP);
+        focused_window(&app);
+        let checked = check();
+        let pasted = paste_with(|| Some(false), || std::thread::sleep(KEY_GAP));
+        let seen = keys_seen(&app, std::time::Duration::from_millis(100));
+        remap(SHIFT_L);
+        assert_eq!(checked, Ok(()));
+        assert!(pasted.is_ok(), "{pasted:?}");
+        // Shift+Insert with the right Shift, and the left key never pressed.
+        assert_eq!(
+            seen,
+            [
+                (true, right, false),
+                (true, insert, true),
+                (false, insert, true),
+                (false, right, true),
+            ]
+        );
     }
 }

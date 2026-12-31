@@ -509,11 +509,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   keyboard" (`virtual_keyboard.rs`). Keep one device per
   process, created at startup and reused for the process lifetime, never one per
   paste: the compositor adds a new device late and could lose its first keys, so
-  a device younger than 500 ms waits before its first key. It declares only Shift
-  and Insert and sends each event in its own report, 12 ms apart. On Cinnamon it
-  declares the right Shift too, and VOCO reads the seat's keymap before each
-  copy and again before the keys, and asks libxkbcommon, which GTK already
-  loads, what each key of the paste would do (`paste_keymap.rs`). Never judge a
+  a device younger than 500 ms waits before its first key. It declares only
+  Insert and the two Shift keys and sends each event in its own report, 12 ms
+  apart. VOCO reads the seat's keymap before the keys, and on Cinnamon before
+  each copy too, and asks libxkbcommon, which GTK already loads, what each key
+  of the paste would do (`paste_keymap.rs`). Never judge a
   Shift key by its name: a layout can name a key Shift_R that holds Control. The
   left Shift is used wherever Shift and nothing else goes down with it, Insert
   is Insert under it and nothing stays held, locked or switched afterwards, in
@@ -523,11 +523,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   present one is used: the option that makes Shift cancel Caps Lock takes Shift
   away only while Caps Lock is on. The keyboards' lights in `/sys/class/leds`
   say which locks are on, since Muffin tells only the focused app; a lock
-  without a light counts as off. Where neither key passes, VOCO copies and sends
-  nothing, `no-mutation`, and says when it is a lock's doing. A keymap that
-  can't be read keeps the left one.
-  There Shift comes up only once the app has read the paste, 60 ms after Insert
-  at the earliest and 1 s at the latest: from 6.8 Muffin passes each key through
+  without a light counts as off. Where neither key passes on Cinnamon, VOCO
+  copies and sends nothing, `no-mutation`, and says when it is a lock's doing.
+  Elsewhere the left one is used then: another compositor can give the keymap
+  of a keyboard used last that isn't VOCO's, so it takes no paste away. A
+  keymap that can't be read keeps the left one.
+  On Cinnamon Shift comes up only once the app has read the paste, 60 ms after
+  Insert at the earliest and 1 s at the latest: from 6.8 Muffin passes each key through
   IBus, then sends the app the key with the modifiers held once IBus answers, so
   with a slow input method or on a busy computer an earlier release made it a
   plain Insert, `^[[2~` in a terminal, that VOCO counted as typed. The 60 ms are
@@ -592,10 +594,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   down under its Shift would make the paste another chord, so Shift comes back
   up alone and the paste is `no-mutation`, its text pending. A modifier that
   lands after that read, in the one round trip before Insert, still loses that
-  paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
-  nothing: `no-mutation`, and the paste check, which sends no key, refuses
-  Start there. A key that fails after Shift went out is uncertain, and VOCO
-  then releases Shift and drops the connection.
+  paste. Where no key is the left Shift, as in a layout that makes it switch
+  layouts, the right one is pressed. A server that doesn't answer, or has no
+  XTEST, no Shift or no Insert key, typed nothing: `no-mutation`, and the paste
+  check, which sends no key, refuses Start there and names the layout where
+  that is the reason. A key that is Insert only under Shift, as with Insert the
+  Compose key, doesn't count: xterm pastes nothing with it. A key that fails
+  after Shift went out is uncertain, and VOCO then releases Shift and drops the
+  connection.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with

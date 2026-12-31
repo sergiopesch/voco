@@ -57,19 +57,13 @@ fn slot() -> MutexGuard<'static, Option<Keyboard>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// The keys the keyboard declares: Shift and Insert only, and on Cinnamon the
-/// right Shift too, for a layout whose left one isn't Shift.
-fn declared(cinnamon: bool) -> &'static [KeyCode] {
-    if cinnamon {
-        &[
-            KeyCode::KEY_LEFTSHIFT,
-            KeyCode::KEY_INSERT,
-            KeyCode::KEY_RIGHTSHIFT,
-        ]
-    } else {
-        &[KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_INSERT]
-    }
-}
+/// The keys the keyboard declares: Shift and Insert only, with the right
+/// Shift for a layout whose left one isn't Shift.
+const DECLARED: [KeyCode; 3] = [
+    KeyCode::KEY_LEFTSHIFT,
+    KeyCode::KEY_INSERT,
+    KeyCode::KEY_RIGHTSHIFT,
+];
 
 fn on_cinnamon() -> bool {
     crate::is_cinnamon_desktop(&crate::current_desktop())
@@ -79,8 +73,8 @@ fn create() -> std::io::Result<VirtualDevice> {
     let mut keys = AttributeSet::<KeyCode>::new();
     // The kernel drops any key a device didn't declare, so this keyboard can't
     // press Enter, Space or anything else that acts.
-    for key in declared(on_cinnamon()) {
-        keys.insert(*key);
+    for key in DECLARED {
+        keys.insert(key);
     }
     VirtualDevice::builder()?
         .name(DEVICE_NAME)
@@ -171,35 +165,39 @@ pub enum PasteError {
 
 const WENT_DOWN: &str = "A modifier key went down as VOCO typed, so it sent no paste keys.";
 
-const NO_SHIFT: &str = "Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Choose another layout or layout option in your desktop's keyboard settings.";
+pub(crate) const NO_SHIFT: &str = "Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Choose another layout or layout option in your desktop's keyboard settings.";
 
 const LOCKED: &str = "With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Turn it off and try again.";
 
-/// The Shift key to paste with. On Cinnamon the session's keymap decides, since
-/// Cinnamon offers the left Shift, among other keys, as the one that switches
-/// layouts: each paste would then switch the layout and press a plain Insert.
-/// Refused where neither Shift key makes Shift+Insert. A keymap that can't be
-/// read keeps the left one, as every other desktop has it.
+/// The Shift key to paste with. The session's keymap decides, since desktops
+/// offer the left Shift, among other keys, as the one that switches layouts:
+/// each paste would then switch the layout and press a plain Insert. A keymap
+/// that can't be read keeps the left one. Only Cinnamon refuses where neither
+/// Shift key makes Shift+Insert. Other compositors may keep a keymap for each
+/// keyboard and give the one of the keyboard used last, which can be another
+/// program's with a few keys: there such a keymap proves nothing of VOCO's
+/// keyboard, which keeps the left Shift.
 fn shift_for(
     cinnamon: bool,
     session: impl FnOnce() -> Option<PasteShift>,
 ) -> Result<KeyCode, PasteError> {
-    if !cinnamon {
-        return Ok(KeyCode::KEY_LEFTSHIFT);
-    }
     match session() {
         Some(PasteShift::Key(shift)) => Ok(shift),
-        Some(PasteShift::Locked) => Err(PasteError::NoMutation(LOCKED.into())),
-        Some(PasteShift::Neither) => Err(PasteError::NoMutation(NO_SHIFT.into())),
-        None => Ok(KeyCode::KEY_LEFTSHIFT),
+        Some(PasteShift::Locked) if cinnamon => Err(PasteError::NoMutation(LOCKED.into())),
+        Some(PasteShift::Neither) if cinnamon => Err(PasteError::NoMutation(NO_SHIFT.into())),
+        _ => Ok(KeyCode::KEY_LEFTSHIFT),
     }
 }
 
 /// Whether this session's keyboard layout lets VOCO paste, asked with every
 /// check of desktop input, so before the clipboard changes. `paste` asks again
-/// just before its keys.
+/// just before its keys. Only Cinnamon refuses a layout, so no other desktop's
+/// keymap is read here.
 pub fn check_layout() -> Result<(), String> {
-    match shift_for(on_cinnamon(), session_paste_shift) {
+    if !on_cinnamon() {
+        return Ok(());
+    }
+    match shift_for(true, session_paste_shift) {
         Err(PasteError::NoMutation(message)) => Err(message),
         _ => Ok(()),
     }
@@ -324,18 +322,21 @@ mod tests {
             );
         }
         // The kernel drops a key the device doesn't declare.
-        let declares = |cinnamon, shift| {
+        let declares = |shift| {
             paste_steps(shift)
                 .iter()
-                .all(|(key, _)| declared(cinnamon).contains(key))
+                .all(|(key, _)| DECLARED.contains(key))
         };
-        assert!(declares(false, KeyCode::KEY_LEFTSHIFT));
-        assert!(declares(true, KeyCode::KEY_LEFTSHIFT));
-        assert!(declares(true, KeyCode::KEY_RIGHTSHIFT));
-        // Only Cinnamon's keyboard is any different.
+        assert!(declares(KeyCode::KEY_LEFTSHIFT));
+        assert!(declares(KeyCode::KEY_RIGHTSHIFT));
+        // Every desktop's keyboard has the same three keys.
         assert_eq!(
-            declared(false),
-            [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_INSERT]
+            DECLARED,
+            [
+                KeyCode::KEY_LEFTSHIFT,
+                KeyCode::KEY_INSERT,
+                KeyCode::KEY_RIGHTSHIFT
+            ]
         );
     }
 
@@ -407,16 +408,20 @@ mod tests {
     }
 
     #[test]
-    fn only_cinnamon_asks_the_keymap_and_no_keys_go_where_neither_shift_pastes() {
+    fn every_desktop_asks_the_keymap_and_only_cinnamon_refuses_where_neither_shift_pastes() {
         const LEFT: KeyCode = KeyCode::KEY_LEFTSHIFT;
         const RIGHT: KeyCode = KeyCode::KEY_RIGHTSHIFT;
-        assert_eq!(
-            shift_for(false, || panic!("asked outside Cinnamon")),
-            Ok(LEFT)
-        );
-        assert_eq!(shift_for(true, || Some(PasteShift::Key(LEFT))), Ok(LEFT));
-        assert_eq!(shift_for(true, || Some(PasteShift::Key(RIGHT))), Ok(RIGHT));
-        assert_eq!(shift_for(true, || None), Ok(LEFT));
+        for cinnamon in [true, false] {
+            assert_eq!(
+                shift_for(cinnamon, || Some(PasteShift::Key(LEFT))),
+                Ok(LEFT)
+            );
+            assert_eq!(
+                shift_for(cinnamon, || Some(PasteShift::Key(RIGHT))),
+                Ok(RIGHT)
+            );
+            assert_eq!(shift_for(cinnamon, || None), Ok(LEFT));
+        }
         assert_eq!(
             shift_for(true, || Some(PasteShift::Neither)),
             Err(PasteError::NoMutation(NO_SHIFT.into()))
@@ -425,6 +430,45 @@ mod tests {
             shift_for(true, || Some(PasteShift::Locked)),
             Err(PasteError::NoMutation(LOCKED.into()))
         );
+        // Elsewhere the seat's keymap may be another keyboard's, so it takes
+        // no paste away: the left key, as before.
+        for unsure in [PasteShift::Neither, PasteShift::Locked] {
+            assert_eq!(shift_for(false, || Some(unsure)), Ok(LEFT));
+        }
+    }
+
+    /// A session's keymap whose left Shift switches layouts, as the layout
+    /// option grp:lshift_toggle makes it, and whose right one is Shift.
+    const LEFT_SWITCHES: &str = r#"xkb_keymap {
+xkb_keycodes "voco" { minimum = 8; maximum = 255; <LFSH> = 50; <RTSH> = 62; <INS> = 118; };
+xkb_types "voco" { type "ONE_LEVEL" { modifiers = none; level_name[1] = "Any"; }; };
+xkb_compatibility "voco" {
+  interpret ISO_Next_Group+AnyOfOrNone(all) { action = LockGroup(group = +1); };
+  interpret Any+AnyOf(all) { action = SetMods(modifiers = modMapMods, clearLocks); };
+};
+xkb_symbols "voco" {
+  key <LFSH> { [ ISO_Next_Group ] };
+  key <RTSH> { [ Shift_R ] };
+  key <INS> { [ Insert ] };
+  modifier_map Shift { <RTSH> };
+};
+};
+"#;
+
+    #[test]
+    fn a_left_shift_that_switches_layouts_gives_way_to_the_right_one_on_every_desktop() {
+        use crate::paste_keymap::{paste_shift, Locks};
+        const RIGHT: KeyCode = KeyCode::KEY_RIGHTSHIFT;
+        let session = || paste_shift(LEFT_SWITCHES, Locks::default());
+        assert_eq!(session(), Some(PasteShift::Key(RIGHT)));
+        // KDE Plasma, GNOME without the companion and the others that type
+        // through this keyboard pressed the left key all the same: each
+        // paste switched the layout and pressed a plain Insert.
+        for cinnamon in [true, false] {
+            assert_eq!(shift_for(cinnamon, session), Ok(RIGHT), "{cinnamon}");
+        }
+        // The kernel drops a key the device doesn't declare.
+        assert!(DECLARED.contains(&RIGHT));
     }
 
     #[test]
@@ -543,10 +587,8 @@ mod tests {
         assert_eq!(reader.name(), Some(DEVICE_NAME));
         let cinnamon = on_cinnamon();
         let supported = reader.supported_keys().unwrap();
-        assert_eq!(supported.iter().count(), declared(cinnamon).len());
-        assert!(declared(cinnamon)
-            .iter()
-            .all(|key| supported.contains(*key)));
+        assert_eq!(supported.iter().count(), DECLARED.len());
+        assert!(DECLARED.iter().all(|key| supported.contains(*key)));
         let shift = shift_for(cinnamon, session_paste_shift).unwrap();
         reader.grab().unwrap();
         std::thread::sleep(ADD_SETTLE);
