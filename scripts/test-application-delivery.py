@@ -40,6 +40,7 @@ results = []; processes = []; windows = []
 HELD_BACK_TEST = 'x11_keyboard::tests::a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
 UNREAD_TEST = 'x11_keyboard::tests::what_a_real_server_tells_unasked_does_not_pile_up'
 QUIT_TEST = 'x11_keyboard::tests::an_exit_during_a_paste_leaves_no_key_down_on_a_real_server'
+KILL_TEST = 'x11_keyboard::tests::a_kill_during_a_paste_leaves_no_key_down_on_a_real_server'
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -172,7 +173,7 @@ def real_server(test):
 
 def modifier_under_shift():
     """A modifier that goes down under VOCO's Shift gets no Insert, and the words land once it is up.
-    A VOCO that quits with its Shift down ends that paste first."""
+    A VOCO that quits with its Shift down ends that paste first, and one that is killed repeats none."""
     fixture = launch('gtk3', ['/usr/bin/python3', str(fixtures/'delivery-native.py'), 'gtk3'], stdout=subprocess.PIPE)
     def ask(command='read'):
         fixture.stdin.write(command.encode() + b'\n')
@@ -193,6 +194,10 @@ def modifier_under_shift():
     wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.', 'document': ''}, 'The words after the modifier came up')
     real_server(QUIT_TEST)
     wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.' * 2, 'document': ''}, 'The paste VOCO quit in')
+    real_server(KILL_TEST)
+    time.sleep(.6)  # Longer than the keyboard's repeat delay.
+    killed = {'focus': 'entry', 'entry': 'Typed once.' * 4, 'document': ''}
+    assert ask() == killed, 'A VOCO killed during its paste, two of three times after Insert, repeated or lost it'
 
 
 def text_editor():

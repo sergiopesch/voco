@@ -647,8 +647,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   change of the keyboard in use, so each use ends by dropping what came, which
   the connection would keep for good. Never a helper program, which costs a
   program start for each paste and can read nothing between its keys. Each
-  paste sends Shift, Insert and their releases, each answered by the server,
-  12 ms apart, never another key. It reads the server's modifiers once more
+  paste sends Shift, and 12 ms later Insert with both releases in one message,
+  never another key. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
   down under its Shift would make the paste another chord, so Shift comes back
   up alone and the paste is `no-mutation`, its text pending. A modifier that
@@ -659,9 +659,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   then releases Shift and drops the connection. The server keeps a key down
   after the client that pressed it has gone, so VOCO's exit, on SIGINT and
   SIGTERM too, first lets a gesture in flight end, waiting at most 250 ms, and
-  none begins once it has started to wait (`x11_keyboard::end`). A crash,
-  another signal, or a server that stalls for longer under Shift can still
-  leave Shift down.
+  none begins once it has started to wait (`x11_keyboard::end`). A VOCO killed
+  in the middle can release nothing: with Insert down the server would repeat
+  the paste without end, so Insert never goes out without its release. A Shift
+  left down alone, for which the 12 ms before Insert are enough, puts every key
+  under Shift until VOCO's next start in that X11 session lets go of it
+  (`let_go_of_left_keys`).
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with

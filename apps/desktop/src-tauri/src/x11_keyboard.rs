@@ -12,12 +12,14 @@
 //! keyboard focus, and VOCO's passive grab while the shortcut is held, exactly
 //! as a helper's XTEST keys did.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use evdev::KeyCode;
 use x11rb::connection::Connection;
+use x11rb::cookie::VoidCookie;
 use x11rb::protocol::xproto::{
     ConnectionExt as _, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
@@ -147,8 +149,8 @@ impl Server {
         while let Ok(Some(_)) = self.connection.poll_for_event() {}
     }
 
-    /// One key event, answered by the server before this returns.
-    fn key(&self, keycode: u8, pressed: bool) -> Result<(), String> {
+    /// One key event, for the server to make as soon as it reads it.
+    fn send(&self, keycode: u8, pressed: bool) -> Result<VoidCookie<'_, RustConnection>, String> {
         let kind = if pressed {
             KEY_PRESS_EVENT
         } else {
@@ -156,10 +158,59 @@ impl Server {
         };
         self.connection
             .xtest_fake_input(kind, keycode, x11rb::CURRENT_TIME, x11rb::NONE, 0, 0, 0)
-            .map_err(|error| error.to_string())?
-            .check()
             .map_err(|error| error.to_string())
     }
+
+    /// One key event, answered by the server before this returns.
+    fn key(&self, keycode: u8, pressed: bool) -> Result<(), String> {
+        let sent = self.send(keycode, pressed)?;
+        sent.check().map_err(|error| error.to_string())
+    }
+
+    /// Insert's press and release and Shift's release, in one message. A VOCO
+    /// that is killed between two keys can release nothing: with Insert down
+    /// the server repeats the paste, without end. Each key event carries the
+    /// Shift it was made under, so the app needs no time between them.
+    fn insert_and_let_go(&self, insert: u8, shift: u8) -> Result<(), String> {
+        let sent = [(insert, true), (insert, false), (shift, false)]
+            .map(|(keycode, pressed)| self.send(keycode, pressed));
+        for key in sent {
+            key?.check().map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Whether the key `keycode` is down on the server, whoever holds it.
+    fn is_down(&self, keycode: u8) -> Option<bool> {
+        let keys = self.connection.query_keymap().ok()?.reply().ok()?.keys;
+        Some(keys[usize::from(keycode / 8)] & (1 << (keycode % 8)) != 0)
+    }
+}
+
+/// For VOCO's start: lets go of Shift and Insert where a VOCO that was killed
+/// during a paste left one down. Nothing else would: the server keeps a key
+/// pressed for a client that has gone, so the person would type in capitals
+/// and no shortcut without Shift would work until the session ended.
+pub fn let_go_of_left_keys() {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let Some(connected) = server.as_ref() else {
+        return;
+    };
+    for key in connected
+        .keycodes([SHIFT_L, INSERT])
+        .into_iter()
+        .flatten()
+        .filter(|key| connected.is_down(*key) == Some(true))
+    {
+        match connected.key(key, false) {
+            Ok(()) => log::warn!("Let go of a paste key an earlier VOCO left down"),
+            Err(error) => log::warn!("A paste key an earlier VOCO pressed may be down: {error}"),
+        }
+    }
+    connected.forget_events();
 }
 
 /// Whether Shift, Control, Alt, Super or AltGr is down on the X server. Unknown
@@ -197,7 +248,7 @@ pub fn check() -> Result<(), String> {
 }
 
 /// Send one paste gesture: Shift+Insert, each event answered by the server,
-/// 12 ms apart. The caller has already copied the text and waited for the
+/// Insert 12 ms after Shift, with both releases in the same message. The caller has already copied the text and waited for the
 /// modifiers to be released; `also_held` is its other source for them, the
 /// shortcut's grab. Returns when the Insert press went out.
 pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError> {
@@ -207,8 +258,7 @@ pub fn paste(also_held: impl Fn() -> Option<bool>) -> Result<Instant, PasteError
 /// For VOCO's exit: waits for a gesture in flight, at most EXIT_WAIT, and lets
 /// no other begin. The X server keeps a key down after the client that pressed
 /// it has gone: a VOCO that quit between Shift's press and its release left the
-/// person typing and clicking under Shift, and under Insert's the paste
-/// repeated.
+/// person typing and clicking under Shift.
 pub fn end() {
     // Also for a paste that gets the lock after this has given up waiting.
     ENDING.store(true, Ordering::SeqCst);
@@ -250,15 +300,18 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
             "VOCO is quitting, so it sent no paste keys.".into(),
         ));
     }
+    // Set once Insert's press took both releases with it.
+    let let_go = Cell::new(false);
     let result = gesture(
         KeyCode::KEY_LEFTSHIFT,
         |key, value| {
-            let keycode = if key == KeyCode::KEY_INSERT {
-                insert
-            } else {
-                shift
-            };
-            connected.key(keycode, value == 1)
+            if (key, value) == (KeyCode::KEY_INSERT, 1) {
+                connected.insert_and_let_go(insert, shift)?;
+                let_go.set(true);
+            } else if !let_go.get() {
+                connected.key(shift, value == 1)?;
+            }
+            Ok(())
         },
         // Read after VOCO's own Shift went down, so Shift itself says nothing.
         || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
@@ -443,6 +496,61 @@ mod tests {
             person.key(key, false).unwrap();
         }
         assert_eq!(held, Some(false), "Shift stayed down after VOCO quit");
+    }
+
+    /// The real server. A child process plays the VOCO that is killed, by the
+    /// kernel when memory runs out or by its own fault: it can't end a paste
+    /// first. Insert never goes down without its release, and a Shift left down
+    /// alone goes with the next VOCO's start. Run by the X11 application
+    /// delivery suite, which expects two pastes, each once.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_kill_during_a_paste_leaves_no_key_down_on_a_real_server() {
+        const KILLED: &str = "VOCO_TEST_KILLED_IN_GAP";
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        if let Some(gap) = std::env::var_os(KILLED) {
+            let gap: i32 = gap.to_str().unwrap().parse().unwrap();
+            let gaps = std::cell::Cell::new(0);
+            let _ = paste_with(
+                || Some(false),
+                || {
+                    gaps.set(gaps.get() + 1);
+                    if gaps.get() == gap {
+                        unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
+                    }
+                    std::thread::sleep(KEY_GAP);
+                },
+            );
+            unreachable!("the paste ended before gap {gap}");
+        }
+        let person = connect().expect("a second connection to the X server");
+        let keys = person.keycodes([SHIFT_L, INSERT]).unwrap();
+        let down = || keys.map(|key| person.is_down(key).unwrap());
+        assert_eq!(down(), [false, false]);
+        let mut left = Vec::new();
+        for gap in 1..=3 {
+            let killed = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact"])
+                .arg("x11_keyboard::tests::a_kill_during_a_paste_leaves_no_key_down_on_a_real_server")
+                .env(KILLED, gap.to_string())
+                .output()
+                .unwrap();
+            assert!(killed.status.code().is_none(), "{killed:?}");
+            std::thread::sleep(KEY_GAP * 6);
+            let after_the_kill = down();
+            let_go_of_left_keys();
+            left.push((after_the_kill, down()));
+        }
+        // Leave the server as it was, whatever the outcome.
+        for key in keys {
+            person.key(key, false).unwrap();
+        }
+        let up = [false, false];
+        // Killed under Shift alone, then with Insert down, then after it.
+        assert_eq!(left, [([true, false], up), (up, up), (up, up)]);
     }
 
     /// The real server, which tells every connection of each change of the

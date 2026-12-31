@@ -280,6 +280,10 @@ again. If it happens again, quit and reopen VOCO.
 If VOCO or its window closed during a dictation, or VOCO couldn't paste or copy
 the rest, the text is in [Review](everyday-use.md#review).
 
+If VOCO ended suddenly during a dictation in an X11 session and you now type in
+capitals, open VOCO again: its Shift for the paste was still down, and VOCO lets
+go of it when it starts.
+
 ## Microphone problems
 
 | What you see | What to do |

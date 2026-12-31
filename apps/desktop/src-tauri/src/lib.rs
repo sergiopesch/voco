@@ -3127,6 +3127,10 @@ pub fn run() -> Result<(), String> {
             }
             trace_hotkey_event("app_start", Some("internal"));
             #[cfg(target_os = "linux")]
+            if !is_wayland_session() {
+                std::thread::spawn(x11_keyboard::let_go_of_left_keys);
+            }
+            #[cfg(target_os = "linux")]
             {
                 let lock_app = app.handle().clone();
                 // A stop-only request: the renderer admits it for a running
