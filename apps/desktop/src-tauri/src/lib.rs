@@ -700,6 +700,7 @@ fn reload_config_from_disk(app: tauri::AppHandle) -> Result<ConfigSnapshot, Stri
             apply_hotkey_runtime_state(&app, hotkey)
         })
     })?;
+    drop_toggle_from_the_pause(&PENDING_TOGGLE_BACKEND);
     Ok(publish_config(&app, config, "reloaded"))
 }
 
@@ -721,6 +722,7 @@ fn reset_config_to_defaults(app: tauri::AppHandle) -> Result<ConfigSnapshot, Str
         gnome_shortcut::forget();
         command_binding::forget();
     }
+    drop_toggle_from_the_pause(&PENDING_TOGGLE_BACKEND);
     Ok(publish_config(&app, config, "recovered"))
 }
 
@@ -1921,6 +1923,15 @@ fn take_pending_toggle(pending: &Mutex<Option<String>>, locked: bool) -> Option<
         return None;
     }
     Some(backend_used)
+}
+
+/// Settings VOCO couldn't read paused dictation, and are read again or reset
+/// now. The page loads again next, and would start a dictation for a press
+/// made during the pause, however long ago.
+fn drop_toggle_from_the_pause(pending: &Mutex<Option<String>>) {
+    if let Some(backend_used) = take_pending_toggle(pending, false) {
+        trace_hotkey_event("pending_toggle_dropped_paused", Some(&backend_used));
+    }
 }
 
 fn replay_pending_toggle(app_handle: &tauri::AppHandle) {
@@ -3259,6 +3270,19 @@ mod tests {
             Some("evdev")
         );
         assert_eq!(take_pending_toggle(&pending, false), None);
+    }
+
+    #[test]
+    fn a_repair_of_the_settings_drops_the_toggle_made_while_dictation_was_paused() {
+        let pending = Mutex::new(Some("socket".to_string()));
+        drop_toggle_from_the_pause(&pending);
+        assert_eq!(take_pending_toggle(&pending, false), None);
+        // A press while the page then loads waits for it as at any start.
+        *pending.lock().unwrap() = Some("socket".to_string());
+        assert_eq!(
+            take_pending_toggle(&pending, false).as_deref(),
+            Some("socket")
+        );
     }
 
     #[test]

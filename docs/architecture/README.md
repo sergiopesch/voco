@@ -489,7 +489,8 @@ It counts each from when its press reached VOCO, so a press that both evdev and
 `voco --toggle` report toggles once, also when the command waits to be told from
 a repeat.
 One toggle that arrives before the renderer is ready is kept and applied once
-it is.
+it is. A screen lock drops it, and so does Retry or Reset once settings that
+VOCO couldn't read are back: dictation was paused when it was made.
 
 | Route | When | Behaviour |
 | --- | --- | --- |
