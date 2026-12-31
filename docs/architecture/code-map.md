@@ -52,6 +52,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `ibus_shortcut.rs` — Client for the optional IBus engine's private socket (protocol 6).
 - `shortcut_arbitration.rs` — Tells confirmed IBus authority apart from an unanswered poll, and guards evdev and X11 toggles; tells a held desktop shortcut's `voco --toggle` repeats from presses (`CommandCalls`), and how long its modifier counts as held.
 - `shortcut_readiness.rs` — Shortcut status observations and their text; it never registers or admits a shortcut.
+- `shutdown_signal.rs` — SIGINT and SIGTERM for VOCO alone: what it starts can still be asked to stop.
 - `hotkey_state.rs` — Physical key state per evdev device for the passive shortcut listener, each preset's chord matched with exactly its own modifiers, and the count of live keyboards that can type it, which shortcut status reports.
 - `hotkey_trace.rs` — Opt-in shortcut timing trace, enabled with `VOCO_HOTKEY_TRACE=1`.
 - `trigger_socket.rs` — Owner-only trigger socket `voco.sock`, with its `voice.sock` alias, that `voco --toggle` connects to.
@@ -231,7 +232,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 
 ## Speech worker: `runtime/speech/`
 
-- `stream_worker.py` — Worker entry point; keeps native library output away from the JSON protocol.
+- `stream_worker.py` — Worker entry point; keeps native library output away from the JSON protocol, and leaves a terminal's Ctrl+C to VOCO.
 - `worker_main.py` — Protocol loop: ready line, request size limit, default thread count and request dispatch.
 - `streaming.py` — Streaming session: sample-rate checks, silence gate, frame batching and the opt-in timing log.
 - `spelling.py` — British or American spelling for the whole hypothesis; a push returns only text that can't change.
@@ -249,6 +250,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test_streaming.py` — Silence gate accounting and log privacy.
 - `test_timing.py` — Timing instrumentation keeps sample order and transcripts.
 - `test_worker_audio.py` — A push's samples from base64 float32 and from a JSON list, bit for bit, and malformed audio rejected.
+- `test_worker_interrupt.py` — The worker's own process, with a scripted model, when a terminal sends it Ctrl+C.
 - `test_worker_protocol.py` — Protocol and lifecycle checks against the real model.
 - `test_worker_mywords.py` — Each session's My words in the protocol loop: the boosted phrases, listed spellings and content-free diagnostics.
 - `test_worker_spelling.py` — Each session's spelling in the protocol loop, and a missing table failing startup.

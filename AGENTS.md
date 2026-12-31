@@ -1298,9 +1298,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   microphone stops, and nothing changes the journal after it: stopping the
   microphone interrupts the dictation, and an interruption deletes its entry.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
-  in five minutes. `renderer_replaced` runs on every main page load and on a
-  refused reload: toggles wait for the next renderer, the active entry moves to
-  Review, and native capture and the Chromium exact-field session end. The
+  in five minutes. One that ends by the signal that ends VOCO is no crash
+  (`shutdown_signal::received`). `renderer_replaced` runs on every main page load
+  and on a refused reload: toggles wait for the next renderer, the active entry
+  moves to Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
   window loads.
 - The journal is owner-only, bounded, local and text only, never audio. Keep

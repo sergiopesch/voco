@@ -80,8 +80,7 @@ pub fn end_clipboard_helpers() {
             continue;
         };
         if is_left_helper(&comm, &cgroup, scope) {
-            // The helpers start with VOCO's signal mask, which blocks
-            // SIGTERM, and hold nothing a kill could lose.
+            // The helpers hold nothing a kill could lose.
             // SAFETY: a signal to a process of this app's own cgroup, read
             // just above.
             unsafe { libc::kill(pid as libc::pid_t, libc::SIGKILL) };
