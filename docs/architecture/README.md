@@ -647,7 +647,8 @@ through KIO, which names no entry: there a launcher click is told by a
 startup ID at the start and by the systemd scope KIO moves VOCO into,
 `app-VOCO-<32 hex digits>.scope`, read when the window first asks, since the
 move comes after the start. A login start runs in a unit named after
-`voco-login.desktop`.
+`voco-login.desktop`. One that finds VOCO running, as from a startup entry of
+the user's own, exits without asking for the window (`started_at_login`).
 
 ## Update checks
 
