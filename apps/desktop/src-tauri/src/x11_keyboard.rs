@@ -401,6 +401,9 @@ mod tests {
             ("ara", 0, ("Ctrl+1", 37), 10, 11),
             // British types [ with AltGr+8 too.
             ("gb", 0, ("Ctrl+[", 37), 34, 17),
+            // Two keys upstream's global-hotkey takes for others.
+            ("us", 0, ("Ctrl+'", 37), 48, 49),
+            ("us", 0, ("Ctrl+NumLock", 37), 77, 67),
         ] {
             choose_layout(&person, layout, in_use);
             let hotkey = shortcut.parse().unwrap();

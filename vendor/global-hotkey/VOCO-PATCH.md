@@ -59,6 +59,9 @@ changes again.
 Unregistering ungrabs the key the hotkey is on, so none stays grabbed after the
 layout changed.
 
+Two keys have their own X keysyms: upstream looks `Quote` up as a curly quotation
+mark, which keyboards don't have, and `NumLock` as F1.
+
 Tests live beside the new modules and in the X11 actor. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
 that keeps Super as Mutter does, and its X11 delivery suite runs the grab in one
