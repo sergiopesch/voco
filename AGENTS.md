@@ -1113,7 +1113,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   microphone interrupts the dictation, and an interruption deletes its entry.
 - A start that moves a dictation to Review says so once, "Dictation saved in
   Review", without any of its words. Never leave words waiting there unannounced:
-  a Stop that keeps them there notifies too.
+  a Stop that keeps them there notifies too, and the notice of a crashed window
+  names Review when the dictation it ended had words.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
   in five minutes. `renderer_replaced` runs on every main page load and on a
   refused reload: toggles wait for the next renderer, the active entry moves to

@@ -361,19 +361,25 @@ impl State {
         Ok(self.journal()?.cut_short)
     }
 
+    /// Whether the session under way has text that Review would show.
+    fn holds_text(&self) -> bool {
+        self.journal
+            .as_ref()
+            .and_then(|journal| journal.active.as_ref())
+            .is_some_and(|(entry, _)| !entry.text.trim().is_empty())
+    }
+
     /// VOCO is ending. A dictation still running may have words that reached no
     /// app, so its text stays where a crash leaves it, for the next start to
     /// move to Review. Any other leaves nothing.
     fn close(&mut self) {
         self.closed = true;
-        let Some(journal) = self.journal.as_ref() else {
+        if self.holds_text() {
             return;
-        };
-        if let Some((entry, _)) = &journal.active {
-            if entry.text.trim().is_empty() {
-                if let Err(error) = journal.remove(ACTIVE) {
-                    log::warn!("Crash journal cleanup failed: {error}");
-                }
+        }
+        if let Some(journal) = self.journal.as_ref().filter(|open| open.active.is_some()) {
+            if let Err(error) = journal.remove(ACTIVE) {
+                log::warn!("Crash journal cleanup failed: {error}");
             }
         }
     }
@@ -428,6 +434,11 @@ pub fn initialize(root: &Path) -> Result<bool, String> {
 /// dictation, whose text this leaves for the next start.
 pub fn clean_exit() {
     state().close();
+}
+
+/// Whether a dictation is under way whose text goes to Review if its window dies.
+pub fn holds_text() -> bool {
+    state().holds_text()
 }
 
 pub fn renderer_restarted(epoch: u64) -> Result<(), String> {
@@ -630,10 +641,14 @@ mod tests {
         state.renderer_restarted(1).unwrap();
         let journal = state.current(1).unwrap();
         journal.begin(ID.into()).unwrap();
+        assert!(!state.holds_text());
+        let journal = state.current(1).unwrap();
         journal
             .update(ID, 1, "Renderer crash fixture".into())
             .unwrap();
+        assert!(state.holds_text());
         state.renderer_restarted(2).unwrap();
+        assert!(!state.holds_text());
         assert!(state.current(1).is_err());
         let journal = state.current(2).unwrap();
         assert_eq!(journal.recovered[0].id, ID);

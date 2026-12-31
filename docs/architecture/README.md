@@ -572,9 +572,9 @@ Chromium exact-field session ends, and shortcuts wait until the renderer says it
 is ready. VOCO closes its channel to the IBus engine as soon as it sees the
 crash, so a press while the window loads is taken by VOCO's own grab or evdev
 and waits too, instead of reaching only the focused app. If a dictation was
-running, VOCO notifies you. If the window crashes
-again after three reloads in five minutes, VOCO leaves it closed, ends all of
-that itself, and asks you to quit and open VOCO again.
+running, VOCO notifies you, and names Review when it had heard words. If the
+window crashes again after three reloads in five minutes, VOCO leaves it closed,
+ends all of that itself, and asks you to quit and open VOCO again.
 
 ## Configuration
 
