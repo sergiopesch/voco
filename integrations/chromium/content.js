@@ -73,7 +73,6 @@
   // The background's port to this page carries nothing. It closes with the page, even in a crash.
   chrome.runtime.onConnect.addListener(() => {});
   chrome.runtime.onMessage.addListener((message, _sender, respond) => {
-    if (message.type === 'ping') { respond({documentId, armed}); return; }
     if (message.type === 'arm') { armed = true; respond({documentId}); return; }
     if (message.type === 'disarm') { armed = false; invalidate('disconnected'); if (session) session.finished = true; observer.disconnect(); respond({}); return; }
     if (!session || message.token !== session.token || message.documentId !== documentId) { respond(null); return; }

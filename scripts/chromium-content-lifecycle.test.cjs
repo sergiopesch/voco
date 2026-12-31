@@ -90,13 +90,10 @@ function fixture(clock = Date) {
     'manual Stop still uses the original token after focus loss');
 }
 {
-  const { messages, windowEvents, receive } = fixture();
-  const { documentId } = receive({ type: 'arm' });
-  assert.deepEqual({ ...receive({ type: 'ping' }) }, { documentId, armed: true });
+  const { messages, hotkey, windowEvents } = fixture();
   windowEvents.get('pagehide')();
-  assert.deepEqual({ ...receive({ type: 'ping' }) }, { documentId, armed: false },
-    'a page that was left says so, even if Back restores it');
-  assert.equal(messages.length, 0);
+  hotkey();
+  assert.equal(messages.length, 0, 'a page that was left takes no key, even if Back restores it');
 }
 {
   const { messages, hotkey, windowEvents, receive } = fixture();

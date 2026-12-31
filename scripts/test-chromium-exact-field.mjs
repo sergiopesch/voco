@@ -283,11 +283,11 @@ try {
     ['pushState', () => history.pushState({}, '', '/next')],
     ['hash change', () => { location.hash = 'part'; }],
     ['frame navigation', () => { document.querySelector('iframe').src = '/other'; }],
+    ['pushState and 1.5 seconds of drawing', () => { history.pushState({}, '', '/next'); const end = performance.now() + 1500; while (performance.now() < end) { /* busy */ } }],
   ]) await test(`${name} in the same page keeps the recording`, async () => {
     const t = await enabledClaim();
     await page.evaluate(change);
     await until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
-    // This goes to the page after the extension's question, and is answered after it.
     assert.equal((await append(t, 'safe', {final: false})).outcome, 'applied');
     assert.equal(await page.locator('#a').inputValue(), 'safe');
     assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');

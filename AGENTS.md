@@ -852,12 +852,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   `dictation_desktop_stop_space_dispatched` or `_failed` traces it. A failed
   space loses no words, so Stop says nothing and copies nothing.
 - Closing or navigating an enabled browser tab, a crash of its page, or losing
-  its native connection, stops that tab's recording. Chromium reports a crash
-  only by closing the extension's port to the page. A change of address within
-  the page, or a frame that navigates, doesn't stop it: `tabs.onUpdated` reports
-  both as it reports a new page, so `background.js` asks the page and stops
-  unless it answers, within a second, that it is still there and enabled. Field
-  focus loss revokes delivery but keeps the session's explicit Stop; stale
+  its native connection, stops that tab's recording. `background.js` learns that
+  the page is gone from Chromium closing its port to it. Never read that from
+  `tabs.onUpdated`, which reports a change of address within the page, or a frame
+  that navigates, as it reports a new page, or from a page that doesn't answer,
+  which may be busy for seconds: the recording goes on through all of these.
+  Field focus loss revokes delivery but keeps the session's explicit Stop; stale
   tokens can't stop a newer session. VOCO stops waiting for an append's receipt
   when its field is revoked or after 2 s, and reports that delivery uncertain.
   The browser may still answer it: that one late receipt is expected and changes
