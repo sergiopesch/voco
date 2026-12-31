@@ -1,0 +1,8 @@
+{
+ "about": "Keyboard layouts, XKB options, lock keys and the desktop's typing aids: does the shortcut still start and stop dictation, and does every word arrive as recognised, on GNOME Wayland and on Xfce X11?",
+ "defaults": {"scenarios": ["layouts_tour", "layouts_options", "layouts_a11y"], "minutes": 95},
+ "vms": [
+  {"name": "Fedora 44 GNOME Wayland", "distro": "fedora44", "session": "wayland"},
+  {"name": "Ubuntu 24.04 Xfce X11", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce"}
+ ]
+}
