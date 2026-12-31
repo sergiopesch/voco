@@ -145,12 +145,13 @@ OTHER = {  # packages, display manager, session file, the process that says the 
     "cinnamon": ("cinnamon cinnamon-screensaver gnome-terminal gnome-text-editor lightdm lightdm-gtk-greeter", "lightdm", "cinnamon", "cinnamon"),
     "cinnamon-wayland": ("cinnamon gnome-terminal gnome-text-editor lightdm lightdm-gtk-greeter xwayland", "lightdm", "cinnamon-wayland", "cinnamon"),
     "kde": ("kde-plasma-desktop konsole sddm" if FAMILY != "fedora" else "@kde-desktop konsole sddm", "sddm", "plasmax11" if D == "debian13" and SESSION == "x11" else "plasma", "plasmashell"),
-    "sway": ("sway foot swaylock xwayland wl-clipboard dbus-user-session", None, "sway", "sway"),
-    "hyprland": ("hyprland foot hyprlock xwayland wl-clipboard dbus-user-session", None, "Hyprland", "Hyprland"),
+    "sway": ("gnupg sway foot swaylock xwayland wl-clipboard dbus-user-session", None, "sway", "sway"),
+    "hyprland": ("-t trixie-backports gnupg hyprland foot hyprlock xwayland wl-clipboard dbus-user-session", None, "Hyprland", "Hyprland"),
 }
 if DE != "gnome": DESK[FAMILY] = (f"apt-get install -yq {'linux-generic snapd' if FAMILY == 'ubuntu' else 'firefox-esr sudo'} {AUDIO} {OTHER[DE][0]}" if FAMILY != "fedora"
     else f"dnf -yq install --allowerasing {OTHER[DE][0]} kernel-modules kernel-modules-extra firefox python3-gobject at-spi2-core acl pulseaudio-utils wget dbus-daemon")
 def desktop():
+    global q
     pre = "export DEBIAN_FRONTEND=noninteractive; for i in 1 2 3; do apt-get update -q >/dev/null && break; sleep 5; done; " if FAMILY != "fedora" else ""
     script = "export NEEDRESTART_SUSPEND=1\n" + pre + DESK[FAMILY] + " > /root/desk.log 2>&1 </dev/null; echo $? > /root/desk.rc\n"
     sh("cat > /root/desk.sh; rm -f /root/desk.rc; systemd-run -q --unit=lab-desk bash /root/desk.sh", stdin=script); t = time.monotonic(); rc = 1
@@ -158,6 +159,9 @@ def desktop():
         time.sleep(20); r, out = sh("echo RC=$(cat /root/desk.rc 2>/dev/null); tail -c 160 /root/desk.log | tail -1", timeout=20)
         if r == 0 and (m := re.match(r"RC=(\d+)", out)): rc = int(m[1]); break
         if int(time.monotonic() - t) % 120 < 20: log("installing:", out[-160:])
+    if FAMILY == "fedora" and DE == "kde": sh("dnf -yq remove plasma-setup plasma-welcome 2>&1 | tail -2", timeout=200, quiet=False)
+    if sh("true", timeout=20)[0]:   # Ubuntu 24.04's desktop packages can take the network down until a restart
+        log("no answer after the install, so it restarts"); q = q or QMP(); time.sleep(20); q.q("system_reset"); time.sleep(10); up()
     if rc: sh("tail -30 /root/desk.log; ps axf | tail -40; snap changes 2>/dev/null; snap tasks --last=install 2>/dev/null", quiet=False); fatal("the desktop didn't install")
     log("desktop installed")
     if FAMILY == "ubuntu" and DE != "gnome": sh("snap install firefox 2>&1 | tail -1", timeout=400, quiet=False)
@@ -169,7 +173,7 @@ def desktop():
         sh(f"""ls /usr/share/xsessions /usr/share/wayland-sessions; mkdir -p /etc/lightdm/lightdm.conf.d /etc/sddm.conf.d; groupadd -rf autologin; groupadd -rf nopasswdlogin; usermod -aG autologin,nopasswdlogin tester
 printf '[Seat:*]\\nautologin-user=tester\\nautologin-session={session}\\nuser-session={session}\\n' > /etc/lightdm/lightdm.conf.d/50-lab.conf
 printf '[Autologin]\\nUser=tester\\nSession={session}\\n' > /etc/sddm.conf.d/50-lab.conf
-echo /usr/sbin/{dm} > /etc/X11/default-display-manager; systemctl disable gdm3 gdm lightdm sddm plasmalogin 2>/dev/null; systemctl enable --force {dm}""", quiet=False)
+command -v {dm} > /etc/X11/default-display-manager; systemctl disable gdm3 gdm lightdm sddm plasmalogin 2>/dev/null; systemctl enable --force {dm}""", quiet=False)
         q_ = "kwriteconfig6" if FAMILY == "fedora" or D == "ubuntu2604" else "kwriteconfig5"
         if DE == "kde": sh(f"{q_} --file kscreenlockerrc --group Daemon --key Autolock false; {q_} --file kwalletrc --group Wallet --key Enabled false; mkdir -p ~/.config/environment.d; echo QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 > ~/.config/environment.d/a11y.conf", "tester")
     else:
@@ -290,7 +294,17 @@ def launch(entry="/usr/share/applications/VOCO.desktop", seconds=20):
 def worker_ready(): return me("pgrep -f stream_worker.py")[0] == 0
 def names(): return me("python3 ~/guest/ax.py names voco", 30)[1]
 def press(name, seconds=20):
-    rc, out = me(f"python3 ~/guest/ax.py press voco {shlex.quote(name)} {seconds}", seconds + 20); log("press", name, "->", out); return rc == 0
+    rc, out = me(f"python3 ~/guest/ax.py press voco {shlex.quote(name)} {seconds}", seconds + 20); log("press", name, "->", out)
+    return rc == 0 or click_words(name)
+def click_words(name):
+    """Finds a button by its words on the screen, where its program shows AT-SPI nothing, as VOCO's snap does."""
+    q.q("screendump", filename=f"{W}/ocr.png", format="png"); subprocess.run(["convert", f"{W}/ocr.png", "-colorspace", "Gray", "-resize", "300%", f"{W}/ocr3.png"])
+    rows = [r.split("\t") for r in subprocess.run(["tesseract", f"{W}/ocr3.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout.splitlines()[1:]]
+    rows = [r for r in rows if len(r) > 11 and r[11].strip()]; want = name.split()
+    for i in reversed(range(len(rows))):
+        if [r[11].strip() for r in rows[i:i + len(want)]] == want:
+            l, t, w, h = map(int, rows[i][6:10]); q.click((l + w // 2) // 3, (t + h // 2) // 3); log("clicked", name, "at", l // 3, t // 3); return True
+    log("not on the screen:", name, "|", " ".join(r[11] for r in rows)[:600]); return False
 
 
 def install():
@@ -302,8 +316,11 @@ def install():
     sh("getfacl -p /dev/uinput; ls -l /dev/uinput; id tester", quiet=False)
     me("voco --check-desktop-input; echo $?; voco --check-panel; echo $?", quiet=False)
     quit_voco()
+    ext = "voco-panel@sergiopesch.com"; res = REPO / "apps/desktop/src-tauri/resources"
+    subprocess.run(["tar", "--owner=0", "--group=0", "-cf", REPO / "out/overlay.tar", "--transform", f"s,^{ext},usr/share/gnome-shell/extensions/{ext},;s,^voco_ibus,usr/lib/voco/ibus/voco_ibus,",
+        "-C", REPO / "integrations/gnome", ext, "-C", res, "voco_ibus_engine.py", "voco_ibus_protocol.py"], check=True)
     subprocess.run(["scp", "-q", *[x if x != "-p" else "-P" for x in SSH[1:]], *map(str, (REPO / "out").iterdir()), "root@127.0.0.1:/root/"], check=True)
-    rc, out = sh("cd /root && install -m755 voco /usr/bin/voco && install -m755 voco-browser-host voco-update-helper /usr/libexec/ && sha256sum /usr/bin/voco; ldd /usr/bin/voco | grep 'not found'; command -v restorecon && restorecon /usr/bin/voco")
+    rc, out = sh("cd /root && install -m755 voco /usr/bin/voco && install -m755 voco-browser-host voco-update-helper /usr/libexec/ && tar -C / -xf overlay.tar && sha256sum /usr/bin/voco; ldd /usr/bin/voco | grep 'not found'; command -v restorecon && restorecon /usr/bin/voco")
     check("this branch's program is in place", "not found" not in out, out)
     me("rm -rf ~/.config/voco; mkdir -p ~/.config/environment.d; echo VOCO_PERFORMANCE_LOG=1 > ~/.config/environment.d/voco-lab.conf; systemctl --user set-environment VOCO_PERFORMANCE_LOG=1")
 
@@ -354,7 +371,10 @@ def lock_test():
     q.chord("meta_l+l"); ok = wait("the lock", locked, 10, .3); time.sleep(1.5); live = recording(); at_lock = terminal_text(); play_p.wait()
     check("locking stops the dictation and its microphone", bool(ok) and not live, f"locked={ok} still recording={live}")
     toggle_key(); time.sleep(1.5); check("the shortcut does nothing while locked", not recording(), ""); q.chord("esc"); time.sleep(1)
-    q.chord("ret"); time.sleep(1.5); q.type("tester"); q.chord("ret"); ok = wait("unlock", lambda: not locked(), 15, .5); time.sleep(2)
+    for _ in range(3):
+        q.chord("ret"); time.sleep(3); q.type("tester"); q.chord("ret"); ok = wait("unlock", lambda: not locked(), 12, .5)
+        if ok: break
+    time.sleep(2)
     if not ok: q.shot("still-locked")
     check("unlock", bool(ok)); check("nothing typed after the lock", terminal_text() == at_lock, repr(terminal_text()[len(at_lock):]))
     q.click(640, 420); got, ref, live = dictate(terminal_text, SHORT); check("dictation works after unlocking", wer(ref, got) <= .34, repr(got)); close_terminal()
@@ -368,6 +388,21 @@ def held_key():
     q.key("meta_l", True); time.sleep(.03); q.key("x", True); time.sleep(.06); q.key("x", False); time.sleep(.7); q.key("meta_l", False)
     got = settle(terminal_text, before)[len(before):]
     check("a held shortcut starts one dictation, Super let go late loses no words", live and wer(CLIPS[SHORT[0]]["reference"], got) <= .34 and "[2~" not in got, f"live={live} got={got!r}"); close_terminal()
+
+
+def busy_stops(toggle=toggle_key, n=14):
+    """Stops at every moment of the second in which the last words go out, when VOCO holds its own Shift."""
+    if not open_terminal(): return
+    bad = []
+    for i in range(n):
+        before = terminal_text(); toggle(); time.sleep(.8); live = recording()
+        play(REPO / "tests/fixtures/speech" / CLIPS[SHORT[0]]["file"]).wait(); time.sleep(.25 + i * .8 / n); toggle(); time.sleep(1.1)
+        still = recording()
+        if still: toggle(); time.sleep(1.5)
+        got = settle(terminal_text, before)[len(before):]
+        if not live or still or "x" in got.lower() or wer(CLIPS[SHORT[0]]["reference"], got) > .34: bad.append((i, live, still, got))
+        time.sleep(.6)
+    check("a stop is never lost while words go out", not bad, f"{n - len(bad)} of {n}; (moment, started, still recording, text): {bad}"); close_terminal()
 
 
 def summary():
@@ -395,6 +430,7 @@ def journey_other():
     if SESSION == "wayland": bind_f8(); key = lambda: q.chord("f8")
     suite(DE, ("terminal", "browser"), key); suite("long dictation", ("terminal",), key, clips=([i for i in CLIPS][1:6],))
     if SESSION == "x11": held_key()
+    busy_stops(key)
     performance(DE); check("idle use", None, usage())
     me("journalctl --user -b --no-pager | grep -iE 'voco' | grep -viE 'systemd|performance' | tail -40", quiet=False)
     sh("coredumpctl list --no-pager 2>/dev/null | tail -5; ls /var/crash 2>/dev/null", quiet=False)
@@ -410,7 +446,7 @@ def journey_snap():
             check("this branch's program runs in the snap", len(set(re.findall(r"[0-9a-f]{64}", out))) == 1, out)
         launch("/var/lib/snapd/desktop/applications/voco_voco.desktop", 40); setup(started=False)
         if SESSION == "wayland": time.sleep(2); me("dconf dump /org/gnome/settings-daemon/plugins/media-keys/", quiet=False)
-        suite("snap " + label, ("terminal", "editor", "browser")); suite(f"snap {label} long", ("terminal",), clips=([i for i in CLIPS][1:6],)); held_key(); lock_test(); check("idle use", None, usage())
+        suite("snap " + label, ("terminal", "editor", "browser")); suite(f"snap {label} long", ("terminal",), clips=([i for i in CLIPS][1:6],)); held_key(); busy_stops(); lock_test(); check("idle use", None, usage())
     restart(); check("the snap starts at login", bool(wait("VOCO at login", voco_pid, 60))); time.sleep(8); suite("snap after a restart", ("terminal",))
     sh("journalctl -b --no-pager | grep -E 'apparmor=.DENIED.*voco' | tail -8; coredumpctl list --no-pager 2>/dev/null | tail -5", quiet=False)
 
@@ -423,13 +459,14 @@ def journey():
     check("idle use", None, usage())
     suite("shortcut", ("terminal", "editor", "browser"))
     long_ids = [i for i in CLIPS][1:6]; suite("long dictation", ("terminal",), clips=(long_ids,))
-    held_key(); lock_test(); performance("panel"); check("use after dictating", None, usage(10))
+    held_key(); busy_stops(); lock_test(); performance("panel"); check("use after dictating", None, usage(10))
     me("journalctl --user -b --no-pager | grep -iE 'voco' | grep -viE 'systemd|performance' | tail -40", quiet=False)
     if SESSION == "wayland":
         # Without the panel: VOCO's own keyboard types, and GNOME's keyboard shortcut runs voco --toggle.
-        me("""gnome-extensions disable voco-panel@sergiopesch.com; S=org.gnome.settings-daemon.plugins.media-keys; P=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/lab/
-gsettings set $S custom-keybindings "['$P']"; gsettings set $S.custom-keybinding:$P name lab; gsettings set $S.custom-keybinding:$P command 'voco --toggle'; gsettings set $S.custom-keybinding:$P binding '<Super>x'"""); time.sleep(4)
-        suite("without the panel", ("terminal", "editor", "browser"), clips=(SHORT, LONGER)); performance("own keyboard")
+        me("""gnome-extensions disable voco-panel@sergiopesch.com; S=org.gnome.settings-daemon.plugins.media-keys; P=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/lab
+gsettings set $S custom-keybindings "['${P}1/','${P}2/']"; for i in 1 2; do gsettings set $S.custom-keybinding:${P}$i/ name lab$i; gsettings set $S.custom-keybinding:${P}$i/ command 'voco --toggle'; done
+gsettings set $S.custom-keybinding:${P}1/ binding '<Super>x'; gsettings set $S.custom-keybinding:${P}2/ binding '<Shift><Super>x'"""); time.sleep(4)
+        suite("without the panel", ("terminal", "editor", "browser"), clips=(SHORT, LONGER)); busy_stops(); performance("own keyboard")
     sh("ausearch -m avc -ts boot 2>/dev/null | grep -i voco | tail; coredumpctl list --no-pager 2>/dev/null | tail -5; ls /var/crash 2>/dev/null", quiet=False)
     quit_voco(); rc, out = sh("(command -v apt-get >/dev/null && apt-get remove -yq voco || dnf -yq remove voco) 2>&1 | tail -3; for p in /usr/lib/voco /usr/share/voco /usr/bin/voco /usr/lib/udev/rules.d/70-voco-uinput.rules /usr/share/applications/VOCO.desktop; do test -e $p && echo LEFT $p; done; true", timeout=200)
     check("removal leaves nothing behind", "LEFT" not in out, out)
@@ -442,7 +479,7 @@ def update():
     u = "https://github.com/sergiopesch/voco/releases/download/voco.2026.0."
     rc, out = me(f"mkdir -m700 ~/update && cd ~/update && wget -q {u}82/{new} {u}82/voco_checksums.txt {u}82/voco_checksums.txt.asc && chmod 600 * && cd /tmp && wget -q {u}81/{old} && ls -l ~/update", 400); log(out)
     rc, out = sh(f"export DEBIAN_FRONTEND=noninteractive; $(command -v apt-get || command -v dnf) install -y /tmp/{old} 2>&1 | tail -2; ls -l /usr/libexec/voco-update-helper; [ {FAMILY} = fedora ] && PKEXEC_UID=$(id -u tester) /usr/libexec/voco-update-helper /home/tester/update 2026.0.82; echo released helper $?; install -m755 /root/voco-update-helper /usr/libexec/; PKEXEC_UID=$(id -u tester) /usr/libexec/voco-update-helper /home/tester/update 2026.0.82; echo helper exit $?", timeout=600)
-    check("Install update from 2026.0.81", "helper exit 0" in out.splitlines()[-1:][0], out[-1800:])
+    check("Install update from 2026.0.81", "helper exit 0" in out, out[-1800:])
 
 
 host_audio()

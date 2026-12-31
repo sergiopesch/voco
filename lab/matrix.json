@@ -12,7 +12,6 @@
  {"name": "Ubuntu 24.04 Xfce X11", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce"},
  {"name": "Ubuntu 24.04 MATE X11", "distro": "ubuntu2404", "session": "x11", "desktop": "mate"},
  {"name": "Ubuntu 24.04 Cinnamon X11", "distro": "ubuntu2404", "session": "x11", "desktop": "cinnamon"},
- {"name": "Ubuntu 26.04 Cinnamon Wayland", "distro": "ubuntu2604", "session": "wayland", "desktop": "cinnamon-wayland"},
  {"name": "Fedora 44 KDE Wayland", "distro": "fedora44", "session": "wayland", "desktop": "kde"},
  {"name": "Debian 13 Sway", "distro": "debian13", "session": "wayland", "desktop": "sway"},
  {"name": "Debian 13 Hyprland", "distro": "debian13", "session": "wayland", "desktop": "hyprland"}

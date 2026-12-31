@@ -73,7 +73,7 @@ jobs:
           ls -l /dev/kvm; nproc; free -g | head -2; df -h / | tail -1; grep -m1 'model name' /proc/cpuinfo
           sudo chmod 666 /dev/kvm
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc &
-          sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-system-modules-opengl qemu-utils cloud-image-utils pulseaudio pulseaudio-utils imagemagick sox >/dev/null
+          sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-system-modules-opengl qemu-utils cloud-image-utils pulseaudio pulseaudio-utils imagemagick tesseract-ocr sox >/dev/null
           wait; df -h / | tail -1
       - name: Run
         env:
