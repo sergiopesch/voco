@@ -24,7 +24,7 @@ import {
   startSession,
   type DictationSessionState,
 } from "@/lib/dictationSession";
-import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
+import { isBrowserTrigger, isLocalTrigger, STOPPED_AT_LOCK } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
 import type { useStore as appStore } from "@/store/useStore";
@@ -176,6 +176,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   // One controller lives for the whole launch, so these limit repeat notifications.
   let crashRecoveryUnavailableNotified = false;
   let interruptionNotifiedSession: number | null = null;
+  // The session whose last notice says where its words are.
+  let wordsNoticeSession: number | null = null;
   // The processor doesn't change while VOCO runs: one answer serves every start.
   let processorProblem: string | null | undefined;
   let journal: CrashJournal | null = null;
@@ -265,7 +267,11 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       clearCapturedAudio();
       clearTranscript();
       current.setRecovery(null);
-      current.setCaptureNotice(null);
+      // What no notification could say outlasts the interruption: where the
+      // words are, or that the lock stopped this dictation.
+      if (wordsNoticeSession !== sessionRef.current.sessionId && (current.captureNotice !== STOPPED_AT_LOCK || reason === STOPPED_AT_LOCK)) {
+        current.setCaptureNotice(null);
+      }
       current.setSurface("hidden");
       sessionRef.current = finishSessionIdle(sessionRef.current);
       setStatus("idle");
@@ -322,6 +328,18 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     activeTriggerIdRef.current = undefined;
     setStatus("idle");
     setCursorDelivery("inactive");
+  }
+
+  /** Notifies, and where the desktop shows no notifications, as Sway and
+   * Hyprland without a notification service, leaves the notice in the popover
+   * until the next dictation: nothing else says where the words are. */
+  function sayWhereWordsAre(title: string, body: string) {
+    const { sessionId } = sessionRef.current;
+    wordsNoticeSession = sessionId;
+    useStore.getState().setCaptureNotice(null);
+    void showNotification(title, body).catch(() => {
+      if (sessionRef.current.sessionId === sessionId) useStore.getState().setCaptureNotice(`${title}. ${body}`);
+    });
   }
 
   async function startRecording(triggerId?: string) {
@@ -792,18 +810,16 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           if (!(await keepJournal())) throw new Error("VOCO couldn't paste, copy or save this dictation.");
           assertOutputAllowed(stoppingSessionId);
           traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
-          useStore.getState().setCaptureNotice(null);
-          void showNotification("Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it." + refuseQueuedStart()).catch(() => {});
+          sayWhereWordsAre("Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it." + refuseQueuedStart());
           finalizeIdleState();
           return;
         }
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
-        useStore.getState().setCaptureNotice(null);
         // The next dictation's first paste would replace the copy.
         const notStarted = refuseQueuedStart(", which would replace these words: paste them, then press the shortcut again.");
-        void showNotification("Dictation copied to clipboard", (uncertain
+        sayWhereWordsAre("Dictation copied to clipboard", (uncertain
           ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
-          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.") + notStarted).catch(() => {});
+          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.") + notStarted);
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.

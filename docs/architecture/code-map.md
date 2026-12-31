@@ -227,7 +227,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `src-tauri/resources/voco_gnome_panel.py` — Companion check and setup through GNOME Shell's D-Bus API.
 - `src-tauri/tests/glib_variant_iter.rs` — Regression test for the glib variant iterator fix.
 - `src-tauri/tests/core_dumps.rs` — VOCO and its browser host, crashed, leave no core dump.
-- `src-tauri/tests/desktop_notifications/mod.rs` — Notification tests on a private bus.
+- `src-tauri/tests/desktop_notifications/mod.rs`, `bus.conf` — Notification tests on a private bus that starts no installed program.
 - `src-tauri/examples/browser_broker_fixture.rs` — Test-only broker driver, never packaged.
 - `src-tauri/icons/*` — Application icons.
 
