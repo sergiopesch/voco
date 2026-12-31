@@ -674,7 +674,10 @@ fn restore_hotkey(
 ) -> String {
     match rebind(previous) {
         Ok(()) => error,
-        Err(rollback) => format!("{error}; restoring {previous} also failed: {rollback}"),
+        Err(rollback) => {
+            let error = error.trim_end_matches('.');
+            format!("{error}. Restoring {previous} also failed: {rollback}")
+        }
     }
 }
 
@@ -3751,7 +3754,14 @@ mod tests {
         });
         assert_eq!(
             failed,
-            "save failed; restoring Alt+D also failed: grab refused"
+            "save failed. Restoring Alt+D also failed: grab refused"
+        );
+        // An error that is a sentence keeps its one full stop.
+        assert_eq!(
+            restore_hotkey("Alt+D", "Choose another shortcut.".into(), |_| Err(
+                "grab refused".into()
+            )),
+            "Choose another shortcut. Restoring Alt+D also failed: grab refused"
         );
         assert_eq!(rebound, ["Alt+D", "Alt+D"]);
     }
