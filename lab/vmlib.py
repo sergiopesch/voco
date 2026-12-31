@@ -45,11 +45,12 @@ def image():
 
 
 def boot():
-    """Starts the computer. LAB's cpus and ram size it (4 and 9G), as a person's laptop would differ."""
+    """Starts the computer. LAB's cpus and ram size it (4 and 9G), as a person's laptop would differ; LAB's cpu is
+    QEMU's processor model (the runner's own by default; "host,-avx2" is one without AVX2, which VOCO must refuse)."""
     global qemu
     (W / "qmp").unlink(missing_ok=True)
     pa = "server=unix:/tmp/labpulse.sock,in.latency=40000,timer-period=5000"
-    qemu = subprocess.Popen(["qemu-system-x86_64", "-machine", "q35", "-accel", "kvm", "-cpu", "host", "-smp", str(LAB.get("cpus", 4)), "-m", str(LAB.get("ram", "9G")),
+    qemu = subprocess.Popen(["qemu-system-x86_64", "-machine", "q35", "-accel", "kvm", "-cpu", str(LAB.get("cpu", "host")), "-smp", str(LAB.get("cpus", 4)), "-m", str(LAB.get("ram", "9G")),
         "-drive", f"file={W}/disk.qcow2,if=virtio,cache=unsafe", "-drive", f"file={W}/seed.img,if=virtio,format=raw",
         "-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:2222-:22", "-device", "virtio-net-pci,netdev=n",
         "-vga", "none", "-device", "virtio-vga,xres=1280,yres=800", "-display", "none",

@@ -45,7 +45,7 @@ def window(wid):
     return w
 
 
-if os.environ.get("DISPLAY") and os.environ.get("XDG_SESSION_TYPE") == "x11" and sh("command -v xprop"):
+if os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY") and sh("command -v xprop"):   # Xfce tells systemd no XDG_SESSION_TYPE
     x = {"voco": [], "screen": sh("xdpyinfo 2>/dev/null | awk '/dimensions:/ {print $2}'").strip()}
     for line in sh("xwininfo -root -tree 2>/dev/null").splitlines():
         m = re.match(r'\s*(0x[0-9a-f]+) "([^"]*)": \("([^"]*)" "([^"]*)"\)', line)
