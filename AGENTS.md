@@ -1297,10 +1297,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   crash does: words the app hasn't taken are nowhere else, and a sign-out ends
   VOCO by a signal or by its display going away, whichever comes first.
   `clean_exit` leaves the active entry for the next start to move to Review, and
-  deletes one without words or whose dictation is over. It runs first, before
-  the exit waits for the keys of an X11 paste (`x11_keyboard::end`) and before
-  the microphone stops, and nothing changes the journal after it: stopping the
-  microphone interrupts the dictation, and an interruption deletes its entry.
+  deletes one without words or whose dictation is over, as a replaced renderer
+  does. It runs first, before the exit waits for the keys of an X11 paste
+  (`x11_keyboard::end`) and before the microphone stops, and nothing changes the
+  journal after it: stopping the microphone interrupts the dictation, and an
+  interruption deletes its entry.
 - A start that moves a dictation to Review says so once, "Dictation saved in
   Review", without any of its words. Never leave words waiting there unannounced:
   the notice waits for a notification service, which a login can start after
