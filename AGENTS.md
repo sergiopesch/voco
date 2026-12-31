@@ -66,9 +66,12 @@ setup and pull requests.
   now and then started VOCO in the tray. A start from a terminal or a login autostart stays in
   the tray, and so does a click in a menu that gives VOCO neither sign, such as
   Xfce's: a second click opens the popover. On X11 the popover closes when it loses focus, as when the person
-  clicks elsewhere, but not within 600 ms of being shown: X11 can report focus
-  gained and lost again while a just-shown window settles, which closed a
-  launcher start's popover about 70 ms after it opened. On X11 VOCO presents
+  clicks elsewhere, unless the focus is back within 150 ms: X11 can report focus
+  gained, lost and gained again while a just-shown window settles, which closed a
+  launcher start's popover about 70 ms after it opened. Never tell the two apart by
+  the time since VOCO asked for the window: a busy computer took more than a second
+  to show it, and a click elsewhere just after it showed is the only loss X11
+  reports. On X11 VOCO presents
   a window with the X server's current time (`window_focus.rs`): the click
   that asked for it, on the launcher or a menu, never reaches VOCO as an X
   event, and GTK left to itself sends the time of the last click in a VOCO

@@ -429,20 +429,43 @@ try {
       const shown=await page.evaluate(()=>window.calls.find(c=>c[0]==='traceHotkeyEvent'&&c[1]==='interactive_surface_shown')[2]);
       assert.ok(Number.isInteger(shown?.durationMs)&&shown.durationMs>=0,JSON.stringify(shown));
       await page.waitForFunction(()=>window.calls.some(c=>c[0]==='getRuntimeDiagnostics'));
-      // X11 can report focus gained and lost again as the shown window settles.
-      // That closed the popover about 70 ms after it opened; it now stays.
-      await page.evaluate(()=>{window.focusListeners.forEach(listener=>listener({payload:true}));window.focusListeners.forEach(listener=>listener({payload:false}));});
-      await page.waitForFunction(()=>window.calls.some(c=>c[0]==='traceHotkeyEvent'&&c[1]==='popover_focus_loss_ignored'));
-      await page.waitForTimeout(300);
+      // X11 can report the focus lost and gained again as the shown window settles. That closed the
+      // popover about 70 ms after it opened; it now stays, however late the computer shows the window.
+      const focus=(...changes)=>page.evaluate(changes=>{for(const payload of changes)window.focusListeners.forEach(listener=>listener({payload}));},changes);
+      const ignored=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='traceHotkeyEvent'&&c[1]==='popover_focus_loss_ignored').length);
+      await focus(true,false,true);
+      await page.waitForTimeout(700);
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a focus loss while the popover settles closed it');
-      results.push({case:'an-x11-focus-loss-as-the-popover-opens-closes-nothing',passed:true});
-      // Once it has settled, a focus loss closes it, as a click elsewhere does.
-      await page.waitForTimeout(500);
-      await page.evaluate(()=>window.focusListeners.forEach(listener=>listener({payload:false})));
+      await focus(false,true);
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a focus loss taken back at once closed the popover');
+      assert.equal(await ignored(),2);
+      results.push({case:'an-x11-focus-loss-taken-back-at-once-closes-nothing',passed:true});
+      // A loss that stays closes it, as a click elsewhere does.
+      await focus(false);
       await page.waitForFunction(()=>window.store.getState().surface==='hidden');
       const surfaceTrace=await page.evaluate(()=>window.calls.filter(c=>c[0]==='traceHotkeyEvent'&&/^(popover_focus|interactive_surface)_/.test(c[1])).map(c=>c[1]));
-      assert.deepEqual(surfaceTrace,['interactive_surface_shown','popover_focus_gained','popover_focus_lost','popover_focus_loss_ignored','popover_focus_lost','interactive_surface_dismissed']);
+      assert.deepEqual(surfaceTrace,['interactive_surface_shown','popover_focus_gained','popover_focus_lost','popover_focus_gained','popover_focus_loss_ignored',
+        'popover_focus_lost','popover_focus_gained','popover_focus_loss_ignored','popover_focus_lost','interactive_surface_dismissed']);
       results.push({case:'an-x11-focus-loss-closes-the-popover-and-says-so',passed:true});
+      // So does one right after the popover appears. No other loss follows it: missed, it left the
+      // popover open on top of everything, whatever the person clicked next.
+      const openAgain=async()=>{
+        const before=await page.evaluate(()=>window.calls.filter(c=>c[1]==='interactive_surface_shown').length);
+        await page.evaluate(()=>{window.activationPending=true;window.listeners['voco:activate']({payload:null});});
+        await page.waitForFunction(before=>window.calls.filter(c=>c[1]==='interactive_surface_shown').length>before,before);
+      };
+      await openAgain();
+      await focus(true,false);
+      await page.waitForFunction(()=>window.store.getState().surface==='hidden',null,{timeout:2000});
+      results.push({case:'an-x11-click-elsewhere-as-the-popover-appears-closes-it',passed:true});
+      // The launcher click that asks for the popover again takes its focus first: it stays.
+      await openAgain();
+      await focus(true,false);
+      await openAgain();
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a second launcher click closed the popover it asked for');
+      results.push({case:'an-x11-launcher-click-that-takes-the-popover-s-focus-keeps-it',passed:true});
       await page.setViewportSize({width:1100,height:800});
       await loadTest();
       await page.evaluate(()=>window.silentFixture=true);

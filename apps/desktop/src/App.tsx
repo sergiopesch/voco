@@ -182,8 +182,8 @@ function ResizeHandles() {
   );
 }
 
-/** How long after the popover is shown an X11 focus loss doesn't close it. */
-const POPOVER_FOCUS_SETTLE_MS = 600;
+/** On X11, how long the popover stays open once the focus has left it, unless the focus comes back. */
+const POPOVER_FOCUS_RETURN_MS = 150;
 
 export function App() {
   const nativeMicrophone = useNativeCaptureSettings();
@@ -1183,6 +1183,8 @@ export function App() {
         return;
       }
       if (state.surface === "hidden") setSurface(state.config?.onboardingCompleted ? "popover" : "onboarding");
+      // A popover about to close because the click took its focus now stays.
+      surfaceSyncVersionRef.current += 1;
       setActivationRequest(value => value + 1);
       void traceHotkeyEvent("launcher_activation_presented").catch(() => {});
     };
@@ -1216,7 +1218,7 @@ export function App() {
     }
 
     const currentWindow = getCurrentWindow();
-    const shownAt = performance.now();
+    let closing: ReturnType<typeof setTimeout> | null = null;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         dismissInteractiveSurface();
@@ -1227,16 +1229,25 @@ export function App() {
       currentWindow.onFocusChanged(({ payload: focused }) => {
         void traceHotkeyEvent(focused ? "popover_focus_gained" : "popover_focus_lost").catch(() => {});
         if (!isWaylandSession(runtimeSessionTypeRef.current)) {
-          if (focused) return;
-          // X11 can report focus gained and lost again while a window that
-          // was just shown settles: a launcher start's popover closed about
-          // 70 ms after it opened (#204). A loss that soon closes nothing;
-          // a later one, as when the person clicks elsewhere, does.
-          if (performance.now() - shownAt < POPOVER_FOCUS_SETTLE_MS) {
-            void traceHotkeyEvent("popover_focus_loss_ignored").catch(() => {});
-            return;
+          // X11 can report the focus lost and gained again within some 25 ms
+          // while a window that was just shown settles: a launcher start's
+          // popover closed about 70 ms after it opened (#204). How long after
+          // the request that happens depends on how fast the computer shows
+          // the window, so what counts is whether the focus comes back. It
+          // doesn't when the person clicks elsewhere, however soon they do,
+          // and no other loss is reported after that one.
+          if (closing !== null) {
+            clearTimeout(closing);
+            closing = null;
+            if (focused) void traceHotkeyEvent("popover_focus_loss_ignored").catch(() => {});
           }
-          dismissInteractiveSurface();
+          if (focused) return;
+          const version = surfaceSyncVersionRef.current;
+          closing = setTimeout(() => {
+            closing = null;
+            // Asked for again meanwhile, VOCO is presenting the popover anew.
+            if (version === surfaceSyncVersionRef.current) dismissInteractiveSurface();
+          }, POPOVER_FOCUS_RETURN_MS);
           return;
         }
         const version = surfaceSyncVersionRef.current;
@@ -1250,6 +1261,7 @@ export function App() {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       cleanupFocusListener();
+      if (closing !== null) clearTimeout(closing);
     };
   }, [dismissInteractiveSurface, surface]);
 
