@@ -266,6 +266,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;
   healthy local ACKs alone don't prove source continuity.
+- Rust records from its answer to Begin on, and only the identity in that
+  answer cancels the capture. The renderer cancels one whose answer it refuses
+  before it says the microphone didn't start, and one whose answer comes too
+  late as soon as it comes. One nobody drained for its 5 s lease gives way to
+  the next start.
 - Audio from the unverified ScriptProcessor fallback never enters automatic
   delivery.
 - VOCO never recognizes audio a second time. A failed recording notifies and

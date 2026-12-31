@@ -65,7 +65,9 @@ function parseBegin(value: unknown, sessionId: number, generation: number, token
       JSON.stringify(r.channelMap) !== '["front-left","front-right"]') throw new Error("Native capture descriptor mismatch");
   const s = object(r.source, ["selectionToken", "name", "label", "index", "objectSerial", "isMonitor"]);
   if (s.selectionToken !== token) throw new Error("Native capture source changed");
-  text(s.selectionToken); text(s.name); text(s.label); text(s.objectSerial); integer(s.index, 4294967294); boolean(s.isMonitor);
+  // A source may have no description: Settings then shows its name.
+  if (typeof s.label !== "string") throw new Error("Invalid native capture text");
+  text(s.selectionToken); text(s.name); text(s.objectSerial); integer(s.index, 4294967294); boolean(s.isMonitor);
   return r as unknown as BeginReply;
 }
 export function parseNativeBatch(value: unknown, identity: NativeCaptureIdentity) {
@@ -133,10 +135,21 @@ export async function beginNativeCapture(options: {
   const pollMs = options.pollMs ?? 20, timeoutMs = options.timeoutMs ?? 5000;
   let expired = false;
   const starting = api.begin({ sessionId: options.sessionId, generation: options.generation, selectionToken: options.selectionToken })
-    .then(value => {
-      const parsed = parseBegin(value, options.sessionId, options.generation, options.selectionToken);
-      if (expired) void api.cancel({ captureId: parsed.captureId, sessionId: parsed.sessionId, generation: parsed.generation }).catch(() => {});
-      return parsed;
+    .then(async value => {
+      try {
+        const parsed = parseBegin(value, options.sessionId, options.generation, options.selectionToken);
+        if (expired) throw new Error("Native capture started too late");
+        return parsed;
+      } catch (error) {
+        // Rust records from its answer on, and only this identity cancels that
+        // capture. One whose reply is refused is closed before the refusal is
+        // told, and one whose reply came too late as soon as it came.
+        const captureId = (value as Partial<BeginReply> | null)?.captureId;
+        if (typeof captureId === "string") {
+          await api.cancel({ captureId, sessionId: options.sessionId, generation: options.generation }).catch(() => {});
+        }
+        throw error;
+      }
     });
   let reply: BeginReply;
   try { reply = await bounded(starting, timeoutMs); }

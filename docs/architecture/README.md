@@ -89,7 +89,11 @@ change: its Pulse server answers each connection from that connection's own
 copy, and a change reaches no connection that exists while another client is
 connecting. Rust pumps the stream every
 5 ms while recording. Capture ends with "Renderer drain lease expired" if the
-renderer stops draining for 5 seconds, and only VOCO's main page may call it.
+renderer stops draining for 5 seconds, and the next start or microphone list
+then takes its place; only VOCO's main page may call it. Rust records from its
+answer to a start on, so the renderer cancels a capture whose answer it
+refuses before it says the microphone didn't start, and one whose answer comes
+too late as soon as it comes.
 
 Where the window records, the renderer captures through WebKit with an
 AudioWorklet. Three

@@ -418,7 +418,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 
 - `tla/README.md` — What each TLA+ model covers, what it assumes, and how to check it.
 - `tla/DictationSession.tla` — One recording at a time: start, queued Stop, cancel and their completions.
-- `tla/NativeCapture.tla` — The renderer's native capture session: polling, Stop, cancel and interruptions.
+- `tla/NativeCapture.tla` — The renderer's native capture: Begin, polling, Stop, cancel and interruptions.
 - `tla/UpdateCheck.tla` — Update checks that overlap or outlive their channel.
 - `tla/UpdateInstall.tla` — Install update's stages and the recognition sessions they exclude.
 - `tla/CommandCalls.tla` — The `voco --toggle` calls of a held or tapped desktop shortcut.
