@@ -65,7 +65,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     } catch (cause) {
       if (!mounted.current || request.current !== id) return;
       setSources(null);
-      useStore.getState().setNativeCaptureSource(null);
+      useStore.getState().loseNativeCaptureSource();
       setError(errorMessage(cause));
     } finally {
       if (mounted.current && request.current === id) setBusy(false);

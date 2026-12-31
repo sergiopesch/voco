@@ -270,7 +270,7 @@ the rest, the text is in [Review](everyday-use.md#review).
 | **Microphone changed** | Your chosen microphone is missing, so VOCO uses the system default. Choose it again when it's connected. |
 | `VOCO requires a microphone sample rate from 8 to 96 kHz.` | Choose a supported format in your sound settings, then restart VOCO. |
 | **Microphone setup required**, with **No default microphone is available.** | Connect a microphone, or choose one on the **Settings** page. If your system's default input is a speaker monitor, choose a microphone instead. |
-| **Microphone setup required** after the microphone you chose failed or was unplugged | VOCO stopped using it. Choose one again on the **Settings** page. |
+| **Microphone setup required** after the microphone you chose failed or was unplugged | VOCO stopped using it. Choose one again on the **Settings** page, or press your shortcut to dictate with the system default. |
 | **The microphone list has changed.** | It changed since Settings showed it. Choose **Refresh devices**, then pick the microphone again. |
 | **VOCO can't reach your system's sound server.** | The sound server isn't running or doesn't answer. Try again in a moment, then sign out and back in. |
 | **VOCO couldn't verify the selected microphone.** | VOCO stopped before recording because the sound server didn't confirm the input. In **Settings**, choose **Refresh devices** and select the microphone again. |

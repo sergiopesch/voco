@@ -575,6 +575,10 @@ try {
     await page.evaluate(()=>window.catalog=window.catalogBefore);await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>=4);await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
     await page.evaluate(()=>window.catalog={revision:'r3',sources:[],defaultSelectionToken:null});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).waitFor();await noCapture();assert.equal((await state()).ready,false);record(expected[12]);
     await page.evaluate(()=>window.catalogError='Existing per-user Pulse socket unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.getByText(plainWords.noServer,{exact:true}).waitFor();assert.equal((await state()).mode,'native');await noCapture();record(expected[13]);
+    // A chosen microphone dropped because the list couldn't be read is a lost choice too, so the next start says that it took another.
+    await page.evaluate(()=>{window.catalogError=null;window.catalog=window.catalogBefore;});await page.getByRole('button',{name:'Refresh devices'}).click();await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
+    await page.evaluate(()=>window.catalogError='Existing per-user Pulse socket unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);
+    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),true);await noCapture();expected.push('chosen-microphone-dropped-with-an-unreadable-list-is-a-lost-choice');record(expected.at(-1));
     expected.push('native-settings-without-preview');record('native-settings-without-preview');
     const originalExpected=[...expected];
     const readinessCases = [];
@@ -822,6 +826,15 @@ try {
     assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').at(-1).slice(1)),['Dictation interrupted','Nothing was typed. '+plainWords.disconnected]);
     assert.equal((await state()).streams,0);assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,1);
     expected.push('native-tail-failure-clears-prefix-without-auto-transcription');record(expected.at(-1));
+    // The next start takes the system default in place of the chosen microphone, and says so, once.
+    await page.evaluate(()=>{window.unhealthy=false;const other={...window.source,selectionToken:'token-default',name:'built-in',label:'Built-in',index:70,objectSerial:'70'};window.catalog={revision:'r-lost',sources:[other],defaultSelectionToken:'token-default'};window.calls.length=0;});
+    const toggleAndSettle=async status=>{await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));await page.waitForFunction(status=>window.store.getState().status===status,status);};
+    await toggleAndSettle('recording');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').at(-1).args.request.selectionToken,'token-default');
+    const changed=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1)));
+    assert.deepEqual(await changed(),[['Microphone changed','The microphone you chose is unavailable. VOCO is using the system default microphone.']]);
+    await toggleAndSettle('idle');await toggleAndSettle('recording');assert.equal((await changed()).length,1);
+    expected.push('chosen-microphone-that-failed-is-replaced-with-a-word');record(expected.at(-1));
     // The same failure of the system default, which nobody chose: there is nothing to choose again, so the tray keeps its Start and the next one takes the default anew.
     await load('enabled');
     await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});

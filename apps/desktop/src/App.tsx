@@ -447,6 +447,10 @@ export function App() {
       } finally { startRequestRef.current = null; }
       // Do not start from a stale request after an interactive panel opened.
       if (request.cancelled || useStore.getState().surface !== "hidden") { rejectBrowserStart(); return true; }
+      // The chosen microphone failed or went away, so this start took another.
+      if (captureState.nativeCaptureSourceLost) {
+        void showNotification("Microphone changed", "The microphone you chose is unavailable. VOCO is using the system default microphone.").catch(() => {});
+      }
     }
     if (
       captureState.captureBackendMode === "webkit" && !dictationActive &&
