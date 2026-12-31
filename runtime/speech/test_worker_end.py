@@ -17,7 +17,8 @@ def until_nobody_reads():
     poll = select.poll(); poll.register(3, 0); assert poll.poll(10000), 'VOCO never went'
 class Metrics:
     run_id = 'scripted'
-    def emit(self, *_, **__): pass
+    def emit(self, event, **_):
+        if event == 'request_failed': print(event, file=sys.stderr, flush=True)
     def close(self): print('metrics closed', file=sys.stderr, flush=True)
 class StreamingSession:
     context = mode = 'scripted'; load_ms = warmup_ms = audio_s = 0; rate = None; metrics = {}
@@ -62,7 +63,9 @@ class WorkerEndTests(unittest.TestCase):
                 child.stdin.close()
                 child.stdout.close()
                 status = child.wait(timeout=20)
-                self.assertEqual((status, child.stderr.read().decode()), (0, 'model closed\nmetrics closed\n'))
+                # Only the recognizer's own failure is logged as one.
+                failed = 'request_failed\n' if busy == 'failed finish' else ''
+                self.assertEqual((status, child.stderr.read().decode()), (0, failed + 'model closed\nmetrics closed\n'))
 
 
 if __name__ == '__main__':
