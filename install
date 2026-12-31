@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# `sh voco-install` runs dash on Debian and Ubuntu, which can't read what
+# follows and stops with status 2. Hand the file to bash, in plain sh.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if [ -f "$0" ]; then exec bash "$0" "$@"; fi
+  echo "VOCO's installer needs bash. Save it as voco-install, then run: bash voco-install" >&2
+  exit 1
+fi
 set -euo pipefail
 
 # If you are reading this file in `less`, you are looking at the installer source.

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -388,6 +389,25 @@ voco_ui_close
             for case in ('skipped', 'failed'):
                 with self.subTest(mode=mode, case=case):
                     self.run_journey(mode, launch_case=case)
+
+    @unittest.skipUnless(shutil.which('dash'), "needs dash, Debian's and Ubuntu's sh")
+    def test_run_by_sh_it_continues_in_bash_or_says_how(self):
+        with tempfile.TemporaryDirectory(prefix='voco-journey-') as folder:
+            uname = Path(folder) / 'uname'
+            uname.write_text('#!/bin/sh\necho Fixture\n')
+            uname.chmod(0o755)
+            env = {**os.environ, 'PATH': folder + ':' + os.environ['PATH'], 'TERM': 'dumb', 'TMPDIR': folder}
+            env.pop('BASH_VERSION', None)
+            # `sh voco-install`: the installer's own first check stops it, in bash.
+            run = subprocess.run(['dash', str(ROOT / 'install')], env=env, cwd=folder, capture_output=True,
+                                 text=True, timeout=15)
+            self.assertIn('VOCO only supports Linux. Detected: Fixture', run.stdout, run.stderr)
+            self.assertEqual(run.returncode, 1)
+            # `wget -qO- … | sh`: there is no file to hand to bash.
+            run = subprocess.run(['dash'], env=env, cwd=folder, capture_output=True, text=True, timeout=15,
+                                 input=(ROOT / 'install').read_text())
+            self.assertIn('bash voco-install', run.stderr)
+            self.assertEqual(run.returncode, 1)
 
     def test_unsupported_glibc_or_processor_stops_before_downloading(self):
         for manager in ('apt', 'dnf'):
