@@ -8,6 +8,12 @@
 //! service that gives PipeWire and browsers theirs, grants one to a thread of
 //! the same user. Where it is missing or refuses, the worker keeps the usual
 //! priority. The strict snap can't reach it and never asks.
+//!
+//! A priority counts only among the programs of one control group. Where the
+//! desktop gives each app a processor share of its own, as KDE Plasma does,
+//! every app gets the same however urgent its work is: beside four busy ones
+//! VOCO got a fifth of the processors. There the user's systemd moves the
+//! worker into a unit of its own with a larger share.
 
 use std::path::Path;
 
@@ -20,6 +26,12 @@ const OBJECT: &str = "/org/freedesktop/RealtimeKit1";
 /// lower one than -15.
 const NICE: i32 = -11;
 const ANSWER_MS: i32 = 2_000;
+
+/// The worker's share where apps have shares, 100 each: about what NICE is
+/// worth beside a program at the usual level.
+const SHARE: u64 = 1_000;
+/// systemd's slice for the apps of a user's session.
+const APPS: &str = "app.slice";
 
 /// Asks for the threads of the worker `process`, which has loaded its model
 /// and recognized its warm-up. Returns at once: nothing waits for the answer.
@@ -36,7 +48,64 @@ pub(crate) fn raise(process: u32) {
             Ok(()) => log::info!("Speech worker: {} threads with priority", threads.len()),
             Err(error) => log::warn!("Speech worker keeps the usual priority: {error}"),
         }
+        let cgroup = std::fs::read_to_string(format!("/proc/{process}/cgroup"));
+        if !cgroup.is_ok_and(|cgroup| apps_have_shares(Path::new("/sys/fs/cgroup"), &cgroup)) {
+            return;
+        }
+        match take_share(process) {
+            Ok(()) => log::info!("Speech worker: a processor share of its own"),
+            Err(error) => log::warn!("Speech worker keeps VOCO's processor share: {error}"),
+        }
     });
+}
+
+/// Whether the apps of the user's session, the worker's among them, each have
+/// a processor share. Where they have none, a unit with one would give every
+/// app one, and the nice level would count for nothing.
+fn apps_have_shares(root: &Path, cgroup: &str) -> bool {
+    let Some(path) = cgroup.lines().find_map(|line| line.strip_prefix("0::/")) else {
+        return false;
+    };
+    let Some((manager, app)) = path.split_once(&format!(".service/{APPS}/")) else {
+        return false;
+    };
+    let app = app.split('/').next().unwrap_or_default();
+    manager.contains("/user@")
+        && root
+            .join(format!("{manager}.service/{APPS}/{app}/cpu.weight"))
+            .exists()
+}
+
+/// Asks the user's systemd for the worker's own unit. It ends with the worker.
+fn take_share(process: u32) -> Result<(), String> {
+    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
+        .map_err(|error| error.to_string())?;
+    bus.call_sync(
+        Some("org.freedesktop.systemd1"),
+        "/org/freedesktop/systemd1",
+        "org.freedesktop.systemd1.Manager",
+        "StartTransientUnit",
+        Some(&own_unit(process)),
+        None,
+        gio::DBusCallFlags::NONE,
+        ANSWER_MS,
+        gio::Cancellable::NONE,
+    )
+    .map(drop)
+    .map_err(|error| error.to_string())
+}
+
+fn own_unit(process: u32) -> glib::Variant {
+    let properties = vec![
+        ("Description", "VOCO speech recognition".to_variant()),
+        ("Slice", APPS.to_variant()),
+        ("PIDs", vec![process].to_variant()),
+        ("CPUWeight", SHARE.to_variant()),
+        ("CollectMode", "inactive-or-failed".to_variant()),
+    ];
+    let others: Vec<(String, Vec<(String, glib::Variant)>)> = Vec::new();
+    let name = format!("voco-speech-{process}.scope");
+    (name, "fail", properties, others).to_variant()
 }
 
 fn ask(process: u32, threads: &[u32]) -> Result<(), String> {
@@ -127,5 +196,40 @@ mod tests {
     fn the_request_has_the_types_realtimekit_takes() {
         let request = (71_u64, 345_u64, NICE).to_variant();
         assert_eq!(request.type_().as_str(), "(tti)");
+    }
+
+    #[test]
+    fn a_share_is_taken_only_where_the_apps_of_the_session_have_one() {
+        let root = std::env::temp_dir().join(format!("voco-shares-{}", std::process::id()));
+        let apps = "user.slice/user-1000.slice/user@1000.service/app.slice";
+        let session = "user.slice/user-1000.slice/session-2.scope";
+        let plasma = format!("{apps}/app-VOCO@1.service");
+        for shared in [plasma.as_str(), session] {
+            std::fs::create_dir_all(root.join(shared)).unwrap();
+            std::fs::write(root.join(shared).join("cpu.weight"), "100\n").unwrap();
+        }
+        let gnome = format!("{apps}/app-gnome-VOCO-9.scope");
+        std::fs::create_dir_all(root.join(&gnome)).unwrap();
+        let shares = |path: &str| apps_have_shares(&root, &format!("1:name=x:/y\n0::/{path}\n"));
+        let found = [
+            shares(&plasma),
+            // A group inside the app's own, and an app without a share.
+            shares(&format!("{plasma}/inner/most")),
+            shares(&gnome),
+            // The login session's own share isn't an app's.
+            shares(session),
+            shares(apps),
+            shares(""),
+        ];
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, [true, true, false, false, false, false]);
+        assert!(!apps_have_shares(&root, "4:cpu:/user.slice\n"));
+    }
+
+    #[test]
+    fn the_unit_has_the_types_systemd_takes() {
+        assert_eq!(own_unit(71).type_().as_str(), "(ssa(sv)a(sa(sv)))");
+        assert_eq!(vec![71_u32].to_variant().type_().as_str(), "au");
+        assert_eq!(SHARE.to_variant().type_().as_str(), "t");
     }
 }

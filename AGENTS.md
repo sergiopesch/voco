@@ -115,9 +115,12 @@ recognizing threads also get RealtimeKit's nice level -11
 (`worker_priority.rs`): beside other apps of the session all of them keep up
 then, also when an app gets busy during a dictation. A nice level counts for
 nothing against a cgroup with a processor share of its own, as the system's
-services have, so keep both. Ask only for threads that have run, once the model
-is warm: RealtimeKit grants a user 25 requests in 20 seconds, PipeWire's
-included. The `lock` case covers the requests.
+services have, so keep both. KDE Plasma gives every app of the session such a share, so
+there the worker asks the user's systemd for a unit of its own,
+`voco-speech-<pid>.scope`, with ten times an app's; never where apps have none, since
+that one unit would give each of them one. Ask RealtimeKit only for threads that have
+run, once the model is warm: RealtimeKit grants a user 25 requests in 20 seconds,
+PipeWire's included. The `lock` case covers the requests.
 Desktop and Chromium exact-field dictation share this
 recognizer; browser field ownership is a delivery concern.
 
