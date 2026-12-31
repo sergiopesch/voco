@@ -234,6 +234,8 @@ export function ControlPanel({
   const [confirmHide, setConfirmHide] = useState(false);
   const [microphoneChecked, setMicrophoneChecked] = useState(false);
   const [editingShortcut, setEditingShortcut] = useState(false);
+  /** A key was pressed that needs a modifier to be a shortcut. */
+  const [needsModifier, setNeedsModifier] = useState(false);
   const [recordingShortcut, setRecordingShortcut] = useState(false);
   // Super is down, by the recorder's own count of its key (isSuperKey).
   const superHeld = useRef(false);
@@ -443,6 +445,24 @@ export function ControlPanel({
     wasEditingShortcut.current = editingShortcut;
   }, [editingShortcut]);
 
+  // Leaving the page takes the field away, so it can't still be recording when
+  // the person comes back: it would ask for keys without the keyboard.
+  const shortcutPageOpen = surface === "settings" && activeSection === "Hotkeys";
+  useEffect(() => {
+    if (shortcutPageOpen) return;
+    superHeld.current = false;
+    setNeedsModifier(false);
+    setRecordingShortcut(false);
+    onShortcutCaptureChange?.(false);
+  }, [shortcutPageOpen, onShortcutCaptureChange]);
+
+  // The desktop's own binding leaves no Change shortcut button. Where that had
+  // the keyboard, the heading takes it, never from where the person has gone.
+  const desktopShortcutOnly = shortcut.keys === null && !editingShortcut;
+  useEffect(() => {
+    if (shortcutPageOpen && desktopShortcutOnly && document.activeElement === document.body) headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
+  }, [shortcutPageOpen, desktopShortcutOnly]);
+
   useEffect(() => {
     setHotkeyDraft(config.hotkey);
     setHotkeyError(null);
@@ -631,6 +651,7 @@ export function ControlPanel({
 
   function endShortcutCapture() {
     superHeld.current = false;
+    setNeedsModifier(false);
     setRecordingShortcut(false);
     onShortcutCaptureChange?.(false);
   }
@@ -671,7 +692,10 @@ export function ControlPanel({
     if (isSuperKey(event)) { superHeld.current = true; return; }
     if (event.key === "Escape") { endShortcutCapture(); return; }
     const shortcut = shortcutFromKeyboardEvent(event, superHeld.current);
-    if (!shortcut) return;
+    if (!shortcut) {
+      if (!["Alt", "AltGraph", "Control", "Shift", "Hyper"].includes(event.key)) setNeedsModifier(true);
+      return;
+    }
     endShortcutCapture();
     // The keys just pressed are the choice: no second click to apply them.
     void saveHotkey(shortcut);
@@ -1024,19 +1048,24 @@ export function ControlPanel({
                       {updatesByStore && waylandDesktop ? <PortalSetup key={`${config.hotkey}:${shortcutAsked}`} hotkey={config.hotkey} disabled={saving || dictationBusy} changeHint=""
                         onStatus={status => setGnomeHoldsShortcut(Boolean(status?.applies && status.shortcutBound))} /> : null}
                       {/* Where the desktop's own binding is the shortcut, VOCO knows no keys to show, and its saved
-                          shortcut is nothing the person presses: there is nothing here to change. */}
-                      {!shortcut.keys ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{shortcut.byHand ? `The key you bound in ${BIND_BY_HAND[shortcut.byHand].where}` : "The key you chose in your desktop's keyboard settings"}</span></div>
+                          shortcut is nothing the person presses: there is nothing here to change. VOCO can learn
+                          that while the editor is open. The editor then stays until the person closes it, since
+                          replacing it would take the keyboard from a recording and hide a shortcut not yet saved.
+                          A recording covers the typed shortcut, so Apply waits for it to end. A press on a disabled
+                          button would end it first and then apply what nobody saw. */}
+                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{shortcut.byHand ? `The key you bound in ${BIND_BY_HAND[shortcut.byHand].where}` : "The key you chose in your desktop's keyboard settings"}</span></div>
                         : !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
-                        <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError)} aria-describedby="voco-hotkey-feedback"
-                          onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => setHotkeyDraft(event.target.value)}
+                        <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError) && !recordingShortcut} aria-describedby="voco-hotkey-feedback"
+                          onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => { setHotkeyDraft(event.target.value); setHotkeyError(null); }}
                           onKeyDown={(event) => { if (recordingShortcut) { captureShortcut(event); return; } if (event.key === "Enter") { event.preventDefault(); void saveHotkey(); } }}
                           onKeyUp={(event) => { if (recordingShortcut && isSuperKey(event)) superHeld.current = false; }} /></label>
                         <Tooltip text="Press a modifier and key; Escape cancels."><button className="voco-button voco-button--secondary" disabled={saving} onClick={beginShortcutCapture}>Record keys</button></Tooltip>
-                        {hotkeyDirty || hotkeyError ? <button className="voco-button voco-button--primary" onClick={() => void saveHotkey()} disabled={saving}>Apply shortcut</button> : null}
+                        {hotkeyDirty || hotkeyError ? <button className="voco-button voco-button--primary" disabled={saving} aria-disabled={recordingShortcut || undefined}
+                          onMouseDown={(event) => { if (recordingShortcut) event.preventDefault(); }} onClick={() => { if (!recordingShortcut) void saveHotkey(); }}>Apply shortcut</button> : null}
                         <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setEditingShortcut(false); }}>Cancel</button>
                       </div>}
-                      <p className="voco-preferences__helper" id="voco-hotkey-feedback" role="status">{hotkeyError ?? (recordingShortcut ? "Press a modifier and key. Escape cancels."
-                        : !gnomeHoldsShortcut ? shortcut.instruction
+                      <p className="voco-preferences__helper" id="voco-hotkey-feedback" role="status">{recordingShortcut ? needsModifier ? "Hold Ctrl, Alt or Super and press that key. Escape cancels." : "Press a modifier and key. Escape cancels."
+                        : hotkeyError ?? (!gnomeHoldsShortcut ? shortcut.instruction
                         : !editingShortcut ? "GNOME keeps this shortcut for VOCO, so the app you’re typing in never receives it."
                         : "VOCO changes it in GNOME’s keyboard shortcuts.")}</p>
                       <details className="voco-preferences__disclosure"><summary>Shortcut help</summary><p className="voco-preferences__helper">{shortcut.detail}</p>
@@ -1050,7 +1079,7 @@ export function ControlPanel({
                           VOCO briefly holds Shift while pasting, so the key has to work with Shift held too.</p>
                         : <p>You can assign <code>voco --toggle</code> to a key in your desktop's keyboard settings.
                           Keep VOCO running and press that key to start and stop dictation.
-                          Use an unused key such as F8, and let the binding ignore modifiers: VOCO briefly holds Shift while pasting.</p>}
+                          Use an unused key such as F8, and assign it with Shift too, as Shift+F8. VOCO briefly holds Shift while pasting, and your desktop would miss a press just then.</p>}
                         {shortcut.keys ? <p>The shortcut above and its status describe VOCO’s built-in keyboard handling.
                           Your desktop controls external bindings; VOCO cannot verify which keys you assigned.</p> : null}
                       </div> : null}</details>

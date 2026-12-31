@@ -7,7 +7,7 @@ import { judgeCheck, termWords, type CheckOutcome, type Teaching } from "@/lib/m
 import type { HeardVersion } from "@/types";
 
 /** The check's outcome for its entry, once VOCO has heard it. */
-export function checkOutcome(state: WordCheckState, words: readonly string[], heard: readonly HeardVersion[]): CheckOutcome | null {
+function checkOutcome(state: WordCheckState, words: readonly string[], heard: readonly HeardVersion[]): CheckOutcome | null {
   if (state.phase !== "heard") return null;
   const index = words.indexOf(state.entry);
   if (index === -1) return null;

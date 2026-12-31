@@ -73,9 +73,17 @@ VOCO's recorder is Rust, recording through libpulse from PipeWire's
 PulseAudio service as 16-bit stereo at 44,100 Hz. A microphone choice names
 one source by its PipeWire `object.serial`, which PulseAudio itself doesn't
 set, so under plain PulseAudio a Wayland session lists every source as
-unavailable. With no microphone chosen,
-each start asks which source is the system's default on a connection to the
-sound server made for that question. The capture worker's own connection
+unavailable. PipeWire's Pulse server can read the first digits of a source
+name as a serial, and two sources can have the same name. VOCO requests a
+microphone by serial when it matches the Pulse index and fits the server's
+positive signed integer range. Otherwise it requests the name, as it does
+for a speaker monitor, which needs its `.monitor` suffix. Before it lets
+audio flow, VOCO checks the stream's name, index and stereo format and
+reads the source's serial again.
+
+With no microphone chosen, each start asks which source is the system's
+default on a connection to the sound server made for that question.
+The capture worker's own connection
 lasts, and PipeWire can leave such a connection with the default of before a
 change: its Pulse server answers each connection from that connection's own
 copy, and a change reaches no connection that exists while another client is
@@ -338,20 +346,31 @@ clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
-keyboard", with only Shift and Insert. VOCO creates it at startup in a
-Wayland session: the compositor sees a new device only after udev and libinput
-add it, so a device made for each paste could lose its first keys. A keyboard
-created later waits until it is 500 ms old before its first key. Each key event
-goes out in its own report, 12 ms after the one before. Just before Insert VOCO
-reads the physical keyboards' modifiers again: with one down, as when the
-shortcut is pressed to stop just as words go out, it sends no Insert, lets Shift
-up and keeps the words for the next paste. If the device stops
-accepting keys, VOCO releases Shift and drops it, and the next paste creates a
-new one. The evdev shortcut listener ignores the device by name, so its keys
-never count as the shortcut or a held modifier. Where VOCO reads no keyboard
-on KDE Plasma from 6.3, the read just before Insert asks KWin instead, leaving
-out Shift, which KWin counts for VOCO's own key. When VOCO exits, the kernel
-removes the device and releases any key it still held.
+keyboard", with only Shift and Insert. VOCO creates it at startup in a Wayland
+session: the compositor sees a new device only after udev and libinput add it,
+so a device made for each paste could lose its first keys. A keyboard created
+later waits until it is 500 ms old before its first key. Each key event goes out
+in its own report, 12 ms after the one before. On Cinnamon Shift instead
+comes up once the app has read the paste, 60 ms after Insert at the earliest and
+1 s at the latest. The next copy there still waits until 300 ms after Insert.
+Both fixed times are there because xclip can't say whether the app or some
+clipboard history read. From 6.8 its compositor, Muffin, hands each key to IBus and gives it to
+the app when IBus answers, with the modifiers held at that moment, so Shift must
+outlast the answer. There VOCO also reads the session's keymap first and asks
+libxkbcommon what its paste keys would do in it. Where the left Shift does
+something else, such as switch layouts, it uses the right one, which its keyboard
+declares only on Cinnamon; where neither makes Shift+Insert, it copies and sends
+nothing and says so. A layout option can take Shift away only while Caps Lock is
+on, so VOCO also looks at the keyboards' lock lights. Just before Insert VOCO reads
+the physical keyboards' modifiers again: with one down, as when the shortcut is
+pressed to stop just as words go out, it sends no Insert, lets Shift up and
+keeps the words for the next paste. If the device stops accepting keys, VOCO
+releases Shift and drops it, and the next paste creates a new one. The evdev
+shortcut listener ignores the device by name, so its keys never count as the
+shortcut or a held modifier. Where VOCO reads no keyboard on KDE Plasma from
+6.3, the read just before Insert asks KWin instead, leaving out Shift, which
+KWin counts for VOCO's own key. When VOCO exits, the kernel removes the device
+and releases any key it still held.
 
 On Hyprland and Sway the compositor's own route sends the keys, and the
 virtual keyboard only where the compositor refuses it, for the rest of that
@@ -863,10 +882,10 @@ the model.
   the 99th percentile. Elsewhere on Wayland VOCO's own keyboard types, or
   Hyprland's keys, or VOCO's keyboard in Sway, and in the snap GNOME's portal,
   whenever the companion isn't attached.
-- **xclip on GNOME's XWayland.** GNOME lacks the wlroots data-control protocol,
-  and `wl-copy`'s temporary focus surface can stall under focus-stealing
-  prevention. XWayland bridges the clipboard without a focus-taking surface, so
-  on GNOME with a `DISPLAY` VOCO sets both selections through xclip. Keys still
+- **xclip through XWayland on GNOME and Cinnamon.** Both lack the wlroots
+  data-control protocol, and `wl-copy`'s temporary focus surface can stall under
+  focus-stealing prevention. XWayland bridges the clipboard without a focus-taking
+  surface, so on either, with a `DISPLAY`, VOCO sets both selections through xclip. Keys still
   go through the companion, GNOME's portal in the snap, or VOCO's virtual
   keyboard.
 - **No focus probe or per-app routing.** Each chunk goes to whatever has focus

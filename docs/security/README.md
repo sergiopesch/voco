@@ -72,8 +72,10 @@ virtual keyboard on `/dev/uinput`, the kernel's interface for creating input
 devices, except on Hyprland, which sends them itself, and in Sway, where VOCO's
 keyboard is one of the Wayland virtual keyboard protocol
 ([Local interfaces](#local-interfaces)). The uinput keyboard is the only kernel
-device VOCO creates: it has only Shift and Insert, and VOCO keeps it while it
-runs. No daemon, socket or service stands between VOCO and the kernel.
+device VOCO creates: it has only Shift and Insert, on Cinnamon both Shift keys,
+and VOCO keeps it while it runs. On Cinnamon VOCO also reads which lock keys are
+on from the keyboards' lights in `/sys/class/leds`. No daemon, socket or service
+stands between VOCO and the kernel.
 
 On GNOME with the companion attached, the companion presses VOCO's paste keys
 instead, from inside GNOME Shell. It asks the application attached as
@@ -198,7 +200,7 @@ denials.
 | `$XDG_RUNTIME_DIR/voco/ibus-engine.sock` | VOCO, talking to its IBus engine | Directory 0700, socket 0600, peer checks on both sides, 1-second timeout, requests up to 65,536 bytes and replies up to 64,000. Protocol 6 rejects every text operation. |
 | `$XDG_RUNTIME_DIR/voco-browser/exact-field.sock` | `voco-browser-host` | Directory 0700 and a socket owned by you with no group or other access; peer user ID must match. |
 | Hyprland's command socket, `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock` | VOCO, on Hyprland, for each paste | Only a socket owned by you, in a folder the signature names without a path. One request per connection: `sendshortcut` with Shift and Insert's key code for the focused window, and nothing else. |
-| The Wayland display, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` | VOCO, in Sway and on KDE Plasma | In Sway, one keyboard of the virtual keyboard protocol with the seat's keymap, which sends only Shift and Insert. With KWin, one object of `org_kde_kwin_keystate`, which says whether Shift, Control, Alt, Meta and AltGr are down, never a key. The packages' desktop entry asks KWin for that interface, which Plasma 6.3 to 6.5 give only to a program that asks. |
+| The Wayland display, `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY` | VOCO, in Sway, on KDE Plasma and on Cinnamon | In Sway, one keyboard of the virtual keyboard protocol with the seat's keymap, which sends only Shift and Insert. With KWin, one object of `org_kde_kwin_keystate`, which says whether Shift, Control, Alt, Meta and AltGr are down, never a key. The packages' desktop entry asks KWin for that interface, which Plasma 6.3 to 6.5 give only to a program that asks. On Cinnamon, the seat's keymap alone, read before each copy and again before the keys, to learn which Shift key pastes. |
 | `com.sergiopesch.voco.Panel1` on the session bus | The GNOME companion | `Attach` succeeds only for the current owner of `org.gnome.Shell`. `CompanionAsking` tells any caller whether the attached companion asks for work, for the snap's `voco --check-desktop-input` and `--check-panel`. In the snap, `Toggle` starts or stops dictation for any caller on your session bus, as `voco --toggle` does for any program you run: VOCO's entry in GNOME's keyboard shortcuts calls it. Every other method answers only the attached connection, and VOCO accepts the companion's paste and modifier reports only for the request it has open. |
 
 Peer checks use `SO_PEERCRED`. Without `XDG_RUNTIME_DIR`, the trigger and

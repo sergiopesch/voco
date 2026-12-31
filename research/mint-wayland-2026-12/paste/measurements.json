@@ -1,0 +1,68 @@
+[
+  {
+    "trial": "default-1",
+    "paste_attempts": 4,
+    "received_insert": 4,
+    "insert_with_shift": 4,
+    "focus_out": 8,
+    "esc_sequences": 0,
+    "t_esc_sequences": 0,
+    "text": "Go do you hear? ",
+    "end": true
+  },
+  {
+    "trial": "default-2",
+    "paste_attempts": 4,
+    "received_insert": 4,
+    "insert_with_shift": 4,
+    "focus_out": 8,
+    "esc_sequences": 0,
+    "t_esc_sequences": 0,
+    "text": "Go do you hear? ",
+    "end": true
+  },
+  {
+    "trial": "default-3",
+    "paste_attempts": 4,
+    "received_insert": 2,
+    "insert_with_shift": 2,
+    "focus_out": 8,
+    "esc_sequences": 0,
+    "t_esc_sequences": 0,
+    "text": "r? ",
+    "end": true
+  },
+  {
+    "trial": "remap-1",
+    "paste_attempts": 4,
+    "received_insert": 4,
+    "insert_with_shift": 0,
+    "focus_out": 8,
+    "esc_sequences": 4,
+    "t_esc_sequences": 3,
+    "text": "t\u001b[2~t\u001b[2~t\u001b[2~\u001b[2~",
+    "end": true
+  },
+  {
+    "trial": "remap-2",
+    "paste_attempts": 4,
+    "received_insert": 4,
+    "insert_with_shift": 0,
+    "focus_out": 8,
+    "esc_sequences": 4,
+    "t_esc_sequences": 4,
+    "text": "t\u001b[2~t\u001b[2~t\u001b[2~t\u001b[2~",
+    "end": true
+  },
+  {
+    "trial": "switch-1",
+    "paste_attempts": 4,
+    "received_insert": 4,
+    "insert_with_shift": 0,
+    "focus_out": 8,
+    "esc_sequences": 4,
+    "t_esc_sequences": 0,
+    "text": "\u001b[2~\u001b[2~\u001b[2~\u001b[2~",
+    "end": true
+  }
+]

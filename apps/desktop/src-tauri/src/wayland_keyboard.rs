@@ -28,6 +28,9 @@
 //! does, and there it would change nothing. A Sway that doesn't offer it, or
 //! refuses it, is asked no more by this process, whose pastes go through
 //! VOCO's uinput keyboard, as before.
+//!
+//! On Cinnamon VOCO asks only for the seat's keymap, to learn which key is
+//! Shift there (paste_keymap.rs), and its uinput keyboard types.
 
 use std::io;
 use std::os::fd::AsRawFd;
@@ -38,6 +41,7 @@ use std::time::Instant;
 
 use evdev::KeyCode;
 
+use crate::paste_keymap::{paste_shift, Locks, PasteShift};
 use crate::virtual_keyboard::{self, gesture, KEY_GAP};
 use crate::wayland_wire::{invalid, Arg, Wire, FIRST_OBJECT};
 
@@ -142,16 +146,14 @@ fn has_paste_keys(keymap: &str) -> bool {
         && key_has_symbol(keymap, "<INS>", "Insert", INSERT_KEYSYM)
 }
 
-/// Makes VOCO's keyboard on the compositor's first seat, with that seat's
-/// keymap.
-fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
-    wire.list_globals()?;
-    let (Some((seat, seat_version)), Some((manager, _))) =
-        (wire.global("wl_seat"), wire.global(MANAGER_INTERFACE))
-    else {
-        return Ok(Offer::Never);
-    };
-    let seat_version = seat_version.min(SEAT_VERSION);
+/// The keymap of the compositor's first seat, once its globals are listed: the
+/// file it came in, its size and its text. `None` where the seat has no
+/// keyboard, or gives no keymap VOCO reads.
+fn seat_keymap(
+    wire: &mut Wire,
+    seat: u32,
+    seat_version: u32,
+) -> io::Result<Option<(std::fs::File, u32, String)>> {
     wire.bind(seat, "wl_seat", seat_version, SEAT)?;
     // wl_seat.capabilities, the last of them
     let capabilities = wire
@@ -163,7 +165,7 @@ fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
         .unwrap_or(0);
     // Asking a seat that never had a keyboard for one is an error.
     if capabilities & KEYBOARD_CAPABILITY == 0 {
-        return Ok(Offer::NotNow);
+        return Ok(None);
     }
     // wl_seat.get_keyboard
     wire.send(SEAT, 1, &[Arg::Uint(SEAT_KEYBOARD)])?;
@@ -180,13 +182,49 @@ fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
         }
     }
     let Some((keymap, size)) = keymap.filter(|(_, size)| *size <= KEYMAP_LIMIT) else {
-        return Ok(Offer::NotNow);
+        return Ok(None);
     };
     let mut text = vec![0; size as usize];
     keymap.read_exact_at(&mut text, 0)?;
-    if !has_paste_keys(&String::from_utf8_lossy(&text)) {
+    let text = String::from_utf8_lossy(&text).into_owned();
+    Ok(Some((keymap, size, text)))
+}
+
+fn read_paste_shift(wire: &mut Wire) -> io::Result<Option<PasteShift>> {
+    wire.list_globals()?;
+    let Some((seat, version)) = wire.global("wl_seat") else {
+        return Ok(None);
+    };
+    let keymap = seat_keymap(wire, seat, version.min(SEAT_VERSION))?;
+    Ok(keymap.and_then(|(_, _, text)| paste_shift(&text, Locks::now())))
+}
+
+/// The Shift key that pastes in this session's layouts now, asked of the
+/// compositor on a connection of its own. `None` where it can't be told.
+pub fn session_paste_shift() -> Option<PasteShift> {
+    Wire::connect()
+        .and_then(|mut wire| read_paste_shift(&mut wire))
+        .unwrap_or_else(|error| {
+            log::warn!("The compositor gave VOCO no keymap: {error}");
+            None
+        })
+}
+
+/// Makes VOCO's keyboard on the compositor's first seat, with that seat's
+/// keymap.
+fn make_keyboard(wire: &mut Wire) -> io::Result<Offer> {
+    wire.list_globals()?;
+    let (Some((seat, seat_version)), Some((manager, _))) =
+        (wire.global("wl_seat"), wire.global(MANAGER_INTERFACE))
+    else {
+        return Ok(Offer::Never);
+    };
+    let seat_version = seat_version.min(SEAT_VERSION);
+    let Some((keymap, size, _)) =
+        seat_keymap(wire, seat, seat_version)?.filter(|(_, _, text)| has_paste_keys(text))
+    else {
         return Ok(Offer::NotNow);
-    }
+    };
     if seat_version >= RELEASE_VERSION {
         // wl_keyboard.release
         wire.send(SEAT_KEYBOARD, 0, &[])?;
@@ -304,6 +342,7 @@ pub fn paste() -> Result<Instant, PasteError> {
     };
     let made = *made;
     let result = gesture(
+        KeyCode::KEY_LEFTSHIFT,
         |code, value| {
             key(wire, code, value, made.elapsed().as_millis() as u32)
                 .map_err(|error| error.to_string())
@@ -311,10 +350,11 @@ pub fn paste() -> Result<Instant, PasteError> {
         // This keyboard has only its own modifiers: none to read, so the
         // gesture holds nothing back.
         || None,
-        || std::thread::sleep(KEY_GAP),
+        |_| std::thread::sleep(KEY_GAP),
     )
     .map_err(|failure| match failure {
-        virtual_keyboard::PasteError::HeldBack(message) => PasteError::NoMutation(message),
+        virtual_keyboard::PasteError::HeldBack(message)
+        | virtual_keyboard::PasteError::NoMutation(message) => PasteError::NoMutation(message),
         virtual_keyboard::PasteError::Uncertain(message) => PasteError::Uncertain(message),
     })
     // A key the compositor refused shows as an error of the connection.
@@ -483,9 +523,10 @@ mod tests {
         let (mut wire, served) = compositor(SWAY);
         assert_eq!(make_keyboard(&mut wire).unwrap(), Offer::Made);
         let inserted = gesture(
+            KeyCode::KEY_LEFTSHIFT,
             |code, value| key(&mut wire, code, value, 1).map_err(|error| error.to_string()),
             || None,
-            || {},
+            |_| {},
         );
         assert!(inserted.is_ok());
         wire.settle().unwrap();
@@ -568,9 +609,10 @@ mod tests {
         assert_eq!(make_keyboard(&mut wire).unwrap(), Offer::Made);
         for _ in 0..3 {
             gesture(
+                KeyCode::KEY_LEFTSHIFT,
                 |code, value| key(&mut wire, code, value, 1).map_err(|error| error.to_string()),
                 || None,
-                || std::thread::sleep(KEY_GAP),
+                |_| std::thread::sleep(KEY_GAP),
             )
             .unwrap();
             assert!(wire.settle().unwrap().is_empty());
@@ -637,6 +679,44 @@ mod tests {
         assert!(has_paste_keys(numbers));
         assert!(!has_paste_keys(&numbers.replace("0xff63", "0xff64")));
         assert!(!has_paste_keys(&numbers.replace("0xffe1", "0xffe3")));
+    }
+
+    #[test]
+    fn the_paste_shift_comes_from_the_seats_keymap_and_types_nothing() {
+        const SWITCHES: &str = r#"xkb_keymap {
+xkb_keycodes "voco" { minimum = 8; maximum = 255; <LFSH> = 50; <RTSH> = 62; <INS> = 118; };
+xkb_types "voco" { type "ONE_LEVEL" { modifiers = none; level_name[1] = "Any"; }; };
+xkb_compatibility "voco" { interpret Any+AnyOf(all) { action = SetMods(modifiers = modMapMods, clearLocks); }; };
+xkb_symbols "voco" {
+  key <LFSH> { [ ISO_Next_Group ] };
+  key <RTSH> { [ Shift_R ] };
+  key <INS> { [ Insert ] };
+  modifier_map Shift { <RTSH> };
+};
+};
+"#;
+        const RIGHT: Option<PasteShift> = Some(PasteShift::Key(KeyCode::KEY_RIGHTSHIFT));
+        for (keymap, keyboard, shift) in [
+            (SWITCHES, true, RIGHT),
+            // A keymap that can't be read, and a seat without a keyboard.
+            ("nothing", true, None),
+            (SWITCHES, false, None),
+        ] {
+            // Cinnamon offers no virtual keyboard protocol.
+            let (mut wire, served) = compositor(Stand {
+                keymap,
+                keyboard,
+                protocol: false,
+                ..SWAY
+            });
+            assert_eq!(read_paste_shift(&mut wire).unwrap(), shift);
+            drop(wire);
+            let seen = served.join().unwrap();
+            assert!(!seen.iter().any(|seen| matches!(
+                seen,
+                Seen::Key { .. } | Seen::Modifiers(..) | Seen::Keymap { .. }
+            )));
+        }
     }
 
     #[test]

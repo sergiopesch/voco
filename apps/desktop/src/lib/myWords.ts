@@ -25,7 +25,7 @@ const CASEFOLD: Record<string, string> = {
 };
 
 /** A word without case or accents, with one apostrophe for both. */
-export function plainWord(word: string): string {
+function plainWord(word: string): string {
   return word.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
     .replace(/[ßςᲀ-ᲈ]/gu, letter => CASEFOLD[letter] ?? letter).replace(/’/g, "'");
 }
@@ -103,7 +103,7 @@ export function heardVersion(transcript: string): { shown: string; text: string 
 
 /** Whether the recognizer's text holds the entry as listed: the worker writes
  * listed spellings exactly, except a lower-case entry's capital at a sentence start. */
-export function writesEntry(transcript: string, entry: string): boolean {
+function writesEntry(transcript: string, entry: string): boolean {
   const escaped = entry.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const first = entry.charAt(0);
   const pattern = entry === entry.toLowerCase() && first.toUpperCase() !== first

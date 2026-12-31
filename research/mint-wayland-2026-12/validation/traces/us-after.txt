@@ -1,0 +1,72 @@
+3286.346 focus-out-event
+3286.355 focus-in-event
+3286.376 focus-out-event
+3286.378 focus-in-event
+3286.557 key-press-event 50 Shift_L 0
+3286.567 key-press-event 118 Insert 1
+3286.572 pty 4f6130317a b'Oa01z'
+3286.579 key-release-event 118 Insert 1
+3286.641 key-release-event 50 Shift_L 1
+3286.976 focus-out-event
+3286.982 focus-in-event
+3287.01 focus-out-event
+3287.012 focus-in-event
+3287.189 key-press-event 50 Shift_L 0
+3287.201 key-press-event 118 Insert 1
+3287.206 pty 4f6130327a b'Oa02z'
+3287.213 key-release-event 118 Insert 1
+3287.274 key-release-event 50 Shift_L 1
+3287.608 focus-out-event
+3287.613 focus-in-event
+3287.641 focus-out-event
+3287.643 focus-in-event
+3287.818 key-press-event 50 Shift_L 0
+3287.831 key-press-event 118 Insert 1
+3287.835 pty 4f6130337a b'Oa03z'
+3287.843 key-release-event 118 Insert 1
+3287.904 key-release-event 50 Shift_L 1
+3288.225 focus-out-event
+3288.23 focus-in-event
+3288.26 focus-out-event
+3288.262 focus-in-event
+3288.439 key-press-event 50 Shift_L 0
+3288.451 key-press-event 118 Insert 1
+3288.456 pty 4f6130347a b'Oa04z'
+3288.463 key-release-event 118 Insert 1
+3288.524 key-release-event 50 Shift_L 1
+3288.859 focus-out-event
+3288.865 focus-in-event
+3288.892 focus-out-event
+3288.895 focus-in-event
+3289.071 key-press-event 50 Shift_L 0
+3289.083 key-press-event 118 Insert 1
+3289.087 pty 4f6130357a b'Oa05z'
+3289.094 key-release-event 118 Insert 1
+3289.155 key-release-event 50 Shift_L 1
+3289.492 focus-out-event
+3289.497 focus-in-event
+3289.526 focus-out-event
+3289.528 focus-in-event
+3289.711 key-press-event 50 Shift_L 0
+3289.723 key-press-event 118 Insert 1
+3289.727 pty 4f6130367a b'Oa06z'
+3289.735 key-release-event 118 Insert 1
+3289.796 key-release-event 50 Shift_L 1
+3290.125 focus-out-event
+3290.13 focus-in-event
+3290.159 focus-out-event
+3290.161 focus-in-event
+3290.345 key-press-event 50 Shift_L 0
+3290.357 key-press-event 118 Insert 1
+3290.362 pty 4f6130377a b'Oa07z'
+3290.369 key-release-event 118 Insert 1
+3290.43 key-release-event 50 Shift_L 1
+3290.758 focus-out-event
+3290.763 focus-in-event
+3290.791 focus-out-event
+3290.793 focus-in-event
+3290.97 key-press-event 50 Shift_L 0
+3290.982 key-press-event 118 Insert 1
+3290.986 pty 4f6130387a b'Oa08z'
+3290.994 key-release-event 118 Insert 1
+3291.054 key-release-event 50 Shift_L 1

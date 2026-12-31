@@ -1,0 +1,94 @@
+LAB 000 dispatched copy 180 keys 143
+LAB 001 dispatched copy 160 keys 122
+LAB 002 dispatched copy 158 keys 121
+LAB 003 dispatched copy 166 keys 119
+LAB 004 dispatched copy 158 keys 117
+LAB 005 dispatched copy 178 keys 126
+LAB 006 dispatched copy 166 keys 127
+LAB 007 dispatched copy 160 keys 121
+LAB 008 dispatched copy 167 keys 122
+LAB 009 dispatched copy 171 keys 121
+LAB 010 dispatched copy 160 keys 122
+LAB 011 dispatched copy 156 keys 118
+LAB 012 dispatched copy 168 keys 119
+LAB 013 dispatched copy 166 keys 116
+LAB 014 dispatched copy 184 keys 120
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 21.53s
+
+3059.095 connected wayland-0 entry
+3059.51 focus-in-event
+3070.69 key-press-event 50 Shift_L 1
+3070.728 key-press-event 118 Insert 1
+3070.738 key-release-event 118 Insert 1
+3070.772 field 'voco-000.'
+3070.774 key-release-event 50 Shift_L 1
+3071.758 key-press-event 50 Shift_L 1
+3071.764 key-press-event 118 Insert 1
+3071.775 field 'voco-000.voco-001.'
+3071.782 key-release-event 118 Insert 1
+3071.842 key-release-event 50 Shift_L 1
+3072.832 key-press-event 50 Shift_L 1
+3072.839 key-press-event 118 Insert 1
+3072.853 field 'voco-000.voco-001.voco-002.'
+3072.855 key-release-event 118 Insert 1
+3072.914 key-release-event 50 Shift_L 1
+3073.919 key-press-event 50 Shift_L 0
+3073.929 key-press-event 118 Insert 1
+3073.941 field 'voco-000.voco-001.voco-002.voco-003.'
+3073.943 key-release-event 118 Insert 1
+3074.003 key-release-event 50 Shift_L 1
+3074.981 key-press-event 50 Shift_L 0
+3074.993 key-press-event 118 Insert 1
+3075.006 field 'voco-000.voco-001.voco-002.voco-003.voco-004.'
+3075.007 key-release-event 118 Insert 1
+3075.067 key-release-event 50 Shift_L 1
+3076.094 key-press-event 50 Shift_L 1
+3076.102 key-press-event 118 Insert 1
+3076.121 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.'
+3076.123 key-release-event 118 Insert 1
+3076.179 key-release-event 50 Shift_L 1
+3077.194 key-press-event 50 Shift_L 1
+3077.2 key-press-event 118 Insert 1
+3077.213 key-release-event 118 Insert 1
+3077.217 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.'
+3077.271 key-release-event 50 Shift_L 1
+3078.26 key-press-event 50 Shift_L 0
+3078.272 key-press-event 118 Insert 1
+3078.285 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.voco-007.'
+3078.287 key-release-event 118 Insert 1
+3078.348 key-release-event 50 Shift_L 1
+3079.359 key-press-event 50 Shift_L 1
+3079.367 key-press-event 118 Insert 1
+3079.379 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.voco-007.voco-008.'
+3079.385 key-release-event 118 Insert 1
+3079.444 key-release-event 50 Shift_L 1
+3080.458 key-press-event 50 Shift_L 1
+3080.462 key-press-event 118 Insert 1
+3080.478 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.voco-007.voco-008.voco-009.'
+3080.48 key-release-event 118 Insert 1
+3080.534 key-release-event 50 Shift_L 1
+3081.529 key-press-event 50 Shift_L 0
+3081.542 key-press-event 118 Insert 1
+3081.56 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.voco-007.voco-008.voco-009.voco-010.'
+3081.564 key-release-event 118 Insert 1
+3081.618 key-release-event 50 Shift_L 1
+3082.591 key-press-event 50 Shift_L 0
+3082.601 key-press-event 118 Insert 1
+3082.614 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.voco-007.voco-008.voco-009.voco-010.voco-011.'
+3082.615 key-release-event 118 Insert 1
+3082.678 key-release-event 50 Shift_L 1
+3083.673 key-press-event 50 Shift_L 0
+3083.685 key-press-event 118 Insert 1
+3083.698 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.voco-007.voco-008.voco-009.voco-010.voco-011.voco-012.'
+3083.7 key-release-event 118 Insert 1
+3083.759 key-release-event 50 Shift_L 1
+3084.742 key-press-event 50 Shift_L 0
+3084.756 key-press-event 118 Insert 1
+3084.771 key-release-event 118 Insert 1
+3084.776 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.voco-007.voco-008.voco-009.voco-010.voco-011.voco-012.voco-013.'
+3084.828 key-release-event 50 Shift_L 1
+3085.858 key-press-event 50 Shift_L 1
+3085.863 key-press-event 118 Insert 1
+3085.877 field 'voco-000.voco-001.voco-002.voco-003.voco-004.voco-005.voco-006.voco-007.voco-008.voco-009.voco-010.voco-011.voco-012.voco-013.voco-014.'
+3085.878 key-release-event 118 Insert 1
+3085.94 key-release-event 50 Shift_L 1

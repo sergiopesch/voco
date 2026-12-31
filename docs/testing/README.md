@@ -15,7 +15,7 @@ or desktop session and stops at the first failure:
 | Group | Steps |
 | --- | --- |
 | Source provenance | `verify-speech-engine.py`, which finds no second speech engine in shipping source or dependency metadata; `verify-tray-backport.py` and `verify-shortcut-backport.py`, which check the vendored tray and shortcut crates against upstream and that the app resolves only those copies |
-| Speech reports, the package assembler and the speech runtime | `test:dictation-quality`, `test:dictation-quality-events`, `test:speech-report`, `test:speech-package` (the package assembler and the Debian maintainer script), `test:speech-runtime` (the worker's unit tests), `test-report-performance.py` and `test-check-privacy.py` |
+| Speech reports, the package assembler and the speech runtime | `test:dictation-quality`, `test:dictation-quality-events`, `test:speech-report`, `test:speech-package` (the package assembler, the model's tokenizer, the Debian maintainer script, and the RPM and snap checks), `test:speech-runtime` (the worker's unit tests), `test-report-performance.py` and `test-check-privacy.py` |
 | Capture and desktop integration | `test-panel-setup.py`, `audio-worklet-capture.test.mjs`, `test:native-capture-audit`, `test:ibus`, `test-native-kde-identity.py` and `test-speech-worker.py` |
 | Dictation scoring and evaluation tools | `comparative-dictation.test.mjs`, `test-audio-continuity.py`, `speech-score.test.mjs`, `speech-integrity.test.mjs`, `speech-continuity.test.mjs`, `browser-long-accuracy.test.mjs`, `browser-capture-lifecycle.test.mjs` and `test:dictation-evaluation` |
 | The desktop app | Vitest, as `vitest run` in `apps/desktop` |
@@ -63,7 +63,7 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
 | `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping |
-| `npm run test:update-checks-renderer` | The startup update check's switch and Check for updates |
+| `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; and Report a problem |
 | `npm run test:brand-motion` | The setup, popover, settings and Review surfaces with synthetic state, as [Branding](../branding.md#check-the-presentation) describes |
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
 | `node --test scripts/test-panel-model.mjs` | The GNOME companion's presentation model, in Node |
@@ -391,7 +391,7 @@ requests into it, on Ubuntu 24.04 unless the table says otherwise. Evidence arti
 | Job | Runs | Artifact |
 | --- | --- | --- |
 | Code Guide | The [Inside VOCO](../guide/README.md) guide's server, catalog and lesson tests | None |
-| RustSec Audit | `cargo audit` with cargo-audit 0.22.2 | None |
+| RustSec Audit | `cargo audit` with cargo-audit 0.23.0 | None |
 | Frontend Checks | `verify:devops`, `verify:security`, `check`, `lint` and `npm test`; the installer suites again in a German locale, where Bash writes times with a decimal comma; the spelling table against the pinned VarCon file and the everyday words against the pinned 12dicts files; the renderer suites, the panel model and the exact-field suite; the GNOME companion; both delivery suites on `x11`; the IBus engine, native desktop and native Wayland suites; the frontend build, and desktop entry and AppStream validation | `native-desktop-evidence` |
 | Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, VOCO's keyboard typing in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
 | Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites on `gnome-wayland` through the release build's production paste and the uinput bridge, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |

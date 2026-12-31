@@ -1,0 +1,247 @@
+== field-final.log: dictations 4 (and 0 interrupted) recognized 4 arrived whole 4 plain Inserts 0
+4205.974 connected wayland-0 entry
+4206.551 focus-in-event
+4206.559 focus-out-event
+4212.298 toggle on
+4219.55 key-press-event 50 Shift_L 1
+4219.589 key-press-event 118 Insert 1
+4219.601 key-release-event 118 Insert 1
+4219.652 field 'He wa'
+4219.676 key-release-event 50 Shift_L 1
+4220.302 key-press-event 50 Shift_L 1
+4220.313 key-press-event 118 Insert 1
+4220.346 field 'He was youn'
+4220.351 key-release-event 118 Insert 1
+4220.401 key-release-event 50 Shift_L 1
+4221.157 key-press-event 50 Shift_L 1
+4221.16 key-press-event 118 Insert 1
+4221.21 field 'He was young'
+4221.218 key-release-event 118 Insert 1
+4221.324 key-release-event 50 Shift_L 0
+4221.932 key-press-event 50 Shift_L 1
+4221.974 key-press-event 118 Insert 1
+4221.996 key-release-event 118 Insert 1
+4222.031 field 'He was young '
+4222.051 key-release-event 50 Shift_L 1
+4222.48 key-press-event 50 Shift_L 1
+4222.542 key-press-event 118 Insert 1
+4222.652 field 'He was young no spear had touche'
+4222.663 key-release-event 118 Insert 1
+4222.668 key-release-event 50 Shift_L 0
+4223.318 key-press-event 50 Shift_L 1
+4223.326 key-press-event 118 Insert 1
+4223.34 key-release-event 118 Insert 1
+4223.359 field 'He was young no spear had touched hi'
+4223.384 key-release-event 50 Shift_L 1
+4224.088 key-press-event 50 Shift_L 1
+4224.099 key-press-event 118 Insert 1
+4224.12 key-release-event 118 Insert 1
+4224.127 field 'He was young no spear had touched him no poiso'
+4224.188 key-release-event 50 Shift_L 1
+4224.808 key-press-event 50 Shift_L 1
+4224.824 key-press-event 118 Insert 1
+4224.85 key-release-event 118 Insert 1
+4224.858 field 'He was young no spear had touched him no poison lurke'
+4224.957 key-release-event 50 Shift_L 1
+4225.67 key-press-event 50 Shift_L 1
+4225.682 key-press-event 118 Insert 1
+4225.692 key-release-event 118 Insert 1
+4225.746 field 'He was young no spear had touched him no poison lurked in his win'
+4225.776 key-release-event 50 Shift_L 1
+4226.024 toggle off
+4226.219 key-press-event 50 Shift_L 1
+4226.232 key-press-event 118 Insert 1
+4226.253 key-release-event 118 Insert 1
+4226.259 field 'He was young no spear had touched him no poison lurked in his wine'
+4226.307 key-release-event 50 Shift_L 1
+4227.357 key-press-event 50 Shift_L 1
+4227.366 key-press-event 118 Insert 1
+4227.384 field 'He was young no spear had touched him no poison lurked in his wine.'
+4227.386 key-release-event 118 Insert 1
+4227.447 key-release-event 50 Shift_L 1
+4227.943 key-press-event 50 Shift_L 1
+4227.953 key-press-event 118 Insert 1
+4227.958 key-release-event 118 Insert 1
+4227.966 field 'He was young no spear had touched him no poison lurked in his wine. '
+4228.023 key-release-event 50 Shift_L 1
+4236.607 toggle on
+4244.502 key-press-event 50 Shift_L 1
+4244.514 key-press-event 118 Insert 1
+4244.521 key-release-event 118 Insert 1
+4244.574 field 'He was young no spear had touched him no poison lurked in his wine. H'
+4244.593 key-release-event 50 Shift_L 1
+4245.402 key-press-event 50 Shift_L 1
+4245.408 key-press-event 118 Insert 1
+4245.412 key-release-event 118 Insert 1
+4245.427 field 'He was young no spear had touched him no poison lurked in his wine. He wa'
+4245.494 key-release-event 50 Shift_L 1
+4246.197 key-press-event 50 Shift_L 1
+4246.237 key-press-event 118 Insert 1
+4246.24 key-release-event 118 Insert 1
+4246.263 field 'He was young no spear had touched him no poison lurked in his wine. He was youn'
+4246.359 key-release-event 50 Shift_L 1
+4247.174 key-press-event 50 Shift_L 1
+4247.186 key-press-event 118 Insert 1
+4247.203 key-release-event 118 Insert 1
+4247.377 field 'He was young no spear had touched him no poison lurked in his wine. He was young'
+4247.399 key-release-event 50 Shift_L 1
+4247.901 key-press-event 50 Shift_L 1
+4247.908 key-press-event 118 Insert 1
+4247.92 key-release-event 118 Insert 1
+4247.957 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spea'
+4248.136 key-release-event 50 Shift_L 1
+4248.753 key-press-event 50 Shift_L 1
+4248.8 key-press-event 118 Insert 1
+4248.816 key-release-event 118 Insert 1
+4248.852 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched hi'
+4249.01 key-release-event 50 Shift_L 1
+4249.755 key-press-event 50 Shift_L 1
+4249.769 key-press-event 118 Insert 1
+4249.778 key-release-event 118 Insert 1
+4249.798 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him n'
+4249.903 key-release-event 50 Shift_L 1
+4251.011 toggle off
+4251.03 key-press-event 50 Shift_L 1
+4251.033 key-press-event 118 Insert 1
+4251.036 key-release-event 118 Insert 1
+4251.076 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in hi'
+4251.131 key-release-event 50 Shift_L 1
+4251.696 key-press-event 50 Shift_L 1
+4251.714 key-press-event 118 Insert 1
+4251.75 key-release-event 118 Insert 1
+4251.761 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his win'
+4251.781 key-release-event 50 Shift_L 1
+4254.043 key-press-event 50 Shift_L 1
+4254.056 key-press-event 118 Insert 1
+4254.072 key-release-event 118 Insert 1
+4254.079 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine.'
+4254.153 key-release-event 50 Shift_L 1
+4254.663 key-press-event 50 Shift_L 1
+4254.677 key-press-event 118 Insert 1
+4254.686 key-release-event 118 Insert 1
+4254.714 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. '
+4254.752 key-release-event 50 Shift_L 1
+4261.565 toggle on
+4269.715 key-press-event 50 Shift_L 1
+4269.722 key-press-event 118 Insert 1
+4269.736 key-release-event 118 Insert 1
+4269.754 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was youn'
+4269.8 key-release-event 50 Shift_L 1
+4270.605 key-press-event 50 Shift_L 1
+4270.616 key-press-event 118 Insert 1
+4270.622 key-release-event 118 Insert 1
+4270.656 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young'
+4270.698 key-release-event 50 Shift_L 1
+4271.731 key-press-event 50 Shift_L 1
+4271.754 key-press-event 118 Insert 1
+4271.771 key-release-event 118 Insert 1
+4271.803 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, n'
+4271.84 key-release-event 50 Shift_L 1
+4272.616 key-press-event 50 Shift_L 1
+4272.634 key-press-event 118 Insert 1
+4272.639 key-release-event 118 Insert 1
+4272.653 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touc'
+4272.695 key-release-event 50 Shift_L 1
+4273.528 key-press-event 50 Shift_L 1
+4273.537 key-press-event 118 Insert 1
+4273.552 key-release-event 118 Insert 1
+4273.599 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched hi'
+4273.618 key-release-event 50 Shift_L 1
+4274.356 key-press-event 50 Shift_L 1
+4274.362 key-press-event 118 Insert 1
+4274.382 key-release-event 118 Insert 1
+4274.391 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him n'
+4274.466 key-release-event 50 Shift_L 1
+4275.323 key-press-event 50 Shift_L 1
+4275.341 key-press-event 118 Insert 1
+4275.346 key-release-event 118 Insert 1
+4275.368 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poi'
+4275.43 key-release-event 50 Shift_L 1
+4275.827 toggle off
+4276.268 key-press-event 50 Shift_L 1
+4276.3 key-press-event 118 Insert 1
+4276.322 key-release-event 118 Insert 1
+4276.424 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in hi'
+4276.526 key-release-event 50 Shift_L 1
+4277.159 key-press-event 50 Shift_L 1
+4277.177 key-press-event 118 Insert 1
+4277.186 key-release-event 118 Insert 1
+4277.206 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his win'
+4277.244 key-release-event 50 Shift_L 1
+4278.967 key-press-event 50 Shift_L 1
+4278.977 key-press-event 118 Insert 1
+4278.991 key-release-event 118 Insert 1
+4278.998 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine.'
+4279.058 key-release-event 50 Shift_L 1
+4279.585 key-press-event 50 Shift_L 1
+4279.596 key-press-event 118 Insert 1
+4279.61 key-release-event 118 Insert 1
+4279.617 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. '
+4279.68 key-release-event 50 Shift_L 1
+4286.489 toggle on
+4295.127 key-press-event 50 Shift_L 1
+4295.152 key-press-event 118 Insert 1
+4295.169 key-release-event 118 Insert 1
+4295.326 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He wa'
+4295.33 key-release-event 50 Shift_L 1
+4296.38 key-press-event 50 Shift_L 1
+4296.394 key-press-event 118 Insert 1
+4296.399 key-release-event 118 Insert 1
+4296.425 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was'
+4296.478 key-release-event 50 Shift_L 1
+4297.17 key-press-event 50 Shift_L 1
+4297.176 key-press-event 118 Insert 1
+4297.185 key-release-event 118 Insert 1
+4297.199 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was '
+4297.279 key-release-event 50 Shift_L 1
+4298.028 key-press-event 50 Shift_L 1
+4298.042 key-press-event 118 Insert 1
+4298.078 key-release-event 118 Insert 1
+4298.088 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touche'
+4298.154 key-release-event 50 Shift_L 1
+4298.925 key-press-event 50 Shift_L 1
+4298.934 key-press-event 118 Insert 1
+4298.945 key-release-event 118 Insert 1
+4298.959 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touched hi'
+4298.996 key-release-event 50 Shift_L 1
+4299.576 key-press-event 50 Shift_L 1
+4299.581 key-press-event 118 Insert 1
+4299.594 key-release-event 118 Insert 1
+4299.611 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touched him n'
+4299.661 key-release-event 50 Shift_L 1
+4300.353 key-press-event 50 Shift_L 1
+4300.396 key-press-event 118 Insert 1
+4300.42 key-release-event 118 Insert 1
+4300.495 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touched him no poiso'
+4300.512 key-release-event 50 Shift_L 1
+4301.179 key-press-event 50 Shift_L 1
+4301.192 key-press-event 118 Insert 1
+4301.222 key-release-event 118 Insert 1
+4301.235 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touched him no poison lurked i'
+4301.261 toggle off
+4301.287 key-release-event 50 Shift_L 1
+4301.841 key-press-event 50 Shift_L 1
+4301.864 key-press-event 118 Insert 1
+4301.869 key-release-event 118 Insert 1
+4301.885 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touched him no poison lurked in hi'
+4301.993 key-release-event 50 Shift_L 1
+4302.553 key-press-event 50 Shift_L 1
+4302.576 key-press-event 118 Insert 1
+4302.581 key-release-event 118 Insert 1
+4302.599 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touched him no poison lurked in his min'
+4302.605 key-release-event 50 Shift_L 1
+4303.879 key-press-event 50 Shift_L 1
+4303.894 key-press-event 118 Insert 1
+4303.905 key-release-event 118 Insert 1
+4303.915 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touched him no poison lurked in his mind.'
+4303.971 key-release-event 50 Shift_L 1
+4304.485 key-press-event 50 Shift_L 1
+4304.494 key-press-event 118 Insert 1
+4304.51 key-release-event 118 Insert 1
+4304.516 field 'He was young no spear had touched him no poison lurked in his wine. He was young. No spear touched him no poison lurked in his wine. He was young, no spear had touched him no poison lurked in his wine. He was young no spear had touched him no poison lurked in his mind. '
+4304.579 key-release-event 50 Shift_L 1
+== the speech model
+finish 'He was young no spear had touched him no poison lurked in his wine.'
+finish 'He was young. No spear touched him no poison lurked in his wine.'
+finish 'He was young, no spear had touched him no poison lurked in his wine.'
+finish 'He was young no spear had touched him no poison lurked in his mind.'

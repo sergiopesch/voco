@@ -1,0 +1,112 @@
+LAB 000 dispatched copy 258 keys 143
+LAB 001 dispatched copy 224 keys 84
+LAB 002 dispatched copy 194 keys 159
+LAB 003 dispatched copy 205 keys 95
+LAB 004 dispatched copy 254 keys 89
+LAB 005 dispatched copy 204 keys 94
+LAB 006 dispatched copy 189 keys 86
+LAB 007 dispatched copy 202 keys 103
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 618 filtered out; finished in 19.00s
+
+613.683 connected wayland-0 vte
+614.192 focus-in-event
+618.063 key-press-event 133 Super_L 0
+618.235 key-release-event 28 t 67108928
+618.272 key-release-event 133 Super_L 67108928
+618.764 key-press-event 133 Super_L 0
+618.952 key-release-event 133 Super_L 67108928
+618.993 key-release-event 28 t 0
+619.466 key-press-event 133 Super_L 0
+620.469 key-release-event 28 t 67108928
+620.521 key-release-event 133 Super_L 67108928
+621.003 key-press-event 133 Super_L 0
+622.029 key-release-event 133 Super_L 67108928
+622.055 key-release-event 28 t 0
+622.539 key-press-event 133 Super_L 0
+622.731 key-release-event 28 t 67108928
+622.775 key-release-event 133 Super_L 67108928
+623.354 key-press-event 133 Super_L 67108928
+623.447 key-release-event 133 Super_L 67108928
+623.485 key-release-event 28 t 0
+623.98 key-press-event 133 Super_L 0
+625.208 key-release-event 28 t 67108928
+625.226 key-release-event 133 Super_L 0
+625.315 key-press-event 50 Shift_L 1
+625.323 key-press-event 118 Insert 1
+625.361 key-release-event 118 Insert 1
+625.389 pty 766f636f2d3030302e b'voco-000.'
+625.393 key-release-event 50 Shift_L 1
+625.505 key-press-event 133 Super_L 0
+626.511 key-release-event 133 Super_L 67108928
+626.555 key-release-event 28 t 0
+626.976 key-press-event 50 Shift_L 1
+626.986 key-press-event 118 Insert 1
+626.994 key-release-event 118 Insert 1
+627.001 pty 766f636f2d3030312e b'voco-001.'
+627.015 key-release-event 50 Shift_L 1
+627.028 key-press-event 133 Super_L 0
+627.217 key-release-event 28 t 67108928
+627.27 key-release-event 133 Super_L 67108928
+627.746 key-press-event 133 Super_L 0
+627.929 key-release-event 133 Super_L 67108928
+627.976 key-release-event 28 t 0
+628.462 key-press-event 133 Super_L 0
+628.662 key-press-event 50 Shift_L 67108929
+628.666 key-press-event 118 Insert 67108929
+628.67 key-release-event 118 Insert 67108929
+628.68 pty 766f636f2d3030322e b'voco-002.'
+628.694 key-release-event 50 Shift_L 67108929
+629.465 key-release-event 28 t 67108928
+629.514 key-release-event 133 Super_L 67108928
+629.99 key-press-event 133 Super_L 0
+630.256 key-press-event 50 Shift_L 67108929
+630.265 key-press-event 118 Insert 67108929
+630.28 key-release-event 118 Insert 67108929
+630.283 pty 766f636f2d3030332e b'voco-003.'
+630.294 key-release-event 50 Shift_L 67108929
+630.992 key-release-event 133 Super_L 67108928
+631.041 key-release-event 28 t 0
+631.527 key-press-event 133 Super_L 0
+631.821 key-release-event 28 t 67108928
+631.824 key-release-event 133 Super_L 0
+631.929 key-press-event 50 Shift_L 1
+631.936 key-press-event 118 Insert 1
+631.953 key-release-event 118 Insert 1
+631.956 pty 766f636f2d3030342e b'voco-004.'
+631.964 key-release-event 50 Shift_L 0
+632.251 key-press-event 133 Super_L 0
+632.436 key-release-event 133 Super_L 67108928
+632.479 key-release-event 28 t 0
+632.957 key-press-event 133 Super_L 0
+633.543 key-press-event 50 Shift_L 67108929
+633.545 key-press-event 118 Insert 67108929
+633.549 key-release-event 118 Insert 67108929
+633.558 pty 766f636f2d3030352e b'voco-005.'
+633.572 key-release-event 50 Shift_L 67108929
+633.961 key-release-event 28 t 67108928
+634.011 key-release-event 133 Super_L 67108928
+634.488 key-press-event 133 Super_L 0
+635.141 key-press-event 50 Shift_L 67108929
+635.144 key-press-event 118 Insert 67108929
+635.151 key-release-event 118 Insert 67108929
+635.159 pty 766f636f2d3030362e b'voco-006.'
+635.179 key-release-event 50 Shift_L 67108929
+635.489 key-release-event 133 Super_L 67108928
+635.54 key-release-event 28 t 0
+636.029 key-press-event 133 Super_L 0
+636.212 key-release-event 28 t 67108928
+636.26 key-release-event 133 Super_L 67108928
+636.739 key-press-event 133 Super_L 67108928
+636.748 key-press-event 50 Shift_L 67108929
+636.768 key-press-event 118 Insert 67108929
+636.776 key-release-event 118 Insert 67108929
+636.785 pty 766f636f2d3030372e b'voco-007.'
+636.788 key-press-event 28 T 67108929
+636.792 pty 54 b'T'
+636.803 key-release-event 50 Shift_L 67108928
+636.916 key-release-event 133 Super_L 67108928
+636.968 key-release-event 28 t 0
+637.449 key-press-event 133 Super_L 0
+638.458 key-release-event 28 t 67108928
+638.504 key-release-event 133 Super_L 67108928
+638.983 key-press-event 133 Super_L 0

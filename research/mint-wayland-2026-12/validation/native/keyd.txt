@@ -1,0 +1,6 @@
+CONFIG: parsing /etc/keyd/default.conf
+Starting keyd v2.5.0 ()
+DEVICE: ignoring 0fac:1ade:d2b36ae6  (keyd virtual pointer)
+DEVICE: ignoring 0627:0003:06571c58  (QEMU Virtio Tablet)
+DEVICE: ignoring 0002:0006:e7c70575  (ImExPS/2 Generic Explorer Mouse)
+DEVICE: match    0001:0001:09b4e68d  /etc/keyd/default.conf	(AT Translated Set 2 keyboard)

@@ -1,0 +1,582 @@
+== asked 10 dispatched 10 arrived 4 missing [0, 5, 7] plain-insert 0 other b''
+LAB 000 dispatched copy 257 keys 347
+LAB 001 dispatched copy 187 keys 167
+LAB 002 dispatched copy 181 keys 156
+LAB 003 dispatched copy 182 keys 166
+LAB 004 dispatched copy 183 keys 187
+LAB 005 dispatched copy 211 keys 170
+LAB 006 dispatched copy 192 keys 168
+LAB 007 dispatched copy 200 keys 179
+LAB 008 dispatched copy 202 keys 166
+LAB 009 dispatched copy 202 keys 177
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 10.35s
+
+299.087 connected wayland-0 vte-late-290-reader
+299.595 focus-in-event
+311.367 key-press-event 50 Shift_L 1
+311.413 key-press-event 118 Insert 1
+311.415 shift-insert
+311.419 key-release-event 118 Insert 1
+311.537 other-read b'voco-000.'
+311.545 key-release-event 50 Shift_L 1
+311.71 ask
+
+(target.py:1718): Gdk-WARNING **: 19:40:43.736: ../../../gdk/wayland/gdkselection-wayland.c:283: error reading selection buffer: Operation was cancelled
+311.782 pty 766f636f2d3030312e b'voco-001.'
+311.893 key-press-event 50 Shift_L 1
+311.904 key-press-event 118 Insert 1
+311.906 shift-insert
+312.016 other-read b'voco-001.'
+312.019 key-release-event 118 Insert 1
+312.021 key-release-event 50 Shift_L 1
+312.197 ask
+312.209 pty 766f636f2d3030322e b'voco-002.'
+312.347 key-press-event 50 Shift_L 1
+312.356 key-press-event 118 Insert 1
+312.357 shift-insert
+312.457 other-read b'voco-002.'
+312.46 key-release-event 118 Insert 1
+312.464 key-release-event 50 Shift_L 1
+312.648 ask
+312.66 pty 766f636f2d3030332e b'voco-003.'
+312.794 key-press-event 50 Shift_L 1
+312.803 key-press-event 118 Insert 1
+312.805 shift-insert
+312.915 other-read b'voco-003.'
+312.918 key-release-event 118 Insert 1
+312.925 key-release-event 50 Shift_L 1
+313.096 ask
+313.109 pty 766f636f2d3030342e b'voco-004.'
+313.274 key-press-event 50 Shift_L 1
+313.285 key-press-event 118 Insert 1
+313.286 shift-insert
+313.405 other-read b'voco-004.'
+313.409 key-release-event 118 Insert 1
+313.414 key-release-event 50 Shift_L 1
+313.578 ask
+313.582 pty 766f636f2d3030342e b'voco-004.'
+313.786 key-press-event 50 Shift_L 1
+313.79 key-press-event 118 Insert 1
+313.792 shift-insert
+313.798 key-release-event 118 Insert 1
+313.897 other-read b'voco-005.'
+313.907 key-release-event 50 Shift_L 1
+314.083 ask
+314.097 pty 766f636f2d3030362e b'voco-006.'
+314.248 key-press-event 50 Shift_L 0
+314.261 key-press-event 118 Insert 1
+314.263 shift-insert
+314.269 key-release-event 118 Insert 1
+314.38 other-read b'voco-006.'
+314.384 key-release-event 50 Shift_L 1
+314.556 ask
+314.562 pty 766f636f2d3030362e b'voco-006.'
+314.752 key-press-event 50 Shift_L 1
+314.762 key-press-event 118 Insert 1
+314.764 shift-insert
+314.77 key-release-event 118 Insert 1
+314.874 other-read b'voco-007.'
+314.884 key-release-event 50 Shift_L 1
+315.056 ask
+315.07 pty 766f636f2d3030382e b'voco-008.'
+315.249 key-press-event 50 Shift_L 1
+315.256 key-press-event 118 Insert 1
+315.257 shift-insert
+315.36 other-read b'voco-008.'
+315.365 key-release-event 118 Insert 1
+315.367 key-release-event 50 Shift_L 1
+315.548 ask
+315.561 pty 766f636f2d3030392e b'voco-009.'
+315.734 key-press-event 50 Shift_L 1
+315.74 key-press-event 118 Insert 1
+315.742 shift-insert
+315.86 other-read b'voco-009.'
+315.863 key-release-event 118 Insert 1
+315.879 key-release-event 50 Shift_L 1
+316.034 ask
+316.038 pty 766f636f2d3030392e b'voco-009.'
+== asked 10 dispatched 10 arrived 8 missing [0] plain-insert 0 other b''
+LAB 000 dispatched copy 183 keys 214
+LAB 001 dispatched copy 193 keys 158
+LAB 002 dispatched copy 172 keys 151
+LAB 003 dispatched copy 201 keys 157
+LAB 004 dispatched copy 186 keys 152
+LAB 005 dispatched copy 175 keys 163
+LAB 006 dispatched copy 159 keys 153
+LAB 007 dispatched copy 175 keys 156
+LAB 008 dispatched copy 165 keys 154
+LAB 009 dispatched copy 174 keys 166
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 9.69s
+
+407.615 connected wayland-0 vte-late-290-reader
+408.105 focus-in-event
+420.403 key-press-event 50 Shift_L 1
+420.433 key-press-event 118 Insert 1
+420.435 shift-insert
+420.438 key-release-event 118 Insert 1
+420.546 other-read b'voco-000.'
+420.555 key-release-event 50 Shift_L 1
+420.727 ask
+420.75 pty 766f636f2d3030312e b'voco-001.'
+420.898 key-press-event 50 Shift_L 1
+420.906 key-press-event 118 Insert 1
+420.908 shift-insert
+421.011 other-read b'voco-001.'
+421.014 key-release-event 118 Insert 1
+421.022 key-release-event 50 Shift_L 1
+421.199 ask
+421.211 pty 766f636f2d3030322e b'voco-002.'
+421.317 key-press-event 50 Shift_L 0
+421.327 key-press-event 118 Insert 1
+421.328 shift-insert
+421.433 other-read b'voco-002.'
+421.436 key-release-event 118 Insert 1
+421.44 key-release-event 50 Shift_L 1
+421.619 ask
+421.63 pty 766f636f2d3030332e b'voco-003.'
+421.777 key-press-event 50 Shift_L 1
+421.784 key-press-event 118 Insert 1
+421.785 shift-insert
+421.893 other-read b'voco-003.'
+421.897 key-release-event 118 Insert 1
+421.899 key-release-event 50 Shift_L 1
+422.076 ask
+422.086 pty 766f636f2d3030342e b'voco-004.'
+422.226 key-press-event 50 Shift_L 1
+422.233 key-press-event 118 Insert 1
+422.235 shift-insert
+422.334 other-read b'voco-004.'
+422.336 key-release-event 118 Insert 1
+422.339 key-release-event 50 Shift_L 1
+422.526 ask
+422.542 pty 766f636f2d3030352e b'voco-005.'
+422.657 key-press-event 50 Shift_L 1
+422.67 key-press-event 118 Insert 1
+422.672 shift-insert
+422.775 other-read b'voco-005.'
+422.778 key-release-event 118 Insert 1
+422.781 key-release-event 50 Shift_L 1
+422.963 ask
+422.973 pty 766f636f2d3030362e b'voco-006.'
+423.088 key-press-event 50 Shift_L 1
+423.095 key-press-event 118 Insert 1
+423.097 shift-insert
+423.192 other-read b'voco-006.'
+423.195 key-release-event 118 Insert 1
+423.2 key-release-event 50 Shift_L 1
+423.388 ask
+423.404 pty 766f636f2d3030372e b'voco-007.'
+423.519 key-press-event 50 Shift_L 1
+423.525 key-press-event 118 Insert 1
+423.527 shift-insert
+423.625 other-read b'voco-007.'
+423.628 key-release-event 118 Insert 1
+423.633 key-release-event 50 Shift_L 1
+423.818 ask
+423.829 pty 766f636f2d3030382e b'voco-008.'
+423.931 key-press-event 50 Shift_L 1
+423.941 key-press-event 118 Insert 1
+423.942 shift-insert
+424.037 other-read b'voco-008.'
+424.04 key-release-event 118 Insert 1
+424.044 key-release-event 50 Shift_L 1
+424.233 ask
+424.245 pty 766f636f2d3030392e b'voco-009.'
+424.369 key-press-event 50 Shift_L 1
+424.378 key-press-event 118 Insert 1
+424.38 shift-insert
+424.385 key-release-event 118 Insert 1
+424.484 other-read b'voco-009.'
+424.494 key-release-event 50 Shift_L 1
+424.671 ask
+424.674 pty 766f636f2d3030392e b'voco-009.'
+== asked 10 dispatched 10 arrived 6 missing [0, 4] plain-insert 0 other b''
+LAB 000 dispatched copy 183 keys 199
+LAB 001 dispatched copy 176 keys 163
+LAB 002 dispatched copy 175 keys 172
+LAB 003 dispatched copy 174 keys 178
+LAB 004 dispatched copy 193 keys 174
+LAB 005 dispatched copy 201 keys 179
+LAB 006 dispatched copy 178 keys 171
+LAB 007 dispatched copy 197 keys 180
+LAB 008 dispatched copy 175 keys 163
+LAB 009 dispatched copy 177 keys 166
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 9.96s
+
+508.705 connected wayland-0 vte-late-290-reader
+509.17 focus-in-event
+519.929 key-press-event 50 Shift_L 0
+519.96 key-press-event 118 Insert 1
+519.962 shift-insert
+519.964 key-release-event 118 Insert 1
+520.075 other-read b'voco-000.'
+520.084 key-release-event 50 Shift_L 1
+520.254 ask
+520.279 pty 766f636f2d3030312e b'voco-001.'
+520.408 key-press-event 50 Shift_L 1
+520.418 key-press-event 118 Insert 1
+520.419 shift-insert
+520.425 key-release-event 118 Insert 1
+520.523 other-read b'voco-001.'
+520.53 key-release-event 50 Shift_L 1
+520.711 ask
+520.725 pty 766f636f2d3030322e b'voco-002.'
+520.853 key-press-event 50 Shift_L 1
+520.868 key-press-event 118 Insert 1
+520.87 shift-insert
+520.973 other-read b'voco-002.'
+520.977 key-release-event 118 Insert 1
+520.98 key-release-event 50 Shift_L 1
+521.161 ask
+521.176 pty 766f636f2d3030332e b'voco-003.'
+521.316 key-press-event 50 Shift_L 1
+521.326 key-press-event 118 Insert 1
+521.327 shift-insert
+521.447 other-read b'voco-003.'
+521.451 key-release-event 118 Insert 1
+521.453 key-release-event 50 Shift_L 1
+521.623 ask
+521.627 pty 766f636f2d3030332e b'voco-003.'
+521.822 key-press-event 50 Shift_L 1
+521.828 key-press-event 118 Insert 1
+521.829 shift-insert
+521.944 other-read b'voco-004.'
+521.947 key-release-event 118 Insert 1
+521.949 key-release-event 50 Shift_L 1
+522.121 ask
+
+(target.py:3339): Gdk-WARNING **: 19:44:14.115: ../../../gdk/wayland/gdkselection-wayland.c:283: error reading selection buffer: Operation was cancelled
+522.145 pty 766f636f2d3030352e b'voco-005.'
+522.326 key-press-event 50 Shift_L 1
+522.337 key-press-event 118 Insert 1
+522.339 shift-insert
+522.345 key-release-event 118 Insert 1
+522.446 other-read b'voco-005.'
+522.458 key-release-event 50 Shift_L 1
+522.63 ask
+522.641 pty 766f636f2d3030362e b'voco-006.'
+522.781 key-press-event 50 Shift_L 1
+522.79 key-press-event 118 Insert 1
+522.792 shift-insert
+522.911 other-read b'voco-006.'
+522.915 key-release-event 118 Insert 1
+522.917 key-release-event 50 Shift_L 1
+523.083 ask
+523.105 pty 766f636f2d3030372e b'voco-007.'
+523.281 key-press-event 50 Shift_L 1
+523.291 key-press-event 118 Insert 1
+523.293 shift-insert
+523.401 other-read b'voco-007.'
+523.404 key-release-event 118 Insert 1
+523.407 key-release-event 50 Shift_L 1
+523.584 ask
+523.598 pty 766f636f2d3030382e b'voco-008.'
+523.726 key-press-event 50 Shift_L 1
+523.738 key-press-event 118 Insert 1
+523.739 shift-insert
+523.746 key-release-event 118 Insert 1
+523.842 other-read b'voco-008.'
+523.855 key-release-event 50 Shift_L 1
+524.031 ask
+524.041 pty 766f636f2d3030392e b'voco-009.'
+524.178 key-press-event 50 Shift_L 1
+524.189 key-press-event 118 Insert 1
+524.191 shift-insert
+524.196 key-release-event 118 Insert 1
+524.296 other-read b'voco-009.'
+524.3 key-release-event 50 Shift_L 1
+524.483 ask
+524.486 pty 766f636f2d3030392e b'voco-009.'
+== asked 10 dispatched 10 arrived 8 missing [0] plain-insert 0 other b''
+LAB 000 dispatched copy 192 keys 241
+LAB 001 dispatched copy 183 keys 172
+LAB 002 dispatched copy 208 keys 157
+LAB 003 dispatched copy 174 keys 150
+LAB 004 dispatched copy 177 keys 158
+LAB 005 dispatched copy 189 keys 161
+LAB 006 dispatched copy 194 keys 182
+LAB 007 dispatched copy 176 keys 166
+LAB 008 dispatched copy 188 keys 165
+LAB 009 dispatched copy 177 keys 156
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 9.95s
+
+612.924 connected wayland-0 vte-late-290-reader
+613.907 focus-in-event
+624.448 key-press-event 50 Shift_L 1
+624.481 key-press-event 118 Insert 1
+624.483 shift-insert
+624.487 key-release-event 118 Insert 1
+624.618 other-read b'voco-000.'
+624.625 key-release-event 50 Shift_L 1
+624.777 ask
+624.81 pty 766f636f2d3030312e b'voco-001.'
+624.974 key-press-event 50 Shift_L 1
+624.988 key-press-event 118 Insert 1
+624.989 shift-insert
+624.993 key-release-event 118 Insert 1
+625.098 other-read b'voco-001.'
+625.106 key-release-event 50 Shift_L 1
+625.281 ask
+625.292 pty 766f636f2d3030322e b'voco-002.'
+625.467 key-press-event 50 Shift_L 1
+625.474 key-press-event 118 Insert 1
+625.476 shift-insert
+625.579 other-read b'voco-002.'
+625.582 key-release-event 118 Insert 1
+625.586 key-release-event 50 Shift_L 1
+625.767 ask
+625.78 pty 766f636f2d3030332e b'voco-003.'
+625.899 key-press-event 50 Shift_L 0
+625.91 key-press-event 118 Insert 1
+625.911 shift-insert
+626.013 other-read b'voco-003.'
+626.015 key-release-event 118 Insert 1
+626.025 key-release-event 50 Shift_L 1
+626.202 ask
+626.218 pty 766f636f2d3030342e b'voco-004.'
+626.345 key-press-event 50 Shift_L 1
+626.353 key-press-event 118 Insert 1
+626.354 shift-insert
+626.457 other-read b'voco-004.'
+626.46 key-release-event 118 Insert 1
+626.463 key-release-event 50 Shift_L 1
+626.645 ask
+626.656 pty 766f636f2d3030352e b'voco-005.'
+626.805 key-press-event 50 Shift_L 1
+626.813 key-press-event 118 Insert 1
+626.815 shift-insert
+626.924 other-read b'voco-005.'
+626.928 key-release-event 118 Insert 1
+626.934 key-release-event 50 Shift_L 1
+627.106 ask
+627.118 pty 766f636f2d3030362e b'voco-006.'
+627.292 key-press-event 50 Shift_L 1
+627.303 key-press-event 118 Insert 1
+627.304 shift-insert
+627.311 key-release-event 118 Insert 1
+627.417 other-read b'voco-006.'
+627.425 key-release-event 50 Shift_L 1
+627.595 ask
+627.607 pty 766f636f2d3030372e b'voco-007.'
+627.765 key-press-event 50 Shift_L 1
+627.772 key-press-event 118 Insert 1
+627.773 shift-insert
+627.78 key-release-event 118 Insert 1
+627.877 other-read b'voco-007.'
+627.893 key-release-event 50 Shift_L 1
+628.064 ask
+628.078 pty 766f636f2d3030382e b'voco-008.'
+628.228 key-press-event 50 Shift_L 1
+628.235 key-press-event 118 Insert 1
+628.237 shift-insert
+628.343 other-read b'voco-008.'
+628.346 key-release-event 118 Insert 1
+628.348 key-release-event 50 Shift_L 1
+628.528 ask
+628.54 pty 766f636f2d3030392e b'voco-009.'
+628.659 key-press-event 50 Shift_L 1
+628.666 key-press-event 118 Insert 1
+628.667 shift-insert
+628.77 other-read b'voco-009.'
+628.773 key-release-event 118 Insert 1
+628.776 key-release-event 50 Shift_L 1
+628.959 ask
+628.961 pty 766f636f2d3030392e b'voco-009.'
+== asked 10 dispatched 10 arrived 6 missing [1, 6] plain-insert 0 other b''
+LAB 000 dispatched copy 199 keys 221
+LAB 001 dispatched copy 210 keys 164
+LAB 002 dispatched copy 211 keys 184
+LAB 003 dispatched copy 191 keys 163
+LAB 004 dispatched copy 204 keys 165
+LAB 005 dispatched copy 187 keys 179
+LAB 006 dispatched copy 247 keys 170
+LAB 007 dispatched copy 194 keys 197
+LAB 008 dispatched copy 210 keys 176
+LAB 009 dispatched copy 330 keys 188
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 10.50s
+
+717.904 connected wayland-0 vte-late-290-reader
+718.406 focus-in-event
+729.725 key-press-event 50 Shift_L 1
+729.757 key-press-event 118 Insert 1
+729.759 shift-insert
+729.762 key-release-event 118 Insert 1
+729.881 other-read b'voco-000.'
+729.889 key-release-event 50 Shift_L 1
+730.051 ask
+730.078 pty 766f636f2d3030302e b'voco-000.'
+730.284 key-press-event 50 Shift_L 1
+730.294 key-press-event 118 Insert 1
+730.295 shift-insert
+730.303 key-release-event 118 Insert 1
+730.403 other-read b'voco-001.'
+730.414 key-release-event 50 Shift_L 1
+730.588 ask
+
+(target.py:4959): Gdk-WARNING **: 19:47:42.580: ../../../gdk/wayland/gdkselection-wayland.c:283: error reading selection buffer: Operation was cancelled
+730.607 pty 766f636f2d3030322e b'voco-002.'
+730.778 key-press-event 50 Shift_L 1
+730.792 key-press-event 118 Insert 1
+730.794 shift-insert
+730.907 other-read b'voco-002.'
+730.911 key-release-event 118 Insert 1
+730.913 key-release-event 50 Shift_L 1
+731.086 ask
+731.095 pty 766f636f2d3030332e b'voco-003.'
+731.27 key-press-event 50 Shift_L 1
+731.275 key-press-event 118 Insert 1
+731.277 shift-insert
+731.281 key-release-event 118 Insert 1
+731.377 other-read b'voco-003.'
+731.384 key-release-event 50 Shift_L 1
+731.568 ask
+731.585 pty 766f636f2d3030342e b'voco-004.'
+731.742 key-press-event 50 Shift_L 1
+731.755 key-press-event 118 Insert 1
+731.756 shift-insert
+731.762 key-release-event 118 Insert 1
+731.872 other-read b'voco-004.'
+731.886 key-release-event 50 Shift_L 1
+732.048 ask
+732.059 pty 766f636f2d3030352e b'voco-005.'
+732.227 key-press-event 50 Shift_L 1
+732.236 key-press-event 118 Insert 1
+732.238 shift-insert
+732.245 key-release-event 118 Insert 1
+732.355 other-read b'voco-005.'
+732.363 key-release-event 50 Shift_L 1
+732.531 ask
+732.534 pty 766f636f2d3030352e b'voco-005.'
+732.77 key-press-event 50 Shift_L 1
+732.78 key-press-event 118 Insert 1
+732.782 shift-insert
+732.789 key-release-event 118 Insert 1
+732.896 other-read b'voco-006.'
+732.9 key-release-event 50 Shift_L 1
+733.073 ask
+733.086 pty 766f636f2d3030372e b'voco-007.'
+733.264 key-press-event 50 Shift_L 1
+733.272 key-press-event 118 Insert 1
+733.273 shift-insert
+733.281 key-release-event 118 Insert 1
+733.42 other-read b'voco-007.'
+733.424 key-release-event 50 Shift_L 1
+733.564 ask
+733.567 pty 766f636f2d3030372e b'voco-007.'
+733.805 key-press-event 50 Shift_L 1
+733.814 key-press-event 118 Insert 1
+733.815 shift-insert
+733.919 other-read b'voco-008.'
+733.922 key-release-event 118 Insert 1
+733.927 key-release-event 50 Shift_L 1
+734.122 ask
+734.136 pty 766f636f2d3030382e b'voco-008.'
+734.465 key-press-event 50 Shift_L 1
+734.472 key-press-event 118 Insert 1
+734.474 shift-insert
+734.587 other-read b'voco-009.'
+734.591 key-release-event 118 Insert 1
+734.6 key-release-event 50 Shift_L 1
+734.767 ask
+734.782 pty 766f636f2d3030392e b'voco-009.'
+== asked 10 dispatched 10 arrived 6 missing [2, 6] plain-insert 0 other b''
+LAB 000 dispatched copy 227 keys 529
+LAB 001 dispatched copy 213 keys 231
+LAB 002 dispatched copy 234 keys 205
+LAB 003 dispatched copy 210 keys 183
+LAB 004 dispatched copy 204 keys 173
+LAB 005 dispatched copy 259 keys 221
+LAB 006 dispatched copy 251 keys 189
+LAB 007 dispatched copy 218 keys 202
+LAB 008 dispatched copy 187 keys 178
+LAB 009 dispatched copy 192 keys 174
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 614 filtered out; finished in 11.09s
+
+827.407 connected wayland-0 vte-late-290-reader
+827.926 focus-in-event
+839.795 key-press-event 50 Shift_L 1
+839.872 key-press-event 118 Insert 1
+839.876 shift-insert
+839.883 key-release-event 118 Insert 1
+840.041 other-read b'voco-000.'
+840.046 key-release-event 50 Shift_L 1
+840.173 ask
+840.239 pty 766f636f2d3030302e b'voco-000.'
+840.453 key-press-event 50 Shift_L 1
+840.457 key-press-event 118 Insert 1
+840.46 shift-insert
+840.463 key-release-event 118 Insert 1
+840.617 other-read b'voco-001.'
+840.634 key-release-event 50 Shift_L 1
+840.752 ask
+840.765 pty 766f636f2d3030312e b'voco-001.'
+841.031 key-press-event 50 Shift_L 1
+841.064 key-press-event 118 Insert 1
+841.066 shift-insert
+841.184 other-read b'voco-002.'
+841.187 key-release-event 118 Insert 1
+841.195 key-release-event 50 Shift_L 1
+841.358 ask
+
+(target.py:5785): Gdk-WARNING **: 19:49:33.370: ../../../gdk/wayland/gdkselection-wayland.c:283: error reading selection buffer: Operation was cancelled
+841.401 pty 766f636f2d3030332e b'voco-003.'
+841.562 key-press-event 50 Shift_L 1
+841.569 key-press-event 118 Insert 1
+841.57 shift-insert
+841.704 other-read b'voco-003.'
+841.707 key-release-event 118 Insert 1
+841.71 key-release-event 50 Shift_L 1
+841.862 ask
+
+(target.py:5785): Gdk-WARNING **: 19:49:33.868: ../../../gdk/wayland/gdkselection-wayland.c:283: error reading selection buffer: Operation was cancelled
+841.893 pty 766f636f2d3030342e b'voco-004.'
+842.078 key-press-event 50 Shift_L 1
+842.089 key-press-event 118 Insert 1
+842.091 shift-insert
+842.098 key-release-event 118 Insert 1
+842.204 other-read b'voco-004.'
+842.21 key-release-event 50 Shift_L 1
+842.383 ask
+842.399 pty 766f636f2d3030342e b'voco-004.'
+842.67 key-press-event 50 Shift_L 1
+842.674 key-press-event 118 Insert 1
+842.677 shift-insert
+842.816 other-read b'voco-005.'
+842.82 key-release-event 118 Insert 1
+842.826 key-release-event 50 Shift_L 1
+842.969 ask
+842.982 pty 766f636f2d3030352e b'voco-005.'
+843.256 key-press-event 50 Shift_L 1
+843.263 key-press-event 118 Insert 1
+843.265 shift-insert
+843.396 other-read b'voco-006.'
+843.401 key-release-event 118 Insert 1
+843.404 key-release-event 50 Shift_L 1
+843.557 ask
+
+(target.py:5785): Gdk-WARNING **: 19:49:35.573: ../../../gdk/wayland/gdkselection-wayland.c:283: error reading selection buffer: Operation was cancelled
+843.601 pty 766f636f2d3030372e b'voco-007.'
+843.813 key-press-event 50 Shift_L 1
+843.821 key-press-event 118 Insert 1
+843.823 shift-insert
+843.949 other-read b'voco-007.'
+843.953 key-release-event 118 Insert 1
+843.956 key-release-event 50 Shift_L 1
+844.115 ask
+844.125 pty 766f636f2d3030382e b'voco-008.'
+844.292 key-press-event 50 Shift_L 0
+844.304 key-press-event 118 Insert 1
+844.306 shift-insert
+844.313 key-release-event 118 Insert 1
+844.425 other-read b'voco-008.'
+844.435 key-release-event 50 Shift_L 1
+844.601 ask
+844.617 pty 766f636f2d3030392e b'voco-009.'
+844.78 key-press-event 50 Shift_L 1
+844.788 key-press-event 118 Insert 1
+844.789 shift-insert
+844.903 other-read b'voco-009.'
+844.906 key-release-event 118 Insert 1
+844.911 key-release-event 50 Shift_L 1
+845.081 ask
+845.087 pty 766f636f2d3030392e b'voco-009.'

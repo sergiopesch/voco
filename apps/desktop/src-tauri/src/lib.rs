@@ -33,6 +33,8 @@ mod login_start;
 mod native_capture;
 mod native_capture_commands;
 pub mod panel_setup;
+#[cfg(target_os = "linux")]
+mod paste_keymap;
 mod performance;
 #[cfg(target_os = "linux")]
 mod pointer_region;
@@ -571,6 +573,14 @@ fn is_gnome_desktop(desktop: &str) -> bool {
     desktop
         .split(':')
         .any(|name| name.eq_ignore_ascii_case("gnome"))
+}
+
+/// Whether an XDG_CURRENT_DESKTOP value names Cinnamon, which sets
+/// "X-Cinnamon".
+fn is_cinnamon_desktop(desktop: &str) -> bool {
+    desktop.split(':').any(|name| {
+        name.eq_ignore_ascii_case("x-cinnamon") || name.eq_ignore_ascii_case("cinnamon")
+    })
 }
 
 /// On Wayland, the preset passive evdev observes and the companion grabs. X11's
