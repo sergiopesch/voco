@@ -23,7 +23,8 @@ with no host permissions and no automatic content script.
    access this page" where Chromium blocks extensions.
 2. **Key press.** `content.js` takes a trusted `Alt+Shift+V`, notes the focused
    field, its value and its caret, and sends a trigger with a random token.
-   VOCO cancels the trigger if it is busy or its window doesn't respond.
+   VOCO cancels the trigger if it is busy, its window doesn't respond or the
+   screen is locked.
 3. **Claim.** Before it opens the microphone, VOCO claims the field for up to
    600 seconds. The claim must come within 2 seconds, with focus, value and
    caret unchanged.

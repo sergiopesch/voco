@@ -340,7 +340,7 @@ to lock the session, its `Lock` signal, stops a dictation too, as an event
 that locks nothing afterwards. A locker that is none of these is one VOCO
 can't see. While the screen is locked, a paste
 fails with no change, checked before the copy and again just before keys on
-every route, and no shortcut starts dictation. When the screen locks during a dictation, VOCO
+every route, and neither a shortcut nor the Chromium extension starts dictation. When the screen locks during a dictation, VOCO
 stops it and notifies "Dictation stopped"; words it couldn't type go to the
 clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open.

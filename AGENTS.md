@@ -648,7 +648,9 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A locked origin rejects too, and so does one the person switched away
   from. Read logind's `LockedHint` and `Active` and follow their changes:
   while the hint is set or the origin isn't active, both checks reject
-  (`no-mutation`) and no shortcut route starts dictation, a toggle that waited
+  (`no-mutation`) and no shortcut route starts dictation, nor does the browser
+  extension's Start, whose lock is asked last before it goes to the renderer
+  (`browser_event_delivery.rs`); a toggle that waited
   for the renderer is dropped, and the change to locked stops a running one
   and cancels one still starting where it stands, even before the renderer
   shows "starting", so no typing session or microphone opens behind the lock.

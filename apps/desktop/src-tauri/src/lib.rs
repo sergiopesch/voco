@@ -3050,6 +3050,14 @@ pub fn run() -> Result<(), String> {
                         SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
                         shortcut_monotonic_ms(),
                     ),
+                    || {
+                        #[cfg(target_os = "linux")]
+                        if desktop_session::is_locked() {
+                            trace_hotkey_event("browser_start_suppressed_locked", Some("browser"));
+                            return true;
+                        }
+                        false
+                    },
                     |event| {
                         browser_app
                             .emit_to("main", TOGGLE_DICTATION_EVENT, event.clone())

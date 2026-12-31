@@ -108,8 +108,9 @@ the paste, but when logind refuses VOCO, as it refuses the snap until
 `login-session-observe` is connected, VOCO stops the paste, on X11 as on
 Wayland. These checks do not lock the session: a switch after the last check
 can still redirect the keys. VOCO also follows the screen lock that logind
-reports for that session: while the screen is locked it sends no keys and its
-shortcut starts nothing, and locking the screen stops a dictation. A session
+reports for that session: while the screen is locked it sends no keys, neither
+its shortcut nor the Chromium extension starts a dictation, and locking the
+screen stops one. A session
 that logind reports as no longer active counts as locked in the same way, on
 X11 as on Wayland: after a switch to another user or a text console, and
 behind the greeter that light-locker shows as its lock screen. The `.deb` and
