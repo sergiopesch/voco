@@ -657,7 +657,8 @@ move comes after the start. A login start runs in a unit named after
 After startup, and when you change the update channel, the renderer reuses
 an answer younger than 6 hours from `update-cache.json`, which Rust reads and
 writes. Otherwise it asks the GitHub releases API for the 12 newest releases,
-with 15 seconds for the whole answer. A file it can't read counts as no answer,
+with 15 seconds for the whole answer. A check that fails says why and what to do
+in VOCO's own words, never the engine's. A file it can't read counts as no answer,
 and an answer it can't write there is shown all the same. Both of those
 automatic checks happen only while `automaticUpdateChecks` is on: with **Only
 when I choose**, neither runs, and turning automatic checks back on checks at

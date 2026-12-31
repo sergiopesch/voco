@@ -147,35 +147,45 @@ export function selectReleaseForChannel(
   return candidates[0] ?? null;
 }
 
+// What a person reads when a check fails: what happened and what to do. The
+// engine's own words, such as WebKit's "Load failed", say neither.
+const CHECK_CONNECTION = "Check your internet connection, and sign in if your Wi-Fi asks you to. Then check again.";
+const UNREACHABLE = `VOCO couldn't reach GitHub. ${CHECK_CONNECTION}`;
+const TOO_SLOW = `GitHub took too long to answer. ${CHECK_CONNECTION}`;
+const UNREADABLE = `The answer VOCO got wasn't GitHub's list of releases. ${CHECK_CONNECTION}`;
+
+function refused(status: number): string {
+  // GitHub answers so many requests an hour from one address.
+  return status === 403 || status === 429
+    ? `GitHub refused the check (status ${status}), as it does when one network asks too often. Check again in an hour.`
+    : `GitHub couldn't answer (status ${status}). Check again later.`;
+}
+
 export async function checkForUpdates({
   currentVersion,
   channel,
 }: CheckForUpdatesOptions): Promise<UpdateCheckState> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), UPDATE_REQUEST_TIMEOUT_MS);
+  let response: Response | undefined;
   let releases: unknown;
 
   // The time limit covers the whole answer: a server can send its headers and
   // then nothing more.
   try {
-    const response = await fetch(RELEASES_API_URL, {
+    response = await fetch(RELEASES_API_URL, {
       headers: {
         Accept: "application/vnd.github+json",
       },
       signal: controller.signal,
     });
-    if (!response.ok) {
-      throw new Error(`GitHub release lookup failed with status ${response.status}.`);
-    }
-    releases = await response.json();
+    if (response.ok) releases = await response.json();
   } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new Error("GitHub release lookup timed out.", { cause: error });
-    }
-    throw error;
+    throw new Error(controller.signal.aborted ? TOO_SLOW : response ? UNREADABLE : UNREACHABLE, { cause: error });
   } finally {
     clearTimeout(timeoutId);
   }
+  if (!response.ok) throw new Error(refused(response.status));
 
   const latestRelease = selectReleaseForChannel(releases, channel);
   const checkedAt = new Date().toISOString();
