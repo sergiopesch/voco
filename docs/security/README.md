@@ -113,7 +113,10 @@ its shortcut nor the Chromium extension starts a dictation, and locking the
 screen stops one. A session
 that logind reports as no longer active counts as locked in the same way, on
 X11 as on Wayland: after a switch to another user or a text console, and
-behind the greeter that light-locker shows as its lock screen. The `.deb` and
+behind the greeter that light-locker shows as its lock screen. A VOCO that runs
+outside the session its window is in, as one started over SSH with the
+desktop's `DISPLAY` does, follows your only graphical session, and none if you
+have two. The `.deb` and
 RPM also stop a dictation when logind asks the session to lock, as
 `loginctl lock-session` and idle tools do; that request alone refuses nothing
 afterwards, because logind sends it whether or not a locker answers.

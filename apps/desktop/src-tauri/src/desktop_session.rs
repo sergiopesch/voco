@@ -216,6 +216,69 @@ fn resolve(sessions: &impl Sessions, uid: u32, hint: Option<&str>) -> (Binding, 
     })
 }
 
+/// The login whose lock VOCO follows. One that may not take VOCO's keys still
+/// covers its window when it locks, and on X11 VOCO types without a bound
+/// login, through its own connection to the X server.
+fn login_to_follow(
+    binding: &Binding,
+    sessions: &impl Sessions,
+    uid: u32,
+    hint: Option<&str>,
+) -> Watch<String> {
+    match binding {
+        Binding::Bound(origin) => Watch::Ready(origin.path.clone()),
+        Binding::Unresolved => Watch::Later,
+        Binding::Refused => match screen_login(sessions, uid, hint) {
+            Ok(Some(path)) => Watch::Ready(path),
+            Ok(None) => Watch::Never,
+            Err(_) => Watch::Later,
+        },
+    }
+}
+
+/// The user's graphical login that VOCO's window is in, wherever it is: the
+/// one VOCO runs in, as in an X11 desktop over RDP, which has no seat; else
+/// the one its session ID names; else, for a VOCO started over SSH or with an
+/// earlier login's ID, the only one there is. None when two could be it.
+fn screen_login(
+    sessions: &impl Sessions,
+    uid: u32,
+    hint: Option<&str>,
+) -> Result<Option<String>, LookupError> {
+    let graphical = |found: Result<String, LookupError>| {
+        let read = found.and_then(|path| sessions.read(&path).map(|session| (path, session)));
+        match read {
+            Ok((path, session)) => {
+                Ok((session.uid == uid && session.graphical_user()).then_some(path))
+            }
+            Err(LookupError::Missing) => Ok(None),
+            Err(error) => Err(error),
+        }
+    };
+    if let Some(path) = graphical(sessions.for_process())? {
+        return Ok(Some(path));
+    }
+    if let Some(id) = hint.filter(|id| !id.is_empty()) {
+        if let Some(path) = graphical(sessions.for_id(id))? {
+            return Ok(Some(path));
+        }
+    }
+    let logins = sessions.for_user(uid)?;
+    if logins.len() > MAX_SESSIONS {
+        return Ok(None);
+    }
+    let mut only = None;
+    for (_, path) in logins {
+        if let Some(path) = graphical(Ok(path))? {
+            if only.is_some() {
+                return Ok(None);
+            }
+            only = Some(path);
+        }
+    }
+    Ok(only)
+}
+
 static BINDING: Mutex<Binding> = Mutex::new(Binding::Unresolved);
 static SESSION_HINT: LazyLock<Option<String>> =
     LazyLock::new(|| std::env::var("XDG_SESSION_ID").ok());
@@ -382,7 +445,7 @@ type OnAsk = Arc<dyn Fn() + Send + Sync>;
 /// lockers known by their process. `on_stop` runs on the GTK main thread each
 /// time the screen locks, with the name a trace gives what said so. While
 /// logind doesn't answer or the login isn't bound yet, the watch tries again,
-/// waiting up to 30 s between tries; a refused binding has no login to follow.
+/// waiting up to 30 s between tries.
 pub fn watch_lock(on_stop: impl Fn(&'static str) + Send + Sync + 'static) {
     let on_stop = Arc::new(on_stop);
     let asked = on_stop.clone();
@@ -409,6 +472,8 @@ pub fn watch_lock(on_stop: impl Fn(&'static str) + Send + Sync + 'static) {
                 log::info!("VOCO follows the screen lock after {} tries.", tries.get());
             }
             follow_lock(bus, path, on_lock, on_ask);
+        } else {
+            log::warn!("VOCO can't tell which login its window is in, so it won't see that login's screen lock.");
         }
     });
 }
@@ -503,6 +568,7 @@ fn lock_asked(lockers: &Lockers, stop: &dyn Fn()) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum Watch<T> {
     Ready(T),
     Later,
@@ -526,20 +592,21 @@ fn until_bound<T>(
     }
 }
 
-/// The system bus and the originating login's path, once the login is bound.
+/// The system bus and the path of the login whose lock VOCO follows, once
+/// logind says which it is.
 fn bound_session() -> Watch<(gio::DBusConnection, String)> {
     let Some(logind) = Logind::connect() else {
         return Watch::Later;
     };
+    let uid = unsafe { libc::geteuid() };
     let mut binding = BINDING.lock().unwrap_or_else(|error| error.into_inner());
     if *binding == Binding::Unresolved {
-        let uid = unsafe { libc::geteuid() };
         *binding = resolve(&logind, uid, SESSION_HINT.as_deref()).0;
     }
-    match &*binding {
-        Binding::Bound(origin) => Watch::Ready((logind.bus.clone(), origin.path.clone())),
-        Binding::Unresolved => Watch::Later,
-        Binding::Refused => Watch::Never,
+    match login_to_follow(&binding, &logind, uid, SESSION_HINT.as_deref()) {
+        Watch::Ready(path) => Watch::Ready((logind.bus.clone(), path)),
+        Watch::Later => Watch::Later,
+        Watch::Never => Watch::Never,
     }
 }
 
@@ -1723,6 +1790,71 @@ mod tests {
         }
     }
 
+    /// What the lock watch follows once this process's login is resolved.
+    fn followed(f: &Fixture, hint: Option<&str>) -> (Binding, Watch<String>) {
+        let binding = resolve(f, 1000, hint).0;
+        let watch = login_to_follow(&binding, f, 1000, hint);
+        (binding, watch)
+    }
+
+    #[test]
+    fn a_login_that_may_not_take_keys_still_tells_of_its_lock() {
+        // The login VOCO is bound to is the one it follows.
+        let mut f = Fixture::new();
+        let desktop = f.add("desktop", true);
+        f.process = Ok(desktop.clone());
+        assert_eq!(followed(&f, None).1, Watch::Ready(desktop.clone()));
+        // Started over SSH with the desktop's DISPLAY: the login VOCO runs in
+        // is the SSH one, which covers no window.
+        let ssh = f.add("ssh", true);
+        f.change(&ssh, |s| {
+            s.kind = "tty".into();
+            s.remote = true;
+            s.seat.clear();
+        });
+        f.process = Ok(ssh);
+        let expected = (Binding::Refused, Watch::Ready(desktop.clone()));
+        assert_eq!(followed(&f, Some("ssh")), expected);
+        assert_eq!(followed(&f, None), expected);
+        // Started by the user manager, whose environment names a login that ended.
+        f.process = Err(LookupError::Missing);
+        assert_eq!(followed(&f, Some("old")), expected);
+    }
+
+    #[test]
+    fn a_desktop_without_a_seat_is_followed_and_never_another_users() {
+        let mut f = Fixture::new();
+        // An X11 desktop over RDP, on no seat, beside one at the computer.
+        f.add("local", false);
+        let remote = f.add("remote", true);
+        f.change(&remote, |s| {
+            s.kind = "x11".into();
+            s.remote = true;
+            s.seat.clear();
+        });
+        // VOCO runs in it, or has its ID.
+        let expected = (Binding::Refused, Watch::Ready(remote.clone()));
+        f.process = Ok(remote.clone());
+        assert_eq!(followed(&f, None), expected);
+        f.process = Err(LookupError::Missing);
+        assert_eq!(followed(&f, Some("remote")), expected);
+        // With neither, either desktop could be the one.
+        assert_eq!(followed(&f, None), (Binding::Refused, Watch::Never));
+        // Another person's desktop says nothing about this one.
+        f.change("/session/local", |s| s.uid = 1001);
+        f.change(&remote, |s| s.uid = 1001);
+        assert_eq!(
+            followed(&f, Some("remote")),
+            (Binding::Refused, Watch::Never)
+        );
+        // logind not answering is asked again.
+        f.process = Err(LookupError::Unavailable);
+        assert_eq!(
+            login_to_follow(&Binding::Refused, &f, 1000, None),
+            Watch::Later
+        );
+    }
+
     #[test]
     fn enumeration_is_capped_and_an_incomplete_snapshot_cannot_bind() {
         let mut f = Fixture::new();
@@ -1748,7 +1880,7 @@ mod tests {
         let bound = until_bound(|| tries.next().unwrap(), |delay| slept.push(delay));
         assert_eq!(bound, Some("origin"));
         assert_eq!(slept, [Duration::from_secs(1), Duration::from_secs(2)]);
-        // A refused binding has no lock to follow, so nothing waits.
+        // With no login to follow, nothing waits.
         let mut slept = Vec::new();
         assert_eq!(
             until_bound(|| Watch::<()>::Never, |delay| slept.push(delay)),

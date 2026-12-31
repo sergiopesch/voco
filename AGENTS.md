@@ -665,6 +665,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   counts as away only until logind says it is. While logind doesn't answer,
   or the origin isn't bound yet, keep trying, up to every 30 s. A logind that
   answers without `LockedHint` reads as unlocked.
+- An origin that may not take VOCO's keys can still lock over its window
+  (`screen_login` in `desktop_session.rs`): an X11 desktop over RDP, on no
+  seat, and a VOCO started over SSH with the desktop's `DISPLAY` or with an
+  ended login's `XDG_SESSION_ID`. On X11 VOCO types without a bound origin,
+  through its own connection to the X server, and typed into the lock screen
+  there. So follow the lock of the graphical login VOCO runs in, else of the
+  one its session ID names, else of the user's only graphical login, and never
+  bind that login for keys. With two that could be it VOCO follows neither and
+  logs that.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event
