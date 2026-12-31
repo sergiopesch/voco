@@ -2931,6 +2931,13 @@ pub fn run() -> Result<(), String> {
         .init();
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
+    // Before anything else starts. Without these variables GTK would still take
+    // a Wayland desktop on the default socket, where VOCO could do nothing, and
+    // where GTK finds no display the Tauri library panics.
+    #[cfg(target_os = "linux")]
+    if session_type_from_environment() == SessionType::NoDesktop || gtk::init().is_err() {
+        return Err(insertion::NO_DESKTOP_SESSION_DETAIL.into());
+    }
 
     #[cfg(target_os = "linux")]
     if is_wayland_session() {

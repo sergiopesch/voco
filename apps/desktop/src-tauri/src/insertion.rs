@@ -990,7 +990,7 @@ fn build_support(
     }
 }
 
-const NO_DESKTOP_SESSION_DETAIL: &str =
+pub(crate) const NO_DESKTOP_SESSION_DETAIL: &str =
     "VOCO can't find a desktop session. Open VOCO from your desktop, not from a text console or over SSH.";
 
 fn runtime_diagnostics_with<F>(

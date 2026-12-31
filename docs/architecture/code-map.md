@@ -222,6 +222,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `src-tauri/resources/voco_ibus_protocol.py` — The engine's private socket protocol.
 - `src-tauri/resources/voco_ibus_engine_test.py`, `voco_ibus_protocol_test.py` — Engine and protocol tests.
 - `src-tauri/resources/voco_gnome_panel.py` — Companion check and setup through GNOME Shell's D-Bus API.
+- `src-tauri/tests/start_without_desktop.rs` — Runs `voco` where there is no desktop: the sentence it prints and its exit status, and the hand-over to a VOCO that runs on the desktop.
 - `src-tauri/tests/glib_variant_iter.rs` — Regression test for the glib variant iterator fix.
 - `src-tauri/tests/desktop_notifications/mod.rs` — Notification tests on a private bus.
 - `src-tauri/examples/browser_broker_fixture.rs` — Test-only broker driver, never packaged.
@@ -441,8 +442,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 ## Command line
 
 `voco` with no arguments starts VOCO, or presents the running instance. If it
-can't take its single-instance lock or reach the running instance, it prints
-"VOCO could not start: …", shows a notification and exits 1.
+can't take its single-instance lock or reach the running instance, or finds no
+desktop to open its window on, it prints "VOCO could not start: …", shows a
+notification and exits 1.
 
 | Option | Behaviour | Exit status |
 | --- | --- | --- |

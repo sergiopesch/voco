@@ -1,0 +1,113 @@
+//! `voco` started where there is no desktop: in an SSH login, on a text console
+//! or by a unit without the desktop's variables. GTK found no display there and
+//! the Tauri library panicked.
+#![cfg(target_os = "linux")]
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+const SENTENCE: &str = "VOCO could not start: VOCO can't find a desktop session. Open VOCO from your desktop, not from a text console or over SSH.";
+
+/// A login's own folders, with no session bus and no display in them.
+struct Login(PathBuf);
+
+impl Login {
+    fn new(test: &str) -> Self {
+        // Short, since a socket's path may hold 107 bytes.
+        let root = std::env::temp_dir().join(format!("voco-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        // The notification: this one fails, as with no service to show it.
+        let notify = root.join("notify-send");
+        std::fs::write(&notify, "#!/bin/sh\necho \"$@\"\necho 'no service' >&2\n").unwrap();
+        std::fs::set_permissions(&notify, std::fs::Permissions::from_mode(0o700)).unwrap();
+        Self(root)
+    }
+
+    fn voco(&self, variables: &[(&str, &str)]) -> Output {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_voco"))
+            .env_clear()
+            .env("PATH", &self.0)
+            .env("HOME", &self.0)
+            .env("XDG_RUNTIME_DIR", &self.0)
+            .envs(variables.iter().copied())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while child.try_wait().unwrap().is_none() {
+            if Instant::now() > deadline {
+                child.kill().unwrap();
+                panic!("voco ran on: {:?}", child.wait_with_output().unwrap());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child.wait_with_output().unwrap()
+    }
+}
+
+impl Drop for Login {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_start_without_a_desktop_says_so_and_starts_nothing() {
+    let login = Login::new("bare");
+    for variables in [
+        // An SSH login or a text console, and a unit without variables.
+        &[("XDG_SESSION_TYPE", "tty")][..],
+        &[],
+        // A display that isn't there or doesn't let VOCO in.
+        &[("XDG_SESSION_TYPE", "x11"), ("DISPLAY", ":65535")],
+        &[("WAYLAND_DISPLAY", "wayland-gone")],
+        &[("XDG_SESSION_TYPE", "wayland")],
+    ] {
+        let output = login.voco(variables);
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{variables:?}: {said}");
+        assert_eq!(said.trim_end(), SENTENCE, "{variables:?}");
+        // Whoever started VOCO without a terminal reads it on the desktop.
+        let notified = String::from_utf8_lossy(&output.stdout);
+        assert!(notified.contains("VOCO can't find a desktop session."));
+        // The next start finds no lock and no recovery journal of this one.
+        assert!(!login.0.join(".local").exists());
+    }
+}
+
+#[test]
+fn a_running_voco_is_reached_without_a_desktop() {
+    let login = Login::new("hand");
+    let runtime = login.0.join("voco");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&runtime)
+        .unwrap();
+    // The VOCO that runs on the desktop holds the lock and hears launches.
+    let lock = std::fs::File::create(runtime.join("instance.lock")).unwrap();
+    lock.set_permissions(std::fs::Permissions::from_mode(0o600))
+        .unwrap();
+    // SAFETY: the descriptor is open for the whole call.
+    assert_eq!(
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+        0
+    );
+    let socket = login.0.join("voco-activate.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let output = login.voco(&[("XDG_SESSION_TYPE", "tty")]);
+    assert_eq!(
+        (output.status.code(), output.stderr.as_slice()),
+        (Some(0), &b""[..])
+    );
+    listener.set_nonblocking(true).unwrap();
+    listener.accept().unwrap();
+}

@@ -76,6 +76,12 @@ setup and pull requests.
   never closed when the person turned away. The desktop entry keeps `StartupNotify=false`: a tray start shows no
   window, so it can't complete a launcher's startup sequence, and GNOME would
   show its busy cursor until a 15 s timeout.
+- A `voco` typed in an SSH login or on a text console says that it can't find a
+  desktop session and exits 1 (`run` in `lib.rs`), once it knows that no VOCO
+  runs to hand the start to and before anything else starts. Without the
+  desktop's variables VOCO would treat the session as none at all, yet GTK
+  takes the desktop on Wayland's default socket, so on GNOME VOCO ran half
+  connected; with no display to take, Tauri panicked.
 - Settings are the microphone, the shortcut, English spelling, My words with
   its taught versions, whether VOCO starts at login, the update channel and
   whether VOCO checks for updates at startup. Onboarding state and the
