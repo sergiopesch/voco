@@ -706,10 +706,12 @@ files carry are ignored and dropped at the next save, while a settings update
 that names an unknown field is refused. The directory is 0700 and the file
 0600, written atomically. Each save writes the same settings to
 `config.json.last`, keeping any that a later VOCO left there, and a start
-rewrites it when it is missing or older than `config.json`. An earlier VOCO rewrites `config.json` without the fields
-it doesn't know, so a load takes them back from that copy, unless a Reset, by
-this VOCO or an earlier one, renamed the file after the copy was saved; that copy
-is then deleted. Restored
+rewrites it when it is missing or older than `config.json`. The settings load
+every second while a window is open, so after a load couldn't write one of the
+two, loads try again only a minute later. An earlier VOCO rewrites `config.json`
+without the fields it doesn't know, so a load takes them back from that copy,
+unless a Reset, by this VOCO or an earlier one, renamed the file after the copy
+was saved; that copy is then deleted. Restored
 taught versions that clash with the list are dropped. If the file doesn't
 exist, VOCO copies `$XDG_CONFIG_HOME/voice/config.json` when present. When the
 file can't be read, the recovery panel offers Retry, Open and Reset, and the
