@@ -316,7 +316,8 @@ folder is a symbolic link or belongs to another user. VOCO fixes their
 permissions itself. On a first start VOCO copies an older `~/.config/voice/config.json` if
 it finds one, and shows the panel when that file is a symbolic link, isn't a
 regular file or belongs to another user. A **Dictation paused** notification
-may ask you to open VOCO.
+may ask you to open VOCO, and the shortcut shows it again until the settings
+load.
 
 - **Retry loading settings** tries again after you correct the file.
 - **Open config directory** opens the folder that holds the file.

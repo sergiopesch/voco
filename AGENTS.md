@@ -798,6 +798,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   over, and starts nothing. A Stop from the tray or panel, or the screen lock,
   drops a start that waits. So does a remainder copied to the clipboard, which
   the next dictation would replace, and that notification says so.
+- One toggle that comes before the renderer takes them waits for it and is
+  replayed (`PENDING_TOGGLE_BACKEND`); more that come meanwhile change nothing.
+  While the renderer reports that it can't load the settings, no toggle waits:
+  each is answered with the **Dictation paused** notification. The window loads
+  again once the person repairs them, and a toggle kept until then opened the
+  microphone by itself, however long ago the press was.
 - The presets (`Preset` in `lib.rs`, in the tray's order) are Super+X, the
   default for a new setup and for a reset or repair, then Alt+D and
   Alt+Shift+D; any other valid chord is custom. Never migrate a saved shortcut.

@@ -469,7 +469,9 @@ starts nothing.
 
 Every route ends in `admit_toggle`, which ignores a second toggle within 120 ms.
 One toggle that arrives before the renderer is ready is kept and applied once
-it is.
+it is. While VOCO can't read its settings none is kept: each press is answered
+with the **Dictation paused** notification, so that repairing them starts
+nothing.
 
 | Route | When | Behaviour |
 | --- | --- | --- |
