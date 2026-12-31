@@ -147,6 +147,14 @@ pub fn missing_top_bar_detail(status: Result<PanelSetupStatus, String>) -> Strin
     }
 }
 
+/// Whether setup's last screen says what the top bar waits for. It shows the
+/// panel's state where the person or a sign-in can still load the panel; a
+/// desktop without a panel or a tray, and the snap's optional one, it doesn't
+/// mention.
+pub fn last_screen_says(status: &Result<PanelSetupStatus, String>) -> bool {
+    matches!(status, Ok(panel) if matches!(panel.status.as_str(), "restart" | "disabled" | "missing" | "blocked" | "error"))
+}
+
 const TOP_BAR_UNKNOWN: &str = "Open VOCO from the app menu and check the VOCO panel in Help.";
 const PANEL_NOT_CONNECTED: &str =
     "VOCO's GNOME panel is enabled but not connected yet. Reopen VOCO, or sign out and back in.";
@@ -532,6 +540,23 @@ mod tests {
                 "Open VOCO from the app menu and check the VOCO panel in Help."
             );
         }
+    }
+
+    #[test]
+    fn a_top_bar_notice_follows_setup_only_where_its_last_screen_left_it_unsaid() {
+        for status in ["restart", "disabled", "missing", "blocked", "error"] {
+            assert!(last_screen_says(&panel(status)), "{status}");
+        }
+        for unsaid in [
+            "other-desktop",
+            "unsupported",
+            "optional",
+            "active",
+            "unavailable",
+        ] {
+            assert!(!last_screen_says(&panel(unsaid)), "{unsaid}");
+        }
+        assert!(!last_screen_says(&Err("bus".into())));
     }
 
     #[test]

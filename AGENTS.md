@@ -1039,6 +1039,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
   stays silent: two notices at the same moment asked for one sign-in.
+- Both notices of a start wait while setup is open (`setup_window.rs`): they
+  came down over its voice test and said what its last screen says in place.
+  Setup finished since the start, the shortcut's is dropped and the top bar's
+  comes only where that screen left it unsaid. Setup put away unfinished, both
+  come then.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
   AppIndicator reports no clicks); Settings and Review are explicit menu
