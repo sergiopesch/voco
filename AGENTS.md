@@ -1153,7 +1153,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   the user who asked, and the release version, copies the three files the
   version names where VOCO's user can no longer change them, checks the
   signature and checksum again, refuses a release not newer than the installed
-  one, and runs exactly `apt-get install` or `dnf install` on that copy, with
+  one, or while another update runs (a lock its package manager keeps too), and
+  runs exactly `apt-get install` or `dnf install` on that copy, with
   no other argument from VOCO. The package
   manager must then report exactly that release. Cancel counts until the
   password prompt, the checks after the download included, and is refused
