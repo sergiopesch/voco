@@ -142,12 +142,16 @@ close-on-exec and installs a seccomp filter: the worker can open no socket or
 socket pair, not even a Unix one, and no io_uring. If any of that fails, the
 worker doesn't start. The worker gets only the variables it reads (`ENVIRONMENT`
 in `worker_sandbox.rs`), none of the session's bus, display or agent addresses;
-the full-application test checks the running worker's environment and filter. The worker has 30 seconds to report ready and 10 seconds for each response, and a response line
+the full-application test checks the running worker's environment and filter. The worker has five minutes to report ready, since a slow or busy disk takes
+that long to read the model, and 10 seconds for each response, and a response line
 may be at most 1 MiB. VOCO warms the worker at startup before it reports ready.
 When that fails, the tray and panel read **Speech model needs attention**, and
-dictation stays available: the next start creates a worker, and one that works
-clears the warning. Each is reported while its exchange holds the mutex, so a
-start that waited behind the failed warm-up has the last word.
+dictation stays available: every start creates a worker when none has the model,
+and sets the status again, so the warning goes as soon as a start works and
+comes back when one can't. Each is reported while its exchange holds the mutex,
+so a start that waited behind a failed one has the last word. A failed request's
+reason names VOCO's parts, so it stays in the logs, and the person reads what to
+do instead.
 The runtime needs AVX2, FMA and F16C, so `processor.rs` reads the first
 `flags` line of `/proc/cpuinfo` once. When one is missing, no worker starts:
 startup notifies once, the tray and panel read **Processor not supported**, and
@@ -201,13 +205,15 @@ numbers, in a quarter of the bytes, with nothing to print or parse per sample
 in the renderer, in Rust or in the worker. The worker still takes that list
 (`audio`), which fixtures and the evaluation tools send. `DictationStream`
 accepts only results that extend the previous one. If the recognizer revises earlier words, or falls more than three seconds
-behind, recognition stops for that recording. The three seconds count from the
-worker's answer to `start`. Rust starts a missing worker inside that exchange,
-behind a warm-up that may still hold the worker, so up to 30 seconds of audio
-may wait for the answer; with more, the dictation ends and says the speech
-model didn't start. After the answer, the audio that waits may be at most
-three seconds more than the least that has waited since, so recognition
-catches up on what was said in the meantime.
+behind, recognition stops for that recording. While the start waits for a worker
+that loads the model, as VOCO starts, after a worker died or when one with a
+single thread takes its place, speech waits instead: at most 60 seconds of it,
+about 12 MB at 48 kHz, and at most 60 seconds after the start, Stop or not.
+After three seconds VOCO notifies that the model is loading. The three seconds then count from the least that was still waiting, so
+recognition may catch up on the rest but not fall behind it. After Stop no speech
+comes to count, so what waits has as long as it took to say: if more than three
+seconds of it are left then, recognition stops, about a minute after Stop at the
+latest. A Stop with three seconds or less waiting has no such limit.
 
 Each start carries `spelling`: `british`, `american` or `as-recognised`.
 `speech_stream.rs` sets it from the saved settings, read without the writer lock

@@ -95,12 +95,23 @@ it, before DNF started. After a manual install, the checks in
 | **VOCO can't find a desktop session.** | VOCO was started somewhere it can't see your desktop, such as a text console, an SSH session or a script with no desktop variables set. Open VOCO from your desktop. If you start a Wayland desktop such as Sway from a text console, check that `WAYLAND_DISPLAY` is set in the environment VOCO starts from. |
 | **VOCO hidden** | A VOCO window was open. Click where you want the text, then press the shortcut again. |
 | **Processor not supported**, with `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; this one lacks …` | VOCO can't recognize speech on this processor, so it doesn't record. The message names the missing features. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then open VOCO again. On a computer without them, VOCO can't run. |
-| **Speech model needs attention** | The speech model didn't load when VOCO started, which can happen on a busy computer. Start dictation: VOCO loads the model again, and the warning goes away once it works. If it stays, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | **Dictation could not start** or **Microphone could not start** | Read the reason in the notification. For microphone reasons, see [Microphone problems](#microphone-problems). |
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
 | **Choose a microphone in Microphone settings.** | Choose a microphone on the **Settings** page. |
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
 | **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Quit VOCO from its menu and open it again. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+
+## The tray says Speech model needs attention
+
+VOCO couldn't load its speech model when it started, or for your last
+dictation. Start a dictation: VOCO loads the model again, and the message goes
+once that works. If it stays:
+
+- Close programs you don't need. The model takes about 1 GB of memory, and
+  Linux ends programs when memory runs out.
+- Install VOCO again. It refuses to run a model file that is damaged.
+- If neither helps, [report a bug](#report-a-bug) with the
+  [debug log](#debug-log).
 
 ## The shortcut does nothing
 
@@ -254,14 +265,15 @@ the rest of the recording:
 | The sound server stopped or restarted | Check that sound works in other apps, then start again. |
 | VOCO couldn't keep up with the microphone | Close busy programs, then start again. |
 | Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or in the snap, one can still slow it too much. |
-| The speech model took more than 30 seconds to start | Start again. VOCO loads the speech model when it starts, which takes longer on a busy computer. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | Recognition revised words it had already given | Start again. |
+| The speech model was still loading after a minute | Wait a minute, then start again. A slow disk and busy programs make it load slowly. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| Speech recognition stopped unexpectedly, or couldn't start | Start again: VOCO loads its speech model again. If that keeps failing, see [The tray says Speech model needs attention](#the-tray-says-speech-model-needs-attention). |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |
 
 The words VOCO already typed stay in your app. When recognition fell behind
 or stopped answering, VOCO first types the words it had already recognised,
-and copies them to the clipboard if it can't. When the speech model didn't
-start, VOCO recognised nothing, so nothing was typed. In the other cases,
+and copies them to the clipboard if it can't. When the speech model hadn't
+loaded yet, VOCO recognised nothing, so nothing was typed. In the other cases,
 words it hadn't typed yet aren't kept. Either way VOCO heard nothing after the
 interruption, so check the end of your text and start again. A next dictation
 you had already asked for doesn't start by itself.

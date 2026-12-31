@@ -11,6 +11,12 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+/// How long a worker may take to load the speech model. It reads 700 MB, twice
+/// where memory is short, and at login a slow disk serves every program the
+/// desktop starts: killed too early, it would only have to read it all again. A
+/// worker that can't start doesn't wait for this: it exits, and its pipe says so.
+const LOAD_DEADLINE: Duration = Duration::from_secs(300);
+
 struct Worker {
     child: Child,
     threads: Threads,
@@ -138,16 +144,13 @@ impl Worker {
             responses: response_rx,
             io_thread: Some(io_thread),
         };
-        // A session's start can wait here, so dictationStream.ts lets as much
-        // audio wait for its answer (START_ALLOWANCE_S): change them together.
-        let ready =
-            receive_response(&worker.responses, Duration::from_secs(30), true).and_then(|ready| {
-                if ready["ready"] == true {
-                    Ok(ready)
-                } else {
-                    Err("worker did not become ready".into())
-                }
-            });
+        let ready = receive_response(&worker.responses, LOAD_DEADLINE, true).and_then(|ready| {
+            if ready["ready"] == true {
+                Ok(ready)
+            } else {
+                Err("worker did not become ready".into())
+            }
+        });
         if let Err(error) = ready {
             worker.record_failure("startup", &error);
             return Err(error);
@@ -270,12 +273,15 @@ fn exchange_in_slot(
     let start = request["op"] == "start";
     let mut guard = slot.lock().map_err(|_| "worker lock failed")?;
     let result = exchange_with_worker(request, &mut guard, choose_threads, create_worker);
-    // Still holding the slot: a start waiting behind a failed warm-up creates
-    // the next worker, and its Ready must come after this Failed.
-    match &result {
-        Ok(_) if warmup || start => report(ModelDownloadStatus::Ready),
-        Err(_) if warmup => report(ModelDownloadStatus::Failed),
-        _ => {}
+    // A start loads the model when no worker has it, so its outcome replaces
+    // what the load before it left in the tray and the panel. Still holding the
+    // slot: a start waiting behind a failed load creates the next worker, and
+    // its Ready must come after this Failed.
+    if warmup || start {
+        report(match result {
+            Ok(_) => ModelDownloadStatus::Ready,
+            Err(_) => ModelDownloadStatus::Failed,
+        });
     }
     result
 }
@@ -370,6 +376,22 @@ pub(crate) fn warmup(app: &tauri::AppHandle) -> Result<(), String> {
     result.map(|_| ())
 }
 
+/// What a failed request says to the person, whose notification shows it. The
+/// reason itself names VOCO's parts and stays in the logs. The processor's
+/// message is already written for them.
+fn told(op: &str, error: String) -> String {
+    if crate::performance::worker_error_code(&error) == "processor_unsupported" {
+        return error;
+    }
+    log::warn!("Speech recognition failed at {op}: {error}");
+    if op == "start" {
+        "Speech recognition couldn't start. Close programs you don't need, then try again. If that doesn't help, install VOCO again."
+    } else {
+        "Speech recognition stopped unexpectedly. Start again."
+    }
+    .into()
+}
+
 #[tauri::command]
 pub async fn speech_stream(app: tauri::AppHandle, request: Value) -> Result<Value, String> {
     if request["op"] == "quality" {
@@ -405,7 +427,7 @@ pub async fn speech_stream(app: tauri::AppHandle, request: Value) -> Result<Valu
     if (op == "start" && result.is_err()) || op == "finish" || op == "cancel" {
         crate::update_install::session_ended(&session);
     }
-    result
+    result.map_err(|error| told(&op, error))
 }
 #[cfg(test)]
 mod tests {
@@ -638,14 +660,16 @@ mod tests {
         let warmup = serde_json::json!({"op":"warmup"});
         assert!(exchange_in_slot(warmup, &slot, free, timed_out, report).is_err());
         assert!(exchange_in_slot(start.clone(), &slot, free, timed_out, report).is_err());
-        assert_eq!(*statuses.borrow(), [ModelDownloadStatus::Failed]);
+        assert_eq!(*statuses.borrow(), [ModelDownloadStatus::Failed; 2]);
 
         let create = |_| Ok(live_worker(Default::default(), false));
-        exchange_in_slot(start, &slot, free, create, report).unwrap();
-        assert_eq!(
-            *statuses.borrow(),
-            [ModelDownloadStatus::Failed, ModelDownloadStatus::Ready]
-        );
+        exchange_in_slot(start.clone(), &slot, free, create, report).unwrap();
+        assert_eq!(statuses.borrow()[2..], [ModelDownloadStatus::Ready]);
+
+        // No worker can be started later either: the model needs attention again.
+        slot.lock().unwrap().take();
+        assert!(exchange_in_slot(start, &slot, free, timed_out, report).is_err());
+        assert_eq!(statuses.borrow()[3..], [ModelDownloadStatus::Failed]);
     }
 
     #[test]
@@ -668,6 +692,12 @@ mod tests {
         for op in ["push", "finish", "cancel"] {
             let request = serde_json::json!({"op":op, "session":"fixture", "seq":1});
             exchange_in_slot(request, &slot, free, create, report).unwrap();
+        }
+        // Nor does a worker that dies in a session: the next start replaces it.
+        for op in ["push", "finish", "cancel"] {
+            *slot.lock().unwrap() = Some(live_worker(Default::default(), true));
+            let request = serde_json::json!({"op":op, "session":"fixture", "seq":1});
+            assert!(exchange_in_slot(request, &slot, free, create, report).is_err());
         }
         assert_eq!(statuses.borrow().len(), 1);
     }
@@ -799,6 +829,25 @@ mod tests {
     }
 
     #[test]
+    fn a_failure_tells_the_person_what_to_do_and_names_no_part_of_voco() {
+        for reason in [
+            "worker closed output",
+            "worker lost",
+            "worker response timed out",
+            "worker warm-up timed out",
+            "VOCO_STREAM_WORKER must name an absolute local file",
+        ] {
+            for (op, advice) in [("start", "try again"), ("push", "Start again.")] {
+                let message = told(op, reason.into());
+                assert!(message.contains(advice), "{message}");
+                assert!(!message.contains("worker") && !message.contains('_'));
+            }
+        }
+        let unsupported = crate::processor::tests::LACKS_F16C;
+        assert_eq!(told("start", unsupported.into()), unsupported);
+    }
+
+    #[test]
     fn repeated_warmup_reuses_live_worker_without_starting_a_session() {
         let seen = std::sync::Arc::new(Mutex::new(Vec::new()));
         let mut slot = Some(live_worker(seen.clone(), false));
@@ -881,6 +930,13 @@ mod tests {
             write_request(&mut Closed, &request).unwrap_err(),
             "worker write failed"
         );
+    }
+
+    #[test]
+    fn a_slow_disk_has_time_to_load_the_model() {
+        // 5 MB/s is what a hard disk may leave the worker while a desktop starts.
+        let (model_bytes, bytes_per_second) = (700_000_000, 5_000_000);
+        assert!(LOAD_DEADLINE.as_secs() * bytes_per_second >= 2 * model_bytes);
     }
 
     #[test]

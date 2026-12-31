@@ -266,6 +266,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Recognition and capture
 
 - Warm the selected worker before reporting readiness; imports don't start it.
+  A worker that still loads the model isn't stuck: it gets five minutes, and one
+  that can't start exits at once.
 - Start the worker as `python3 -E -s -B`, never `-I`, which drops the script's
   directory and with it the worker's own modules. `worker_sandbox.rs` marks every
   descriptor beyond its standard streams close-on-exec and installs a seccomp
@@ -280,20 +282,19 @@ and the update check. [The snap](#the-snap) lists its rules.
   doesn't suit the processors, only at a session boundary.
 - Keep bounded queues, deadlines and sequence/sample accounting. Worker IPC groups
   100 ms of audio and Stop flushes the partial packet. Keep the three-second
-  backlog bound and account for every sample. The bound is on recognition, so
-  it holds from the worker's answer to `start`: Rust starts a missing worker
-  inside that exchange and gives it 30 s, behind a warm-up that holds the same
-  worker slot, and audio that waits there says nothing about recognition.
-  Until the answer, up to 30 s of audio may wait (`START_ALLOWANCE_S` in
-  `dictationStream.ts`); beyond that the dictation ends, saying the speech
-  model didn't start. From the answer on, the audio that waits may be at most
-  three seconds more than the least that has waited since (`lagCeiling`), so
-  a late start catches up and a worker that stays behind still ends the
-  dictation. A packet's samples travel as
+  backlog bound and account for every sample. A packet's samples travel as
   little-endian float32 in base64 (`audio_f32`), the same samples bit for bit
   as a JSON list of numbers in a quarter of the bytes; the worker still takes
   that list (`audio`) from fixtures and research tools, and a push names
   exactly one of the two.
+- The three-second bound says recognition can't keep up, so it counts only once
+  the worker answered the start. Rust loads the speech model inside that
+  exchange when VOCO has just started, when the last worker died and when other
+  programs hold the processors (`worker_threads.rs`). At most a minute of speech
+  waits for that (`LOADING_LIMIT_S` in `dictationStream.ts`), and VOCO says so
+  after three seconds. Recognition may then catch up on what waited, but not fall
+  three seconds further behind. After Stop, what waited has as long as it took to
+  say, so VOCO never types on for minutes.
 - Native Pulse ticks drain ready transport events within bounded work and time.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;

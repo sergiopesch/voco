@@ -110,7 +110,7 @@ function harness() {
     setCursorDelivery: noop,
     recordingSampleRate: () => 16000,
     appendRecordingSamples: () => 0,
-    enqueueDesktopPhrase: noop,
+    enqueueDesktopPhrase: vi.fn(),
     teardownAudioGraph: vi.fn(async () => 16000),
     disconnectAudioGraph: noop,
     ensureAudioContext: vi.fn(async () => ({}) as AudioContext),
@@ -278,6 +278,77 @@ it("ends the dictation at a live recognition failure and notifies once", async (
   expect(interrupted()).toHaveLength(1);
   // Live failures notify instead of setting a notice the popover cannot show.
   expect(h.state.setCaptureNotice.mock.calls.every(([notice]) => notice === null)).toBe(true);
+});
+
+it("says once that the words wait while the worker loads the speech model, and types them after", async () => {
+  vi.useFakeTimers();
+  try {
+    const h = harness();
+    const loaded = deferred();
+    const answer = ipc.getMockImplementation()!;
+    ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+      if (command === "speech_stream" && args?.request?.op === "start") await loaded.promise;
+      if (command === "speech_stream" && args?.request?.op === "finish") return { ...args.request, mode: "append-only", text: "Kept." };
+      return answer(command, args);
+    });
+    h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+    vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+      descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+    } as unknown as NativeCaptureSession);
+    vi.mocked(h.env.enqueueDesktopPhrase).mockImplementation(() => h.env.dictationStreamRef.current!.enqueue!());
+    await h.startRecording();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(h.notify.mock.calls).toEqual([["Speech model is loading", "VOCO keeps what you say and types it once the model has loaded. Stay in your text field."]]);
+    expect(h.current.current.phase).toBe("recording");
+    const stopped = h.stopRecording();
+    await vi.advanceTimersByTimeAsync(5000);
+    loaded.resolve();
+    await vi.advanceTimersByTimeAsync(1000);
+    await stopped;
+    expect(vi.mocked(h.env.pasteDesktopText).mock.calls.map(([text]) => text)).toEqual(["Kept.", " "]);
+    expect(h.notify).toHaveBeenCalledOnce();
+    expect(h.current.current.phase).toBe("idle");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["onboarding:test", "words:check"])("says so for a recording that only VOCO's window shows too (%s)", async (trigger) => {
+  vi.useFakeTimers();
+  try {
+    const h = harness();
+    ipc.mockImplementation(async (command: string) => command === "speech_stream" ? new Promise(() => {}) : undefined);
+    h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+    vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+      descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+    } as unknown as NativeCaptureSession);
+    await h.startRecording(trigger);
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(h.notify.mock.calls).toEqual([["Speech model is loading", "VOCO keeps what you say and shows it once the model has loaded."]]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("gives a failed voice test one piece of advice, the failure's own", async () => {
+  const h = harness();
+  const reason = "The speech model is still loading. Wait a minute, then start again.";
+  let answered = false;
+  ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+    if (command !== "speech_stream") return undefined;
+    if (args?.request?.op === "start") { answered = true; throw new Error(reason); }
+    return { ...args?.request, mode: "append-only", text: null };
+  });
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+    descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+  } as unknown as NativeCaptureSession);
+  await h.startRecording("onboarding:test");
+  await vi.waitFor(() => expect(answered && h.setError.mock.calls.length).toBeTruthy());
+  // Setup itself says to finish the test, and offers Test again after that.
+  expect(h.setError).toHaveBeenLastCalledWith(`Voice test paused: ${reason}`);
+  await h.stopRecording();
+  expect(h.setError).toHaveBeenLastCalledWith(`Voice test stopped: ${reason}`);
 });
 
 it("copies the words a recognition failure left untyped, then reports the interruption", async () => {

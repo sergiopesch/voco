@@ -114,7 +114,7 @@ pub fn speech_queue_failure(request: &Value) -> Result<(), String> {
                 *s,
                 "transport_failed"
                     | "backlog_limit"
-                    | "start_backlog_limit"
+                    | "loading_limit"
                     | "response_invalid"
                     | "prefix_revision"
                     | "insertion_failed"
@@ -793,7 +793,7 @@ mod tests {
         for reason in [
             "transport_failed",
             "backlog_limit",
-            "start_backlog_limit",
+            "loading_limit",
             "response_invalid",
             "prefix_revision",
             "insertion_failed",

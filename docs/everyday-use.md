@@ -365,9 +365,14 @@ rm -f ~/.config/autostart/voco-login.desktop
   already given, VOCO types the words it had already recognised, stops
   listening and shows **Dictation interrupted**. What you say after that isn't
   heard, so start again.
-- Just after VOCO starts, while it still loads the speech model, the words of
-  a dictation appear once the model is ready. If that takes more than 30
-  seconds, VOCO stops listening and shows **Dictation interrupted**.
+- Right after VOCO starts, after its speech recognition stopped, or when other
+  programs keep the computer busy, the speech model loads first. You can dictate
+  meanwhile: VOCO keeps up to a minute of what you say and types it once the
+  model has loaded, wherever the keyboard is then. When that takes more than
+  three seconds, a notification says so. After you stop, VOCO goes on typing what
+  waited for about as long as it took you to say. If the model takes longer than
+  a minute, or the computer is too slow to catch up, VOCO stops and shows
+  **Dictation interrupted**.
 - On Wayland, typing needs access to `/dev/uinput`, which the package gives only
   the user of the active local session. Outside GNOME 46, 48, 50 and 51, the
   shortcut also needs a desktop binding. The snap types on Wayland only on
