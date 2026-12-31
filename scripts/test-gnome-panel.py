@@ -242,7 +242,7 @@ try:
         (stale / 'ready.png').write_bytes(b'')
         app_log = (evidence / 'app.log').open('w')
         app_env = {**os.environ, 'WAYLAND_DISPLAY':'voco-panel-test', 'GDK_BACKEND':'wayland',
-            'WEBKIT_DISABLE_COMPOSITING_MODE':'1'}
+            'WEBKIT_DISABLE_COMPOSITING_MODE':'1', 'VOCO_HOTKEY_TRACE':'1'}
         app = subprocess.Popen([str(root / 'voco')], env=app_env, stdout=app_log, stderr=subprocess.STDOUT)
         for _ in range(150):
             pump(.1)
@@ -276,6 +276,25 @@ try:
         assert attach is False
         report['nonShellAttachRejected'] = True
         screenshot('native-bridge')
+        # The Shell keeps its grab while VOCO's window loads again, and renews the
+        # reservation only once a second. A press as soon as the page takes
+        # toggles must reach VOCO all the same.
+        trace = root / 'state/voco/hotkey-trace.jsonl'
+        def traced(event, seen):
+            events = [json.loads(line) for line in trace.read_text().splitlines()[seen:]]
+            return [entry['backend_used'] for entry in events if entry['event'] == event]
+        presses = []
+        for _ in range(3):
+            seen = len(trace.read_text().splitlines())
+            subprocess.run(['pkill', '-KILL', '-x', 'WebKitWebProces'], check=True)
+            for _ in range(500):
+                pump(.02)
+                if traced('frontend_hotkey_handler_ready', seen): break
+            else: raise AssertionError('The window did not load again')
+            keys('key', 'super+x'); pump(1.5)
+            presses.append(traced('eval_toggle_entered', seen))
+        assert presses == [['gnome_panel']] * 3, presses
+        report['shortcutHeldAcrossReloads'] = True
         values = bus.call_sync('org.kde.StatusNotifierWatcher','/StatusNotifierWatcher',
             'org.freedesktop.DBus.Properties','Get',GLib.Variant('(ss)',
             ('org.kde.StatusNotifierWatcher','RegisteredStatusNotifierItems')),None,Gio.DBusCallFlags.NONE,1500,None).unpack()[0]
@@ -316,9 +335,6 @@ try:
         assert second.returncode == 0, second.stderr
         assert old_icon.exists(), 'A second launch removed the running icons'
         report['secondLaunchAccepted'] = True
-    if suite == 'bridge':
-        native_bridge(); report['passed'] = True
-        sys.exit()  # finally still writes the results and stops the Shell
     report['compositorAnimationsInitially'] = inspect()['animations']
     report['forceAnimationsForSoftwareRenderer'] = True
     assert inspect()['animations']
@@ -335,6 +351,9 @@ try:
         def mousemove(x, y): subprocess.run(['xdotool', 'mousemove', str(x), str(y)], env=pointer_env, check=True)
         def click(button): subprocess.run(['xdotool', 'click', str(button)], env=pointer_env, check=True)
         def keys(*args): subprocess.run(['xdotool', *args], env=pointer_env, check=True, timeout=3)
+    if suite == 'bridge':
+        native_bridge(); report['passed'] = True
+        sys.exit()  # finally still writes the results and stops the Shell
     def styled(data, name):
         return [actor for actor in data['actors'] if name in (actor.get('style') or '').split()]
     def anchors(data):

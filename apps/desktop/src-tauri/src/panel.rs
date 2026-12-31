@@ -417,7 +417,18 @@ fn instant_at(at_us: u64, now: Instant, now_us: i64) -> Instant {
     now.checked_sub(Duration::from_micros(ago)).unwrap_or(now)
 }
 
-pub fn clear_shortcut() {
+/// VOCO applied `current` as its shortcut, in place of `previous`. The lease
+/// names the keys the Shell holds, so only other keys end it. Retry and Reset
+/// apply the shortcut VOCO already had: the Shell keeps its grab then and
+/// proves it again only within a second, and until it did every press was
+/// refused, reaching neither VOCO nor the focused app.
+pub fn shortcut_applied(previous: &str, current: &str) {
+    if previous != current {
+        clear_shortcut();
+    }
+}
+
+fn clear_shortcut() {
     if let Ok(mut until) = SHORTCUT_UNTIL.lock() {
         *until = None;
     }
@@ -1182,6 +1193,33 @@ mod tests {
             Ok(false)
         );
         assert_eq!(host.toggles.get(), 2);
+        set_owner(None);
+    }
+
+    #[test]
+    fn only_a_change_of_shortcut_ends_the_lease() {
+        let _serial = serial();
+        let host = fake(idle(Some("<Super>x")));
+        let mut lease = attach(":1.5");
+        let press = |lease: &mut Lease| call(&host, lease, ":1.5", "Action", shortcut_call());
+        assert_eq!(
+            call(
+                &host,
+                &mut lease,
+                ":1.5",
+                "ReserveShortcut",
+                reserve_call("<Super>x")
+            ),
+            Ok(true)
+        );
+        // Retry and Reset apply the shortcut VOCO already had. The Shell still
+        // holds its keys, so the next press is VOCO's.
+        shortcut_applied("Super+X", "Super+X");
+        assert_eq!(press(&mut lease), Ok(true));
+        // Other keys: the Shell proves its grab of them itself.
+        shortcut_applied("Super+X", "Alt+D");
+        assert_eq!(press(&mut lease), Ok(false));
+        assert_eq!(host.toggles.get(), 1);
         set_owner(None);
     }
 

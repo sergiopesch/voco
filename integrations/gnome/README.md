@@ -86,7 +86,9 @@ VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
 fresh, VOCO's passive evdev listener ignores the chord and the companion's
 press toggles; otherwise VOCO refuses that press and evdev decides, so each
-press toggles once. When VOCO refuses a renewal, for example after you change
+press toggles once. The lease ends when the shortcut changes or the companion
+detaches, not when VOCO loads its window again: the grab is still held then, and
+a press waits for the window. When VOCO refuses a renewal, for example after you change
 the shortcut, the companion releases the grab, and when a call fails, it
 detaches and attaches again 2 seconds later. On X11 the companion grabs
 nothing, because VOCO's own grab consumes the chord.
@@ -210,8 +212,9 @@ writes a reproducible archive of these ten files, attached to each release.
 
   Set `VOCO_PANEL_EVIDENCE_DIR` to a new directory
   and, for the nested mode, `VOCO_NATIVE_DEPS` to a root with `bin/Xvfb`.
-  `VOCO_PANEL_APP_BINARY` adds a real `voco`, and `VOCO_PANEL_PACKAGE_ROOT`, an
-  extracted package, adds setup and an upgrade; with either,
+  `VOCO_PANEL_APP_BINARY` adds a real `voco`, whose shortcut must also reach it
+  as soon as its window has loaded again after a crash, and
+  `VOCO_PANEL_PACKAGE_ROOT`, an extracted package, adds setup and an upgrade; with either,
   `VOCO_PANEL_SUITE=bridge` skips the synthetic cases. CI runs it with the
   `--gnome-panel` option of `scripts/test-private-ibus-engine-hosted.sh`, which
   runs only on GitHub Actions.

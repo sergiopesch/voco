@@ -1054,6 +1054,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   fresh, passive evdev ignores the chord and the action toggles through the
   `gnome_panel` backend; otherwise the action is refused and evdev toggles. Release the grab on rejection, disconnect or
   disable; late replies about an earlier grab never act on a newer one.
+  End the lease only with the attachment or when the saved keys change, never
+  because VOCO's window loads: the Shell keeps its grab then and renews the
+  lease up to a second later, and until it did a press at a start, after a
+  window crash or behind Retry reached neither VOCO nor the app.
 - On X11 the shortcut is grabbed on the root window and on every child of it,
   and the actor follows windows as they become children of the root or leave
   it for a frame. A window manager that keeps a modifier key, as Mutter keeps

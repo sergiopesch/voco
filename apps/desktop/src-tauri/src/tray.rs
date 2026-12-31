@@ -461,9 +461,9 @@ pub fn update_hotkey_display(app: &tauri::AppHandle, new_hotkey: &str) {
         return;
     };
 
-    tray_state.current_hotkey = new_hotkey.to_string();
     #[cfg(target_os = "linux")]
-    crate::panel::clear_shortcut();
+    crate::panel::shortcut_applied(&tray_state.current_hotkey, new_hotkey);
+    tray_state.current_hotkey = new_hotkey.to_string();
     drop(tray_state);
     refresh_tray(app);
 }
@@ -740,9 +740,8 @@ pub fn begin_runtime_status_session(app: &tauri::AppHandle) -> Result<u64, Strin
         .lock()
         .map_err(|_| "Failed to lock tray state".to_string())?;
     let epoch = begin_runtime_session(&mut tray_state.runtime);
-    // A shortcut lease proven for the previous renderer never carries over.
-    #[cfg(target_os = "linux")]
-    crate::panel::clear_shortcut();
+    // The companion's shortcut lease stays: GNOME Shell holds the keys whichever
+    // page is loaded, and a press waits for the new renderer.
     drop(tray_state);
     crate::follow_shifted_shortcut(app);
     refresh_tray(app);
