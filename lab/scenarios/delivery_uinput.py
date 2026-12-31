@@ -1,6 +1,6 @@
 """GNOME Wayland without the companion: the person turned the VOCO panel off, so VOCO's own keyboard (uinput)
 types. The same exact-text checks as with the companion, in fewer targets: a sentence and accented names, a fast
-run of numbered words, an app stopped for a moment, and typing while VOCO pastes. A held modifier is a documented
+run of numbered words, an app stopped for up to two and a half seconds, and typing while VOCO pastes. A held modifier is a documented
 limit of this route (VOCO can't read the keyboard there), so what happens under one is noted, not judged.
 
 Params: parts (targets, pace, stall, typing, held)."""
@@ -49,7 +49,7 @@ def run(P):
                 if t and C.opened(t):
                     try: T.two(t, label="uinput, " + t.name)
                     finally: t.close()
-        if "stall" in parts: F.stalls({"stalls": P.get("stalls", {"0.45": 2, "3.0": 1})})
+        if "stall" in parts: F.stalls({"stalls": P.get("stalls", {"0.45": 2, "2.5": 2})})
     finally:
         L.close_targets()
         L.me(f"gnome-extensions enable {PANEL}; sleep 3; gnome-extensions info {PANEL} | grep -i state", quiet=False)

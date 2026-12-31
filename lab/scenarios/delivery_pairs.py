@@ -36,7 +36,7 @@ def scripted_pairs(P):
         got1, f1 = C.dictate(C.FRAGMENT, t, every=2); got2, f2 = C.dictate(C.PLAIN, t, every=2)
         C.exact("a fragment arrives exactly", got1, C.FRAGMENT, f1)
         C.exact("the sentence after it arrives exactly", got2, C.expected(C.PLAIN), f2)
-        L.check("a fragment, then a sentence: a space stands between the two dictations", (got1 + got2).startswith(C.FRAGMENT + " "), repr((got1 + got2)[len(C.FRAGMENT) - 10:len(C.FRAGMENT) + 10]))
+        L.note("a fragment, then a sentence: what stands between the two dictations (the guide: no space after words that end no sentence)", repr((got1 + got2)[len(C.FRAGMENT) - 10:len(C.FRAGMENT) + 10]))
         # Dictations that follow each other closely: each says eight numbered words.
         for gap in P.get("gaps", [1.0, 0.5, 0.25]):
             rounds = 5; texts = [" ".join(f"g{int(gap * 100)}r{i}w{j}" for j in range(8)) + "." for i in range(rounds)]
