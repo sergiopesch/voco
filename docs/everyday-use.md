@@ -70,6 +70,16 @@ copies the words it didn't type to the clipboard and shows
 check it first, then press Shift+Insert or Ctrl+V. If the copy also fails,
 VOCO saves the text in [Review](#review) and shows **Dictation saved in Review**.
 
+If an app is busy, VOCO waits for it. When no app has taken a phrase after
+about 3 seconds, because the app hangs or nothing that takes text has the
+keyboard, VOCO shows **VOCO is waiting to type** and holds back your next words
+until an app takes that phrase. If it doesn't appear, click where you want it
+and press Shift+Insert or Ctrl+V, and VOCO types the rest after it. If you stop
+first, VOCO copies them all to the clipboard and shows **Dictation copied to
+clipboard**, for you to paste the same way. On KDE Plasma, Sway, Hyprland and
+Fedora, and beside some clipboard managers, VOCO can't tell whether an app took
+a phrase, so it goes on typing, and an app that hangs can miss words.
+
 ## Controls
 
 | Control | What it does |

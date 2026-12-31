@@ -800,7 +800,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   uncertain paste stops automatic delivery; recognition keeps running until Stop.
   A paste rejection keeps microphone readiness; only a capture failure clears it.
 - Stop copies the undelivered remainder, what waited included, with
-  `copy_desktop_text`, then notifies. It never replays that text as keys. If the
+  `copy_desktop_text`, then notifies. It never replays that text as keys. While
+  no app has read the dictation's last paste, that text goes in front of the
+  copy, since a busy app may still paste what the clipboard holds. With
+  nothing left to copy, Stop waits for the last paste's read as the next paste
+  would (`desktop_paste_unread`); without one it says that the words are on the
+  clipboard and pastes no closing space over them. If the
   copy fails too, `keep_crash_journal` moves the text into Review; only if the
   journal can't keep it does Stop report an interruption. A Chromium exact-field
   session whose field stopped taking text ends the same way.

@@ -317,9 +317,10 @@ clipboard holds when it gets to them. So VOCO keeps at most one paste of a
 dictation unread. Where its xclip helpers say that nobody has read the last one
 (on GNOME and Cinnamon Wayland, nobody but the compositor), the next paste
 waits until 3 seconds after those keys (`UNREAD_WAIT`). Then `Delivery::hold`
-refuses it, and the words stay pending. Each new result and each quiet stretch
-tries again without a wait, so the words go out soon after the app reads. VOCO
-never sends the unread text again: the app would paste it twice.
+refuses it, the words stay pending, and VOCO notifies "VOCO is waiting to type"
+once. Each new result and each quiet stretch tries again without a wait, so the
+words go out soon after the app reads. VOCO never sends the unread text again:
+the app would paste it twice. [Stop](#stop) copies it with the words held back.
 
 VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
 Sway and Hyprland), with Fedora's xclip, once another program has taken the
@@ -470,7 +471,12 @@ Stop flushes capture, forwards the retained samples the stream hasn't received,
 sends the partial packet and asks the worker to finish. The AudioWorklet must
 confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 
-- If every word was typed, VOCO clears the audio and deletes the journal entry.
+- If every word was typed, VOCO first makes sure somebody has read the last
+  paste, where it can tell, and waits for a busy app until 3 seconds after its
+  keys (`desktop_paste_unread`). If nobody has, the words are still on the
+  clipboard: VOCO notifies "Dictation copied to clipboard", asks you to paste
+  them if they don't appear, and pastes no space over them. Then it clears the
+  audio and deletes the journal entry.
   When the text ends a sentence, it first pastes one space on its own after it,
   so the next dictation or typing starts apart. That paste carries no
   correlation, so the stream's delivery records and the quality report never see
@@ -478,7 +484,9 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - If words are left, VOCO copies them, what waited included, to CLIPBOARD and
   PRIMARY, and notifies "Dictation copied to clipboard" with a prompt to press
   Shift+Insert or Ctrl+V. After an uncertain paste it also warns that some
-  words may already be in the app.
+  words may already be in the app. When no app has read the last paste, its
+  text goes in front of the copy, so a busy app that wakes pastes all of it
+  once, and so can you anywhere else.
 - If that copy fails too, the text moves to Review ("Dictation saved in
   Review").
 - A recognition failure ends the dictation at once, without a Stop and

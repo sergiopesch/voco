@@ -41,7 +41,7 @@ function harness() {
   const noop = vi.fn();
   const current = ref(session.createDictationSessionState());
   const cancelled = ref<string | null>(null);
-  const queue = ref<{ finish(): Promise<{ undelivered: string; uncertain?: boolean }>; cancel(): void } | null>(null);
+  const queue = ref<{ session: string; finish(): Promise<{ undelivered: string; uncertain?: boolean }>; cancel(): void } | null>(null);
   const pasteSession = ref(false);
   const state = {
     config: { hotkey: "Alt+D" },
@@ -58,7 +58,10 @@ function harness() {
   // Startup ends at source selection unless a test picks a capture backend,
   // so no microphone is opened.
   const captureSelection = vi.fn(() => ({ backend: "native" as const, selectionToken: "" }));
-  const copy = vi.fn(async (_text: string) => {});
+  // Whether the dictation's last paste is in front of the copy, and whether no
+  // app has taken that paste when nothing is left to copy.
+  const copy = vi.fn(async (_text: string, _session?: string) => false);
+  const unread = vi.fn(async (_session: string) => false);
   const trace = vi.fn(async (_event: string) => {});
   const setError = vi.fn();
   const notify = vi.fn(async (_summary: string, _body: string) => {});
@@ -93,6 +96,7 @@ function harness() {
     getDesktopPasteStatus: pasteStatus,
     pasteDesktopText: vi.fn(async () => ({ outcome: "dispatched" })),
     copyDesktopText: copy,
+    desktopPasteUnread: unread,
     traceDictationEvent: trace,
     showNotification: notify,
     setStatus: noop,
@@ -126,7 +130,7 @@ function harness() {
   const recordingWith = (finish: () => Promise<{ undelivered: string; uncertain?: boolean }>) => {
     pasteSession.current = true;
     current.current = session.markRecording(session.startSession(current.current));
-    queue.current = { finish: vi.fn(finish), cancel: vi.fn() };
+    queue.current = { session: "stream", finish: vi.fn(finish), cancel: vi.fn() };
   };
   return {
     ...recording,
@@ -134,7 +138,7 @@ function harness() {
     unmount: recording.dispose,
     recordingWith,
     state, current, cancelled, queue, pasteSession, status,
-    pasteStatus, captureSelection, copy, trace, setError, notify, microphone, processor,
+    pasteStatus, captureSelection, copy, unread, trace, setError, notify, microphone, processor,
   };
 }
 
@@ -152,7 +156,7 @@ async function journaledRecording(h: ReturnType<typeof harness>, finish: () => P
   await h.startRecording();
   expect(h.current.current.phase).toBe("recording");
   h.queue.current?.cancel();
-  h.queue.current = { finish: vi.fn(finish), cancel: vi.fn() };
+  h.queue.current = { session: "stream", finish: vi.fn(finish), cancel: vi.fn() };
 }
 
 it.each([
@@ -280,7 +284,7 @@ it("copies the words a recognition failure left untyped, then reports the interr
   const h = harness();
   h.recordingWith(() => Promise.reject(new RecognitionFailure(new Error("worker response timed out"), "rest of the words", false)));
   await h.stopRecording();
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith("rest of the words");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("rest of the words", "stream");
   expect(h.notify).toHaveBeenCalledWith("Dictation copied to clipboard", expect.stringContaining("Shift+Insert"));
   expect(h.notify.mock.calls.filter(([title]) => title === "Dictation interrupted")).toHaveLength(1);
   expect(h.queue.current).toBeNull();
@@ -569,7 +573,7 @@ it("copies words the focused app did not take to the clipboard as a handled Stop
   finished.resolve({ undelivered: " and the rest." });
   await stopping;
   // The joining space stays, so pasting after "Typed words" keeps them apart.
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.", "stream");
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.");
   expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
@@ -594,8 +598,69 @@ it("asks the user to check the app first when a chunk may already be there", asy
   const h = harness();
   h.recordingWith(async () => ({ undelivered: "Maybe typed.", uncertain: true }));
   await h.stopRecording();
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Maybe typed.");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("Maybe typed.", "stream");
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("Some words may already be in the app"));
+});
+
+it("says once that it waits to type while no app takes the last words", async () => {
+  const h = harness();
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+    descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+  } as unknown as NativeCaptureSession);
+  let packets = 0;
+  ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+    if (command === "get_crash_journal_epoch") return 1;
+    if (command === "speech_stream") return { ...args?.request, mode: "append-only", text: args?.request?.op === "push" ? "word ".repeat(++packets) : null };
+  });
+  vi.mocked(h.env.pasteDesktopText).mockRejectedValue({ outcome: "no-mutation", message: "Nobody read it.", clipboardChanged: false, heldBack: "unread" });
+  await h.startRecording();
+  const waiting = () => h.trace.mock.calls.filter(([event]) => event === "dictation_desktop_paste_deferred").length;
+  const stream = h.env.dictationStreamRef.current!;
+  for (const tries of [1, 2, 3]) {
+    stream.pushAudio!(new Float32Array(1600), 16000);
+    await vi.waitFor(() => expect(waiting()).toBe(tries));
+  }
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("VOCO is waiting to type", expect.stringContaining("VOCO then types the rest, or copies it all if you stop."));
+});
+
+it("copies the words no app has taken with the rest, and says they may still appear", async () => {
+  const h = harness();
+  h.recordingWith(async () => ({ undelivered: " and the rest." }));
+  h.copy.mockResolvedValue(true);
+  await h.stopRecording();
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.", "stream");
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If they don't appear, click where you want them"));
+  expect(h.unread).not.toHaveBeenCalled();
+});
+
+it("says when no app took the last words, and pastes no space over them", async () => {
+  const h = harness();
+  h.recordingWith(async () => ({ undelivered: "", uncertain: false, complete: true, text: "Nobody took this." }));
+  h.unread.mockResolvedValue(true);
+  await h.stopRecording();
+  expect(h.unread).toHaveBeenCalledExactlyOnceWith("stream");
+  // They are still on the clipboard, which a copy or the space would replace.
+  expect(h.copy).not.toHaveBeenCalled();
+  expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If they don't appear, click where you want them"));
+  expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
+  expect(h.current.current.phase).toBe("idle");
+});
+
+it("asks about unread words only after a desktop paste, and a failed answer changes nothing", async () => {
+  const words = { undelivered: "", uncertain: false, complete: true, text: "Typed." };
+  const browser = harness();
+  browser.recordingWith(async () => words);
+  browser.env.browserDeliveryRef.current = { cancel: vi.fn(async () => {}) } as never;
+  await browser.stopRecording();
+  expect(browser.unread).not.toHaveBeenCalled();
+  const h = harness();
+  h.recordingWith(async () => words);
+  h.unread.mockRejectedValue(new Error("No answer"));
+  await h.stopRecording();
+  expect(vi.mocked(h.env.pasteDesktopText).mock.calls).toEqual([[" "]]);
+  expect(h.notify).not.toHaveBeenCalled();
 });
 
 it("keeps the dictation in Review when the Stop clipboard copy fails", async () => {
@@ -640,7 +705,7 @@ it("copies the rest when a browser field stops taking text, releasing its lease"
   (h.env.browserDeliveryRef as { current: unknown }).current = browser;
   await h.stopRecording();
   expect(browser.cancel).toHaveBeenCalled();
-  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" the rest.");
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith(" the rest.", "stream");
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("Some words may already be in the app"));
   expect(h.env.browserDeliveryRef.current).toBeNull();

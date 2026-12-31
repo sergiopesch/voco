@@ -126,7 +126,7 @@ export class DictationStream {
   private rate = 16000;
   private captureRate: number | null = null;
   private queuedSeconds = 0;
-  private session = crypto.randomUUID();
+  readonly session = crypto.randomUUID();
   private seq = 0;
   private ending = false;
   private latest = "";

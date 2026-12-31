@@ -356,6 +356,7 @@ struct Unread {
 
 /// A paste's helpers, which report each read, though not whose.
 struct Held {
+    text: String,
     owners: SelectionOwners,
     /// When its keys were started: the app can only have read it after that.
     keys: Instant,
@@ -426,8 +427,8 @@ impl Held {
 }
 
 fn delivery_slot() -> MutexGuard<'static, Delivery> {
-    // The slot holds a timestamp and helper handles; a panicked delivery
-    // cannot corrupt either.
+    // The slot holds a timestamp, a text and helper handles; a panicked
+    // delivery cannot corrupt any.
     DELIVERY
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -511,6 +512,12 @@ impl Delivery {
             _ => {}
         }
         Ok(())
+    }
+
+    /// The text of the last paste of `dictation`, while nobody has read it.
+    fn unread(&self, dictation: Option<&str>) -> Option<&str> {
+        let held = self.last_of(dictation)?;
+        (held.read_within(Duration::ZERO) == TextRead::Never).then_some(held.text.as_str())
     }
 }
 
@@ -762,8 +769,10 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
 }
 
 /// Put undelivered dictation on the clipboard without sending keys, so the
-/// person can paste it where they choose.
-pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
+/// person can paste it where they choose. While no app has read the last paste
+/// of the same `dictation`, a busy one may still paste what the clipboard then
+/// holds, so that text stays in front of this one; returns whether it does.
+pub fn copy_desktop_text(text: &str, dictation: Option<&str>) -> Result<bool, InsertionError> {
     validate_text(text)?;
     let helper = desktop_clipboard_helper();
     if !command_available(helper) {
@@ -771,10 +780,21 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
             "Copying dictation requires {helper}."
         )));
     }
-    let delivery = delivery_slot();
+    let mut delivery = delivery_slot();
     settle(delivery.last.as_ref());
+    let unread = delivery.unread(dictation).map(str::to_owned);
+    let text = unread.clone().unwrap_or_default() + &paste_text(text);
     let (mut clipboard, mut primary) = copy_commands();
-    copy_selections(&paste_text(text), &mut clipboard, &mut primary)
+    copy_selections(&text, &mut clipboard, &mut primary)?;
+    delivery.last = None;
+    Ok(unread.is_some())
+}
+
+/// Whether nobody has read the last paste of `dictation`, once VOCO has waited
+/// for a busy app as it does before more words (hold): the text is in no app,
+/// only on the clipboard. False where the helpers can't tell.
+pub fn desktop_paste_unread(dictation: &str) -> bool {
+    delivery_slot().hold(Some(dictation), UNREAD_WAIT).is_err()
 }
 
 /// Unknown state never blocks delivery: evdev may lack permission, and other
@@ -1676,7 +1696,8 @@ fn observed_transaction(
             .map_or(PasteRead::None, PasteRead::Read),
         _ => PasteRead::Unobserved,
     };
-    let held = (read == PasteRead::None).then_some(Held {
+    let held = (read == PasteRead::None).then(|| Held {
+        text: text.to_owned(),
         owners,
         keys: transaction.keys_started,
         own_reads: COMPOSITOR_READS,
@@ -1722,6 +1743,7 @@ fn seen_transaction(
         send_keys,
     )?;
     let held = Held {
+        text: text.to_owned(),
         owners: transaction.copied,
         keys: transaction.keys_started,
         own_reads: 0,
@@ -2930,9 +2952,13 @@ mod tests {
             assert_eq!(elapsed >= Duration::from_millis(200), waits, "{elapsed:?}");
             assert!(elapsed < TEST_WAIT, "{elapsed:?}");
         }
+        // Stop copies that text in front of the words held back, or says that
+        // it is still on the clipboard.
+        assert_eq!(delivery.unread(Some("this")), Some("Synthetic phrase."));
         // The busy app gets to the keys: it has the text once, so more may go.
         served_once(&program);
         assert_eq!(held_back(delivery.hold(Some("this"), TEST_WAIT)), None);
+        assert_eq!(delivery.unread(Some("this")), None);
         release(&program);
     }
 
@@ -2989,6 +3015,7 @@ mod tests {
             assert_eq!(elapsed >= Duration::from_millis(200), waits, "{elapsed:?}");
             let now = if waits { AppReads::Stopped } else { app_reads };
             assert_eq!(delivery.app_reads, now);
+            assert_eq!(delivery.unread(Some("this")), None);
             release(&program);
         }
     }
@@ -3038,6 +3065,7 @@ mod tests {
             let mut delivery = after(paste, AppReads::Seen);
             let started = Instant::now();
             assert_eq!(held_back(delivery.hold(dictation, UNREAD_WAIT)), None);
+            assert_eq!(delivery.unread(dictation), None);
             let elapsed = started.elapsed();
             assert!(elapsed < Duration::from_millis(500), "{elapsed:?}");
         }
