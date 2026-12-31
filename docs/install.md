@@ -118,6 +118,12 @@ it.
 - **Other Wayland desktops:** it can't type, and setup says so. Use the Debian
   package or the RPM.
 
+**With a screen reader, install the [Debian package](#guided-install), not the
+snap.** A screen reader finds the snap's window but nothing in it, neither
+setup nor Settings: confinement refuses the part of WebKit that draws the window
+its name on the desktop's accessibility bus, and no permission allows it. The
+Debian package isn't confined, and there a screen reader finds every control.
+
 The snap also leaves out the IBus input source and the Chromium extension. Its
 settings live in `~/snap/voco`, apart from the packages', so moving between the
 snap and a package starts setup again. Install only one of them: both claim the

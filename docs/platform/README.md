@@ -367,6 +367,11 @@ polling, and keeps watching when none is readable at startup.
   ```
 
   Locking then stops a dictation there as it does on GNOME.
+- A screen reader finds the snap's window but nothing in it. WebKit's web
+  process joins the accessibility tree through a name it owns on the
+  accessibility bus, and strict confinement refuses it that name: snapd has no
+  interface that allows it. With a screen reader install the `.deb`, which isn't
+  confined and gives it every control.
 - On GNOME, apps that inhibit system shortcuts, such as virtual machines and
   remote desktops, receive the companion's chord. In Shell menus and dialogs it
   does nothing.

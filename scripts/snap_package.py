@@ -77,11 +77,12 @@ SLOTS = {"panel": {"interface": "dbus", "bus": "session", "name": "com.sergiopes
 # The metainfo's update item; the snap replaces it with the store's updates.
 UPDATE_ITEM = "Update checks against GitHub Releases, and Install update, which verifies a release's signature before your password installs it; VOCO never updates on its own"
 STORE_UPDATES = "The Snap Store keeps VOCO up to date"
-# What App Center's listing says about where the snap types, and the license
-# the license field can't name.
+# What App Center's listing says about where the snap types and who can't use
+# its window (AGENTS.md, The snap), and the license the license field can't name.
 SNAP_TYPING = ("The snap types in GNOME on Wayland, after you allow it once in GNOME's "
                "own dialog, and in X11 sessions; nothing else to install. On other "
-               "Wayland desktops, use VOCO's .deb or RPM from its GitHub releases.")
+               "Wayland desktops, use VOCO's .deb or RPM from its GitHub releases. "
+               "With a screen reader, use the .deb: it finds nothing in the snap's window.")
 MODEL_LICENSE = ("VOCO is MIT-licensed, and its speech runtime Apache-2.0. The speech model, "
                  "NVIDIA's Nemotron, comes under the NVIDIA Open Model License, and the snap "
                  "carries every license and notice.")
@@ -180,7 +181,7 @@ def _text(node):
 
 def description(metainfo):
     """The store's summary and description, from the packages' AppStream
-    metainfo: the snap's typing note added, and store updates for update checks."""
+    metainfo: the snap's limits added, and store updates for update checks."""
     component = ET.parse(metainfo).getroot()
     summary = _text(component.find("summary"))
     blocks = []

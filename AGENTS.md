@@ -1251,6 +1251,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   then on no lock could stop it.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
+- A screen reader finds only the frame of the snap's window. Since 2.48,
+  WebKitGTK's web process puts the page in the accessibility tree only once it
+  owns a name on the accessibility bus
+  (`<application id>.Sandboxed.WebProcess-<UUID>`), WebKit's sandbox on or off.
+  Of snapd's interfaces only `desktop-legacy` and `unity7` have rules for that
+  bus, and neither allows RequestName; a `dbus` slot takes only the session or
+  system bus. So neither the recipe nor a store request can allow it. The docs
+  and the store listing send people who use a screen reader to the `.deb`; take
+  that back only once a screen reader reads the snap in a VM.
 - An update can go in under a running VOCO: snapd waits for it to quit for 14
   days at most, and not at all when told to ignore it. The snap's profile then
   lets only the new revision change its own folders, so the old process can
