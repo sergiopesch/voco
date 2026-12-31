@@ -59,7 +59,7 @@ try {
             if(window.captureScenario==='error') throw Error('Capability unavailable');
             return {enabled:window.captureScenario!=='off'};
           }
-          if(name==='native_capture_list_sources') {if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
+          if(name==='native_capture_list_sources') {if(window.holdCatalog)await window.holdCatalog;if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
           if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};return window.catalog.sources.find(source=>source.selectionToken===args.selectionToken)??window.source;}
           if(name==='native_capture_begin') {
             if(window.deferBegin) await new Promise((resolve,reject)=>{window.rejectBegin=reject;});
@@ -895,6 +895,29 @@ try {
     assert.equal((await state()).source.selectionToken,'token-newer');assert.equal((await state()).ready,true);
     assert.equal((await state()).streams,0);assert.equal((await state()).enums,0);
     expected.push('late-begin-rejection-preserves-newer-source-ownership-fault');record(expected.at(-1));
+    // A Say it check whose microphone fails after the person left the page
+    // leaves its error with the store. The next check takes the system default
+    // first, which can outlast the hook's first look: it must not report the
+    // earlier error, nor let go of the recording it then starts.
+    await load('enabled');
+    await page.evaluate(()=>{const {config,setConfig}=window.store.getState();setConfig({...config,myWords:['GitHub']});window.deferBegin=true;});
+    const settingsPage=name=>page.getByRole('button',{name,exact:true}).click();
+    await settingsPage('My words');
+    await page.getByRole('button',{name:'Say it: GitHub',exact:true}).click();
+    await page.waitForFunction(()=>typeof window.rejectBegin==='function');
+    await settingsPage('Settings');
+    await page.evaluate(()=>window.rejectBegin(Error('Earlier microphone failure')));
+    await page.waitForFunction(()=>window.store.getState().status==='error'&&window.store.getState().dictationPurpose==='words');
+    await page.evaluate(()=>{window.deferBegin=false;window.allowBegin=true;window.holdCatalog=new Promise(resolve=>setTimeout(resolve,300));});
+    await settingsPage('My words');
+    await page.getByRole('button',{name:'Say it: GitHub',exact:true}).click();
+    await page.waitForFunction(()=>window.store.getState().status==='recording');
+    await page.getByRole('button',{name:'Done saying GitHub',exact:true}).waitFor();
+    assert.equal(await page.getByText('Earlier microphone failure',{exact:false}).count(),0);
+    await settingsPage('Settings');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,2);
+    expected.push('say-it-follows-its-own-recording-after-an-unseen-failure');record(expected.at(-1));
     const verifyRetainedWitness=async(outcome)=>{
       await page.waitForFunction(()=>window.auditUploads.length===1);
       const proof=await page.evaluate(()=>{
