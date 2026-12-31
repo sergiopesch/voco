@@ -20,8 +20,17 @@ const NAME: &str = "VOCO";
 const SHIFTED_NAME: &str = "VOCO, as it types";
 const UNREACHABLE: &str = "VOCO can't reach GNOME's keyboard shortcuts.";
 
+/// The schema with every key VOCO uses of it, or none: a package reads the
+/// desktop's own, and GLib ends a program that asks for a key it doesn't have.
 fn schema(id: &str) -> Option<gio::SettingsSchema> {
-    gio::SettingsSchemaSource::default()?.lookup(id, true)
+    let keys: &[&str] = match id {
+        MEDIA_KEYS => &[LIST],
+        CUSTOM => &["name", "command", "binding"],
+        _ => &[],
+    };
+    gio::SettingsSchemaSource::default()?
+        .lookup(id, true)
+        .filter(|schema| keys.iter().all(|key| schema.has_key(key)))
 }
 
 fn settings(id: &str, path: Option<&str>) -> Option<gio::Settings> {
@@ -215,7 +224,7 @@ pub(crate) fn set_command_for_test(command: &str) {
 /// The custom shortcuts GNOME lists beside VOCO's own.
 #[cfg(test)]
 pub(crate) fn other_paths_for_test() -> String {
-    let mut paths = custom_paths(&settings(MEDIA_KEYS, None).expect("GNOME's shortcuts"));
+    let mut paths = settings(MEDIA_KEYS, None).map_or(Vec::new(), |keys| custom_paths(&keys));
     paths.retain(|path| path != VOCO_PATH);
     paths.join(" ")
 }

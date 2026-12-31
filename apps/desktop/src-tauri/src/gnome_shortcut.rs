@@ -867,17 +867,21 @@ mod tests {
             let folder = std::env::temp_dir()
                 .join(format!("voco-gnome-desk-{label}-{}", std::process::id()));
             std::fs::create_dir_all(folder.join("config")).unwrap();
-            let schemas = concat!(
+            std::fs::write(folder.join("launcher"), "").unwrap();
+            let desk = Self(folder);
+            desk.compile_schemas(std::path::Path::new(concat!(
                 env!("CARGO_MANIFEST_DIR"),
                 "/../../../packaging/snap/schemas"
-            );
+            )));
+            desk
+        }
+
+        fn compile_schemas(&self, schemas: &std::path::Path) {
             let compiled = std::process::Command::new("glib-compile-schemas")
-                .arg(format!("--targetdir={}", folder.display()))
+                .arg(format!("--targetdir={}", self.0.display()))
                 .arg(schemas)
                 .status();
             assert!(compiled.expect("glib-compile-schemas").success());
-            std::fs::write(folder.join("launcher"), "").unwrap();
-            Self(folder)
         }
 
         /// `snap remove voco`, which can't reach GNOME's settings.
@@ -1041,6 +1045,25 @@ mod tests {
         desk.session(snap, "wayland", &["setup Super+X", "dictate"]);
         let freed = desk.session(None, "wayland", &["start Super+X"]);
         assert_eq!(freed, ["", "", ""]);
+    }
+
+    #[test]
+    fn a_package_starts_on_a_desktop_whose_settings_have_no_custom_shortcuts() {
+        let desk = Desk::new("without");
+        desk.remove_snap();
+        // GLib ends a program that reads a key its schema doesn't have.
+        std::fs::write(
+            desk.0.join("desktop.gschema.xml"),
+            r#"<schemalist>
+                <schema id="org.gnome.settings-daemon.plugins.media-keys" path="/desk/">
+                    <key name="home" type="as"><default>[]</default></key>
+                </schema>
+            </schemalist>"#,
+        )
+        .unwrap();
+        desk.compile_schemas(&desk.0);
+        let started = desk.session(None, "wayland", &["start Super+X"]);
+        assert_eq!(started, ["", "", ""]);
     }
 
     #[test]
