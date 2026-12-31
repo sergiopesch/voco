@@ -74,7 +74,7 @@ def quiet(since, silence=2.0, limit=40):
 SHORT = {"hotkey_event_received_global_shortcut": "x11", "hotkey_event_received_evdev": "evdev", "socket_toggle_received": "socket",
     "socket_toggle_repeat_ignored": "socket-repeat", "bus_toggle_received": "bus", "bus_toggle_repeat_ignored": "bus-repeat",
     "eval_toggle_entered": "entered", "eval_toggle_debounced": "debounced", "eval_toggle_suppressed_locked": "locked",
-    "eval_toggle_suppressed_panel": "panel-muted", "eval_toggle_suppressed_ibus": "ibus-muted", "toggle_event_buffered": "buffered",
+    "eval_toggle_suppressed_panel": "panel-muted", "eval_toggle_suppressed_ibus": "ibus-muted", "eval_toggle_x11_consumed_during_ibus_poll": "x11-during-ibus-poll", "toggle_event_buffered": "buffered",
     "pending_toggle_replayed": "replayed", "pending_toggle_dropped_locked": "dropped-locked", "toggle_event_emitted": "emitted",
     "frontend_toggle_received": "renderer", "dictation_trigger_toggle_admitted": "admitted", "dictation_trigger_stop_admitted": "stop-admitted",
     "dictation_trigger_start_rejected": "start-rejected", "dictation_trigger_stop_rejected": "stop-rejected",
@@ -86,16 +86,17 @@ SHORT = {"hotkey_event_received_global_shortcut": "x11", "hotkey_event_received_
     "dictation_desktop_paste_dispatched": "pastes", "dictation_desktop_remainder_copied": "copied", "dictation_desktop_remainder_kept": "kept",
     "dictation_desktop_stream_failed": "stream-failed", "dictation_desktop_paste_unavailable": "paste-unavailable",
     "dictation_desktop_paste_deferred": "deferred", "desktop_notification_accepted": "notices"}
-ORDER = ("x11", "evdev", "socket", "socket-repeat", "bus", "bus-repeat", "by-panel", "entered", "debounced", "locked", "panel-muted", "ibus-muted", "buffered",
+ORDER = ("x11", "evdev", "socket", "socket-repeat", "bus", "bus-repeat", "by-panel", "by-ibus", "entered", "debounced", "locked", "panel-muted", "ibus-muted", "buffered",
     "replayed", "dropped-locked", "emitted", "renderer", "admitted", "stop-admitted", "start-rejected", "stop-rejected", "starts", "live", "stops", "idle",
     "interrupted", "pastes", "deferred", "copied", "kept", "stream-failed", "paste-unavailable", "notices", "launch", "presented", "kept-dictating", "shown",
-    "dismissed", "app-start", "ready", "reloaded", "lock-stop")
+    "dismissed", "app-start", "ready", "reloaded", "lock-stop", "x11-during-ibus-poll")
 
 
 def tally(ev):
     """Counts the trace's events by a short name; `by-panel` is the presses the GNOME companion handed over."""
     c = collections.Counter(SHORT[e] for e, _, _ in ev if e in SHORT)
     c["by-panel"] = sum(1 for e, b, _ in ev if e == "eval_toggle_entered" and b == "gnome_panel")
+    c["by-ibus"] = sum(1 for e, b, _ in ev if e == "eval_toggle_entered" and b == "ibus")
     return c
 
 
@@ -113,7 +114,7 @@ def belief(ev):
 
 def reached(c):
     """Presses that got as far as VOCO, by whichever route this desktop uses."""
-    return c["x11"] + c["evdev"] + c["socket"] + c["bus"] + c["by-panel"]
+    return c["x11"] + c["evdev"] + c["socket"] + c["bus"] + c["by-panel"] + c["by-ibus"]
 
 
 def unhanded(c):
