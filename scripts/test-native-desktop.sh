@@ -40,7 +40,7 @@ for name, args in [('do_focus_in_id', 'object_path, client'), ('do_set_capabilit
             lines.insert(i+1, '        print("CALL", ' + repr(name) + ', ' + args + ', "prior", self.focus_identity, self.context_revision, self._voco_target_capabilities, file=open(os.environ["VOCO_NATIVE_TEST_ROOT"] + "/evidence/callbacks.log", "a"), flush=True)\n')
             break
     s = ''.join(lines)
-s = s.replace('    def poll_trigger(self, hotkey: Any) -> dict[str, Any]:\n', '    def poll_trigger(self, hotkey: Any) -> dict[str, Any]:\n        print("POLL", hotkey, bool(self.focused_engine and self.focused_engine.can_accept_preedit), file=open(os.environ["VOCO_NATIVE_TEST_ROOT"] + "/evidence/callbacks.log", "a"), flush=True)\n')
+s = s.replace('    def poll_trigger(self, hotkey: Any, dictating: Any = False) -> dict[str, Any]:\n', '    def poll_trigger(self, hotkey: Any, dictating: Any = False) -> dict[str, Any]:\n        print("POLL", hotkey, bool(self.focused_engine and self.focused_engine.can_accept_preedit), file=open(os.environ["VOCO_NATIVE_TEST_ROOT"] + "/evidence/callbacks.log", "a"), flush=True)\n')
 s = s.replace('class VocoEngine(IBus.Engine):\n', 'class VocoEngine(IBus.Engine):\n    def do_set_cursor_location(self, x, y, width, height):\n        print("CURSOR", x, y, width, height, "context", self.focus_identity, file=open(os.environ["VOCO_NATIVE_TEST_ROOT"] + "/evidence/callbacks.log", "a"), flush=True)\n\n')
 # The coordinator's shortcut decisions: each chord key with what it held and
 # returned, poll results when they change, and every focus or client change.
@@ -63,8 +63,8 @@ VocoCoordinator.consume_shortcut = _voco_traced_consume
 
 _voco_poll = VocoCoordinator.poll_trigger
 _voco_last_poll = [None]
-def _voco_traced_poll(self, hotkey):
-    result = _voco_poll(self, hotkey)
+def _voco_traced_poll(self, *args):
+    result = _voco_poll(self, *args)
     seen = (result["armed"], result["trigger"] is not None)
     if seen != _voco_last_poll[0] or seen[1]:
         _voco_trace("poll", "armed", seen[0], "trigger", seen[1])

@@ -1,6 +1,9 @@
 #!/usr/bin/python3
 """Send one valid Alt+D gesture, or Super+X when asked, in a private X11 test session.
 
+"Super+X under Shift" is the Super+X someone presses while a paste holds VOCO's
+Shift, sent every time rather than when the two happen to meet.
+
 Two independent XTEST clients using --clearmodifiers can interleave Alt+D
 with a streaming Shift+Insert and manufacture Alt+Shift+D. A server grab
 serializes this fixture gesture without changing the application's helper,
@@ -13,8 +16,8 @@ from pathlib import Path
 import time
 
 
-# The modifier's and the letter's keysyms.
-CHORDS = {"Alt+D": (0xffe9, 0x64), "Super+X": (0xffeb, 0x78)}
+# The keysyms, in the order they go down.
+CHORDS = {"Alt+D": (0xffe9, 0x64), "Super+X": (0xffeb, 0x78), "Super+X under Shift": (0xffe1, 0xffeb, 0x78)}
 
 
 def send_chord(chord):
@@ -44,8 +47,8 @@ def send_chord(chord):
     grabbed, pressed = False, []
     try:
         root = x11.XDefaultRootWindow(display)
-        alt, letter = (x11.XKeysymToKeycode(display, symbol) for symbol in CHORDS[chord])
-        if not alt or not letter:
+        keys = [x11.XKeysymToKeycode(display, symbol) for symbol in CHORDS[chord]]
+        if not all(keys):
             raise RuntimeError("The private keyboard has no %s mapping" % chord)
         deadline = time.monotonic() + 2
         while True:
@@ -68,14 +71,14 @@ def send_chord(chord):
             if time.monotonic() >= deadline:
                 raise RuntimeError("The private keyboard did not return to neutral")
             time.sleep(.005)
-        for key, down in ((alt, True), (letter, True), (letter, False), (alt, False)):
+        for key, down in [(key, True) for key in keys] + [(key, False) for key in reversed(keys)]:
             if not xtest.XTestFakeKeyEvent(display, key, down, 0):
                 raise RuntimeError("The private shortcut could not be injected")
             if down:
                 pressed.append(key)
             else:
                 pressed.remove(key)
-        # Process all four events before letting the competing paste client run.
+        # Process every event before letting the competing paste client run.
         x11.XSync(display, False)
         return {"method": "atomic-private-x11", "shortcut": chord, "keyPresses": 1,
                 "modifierPrecondition": "neutral", "retries": 0}

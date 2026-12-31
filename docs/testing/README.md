@@ -147,7 +147,8 @@ has fifteen cases:
   a stand-in (`fixtures/x11-modifier-grab.py`) keeps the Super key as GNOME's
   window manager does on X11, replaying the keys pressed under it. Super+X
   must still start and stop the dictation through VOCO's own grab, and no `x`
-  may reach the field; otherwise it delivers as in `delivery`.
+  may reach the field. The press that stops it comes with Shift down, as one
+  that lands during a paste does; otherwise it delivers as in `delivery`.
 - **`default-microphone`:** no source carries a PipeWire serial, as with
   PulseAudio itself, so VOCO must leave the recording to its window. The sound
   server lists a silent microphone before the clip's, the clip's is the system

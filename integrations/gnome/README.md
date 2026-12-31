@@ -73,7 +73,9 @@ In a Wayland session the attached companion grabs VOCO's shortcut at every
 status, idle included, when it is Super+X, the default, Alt+D or Alt+Shift+D.
 Each press, autorepeat ignored, calls `Action('shortcut', '')`, which toggles like any other route. It
 works in windows, full screen included, and the overview, but not in Shell menus
-or dialogs.
+or dialogs. From version 26, while VOCO is starting, recording or processing,
+the companion grabs the same shortcut with Shift too: a press that lands during
+a paste finds the paste's Shift down, and was lost before.
 
 VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
@@ -212,7 +214,8 @@ writes a reproducible archive of these ten files, attached to each release.
 
 - Only GNOME 46, 48, 50 and 51 load the companion. Elsewhere VOCO uses its tray,
   which on GNOME needs an AppIndicator extension.
-- The grab covers Super+X, Alt+D and Alt+Shift+D only. It takes the letter, so
+- The grab covers Super+X, Alt+D and Alt+Shift+D only, and Super+Shift+X or
+  Alt+Shift+D beside the first two while VOCO dictates. It takes the letter, so
   with an Alt chord the focused app sees Alt pressed and released alone, and
   Firefox, Thunderbird, LibreOffice and VS Code open their menu bar, which takes
   VOCO's pastes. That is why Super+X is the default. Apps that inhibit system

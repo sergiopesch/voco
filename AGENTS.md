@@ -440,8 +440,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   plus 400 ms when it is longer, after the last one, its repeats included. An
   X11 paste also waits, at most 1.5 s, while the X server's
   pointer state holds Shift, Control, Alt, Super or AltGr: VOCO's Shift under a
-  shortcut being pressed makes it another chord, which neither IBus nor the grab
-  takes, and the press is lost.
+  shortcut being pressed makes it another chord.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a
   version that asks VOCO for work, the companion types the paste keys. VOCO never
   calls the Shell, because a confined VOCO can't: snapd's `dbus` slot lets a snap
@@ -794,7 +793,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   and the menu swallows the pastes that follow, so the default never pairs Alt
   with a letter. Passive evdev and the IBus engine match the shortcut with
   exactly its own modifiers held, on any keyboard: Super+X never with Alt, Control or
-  Shift, Alt+D never with Super or Shift.
+  Shift, Alt+D never with Super or Shift. The engine alone also takes it with
+  Shift while VOCO's polls say it dictates (below).
+- Every route that VOCO itself holds also takes the shortcut with Shift while a
+  dictation is under way: the X11 grab (`sync_shifted_shortcut`), the companion's
+  grab and the IBus engine. A paste holds Shift for about 36 ms, and a press
+  to stop often lands as the last words go out: it was Super+Shift+X, which
+  nothing held, so the app got an X and the microphone stayed on. The shifted
+  chord toggles exactly as the plain one, and a press that starts under Shift
+  and ends without it toggles once. Give it back when the dictation ends: the
+  rest of the time it is the desktop's or the app's own. Evdev needs none of
+  this, since it doesn't read VOCO's keyboard, and a key the person binds to
+  `voco --toggle` needs its second binding.
 - In the snap on GNOME Wayland, GNOME's own keyboard shortcuts hold the
   shortcut (`gnome_shortcut.rs`): one custom shortcut named VOCO with the
   saved chord (`<Super>x` for Super+X), which GNOME grabs. GNOME's keyboard
