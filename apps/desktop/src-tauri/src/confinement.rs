@@ -138,7 +138,8 @@ pub struct MicrophoneAccess {
 
 /// Whether a recording may open the microphone. Only the snap's audio-record
 /// plug can stop it here; outside the snap capture reports its own failures.
-#[tauri::command]
+/// Off the GTK main thread: the snap waits for snapctl, up to two seconds.
+#[tauri::command(async)]
 pub fn microphone_access() -> MicrophoneAccess {
     microphone_access_for(
         is_snap(),
@@ -273,6 +274,16 @@ mod tests {
         }
         // Outside the snap nothing asks snapctl.
         assert!(microphone_access_for(false, || panic!("asked snapctl"), false, None).allowed);
+    }
+
+    #[test]
+    fn each_recordings_question_waits_for_snapctl_off_the_main_thread() {
+        // Tauri runs a plain command on the GTK main thread, and hands one
+        // marked async to its own threads.
+        let (before, _) = include_str!("confinement.rs")
+            .split_once("pub fn microphone_access() ")
+            .unwrap();
+        assert!(before.ends_with("\n#[tauri::command(async)]\n"));
     }
 
     #[test]
