@@ -21,6 +21,9 @@ pub struct SourceList {
     pub revision: String,
     pub sources: Vec<Source>,
     pub default_selection_token: Option<String>,
+    /// The microphone the person chose, in this page or in one it replaced.
+    /// No source of this list has the token once that microphone is gone.
+    pub chosen_selection_token: Option<String>,
 }
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
