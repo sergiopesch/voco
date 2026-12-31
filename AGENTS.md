@@ -1106,14 +1106,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   on letters. A shortcut without Shift is first the key that types it alone: a
   Russian keyboard has / beside the left Shift, and with Shift on its backslash
   key. With Shift no such order holds: Settings names a key's Shift symbol by
-  the symbol that key types alone. Never move it by the core keyboard mapping's
-  events alone: a client that uses XKB gets none for a new keyboard. Flush the
-  moved grabs before the actor waits again: left in its buffer, the windows kept
-  the key of the layout before while the root had the new one, and in GNOME,
-  which delivers through the windows, neither key worked. A key another program
-  holds is tried again for a few seconds (`TRY_AGAIN`): a desktop moves its own
-  shortcuts on the same events, and one may leave that key a moment later. The
-  full-app `layout-change` case covers it.
+  the symbol that key types alone. A number pad key records by its place, such
+  as Numpad7, since Num Lock and the layout change what it types, and X11's grab
+  and the IBus engine take it by that place; recorded as 7 or Home, it was a
+  main key's shortcut and did nothing. The snap's GNOME shortcut refuses it.
+  Never move it by the core keyboard mapping's events alone: a client that uses
+  XKB gets none for a new keyboard. Flush the moved grabs before the actor waits
+  again: left in its buffer, the windows kept the key of the layout before while
+  the root had the new one, and in GNOME, which delivers through the windows,
+  neither key worked. A key another program holds is tried again for a few
+  seconds (`TRY_AGAIN`): a desktop moves its own shortcuts on the same events,
+  and one may leave that key a moment later. The full-app `layout-change` case
+  covers it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,

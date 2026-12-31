@@ -541,8 +541,12 @@ impl Layout {
     /// key that types it alone comes first: Russian has / alone on the key
     /// beside the left Shift, and with Shift on its backslash key, which is
     /// the lower one. A digit is its lowest key on any level: Settings names a
-    /// key of the number row that types something else by its digit.
+    /// key of the number row that types something else by its digit. A number
+    /// pad key is that key (number_pad_key).
     fn keycode_of(&self, keysym: RawKeysym, alone: bool) -> Option<Keycode> {
+        if let Some(keycode) = number_pad_key(keysym) {
+            return Some(keycode);
+        }
         let letter = matches!(
             keysym,
             xkeysym::key::a..=xkeysym::key::z | xkeysym::key::A..=xkeysym::key::Z
@@ -594,8 +598,28 @@ fn us_position(keysym: RawKeysym) -> Option<Keycode> {
         (38, b"ASDFGHJKL"),
         (52, b"ZXCVBNM"),
     ];
-    let name = u8::try_from(keysym).ok()?.to_ascii_uppercase();
-    ROWS.iter().find_map(|(first, row)| {
+    key_in(&ROWS, u8::try_from(keysym).ok()?.to_ascii_uppercase())
+}
+
+/// The number pad's key of that name. Settings names those keys by where they
+/// are, since what they type changes with Num Lock and the layout: a German
+/// decimal key types a comma, and Arabic has its own digits there.
+fn number_pad_key(keysym: RawKeysym) -> Option<Keycode> {
+    const ROWS: [(Keycode, &[u8]); 5] = [
+        (63, b"*"),
+        (79, b"789-456+1230."),
+        (104, b"\r"),
+        (106, b"/"),
+        (125, b"="),
+    ];
+    // Such a keysym is its character's code plus this.
+    let name = keysym.checked_sub(0xff80)?;
+    key_in(&ROWS, u8::try_from(name).ok()?)
+}
+
+/// The key called `name`, in rows of keys that each start at a key's number.
+fn key_in(rows: &[(Keycode, &[u8])], name: u8) -> Option<Keycode> {
+    rows.iter().find_map(|(first, row)| {
         let index = row.iter().position(|key| *key == name)?;
         first.checked_add(u8::try_from(index).ok()?)
     })
@@ -940,6 +964,8 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::NumpadAdd => xkeysym::key::KP_Add,
         Code::NumpadDecimal => xkeysym::key::KP_Decimal,
         Code::NumpadDivide => xkeysym::key::KP_Divide,
+        Code::NumpadEnter => xkeysym::key::KP_Enter,
+        Code::NumpadEqual => xkeysym::key::KP_Equal,
         Code::NumpadMultiply => xkeysym::key::KP_Multiply,
         Code::NumpadSubtract => xkeysym::key::KP_Subtract,
         Code::Escape => xkeysym::key::Escape,
@@ -1284,7 +1310,7 @@ mod layout_tests {
 
     /// Every key VOCO's Settings can record, by the name it records, on the
     /// US keyboard of xkeyboard-config, but for those whose name is another
-    /// key's: most of the number pad, and a second Play, Pause or Print key.
+    /// key's: a second Play, Pause or Print key.
     /// The symbols are numbers here: written as this file's table names them,
     /// a wrong name would agree with itself.
     #[test]
@@ -1296,7 +1322,7 @@ mod layout_tests {
             (51, "\\zxcvbnm,./", "|ZXCVBNM<>?"),
             (65, " ", " "),
         ];
-        const NAMED: [(Keycode, &str, RawKeysym); 38] = [
+        const NAMED: [(Keycode, &str, RawKeysym); 53] = [
             (22, "Backspace", 0xff08),
             (36, "Enter", 0xff0d),
             (63, "NumpadMultiply", 0xffaa),
@@ -1313,9 +1339,23 @@ mod layout_tests {
             (76, "F10", 0xffc7),
             (77, "NumLock", 0xff7f),
             (78, "ScrollLock", 0xff14),
+            (79, "Numpad7", 0xff95),
+            (80, "Numpad8", 0xff97),
+            (81, "Numpad9", 0xff9a),
+            (82, "NumpadSubtract", 0xffad),
+            (83, "Numpad4", 0xff96),
+            (84, "Numpad5", 0xff9d),
+            (85, "Numpad6", 0xff98),
             (86, "NumpadAdd", 0xffab),
+            (87, "Numpad1", 0xff9c),
+            (88, "Numpad2", 0xff99),
+            (89, "Numpad3", 0xff9b),
+            (90, "Numpad0", 0xff9e),
+            (91, "NumpadDecimal", 0xff9f),
             (95, "F11", 0xffc8),
             (96, "F12", 0xffc9),
+            (104, "NumpadEnter", 0xff8d),
+            (106, "NumpadDivide", 0xffaf),
             (107, "PrintScreen", 0xff61),
             (110, "Home", 0xff50),
             (111, "ArrowUp", 0xff52),
@@ -1330,15 +1370,27 @@ mod layout_tests {
             (121, "AudioVolumeMute", 0x1008_ff12),
             (122, "AudioVolumeDown", 0x1008_ff11),
             (123, "AudioVolumeUp", 0x1008_ff13),
+            (125, "NumpadEqual", 0xffbd),
             (127, "Pause", 0xff13),
             (171, "MediaTrackNext", 0x1008_ff17),
             (172, "MediaPlay", 0x1008_ff14),
             (173, "MediaTrackPrevious", 0x1008_ff16),
             (174, "MediaStop", 0x1008_ff15),
         ];
-        // What some of them have on a second level: with Shift, the Play key
-        // is MediaPause.
-        const SECOND_LEVEL: [(Keycode, RawKeysym); 4] = [
+        // What some of them have on a second level: with Num Lock on, the
+        // number pad has digits, and with Shift, the Play key is MediaPause.
+        const SECOND_LEVEL: [(Keycode, RawKeysym); 15] = [
+            (79, 0xffb7),
+            (80, 0xffb8),
+            (81, 0xffb9),
+            (83, 0xffb4),
+            (84, 0xffb5),
+            (85, 0xffb6),
+            (87, 0xffb1),
+            (88, 0xffb2),
+            (89, 0xffb3),
+            (90, 0xffb0),
+            (91, 0xffae),
             (107, 0xff15),
             (127, 0xff6b),
             (172, 0x1008_ff31),
@@ -1388,6 +1440,39 @@ mod layout_tests {
             us.keycode_of(xkeysym::key::XF86_AudioPause, WITH_SHIFT),
             Some(172)
         );
+    }
+
+    #[test]
+    fn a_number_pad_key_is_that_key_whatever_it_types() {
+        use xkeysym::key::{KP_Decimal, KP_Delete, KP_End, KP_Separator, KP_1};
+        // Armenian has KP_1 on its 1 key too.
+        let armenian = Layout {
+            first: 10,
+            keys: vec![key(1, 0, &[[KP_1, 0]])],
+            group: 0,
+        };
+        assert_eq!(armenian.keycode_of(KP_1, ALONE), Some(87));
+        // A German keyboard's decimal key types a comma, and only a key few
+        // keyboards have is KP_Decimal.
+        let german = Layout {
+            first: 91,
+            keys: (91..=129)
+                .map(|keycode| match keycode {
+                    91 => key(1, 0, &[[KP_Delete, KP_Separator]]),
+                    129 => key(1, 0, &[[KP_Decimal, KP_Decimal]]),
+                    _ => key::<2>(0, 0, &[]),
+                })
+                .collect(),
+            group: 0,
+        };
+        assert_eq!(german.keycode_of(KP_Decimal, WITH_SHIFT), Some(91));
+        // Arabic has its own digits there.
+        let arabic = Layout {
+            first: 87,
+            keys: vec![key(1, 0, &[[KP_End, 0x0100_0661]])],
+            group: 0,
+        };
+        assert_eq!(arabic.keycode_of(KP_1, ALONE), Some(87));
     }
 
     #[test]

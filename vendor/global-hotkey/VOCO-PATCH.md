@@ -87,9 +87,14 @@ through a move is reported released. Unregistering removes a hotkey from the key
 it is grabbed on, found by its id, where upstream looked the key up again and so
 left the old grab behind after a layout change.
 
+A number pad key is the key at that place (`number_pad_key`), since Num Lock and
+the layout change what it types: a German decimal key types a comma, and Arabic
+has its own digits there.
+
 Two names in the table of keys (`keycode_to_x11_keysym`) are not upstream's:
 `Quote` is the apostrophe, where upstream has a quotation mark no US keyboard
 types and refuses the hotkey, and `NumLock` is Num Lock, where upstream has F1.
+Two more, `NumpadEnter` and `NumpadEqual`, upstream lacks.
 
 Tests live beside the new module and in the X11 actor.
 `scripts/test-shortcut-actor.py` runs them, since Cargo refuses to from the

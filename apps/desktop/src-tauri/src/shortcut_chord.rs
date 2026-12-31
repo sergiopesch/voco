@@ -191,6 +191,7 @@ mod tests {
             assert_eq!(chord.gtk_accelerator(), accelerator, "{hotkey}");
         }
         assert_eq!(Chord::of("not a shortcut"), None);
+        assert_eq!(Chord::of("Ctrl+Numpad7"), None, "no name here for its key");
         let shifted = |hotkey| Some(Chord::of(hotkey)?.shifted()?.gtk_accelerator());
         assert_eq!(shifted("Super+X").as_deref(), Some("<Shift><Super>x"));
         assert_eq!(shifted("Alt+Shift+D"), None, "it has Shift itself");
