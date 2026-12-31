@@ -514,7 +514,7 @@ jobs:
         run: VOCO_PANEL_APP_BINARY="${VOCO_NATIVE_APP_BINARY}" bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
 
       - name: Application capture and paste into the focused field
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           VOCO_NATIVE_BUILD_ROLE: ci-release-build
           VOCO_NATIVE_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-native

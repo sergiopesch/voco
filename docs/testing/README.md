@@ -108,7 +108,7 @@ against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application`
 runs in a private X11 session with a PulseAudio fixture. The fixture's source
 carries a PipeWire serial, as every source of PipeWire's PulseAudio service
 does, so VOCO's own recorder captures, and each case fails if another did. It
-has fifteen cases:
+has sixteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -209,7 +209,8 @@ has fifteen cases:
   must stay in the tray.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
-fails every dictation case; the two launch cases don't dictate.
+fails every dictation case; `layout-change` and the two launch cases don't
+dictate.
 `--browser-application` runs a short recording and, with
 `VOCO_BROWSER_LONG_CAPTURE=1`, a long one.
 
