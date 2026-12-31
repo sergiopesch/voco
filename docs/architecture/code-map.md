@@ -35,7 +35,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `login_start.rs` — The XDG autostart entry `voco-login.desktop` that starts the packages or the snap at login, kept in step with `startAtLogin` once setup is complete. It also says where the entry starts nothing, in Sway and Hyprland, so Settings and setup give the line to add to their configuration.
 - `update_install.rs` — Install update's commands: where it's offered, the download, verification, `pkexec` helper run and restart, reported as `voco:update-install` events.
 - `update_download.rs` — Install update's download: release asset addresses, the redirect allowlist, size limits and cancelling, with libsoup.
-- `update_verify.rs` — Checks shared with the root helper: the release key's signature, the signed manifest, SHA-256 and package identity.
+- `update_verify.rs` — Shared with the root helper: which package this installation takes, and the checks of the release key's signature, the signed manifest, SHA-256 and package identity.
 - `bin/voco-update-helper.rs` — The root helper `pkexec` runs: copies the download out of the user's reach, verifies it again, installs it with APT or DNF and checks the result.
 - `crash_recovery.rs` — Text-only crash journal and the Review store.
 - `tray.rs` — Tray icon, menu, status line and meter animation.

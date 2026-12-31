@@ -755,9 +755,10 @@ the installed VOCO starts, for an install that a quit or a crash interrupted.
 `cancel_update_install` cancels the `gio::Cancellable` under a waiting read,
 and counts until the password prompt: a Cancel chosen while the release is
 checked, or waits for a dictation, stops the install too, and from the prompt on
-it is refused. `update_verify.rs` holds the checks shared with the root helper:
-the `gpgv` signature by the release key's fingerprint, the signed manifest, the
-SHA-256 and the package's identity.
+it is refused. `update_verify.rs` holds what is shared with the root helper:
+which package this installation takes, and the checks of the `gpgv` signature by
+the release key's fingerprint, the signed manifest, the SHA-256 and the
+package's identity.
 
 `speech_stream` passes every recognition `start` through a gate in
 `update_install.rs`, which remembers the open session until its `finish` or

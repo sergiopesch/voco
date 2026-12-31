@@ -8,7 +8,7 @@
 //! included: once the prompt is up, the system owns what happens.
 
 use crate::update_download::{self, Cancel, DownloadError, Progress};
-use crate::update_verify::{self, PackageKind, VerifyError, Version};
+use crate::update_verify::{self, package_kind, PackageKind, VerifyError, Version};
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
@@ -329,18 +329,6 @@ pub(crate) fn from_the_package(executable: Option<&Path>) -> bool {
         .is_some_and(|path| path.strip_suffix(" (deleted)").unwrap_or(path) == INSTALLED_APP)
 }
 
-/// The guided installer's choice, as the helper makes it.
-pub fn package_kind() -> Option<PackageKind> {
-    let present = |path: &str| Path::new(path).is_file();
-    if present("/usr/bin/apt-get") && present("/usr/bin/dpkg-query") {
-        Some(PackageKind::Deb)
-    } else if present("/usr/bin/dnf") && present("/usr/bin/rpm") {
-        Some(PackageKind::Rpm)
-    } else {
-        None
-    }
-}
-
 /// Only a newer release than this one is ever downloaded.
 pub fn target_version(requested: &str, current: &str) -> Result<Version, &'static str> {
     let version = Version::parse(requested).ok_or("That isn't a VOCO release version.")?;
@@ -360,8 +348,9 @@ pub struct Availability {
     pub reason: Option<&'static str>,
 }
 
-/// Whether Settings offers Install update on this installation.
-#[tauri::command]
+/// Whether Settings offers Install update on this installation. Off the GTK
+/// main thread: `package_kind` can ask two package databases.
+#[tauri::command(async)]
 pub fn update_install_availability() -> Availability {
     let executable = std::env::current_exe().ok();
     let reason = unavailable_reason(

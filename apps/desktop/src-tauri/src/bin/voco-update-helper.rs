@@ -86,7 +86,8 @@ fn run(arguments: Vec<std::ffi::OsString>) -> Outcome {
     if !folder.is_absolute() {
         return Err(refuse("the download folder must be an absolute path"));
     }
-    let kind = package_kind().ok_or_else(|| refuse("this system has neither APT nor DNF"))?;
+    let kind = update_verify::package_kind()
+        .ok_or_else(|| refuse("this system has neither APT nor DNF"))?;
     // A release older than or equal to the installed one is never installed, so
     // an old signed release can't be put back over a newer one.
     match installed_version(kind) {
@@ -146,19 +147,6 @@ fn run(arguments: Vec<std::ffi::OsString>) -> Outcome {
     }
 }
 
-/// The guided installer's choice: APT where it and dpkg-query exist,
-/// otherwise DNF with rpm.
-fn package_kind() -> Option<PackageKind> {
-    let present = |path: &str| Path::new(path).is_file();
-    if present("/usr/bin/apt-get") && present("/usr/bin/dpkg-query") {
-        Some(PackageKind::Deb)
-    } else if present("/usr/bin/dnf") && present("/usr/bin/rpm") {
-        Some(PackageKind::Rpm)
-    } else {
-        None
-    }
-}
-
 fn system_command(program: &str) -> Command {
     let mut command = Command::new(program);
     command
@@ -178,34 +166,10 @@ enum Installed {
 
 /// The installed VOCO's version, as the package manager reports it.
 fn installed_version(kind: PackageKind) -> Installed {
-    match installed_text(kind) {
+    match update_verify::installed_text(kind) {
         Some(text) => Version::parse(&text).map_or(Installed::Other, Installed::Release),
         None => Installed::Missing,
     }
-}
-
-fn installed_text(kind: PackageKind) -> Option<String> {
-    let output = match kind {
-        PackageKind::Deb => system_command("/usr/bin/dpkg-query")
-            .args([
-                "--show",
-                "--showformat=${db:Status-Abbrev} ${Version}",
-                "--",
-                "voco",
-            ])
-            .stderr(Stdio::null())
-            .output(),
-        PackageKind::Rpm => system_command("/usr/bin/rpm")
-            .args(["--query", "--queryformat=ii %{VERSION}", "--", "voco"])
-            .stderr(Stdio::null())
-            .output(),
-    }
-    .ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    // dpkg's "ii " is an installed package; anything else, such as one removed
-    // with its configuration kept, isn't.
-    let version = text.trim_end().strip_prefix("ii ")?.trim();
-    (output.status.success() && !version.is_empty()).then(|| version.to_string())
 }
 
 /// Exactly `apt-get install` or `dnf install` on the staged copy. APT waits up
