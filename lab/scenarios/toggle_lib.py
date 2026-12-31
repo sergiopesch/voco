@@ -153,6 +153,31 @@ def keyboard_keeps_up(n=40, interval=.03):
     return L.check(f"the lab's keyboard delivers {n} taps {int(interval * 1000)} ms apart", got == "a" * n, repr(got))
 
 
+def open_focus_terminal():
+    """The desktop's own terminal on a program that logs what it gets and when its window gets and loses the keyboard."""
+    L.me("rm -f /tmp/lab-term.jsonl"); t, run = L.terminal_command("python3 /home/tester/guest/toggle_term.py")
+    if not run: return L.check("a terminal to test in", False, t)
+    L.app(run, "lab-term"); L.wait("terminal", lambda: L.me("pgrep -f guest/toggle_term.p[y]")[0] == 0, 30); time.sleep(3); L.q.click(640, 420); time.sleep(.6)
+    L.focused(L.terminal_text, t); return t
+def close_focus_terminal(): L.me("pkill -f guest/toggle_term.p[y]; systemctl --user stop lab-term 2>/dev/null; true"); time.sleep(1)
+
+
+def clock():
+    """What to add to the lab's time.monotonic() for the computer's own wall clock, to a few milliseconds."""
+    best = None
+    for _ in range(6):
+        a = time.monotonic(); rc, out = L.sh("date +%s.%N", "tester"); b = time.monotonic()
+        try: at = float(out.split()[-1])
+        except (ValueError, IndexError): continue
+        if best is None or b - a < best[0]: best = (b - a, at - (a + b) / 2)
+    return best[1] if best else 0.0
+
+
+def focus_changes(since, zero):
+    """When the terminal lost (0) and got (1) the keyboard since a wall-clock time, in ms from another."""
+    return [(round((e["w"] - zero) * 1000), e["f"]) for e in L.terminal_events() if "f" in e and e["w"] >= since]
+
+
 def new_text(before):
     text = L.terminal_text()
     return text[len(before):] if text.startswith(before) else text
@@ -332,7 +357,7 @@ except Exception as e:
     print('NO-WATCHER', str(e)[:120]); sys.exit(2)
 seen = []
 for item in items:
-    name, _, path = item.partition('/'); path = '/' + path if path else '/StatusNotifierItem'
+    name, _, path = item.replace('@/', '/').partition('/'); path = '/' + path if path else '/StatusNotifierItem'
     try: props = call(name, path, 'org.freedesktop.DBus.Properties', 'GetAll', GLib.Variant('(s)', ('org.kde.StatusNotifierItem',))).unpack()[0]
     except Exception as e: seen.append((item, str(e)[:60])); continue
     ident = ' '.join(str(props.get(k, '')) for k in ('Id', 'Title', 'IconThemePath', 'IconName'))
@@ -340,6 +365,7 @@ for item in items:
     try: pid = call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', GLib.Variant('(s)', (name,))).unpack()[0]; comm = open(f'/proc/{pid}/comm').read().strip()
     except Exception: comm = ''
     if comm != 'voco' and 'voco' not in ident.lower(): continue
+    if props.get('Status') == 'Passive': print('HIDDEN', item, ident[:80]); sys.exit(3)   # the GNOME panel took its place
     menu = props.get('Menu')
     layout = call(name, menu, 'com.canonical.dbusmenu', 'GetLayout', GLib.Variant('(iias)', (0, -1, []))).unpack()[1]
     found = []

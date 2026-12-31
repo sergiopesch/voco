@@ -65,7 +65,7 @@ def first_words(P):
             name = f"{'waits for the microphone' if patient else 'speaks 0.8 s after the press'}, pressed {delay} s after VOCO's start"
             if patient and not opened:
                 ev = T.events(m); c = T.tally(ev)
-                L.check(f"{name}: the press starts a dictation", T.reached(c) == 0, f"reached={T.reached(c)} {T.line(c)}"); L.ready(90); time.sleep(4); continue
+                L.check(f"{name}: the press starts a dictation", False if T.reached(c) else None, f"reached={T.reached(c)} letters-in-the-app={T.new_text(before).lower().count('x')} {T.line(c)}"); L.ready(90); time.sleep(4); continue
             L.say(L.LONGER); time.sleep(.7); live = L.recording(); T.press()
             got = L.settle(L.terminal_text, before, 30)[len(before):]; time.sleep(1.5); still = L.recording(); e = L.wer(ref, got)
             ev = T.quiet(m, 2.0, 20); c = T.tally(ev)
