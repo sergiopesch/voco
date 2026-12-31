@@ -462,8 +462,10 @@ through the kitty graphics protocol, such as Ghostty, kitty and WezTerm, show
 the microphone as a picture; others draw it in block symbols. Other colour
 terminals at least 64 × 12 get a compact progress view. The installer prints
 plain lines instead when its output isn't a terminal, `NO_COLOR` is set or
-`TERM` is `dumb`. GNOME's reduced-animation setting keeps either view still. On
-Fedora the view steps aside while DNF installs, and DNF shows its own output.
+`TERM` is `dumb`. GNOME's reduced-animation setting keeps either view still.
+Behind either view APT's own messages are in English; plain lines keep them in
+your language. On Fedora the view steps aside while DNF installs, and DNF shows
+its own output.
 You can also choose:
 
 ```bash

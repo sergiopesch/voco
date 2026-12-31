@@ -489,6 +489,30 @@ voco_ui_pause
             self.assertEqual(code,0,output)
             self.assertIn(b'ORDINARY APT: apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- /synthetic.deb',output)
 
+    def test_the_display_stays_whatever_the_persons_language(self):
+        # The display knows dpkg's routine lines by their English text, so a
+        # translated one would end it. APT's own view keeps the language.
+        for route in ('classic','sudo-rs','plain'):
+            with self.subTest(route=route), tempfile.TemporaryDirectory() as folder:
+                root=Path(folder)
+                (root/'sudo').write_text('#!/bin/bash\n[[ "$1" == --version ]] && { echo "$FIXTURE_SUDO"; exit 0; }\n'
+                                         'if [[ "$1" == -v || "$1" == -n ]]; then exit 0; fi\nexec "$@"\n')
+                (root/'apt-get').write_text('''#!/bin/bash
+[[ ! -t 1 ]] && printf 'pmstatus:voco:20:Unpacking voco\n' >&3
+if [[ "$LC_ALL" == C.UTF-8 ]]; then printf 'Unpacking voco (test) ...\n'; else printf 'Entpacken von voco (test) ...\n'; fi
+''')
+                for path in root.iterdir():
+                    path.chmod(0o755)
+                env={**os.environ,'TMPDIR':folder,'PATH':folder+':'+os.environ['PATH'],'TERM':'xterm-256color',
+                     'LANG':'de_DE.UTF-8','LANGUAGE':'de',
+                     'FIXTURE_SUDO':'sudo-rs 0.2.13-0ubuntu1.2' if route=='sudo-rs' else 'Sudo version 1.9.15p5',
+                     'VOCO_INSTALL_PLAIN':'1' if route=='plain' else '0'}
+                env.pop('NO_COLOR',None); env.pop('LC_ALL',None)
+                code,output=terminal(['bash','-c',PREFIX+'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_run_apt /synthetic.deb\n'],env)
+                self.assertEqual(code,0,output.decode(errors='replace'))
+                self.assertNotIn(b'Unpacking voco (test)',output)
+                self.assertEqual(b'Entpacken von voco (test)' in output,route=='plain',output.decode(errors='replace'))
+
     def test_every_apt_run_waits_for_another_programs_lock(self):
         # apt-get, unlike apt, gives up at once while another program, such as an
         # automatic update, holds dpkg's lock, and the verified download is lost.
