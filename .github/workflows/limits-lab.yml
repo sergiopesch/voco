@@ -64,7 +64,7 @@ jobs:
           # The strict snap from the same staged tree, built on this computer. A failure here must not cost the packages.
           sudo snap install snapcraft --classic --channel=9.x/stable || true
           cp "$T"/release/bundle/deb/*_"$V"_amd64.deb /tmp/base.deb
-          if sudo env "PATH=$PATH" VOCO_SNAP_BUILD=destructive python3 scripts/package-nvidia.py /tmp/base.deb /tmp/again.deb --snap "$PWD/out/voco_${V}_amd64.snap"; then
+          if sudo env "PATH=$PATH" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" VOCO_SNAP_BUILD=destructive python3 scripts/package-nvidia.py /tmp/base.deb /tmp/again.deb --snap "$PWD/out/voco_${V}_amd64.snap"; then
             sudo chown -R "$USER" out; echo "SNAP built"
             bash scripts/verify-snap-package.sh "out/voco_${V}_amd64.snap" "$V" "out/voco_${V}_amd64.deb" && echo "VERIFY snap passed" || echo "VERIFY snap FAILED"
           else echo "SNAP build FAILED"; sudo chown -R "$USER" out || true; fi

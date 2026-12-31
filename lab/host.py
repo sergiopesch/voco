@@ -388,6 +388,7 @@ def press(name, seconds=20):
     if PKG == "snap": return click_words(name, seconds)
     rc, out = me(f"python3 ~/guest/ax.py press voco {shlex.quote(name)} {seconds}", seconds + 20); log("press", name, "->", out)
     return rc == 0
+LAST = [0, 0]
 def click_words(name, seconds=25, find=False):
     """Finds a button by its words on the screen, where its program shows AT-SPI nothing, as VOCO's snap does."""
     end, want, said = time.monotonic() + seconds, name.lower().split(), ""
@@ -401,9 +402,11 @@ def click_words(name, seconds=25, find=False):
                 if [r[11].strip().lower() for r in rows[i:i + len(want)]] == want:
                     l, t, w, h = map(int, rows[i][6:10]); x, y = (l + w // 2) * 100 // scale, (t + h // 2) * 100 // scale
                     if find: return x, y
-                    q.click(x, y); log("clicked", name, "at", x, y, "scale", scale); return True
+                    LAST[:] = [x, y]; q.click(x, y); log("clicked", name, "at", x, y, "scale", scale); return True
         time.sleep(1)
-    log("not on the screen:", name, "|", said[:600]); return False
+    log("not on the screen:", name, "|", said[:600])
+    if name == "Finish test" and "listening" in said.lower(): q.click(*LAST); log("clicked where Start test was", *LAST); return True   # white on dark, which the reader misses
+    return False
 def clipboard(): return me("(xclip -o -selection clipboard 2>/dev/null || wl-paste -n 2>/dev/null) | head -c 600", 10)[1]
 def clipboard_bytes(): return int((me("(xclip -o -selection clipboard 2>/dev/null || wl-paste -n 2>/dev/null) | wc -c", 10)[1].split() or ["0"])[-1])
 
@@ -467,6 +470,15 @@ def install_snap():
         subprocess.run(f"cd {W} && rm -rf x && mkdir x && cd x && dpkg-deb --fsys-tarfile {REPO}/out/{DEB} | tar -x ./usr/bin/voco", shell=True, check=True); copy(W / "x/usr/bin/voco", "root@127.0.0.1:/root/voco")
         rc, out = sh("install -m755 /root/voco /var/lib/lab-voco; mount --bind /var/lib/lab-voco $(readlink -f /snap/voco/current)/usr/bin/voco; /usr/lib/snapd/snap-discard-ns voco; snap run --shell voco -c 'sha256sum $SNAP/usr/bin/voco'; sha256sum /root/voco", quiet=False)
         check("this branch's program runs in the store's snap", len(set(re.findall(r"[0-9a-f]{64}", out))) == 1, out)
+        sh(r"""T=$(readlink -f /snap/voco/current)/usr/bin/voco
+cat > /usr/local/sbin/lab-voco <<E
+#!/bin/sh
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do [ -e $T ] && break; sleep 1; done
+mount --bind /var/lib/lab-voco $T
+E
+chmod 755 /usr/local/sbin/lab-voco
+printf '[Unit]\nBefore=display-manager.service\n[Service]\nType=oneshot\nExecStart=/usr/local/sbin/lab-voco\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/lab-voco.service
+systemctl daemon-reload; systemctl enable lab-voco.service""", quiet=False)   # a restart takes the mount away: without this the store's own program ran from then on
     me("rm -rf ~/snap/voco")
 
 
@@ -532,6 +544,8 @@ def ready():
     check("VOCO starts at login", bool(pid), me(f"cat ~/.config/autostart/*oco* {CONFIG}/../autostart/*oco* 2>/dev/null | head -8")[1])
     if not pid: launch(40)
     wait("the speech worker", worker_ready, 60); time.sleep(8)
+    ran = sh("sha256sum /proc/$(pgrep -x voco | head -1)/exe")[1][:64]; mine = subprocess.run(f"cd {W} && rm -rf y && mkdir y && cd y && dpkg-deb --fsys-tarfile {REPO}/out/{DEB} | tar -x ./usr/bin/voco && sha256sum usr/bin/voco", shell=True, capture_output=True, text=True).stdout[:64]
+    check("after a restart, the program that runs is this branch's", ran == mine if PKG != "snap" or not list((REPO / "out").glob("*.snap")) else None, f"runs {ran} built {mine}")
     me("voco --check-desktop-input; echo exit=$?; voco --check-panel; echo exit=$?", quiet=False)
     check("no microphone is open while VOCO is idle", not recording())
 
@@ -794,12 +808,13 @@ def sleeps():
     pid = voco_pid()
     sh("mkdir -p /etc/systemd/sleep.conf.d; printf '[Sleep]\nMemorySleepMode=deep\nSuspendState=mem\n' > /etc/systemd/sleep.conf.d/lab.conf; cat /sys/power/state /sys/power/mem_sleep 2>/dev/null", quiet=False)
     def nap(seconds=20):
-        """logind's own suspend, as a closed lid; QEMU wakes the computer once it has really stopped."""
-        t = time.monotonic(); sh("systemctl suspend", timeout=20)
-        ok = wait("the computer to stop", lambda: q.q("query-status").get("status") == "suspended", 60, 1); time.sleep(seconds)
-        if ok: q.q("system_wakeup")
+        """logind's own suspend, as a closed lid. The kernel's own suspend test freezes every program and thaws them
+        again: QEMU's graphics card doesn't come back from a real one, and then the desktop reads no more keys."""
+        t = time.monotonic(); before = sh("journalctl -k -b --no-pager | grep -c 'PM: suspend exit'")[1].strip()
+        sh(f"echo {seconds} > /sys/module/suspend/parameters/pm_test_delay; echo freezer > /sys/power/pm_test; cat /sys/power/pm_test /sys/module/suspend/parameters/pm_test_delay; systemctl suspend", timeout=20, quiet=False); time.sleep(seconds + 6)
         for u in ("root", "tester"): subprocess.run(SSH + ["-O", "exit", f"{u}@127.0.0.1"], capture_output=True)
         up(120); time.sleep(4); q.chord("shift"); time.sleep(2)
+        ok = sh("journalctl -k -b --no-pager | grep -c 'PM: suspend exit'")[1].strip() != before
         if locked(): unlock()
         leave_overview(); return f"{1 if ok else 0} suspended, back after {time.monotonic() - t:.0f}s"
     if not open_terminal(): return
