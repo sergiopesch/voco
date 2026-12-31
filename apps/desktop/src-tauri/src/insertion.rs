@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
@@ -19,6 +20,11 @@ const READ_TIMEOUT: Duration = Duration::from_millis(300);
 // How long a GNOME paste waits before its keys for Mutter's read of the new
 // CLIPBOARD, which shows the X server has made the copy current.
 const MUTTER_READ_WAIT: Duration = Duration::from_millis(100);
+// How often one paste copies its text: again after another program took a
+// selection between the copy and the keys. A program that takes over every
+// copy, as some clipboard managers do, holds the same text, so after the second
+// copy the keys go out all the same.
+const COPIES: u32 = 2;
 const HELPER_TIMEOUT: Duration = Duration::from_secs(5);
 const MODIFIER_RELEASE_TIMEOUT: Duration = Duration::from_millis(1500);
 const TEXT_MIME: &str = "text/plain;charset=utf-8";
@@ -127,10 +133,18 @@ pub struct InsertionError {
     pub outcome: DeliveryOutcome,
     pub message: String,
     pub clipboard_changed: bool,
-    /// The keyboard held its paste keys back after the copy, having typed
-    /// nothing: the text stays pending, as after a wait for a modifier.
+    /// Why VOCO sent no paste keys though it could have: the text stays
+    /// pending, as after a wait for a modifier.
     #[serde(skip)]
-    pub held_back: bool,
+    pub held_back: Option<HeldBack>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldBack {
+    /// The keyboard sent no Insert, as when a modifier went down under its Shift.
+    Keyboard,
+    /// Another program took a selection after VOCO's copy.
+    Replaced,
 }
 
 impl InsertionError {
@@ -139,7 +153,7 @@ impl InsertionError {
             outcome: DeliveryOutcome::Rejected,
             message: message.into(),
             clipboard_changed: false,
-            held_back: false,
+            held_back: None,
         }
     }
 
@@ -148,7 +162,7 @@ impl InsertionError {
             outcome: DeliveryOutcome::NoMutation,
             message: message.into(),
             clipboard_changed: false,
-            held_back: false,
+            held_back: None,
         }
     }
 
@@ -157,7 +171,7 @@ impl InsertionError {
             outcome: DeliveryOutcome::Uncertain,
             message: message.into(),
             clipboard_changed: false,
-            held_back: false,
+            held_back: None,
         }
     }
 }
@@ -382,11 +396,6 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     let helper = desktop_clipboard_helper();
     let preflight_ms = elapsed_ms(started);
     let settle_ms = settle(last_paste.as_ref());
-    // Behind a locked screen keys would reach the lock screen, not the app,
-    // and on Wayland they reach whichever login owns the seat. Checked after
-    // the waits, just before the copy, and again before keys, on every route.
-    check_session(wayland)?;
-    let mut modifier_wait_ms = 0;
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
     // until the shortcut is released, and VOCO's Shift would turn a shortcut
@@ -401,42 +410,76 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     } else {
         x11_keys_held
     };
-    let before_paste = || {
-        modifier_wait_ms = wait_for_modifier_release(MODIFIER_RELEASE_TIMEOUT, held)?;
+    let modifier_wait_ms = Cell::new(0);
+    // Whether a modifier has been down since the copy.
+    let went_down = Cell::new(false);
+    let keys_free = || {
+        let waited = modifier_wait_ms.get();
+        let left = MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
+        let wait = wait_for_modifier_release(left, || {
+            held().inspect(|&down| went_down.set(went_down.get() || down))
+        })?;
+        modifier_wait_ms.set(waited + wait);
+        // Behind a locked screen keys would reach the lock screen, not the app,
+        // and on Wayland they reach whichever login owns the seat. Checked
+        // after the waits, just before the copy, and again before keys, on
+        // every route.
         check_session(wayland)
     };
-    let mut held = None;
-    let result = match reads_for(preflight.session, helper) {
-        Reads::Told => observed_transaction(helper, payload, before_paste, |owners| {
-            send_paste_keys(keys, Some(owners))
-        }),
-        Reads::Seen => seen_transaction(helper, payload, before_paste, || {
-            send_paste_keys(keys, None).map(|_| ())
-        })
-        .map(|(clipboard_ms, keyboard_ms, helpers)| {
-            held = Some(helpers);
-            (clipboard_ms, keyboard_ms, PasteRead::Unobserved)
-        }),
-        Reads::Unseen => {
-            let (mut clipboard, mut primary) = copy_commands();
-            clipboard_transaction(payload, &mut clipboard, &mut primary, before_paste, || {
-                send_paste_keys(keys, None).map(|_| ())
+    let result = copied_again(|again| {
+        // Before the copy too: while Control is down, the copy the person is
+        // making would replace VOCO's, and the keys would paste theirs.
+        keys_free()?;
+        went_down.set(false);
+        match reads_for(preflight.session, helper) {
+            Reads::Told => observed_transaction(helper, payload, keys_free, |owners| {
+                send_paste_keys(keys, Some(owners), again)
             })
-            .map(|(clipboard_ms, keyboard_ms)| (clipboard_ms, keyboard_ms, PasteRead::Unobserved))
+            .map(|(clipboard_ms, keyboard_ms, read)| (clipboard_ms, keyboard_ms, read, None)),
+            Reads::Seen => seen_transaction(helper, payload, keys_free, |owners| {
+                send_paste_keys(keys, Some(owners), again)
+            })
+            .map(|(clipboard_ms, keyboard_ms, helpers)| {
+                (
+                    clipboard_ms,
+                    keyboard_ms,
+                    PasteRead::Unobserved,
+                    Some(helpers),
+                )
+            }),
+            Reads::Unseen => {
+                let (mut clipboard, mut primary) = copy_commands();
+                clipboard_transaction(payload, &mut clipboard, &mut primary, keys_free, || {
+                    // wl-copy doesn't tell VOCO of a newer copy, but one made
+                    // with the keyboard takes a modifier.
+                    if again && went_down.get() {
+                        return Err(replaced());
+                    }
+                    send_paste_keys(keys, None, again).map(|_| ())
+                })
+                .map(|(clipboard_ms, keyboard_ms)| {
+                    (clipboard_ms, keyboard_ms, PasteRead::Unobserved, None)
+                })
+            }
+        }
+    });
+    let cinnamon = crate::is_cinnamon_desktop(&crate::current_desktop());
+    let (clipboard_ms, keyboard_ms, read, held) = match result {
+        Ok(observed) => observed,
+        Err(error) => {
+            // Without a copy the clipboard still holds the last paste's text.
+            if error.clipboard_changed {
+                *last_paste = settle_from(None, None, cinnamon);
+            }
+            return Err(error);
         }
     };
-    let cinnamon = crate::is_cinnamon_desktop(&crate::current_desktop());
-    *last_paste = settle_from(
-        result.as_ref().ok().map(|(_, _, read)| *read),
-        held,
-        cinnamon,
-    );
-    let (clipboard_ms, keyboard_ms, read) = result?;
+    *last_paste = settle_from(Some(read), held, cinnamon);
     Ok(InsertionResult {
         paste_metrics: PasteMetrics {
             preflight_ms,
             settle_ms,
-            modifier_wait_ms,
+            modifier_wait_ms: modifier_wait_ms.get(),
             clipboard_ms,
             keyboard_ms,
             routed_utf8_bytes: routed.len(),
@@ -848,21 +891,65 @@ fn companion_asks_for_voco() -> Option<bool> {
 fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionError {
     match failure {
         crate::panel::CompanionPasteError::NoMutation(message) => InsertionError {
-            held_back: true,
+            held_back: Some(HeldBack::Keyboard),
             ..InsertionError::no_mutation(message)
         },
         crate::panel::CompanionPasteError::Uncertain(message) => InsertionError::uncertain(message),
     }
 }
 
+/// Runs a paste's copy and keys, and again for as long as another program took a
+/// selection in between, at most COPIES times. The argument says whether another
+/// run may follow.
+fn copied_again<T>(
+    mut paste: impl FnMut(bool) -> Result<T, InsertionError>,
+) -> Result<T, InsertionError> {
+    let mut copies = 1;
+    loop {
+        match paste(copies < COPIES) {
+            Err(error) if copies < COPIES && error.held_back == Some(HeldBack::Replaced) => {
+                copies += 1;
+            }
+            result => return result,
+        }
+    }
+}
+
+/// VOCO copies the text again (copied_again).
+fn replaced() -> InsertionError {
+    InsertionError {
+        held_back: Some(HeldBack::Replaced),
+        ..InsertionError::no_mutation(
+            "Something else was copied as VOCO typed, so it sent no paste keys.",
+        )
+    }
+}
+
 /// Shift+Insert through the companion, VOCO's virtual keyboard or the portal
 /// on Wayland, or VOCO's X connection on X11. Returns when the Insert press
-/// went out. `copied` holds the selections where its helpers tell of the
-/// app's read.
+/// went out. `copied` holds the selections where its helpers tell of what
+/// becomes of them; with `only_ours`, no keys go out once another program has
+/// taken one, which the app would then paste.
 fn send_paste_keys(
     keys: PasteKeys,
     copied: Option<&SelectionOwners>,
+    only_ours: bool,
 ) -> Result<Option<Instant>, InsertionError> {
+    let taken = || only_ours && copied.is_some_and(SelectionOwners::lost_a_selection);
+    if taken() {
+        return Err(replaced());
+    }
+    // A keyboard that reads the modifiers just before Insert looks at the
+    // selections with them.
+    let held_back = |message| {
+        if taken() {
+            return replaced();
+        }
+        InsertionError {
+            held_back: Some(HeldBack::Keyboard),
+            ..InsertionError::no_mutation(message)
+        }
+    };
     match keys {
         #[cfg(target_os = "linux")]
         PasteKeys::Companion => crate::panel::companion_paste()
@@ -870,26 +957,24 @@ fn send_paste_keys(
             .map_err(companion_failure),
         #[cfg(target_os = "linux")]
         // The modifiers, read once more just before Insert.
-        PasteKeys::Uinput => {
-            crate::virtual_keyboard::paste(modifiers_held_under_shift, |inserted, wait| {
+        PasteKeys::Uinput => crate::virtual_keyboard::paste(
+            || taken().then_some(true).or_else(modifiers_held_under_shift),
+            |inserted, wait| {
                 if let Some(copied) = copied {
                     copied.wait_app_read(inserted, wait);
                 }
-            })
-            .map(Some)
-            .map_err(|failure| match failure {
-                crate::virtual_keyboard::PasteError::HeldBack(message) => InsertionError {
-                    held_back: true,
-                    ..InsertionError::no_mutation(message)
-                },
-                crate::virtual_keyboard::PasteError::NoMutation(message) => {
-                    InsertionError::no_mutation(message)
-                }
-                crate::virtual_keyboard::PasteError::Uncertain(message) => {
-                    InsertionError::uncertain(message)
-                }
-            })
-        }
+            },
+        )
+        .map(Some)
+        .map_err(|failure| match failure {
+            crate::virtual_keyboard::PasteError::HeldBack(message) => held_back(message),
+            crate::virtual_keyboard::PasteError::NoMutation(message) => {
+                InsertionError::no_mutation(message)
+            }
+            crate::virtual_keyboard::PasteError::Uncertain(message) => {
+                InsertionError::uncertain(message)
+            }
+        }),
         #[cfg(target_os = "linux")]
         // No modifier to read: Hyprland sends the keys under Shift alone.
         PasteKeys::Hyprland => {
@@ -924,10 +1009,7 @@ fn send_paste_keys(
                     crate::portal_keys::PortalPasteError::NoMutation(message) => {
                         InsertionError::no_mutation(message)
                     }
-                    crate::portal_keys::PortalPasteError::HeldBack(message) => InsertionError {
-                        held_back: true,
-                        ..InsertionError::no_mutation(message)
-                    },
+                    crate::portal_keys::PortalPasteError::HeldBack(message) => held_back(message),
                     crate::portal_keys::PortalPasteError::Uncertain(message) => {
                         InsertionError::uncertain(message)
                     }
@@ -936,20 +1018,19 @@ fn send_paste_keys(
         #[cfg(target_os = "linux")]
         // The shortcut's grab and the X server's modifiers, read once more
         // just before Insert.
-        PasteKeys::Xtest => crate::x11_keyboard::paste(x11_shortcut_held)
-            .map(Some)
-            .map_err(|failure| match failure {
-                crate::x11_keyboard::PasteError::NoMutation(message) => {
-                    InsertionError::no_mutation(message)
-                }
-                crate::x11_keyboard::PasteError::HeldBack(message) => InsertionError {
-                    held_back: true,
-                    ..InsertionError::no_mutation(message)
-                },
-                crate::x11_keyboard::PasteError::Uncertain(message) => {
-                    InsertionError::uncertain(message)
-                }
-            }),
+        PasteKeys::Xtest => {
+            crate::x11_keyboard::paste(|| any_held(Some(taken()), x11_shortcut_held()))
+                .map(Some)
+                .map_err(|failure| match failure {
+                    crate::x11_keyboard::PasteError::NoMutation(message) => {
+                        InsertionError::no_mutation(message)
+                    }
+                    crate::x11_keyboard::PasteError::HeldBack(message) => held_back(message),
+                    crate::x11_keyboard::PasteError::Uncertain(message) => {
+                        InsertionError::uncertain(message)
+                    }
+                })
+        }
         #[cfg(not(target_os = "linux"))]
         PasteKeys::Companion
         | PasteKeys::Uinput
@@ -1287,7 +1368,7 @@ fn paste_transaction<T>(
         // A keyboard that says it sent no Insert, as one that saw a modifier
         // go down under its Shift does, typed nothing: the text goes again
         // once the modifier is up, as after the wait above.
-        if error.held_back {
+        if error.held_back.is_some() {
             return error;
         }
         // Otherwise the clipboard changed and some key may have gone out. No
@@ -1370,7 +1451,7 @@ fn seen_transaction(
     program: &str,
     text: &str,
     before_paste: impl FnOnce() -> Result<(), InsertionError>,
-    send_keys: impl FnOnce() -> Result<(), InsertionError>,
+    send_keys: impl FnOnce(&SelectionOwners) -> Result<Option<Instant>, InsertionError>,
 ) -> Result<(u64, u64, (SelectionOwners, Instant)), InsertionError> {
     let mut keys_started = Instant::now();
     let transaction = paste_transaction(
@@ -1392,9 +1473,9 @@ fn seen_transaction(
             Ok(owners)
         },
         before_paste,
-        |_| {
+        |owners| {
             keys_started = Instant::now();
-            send_keys().map(|()| None)
+            send_keys(owners)
         },
     )?;
     Ok((
@@ -1425,7 +1506,7 @@ fn owner_error(error: OwnerError, primary_changed: bool) -> InsertionError {
                 "{message} Text may have been partially delivered; automatic retry was stopped."
             ),
             clipboard_changed: true,
-            held_back: false,
+            held_back: None,
         },
     }
 }
@@ -1433,7 +1514,6 @@ fn owner_error(error: OwnerError, primary_changed: bool) -> InsertionError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     #[test]
     fn the_snap_names_what_it_needs_to_type_on_wayland() {
@@ -1927,7 +2007,8 @@ mod tests {
         .map(|_| ())
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
-        assert!(error.clipboard_changed && error.held_back);
+        assert!(error.clipboard_changed);
+        assert_eq!(error.held_back, Some(HeldBack::Keyboard));
         assert_eq!(
             error.message,
             "Keyboard modifiers are held; no paste keys were sent."
@@ -1956,7 +2037,7 @@ mod tests {
             || Ok(()),
             |_| {
                 Err(InsertionError {
-                    held_back: true,
+                    held_back: Some(HeldBack::Keyboard),
                     ..InsertionError::no_mutation("A modifier key went down.")
                 })
             },
@@ -2405,9 +2486,9 @@ mod tests {
             program.to_str().unwrap(),
             "Synthetic phrase.",
             || Ok(()),
-            || {
+            |_| {
                 keys();
-                Ok(())
+                Ok(None)
             },
         )
         .unwrap();
@@ -2487,7 +2568,7 @@ mod tests {
                     served_once(&program);
                     Ok(())
                 },
-                || Ok(()),
+                |_| Ok(None),
             )
             .unwrap();
             settle_from(Some(PasteRead::Unobserved), Some(helpers), false)
@@ -2517,13 +2598,73 @@ mod tests {
         assert!(elapsed < Duration::from_millis(250), "{elapsed:?}");
     }
 
+    /// The runs of a paste whose selections another program takes before the
+    /// keys: once, as a person's copy does, or each time.
+    fn runs_while_taken(name: &str, each_time: bool) -> (u32, Option<HeldBack>, String) {
+        let program = fake_xclip(name);
+        let _folder = Folder::of(&program);
+        let runs = Cell::new(0);
+        let error = copied_again(|again| {
+            runs.set(runs.get() + 1);
+            seen_transaction(
+                program.to_str().unwrap(),
+                "Synthetic phrase.",
+                || {
+                    if each_time || runs.get() == 1 {
+                        release(&program);
+                    }
+                    Ok(())
+                },
+                |owners| {
+                    let deadline = Instant::now() + Duration::from_secs(5);
+                    while program.with_file_name("clipboard.clear").exists()
+                        && !owners.lost_a_selection()
+                        && Instant::now() < deadline
+                    {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    for selection in ["clipboard", "primary"] {
+                        let _ = std::fs::remove_file(
+                            program.with_file_name(format!("{selection}.clear")),
+                        );
+                    }
+                    // No companion asks this process for work, so the keys
+                    // themselves go nowhere.
+                    send_paste_keys(PasteKeys::Companion, Some(owners), again)
+                },
+            )
+        })
+        .err()
+        .unwrap();
+        let copies = std::fs::read_to_string(program.with_file_name("order")).unwrap();
+        release(&program);
+        (runs.get(), error.held_back, copies)
+    }
+
+    #[test]
+    fn a_copy_the_person_makes_before_the_keys_never_goes_out_in_place_of_the_words() {
+        let (runs, held_back, copies) = runs_while_taken("persons-copy", false);
+        assert_eq!(runs, 2);
+        // The second run got as far as the keys, with both selections VOCO's.
+        assert_eq!(held_back, Some(HeldBack::Keyboard));
+        assert_eq!(copies, "clipboard\nprimary\nclipboard\nprimary\n");
+    }
+
+    #[test]
+    fn a_program_that_takes_every_copy_over_never_stops_a_paste() {
+        let (runs, held_back, copies) = runs_while_taken("taken-over", true);
+        assert_eq!(runs, COPIES);
+        assert_eq!(held_back, Some(HeldBack::Keyboard));
+        assert_eq!(copies, "clipboard\nprimary\nclipboard\nprimary\n");
+    }
+
     #[test]
     fn an_x11_clipboard_helper_that_never_starts_is_no_mutation() {
         let error = seen_transaction(
             "/nonexistent/voco-test-xclip",
             "text",
             || panic!("no checks run after a failed copy"),
-            || panic!("no keys are sent after a failed copy"),
+            |_| panic!("no keys are sent after a failed copy"),
         )
         .err()
         .unwrap();

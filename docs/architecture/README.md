@@ -250,8 +250,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
    told from the app's, and a read only lengthens the wait. Where xclip can't
    tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
-4. Just before the copy it checks that the screen isn't locked and the session
-   is still active, and again just before the keys. It copies the text to
+4. Just before the copy it waits for held modifiers (step 5) and checks that
+   the screen isn't locked and the session is still active, and does both again
+   just before the keys. It copies the text to
    CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
    failure there only logs a warning. On GNOME Wayland and on X11 the helpers
    are xclip in the foreground (`selection_owner.rs`), which report each request
@@ -268,7 +269,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    built from later source, names no request until it has answered one and
    counts those queries too: its answers show that CLIPBOARD has switched, and
    VOCO takes none of them for an app's read.
-5. It waits up to 1.5 seconds for the shortcut's modifier keys to be released.
+5. It waits up to 1.5 seconds in all, before and after the copy, for the
+   shortcut's modifier keys to be released.
    On Wayland it reads evdev, or asks the GNOME companion with a `modifiers`
    request, or, on KDE Plasma from 6.3, asks KWin (`kwin_keystate.rs`);
    unknown state doesn't block. Where none answers, a desktop
@@ -288,7 +290,11 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    virtual keyboard and XTEST read the modifiers once more just before Insert
    and send none with one down, so the text stays pending; Hyprland and Sway
    send under Shift alone, so they read none. Toolkits paste CLIPBOARD and
-   terminals paste PRIMARY.
+   terminals paste PRIMARY. If somebody else copied something since step 4, no
+   keys go out and VOCO copies its text again, once: an xclip helper exits when
+   it loses its selection, and VOCO looks before the keys and, with XTEST and
+   the virtual keyboard, again just before Insert. `wl-copy` tells of no loss,
+   so there VOCO copies again when a modifier was down after the copy.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
    keyboard that sent it reports, for the app to read the paste. Mutter's clipboard
    manager reads each new CLIPBOARD once, right after the copy. When that read

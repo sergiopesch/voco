@@ -321,6 +321,14 @@ impl SelectionOwners {
         }
     }
 
+    /// Whether another program has taken a selection these helpers held: a
+    /// helper that loses its selection exits.
+    pub(crate) fn lost_a_selection(&self) -> bool {
+        self.progress()
+            .iter()
+            .any(|progress| progress.owned && progress.finished)
+    }
+
     /// The first read either helper answered after `inserted`, the Insert
     /// press, waiting up to `timeout` from then. A helper whose counts include
     /// TARGETS queries tells of no read, and nothing waits for one.

@@ -409,7 +409,19 @@ and the update check. [The snap](#the-snap) lists its rules.
   a read: each of its pastes is followed by the 150 ms wait alone, on GNOME
   Wayland and on X11. Waiting for request 1 from an xclip that never names it
   timed out every copy after 5 s, and nothing was typed on Fedora.
-- Wayland paste keys are raw key events, so wait at most 1.5 s for the shortcut's
+- Never paste what somebody else copied. The person's Ctrl+C while VOCO typed
+  replaced VOCO's copy, and Shift+Insert then pasted theirs in place of the
+  words. So the wait for modifiers (below) comes before the copy too, since a
+  Control that is down means a copy on its way, and an xclip helper that lost its
+  selection by the keys, or by the look just before Insert that XTEST and the
+  virtual keyboard take, gets no Insert: VOCO copies again, once (`COPIES`). The
+  second time the keys go out regardless, as some clipboard managers take over
+  every copy with the same text. `wl-copy` tells of no loss, so there VOCO copies
+  again when a modifier was down after the copy. A copy made after that look,
+  before the app reads, still lands in place of the words. With the companion
+  the earlier wait costs one more of its answers, about 5 ms a paste.
+- Wayland paste keys are raw key events, so wait at most 1.5 s, before and after
+  the copy together, for the shortcut's
   modifiers to be released (evdev, else the companion's modifier check, else
   KWin's, below). Unknown
   state doesn't block; a timeout sends no keys. Outside the snap, where neither
