@@ -79,6 +79,8 @@ impl Worker {
         // Observe natural exit before Drop terminates a stuck worker. Missing
         // status means the process has not exited yet, never a successful exit.
         let status = self.child.try_wait().ok().flatten();
+        // The person reads what it means instead (plainFailure.ts).
+        log::warn!("Speech worker failed ({stage}): {error}");
         crate::performance::speech_worker_failure(stage, error, status);
     }
 

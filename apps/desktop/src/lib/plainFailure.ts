@@ -35,6 +35,15 @@ const MICROPHONE_FAILURES: Record<string, string[]> = {
 };
 const MICROPHONE_FAILED = "VOCO couldn't record from the microphone. Try again. If it happens again, choose the microphone again in Settings.";
 
+// The speech worker's failures (speech_stream.rs). None says "try again": what
+// follows it in setup does.
+const RECOGNITION_FAILURES: Record<string, string> = {
+  "worker response timed out": "Speech recognition stopped answering. Closing busy programs can help.",
+  "worker warm-up timed out": "Speech recognition took too long to start. Closing busy programs can help.",
+  "worker spawn failed": "VOCO couldn't start its speech recognition. If it happens again, install VOCO again.",
+};
+const RECOGNITION_FAILED = "Speech recognition stopped unexpectedly. If it happens again, restart VOCO.";
+
 /** A failure's message where it was written for a person, which ends as a
  * sentence does. The recorder's codes and internal errors never do. */
 function written(message: string): string | null {
@@ -47,4 +56,10 @@ export function microphoneFailure(error: unknown): string {
   return written(message)
     ?? Object.entries(MICROPHONE_FAILURES).find(([, reasons]) => reasons.includes(message))?.[0]
     ?? MICROPHONE_FAILED;
+}
+
+/** What a person reads when recognition fails. */
+export function recognitionFailure(error: unknown): string {
+  const message = errorMessage(error);
+  return written(message) ?? RECOGNITION_FAILURES[message] ?? RECOGNITION_FAILED;
 }

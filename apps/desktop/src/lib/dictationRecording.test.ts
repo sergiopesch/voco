@@ -266,9 +266,10 @@ it("ends the dictation at a live recognition failure and notifies once", async (
   // Nothing more will be recognized, so VOCO doesn't go on showing that it
   // listens until someone presses Stop (#353).
   await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
-  expect(h.setError).toHaveBeenLastCalledWith("read-only filesystem.");
+  // In plain words: recognition's own ones stay in the log.
+  expect(h.setError).toHaveBeenLastCalledWith("Speech recognition stopped unexpectedly. If it happens again, restart VOCO.");
   expect(interrupted()).toHaveLength(1);
-  expect(interrupted()[0]![1]).toBe("Nothing was typed. read-only filesystem.");
+  expect(interrupted()[0]![1]).toBe("Nothing was typed. Speech recognition stopped unexpectedly. If it happens again, restart VOCO.");
   // A Stop pressed after it finds nothing to stop.
   await h.stopRecording();
   expect(interrupted()).toHaveLength(1);
@@ -285,7 +286,17 @@ it("copies the words a recognition failure left untyped, then reports the interr
   expect(h.notify.mock.calls.filter(([title]) => title === "Dictation interrupted")).toHaveLength(1);
   expect(h.queue.current).toBeNull();
   expect(h.current.current.phase).toBe("idle");
-  expect(h.setError).toHaveBeenLastCalledWith("worker response timed out.");
+  expect(h.setError).toHaveBeenLastCalledWith("Speech recognition stopped answering. Closing busy programs can help.");
+});
+
+it.each([
+  ["onboarding:test", "Voice test paused: Speech recognition stopped unexpectedly. If it happens again, restart VOCO. Finish test, then try again."],
+  ["words:check", "VOCO couldn't check that: Speech recognition stopped unexpectedly. If it happens again, restart VOCO."],
+])("says in plain words why recognition failed in setup and Say it: %s", async (trigger, words) => {
+  const h = harness();
+  failing.add("speech_stream");
+  await nativeRecording(h, trigger);
+  await vi.waitFor(() => expect(h.setError).toHaveBeenLastCalledWith(words));
 });
 
 it("copies nothing when a recognition failure left every recognized word typed", async () => {

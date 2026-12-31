@@ -25,7 +25,7 @@ import {
 } from "@/lib/dictationSession";
 import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
-import { microphoneFailure } from "@/lib/plainFailure";
+import { microphoneFailure,recognitionFailure } from "@/lib/plainFailure";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
 import type { useStore as appStore } from "@/store/useStore";
 import type { CursorDeliveryState,DesktopPasteStatus,DictationStatus } from "@/types";
@@ -574,8 +574,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         }, (error, kind) => {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
           traceDictationEvent("dictation_desktop_stream_failed").catch(() => {});
-          if (onboardingTest) setError(`Voice test paused: ${sentence(error.message)} Finish test, then try again.`);
-          else if (localTest) setError(`VOCO couldn't check that: ${sentence(error.message)}`);
+          if (onboardingTest) setError(`Voice test paused: ${recognitionFailure(error)} Finish test, then try again.`);
+          else if (localTest) setError(`VOCO couldn't check that: ${recognitionFailure(error)}`);
           else if (sessionRef.current.phase === "recording") {
             if (kind === "delivery") {
               // A delivery failure stops typing; healthy recognition runs through Stop.
@@ -766,7 +766,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // before it are typed or copied; one kept in Review returned above.
       if (failure) {
         queue.cancel();
-        throw failure;
+        throw new Error(recognitionFailure(failure));
       }
       // A desktop dictation that typed all of a finished sentence gets one space
       // after it, pasted on its own as the address bar keeps it, so the next

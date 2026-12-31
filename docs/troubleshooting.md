@@ -239,6 +239,8 @@ the rest of the recording:
 | VOCO can't reach your system's sound server, which stopped or restarted | Start again in a moment. If that doesn't help, sign out and back in. |
 | Recognition fell more than three seconds behind | Close busy programs. Recognition uses up to four processor threads, and one on a computer with two processors, where another busy program is enough to slow it. |
 | Recognition revised words it had already given | Start again. |
+| Speech recognition stopped answering, or took too long to start | Close busy programs, then start again. |
+| Speech recognition stopped unexpectedly | Start again. If it happens again, quit and reopen VOCO. |
 | VOCO's window stopped unexpectedly and has restarted | Start again. What VOCO heard is in [Review](everyday-use.md#review). |
 
 The words VOCO already typed stay in your app. When recognition fell behind

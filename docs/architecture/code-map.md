@@ -163,7 +163,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `browserStreamDelivery.test.ts` — Browser delivery and Stop.
 - `crashRecovery.ts` — `CrashJournal` and the Review commands.
 - `crashRecovery.test.ts` — Journal updates and failures.
-- `plainFailure.ts` — What the person reads for each failure VOCO's own recorder names.
+- `plainFailure.ts` — What the person reads for each failure VOCO's own recorder or the speech worker names.
 - `plainFailure.test.ts` — Every failure the C shim names has plain words.
 - `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit and error text helpers.
 - `dictationRecovery.test.ts` — Recovery helpers.
