@@ -60,6 +60,10 @@ async function enableTab(tab) {
     if (!current() || native !== port || !ready) return;
     if (!/^[a-f0-9]{48}$/.test(response?.documentId || '')) throw new Error('Invalid document identity');
     tabs.set(tab.id, response.documentId);
+    // Chrome reports no tab update when a page crashes or is discarded, only that this port closed.
+    chrome.tabs.connect(tab.id, {frameId: 0}).onDisconnect.addListener(() => {
+      if (tabs.get(tab.id) === response.documentId) invalidateTab(tab.id);
+    });
     await Promise.all([
       chrome.action.setTitle({tabId: tab.id, title: 'VOCO enabled: Alt+Shift+V to dictate; click to disable this tab'}),
       chrome.action.setBadgeText({tabId: tab.id, text: 'ON'}),

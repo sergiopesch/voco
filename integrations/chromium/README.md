@@ -47,13 +47,14 @@ ends delivery when focus leaves the field or the window, when the page changes
 the field's value, selection or caret, when the field or an ancestor is removed
 or changes `type`, `readonly`, `disabled`, `autocomplete`, `data-voco-private`
 or `inert`, and when a handler cancels `beforeinput` or changes the value during
-`input`. Closing or navigating the tab, clicking the button again or losing the
-connection to VOCO stops the recording too. A frame that navigates inside the
-page, or an address the page changes without loading another page, leaves the
-tab on: Chromium reports both like a new page, so `background.js` asks the top
-frame which document it holds and turns the tab off unless the armed one
-answers within a second. While one tab takes dictation, VOCO cancels triggers
-from other tabs.
+`input`. Closing or navigating the tab, a crash of its page, clicking the button
+again or losing the connection to VOCO stops the recording too. Chromium reports
+a crash only by closing the port `background.js` holds to the page. A frame that
+navigates inside the page, or an address the page changes without loading
+another page, leaves the tab on: Chromium reports both like a new page, so
+`background.js` asks the top frame which document it holds and turns the tab off
+unless the armed one answers within a second. While one tab takes dictation,
+VOCO cancels triggers from other tabs.
 
 ## Fields it accepts
 

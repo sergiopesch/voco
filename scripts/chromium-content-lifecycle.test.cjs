@@ -34,6 +34,7 @@ function fixture() {
     runtime: {
       sendMessage(message) { messages.push(message); return Promise.resolve(); },
       onMessage: { addListener(listener) { onMessage = listener; } },
+      onConnect: { addListener() {} },
     },
   };
   class MutationObserver {

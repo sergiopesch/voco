@@ -54,15 +54,16 @@ vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),co
 })();
 
 function enableFixture() {
- const injections=[], arms=[], sent=[], titles=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
+ const injections=[], arms=[], sent=[], titles=[], pagePorts=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
  const fixtureChrome={runtime:{connectNative:()=>port,onMessage:listener()},
-  tabs:{sendMessage(tabId,message){sent.push({tabId,message});return message.type==='arm'?new Promise(resolve=>arms.push(resolve)):Promise.resolve({});},onRemoved:listener(),onUpdated:listener()},
+  tabs:{sendMessage(tabId,message){sent.push({tabId,message});return message.type==='arm'?new Promise(resolve=>arms.push(resolve)):Promise.resolve({});},
+   connect(tabId,options){const pagePort={tabId,options,onDisconnect:listener()};pagePorts.push(pagePort);return pagePort;},onRemoved:listener(),onUpdated:listener()},
   action:{onClicked:listener(),setTitle(value){titles.push(value);return Promise.resolve();},setBadgeText:()=>Promise.resolve()},
   scripting:{executeScript:()=>new Promise(resolve=>injections.push(resolve))}};
  const state=vm.createContext({chrome:fixtureChrome,setTimeout,console});
  vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),state);
  vm.runInContext('connect(); ready=true;',state);
- return {state,port,injections,arms,sent,titles,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
+ return {state,port,injections,arms,sent,titles,pagePorts,chrome:fixtureChrome,enable:()=>fixtureChrome.action.onClicked.listeners[0]({id:20})};
 }
 (async()=>{
  {
@@ -108,6 +109,21 @@ function enableFixture() {
   await f.enable();
   f.port.onDisconnect.listeners[0](); f.injections[0]([]); await pending;
   for (const tabId of [20,21]) assert.equal(f.titles.findLast(t=>t.tabId===tabId).title,'Enable VOCO in this tab','a cancelled click, or a tab that was on when VOCO quit, only offers to turn it on');
+ }
+ {
+  // Chrome fires no tab event when a page crashes. It only closes the ports to that page.
+  const f=enableFixture(), crash=pagePorts=>{for (const p of pagePorts) p.onDisconnect.listeners[0]();};
+  const enable=async documentId=>{const pending=f.enable(); f.injections.pop()([]); await new Promise(setImmediate); f.arms.pop()({documentId}); await pending;};
+  await enable('a'.repeat(48));
+  vm.runInContext("routes.set('t'.repeat(48),{created:Date.now(),tabId:20,browserDocumentId:'browser20',documentId:'a'.repeat(48)});",f.state);
+  const first=f.pagePorts.splice(0); crash(first);
+  assert.deepEqual(f.port.sent.filter(m=>m.type!=='hello').map(m=>m.type),['invalidate','stop'],'a crashed page revokes insertion, then stops its recording');
+  assert.equal(vm.runInContext("tabs.has(20) || routes.has('t'.repeat(48))",f.state),false,'a crashed page turns its tab off');
+  assert.equal(f.titles.at(-1).title,'Enable VOCO in this tab');
+  assert.equal(first.every(p=>p.tabId===20&&p.options.frameId===0),true,'only the top frame holds the tab enabled');
+  await enable('b'.repeat(48));
+  crash(first);
+  assert.equal(vm.runInContext('tabs.get(20)',f.state),'b'.repeat(48),'a late crash report about an earlier page cannot turn off a newer authorization');
  }
  console.log('Chromium pending enable lifecycle regressions passed');
 })();

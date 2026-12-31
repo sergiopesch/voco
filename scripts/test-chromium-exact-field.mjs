@@ -133,6 +133,25 @@ try {
       assert.equal(left.enabled, false); assert.equal(left.badge, ''); assert.deepEqual(left.posted.slice(-2), ['invalidate', 'stop']);
     } finally { await worker.evaluate(tabId => { invalidateTab(tabId); ready = false; native = null; }, tabId); }
   });
+  await test('a crashed page stops its recording and turns its tab off', async () => {
+    const crashing = await browser.newPage();
+    try {
+      await crashing.goto(`http://127.0.0.1:${server.address().port}/crash`);
+      const crashTab = await worker.evaluate(async () => {
+        globalThis.testPosted = []; ready = true; native = {postMessage(message) { globalThis.testPosted.push(message.type); }};
+        const tab = (await chrome.tabs.query({})).find(t => t.url?.endsWith('/crash'));
+        await enableTab(tab); return tab.id;
+      });
+      await crashing.locator('#a').focus(); await crashing.keyboard.press('Alt+Shift+v');
+      (await browser.newCDPSession(crashing)).send('Page.crash').catch(() => {});
+      const state = () => worker.evaluate(async tabId => ({enabled: tabs.has(tabId), badge: await chrome.action.getBadgeText({tabId}), posted: globalThis.testPosted}), crashTab);
+      for (let i = 0; i < 100 && (await state()).enabled; i++) await page.waitForTimeout(20);
+      assert.deepEqual(await state(), {enabled: false, badge: '', posted: ['trigger', 'invalidate', 'stop']});
+    } finally {
+      await worker.evaluate(() => { tabs.clear(); routes.clear(); ready = false; native = null; });
+      await crashing.close();
+    }
+  });
   await test('external element replacement invalidates', async () => {
     const t = await claim(); await page.evaluate(() => { const a = document.querySelector('#a'); a.replaceWith(a.cloneNode()); document.querySelector('#a').focus(); });
     assert.equal((await append(t, 'unsafe')).outcome, 'rejected');
