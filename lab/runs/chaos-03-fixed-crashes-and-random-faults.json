@@ -1,0 +1,15 @@
+{
+ "about": "Are the crash faults of rounds 1 and 2 gone, with a rate, and what did their fixes leave? No core dump of any VOCO process (systemd-coredump, Apport, a plain core file); the microphone, the lock and the next start at once; one notice about words in Review; a second start beside a frozen VOCO; keys a killed VOCO left down on X11; a speech model that loads late. New: a storm of random faults at random moments, starts that race, VOCO's input source and Plasma's compositor killed, presses that VOCO refuses while its window loads, and the login after GNOME's Shell failed.",
+ "defaults": {"minutes": 125},
+ "vms": [
+  {"name": "Debian 13 GNOME X11", "distro": "debian13", "session": "x11", "packages": "x11-utils",
+   "scenarios": ["chaos_crash", "chaos_shift", "chaos_term", "chaos_second", "chaos_storm", "chaos_webkit", "chaos_worker", "chaos_helpers", "chaos_ibus", "chaos_login"],
+   "params": {"chaos_crash": {"plain": true, "developer": true}, "chaos_webkit": {"delays": [0.1, 0.6, 1.2], "starts": [1.0], "hearing": ["SEGV", "KILL"]}, "chaos_worker": {"signals": ["SEGV"], "loading": [["rest", 8], ["rest", 35]], "startup": []}, "chaos_storm": {"seed": 13, "rounds": 24, "minutes": 20}, "chaos_helpers": {"shell": true}, "chaos_login": {"signals": ["KILL"]}}},
+  {"name": "Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland",
+   "scenarios": ["chaos_webkit", "chaos_crash", "chaos_second", "chaos_term", "chaos_storm", "chaos_worker", "chaos_voco", "chaos_session", "chaos_helpers", "chaos_login"],
+   "params": {"chaos_crash": {"times": 2, "webs": 1}, "chaos_term": {"times": 2, "stops": 2}, "chaos_worker": {"signals": [], "stops": [["KILL", 0.15], ["SEGV", 0.1]], "frozen": false, "startup": []}, "chaos_storm": {"seed": 26, "rounds": 24, "minutes": 20}, "chaos_voco": {"uinput": true, "signals": [], "stops": [0.15, 0.3], "shift": ["KILL", "KILL", "STOP"], "startup": [], "frozen": false, "thirty": 0}, "chaos_login": {"signals": ["TERM"]}}},
+  {"name": "Fedora 44 KDE Plasma Wayland", "distro": "fedora44", "session": "wayland", "desktop": "kde",
+   "scenarios": ["chaos_crash", "chaos_voco", "chaos_term", "chaos_second", "chaos_storm", "chaos_worker", "chaos_compositor", "chaos_helpers", "chaos_webkit", "chaos_login"],
+   "params": {"chaos_term": {"times": 2, "stops": 2}, "chaos_worker": {"signals": ["KILL"], "loading": [["rest", 8], ["start", 20], ["rest", 75]], "stops": [["KILL", 0], ["KILL", 0.4], ["ABRT", 0.3]]}, "chaos_storm": {"seed": 44, "rounds": 24, "minutes": 20}, "chaos_webkit": {"delays": [0.3, 0.9, 1.5], "starts": [1.0], "hearing": ["SEGV"], "net": false}}}
+ ]
+}
