@@ -603,7 +603,9 @@ taught versions that clash with the list are dropped. If the file doesn't
 exist, VOCO copies `$XDG_CONFIG_HOME/voice/config.json` when present. When the
 file can't be read, the recovery panel offers Retry, Open and Reset, and the
 copy never replaces it. Only Reset keeps a backup copy, and it deletes
-`config.json.last` and the backups of earlier resets.
+`config.json.last` and the backups of earlier resets. Dictation is paused
+while the panel shows: a shortcut pressed then starts nothing, neither at
+once nor when the settings load again.
 
 ## Start at login
 

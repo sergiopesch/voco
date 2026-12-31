@@ -1622,6 +1622,7 @@ fn renderer_not_ready() {
 /// and its capture and Chromium exact-field session end.
 fn renderer_replaced(app: &tauri::AppHandle) {
     renderer_not_ready();
+    drop_toggle_behind_unreadable_settings(&PENDING_TOGGLE_BACKEND, tray::settings_unreadable(app));
     // Journal writes from the previous renderer become stale.
     let epoch = RENDERER_EPOCH.fetch_add(1, Ordering::SeqCst) + 1;
     if let Err(error) = crash_recovery::renderer_restarted(epoch) {
@@ -1917,6 +1918,23 @@ fn take_pending_toggle(pending: &Mutex<Option<String>>, locked: bool) -> Option<
         return None;
     }
     Some(backend_used)
+}
+
+/// The window being replaced had paused dictation over settings it couldn't
+/// read, so a toggle pressed behind it waited for no renderer. It is dropped:
+/// the window that loads the repaired settings, minutes or hours after the
+/// press, would otherwise start a dictation by itself.
+fn drop_toggle_behind_unreadable_settings(pending: &Mutex<Option<String>>, unreadable: bool) {
+    if !unreadable {
+        return;
+    }
+    let Ok(mut pending_backend) = pending.lock() else {
+        error!("Failed to lock pending toggle state");
+        return;
+    };
+    if let Some(backend_used) = pending_backend.take() {
+        trace_hotkey_event("pending_toggle_dropped_settings", Some(&backend_used));
+    }
 }
 
 fn replay_pending_toggle(app_handle: &tauri::AppHandle) {
@@ -3231,6 +3249,25 @@ mod tests {
             Some("evdev")
         );
         assert_eq!(take_pending_toggle(&pending, false), None);
+    }
+
+    #[test]
+    fn a_toggle_pressed_behind_unreadable_settings_starts_nothing_once_they_are_repaired() {
+        // Pressed while the window showed its recovery panel and never said
+        // it was ready, so the toggle waits.
+        let pending = Mutex::new(Some("evdev".to_string()));
+        // The person repairs the settings, whenever, and the window loads again.
+        drop_toggle_behind_unreadable_settings(&pending, true);
+        // That window is ready: no dictation starts by itself.
+        assert_eq!(take_pending_toggle(&pending, false), None);
+        // A press while a window whose settings were read loads again, as
+        // after its web process crashed, still waits for the next renderer.
+        *pending.lock().unwrap() = Some("evdev".to_string());
+        drop_toggle_behind_unreadable_settings(&pending, false);
+        assert_eq!(
+            take_pending_toggle(&pending, false).as_deref(),
+            Some("evdev")
+        );
     }
 
     #[test]

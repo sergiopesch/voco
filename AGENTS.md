@@ -1119,7 +1119,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   refused reload: toggles wait for the next renderer, the active entry moves to
   Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
-  window loads.
+  window loads. A toggle pressed behind a window that showed the recovery
+  panel for unreadable settings waited for no renderer, since that window
+  pauses dictation and never says it is ready: it is dropped when the window
+  is replaced, or the one that loads the repaired settings would start a
+  dictation by itself, long after the press.
 - The journal is owner-only, bounded, local and text only, never audio. Keep
   earlier entries until the user discards them: at most five, the oldest evicted
   by a sixth. Without a checkpoint dictation continues and notifies.

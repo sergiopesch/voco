@@ -146,6 +146,16 @@ pub fn dictation_active(app: &tauri::AppHandle) -> bool {
     })
 }
 
+/// Whether the renderer last reported settings it couldn't read, which pause
+/// dictation until they are fixed in its window.
+pub fn settings_unreadable(app: &tauri::AppHandle) -> bool {
+    app.try_state::<TrayMutex>().is_some_and(|state| {
+        state
+            .lock()
+            .is_ok_and(|state| state.runtime.configuration_error)
+    })
+}
+
 /// Desktop-input diagnostics arrive after the runtime initializes. Until then an
 /// empty setup state is unknown, not missing setup, so the launch presentation
 /// holds instead of flashing a setup warning. It never gates Start.
