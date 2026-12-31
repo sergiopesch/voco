@@ -50,7 +50,9 @@ that differs; `npm run rehearse:release` checks the installer's tag.
 
 - Write `docs/releases/<version>.md`: what's new, how to upgrade, and known
   limits. The GitHub release links to this file at the tag, and the assembler
-  stops without it.
+  stops without it. If `integrations/chromium/background.js` changed, its
+  upgrade steps tell people with the Chromium extension to choose **Reload** at
+  `chrome://extensions`: Chromium runs the earlier file until they do.
 - Add a `## [<version>] - <date>` section at the top of [CHANGELOG.md](../CHANGELOG.md),
   with its compare link at the bottom.
 - Put a `<release version="<version>" date="<date>">` element with a short

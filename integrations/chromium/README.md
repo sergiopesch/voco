@@ -128,6 +128,11 @@ the window and holds each Stop until the window acknowledges it.
 
 - It isn't in the Chrome Web Store. Browsers that read native messaging hosts
   from other folders can't reach VOCO, and one browser profile connects at a time.
+- After an upgrade Chromium goes on running the `background.js` it has stored,
+  through browser restarts and whatever version the manifest gives, until the
+  person reloads the extension at `chrome://extensions`. It reads `content.js`
+  from the folder each time, so a new one must work with an earlier
+  `background.js`.
 - `beforeinput` and `input` are untrusted events, so editors that need trusted
   events or rich text don't work, and undo may not remove dictated text.
 - The page can read what VOCO writes, as it can read typing, and eligibility

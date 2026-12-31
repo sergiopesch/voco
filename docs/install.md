@@ -377,6 +377,11 @@ program that connects the browser to VOCO.
 2. Choose **Load unpacked** and select `/usr/share/voco/chromium`.
 3. Click the extension's toolbar button in each tab where you want it.
 
+After each upgrade of VOCO, choose **Reload** on the extension's card at
+`chrome://extensions`, then click its toolbar button again in your tabs. Until
+then the browser keeps running part of the earlier extension, even after it
+restarts.
+
 See [Browser fields](everyday-use.md#browser-fields) and the
 [extension guide](../integrations/chromium/README.md).
 
@@ -413,7 +418,8 @@ Your settings are kept. An earlier release that you
 [go back to](#install-a-specific-release) removes the settings it doesn't know,
 such as My words in 2026.0.61, and upgrading again brings them back, unless you
 reset the settings in between. If panel setup asks you to, save your work and
-sign out and back in.
+sign out and back in. If you use the [Chromium extension](#chromium-extension),
+reload it.
 
 ## Remove
 
