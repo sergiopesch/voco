@@ -567,8 +567,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shift is down, sends Insert and tells it no modifier is down. A Hyprland
   configured in Lua reads a dispatch as Lua and refuses the words, and the
   other way round, so VOCO asks in the form that worked last, the words first;
-  one refused in both typed nothing, and that process pastes through uinput
-  from then on. Without an answer the paste is uncertain. In Sway VOCO makes a
+  one refused in both typed nothing, `no-mutation` though the clipboard
+  changed, and that process pastes through uinput from then on, the pending
+  text first. Without an answer the paste is uncertain. In Sway VOCO makes a
   `zwp_virtual_keyboard_v1` keyboard on the seat (`wayland_keyboard.rs`), which
   Sway never groups with another keyboard, so the window is told that
   keyboard's modifiers alone. It takes the seat's keymap only where Shift and
