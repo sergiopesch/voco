@@ -394,6 +394,7 @@ downloaded. The message says which step stopped:
 | `This release has no package for this system yet.` | The release doesn't have this system's package yet. Try again later, or use the installer. |
 | `The download stopped: …` or `GitHub answered the download with status …` | Check your connection, then choose **Try again**. |
 | `The release's signature didn't verify with VOCO's release key.` | Don't install this download. Choose **Try again**; if it repeats, use the installer from the release page, which checks the same signature, and report it. |
+| `Dictation didn't end within 15 minutes` | VOCO installs an update only while you aren't dictating. Finish dictating, then choose **Try again**. |
 | `The password prompt was dismissed` | Choose **Try again** and enter an administrator's password. |
 | `This account isn't allowed to install updates` | Your account isn't an administrator, or the session isn't local and active. Ask an administrator, or run the installer. |
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |

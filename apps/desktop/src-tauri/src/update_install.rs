@@ -4,8 +4,8 @@
 //!
 //! One install runs at a time, on its own thread. The renderer follows it
 //! through `voco:update-install` events and can cancel until the password
-//! prompt, the checks after the download included: once the prompt is up,
-//! the system owns what happens.
+//! prompt, the checks after the download and a wait for dictation to end
+//! included: once the prompt is up, the system owns what happens.
 
 use crate::update_download::{self, Cancel, DownloadError, Progress};
 use crate::update_verify::{self, PackageKind, VerifyError, Version};
@@ -53,6 +53,10 @@ pub enum InstallEvent {
     Verifying {
         version: String,
     },
+    /// Verified; waiting for dictation to end.
+    Waiting {
+        version: String,
+    },
     /// The system's password prompt is up.
     Authorizing {
         version: String,
@@ -80,6 +84,13 @@ pub enum InstallEvent {
 /// the renderer reports dictation, which can lag the start request.
 const FRESH_SESSION: Duration = Duration::from_secs(5);
 
+/// The longest a release that is ready waits for dictation to end. A recording
+/// ends by itself after 10 minutes, and between two dictations the gate
+/// closes, so only one that never ends reaches this.
+const DICTATION_WAIT: Duration = Duration::from_secs(15 * 60);
+/// How often it looks, and so how soon it hears Cancel.
+const DICTATION_POLL: Duration = Duration::from_millis(250);
+
 /// Where Install update stands. `specs/tla/UpdateInstall.tla` models these
 /// stages with the recognition sessions they exclude.
 #[derive(Default)]
@@ -87,7 +98,8 @@ enum Install {
     /// No install is running.
     #[default]
     Idle,
-    /// Downloading the release or checking it. Cancel still stops it.
+    /// Downloading the release, checking it, or waiting for dictation to end.
+    /// Cancel still stops it.
     Fetching(Cancel),
     /// The system's password prompt or the package manager. Nothing cancels
     /// it now, and no recognition starts.
@@ -101,7 +113,7 @@ enum Install {
 /// Why an install didn't go on to the password prompt.
 #[derive(Debug, PartialEq, Eq)]
 enum Unclosed {
-    /// Cancel was chosen while the release was downloaded or checked.
+    /// Cancel was chosen before the prompt.
     Cancelled,
     /// A recognition session may be running.
     Dictating,
@@ -183,7 +195,8 @@ impl Gate {
     /// moments ago; one the renderer abandoned without finishing doesn't
     /// block for ever. Cancel is taken under the same lock that reads it
     /// here, so one that was accepted is never passed over. A refusal leaves
-    /// the install as it is, for `abandon` to end.
+    /// the install as it is: `close_when_quiet` asks again while a dictation
+    /// runs, and `abandon` ends it.
     fn close(&mut self, dictating: bool, now: std::time::Instant) -> Result<(), Unclosed> {
         let Install::Fetching(cancel) = &self.install else {
             return Err(Unclosed::Cancelled);
@@ -224,6 +237,27 @@ impl Gate {
     fn running(&self) -> bool {
         matches!(self.install, Install::Fetching(_) | Install::Installing)
     }
+}
+
+/// Close the gate once no dictation runs: where one does, `waiting` hears it
+/// once and the gate is asked again every `poll`, for at most `patience`.
+/// Cancel still counts while it waits.
+fn close_when_quiet(
+    mut close: impl FnMut() -> Result<(), Unclosed>,
+    waiting: impl FnOnce(),
+    patience: Duration,
+    poll: Duration,
+) -> Result<(), Unclosed> {
+    let mut closed = close();
+    if closed == Err(Unclosed::Dictating) {
+        waiting();
+        let since = std::time::Instant::now();
+        while closed == Err(Unclosed::Dictating) && since.elapsed() < patience {
+            std::thread::sleep(poll);
+            closed = close();
+        }
+    }
+    closed
 }
 
 static GATE: Mutex<Gate> = Mutex::new(Gate {
@@ -363,8 +397,8 @@ pub fn install_update(app: tauri::AppHandle, version: String) -> Result<(), Stri
     Ok(())
 }
 
-/// Stop the download or the checks after it. Once the password prompt is up,
-/// nothing is cancelled. True when the install will stop.
+/// Stop the download, the checks after it or the wait for dictation. Once the
+/// password prompt is up, nothing is cancelled. True when the install will stop.
 #[tauri::command]
 pub fn cancel_update_install() -> bool {
     with_gate(Gate::cancel)
@@ -462,15 +496,32 @@ fn run(app: &tauri::AppHandle, kind: PackageKind, version: Version, cancel: &Can
     }
     // From here nothing is cancelled, the prompt being the system's, and
     // until VOCO exits no recognition may start. A Cancel chosen while the
-    // release was checked still stops the install here.
-    let dictating = crate::tray::dictation_active(app);
-    match with_gate(|gate| gate.close(dictating, std::time::Instant::now())) {
+    // release was checked, or while a dictation holds the install back, still
+    // stops it here.
+    let closed = close_when_quiet(
+        || {
+            let dictating = crate::tray::dictation_active(app);
+            with_gate(|gate| gate.close(dictating, std::time::Instant::now()))
+        },
+        || {
+            emit(
+                app,
+                InstallEvent::Waiting {
+                    version: name.clone(),
+                },
+            )
+        },
+        DICTATION_WAIT,
+        DICTATION_POLL,
+    );
+    match closed {
         Ok(()) => {}
         Err(Unclosed::Cancelled) => return finish(cancelled()),
         Err(Unclosed::Dictating) => {
-            return finish(failed(
-                "A dictation started, so VOCO didn't install the update.".into(),
-            ))
+            return finish(failed(format!(
+                "Dictation didn't end within {} minutes, so VOCO didn't install the update.",
+                DICTATION_WAIT.as_secs() / 60
+            )))
         }
     }
     emit(
@@ -956,6 +1007,76 @@ mod tests {
         gate.start("c", start).unwrap();
         gate.end("other");
         assert_eq!(gate.close(false, start), Err(Unclosed::Dictating));
+    }
+
+    /// `close_when_quiet` on `gate`, with `dictating` naming what the renderer
+    /// reports at each look, by its number. Returns how often it looked and
+    /// how often it said that it waits.
+    fn wait_for_quiet(
+        gate: &mut Gate,
+        patience: Duration,
+        mut dictating: impl FnMut(&mut Gate, u32) -> bool,
+    ) -> (Result<(), Unclosed>, u32, u32) {
+        let (mut looks, mut said) = (0, 0);
+        let closed = close_when_quiet(
+            || {
+                looks += 1;
+                let dictating = dictating(gate, looks);
+                gate.close(dictating, std::time::Instant::now())
+            },
+            || said += 1,
+            patience,
+            Duration::from_millis(1),
+        );
+        (closed, looks, said)
+    }
+
+    #[test]
+    fn a_release_that_is_ready_waits_for_dictation_to_end() {
+        let long = Duration::from_secs(60);
+        // Nobody dictates: the prompt comes at once, and nothing says it waits.
+        let (mut gate, _) = fetching();
+        assert_eq!(
+            wait_for_quiet(&mut gate, long, |_, _| false),
+            (Ok(()), 1, 0)
+        );
+        // A dictation under way as the checks end keeps its download: the
+        // gate closes at the first look that finds none.
+        let (mut gate, _) = fetching();
+        assert_eq!(
+            wait_for_quiet(&mut gate, long, |gate, look| {
+                assert!(gate.running(), "still this install while it waits");
+                assert!(gate.start("a", std::time::Instant::now()).is_ok());
+                gate.end("a");
+                look < 4
+            }),
+            (Ok(()), 4, 1)
+        );
+        assert!(gate.start("b", std::time::Instant::now()).is_err());
+    }
+
+    #[test]
+    fn the_wait_for_dictation_can_be_cancelled_and_ends_by_itself() {
+        let (mut gate, _) = fetching();
+        assert_eq!(
+            wait_for_quiet(&mut gate, Duration::from_secs(60), |gate, look| {
+                if look == 3 {
+                    assert!(gate.cancel(), "Cancel is accepted while it waits");
+                }
+                true
+            }),
+            (Err(Unclosed::Cancelled), 3, 1)
+        );
+        // A dictation that never ends: the install gives up, not installed.
+        let (mut gate, _) = fetching();
+        let started = std::time::Instant::now();
+        let (closed, looks, said) =
+            wait_for_quiet(&mut gate, Duration::from_millis(30), |_, _| true);
+        assert_eq!((closed, said), (Err(Unclosed::Dictating), 1));
+        assert!(looks > 1, "it asked again");
+        assert!(started.elapsed() >= Duration::from_millis(30));
+        gate.abandon();
+        assert!(!gate.running());
     }
 
     #[test]

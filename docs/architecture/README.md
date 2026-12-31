@@ -700,8 +700,9 @@ the check found, refuses one that isn't newer than this build, and refuses
 while the tray state says dictation is starting, recording or processing. One
 install runs at a time, on its own thread, and reports each stage through
 `voco:update-install` events: `downloading` (file, bytes and size),
-`verifying`, `authorizing`, `installing`, `installed`, `restarting`,
-`cancelled` or `failed` with the reason.
+`verifying`, `waiting` while a dictation holds the prompt back, `authorizing`,
+`installing`, `installed`, `restarting`, `cancelled` or `failed` with the
+reason.
 
 `update_download.rs` fetches the three assets with libsoup, the HTTP client
 WebKit already links, following redirects by hand (`allowed_redirect`), with a
@@ -710,18 +711,21 @@ Every ending clears that folder, and `clear_interrupted_install` clears it as
 the installed VOCO starts, for an install that a quit or a crash interrupted.
 `cancel_update_install` cancels the `gio::Cancellable` under a waiting read,
 and counts until the password prompt: a Cancel chosen while the release is
-checked stops the install too, and from the prompt on it is refused. `update_verify.rs` holds the checks shared
-with the root helper: the `gpgv` signature by the release key's fingerprint,
-the signed manifest, the SHA-256 and the package's identity.
+checked, or waits for a dictation, stops the install too, and from the prompt on
+it is refused. `update_verify.rs` holds the checks shared with the root helper:
+the `gpgv` signature by the release key's fingerprint, the signed manifest, the
+SHA-256 and the package's identity.
 
 `speech_stream` passes every recognition `start` through a gate in
 `update_install.rs`, which remembers the open session until its `finish` or
 `cancel`. After verifying, VOCO closes the gate unless the tray reports
 dictation or a session started in the last 5 seconds (the renderer's report can
-lag its start), so from the password prompt until VOCO exits no recognition
-starts; a failure opens it again, unless the package manager had already
-replaced VOCO's program, which VOCO tells by comparing the program that runs
-with the file at its path. The install's stages are one `Install` enum
+lag its start). Refused for either, it keeps the download and asks the gate
+again every 250 ms (`close_when_quiet`), for at most 15 minutes: a recording
+ends by itself after 10. From the password prompt until VOCO exits no
+recognition starts; a failure opens the gate again, unless the package manager
+had already replaced VOCO's program, which VOCO tells by comparing the program
+that runs with the file at its path. The install's stages are one `Install` enum
 behind that gate: idle, fetching, installing and installed. Once installed,
 this VOCO starts no recognition and no other install, also when its restart
 fails, and the same holds after a failure that left the new program on disk. Rust also keeps the last stage it reported,

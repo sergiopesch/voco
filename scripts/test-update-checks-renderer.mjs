@@ -416,6 +416,10 @@ try {
     await page.getByRole('button', { name: 'Cancel' }).click();
     assert.deepEqual((await page.evaluate(() => window.updateCalls)).at(-1), ['cancel_update_install', null]);
     await report({ stage: 'verifying', version: '2026.0.66' });
+    // A dictation under way holds the prompt back, and Cancel still counts.
+    await report({ stage: 'waiting', version: '2026.0.66' });
+    await page.getByText('VOCO 2026.0.66 is ready. VOCO installs it when dictation ends.').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Cancel' }).count(), 1, 'Cancel while the install waits for dictation');
     await report({ stage: 'authorizing', version: '2026.0.66' });
     await page.getByText('Enter your password to install it.').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Cancel' }).count(), 0, 'No Cancel once the password prompt is up');
