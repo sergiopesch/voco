@@ -43,7 +43,9 @@
     armed = false;
     // A focusout may have already revoked delivery; page departure also ends capture.
     invalidate('navigation');
-    if (session && !session.finished) send({type: 'stop', token: session.token});
+    // The session ends here. Back can restore this document with this script's state,
+    // and a session left open would turn every later press into a Stop for it.
+    if (session && !session.finished) { send({type: 'stop', token: session.token}); session.finished = true; }
   }, true);
   for (const name of ['input', 'beforeinput', 'select', 'selectionchange']) document.addEventListener(name, event => {
     if (event === ownEvent) return;
