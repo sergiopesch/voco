@@ -170,7 +170,9 @@ has fifteen cases:
   desktop shortcut runs it for a key held a second and a half, at GNOME's
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
-  apart must start and stop a dictation.
+  apart must start and stop a dictation. In a last dictation, of nothing, the
+  harness gives VOCO's hidden window the keyboard: the window must stay mapped,
+  and give the keyboard back once the dictation ends.
 - **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it
@@ -182,13 +184,15 @@ has fifteen cases:
   alone. It dictates nothing.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
-  itself once it's ready, with no second launch. The harness then tells the
-  popover it has the hidden window's size, as a window manager's answer to
-  VOCO's move does, and the popover must go on telling the X server its own
-  size and no other. Settings, opened from that popover while the harness
-  sends such answers with the popover's size, must keep its own size, stand in
-  the middle of its work area, and accept its minimum size again a second
-  later.
+  itself once it's ready, with no second launch. Escape must hide it, and the
+  hidden window must give the keyboard back then and each time the harness
+  gives it the keyboard again, until the harness insists. After a second
+  launch the harness tells the popover it has the hidden window's size, as a
+  window manager's answer to VOCO's move does, and the popover must go on
+  telling the X server its own size and no other. Settings, opened from that
+  popover while the harness sends such answers with the popover's size, must
+  keep its own size, stand in the middle of its work area, and accept its
+  minimum size again a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray.
 

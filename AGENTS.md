@@ -171,14 +171,20 @@ window that asks for no keyboard: when it has the keyboard as it hides, and
 when the keyboard arrives while it is hidden. GTK writes that zero only when
 focus-on-map changes and a present leaves its own time there, so VOCO writes
 it before each map, and asks for the hidden place again, since a window
-mapped again is placed anew. Never during a dictation, which needs the
-window mapped, and once for each time it hides (`Surface`): a window manager
-that gives it the keyboard all the same is left alone. Never refuse the
-keyboard instead (`accept_focus`): KWin counts a window it asked to take the
-keyboard as the last one activated and ignores that window's own request
-after it, so a popover opened next got no keyboard and never closed when the
-person turned away. The full-app `launcher` case covers the hand-back at
-Escape, where no window manager runs and the X server passes the keyboard on.
+mapped again is placed anew. It does so every time the keyboard arrives:
+Mutter puts the hidden window next in line behind the window in front, and
+gives it the keyboard whenever that one closes. Never during a dictation,
+which needs the window mapped: a keyboard that arrived then is given back when
+the dictation ends (`dictation_ended`), since no event says so again. A window
+manager that focuses every window it maps would give the keyboard straight
+back for ever, so each hand-back is remembered for two seconds, one after
+another, and with three remembered the window is left alone (`step`). Never
+refuse the keyboard instead (`accept_focus`): KWin counts a window it asked to
+take the keyboard as the last one activated and ignores that window's own
+request after it, so a popover opened next got no keyboard and never closed
+when the person turned away. The full-app `launcher` case covers the hand-back at
+Escape and at the arrivals after it, where no window manager runs and the X
+server passes the keyboard on, and `held-command` the one after a dictation.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings

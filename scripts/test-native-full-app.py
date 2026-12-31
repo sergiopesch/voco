@@ -73,7 +73,9 @@ for a key held a second and a half: once, then at GNOME's default repeat, every 
 from 500 ms on. One held key must start one dictation and, after the fixture, another
 held key must stop it, with the words delivered as in delivery. Two single runs half a
 second apart, where a held key's first repeat would come, must then start and stop a
-dictation: a second press is not taken for a repeat (#356).
+dictation: a second press is not taken for a repeat (#356). In a last dictation, of nothing,
+the keyboard comes to VOCO's hidden window, as when the window in front closes: the window
+must stay mapped for the microphone and give the keyboard back once the dictation ends.
 layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
 to and back, then Dvorak and Russian after it. The shortcut must be the key that types d
@@ -87,7 +89,8 @@ tray menu and the Ready popover through AT-SPI.
 launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and this
 process, and must open the Ready popover by itself once it is ready, with no second launch.
 Escape must hide that popover and the hidden window, which stays mapped, must give the
-keyboard back.
+keyboard back. It must do so again each time the keyboard comes back to it, as from Mutter
+when the window in front closes, and leave a window manager that insists alone.
 A window manager's answer that carries the hidden window's size, as its answer to VOCO's
 move does, must leave the popover telling the X server its own size and no other.
 Settings, opened from that popover while such answers carry the popover's size, must keep
@@ -591,6 +594,22 @@ try:
             subprocess.run(['xdotool', 'key', 'Escape'], check=True)
             wait_for(lambda: not popover_shown(), 'Escape to hide the popover', timeout=10)
             wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back', timeout=5)
+            # The keyboard comes back to it whenever the window in front closes, where Mutter keeps the hidden
+            # window next in line. VOCO gave it back only once for each time it hid, and kept it then.
+            hidden_window = popup['window']
+            def give_hidden_window_the_keyboard():
+                subprocess.run(['xdotool', 'windowfocus', hidden_window], check=True)
+            for arrival in ('second', 'third'):
+                give_hidden_window_the_keyboard()
+                wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back the %s time' % arrival, timeout=5)
+            # A window manager that focuses every window it maps would go on for ever: VOCO leaves it alone.
+            for _ in range(10):
+                give_hidden_window_the_keyboard()
+                pump(.2)
+                if voco_has_keyboard():
+                    break
+            else:
+                raise AssertionError('VOCO went on giving the keyboard back to a window manager that insists')
             harness_window = subprocess.check_output(['xdotool', 'search', '--name', '^VOCO private full application acceptance$'], text=True).split()[0]
             subprocess.run(['xdotool', 'windowfocus', '--sync', harness_window], check=True)
             wait_for(lambda: not popover_shown(), 'the popover to close when another window took the keyboard', timeout=10)
@@ -842,6 +861,21 @@ try:
         wait_for(lambda: since(before)['idle'] == 1, 'the second press to stop what the first started', timeout=35)
         seen = since(before)
         assert (seen['received'], seen['emitted'], seen['started'], seen['stopped']) == (2, 2, 1, 1), 'Two presses did not toggle twice: %r' % seen
+        # The keyboard comes to the hidden window during a dictation, which needs the window mapped. No
+        # event follows at the dictation's end, and VOCO kept the keyboard then (window_focus.rs).
+        pump(2.5)
+        hidden_window = max(app_windows('--onlyvisible'), key=lambda w: w['width'] * w['height'])['window']
+        def hidden_window_has_keyboard():
+            return subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip() == hidden_window
+        before = toggles()
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['started'] == 1, 'a dictation of nothing to start')
+        subprocess.run(['xdotool', 'windowfocus', hidden_window], check=True)
+        pump(2.5)
+        assert hidden_window_has_keyboard(), 'VOCO unmapped its window while it dictated'
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['idle'] == 1, 'the dictation of nothing to end', timeout=35)
+        wait_for(lambda: not hidden_window_has_keyboard(), 'the hidden window to give back the keyboard it got during a dictation', timeout=5)
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True

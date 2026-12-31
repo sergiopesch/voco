@@ -472,6 +472,8 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
         return;
     };
 
+    #[cfg(target_os = "linux")]
+    let was_dictating = dictation_is_active(tray_state.runtime.dictation_status);
     if !apply_runtime_snapshot(&mut tray_state.runtime, snapshot) {
         return;
     }
@@ -484,6 +486,10 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
     // included, is done: the snap's typing session closes (AGENTS.md).
     #[cfg(target_os = "linux")]
     crate::portal_keys::note_dictating(dictating);
+    #[cfg(target_os = "linux")]
+    if was_dictating && !dictating {
+        crate::window_focus::dictation_ended(app);
+    }
     // The lockers that tell nobody are looked for only during a dictation.
     #[cfg(target_os = "linux")]
     if dictating {
