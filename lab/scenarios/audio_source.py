@@ -1,6 +1,6 @@
 """The microphone itself changes under VOCO: muted, turned to 0 % and 150 %, suspended, its card's profile switched off
-and over as a Bluetooth headset does, another microphone made the default, a USB microphone plugged in and pulled out
-mid-dictation, and a login with no microphone at all, one being added later."""
+and over as a Bluetooth headset does, and a login with no microphone at all, one being plugged in later (audio_plug
+plugs and pulls microphones)."""
 import re, time
 import vmlib as L
 from scenarios import audio_common as A
@@ -11,19 +11,10 @@ def card():
     out = L.me("timeout 5 pactl list cards")[1]
     for block in out.split("Card #")[1:]:
         name = re.search(r"Name: (\S+)", block); active = re.search(r"Active Profile: (\S+)", block)
-        if not name or "usb" in name[1].lower() or not active: continue
+        if not name or "usb" in name[1].lower() or "aloop" in name[1] or not active: continue
         profiles = re.findall(r"(?m)^\t\t(\S+): .*available: (?:yes|unknown)", block.split("Profiles:")[1].split("Active Profile")[0]) if "Profiles:" in block else []
         return name[1], active[1], [p for p in profiles if "input" in p and p != active[1]]
     return None, None, []
-
-
-def usb_source(seconds=20):
-    """The USB microphone's source, once the sound server lists it."""
-    def find():
-        for line in A.sources().splitlines():
-            f = line.split("\t")
-            if len(f) > 1 and "usb" in f[1].lower() and not f[1].endswith(".monitor"): return f[1]
-    return L.wait("the USB microphone", find, seconds, .5)
 
 
 def no_microphone(P):
@@ -43,11 +34,11 @@ def no_microphone(P):
     # A second press says so again rather than nothing.
     n1 = len(A.notes()); L.toggle(); time.sleep(4); L.check("no microphone at login: a second press says so again", bool(A.said(n1)), A.said(n1)); A.rest()
     L.check("no microphone at login: the refused presses type nothing", L.terminal_text() == before, repr(L.terminal_text()[len(before):]))
-    A.plug_usb(); usb = usb_source(); L.me("pactl list short sources; echo default: $(pactl get-default-source)", quiet=False)
-    if not usb: L.check("no microphone at login: the USB microphone appears", False, A.sources())
-    else:
-        time.sleep(2); A.works("no microphone at login, a USB one plugged in later", mic_no=2)
-        A.unplug_usb(); time.sleep(3)
+    usb = A.cards_ready()
+    if usb:
+        L.me("pactl list short sources; echo default: $(pactl get-default-source)", quiet=False)
+        time.sleep(2); A.works("no microphone at login, a card with one plugged in later", speak=A.card_say)
+        A.unplug(0); time.sleep(3)
     L.me(f"pactl set-card-profile {name} {active}; sleep 2; pactl list short sources; echo default: $(pactl get-default-source)", quiet=False)
     A.server_back(); A.works("no microphone at login, the built-in one switched on later")
 
@@ -75,28 +66,6 @@ def run(P):
         A.safe(A.mid, "twenty volume changes mid-dictation", pa("for i in 1 2 3 4 5 6 7 8 9 10; do pactl set-source-volume @DEFAULT_SOURCE@ 90%; pactl set-source-volume @DEFAULT_SOURCE@ 100%; done"), expect="continues", after=False)
     if on("suspend"):
         A.safe(A.mid, "the microphone suspended mid-dictation", pa(f"pactl suspend-source {src} 1"), expect="either", undo=pa(f"pactl suspend-source {src} 0"))
-    if on("default"):
-        A.plug_usb(); usb = usb_source()
-        L.me("pactl list short sources; echo default: $(pactl get-default-source)", quiet=False)
-        if not usb: L.check("the USB microphone appears", False, A.sources())
-        else:
-            was = A.default_source(); L.log("after plugging in, the default is", was)
-            if was != src: L.me(f"pactl set-default-source {src}"); time.sleep(1)
-            A.safe(A.mid, "another microphone made the default mid-dictation", pa(f"pactl set-default-source {usb}"), expect="continues", after=False)
-            # The next dictation records the new default: words said into the USB microphone arrive, the built-in one's don't.
-            A.works("the default changed to the USB microphone", mic_no=2, name="the next dictation hears the new default")
-            before = L.terminal_text(); L.toggle(); A.wait_mic(True, 8); L.say(L.SHORT, mic=1); time.sleep(.7); L.toggle(); A.wait_mic(False, 9)
-            got = L.settle(L.terminal_text, before, seconds=7)[len(before):]
-            L.check("the default changed to the USB microphone: the old microphone is no longer heard", not L.good(L.reference(L.SHORT), got), repr(got))
-            # Pulled out in the middle of a dictation that records from it.
-            A.safe(A.mid, "the USB microphone pulled out mid-dictation", lambda: A.unplug_usb(), expect="stops", mic_no=2, after=False)
-            time.sleep(2); L.me("pactl list short sources; echo default: $(pactl get-default-source)", quiet=False)
-            A.works("the USB microphone pulled out: the built-in one takes over")
-            # Plugged in and pulled out while a dictation records from the built-in one: nothing to do with it.
-            A.safe(A.mid, "a USB microphone plugged in mid-dictation", lambda: A.plug_usb(), expect="either", after=False)
-            usb_source(); L.me(f"pactl set-default-source {src}"); time.sleep(1.5)
-            A.safe(A.mid, "an unused USB microphone pulled out mid-dictation", lambda: A.unplug_usb(), expect="continues")
-            time.sleep(2)
     if on("profile") and name:
         A.safe(A.mid, "the card's profile switched off mid-dictation", pa(f"pactl set-card-profile {name} off"), expect="stops", undo=lambda: (time.sleep(2), L.me(f"pactl set-card-profile {name} {active}"), time.sleep(2)))
         if others:

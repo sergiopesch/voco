@@ -53,32 +53,41 @@ def log_tail(n=14):
 
 
 # ── The microphone ──────────────────────────────────────────────────────
-def mic():
-    """True while some program records, False while none does, None while the sound server doesn't answer."""
+OWN = re.compile(r'(application\.name|application\.process\.binary|media\.name|node\.name) = "(VOCO|voco|Dictation|[^"]*WebKit[^"]*)"')
+def blocks():
+    """Every recording stream there is, as pactl lists them; None while the sound server doesn't answer. A virtual or an
+    echo-cancelling microphone has a recording stream of its own here, open all the time (round 1 took it for VOCO's)."""
     rc, out = L.me("timeout 4 pactl list source-outputs 2>&1")
-    return None if rc else "Source Output" in out
+    return None if rc else out.split("Source Output #")[1:]
+def mic():
+    """True while VOCO itself records, whatever other programs do; None while the sound server doesn't answer."""
+    b = blocks(); return None if b is None else any(OWN.search(x) for x in b)
+voco_mic = mic
+def any_mic():
+    """True while any program records."""
+    b = blocks(); return None if b is None else bool(b)
 def streams():
     """The recording streams there are, one line each: who records and from what."""
-    rc, out = L.me("timeout 4 pactl list source-outputs 2>&1")
-    if rc: return None
-    return [" ".join(re.findall(r'(?:application\.name|application\.process\.binary|media\.name|node\.name) = "[^"]*"', b)) + " " + " ".join(re.findall(r"(?m)^\s*(?:Source|Sample Specification|Corked): .*$", b)).replace("\t", "") for b in out.split("Source Output #")[1:]]
-def voco_mic():
-    """True while VOCO itself records, whatever other programs do; None while the sound server doesn't answer."""
-    rc, out = L.me("timeout 4 pactl list source-outputs 2>&1")
-    return None if rc else any('application.name = "VOCO"' in b or 'media.name = "Dictation"' in b or "WebKit" in b for b in out.split("Source Output #")[1:])
+    b = blocks()
+    if b is None: return None
+    return [" ".join(re.findall(r'(?:application\.name|application\.process\.binary|media\.name|node\.name) = "[^"]*"', x)) + " " + " ".join(re.findall(r"(?m)^\s*(?:Source|Sample Specification|Corked): .*$", x)).replace("\t", "") for x in b]
+def recorded_source():
+    """The name of the microphone VOCO records from at this moment, or None."""
+    for x in blocks() or []:
+        if OWN.search(x) and (m := re.search(r"(?m)^\s*Source: (\d+)", x)):
+            for line in sources().splitlines():
+                f = line.split("\t")
+                if len(f) > 1 and f[0] == m[1]: return f[1]
+            return m[1]
 def wait_voco(state, seconds=8, step=.25):
-    t = time.monotonic()
-    while time.monotonic() - t < seconds:
-        if voco_mic() is state: return round(time.monotonic() - t, 2)
-        time.sleep(step)
-    return None
-def wait_mic(state, seconds=6, step=.25):
-    """Waits until a microphone stream is open (state True) or none is (False). Returns the seconds it took, or None."""
     t = time.monotonic()
     while time.monotonic() - t < seconds:
         if mic() is state: return round(time.monotonic() - t, 2)
         time.sleep(step)
     return None
+def wait_mic(state, seconds=6, step=.25):
+    """Waits until VOCO's own microphone stream is open (state True) or gone (False). Returns the seconds it took, or None."""
+    return wait_voco(state, seconds, step)
 def rest(seconds=8):
     """Leaves VOCO at rest: a dictation that still runs is stopped with the shortcut."""
     if mic() is not True: return True
@@ -123,14 +132,14 @@ def spoken(ids, seconds):
     return int(len(L.words(L.reference(ids))) * min(1, seconds / duration(ids)))
 
 
-def works(label, mic_no=1, tries=2, name="the next dictation arrives, VOCO not started again"):
+def works(label, mic_no=1, tries=2, name="the next dictation arrives, VOCO not started again", speak=None):
     """A short dictation into the open terminal. The first attempt is the check; a second says whether it was a one-off."""
     rounds = []
     for _ in range(tries):
         before, n0 = L.terminal_text(), len(notes())
         L.toggle(); opened = wait_mic(True, 8)
         if opened is not None:
-            L.say(L.SHORT, mic=mic_no); time.sleep(.7); L.toggle(); wait_mic(False, 8)
+            (speak or (lambda ids: L.say(ids, mic=mic_no)))(L.SHORT); time.sleep(.7); L.toggle(); wait_mic(False, 8)
         got = L.settle(L.terminal_text, before, seconds=9)[len(before):] if opened is not None else ""
         ok = opened is not None and L.good(L.reference(L.SHORT), got)
         rounds.append({"ok": ok, "opened": opened, "got": got, "said": said(n0)})
@@ -154,18 +163,19 @@ def begin():
     return works("after VOCO was started afresh", name="a dictation arrives")
 
 
-def mid(label, event, at=5.0, ids=None, expect="stops", undo=None, mic_no=1, after=True):
+def mid(label, event, at=5.0, ids=None, expect="stops", undo=None, mic_no=1, after=True, speak=None):
     """One dictation of a 15 s clip with an event `at` seconds into the speech.
     expect: 'stops' (VOCO must close the microphone and say so), 'continues' (the dictation must go on and its
     words arrive), 'either' (one or the other, whichever the sound server makes of the event) or 'observe'
-    (only recorded). Returns what happened."""
+    (only recorded). speak(clip id) starts speech by another way than the built-in microphone and returns something
+    with wait(). Returns what happened."""
     ids = ids or L.LONGER; ref = L.reference(ids)
     rest(); pid, n0, before = L.voco_pid(), len(notes()), L.terminal_text()
     L.toggle(); opened = wait_mic(True, 8)
     if opened is None:
         L.check(f"{label}: the dictation started", False, f"said={said(n0)} streams={streams()}"); L.log(log_tail())
         undo and undo(); return None
-    speech = L.play(L.clip(ids[0]), mic_no); time.sleep(at)
+    speech = speak(ids[0]) if speak else L.play(L.clip(ids[0]), mic_no); time.sleep(at)
     seen = L.terminal_text()[len(before):]
     t = time.monotonic(); event(); took = round(time.monotonic() - t, 2)
     closed = wait_mic(False, 12, .3) if expect != "continues" else None
@@ -215,11 +225,13 @@ def armed(cmd, delay):
     L.me(f"nohup sh -c 'sleep {delay:.2f}; {cmd}' >/dev/null 2>&1 &")
 
 
-def race(label, cmd, delays, at="start", undo=None, lead=.45):
+def race(label, cmd, delays, at="start", undo=None, lead=.45, prepare=None):
     """Fires cmd a moment after the press that starts a dictation (at='start') or that stops one (at='stop').
-    Each time VOCO must type the words or say why not, close the microphone, and dictate again."""
+    Each time VOCO must type the words or say why not, close the microphone, and dictate again. prepare() runs before
+    each, undo() after the event."""
     bad, table = [], []
     for d in delays:
+        if prepare: prepare()
         rest(); pid, n0, before = L.voco_pid(), len(notes()), L.terminal_text(); ref = L.reference(L.SHORT)
         if at == "start":
             t = time.monotonic(); armed(cmd, lead + d); time.sleep(max(0, lead - (time.monotonic() - t)))
@@ -253,53 +265,152 @@ def race(label, cmd, delays, at="start", undo=None, lead=.45):
     return table
 
 
-def plug_usb():
-    """Plugs the USB microphone in; QEMU may still be letting go of the last one."""
-    for _ in range(4):
-        try: L.q.plug_usb_mic(); return True
-        except RuntimeError as e: L.log("plug:", e); time.sleep(3)
-    return False
-def unplug_usb():
-    try: L.q.unplug_usb_mic(); return True
-    except RuntimeError as e: L.log("unplug:", e); return False
-
-
 def sox(source, target, *effects):
     """Makes a changed copy of a clip on the runner."""
     subprocess.run(["sox", str(source), str(target), *effects], check=True); return target
 
 
 # ── Microphones inside the computer ─────────────────────────────────────
+FEED = """import sys, time
+fifo, raw, per_second = sys.argv[1], sys.argv[2], int(sys.argv[3])
+data = open(raw, 'rb').read(); step = per_second // 50 // 4 * 4; t = time.monotonic()
+with open(fifo, 'wb', buffering=0) as f:
+    for i in range(0, len(data), step):
+        f.write(data[i:i + step]); t += step / per_second; time.sleep(max(0, t - time.monotonic()))
+"""
 def guest_speech():
-    """The speech clips, copied into the computer once: ~/speech/<id>.wav."""
+    """The speech clips, copied into the computer once: ~/speech/<file>."""
     if L.me("test -d ~/speech")[0] != 0: L.put(L.SPEECH, "speech")
-def make_mic(tag, rate=48000, channels=2):
-    """A microphone inside the computer: a null sink at this rate and channel count, and a virtual source that carries
-    what is played into it. Returns {'source', 'sink', 'modules', 'how'} or None when the sound server makes none."""
-    guest_speech()
-    sink, src, cm = f"labsink_{tag}", f"labmic_{tag}", "mono" if channels == 1 else "front-left,front-right"
-    rc, m1 = L.me(f"pactl load-module module-null-sink sink_name={sink} rate={rate} channels={channels} channel_map={cm}")
+def source_names(): return [f[1] for f in (l.split("\t") for l in sources().splitlines()) if len(f) > 1]
+def set_default(source):
+    """Makes a microphone the system's default, as the sound settings do, and proves it."""
+    out = L.me(f"pactl set-default-source {source} 2>&1")[1]
+    ok = bool(L.wait(f"{source} as the default", lambda: default_source() == source, 6, .4))
+    if not ok: L.log("the default stayed", default_source(), out)
+    return ok
+def make_mic(tag, rate=48000, channels=2, kind="remap"):
+    """A microphone inside the computer. kind 'remap' is what NoiseTorch makes: a null sink at this rate, whose sound a
+    remapped source carries; 'virtual' the same with module-virtual-source, which PipeWire names output.<name>; 'pipe'
+    a source that really runs at this rate and channel count, fed through a pipe.
+    Returns {'source', 'modules', 'how', ...} or None when the sound server makes none."""
+    guest_speech(); src, cm = f"labmic_{tag}", "mono" if channels == 1 else "front-left,front-right"
+    def found():
+        names = source_names(); return next((n for n in (src, f"output.{src}") if n in names), None)
+    if kind == "pipe":
+        fifo = f"/tmp/labpipe_{tag}"; L.me(f"rm -f {fifo}")
+        rc, m = L.me(f"pactl load-module module-pipe-source source_name={src} file={fifo} format=s16le rate={rate} channels={channels} channel_map={cm}")
+        name = rc == 0 and L.wait(src, found, 6, .5)
+        if not name: L.log("no pipe source:", m); return None
+        L.me("cat > ~/labfeed.py", stdin=FEED)
+        return {"source": name, "fifo": fifo, "rate": rate, "channels": channels, "modules": [m.strip()], "how": f"module-pipe-source {rate} Hz {channels} ch"}
+    sink = f"labsink_{tag}"; rc, m1 = L.me(f"pactl load-module module-null-sink sink_name={sink} rate={rate} channels={channels} channel_map={cm}")
     if rc: L.log("no null sink:", m1); return None
-    spec = f" rate={rate} channels={channels} channel_map={cm}"
-    for module, extra in (("module-virtual-source", spec), ("module-remap-source", spec), ("module-virtual-source", ""), ("module-remap-source", "")):
-        rc, m2 = L.me(f"pactl load-module {module} source_name={src} master={sink}.monitor{extra}")
-        if rc == 0 and L.wait(src, lambda: src in sources(), 6, .5):
-            return {"source": src, "sink": sink, "modules": [m2.strip(), m1.strip()], "how": module + extra}
-        L.log(module + extra, "made no source:", m2)
-        if rc == 0: L.me(f"pactl unload-module {m2.strip()}")
-    L.me(f"pactl unload-module {m1.strip()}"); return None
+    spec = f"rate={rate} channels={channels} channel_map={cm}"
+    rc, m2 = L.me(f"pactl load-module module-{kind}-source source_name={src} master={sink}.monitor {spec}")
+    name = rc == 0 and L.wait(src, found, 6, .5)
+    if not name:
+        L.log(f"module-{kind}-source made no source:", m2); L.me(f"pactl unload-module {m1.strip()}"); return None
+    return {"source": name, "sink": sink, "modules": [m2.strip(), m1.strip()], "how": f"module-{kind}-source {spec}"}
 def drop_mic(m, source_only=False):
     for i in (m["modules"][:1] if source_only else m["modules"]): L.me(f"pactl unload-module {i}")
+def raw_clip(i, rate, channels):
+    """A clip as bare 16-bit samples at a rate and channel count, made on the runner, in the computer: its path there."""
+    name = f"{i}_{rate}_{channels}.raw"
+    if L.me(f"test -s ~/labraw/{name}")[0] != 0:
+        subprocess.run(["sox", str(L.clip(i)), "-t", "raw", "-r", str(rate), "-c", str(channels), "-b", "16", "-e", "signed-integer", str(L.W / name)], check=True)
+        L.me("mkdir -p ~/labraw"); L.put(L.W / name, f"labraw/{name}")
+    return f"~/labraw/{name}"
 def say_into(m, ids, wait=True):
     """Plays clips into a microphone made by make_mic. With wait False it returns at once."""
-    files = " ".join(f"~/speech/{L.CLIPS[i]['file']}" for i in ids)
-    cmd = f"for f in {files}; do paplay -d {m['sink']} $f; sleep .25; done"
-    if wait: return L.me(cmd, timeout=120)
+    if m.get("fifo"): cmd = "; ".join(f"timeout 60 python3 ~/labfeed.py {m['fifo']} {raw_clip(i, m['rate'], m['channels'])} {m['rate'] * m['channels'] * 2}; sleep .25" for i in ids)
+    else: cmd = "; ".join(f"paplay -d {m['sink']} ~/speech/{L.CLIPS[i]['file']}; sleep .25" for i in ids)
+    if wait:
+        rc, out = L.me(cmd, timeout=120)
+        if out: L.log("the lab's speech player said:", out[-300:])
+        return rc
     L.me(f"nohup sh -c '{cmd}' >/dev/null 2>&1 &")
 def dictate_into(m, ids, lead=0.5, tail=.9):
-    """One dictation of clips played into a microphone inside the computer. Returns (what arrived, whether VOCO recorded, what it said)."""
+    """One dictation of clips played into a microphone inside the computer.
+    Returns (what arrived, how long until VOCO recorded, what it said, the microphone it recorded from)."""
     rest(); n0, before = len(notes()), L.terminal_text()
-    L.toggle(); opened = wait_voco(True, 8); time.sleep(lead)
+    if m.get("fifo"): [raw_clip(i, m["rate"], m["channels"]) for i in ids]
+    L.toggle(); opened = wait_voco(True, 8); source = recorded_source(); time.sleep(lead)
     if opened is not None: say_into(m, ids); time.sleep(tail); L.toggle(); wait_voco(False, 9)
     got = L.settle(L.terminal_text, before, seconds=10)[len(before):] if opened is not None else ""
-    return got, opened, said(n0)
+    return got, opened, said(n0), source
+
+
+# ── A sound card that is plugged in and pulled out ──────────────────────
+# QEMU's USB sound card can only play (round 1: it never gave a microphone), so the kernel's own loopback card stands in
+# for a USB microphone: a real ALSA card for the sound server, whose microphone hears what the lab plays into its other
+# side. Taking it from its driver is what the kernel does when a cable is pulled: every open stream gets ENODEV and
+# udev reports the card gone.
+CARDS = ("LabUSB", "LabTwin")
+STANDIN = False   # True where the kernel has no loopback card: a microphone of a program's own (pw-loopback) comes and goes instead
+def plug(n=0, wait=True):
+    """Plugs the nth card in. Returns its microphone's name once the sound server lists it."""
+    if STANDIN:
+        if L.me(f"systemctl --user is-active -q lab-card{n}")[0]:
+            L.me(f"printf '#!/bin/bash\\nexec pw-loopback --capture-props=\"media.class=Audio/Sink node.name=labcard{n}\" --playback-props=\"media.class=Audio/Source node.name=alsa_input.platform-snd_aloop.{n}.standin node.description=LabStandIn\"\\n' > ~/lab-card{n}; chmod +x ~/lab-card{n}; systemctl --user reset-failed lab-card{n} 2>/dev/null")
+            L.app(f"/home/tester/lab-card{n}", f"lab-card{n}")
+        return L.wait(f"card {n}'s microphone", lambda: card_source(n), 10, .4) if wait else None
+    cmd = f"[ -e /sys/bus/platform/drivers/snd_aloop ] || modprobe snd-aloop enable=1,1 index=10,11 id={','.join(CARDS)} pcm_substreams=1,1; [ -e /sys/bus/platform/drivers/snd_aloop/snd_aloop.{n} ] || echo snd_aloop.{n} > /sys/bus/platform/drivers/snd_aloop/bind"
+    for _ in range(3 if wait else 1):   # the kernel may still be letting go of the card pulled out last
+        rc, out = L.sh(cmd, timeout=40)
+        if rc: L.log("plug:", out)
+        if wait and (name := L.wait(f"card {n}'s microphone", lambda: card_source(n), 8, .4)): return name
+    return None
+def card_source(n=0):
+    """The nth card's microphone by the sound server's name for it, or None while the card isn't there."""
+    name = next((s for s in source_names() if s.startswith(f"alsa_input.platform-snd_aloop.{n}.")), None)
+    if name: return name
+    for b in L.me("timeout 4 pactl list sources 2>&1")[1].split("Source #")[1:]:
+        m = re.search(r"Name: (\S+)", b)
+        if m and not m[1].endswith(".monitor") and f'alsa.id = "{CARDS[n]}"' in b: return m[1]
+def unplug_cmd(n=0): return f"systemctl --user kill -s KILL lab-card{n}" if STANDIN else f"echo snd_aloop.{n} | sudo -n tee /sys/bus/platform/drivers/snd_aloop/unbind"
+def unplug(n=0):
+    """Pulls the nth card out. The kernel waits until every program has let go of it, so this doesn't."""
+    if STANDIN: L.me(unplug_cmd(n)); return
+    L.sh(f"nohup sh -c 'echo snd_aloop.{n} > /sys/bus/platform/drivers/snd_aloop/unbind' >/dev/null 2>&1 &")
+def cards_ready():
+    """Loads the two cards, copies the speech for them and pulls the second out again. Returns the first one's microphone."""
+    L.sh("command -v aplay >/dev/null || (apt-get install -yq alsa-utils || dnf -yq install alsa-utils) 2>&1 | tail -2", timeout=300)
+    if L.sh("test -d /root/speech48")[0] != 0:
+        d = L.W / "speech48"; d.mkdir(exist_ok=True)
+        for c in L.CLIPS.values(): subprocess.run(["sox", str(L.SPEECH / c["file"]), "-r", "48000", "-c", "2", "-b", "16", str(d / c["file"])], check=True)
+        L.put(d, "/root/speech48", "root")
+    global STANDIN
+    src = plug(0)
+    if not src and not STANDIN:
+        L.sh("modinfo snd-aloop | head -4; cat /proc/asound/cards; aplay -l; dmesg | tail -5", quiet=False); L.me("pactl list cards | head -60", quiet=False)
+        STANDIN = True; guest_speech(); src = plug(0); L.note("the kernel's loopback card", f"this computer gave none, so a program's microphone stands in for it: {src}")
+    if not src: return None
+    if card_source(1): unplug(1); L.wait("the second card gone", lambda: not card_source(1), 10, .4)
+    L.log("the card's microphone:", src); L.me(f"pactl list sources | grep -A14 'Name: {src}' | grep -E 'Name|Description|Sample Spec|State'; echo default: $(pactl get-default-source)", quiet=False)
+    return src
+def card_play(i, n=0):
+    """Speaks one clip into the nth card's microphone and returns at once with a process to wait() for."""
+    if STANDIN: return subprocess.Popen(L.SSH + ["tester@127.0.0.1", f"{L.ENV} timeout 60 paplay -d labcard{n} ~/speech/{L.CLIPS[i]['file']}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen(L.SSH + ["root@127.0.0.1", f"timeout 60 aplay -q -D plughw:CARD={CARDS[n]},DEV=1 /root/speech48/{L.CLIPS[i]['file']}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def card_say(ids, n=0):
+    for i in ids: card_play(i, n).wait(); time.sleep(.25)
+
+
+CHOSEN, OTHER = ["1919-142785-0000", "652-129742-0000"], ["174-168635-0000"]   # LONG PEPPER ... ASPARAGUS; HE HAD NEVER BEEN FATHER
+def which(speakers, tail=.9):
+    """One dictation while different people speak into different microphones at the same time. speakers: {name: (clips,
+    a function that starts one clip and returns something to wait() for)}. Returns whose words arrived."""
+    import threading
+    rest(); n0, before = len(notes()), L.terminal_text()
+    L.toggle(); opened = wait_voco(True, 8); source = recorded_source()
+    if opened is not None:
+        time.sleep(.5)
+        def talk(ids, start):
+            for i in ids: start(i).wait(); time.sleep(.2)
+        ts = [threading.Thread(target=talk, args=v) for v in speakers.values()]
+        for t in ts: t.start()
+        for t in ts: t.join()
+        time.sleep(tail); L.toggle(); wait_voco(False, 9)
+    got = L.settle(L.terminal_text, before, seconds=9)[len(before):] if opened is not None else ""
+    time.sleep(1); heard = [k for k, (ids, _) in speakers.items() if got and matched(L.reference(ids), got) >= .6 * len(L.words(L.reference(ids)))]
+    r = {"heard": heard, "opened": opened, "source": source, "said": said(n0), "got": got}; L.log("which", r); return r
