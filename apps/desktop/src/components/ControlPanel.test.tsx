@@ -140,9 +140,9 @@ describe("ControlPanel", () => {
 
   it("offers no keys to change in Settings where only the desktop's own binding reaches VOCO", () => {
     const support = { available: false, requiredCommands: [], missingCommands: [], detail: "Fixture" };
-    const settings = (route: "desktop-binding" | "evdev", byHand: "sway" | "hyprland" | null = null) => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
+    const settings = (route: "desktop-binding" | "evdev", byHand: "sway" | "hyprland" | null = null, sessionType = "wayland") => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
       shortcut: { hotkey: "Alt+D", route, state: "available", detail: "Fixture shortcut", byHand },
-      sessionType: "wayland", typeSimulation: support, clipboard: support,
+      sessionType, typeSimulation: support, clipboard: support,
       ibusShortcut: { available: false, setupState: "not-installed", detail: "Fixture", error: null },
     } });
     const own = settings("evdev");
@@ -156,6 +156,10 @@ describe("ControlPanel", () => {
     expect(bound).toContain("The key you chose in your desktop&#x27;s keyboard settings");
     expect(bound).toContain("Press your desktop&#x27;s shortcut to dictate at your cursor.");
     expect(bound).not.toContain("The shortcut above");
+    // On X11 VOCO grabs any shortcut that is free, so another one works.
+    const x11 = settings("desktop-binding", null, "x11-or-other");
+    expect(x11).toContain("The key you chose in your desktop&#x27;s keyboard settings");
+    expect(x11).toContain("Change shortcut");
     // How to assign the command stays, for someone who wants another key.
     expect(bound).toContain("Desktop shortcut");
     expect(bound).toContain("in your desktop&#x27;s keyboard settings.");

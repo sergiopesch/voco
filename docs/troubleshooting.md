@@ -108,7 +108,9 @@ it, before DNF started. After a manual install, the checks in
 2. Start dictation from the tray menu, or run `voco --toggle` in a terminal. If
    dictation starts, the problem is the shortcut.
 3. Open **Help**, then **My shortcut is not working**. It says how the shortcut
-   reaches VOCO and whether that works.
+   reaches VOCO and whether that works. In an X11 session your desktop or
+   another program may already use it: choose **Change shortcut** on the
+   **Shortcut** page.
 4. On Wayland outside GNOME 46, 48, 50 and 51, bind a key to `voco --toggle`, as
    described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts).
 

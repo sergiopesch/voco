@@ -1295,6 +1295,7 @@ fn shortcut_runtime_status(
         panel_reserved,
         gnome_bound: gnome_shortcut_holds(&config.hotkey),
         desktop_binding,
+        x11: !is_wayland_session(),
         compositor: login_start::compositor(),
     })
 }

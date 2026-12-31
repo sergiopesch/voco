@@ -904,7 +904,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   someone whose binding works. Reset forgets the note. VOCO never learns
   which key the desktop bound, so there the shortcut's route is
   `desktop-binding` and the popover and Settings name no keys: the saved
-  shortcut isn't what the person presses. Sway and Hyprland have no keyboard
+  shortcut isn't what the person presses. In an X11 session VOCO can grab any
+  chord that is free, so Settings always offers **Change shortcut** there, and
+  until such a binding has reached VOCO it says that something may hold the
+  saved one. Sway and Hyprland have no keyboard
   settings, so wherever VOCO asks for that binding there, it gives the lines
   for the compositor's configuration, for each of the two files Hyprland reads
   (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
