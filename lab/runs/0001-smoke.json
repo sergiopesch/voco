@@ -1,0 +1,11 @@
+{
+ "about": "Does the lab itself work: this branch's own packages, built once, installed on four computers, with everyday use, stops and the lock screen.",
+ "defaults": {"scenarios": ["basics", "stops", "lock"], "minutes": 60},
+ "vms": [
+  {"name": "Ubuntu 24.04 GNOME Wayland", "distro": "ubuntu2404", "session": "wayland"},
+  {"name": "Fedora 44 GNOME Wayland", "distro": "fedora44", "session": "wayland"},
+  {"name": "Debian 13 Sway", "distro": "debian13", "session": "wayland", "desktop": "sway"},
+  {"name": "Ubuntu 24.04 Xfce X11", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce"},
+  {"name": "Snap of this branch, Ubuntu 26.04 GNOME Wayland", "distro": "ubuntu2604", "session": "wayland", "package": "snap-branch"}
+ ]
+}

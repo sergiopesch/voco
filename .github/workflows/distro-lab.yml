@@ -1,0 +1,116 @@
+# Temporary: real virtual machines for the distributions VOCO supports. Lives on one test branch, never on master.
+# A push that adds or changes a file in lab/runs starts the computers that file lists (lab/README.md).
+# The pkg job builds this branch's own unsigned packages for them, once for each state of the product's source.
+name: Distribution lab
+on:
+  push:
+    branches: [claude/project-thread-2ulc8f]
+    paths: ['lab/runs/**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: distro-lab-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+      builds: ${{ steps.p.outputs.builds }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - id: p
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 lab/plan.py
+  pkg:
+    needs: plan
+    if: needs.plan.outputs.builds != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
+    name: package ${{ matrix.key }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: '${{ matrix.ref }}' }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version-file: .nvmrc }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with: { toolchain: 1.100.1 }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with: { workspaces: apps/desktop/src-tauri, shared-key: application, save-if: 'false' }
+      - name: Build the Debian package and the RPM
+        run: |
+          set -euo pipefail
+          git log -1 --format='%H %s'
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libpulse-dev libxdo-dev rpm python3-numpy libsentencepiece0 desktop-file-utils appstream >/dev/null
+          npm ci
+          bash scripts/provision-ci-speech.sh
+          # The Tauri CLI as npm ships it, the same program without ten minutes of compiling.
+          mkdir -p "$HOME/.cargo/bin"
+          printf '#!/bin/sh\nshift\nexec npx --yes @tauri-apps/cli@2.12.1 "$@"\n' > "$HOME/.cargo/bin/cargo-tauri"; chmod +x "$HOME/.cargo/bin/cargo-tauri"
+          cargo tauri --version
+          bash scripts/build-desktop.sh
+          version=$(node -p "require('./package.json').version")
+          base=$(ls apps/desktop/src-tauri/target/release/bundle/deb/*_amd64.deb)
+          echo "base=$base" >> "$GITHUB_ENV"; echo "version=$version" >> "$GITHUB_ENV"
+          python3 scripts/package-nvidia.py "$base" "$RUNNER_TEMP/out/deb/voco_${version}_amd64.deb" --rpm "$RUNNER_TEMP/out/rpm/voco-${version}-1.x86_64.rpm"
+          ls -l "$RUNNER_TEMP"/out/*; sha256sum "$RUNNER_TEMP"/out/*/*
+          dpkg-deb -c "$RUNNER_TEMP/out/deb/voco_${version}_amd64.deb" | awk '{print $1, $3, $6}' | grep -vE '/$' | head -150
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: 'voco-lab-deb-${{ matrix.key }}', path: '${{ runner.temp }}/out/deb/', compression-level: 0, retention-days: 4, if-no-files-found: error }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: 'voco-lab-rpm-${{ matrix.key }}', path: '${{ runner.temp }}/out/rpm/', compression-level: 0, retention-days: 4, if-no-files-found: error }
+      - name: Build the snap
+        if: matrix.snap
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do sudo snap install snapcraft --classic --channel=9.x/stable && break; sleep 30; done
+          sudo -E env "PATH=$PATH" VOCO_SNAP_BUILD=destructive python3 scripts/package-nvidia.py "$base" "$RUNNER_TEMP/snapwork/voco.deb" --snap "$RUNNER_TEMP/out/snap/voco_${version}_amd64.snap"
+          ls -l "$RUNNER_TEMP/out/snap"; sha256sum "$RUNNER_TEMP"/out/snap/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: matrix.snap
+        with: { name: 'voco-lab-snap-${{ matrix.key }}', path: '${{ runner.temp }}/out/snap/', compression-level: 0, retention-days: 4, if-no-files-found: warn }
+  vm:
+    needs: [plan, pkg]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.matrix != '[]' && (needs.pkg.result == 'success' || needs.pkg.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - name: Host
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PKG_ARTIFACT: ${{ matrix.artifact }}
+          PKG_RUN: ${{ matrix.artifact_run || github.run_id }}
+        run: |
+          set -euo pipefail
+          ls -l /dev/kvm; nproc; free -g | head -2; df -h / | tail -1; grep -m1 'model name' /proc/cpuinfo
+          sudo chmod 666 /dev/kvm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc &
+          sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-system-modules-opengl qemu-utils cloud-image-utils pulseaudio pulseaudio-utils imagemagick tesseract-ocr sox >/dev/null
+          wait; df -h / | tail -1
+          mkdir -p pkg
+          if [ -n "$PKG_ARTIFACT" ]; then
+            for i in 1 2 3 4; do gh run download "$PKG_RUN" -R "$GITHUB_REPOSITORY" -n "$PKG_ARTIFACT" -D pkg && break; sleep 25; done
+            ls -l pkg; sha256sum pkg/*
+          fi
+      - name: Run
+        env:
+          LAB: ${{ toJSON(matrix) }}
+        run: python3 -u lab/run.py
