@@ -232,10 +232,12 @@ In the snap on GNOME, GNOME's keyboard shortcuts keep the shortcut for VOCO:
 setup adds an entry named VOCO, and a change in VOCO moves it at once, with
 nothing to confirm. You can see it in GNOME's **Settings** → **Keyboard** →
 **View and Customize Shortcuts** → **Custom Shortcuts**, and a change you make
-there shows in VOCO too. When another of GNOME's shortcuts already uses the
-keys, VOCO says which and keeps your earlier shortcut. If you remove VOCO's
-entry there, the **Shortcut** page says so and offers **Add** with your
-shortcut.
+there shows in VOCO too. If you change the shortcut in an X11 session, where
+VOCO holds it by itself, the entry goes, and comes back with the new keys the
+next time VOCO starts in a Wayland session. When another of GNOME's shortcuts
+already uses the keys, VOCO says which and keeps your earlier shortcut. If you
+remove VOCO's entry there, the **Shortcut** page says so and offers **Add** with
+your shortcut.
 
 `Super+X` is the default because a shortcut made of Alt and a letter can lose
 words: when GNOME keeps the letter from your app, the app sees Alt pressed and

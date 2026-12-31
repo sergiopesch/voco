@@ -810,6 +810,9 @@ calls `hold_gnome_shortcut` by itself, and `persist_config_patch` calls
 `keep_in_step` before it applies a changed shortcut, from Settings, the tray
 or setup: the entry is added or moved first, and GNOME's keys being taken, by
 one of its window shortcuts or another custom shortcut, refuses the save.
+Where GNOME's keyboard shortcuts don't hold the shortcut, as in an X11 session,
+`drop_outdated` removes the entry and its note after the save, and the next
+start on GNOME Wayland adds one for the new keys.
 `shortcut_chord.rs` spells a shortcut for GTK (`<Control><Alt>d`) by its key's
 X keysym and reads GNOME's keys back into VOCO's spelling; `setup` watches the
 entry's keys and, once setup is complete, saves a change made in GNOME

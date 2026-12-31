@@ -408,8 +408,21 @@ pub fn forget() {
     if let Some(path) = config_file(ADDED_FILE) {
         let _ = std::fs::remove_file(path);
     }
-    if applies() {
+    // The entry outlives the session that added it.
+    if crate::confinement::is_snap() && custom::listed() {
         custom::remove();
+    }
+}
+
+/// After a change of shortcut was saved: where GNOME's keyboard shortcuts
+/// don't hold it, as in an X11 session, VOCO's entry there still has the old
+/// keys. GNOME would go on toggling VOCO with them, and the next start on
+/// GNOME Wayland would take them for keys changed in GNOME Settings and save
+/// them over the new ones. So the entry goes, and that start adds one for the
+/// saved shortcut. One the person removed isn't listed, and stays removed.
+pub fn drop_outdated(hotkey: &str) {
+    if crate::confinement::is_snap() && !available() && custom::listed() && !present(hotkey) {
+        forget();
     }
 }
 
@@ -505,22 +518,32 @@ fn follow(binding: &str) {
     }
 }
 
+/// What a start does with VOCO's entries in GNOME's keyboard shortcuts.
+fn start(hotkey: &str) {
+    if crate::confinement::is_snap() {
+        // One that a VOCO which ended in the middle of a dictation left
+        // behind. GNOME runs it in its X11 session too.
+        let _ = custom::hold_shifted(None);
+    }
+    if available() {
+        custom::update_command();
+        add_once(hotkey);
+    }
+}
+
 /// At startup, on GTK's thread and once the tray state exists, which a
 /// followed change of keys is saved through: give VOCO's GNOME shortcut this
 /// VOCO's command, add it where an earlier VOCO's setup left none, and follow
 /// its keys.
 pub fn setup(app: &tauri::AppHandle, hotkey: &str) {
     let _ = APP.set(app.clone());
+    start(hotkey);
     if !available() {
         return;
     }
     if let Some(keyboard) = keyboard() {
         KEYBOARD.with(|kept| *kept.borrow_mut() = Some(follow_repeat(keyboard)));
     }
-    custom::update_command();
-    // One that a VOCO which ended in the middle of a dictation left behind.
-    let _ = custom::hold_shifted(None);
-    add_once(hotkey);
     if let Some(binding) = custom::binding() {
         follow(&binding);
     }
@@ -889,24 +912,35 @@ mod tests {
         let Ok(steps) = std::env::var("VOCO_DESK_STEPS") else {
             return;
         };
+        let save = |hotkey: &str| {
+            let config = crate::config::AppConfig {
+                onboarding_completed: true,
+                hotkey: hotkey.into(),
+                ..Default::default()
+            };
+            config.save().unwrap();
+        };
         for step in steps.lines() {
             let (step, text) = step.split_once(' ').unwrap_or((step, ""));
             match step {
                 "setup" => {
                     hold(text).unwrap();
-                    let config = crate::config::AppConfig {
-                        onboarding_completed: true,
-                        hotkey: text.into(),
-                        ..Default::default()
-                    };
-                    config.save().unwrap();
+                    save(text);
                 }
+                // The person changes the shortcut in VOCO
+                // (persist_config_patch), or resets it.
+                "change" => {
+                    keep_in_step(text).unwrap();
+                    save(text);
+                    drop_outdated(text);
+                }
+                "reset" => forget(),
+                "dictate" => hold_shifted(true),
+                // GNOME Settings, under Keyboard.
+                "remove" => custom::remove(),
                 // An entry's command as another VOCO, or a person, wrote it.
                 "command" => custom::set_command_for_test(text),
-                "start" => {
-                    custom::update_command();
-                    add_once(text);
-                }
+                "start" => start(text),
                 other => panic!("Unknown step: {other}"),
             }
         }
@@ -931,6 +965,31 @@ mod tests {
         let steps = ["command voco-wrapper --toggle", "start Super+X"];
         let [_, theirs, _] = desk.session(Some("voco"), "wayland", &steps);
         assert_eq!(theirs, "voco-wrapper --toggle");
+    }
+
+    #[test]
+    fn a_shortcut_changed_in_an_x11_session_is_the_next_wayland_sessions() {
+        let desk = Desk::new("x11");
+        let snap = Some("voco");
+        let held = |[keys, _, others]: [String; 3]| [keys, others];
+        held(desk.session(snap, "wayland", &["setup Super+X", "dictate"]));
+        // VOCO died in that dictation. A start in any session takes the keys
+        // with Shift back, and leaves the shortcut where it is.
+        let started = held(desk.session(snap, "x11", &["start Super+X"]));
+        assert_eq!(started, ["<Super>x", ""]);
+        // VOCO's own grab holds the new shortcut there. GNOME keeps no old
+        // one, which would toggle beside it and be read back as newer.
+        let changed = held(desk.session(snap, "x11", &["change Alt+D"]));
+        assert_eq!(changed, ["", ""]);
+        let next = held(desk.session(snap, "wayland", &["start Alt+D"]));
+        assert_eq!(next, ["<Alt>d", ""]);
+        // Reset takes the entry away there too, and setup adds it again.
+        assert_eq!(held(desk.session(snap, "x11", &["reset"])), ["", ""]);
+        // One the person removed in GNOME Settings stays removed.
+        desk.session(snap, "wayland", &["setup Super+X", "remove"]);
+        desk.session(snap, "x11", &["change Alt+D"]);
+        let next = held(desk.session(snap, "wayland", &["start Alt+D"]));
+        assert_eq!(next, ["", ""]);
     }
 
     #[test]

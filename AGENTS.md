@@ -853,25 +853,30 @@ and the update check. [The snap](#the-snap) lists its rules.
   rest of the time it is the desktop's or the app's own. Evdev needs none of
   this, since it doesn't read VOCO's keyboard, and a key the person binds to
   `voco --toggle` needs its second binding.
-- In the snap on GNOME Wayland, GNOME's own keyboard shortcuts hold the
-  shortcut (`gnome_shortcut.rs`): one custom shortcut named VOCO with the
-  saved chord (`<Super>x` for Super+X), which GNOME grabs, and, only during a
-  dictation, one named "VOCO, as it types" with Shift added; a start removes
-  one that a crash left. GNOME's keyboard
-  shortcuts ask nobody. Setup adds VOCO's by itself, and a saved change of
-  shortcut, from Settings' editor, the tray's presets or setup, moves it to
-  the new keys first, adding it where GNOME lists none. It is added or moved
-  only when neither GNOME's window shortcuts nor another custom shortcut uses
-  the keys: otherwise the change is refused with what uses them, nothing is
-  saved, and no other shortcut is ever changed. VOCO notes beside the config
-  that it added its entry, and a start adds none after that: one removed in
-  GNOME Settings stays removed until the person chooses Settings' Add button
-  or changes the shortcut. GNOME Settings, under Keyboard, changes its
-  keys too: once setup is complete VOCO saves the keys GNOME holds as its
-  shortcut when it can take them, at a start and whenever they change, so its
-  labels name the keys GNOME listens for. Reset removes VOCO's entry and only
-  it. GNOME's schema for those keys isn't in the snap's runtime, so the snap
-  carries one with the same IDs, paths and types (`packaging/snap/schemas`).
+- In the snap on GNOME Wayland, GNOME's own keyboard shortcuts hold the shortcut
+  (`gnome_shortcut.rs`): one custom shortcut named VOCO with the saved chord
+  (`<Super>x` for Super+X), which GNOME grabs, and, only during a dictation, one
+  named "VOCO, as it types" with Shift added; a start in any session removes one
+  that a crash left. GNOME's keyboard shortcuts ask nobody. Setup adds VOCO's by
+  itself, and a saved change of shortcut, from Settings' editor, the tray's
+  presets or setup, moves it to the new keys first, adding it where GNOME lists
+  none. It is added or moved only when neither GNOME's window shortcuts nor
+  another custom shortcut uses the keys: otherwise the change is refused with
+  what uses them, nothing is saved, and no other shortcut is ever changed. VOCO
+  notes beside the config that it added its entry, and a start adds none after
+  that: one removed in GNOME Settings stays removed until the person chooses
+  Settings' Add button or changes the shortcut. GNOME Settings, under Keyboard,
+  changes its keys too: once setup is complete VOCO saves the keys GNOME holds
+  as its shortcut when it can take them, at a start and whenever they change, so
+  its labels name the keys GNOME listens for. In an X11 session VOCO's own grab
+  holds the shortcut, and a change saved there removes VOCO's entry and its note
+  (`drop_outdated`): the next start on GNOME Wayland adds one for the saved
+  chord. An entry left on the old keys would toggle beside the new ones, since
+  GNOME runs it in its X11 session too, and that start would take its keys for a
+  newer choice and save them over the change. Reset removes VOCO's entry and
+  only it, in any session. GNOME's schema for those keys isn't in the snap's
+  runtime, so the snap carries one with the same IDs, paths and types
+  (`packaging/snap/schemas`).
 - That shortcut's command calls the running VOCO's
   `com.sergiopesch.voco.Panel1.Toggle` with `dbus-send` and waits for the
   answer, and only where the call reaches no VOCO that knows it runs

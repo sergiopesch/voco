@@ -820,6 +820,10 @@ fn persist_config_patch(
         }
         return Err(restore_after(error.to_string()));
     }
+    #[cfg(target_os = "linux")]
+    if hotkey_changed {
+        gnome_shortcut::drop_outdated(&config.hotkey);
+    }
 
     let snapshot = publish_config(app, config, "authoritative");
     if hotkey_changed && notify_hotkey_change {
