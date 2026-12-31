@@ -98,8 +98,8 @@ for session in x11 wayland; do
   export XDG_SESSION_TYPE="$session"
   voco_install_deb_package "${MOCK_DEB}" "${MOCK_EXPECTED_VERSION}" "${MOCK_EXPECTED_ARCHITECTURE}" ||
     fail "APT install was rejected: ${VOCO_INSTALL_ERROR}"
-  grep -Eq "install -y -- ${MOCK_DEB}\$" "${MOCK_PACKAGE_LOG}" ||
-    fail "installer did not ask APT to resolve exactly the local package"
+  grep -Eq "install -y -o DPkg::Lock::Timeout=120 -- ${MOCK_DEB}\$" "${MOCK_PACKAGE_LOG}" ||
+    fail "installer did not ask APT to wait for its lock and resolve exactly the local package"
   if grep -q '^dpkg\s' "${MOCK_PACKAGE_LOG}"; then
     fail "installer bypassed APT dependency resolution"
   fi

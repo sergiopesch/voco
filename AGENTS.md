@@ -1221,6 +1221,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   readiness.
   Give DNF the package's absolute path and never a `--` before it: Fedora 44's
   DNF 5 refuses that as an unknown argument and installs nothing.
+  Every `apt-get install` it runs waits up to two minutes for another program's
+  lock (`DPkg::Lock::Timeout`), as the update helper's does: `apt-get` alone
+  fails at once, and the verified download is lost. Behind the progress display
+  APT waits without a word, so the installer first says that it waits.
 - After setup succeeds, request one detached launch as the invoking desktop user;
   never launch a GUI from root or package hooks. Distinguish a launch request from
   readiness and keep the manual guidance when launching fails. The installer checks
