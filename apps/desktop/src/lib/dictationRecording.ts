@@ -13,7 +13,7 @@ import {
   type CaptureSelection,
 } from "@/lib/captureDescriptor";
 import { monitorCaptureHealth } from "@/lib/captureHealth";
-import { errorMessage,sentence } from "@/lib/dictationRecovery";
+import { errorMessage,nativeCaptureProblem,sentence } from "@/lib/dictationRecovery";
 import {
   consumeQueuedStop,
   failSession,
@@ -443,11 +443,11 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           onInterrupted: (reason) => {
             invalidateNativeSelection();
             if (isCurrentSession(startingSessionId) && captureGeneration === generation) {
-              void cancelRecording(reason);
+              void cancelRecording(nativeCaptureProblem(reason));
             }
           },
           onLimit: () => { if (isCurrentSession(startingSessionId)) void stopRecording(); },
-        });
+        }).catch((error: unknown) => { throw new Error(nativeCaptureProblem(error)); });
         if (!isCurrentSession(startingSessionId) || cancelledRef.current) {
           await native.cancel().catch(() => {});
           assertOutputAllowed(startingSessionId);

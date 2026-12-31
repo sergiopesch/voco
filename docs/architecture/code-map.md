@@ -12,6 +12,8 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `lib.rs` — App setup and most Tauri commands: startup order (on Wayland, warming the virtual keyboard and retiring the old `voco-ydotoold.service` link), shortcut routes, `admit_toggle` and its 120 ms debounce, the evdev listener and the CLI checks.
 - `main.rs` — Command-line entry point; see [Command line](#command-line).
 - `speech_stream.rs` — The speech worker process and the `speech_stream` command: NDJSON requests, deadlines, size limits and restarting a dead idle worker.
+- `worker_threads.rs` — Whether the speech worker starts with its usual threads or one, from how much of the processors `/proc/stat` shows free.
+- `worker_priority.rs` — Asks RealtimeKit for a higher priority for the speech worker's threads, so recognition keeps up beside busy programs. The snap never asks.
 - `processor.rs` — Whether the processor has the AVX2, FMA and F16C the speech runtime needs, read once from `/proc/cpuinfo`, and the message that names what's missing.
 - `worker_sandbox.rs` — Confines the speech worker before its Python starts: only the variables it reads, close-on-exec descriptors, no-new-privileges and a seccomp filter that refuses network sockets and io_uring.
 - `insertion.rs` — Desktop paste and copy: the paste checks, the clipboard transaction, which keyboard sends Shift+Insert (`PasteKeys`: the companion, VOCO's uinput device, Hyprland, VOCO's keyboard in Sway, GNOME's portal or XTEST), the modifier waits and the three failure outcomes.
@@ -26,7 +28,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.
 - `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the held modifiers, once more just before Insert.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
-- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. Hidden and still mapped there, the window gives the keyboard back when it has it: it is unmapped and mapped again with a user time of zero.
+- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. Hidden and still mapped there, the window gives the keyboard back each time it gets it, after a dictation if one runs: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone.
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
 - `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store; the plug checks through `snapctl`; and the clean exit that ends this run's xclip helpers.
@@ -137,7 +139,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `everydayWords.ts` — Loads `everyday-words.txt`, the everyday words Say it warns about, in its own chunk.
 - `everyday-words.txt` — Everyday English words, generated from 12dicts 2020.12.07 by `scripts/generate-everyday-words.py`, with their notices.
 - `dictationStream.ts` — `DictationStream`: 100 ms packets, one request at a time, append-only results, paste outcomes and Stop retries.
-- `dictationStream.test.ts` — Append-only results, backlog limit and delivery outcomes.
+- `dictationStream.test.ts` — Append-only results, backlog limits and delivery outcomes.
 - `dictationStream.startup.test.ts` — Importing the module leaves model warmup to Rust.
 - `dictationRecording.ts` — Start and Stop for one recording: delivery callbacks, the Stop copy and notifications.
 - `dictationRecording.test.ts` — Start and Stop ordering and cleanup.
@@ -163,7 +165,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `browserStreamDelivery.test.ts` — Browser delivery and Stop.
 - `crashRecovery.ts` — `CrashJournal` and the Review commands.
 - `crashRecovery.test.ts` — Journal updates and failures.
-- `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit and error text helpers.
+- `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit, error text helpers and the sentence for each failure of native capture.
 - `dictationRecovery.test.ts` — Recovery helpers.
 - `dictationSession.ts` — Session state machine and a queued Stop.
 - `dictationSession.test.ts` — Session state machine.
@@ -417,7 +419,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 
 - `tla/README.md` — What each TLA+ model covers, what it assumes, and how to check it.
 - `tla/DictationSession.tla` — One recording at a time: start, queued Stop, cancel and their completions.
-- `tla/NativeCapture.tla` — The renderer's native capture session: polling, Stop, cancel and interruptions.
+- `tla/NativeCapture.tla` — The renderer's native capture: Begin, polling, Stop, cancel and interruptions.
 - `tla/UpdateCheck.tla` — Update checks that overlap or outlive their channel.
 - `tla/UpdateInstall.tla` — Install update's stages and the recognition sessions they exclude.
 - `tla/CommandCalls.tla` — The `voco --toggle` calls of a held or tapped desktop shortcut.

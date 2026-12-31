@@ -62,7 +62,11 @@ mod window_focus;
 #[cfg(target_os = "linux")]
 mod window_size;
 #[cfg(target_os = "linux")]
+mod worker_priority;
+#[cfg(target_os = "linux")]
 mod worker_sandbox;
+#[cfg(target_os = "linux")]
+mod worker_threads;
 #[cfg(target_os = "linux")]
 mod x11_keyboard;
 
@@ -591,6 +595,13 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
+    // The parser reads a key by its capital, and that of ı names the i key.
+    if hotkey.contains('ı') {
+        return Err(
+            "VOCO can't use the ı key in a shortcut, because its capital, I, names the i key. Choose another key."
+                .to_string(),
+        );
+    }
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
         .map_err(|error| format!("Invalid hotkey '{hotkey}': {error}"))?;
@@ -698,6 +709,7 @@ fn reload_config_from_disk(app: tauri::AppHandle) -> Result<ConfigSnapshot, Stri
             apply_hotkey_runtime_state(&app, hotkey)
         })
     })?;
+    drop_toggle_from_the_pause(&PENDING_TOGGLE_BACKEND);
     Ok(publish_config(&app, config, "reloaded"))
 }
 
@@ -719,6 +731,7 @@ fn reset_config_to_defaults(app: tauri::AppHandle) -> Result<ConfigSnapshot, Str
         gnome_shortcut::forget();
         command_binding::forget();
     }
+    drop_toggle_from_the_pause(&PENDING_TOGGLE_BACKEND);
     Ok(publish_config(&app, config, "recovered"))
 }
 
@@ -808,6 +821,10 @@ fn persist_config_patch(
             keep_login_start_in_step(&previous);
         }
         return Err(restore_after(error.to_string()));
+    }
+    #[cfg(target_os = "linux")]
+    if hotkey_changed {
+        gnome_shortcut::drop_outdated(&config.hotkey);
     }
 
     let snapshot = publish_config(app, config, "authoritative");
@@ -1216,15 +1233,18 @@ fn shortcut_runtime_status(
     bridge_available: bool,
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
+    // Before the config lock, both: a companion check that isn't cached asks
+    // GNOME, and the tray's host is asked over the session bus.
+    let desktop_binding = desktop_binding();
+    let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
         hotkey: String::new(),
         route: None,
         state: "unknown",
-        detail: "Shortcut configuration is unavailable. Start dictation from the tray.",
+        detail: "Shortcut configuration is unavailable.",
         by_hand: login_start::compositor(),
+        tray_start,
     };
-    // Before the config lock: a companion check that isn't cached asks GNOME.
-    let desktop_binding = desktop_binding();
     // Match the writer's lock order and keep config/runtime observations within
     // one committed generation. This read never registers or arms a shortcut.
     let Ok(_guard) = CONFIG_WRITE_LOCK.lock() else {
@@ -1261,6 +1281,7 @@ fn shortcut_runtime_status(
         gnome_bound: gnome_shortcut_holds(&config.hotkey),
         desktop_binding,
         compositor: login_start::compositor(),
+        tray_start,
     })
 }
 
@@ -1594,14 +1615,18 @@ fn prepare_model_at_startup(app: &tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
     info!("Preparing bundled Nemotron streaming model at startup");
-    speech_stream::warmup()?;
+    speech_stream::warmup(app)?;
     info!("Bundled Nemotron streaming model ready");
-    tray::update_model_download_status(app, tray::ModelDownloadStatus::Ready);
     Ok(())
 }
 
 fn shortcut_monotonic_ms() -> i64 {
-    i64::try_from(TRACE_START.elapsed().as_millis()).unwrap_or(i64::MAX)
+    shortcut_monotonic_ms_at(Instant::now())
+}
+
+fn shortcut_monotonic_ms_at(at: Instant) -> i64 {
+    let elapsed = at.saturating_duration_since(*TRACE_START);
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn shortcut_heartbeat_is_current(last: i64, now: i64) -> bool {
@@ -1917,6 +1942,15 @@ fn take_pending_toggle(pending: &Mutex<Option<String>>, locked: bool) -> Option<
     Some(backend_used)
 }
 
+/// Settings VOCO couldn't read paused dictation, and are read again or reset
+/// now. The page loads again next, and would start a dictation for a press
+/// made during the pause, however long ago.
+fn drop_toggle_from_the_pause(pending: &Mutex<Option<String>>) {
+    if let Some(backend_used) = take_pending_toggle(pending, false) {
+        trace_hotkey_event("pending_toggle_dropped_paused", Some(&backend_used));
+    }
+}
+
 fn replay_pending_toggle(app_handle: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
     let locked = desktop_session::is_locked();
@@ -1937,6 +1971,11 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 }
 
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
+    eval_press_with_backend(app_handle, backend_used, Instant::now());
+}
+
+/// A toggle whose press reached VOCO at `pressed`, which the debounce goes by.
+fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pressed: Instant) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
     // A passive listener still hears the chord on the lock screen; never start
@@ -1952,7 +1991,7 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     }
     if !shortcut_arbitration::admit_toggle(
         &LAST_TOGGLE_MS,
-        shortcut_monotonic_ms(),
+        shortcut_monotonic_ms_at(pressed),
         TOGGLE_DEBOUNCE_MS,
     ) {
         trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
@@ -2285,6 +2324,7 @@ fn install_socket_cleanup_signal_handler() {
                 continue;
             }
 
+            x11_keyboard::end();
             native_capture_commands::shutdown();
             crash_recovery::clean_exit();
             cleanup_socket_files();
@@ -2312,7 +2352,8 @@ pub(crate) fn command_modifier_held() -> Option<bool> {
 /// A `voco --toggle` outside the snap, from a desktop shortcut that runs it
 /// for the press and for each repeat while its key is held. Only a press
 /// toggles. One that could still be a held key's first repeat waits
-/// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs).
+/// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs),
+/// and still counts from when it came: evdev may have read the same press.
 fn command_toggle(app_handle: &tauri::AppHandle) {
     use shortcut_arbitration::{CommandCall, CommandCalls, COMMAND_TRAIN};
     static CALLS: Mutex<CommandCalls> = Mutex::new(CommandCalls::new());
@@ -2326,18 +2367,19 @@ fn command_toggle(app_handle: &tauri::AppHandle) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
     let (earlier, call) = calls().note(now);
-    if earlier {
-        eval_toggle_with_backend(app_handle, "socket");
+    if let Some(pressed) = earlier {
+        eval_press_with_backend(app_handle, "socket", pressed);
     }
     match call {
-        CommandCall::Press => eval_toggle_with_backend(app_handle, "socket"),
+        CommandCall::Press => eval_press_with_backend(app_handle, "socket", now),
         CommandCall::Repeat => trace_hotkey_event("socket_toggle_repeat_ignored", Some("socket")),
         CommandCall::Unsettled(serial) => {
             let app = app_handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(COMMAND_TRAIN);
-                if calls().settle(serial) {
-                    eval_toggle_with_backend(&app, "socket");
+                let settled = calls().settle(serial);
+                if let Some(pressed) = settled {
+                    eval_press_with_backend(&app, "socket", pressed);
                 }
             });
         }
@@ -2814,6 +2856,20 @@ fn top_bar_is_empty() -> bool {
     !panel::is_attached() && status_notifier_host_present() == Some(false)
 }
 
+#[cfg(target_os = "linux")]
+fn tray_starts_dictation() -> bool {
+    shortcut_readiness::tray_starts(
+        panel::is_attached(),
+        login_start::compositor(),
+        status_notifier_host_present,
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_starts_dictation() -> bool {
+    true
+}
+
 /// Without the companion or a StatusNotifier host, which stock Debian and
 /// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
 /// usual attach time, say so once and how to add one.
@@ -2945,6 +3001,7 @@ pub fn run() -> Result<(), String> {
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
         warn!("Crash recovery is unavailable: {error}");
     }
+    update_install::clear_interrupted_install();
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
     confinement::note_startup();
@@ -3182,10 +3239,6 @@ pub fn run() -> Result<(), String> {
             let model_handle = app.handle().clone();
             std::thread::spawn(move || {
                 if let Err(error) = prepare_model_at_startup(&model_handle) {
-                    tray::update_model_download_status(
-                        &model_handle,
-                        tray::ModelDownloadStatus::Failed,
-                    );
                     error!("Selected speech model startup failed: {error}");
                 }
             });
@@ -3197,7 +3250,10 @@ pub fn run() -> Result<(), String> {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 #[cfg(target_os = "linux")]
-                portal_keys::end();
+                {
+                    x11_keyboard::end();
+                    portal_keys::end();
+                }
                 crash_recovery::clean_exit();
                 performance::shutdown();
                 native_capture_commands::shutdown();
@@ -3250,6 +3306,19 @@ mod tests {
             Some("evdev")
         );
         assert_eq!(take_pending_toggle(&pending, false), None);
+    }
+
+    #[test]
+    fn a_repair_of_the_settings_drops_the_toggle_made_while_dictation_was_paused() {
+        let pending = Mutex::new(Some("socket".to_string()));
+        drop_toggle_from_the_pause(&pending);
+        assert_eq!(take_pending_toggle(&pending, false), None);
+        // A press while the page then loads waits for it as at any start.
+        *pending.lock().unwrap() = Some("socket".to_string());
+        assert_eq!(
+            take_pending_toggle(&pending, false).as_deref(),
+            Some("socket")
+        );
     }
 
     #[test]

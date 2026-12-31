@@ -15,6 +15,22 @@ pub(crate) struct Status {
     /// Sway or Hyprland, which have no keyboard settings: the renderer's own
     /// texts then name the compositor's configuration too.
     pub by_hand: Option<ByHand>,
+    /// `tray_starts`: only then does a text send the person to the tray. The
+    /// renderer says it (`shortcutPresentation.ts`), so no detail here does.
+    pub tray_start: bool,
+}
+
+/// Whether VOCO's tray menu, the only menu with Start dictation, can be opened
+/// here. The companion takes the tray icon's place and its menu has no Start,
+/// GNOME without an AppIndicator extension runs no tray host, and Sway's own
+/// bar, which VOCO can't tell from another, shows the icon without its menu.
+/// A host nobody could ask about counts as there.
+pub(crate) fn tray_starts(
+    companion: bool,
+    compositor: Option<ByHand>,
+    host: impl FnOnce() -> Option<bool>,
+) -> bool {
+    !companion && compositor != Some(ByHand::Sway) && host() != Some(false)
 }
 
 struct PollObservation {
@@ -52,6 +68,7 @@ pub(crate) struct Snapshot<'a> {
     pub desktop_binding: Option<bool>,
     /// Sway or Hyprland, where that binding is a line of configuration.
     pub compositor: Option<ByHand>,
+    pub tray_start: bool,
 }
 
 impl Observations {
@@ -94,20 +111,17 @@ impl Observations {
             state,
             detail,
             by_hand: snapshot.compositor,
+            tray_start: snapshot.tray_start,
         };
         if !snapshot.renderer_current {
             return status(
                 None,
                 "unknown",
-                "The shortcut handler is not currently confirmed. Start dictation from the tray.",
+                "The shortcut handler is not currently confirmed.",
             );
         }
         let Ok(poll) = self.poll.lock() else {
-            return status(
-                None,
-                "unknown",
-                "Shortcut observations are unavailable. Start dictation from the tray.",
-            );
+            return status(None, "unknown", "Shortcut observations are unavailable.");
         };
         let current = poll.1.as_ref().filter(|p| {
             p.revision == snapshot.revision
@@ -122,13 +136,13 @@ impl Observations {
                 "VOCO Dictation has armed this shortcut in the current input context.",
             );
         }
-        // The admission lease also covers uncertain replies. Its existence is a
+        // The admission lease outlasts the engine's own arm. Its existence is a
         // reason to withhold passive readiness, never proof of success.
         if snapshot.consuming_lease {
             return status(
                 None,
                 "unknown",
-                "The input-context shortcut is being checked. Start dictation from the tray.",
+                "The input-context shortcut is being checked.",
             );
         }
         // A fresh GNOME panel lease means Shell consumes the chord and toggles.
@@ -167,13 +181,7 @@ impl Observations {
                         "A live synchronized keyboard supports the configured shortcut.",
                     )
                 }
-                None => {
-                    return status(
-                        None,
-                        "unknown",
-                        "Keyboard observations are unavailable. Start dictation from the tray.",
-                    )
-                }
+                None => return status(None, "unknown", "Keyboard observations are unavailable."),
             }
         }
         // An idle bridge has no insertion session, so its engineActive field
@@ -184,7 +192,7 @@ impl Observations {
             return status(
                 Some("ibus"),
                 "focus-required",
-                "Select VOCO Dictation and focus an eligible text field, or start from the tray.",
+                "Select VOCO Dictation and focus an eligible text field.",
             );
         }
         // No route of VOCO's own takes the chord. Where no panel can either,
@@ -194,19 +202,20 @@ impl Observations {
             Some(true) => status(
                 Some("desktop-binding"),
                 "available",
-                "Your desktop's own shortcut for voco --toggle starts and stops dictation. VOCO can't see which keys you gave it.",
+                // Typed in a terminal, the command leaves the same note.
+                "The command voco --toggle has reached VOCO, so a key you gave it in your desktop starts and stops dictation. VOCO can't see which key, or whether you have set one.",
             ),
             Some(false) => status(
                 Some("desktop-binding"),
                 "unavailable",
                 // The lines are command_binding.rs's, which a test compares.
                 match snapshot.compositor {
-                    None => "No shortcut reaches VOCO yet. Assign the command voco --toggle to a key in your desktop's keyboard settings, or start dictation from the tray.",
-                    Some(ByHand::Sway) => "No shortcut reaches VOCO yet. Add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration, or start dictation from the tray.",
-                    Some(ByHand::Hyprland) => r#"No shortcut reaches VOCO yet. Add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua, or start dictation from the tray."#,
+                    None => "No shortcut reaches VOCO yet. Assign the command voco --toggle to a key in your desktop's keyboard settings.",
+                    Some(ByHand::Sway) => "No shortcut reaches VOCO yet. Add lines such as bindsym F8 exec voco --toggle and bindsym Shift+F8 exec voco --toggle to Sway's configuration.",
+                    Some(ByHand::Hyprland) => r#"No shortcut reaches VOCO yet. Add lines such as bind = , F8, exec, voco --toggle and bind = SHIFT, F8, exec, voco --toggle to hyprland.conf, or a line such as hl.bind("F8", hl.dsp.exec_cmd("voco --toggle"), { ignore_mods = true }) to hyprland.lua."#,
                 },
             ),
-            None => status(None, "unavailable", "No working route is currently confirmed for this shortcut. Start dictation from the tray."),
+            None => status(None, "unavailable", "No working route is currently confirmed for this shortcut."),
         }
     }
 }
@@ -231,6 +240,7 @@ mod tests {
             gnome_bound: false,
             desktop_binding: None,
             compositor: None,
+            tray_start: true,
         }
     }
     #[test]
@@ -259,7 +269,7 @@ mod tests {
                 })
                 .detail;
             // The step begins the sentence here, with a capital.
-            assert!(detail.contains(&format!("A{},", &step[1..])), "{detail}");
+            assert!(detail.contains(&format!("A{}.", &step[1..])), "{detail}");
             assert!(!detail.contains("keyboard settings"), "{detail}");
         }
         let bound = o.status(Snapshot {
@@ -270,6 +280,11 @@ mod tests {
             (bound.route, bound.state),
             (Some("desktop-binding"), "available")
         );
+        // The command typed once in a terminal gets here too, with no key bound.
+        assert!(bound
+            .detail
+            .starts_with("The command voco --toggle has reached VOCO"));
+        assert!(bound.detail.ends_with("or whether you have set one."));
         // A route of VOCO's own that works is still the one reported.
         let readable = o.status(Snapshot {
             evdev_keyboards: Some(1),
@@ -279,6 +294,66 @@ mod tests {
         assert_eq!(readable.route, Some("evdev"));
         // Where a panel can take the chord, a binding changes nothing.
         assert_eq!(o.status(snapshot()).route, None);
+    }
+    #[test]
+    fn only_a_tray_menu_that_can_be_opened_starts_a_dictation() {
+        assert!(tray_starts(false, None, || Some(true)));
+        assert!(tray_starts(false, None, || None));
+        assert!(tray_starts(false, Some(ByHand::Hyprland), || Some(true)));
+        // GNOME on Debian 13 and Fedora 44, before the companion loads.
+        assert!(!tray_starts(false, None, || Some(false)));
+        // The companion hides the icon even where a host would show it.
+        assert!(!tray_starts(true, None, || Some(true)));
+        assert!(!tray_starts(false, Some(ByHand::Sway), || Some(true)));
+        for tray_start in [true, false] {
+            let status = Observations::default().status(Snapshot {
+                tray_start,
+                ..snapshot()
+            });
+            assert_eq!(status.tray_start, tray_start);
+        }
+    }
+    #[test]
+    fn no_detail_sends_the_person_to_a_tray_that_may_not_be_there() {
+        let o = Observations::default();
+        let stale = Snapshot {
+            renderer_current: false,
+            ..snapshot()
+        };
+        let checking = Snapshot {
+            consuming_lease: true,
+            ..snapshot()
+        };
+        let unread = Snapshot {
+            evdev_keyboards: None,
+            ..snapshot()
+        };
+        let binding = |compositor| Snapshot {
+            desktop_binding: Some(false),
+            compositor,
+            ..snapshot()
+        };
+        let mut said: Vec<_> = [
+            stale,
+            checking,
+            unread,
+            binding(None),
+            binding(Some(ByHand::Sway)),
+            binding(Some(ByHand::Hyprland)),
+            snapshot(),
+        ]
+        .into_iter()
+        .map(|s| o.status(s))
+        .collect();
+        o.poll(o.ticket(), 1, "Alt+D", 100, PollOutcome::Disarmed);
+        said.push(o.status(Snapshot {
+            bridge_available: true,
+            ..snapshot()
+        }));
+        assert_eq!(said.last().unwrap().state, "focus-required");
+        for status in said {
+            assert!(!status.detail.contains("tray"), "{}", status.detail);
+        }
     }
     #[test]
     fn only_a_live_keyboard_for_the_chord_makes_evdev_available() {
@@ -294,8 +369,7 @@ mod tests {
             ..snapshot()
         });
         assert_eq!(unknown.state, "unknown");
-        let detail = "Keyboard observations are unavailable. Start dictation from the tray.";
-        assert_eq!(unknown.detail, detail);
+        assert_eq!(unknown.detail, "Keyboard observations are unavailable.");
         let other_route = Snapshot {
             use_evdev: false,
             ..live()

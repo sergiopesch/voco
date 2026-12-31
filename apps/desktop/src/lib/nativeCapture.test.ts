@@ -144,9 +144,33 @@ describe("native capture protocol and ownership",()=>{
       expect(api.drain).not.toHaveBeenCalled();
     }
   });
+  it("closes the microphone Rust opened before it says it refused the reply",async()=>{
+    // Rust records from its answer on, and only this identity ends that
+    // capture: left alone, it recorded on and then held up every later start.
+    const events:string[]=[],api=mockApi();
+    api.begin=vi.fn(async()=>({...descriptor,sampleRate:48000}));
+    api.cancel=vi.fn(async()=>{await new Promise(r=>setTimeout(r,5));events.push('closed');});
+    await beginNativeCapture(callbacks(api)).catch(error=>events.push(error.message));
+    expect(events).toEqual(['closed','Native capture descriptor mismatch']);
+    expect(api.cancel).toHaveBeenCalledExactlyOnceWith(identity);
+    // The refusal is the reason told, also when the cancel fails.
+    const failing=mockApi();failing.begin=api.begin;failing.cancel=vi.fn(async()=>{throw new Error('No active native capture');});
+    await expect(beginNativeCapture(callbacks(failing))).rejects.toThrow('descriptor mismatch');
+    // A refused reply that came too late is cancelled as well.
+    let resolve!: (value:unknown)=>void;const late=mockApi();late.begin=vi.fn(()=>new Promise(r=>{resolve=r;}));
+    await expect(beginNativeCapture({...callbacks(late),timeoutMs:5})).rejects.toThrow('timed out');
+    resolve({...descriptor,sampleRate:48000});await new Promise(r=>setTimeout(r,1));
+    expect(late.cancel).toHaveBeenCalledExactlyOnceWith(identity);
+  });
+  it("records from a source without a description, as the microphone list offers it",async()=>{
+    const api=mockApi();api.begin=vi.fn(async()=>({...descriptor,source:{...source,label:""}}));
+    const session=await beginNativeCapture(callbacks(api));
+    expect((await session.stopAndDrain()).acknowledgedSequence).toBe(1);expect(api.cancel).not.toHaveBeenCalled();
+  });
   it("bounds missing replies and cancels late successful begin",async()=>{
     let resolve!: (value:unknown)=>void;const api=mockApi();api.begin=vi.fn(()=>new Promise(r=>{resolve=r;}));
-    await expect(beginNativeCapture({...callbacks(api),timeoutMs:5})).rejects.toThrow('timed out');
+    // Named apart from a poll or Stop that times out: the microphone didn't start.
+    await expect(beginNativeCapture({...callbacks(api),timeoutMs:5})).rejects.toThrow('Native capture start timed out');
     resolve(descriptor);await new Promise(r=>setTimeout(r,1));expect(api.cancel).toHaveBeenCalledExactlyOnceWith(identity);
   });
 });

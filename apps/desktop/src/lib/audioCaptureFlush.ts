@@ -1,4 +1,4 @@
-const CAPTURE_TAIL_UNCONFIRMED = "The end of this recording could not be confirmed, so VOCO did not finish it. Try again.";
+export const CAPTURE_TAIL_UNCONFIRMED = "The end of this recording could not be confirmed, so VOCO did not finish it. Try again.";
 export const CAPTURE_INPUT_INTERRUPTED = "The microphone stopped providing input during this recording, so VOCO did not finish it. Try again.";
 
 export class AudioCaptureFlushError extends Error {

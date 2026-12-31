@@ -17,6 +17,10 @@ import {
 } from "@/lib/dictationRecording";
 import type { NativeCaptureSession } from "@/lib/nativeCapture";
 import type { DictationPurpose } from "@/store/useStore";
+import captureShim from "../../src-tauri/native/native_capture_pulse.c?raw";
+import captureWorker from "../../src-tauri/src/native_capture/mod.rs?raw";
+import captureBackend from "../../src-tauri/src/native_capture/pulse.rs?raw";
+import captureRenderer from "./nativeCapture.ts?raw";
 
 // Commands that reject in the current test; every other command succeeds.
 const failing = new Set<string>();
@@ -386,6 +390,74 @@ it("says some words may be missing only when words were recognized", async () =>
   await journaledRecording(quiet, async () => ({ undelivered: "" }));
   await quiet.cancelRecording("Native microphone capture interrupted");
   expect(quiet.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Nothing was typed. Native microphone capture interrupted.");
+});
+
+// A native recording that failed for this reason, while it ran or as it started.
+async function failedNativeCapture(reason: string, when: "running" | "starting") {
+  const h = harness();
+  let interrupt!: (reason: string) => void;
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockImplementation(async (options) => {
+    if (when === "starting") throw reason;
+    interrupt = options.onInterrupted;
+    return { descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn() } as unknown as NativeCaptureSession;
+  });
+  vi.mocked(h.env.teardownAudioGraph).mockRejectedValue(new AudioCaptureFlushError());
+  await h.startRecording();
+  if (when === "running") {
+    interrupt(reason);
+    await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+  }
+  expect(h.notify).toHaveBeenCalledOnce();
+  return { h, title: h.notify.mock.calls[0]![0], body: h.notify.mock.calls[0]![1] };
+}
+
+it.each([
+  { reasons: ["source-removed", "source-missing", "source-moved", "source-identity-changed", "stream-failed", "stream-terminated", "source-recheck-failed", "Selected source disappeared"],
+    sentence: "The microphone disconnected or changed. Check its connection, then try again." },
+  { reasons: ["capture-first-audio-timeout", "capture-duration-deficit", "source-suspended", "source-suspended-at-start", "Native microphone stopped delivering audio"],
+    sentence: "The microphone stopped sending audio. Check its connection and your sound settings, then try again." },
+  { reasons: ["audio-hole", "server-overflow", "capture-queue-overflow", "Renderer drain lease expired"],
+    sentence: "VOCO couldn't keep up with the microphone, so some audio was lost. Close busy programs, then try again." },
+  { reasons: ["audio-server-disconnected", "server-identity-changed", "server-connect-failed", "Source enumeration unavailable"],
+    sentence: "The sound server stopped or restarted. Check that sound works in other apps, then try again." },
+  { reasons: ["Existing per-user Pulse socket unavailable", "Pulse socket identity is invalid"],
+    sentence: "VOCO couldn't find PipeWire's PulseAudio service. Check that pipewire-pulse is installed and running, then try again." },
+  { reasons: ["startup-timeout", "Native startup deadline exceeded", "Native capture start timed out"],
+    sentence: "The microphone didn't start in time. Check its connection and your sound settings, then try again." },
+  { reasons: ["stop-timeout", "cork-failed", "timing-barrier-failed", "Native stop boundary was not acknowledged", "Native capture stop/drain deadline exceeded"],
+    sentence: "The end of this recording could not be confirmed, so VOCO did not finish it. Try again." },
+  { reasons: ["operation-capacity-exceeded", "No active native capture"],
+    sentence: "VOCO couldn't use the microphone. Try again. If that doesn't help, quit VOCO and open it again." },
+])("says what happened to the microphone and what to do: $sentence", async ({ reasons, sentence }) => {
+  for (const reason of reasons) {
+    // Each is a failure native capture really has, named as it names it.
+    expect([captureShim, captureWorker, captureBackend, captureRenderer].join()).toContain(`"${reason}"`);
+    const running = await failedNativeCapture(reason, "running");
+    expect([running.title, running.body]).toEqual(["Dictation interrupted", `Nothing was typed. ${sentence}`]);
+    expect(running.h.setError).toHaveBeenLastCalledWith(sentence);
+    const starting = await failedNativeCapture(reason, "starting");
+    expect([starting.title, starting.body]).toEqual(["Microphone could not start", sentence]);
+    expect(starting.h.setError).toHaveBeenLastCalledWith(sentence);
+  }
+});
+
+it("never shows a code of the native recorder, whichever of its failures it reports", async () => {
+  const failures = [...captureShim.matchAll(/fail\((?:p|data), ?"([^"]+)"\)/g)].map(match => match[1]!);
+  expect(new Set(failures).size).toBeGreaterThan(30);
+  for (const failure of new Set(failures)) {
+    // One that doesn't fit the shim's vc_status.error would be no failure at all.
+    expect(new TextEncoder().encode(failure).length, failure).toBeLessThan(128);
+    for (const when of ["running", "starting"] as const) {
+      const { body } = await failedNativeCapture(failure, when);
+      const said = body.replace("Nothing was typed. ", "");
+      // What happened, then what to do, each a sentence.
+      expect(said, failure).toMatch(/^[A-Z].*\. [A-Z].*\.$/);
+      // A failure the recorder puts as a sentence itself is shown as it is.
+      if (/^[A-Z].*\.$/.test(failure)) expect(said).toBe(failure);
+      else expect(said).not.toContain(failure);
+    }
+  }
 });
 
 it("does not query desktop input for an explicit browser recording", async () => {

@@ -40,6 +40,13 @@ export function useWordCheck(start: StartWordCheck, stop: () => void) {
 
   const begin = useCallback(async (word: string) => {
     const id = ++run.current;
+    // A check that failed after its page closed left its error in the store,
+    // where the first look would take it for this check's.
+    const store = useStore.getState();
+    if (store.dictationPurpose === "words" && store.status === "error") {
+      store.setError(null);
+      store.setStatus("idle");
+    }
     setState({ phase: "starting", entry: word });
     // The list loads while VOCO listens, so the result never waits for it.
     void loadEverydayWords().catch(() => {});

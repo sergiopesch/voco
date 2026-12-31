@@ -20,6 +20,8 @@ spec.loader.exec_module(fixture)
 spec = importlib.util.spec_from_file_location('panel_setup', ROOT / 'apps/desktop/src-tauri/resources/voco_gnome_panel.py')
 panel = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(panel)
+# An installed VOCO that no release of this source is newer than.
+NEWER = '2999.0.1'
 # The installer matches the two results after which `voco --setup-panel` asks for a
 # sign-out: setup just enabled the panel, or an upgrade left GNOME running an older one.
 PANEL_RESTARTS = {
@@ -143,7 +145,7 @@ voco_ui_close
 
     def run_journey(self, mode, signature_case='valid', install_case='ready', launch_case='started',
                     manager='apt', settings=None, platform_case='supported', panel_result='enabled',
-                    compositor=None):
+                    compositor=None, installed=''):
         source = (ROOT / 'install').read_text()
         prefix, body = source.split('# ─── Header', 1)
         # The signed .54 manifest includes KEYS. Use that small real release asset
@@ -167,7 +169,9 @@ voco_ui_close
             # Fedora's DNF keeps its own output; the fixture records what it was asked.
             (root / 'dnf').write_text('#!/bin/bash\nprintf "%s\\n" "$*" > "$FIXTURE_DNF_CALL"\nfor argument; do [[ "$argument" != -- ]] || exit 2; done\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 1\nprintf "Installing voco (fixture) ...\\n"\n')
             (root / 'rpm').write_text('#!/bin/bash\nexit 0\n')
-            (root / 'apt-get').write_text('#!/bin/bash\nprintf called > "$FIXTURE_APT_CALL"\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 42\nprintf "pmstatus:voco:80:Setting up\\n" >&3\nprintf "Setting up voco (fixture) ...\\n"\nsleep .15\n')
+            # The VOCO installed before, never the host's own.
+            (root / 'dpkg-query').write_text('#!/bin/bash\n[[ -n "$FIXTURE_INSTALLED" ]] || exit 1\nprintf "%s" "$FIXTURE_INSTALLED"\n')
+            (root / 'apt-get').write_text('#!/bin/bash\nprintf called > "$FIXTURE_APT_CALL"\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 42\nif [[ "$FIXTURE_INSTALLED" == 2999.* && " $* " != *" --allow-downgrades "* ]]; then echo "E: Packages were downgraded and -y was used without --allow-downgrades." >&2; exit 100; fi\nprintf "pmstatus:voco:80:Setting up\\n" >&3\nprintf "Setting up voco (fixture) ...\\n"\nsleep .15\n')
             if mode == 'password':
                 (root / 'sudo').write_text('#!/bin/bash\nif [[ "$1" == -n && "$2" == -v ]]; then exit 1; fi\nif [[ "$1" == -v ]]; then printf "Fixture password: "; read -r answer; [[ "$answer" == fixture ]]; exit $?; fi\n[[ "$1" == -n ]] && exit 0\nexec "$@"\n')
             if mode == 'prompt':
@@ -247,7 +251,7 @@ voco_ui_close
                    'FIXTURE_MANAGER': manager, 'FIXTURE_DNF_CALL': str(root / 'dnf-called'),
                    'FIXTURE_PACKAGE_URL': str(root / 'package-url'), 'FIXTURE_CPUINFO': str(root / 'cpuinfo'),
                    'FIXTURE_GLIBC': '2.36' if platform_case == 'old-glibc' else '2.39',
-                   'FIXTURE_DPKG_CALL': str(root / 'dpkg-called'),
+                   'FIXTURE_DPKG_CALL': str(root / 'dpkg-called'), 'FIXTURE_INSTALLED': installed,
                    'FIXTURE_PANEL_DETAIL': PANEL_RESTARTS[panel_result]['detail'],
                    # Without 24-bit colour the compact canvas stands in for the card.
                    'COLORTERM': '' if mode == 'compact' else 'truecolor'})
@@ -267,6 +271,12 @@ voco_ui_close
             refused = platform_case != 'supported' or signature_case != 'valid' or install_case == 'package-failure'
             expected_code = 1 if refused else 2 if install_case == 'readiness-failure' else 0
             self.assertEqual(code, expected_code, raw.decode(errors='replace'))
+            # A newer VOCO is replaced only after saying so, before the download.
+            replaces = f'This installer replaces VOCO {installed} with the earlier '
+            said, _, rest = raw.decode(errors='replace').partition(replaces)
+            self.assertEqual(bool(rest), installed == NEWER, raw.decode(errors='replace'))
+            if rest:
+                self.assertNotIn('Bringing VOCO to your desktop.', said)
             # VOCO writes its settings at first launch; the installer never does.
             if settings:
                 self.assertEqual(saved.read_text(), '{"hotkey":"Super+F12"}\n')
@@ -452,6 +462,12 @@ voco_ui_close
         for mode in ('animated', 'no-motion', 'password', 'prompt', 'compact', 'plain', 'narrow', 'short', 'kitty', 'probe'):
             with self.subTest(mode=mode):
                 self.run_journey(mode)
+
+    def test_going_back_to_an_earlier_release_says_so_and_installs(self):
+        for mode in ('no-motion', 'plain'):
+            for installed in (NEWER, '2024.0.1'):
+                with self.subTest(mode=mode, installed=installed):
+                    self.run_journey(mode, installed=installed)
 
     def test_upgrade_that_needs_a_sign_out_gets_the_same_note(self):
         self.assertEqual({result['status'] for result in PANEL_RESTARTS.values()}, {'restart'})

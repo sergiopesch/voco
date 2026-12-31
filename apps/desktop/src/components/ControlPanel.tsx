@@ -20,7 +20,7 @@ import { isDictationActive } from "@/lib/activityMode";
 import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
 import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
-import { BIND_BY_HAND, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
+import { BIND_BY_HAND, BOUND_KEY, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
 import { StartByHand } from "@/components/StartByHand";
 import { Onboarding } from "@/components/Onboarding";
@@ -129,6 +129,9 @@ function shortcutKey(event: ShortcutKeyEvent): string {
   if (key === " ") return "Space";
   if (key.length !== 1) return key;
   if (PARSER_CHARACTERS.test(key)) return key.toUpperCase();
+  // Turkish ı is on its own key, and its capital would name the i key instead.
+  // Rust refuses it and says so.
+  if (key === "ı") return key;
   // AltGr chose the character; the physical key alone is a different chord.
   // Call it on the event: React's getModifierState reads the event through `this`.
   if (!event.getModifierState("AltGraph")) {
@@ -229,6 +232,7 @@ export function ControlPanel({
   );
   const [savingCount, setSavingCount] = useState(0);
   const [finishingTest, setFinishingTest] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [saveOutcome, setSaveOutcome] = useState<"idle" | "success" | "attention">("idle");
   const [confirmHide, setConfirmHide] = useState(false);
@@ -761,6 +765,7 @@ export function ControlPanel({
     if (saving || finishingTest || testPreparing || checkingInput) return;
     if (dictationBusy && (dictationStatus !== "recording" || !onFinishTest)) return;
     setFinishingTest(true);
+    setFinishError(null);
     void traceHotkeyEvent("onboarding_handoff_requested").catch(() => {});
     try {
       const passed = onFinishTest ? await onFinishTest() : testPassed;
@@ -771,7 +776,7 @@ export function ControlPanel({
         useStore.getState().setDictationPurpose("cursor");
         onDraftStateChange?.(false);
         onSurfaceChange("hidden");
-      }
+      } else setFinishError(result.message);
     } finally { setFinishingTest(false); }
   }
 
@@ -941,9 +946,11 @@ export function ControlPanel({
                 <button className="voco-button voco-button--ghost" disabled={saving || dictationBusy || testPreparing} onClick={() => void onRefreshDevices()}>Refresh devices</button>
                 {microphoneSaveError ? <p role="alert">{microphoneSaveError}</p> : null}</div>}
             hotkey={config.hotkey}
+            keys={shortcut.keys}
             onStart={() => onStartTest?.()}
             onStop={() => onStopTest?.()}
             onFinish={prepareFirstDictation}
+            finishError={finishError}
           />
         ) : (
           <section className="voco-settings voco-preferences">
@@ -1053,7 +1060,7 @@ export function ControlPanel({
                           replacing it would take the keyboard from a recording and hide a shortcut not yet saved.
                           A recording covers the typed shortcut, so Apply waits for it to end. A press on a disabled
                           button would end it first and then apply what nobody saw. */}
-                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{shortcut.byHand ? `The key you bound in ${BIND_BY_HAND[shortcut.byHand].where}` : "The key you chose in your desktop's keyboard settings"}</span></div>
+                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{`The key you bind in ${shortcut.byHand ? BIND_BY_HAND[shortcut.byHand].where : "your desktop's keyboard settings"}`}</span></div>
                         : !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
                         <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError) && !recordingShortcut} aria-describedby="voco-hotkey-feedback"
                           onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => { setHotkeyDraft(event.target.value); setHotkeyError(null); }}
@@ -1136,7 +1143,7 @@ export function ControlPanel({
                   <div className="voco-preferences__heading"><h2 tabIndex={-1}>Help</h2></div>
                   {updatesByStore ? <PortalSetup hotkey={config.hotkey} disabled={saving || dictationBusy} /> : null}
                   <PanelSetup disabled={saving || dictationBusy} />
-                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>How to dictate</summary><p>Click where you want your words and press <kbd>{config.hotkey}</kbd>. VOCO’s bars move once it is listening. Press again to finish.</p><p>VOCO pastes into whichever app has keyboard focus, including terminals and browsers. It replaces clipboard text and never presses Enter.</p><p>In a terminal, don’t dictate while a program waits for an answer, such as a permission prompt: it may read your words as typed keys.</p>{updatesByStore ? null : <p>In an enabled Chromium tab, use <kbd>Alt+Shift+V</kbd> for direct delivery to a plain text field.</p>}</details>
+                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>How to dictate</summary><p>Click where you want your words and press {shortcut.keys ? <kbd>{shortcut.keys}</kbd> : BOUND_KEY}. VOCO’s bars move once it is listening. Press again to finish.</p><p>VOCO pastes into whichever app has keyboard focus, including terminals and browsers. It replaces clipboard text and never presses Enter.</p><p>In a terminal, don’t dictate while a program waits for an answer, such as a permission prompt: it may read your words as typed keys.</p>{updatesByStore ? null : <p>In an enabled Chromium tab, use <kbd>Alt+Shift+V</kbd> for direct delivery to a plain text field.</p>}</details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My microphone is not working</summary><p>Check the selected microphone and allow access for this session.</p><button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Audio")}>Microphone settings</button></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My shortcut is not working</summary><p>{shortcut.detail}</p>{shortcut.setup ? <p>{shortcut.setup}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Hotkeys")}>Shortcut settings</button></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO exits unexpectedly, choose Review in VOCO’s menu to get your words back.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => void onOpenReleasePage(setupGuide)}>Open setup instructions</button></details>

@@ -828,16 +828,28 @@ voco_system_name() {
   printf '%s' "${name:-Your system}"
 }
 
+# Whether another program holds dpkg's lock. Only root can try the lock itself,
+# but the kernel lists each one held, by its file's inode, for anyone to read.
+voco_dpkg_locked() {
+  local inode
+  inode=$(stat -c %i -- "${1:-/var/lib/dpkg/lock-frontend}" 2>/dev/null) || return 1
+  grep -q ":${inode} " /proc/locks 2>/dev/null
+}
+
+# Every APT run waits up to two minutes for another program's lock, such as an
+# automatic update's: apt-get, unlike apt, otherwise gives up at once. And every
+# run may go back to an earlier release, which -y alone refuses. Behind the
+# display APT and dpkg write English, the text the display knows as routine.
 voco_run_apt() {
   local result=0 sudo_rs=false
-  local wrapper='exec 3>&1 1>&2; exec apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 install -y -- "$@"'
+  local wrapper='exec 3>&1 1>&2; exec env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
   local -a statuses
   # Minimal systems use APT's own presentation until Python is installed. There
   # is never a download/install of a framework just to display progress.
   if [[ "$VOCO_TERMINAL_MOTION" != true || ! -t 0 ]] || ! command -v python3 >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y -- "$@"
+    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   # sudo-rs, Ubuntu 26.04's sudo, runs a command whose output feeds a pipe in
@@ -849,7 +861,7 @@ voco_run_apt() {
   # the terminal, where it can ask.
   if sudo --version 2>/dev/null | grep -q '^sudo-rs'; then
     sudo_rs=true
-    wrapper='exec 3>&1 1>&2 </dev/null; exec env DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y -- "$@"'
+    wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
   fi
   if ! sudo -n -v >/dev/null 2>&1; then
     voco_ui_release
@@ -860,10 +872,12 @@ voco_run_apt() {
   # owners to broaden permissions just for presentation.
   if ! sudo -n -l -- sh -c "$wrapper" voco-apt "$@" >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y -- "$@"
+    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   voco_ui_release
+  # APT at -q=2 waits for the lock without a word.
+  if voco_dpkg_locked; then dim 'VOCO · Waiting for another program to finish installing software.'; fi
   # The APT renderer owns and clears its canvas, including prompt handoffs.
   [[ -n "$VOCO_INSTALL_LOG" ]] || VOCO_INSTALL_LOG=$(mktemp "${TMPDIR:-/tmp}/voco-install.XXXXXX.log")
   mkfifo -m 600 "$fifo"
@@ -888,7 +902,7 @@ voco_run_apt() {
   voco_ui_release
   if (( result != 0 )) && [[ "$sudo_rs" == true ]]; then
     dim 'VOCO · APT runs again here, where it can ask you.'
-    sudo apt-get install -y -- "$@"
+    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     result=$?
   fi
   if (( result != 0 )); then

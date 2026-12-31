@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync('integrations/chromium/content.js', 'utf8');
 
-function fixture() {
+function fixture(clock = Date) {
   const messages = [];
   const documentEvents = new Map();
   const windowEvents = new Map();
@@ -24,6 +24,10 @@ function fixture() {
     matches() { return false; }
     closest() { return null; }
     dispatchEvent() { return true; }
+    setRangeText(text, start, end) {
+      this.value = this.value.slice(0, start) + text + this.value.slice(end);
+      this.selectionStart = this.selectionEnd = start + text.length;
+    }
   }
   class Input extends Textarea {}
   const element = new Textarea();
@@ -42,11 +46,11 @@ function fixture() {
     takeRecords() { return []; }
   }
   vm.runInNewContext(source, { chrome, crypto: webcrypto, document, window, MutationObserver,
-    HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
+    Date: clock, HTMLTextAreaElement: Textarea, HTMLInputElement: Input, Uint8Array, TextEncoder,
     InputEvent: class InputEvent {} });
   onMessage({ type: 'arm' }, null, () => {});
-  const hotkey = () => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
-    ctrlKey: false, metaKey: false, code: 'KeyV', repeat: false,
+  const hotkey = (key = 'V', code = 'KeyV') => documentEvents.get('keydown')({ isTrusted: true, altKey: true, shiftKey: true,
+    ctrlKey: false, metaKey: false, key, code, repeat: false,
     preventDefault() {}, stopImmediatePropagation() {} });
   const receive = message => {
     let response;
@@ -84,6 +88,26 @@ function fixture() {
   assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [token],
     'manual Stop still uses the original token after focus loss');
 }
+{
+  const { messages, windowEvents, receive } = fixture();
+  const { documentId } = receive({ type: 'arm' });
+  assert.deepEqual({ ...receive({ type: 'ping' }) }, { documentId, armed: true });
+  windowEvents.get('pagehide')();
+  assert.deepEqual({ ...receive({ type: 'ping' }) }, { documentId, armed: false },
+    'a page that was left says so, even if Back restores it');
+  assert.equal(messages.length, 0);
+}
+{
+  const { messages, hotkey, windowEvents, receive } = fixture();
+  hotkey();
+  windowEvents.get('pagehide')();
+  receive({ type: 'arm' });
+  hotkey();
+  const triggers = messages.filter(message => message.type === 'trigger');
+  assert.equal(triggers.length, 2, 'a page restored by Back and enabled again starts a new dictation');
+  assert.notEqual(triggers[1].token, triggers[0].token);
+  assert.deepEqual(messages.filter(message => message.type === 'stop').map(message => message.token), [triggers[0].token]);
+}
 console.log('Chromium content lifecycle regression passed');
 
 {
@@ -114,3 +138,37 @@ console.log('Chromium content lifecycle regression passed');
     'a repeated final request gets its first receipt');
 }
 console.log('Chromium mutation observer lifecycle regressions passed');
+
+{
+  // The field is claimed before the microphone opens. A recording ends 600
+  // seconds after that, and its final words follow the Stop.
+  let now = Date.now();
+  const { messages, hotkey, receive } = fixture({ now: () => now });
+  hotkey();
+  const { token, documentId } = messages.find(message => message.type === 'trigger');
+  const request = extra => receive({ protocol: 1, token, documentId, expiresAt: now + 1500, expectedCommittedCharacters: 0, ...extra });
+  assert.equal(request({ type: 'claim', sequence: 0 }).outcome, 'applied');
+  now += 630_000;
+  assert.equal(request({ type: 'append', sequence: 1, text: 'last words', final: false }).outcome, 'applied',
+    'the final words of the longest recording reach the field');
+  now += 31_000;
+  assert.equal(request({ type: 'append', sequence: 2, expectedCommittedCharacters: 10, text: ' too late', final: false }).outcome, 'rejected');
+}
+console.log('Chromium field session limit regression passed');
+
+for (const [layout, key, code, starts] of [
+  ['US', 'V', 'KeyV', true],
+  ['US with Caps Lock', 'v', 'KeyV', true],
+  ['Dvorak', 'V', 'Period', true],
+  ['Dvorak', 'K', 'KeyV', false],
+  ['Neo', 'V', 'KeyW', true],
+  ['Neo', 'P', 'KeyV', false],
+  ['Russian', 'М', 'KeyV', true],
+  ['Greek', 'Ω', 'KeyV', true],
+  ['Russian', 'С', 'KeyC', false],
+]) {
+  const { messages, hotkey } = fixture();
+  hotkey(key, code);
+  assert.equal(messages.some(message => message.type === 'trigger'), starts, `${layout}: ${key} on ${code}`);
+}
+console.log('Chromium shortcut layout regression passed');

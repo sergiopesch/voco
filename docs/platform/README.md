@@ -261,9 +261,9 @@ When VOCO can read no keyboard and no companion or input source takes the
 chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
 shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that
 stops once a key you bound to `voco --toggle` has toggled VOCO. VOCO can't
-see which key you bound, so its popover and Settings then show no keys for
-the shortcut. Sway and Hyprland have no keyboard settings, so there setup,
-the notice and Settings give the
+see which key you bound, so it shows no keys for the shortcut and says to
+press the key you bind to `voco --toggle`. Sway and Hyprland have no keyboard
+settings, so there setup, the notice and Settings give the
 [lines to add to the compositor's configuration](../install.md#wayland-compositor-shortcuts)
 instead.
 
@@ -272,7 +272,9 @@ instead.
 VOCO, doesn't report whether recording started, and exits 1 with "Could not
 reach VOCO's private control socket" when VOCO isn't running. A desktop runs
 the command again for each repeat while the key is held; VOCO takes those
-for what they are, so one press toggles once however long you hold it. A press
+for what they are, so one press toggles once however long you hold it, unless
+your keyboard is set to repeat fewer than ten times a second or to wait 2
+seconds or more before it does. A press
 within 2 seconds of the last takes effect 150 ms later, the time VOCO needs to
 tell it from a repeat. Where VOCO can read neither the keyboards nor the GNOME
 panel, a paste waits until 400 ms after the last run of the command, so a
@@ -303,6 +305,12 @@ Passive evdev reads keyboards under `/dev/input`, which usually takes the
 passwords included, so prefer the GNOME companion, a `voco --toggle` binding or
 the IBus input source. VOCO finds keyboards as they appear, through inotify or
 polling, and keeps watching when none is readable at startup.
+
+These are keys, not letters: VOCO watches the ones that type X and D on a QWERTY
+keyboard, the same on AZERTY and QWERTZ. On Dvorak and BÉPO both letters are on
+other keys, and on Colemak and Workman D is. There use the companion, or save a
+shortcut other than the three presets, which VOCO doesn't watch, and bind it to
+`voco --toggle`.
 
 ## Known limits
 

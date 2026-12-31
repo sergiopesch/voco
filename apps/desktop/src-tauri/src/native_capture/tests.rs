@@ -265,6 +265,35 @@ fn lease_loss_stops_and_invalidates_automatic_completion() {
     );
 }
 #[test]
+fn a_capture_nobody_drained_gives_way_once_its_lease_ran_out() {
+    let mut worker = active();
+    let approved = worker.approved.clone().unwrap();
+    // Within its lease the renderer may still drain it, so nothing replaces it.
+    assert!(worker.handle(Request::List).is_err());
+    worker.session.as_mut().unwrap().lease = Instant::now() - Duration::from_secs(6);
+    worker.tick();
+    // Its audio waits for an acknowledgement that will never come.
+    assert_eq!(worker.pulse.as_ref().unwrap().blocks.len(), 2);
+    assert!(worker.handle(Request::List).is_ok());
+    assert!(worker.session.is_none());
+    // It failed, so its microphone has to be selected again.
+    assert!(worker.approved.is_none());
+    let current = worker.sources[0].selection_token.clone();
+    assert_ne!(current, approved);
+    worker
+        .handle(Request::Select(current.clone(), true))
+        .unwrap();
+    worker
+        .handle(Request::Begin(BeginRequest {
+            session_id: 8,
+            generation: 3,
+            selection_token: current,
+        }))
+        .unwrap();
+    // The one it replaced can't be drained any more.
+    assert!(worker.handle(drain(0)).is_err());
+}
+#[test]
 fn holes_moves_and_missing_stop_ack_are_never_healthy() {
     for reason in [
         "audio-hole",

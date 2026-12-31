@@ -219,6 +219,17 @@ try {
     assert.deepEqual((await saves()).at(-1), { myWords: ['GitHub'], myWordsHeard: [{ heard: 'get hub', writes: 'GitHub' }] });
     results.push({ case: 'say-it-teaches-and-forgets-versions', passed: true, saves: await saves() });
 
+    // A name heard as a sentence's own words stays as heard, and the check says so.
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['WeWork'], myWordsHeard: [] });
+    await page.evaluate(() => { window.heardNext = 'We work.'; });
+    await page.getByRole('button', { name: 'Say it: WeWork' }).click();
+    await page.waitForFunction(() => window.store.getState().status === 'recording');
+    await page.evaluate(() => window.say());
+    await page.getByText('VOCO heard “We work”.').waitFor();
+    await page.getByText('Sentences are full of words like these, so VOCO leaves them as they are. Try saying “WeWork” again.').waitFor();
+    assert.equal(await page.getByRole('button', { name: /Teach/ }).count(), 0);
+    results.push({ case: 'a-name-heard-as-sentence-words', passed: true });
+
     // A full list explains why nothing more is added.
     const full = Array.from({ length: 100 }, (_, index) => `term${index}`);
     await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: full });
