@@ -110,9 +110,10 @@ VOCO uses your system's default microphone unless you choose another on the
   system setting: each dictation records from the input that is your system's
   default when it starts, so a headset you connect later is used once your
   system switches to it. A microphone you choose stays until you quit VOCO or
-  it is disconnected. If VOCO can't verify the input, it stops before
-  recording and asks you to choose it again. **Refresh devices** updates
-  the list, and **Retry capture setup** checks microphone access again.
+  it is disconnected. The next time it listens, VOCO then uses the system
+  default and shows **Microphone changed**. If VOCO can't verify the input, it
+  stops before recording and asks you to choose it again. **Refresh devices**
+  updates the list, and **Retry capture setup** checks microphone access again.
 - **X11 with PulseAudio itself:** VOCO's window records there, and Settings
   shows **Input device** instead. Until you choose, VOCO records from your
   system's default input, as long as the list offers it; virtual inputs
@@ -125,7 +126,13 @@ from. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` there.
 
 VOCO has no volume control, so set the input level in your system's sound
 settings. If the microphone disconnects or stops sending audio while you
-dictate, VOCO stops and tells you.
+dictate, VOCO stops and tells you. A muted microphone only sends silence, so
+VOCO keeps listening and says **VOCO heard nothing** once you stop.
+
+Where VOCO's window records, on X11 with PulseAudio itself, VOCO can miss a
+microphone that disconnects or a sound server that stops: your system may go on
+with another input, or with silence. A microphone your system reports as muted
+ends the dictation there after three seconds.
 
 ## Spelling
 
@@ -351,7 +358,8 @@ rm -f ~/.config/autostart/voco-login.desktop
 
 - VOCO recognizes English only.
 - A dictation stops after 10 minutes, or sooner if your microphone records
-  above about 56 kHz.
+  above about 56 kHz. VOCO types what it heard and says why it stopped; press
+  your shortcut to carry on.
 - When it pastes, VOCO can't tell a password field from other fields, so don't
   dictate into one. The Chromium extension refuses password fields.
 - VOCO only adds text. It can't correct words after it pastes them.

@@ -304,11 +304,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   before it says the microphone didn't start, and one whose answer comes too
   late as soon as it comes. One nobody drained for its 5 s lease gives way to
   the next start.
-- Native capture names its failures by codes, for the log. The person reads the
-  sentence `nativeCaptureProblem` (`dictationRecovery.ts`) has for each, which
-  says what happened and what to do: give a new code its sentence there.
 - Audio from the unverified ScriptProcessor fallback never enters automatic
   delivery.
+- The recorder's and the speech worker's codes and internal messages never
+  reach the person: the log keeps them, and `plainFailure.ts` says in plain
+  words what happened and what to do, as `told` in `speech_stream.rs` does for
+  the worker. A message that ends as a sentence does counts as written for a
+  person and is shown as it is, so end no code that way.
+  `plainFailure.test.ts` fails for a code of the C shim without words.
 - VOCO never recognizes audio a second time. A failed recording notifies and
   returns to idle; the voice test's "Test again" records anew. A desktop or
   browser dictation ends the moment recognition fails, without waiting for a
@@ -888,8 +891,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   remote-access icon has its own. A Stop that ends in a notification refuses it,
   and the notification says so (`refuseQueuedStart`): words copied to the
   clipboard, which the next dictation would replace, words kept in Review, which
-  can't open while VOCO dictates, and an interruption. Each asks the person to
-  see to their words first, and VOCO listening again would belie it. The
+  can't open while VOCO dictates, an interruption, and a microphone that sent
+  only silence. Each asks the person to see to their words or their microphone
+  first, and VOCO listening again would belie it. The
   Chromium extension's `Alt+Shift+V` takes no part: pressed while VOCO finishes,
   it only repeats its Stop, because a start there claims the field as its press
   finds it.

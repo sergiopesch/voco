@@ -20,6 +20,7 @@ import { isDictationActive } from "@/lib/activityMode";
 import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
 import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
+import { microphoneAccessFailure } from "@/lib/microphoneRefresh";
 import { BIND_BY_HAND, BOUND_KEY, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
 import { StartByHand } from "@/components/StartByHand";
@@ -560,8 +561,7 @@ export function ControlPanel({
         if (cancelled) {
           return;
         }
-        const detail = error instanceof Error ? error.message : String(error);
-        setPreviewError(detail);
+        setPreviewError(microphoneAccessFailure(error).message);
         setMicrophoneChecked(false);
         setPreviewLevel(0);
       });

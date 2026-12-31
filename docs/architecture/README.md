@@ -93,9 +93,7 @@ renderer stops draining for 5 seconds, and the next start or microphone list
 then takes its place; only VOCO's main page may call it. Rust records from its
 answer to a start on, so the renderer cancels a capture whose answer it
 refuses before it says the microphone didn't start, and one whose answer comes
-too late as soon as it comes. The recorder names its failures by codes, which
-Rust logs; `nativeCaptureProblem` in `dictationRecovery.ts` turns each into the
-sentence the person reads, which says what happened and what to do.
+too late as soon as it comes.
 
 Where the window records, the renderer captures through WebKit with an
 AudioWorklet. Three
@@ -127,8 +125,22 @@ open, unread, until it is that old.
 For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
 recording if the track ends, stays muted by the system for 3 seconds, or
 delivers no samples for 5 seconds. Both capture paths stop normally after 600
-seconds. The renderer keeps the recording's samples in memory only to forward
-the Stop tail, and clears them when the recording ends.
+seconds, and VOCO notifies "Dictation stopped" with the reason, since nobody
+pressed Stop (`stopAtLimit`). The renderer keeps the recording's samples in
+memory only to forward the Stop tail, and clears them when the recording ends.
+
+Silence is valid audio: VOCO's own recorder gets zeros from a muted
+microphone and goes on. A recording of a second or more that brought no words
+and no sample other than zero tells the person at Stop that the microphone
+sent only silence.
+
+Native capture names each failure with a code or an internal message, such as
+`source-removed`. `plainFailure.ts` turns it into what the person reads: what
+happened to the microphone and what to do. It does the same for what the window
+itself finds wrong with recognition; `speech_stream.rs` words the worker's
+failures. Whenever the person reads other words than the failure's own, the
+window sends those to the log (`log_dictation_failure`): some, such as a capture
+request that Rust never answered, only the window knows.
 
 ### Recognition
 
@@ -520,10 +532,11 @@ is over and Rust has heard so; each further press flips it, and the screen lock
 drops it. So does a Stop that still arrives then, though the tray and panel offer
 none while VOCO finishes: one chosen just before, or the one on GNOME's
 remote-access icon in the snap. When this Stop ends in one of the
-notifications above it is refused, and the notification says so: the next
-dictation's first paste would replace words on the clipboard, Review can't open
-while VOCO dictates, and after an interruption the person is asked to check
-their text first. When VOCO ends a recording by itself, at its limit
+notifications above, or in "VOCO heard nothing", it is refused, and the
+notification says so: the next dictation's first paste would replace words on the
+clipboard, Review can't open while VOCO dictates, after an interruption the
+person is asked to check their text first, and a muted microphone would send
+only silence again. When VOCO ends a recording by itself, at its limit
 or for a failure, a press that comes meanwhile was meant to stop it, so it
 starts nothing.
 
