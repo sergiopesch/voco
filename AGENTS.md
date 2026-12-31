@@ -943,8 +943,10 @@ and the update check. [The snap](#the-snap) lists its rules.
 - In the snap on GNOME Wayland, GNOME's own keyboard shortcuts hold the shortcut
   (`gnome_shortcut.rs`): one custom shortcut named VOCO with the saved chord
   (`<Super>x` for Super+X), which GNOME grabs, and, only during a dictation, one
-  named "VOCO, as it types" with Shift added; a start in any session removes one
-  that a crash left. GNOME's keyboard shortcuts ask nobody. Setup adds VOCO's by
+  named "VOCO, as it types" with Shift added. VOCO also gives that one back as
+  it ends, by Quit VOCO during a dictation or by a signal
+  (`gnome_shortcut::end`), and a start in any session removes one that a crash
+  left. GNOME's keyboard shortcuts ask nobody. Setup adds VOCO's by
   itself, and a saved change of shortcut, from Settings' editor, the tray's
   presets or setup, moves it to the new keys first, adding it where GNOME lists
   none. It is added or moved only when neither GNOME's window shortcuts nor

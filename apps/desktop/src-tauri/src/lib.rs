@@ -2331,6 +2331,7 @@ fn install_socket_cleanup_signal_handler() {
         native_capture_commands::shutdown();
         cleanup_socket_files();
         confinement::end_clipboard_helpers();
+        gnome_shortcut::end();
         std::process::exit(128 + signal);
     });
     if let Err(error) = watched {
@@ -3271,7 +3272,10 @@ pub fn run() -> Result<(), String> {
                     });
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
-                confinement::end_clipboard_helpers();
+                {
+                    confinement::end_clipboard_helpers();
+                    gnome_shortcut::end();
+                }
             }
         });
 

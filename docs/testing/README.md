@@ -314,8 +314,9 @@ press toggles; the keys with Shift toggle during a dictation, from a second
 entry that goes when it ends, and do nothing the rest of the time; a saved
 change moves the shortcut at once, three times over,
 after which only the new keys toggle; keys another custom shortcut or a GNOME
-window shortcut uses are refused and change nothing; and Reset removes VOCO's
-entry and leaves the other.
+window shortcut uses are refused and change nothing; Reset removes VOCO's
+entry and leaves the other; and a VOCO that ends during a dictation gives the
+keys with Shift back.
 Without a tauri app the fixture counts the stops and toggles the code asks
 for instead. `VOCO_PORTAL_EVIDENCE_DIR` receives `results.json`, the
 dialogs' and the remote-access icon's screenshots, and each service's log.
