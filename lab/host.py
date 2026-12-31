@@ -223,7 +223,7 @@ def screen_words():
     return subprocess.run(["tesseract", f"{W}/words2.png", "-", "--psm", "11"], capture_output=True, text=True).stdout
 def text_console():
     """Whether the screen shows the machine's boot messages or a dead display instead of the desktop."""
-    t = screen_words(); return t.count("systemd[1]") >= 3 or "output is not active" in t
+    t = screen_words(); return t.count("systemd") >= 4 or "output is not active" in t
 def restart():
     global q
     if sh("systemctl reboot")[0] == 124: q = q or QMP(); q.q("system_reset")
@@ -246,12 +246,20 @@ def restart():
 # ── Targets: real apps that show what arrived ───────────────────────────
 TERMS = "for t in ptyxis kgx gnome-terminal xfce4-terminal mate-terminal konsole foot; do command -v $t && break; done"
 def open_terminal():
+    if me("systemctl --user is-active -q lab-term")[0] == 0: close_terminal() # One that still runs would write to the file removed here.
     me("rm -f /tmp/lab-term.jsonl"); t = me(TERMS)[1].split("/")[-1]
     run = {"ptyxis": "ptyxis --new-window -- python3 /home/tester/guest/term.py", "kgx": "kgx -e python3 /home/tester/guest/term.py", "gnome-terminal": "gnome-terminal --wait -- python3 /home/tester/guest/term.py",
         "xfce4-terminal": "xfce4-terminal --disable-server -x python3 /home/tester/guest/term.py", "mate-terminal": "mate-terminal --disable-factory -x python3 /home/tester/guest/term.py",
         "konsole": "konsole -e python3 /home/tester/guest/term.py", "foot": "foot python3 /home/tester/guest/term.py"}.get(t)
     if not run: return check("a terminal to test in", False, t)
-    app(run, "lab-term"); wait("terminal", lambda: me("pgrep -f 'guest/term[.]py'")[0] == 0, 30); time.sleep(3); q.click(640, 420); time.sleep(.6); return t
+    app(run, "lab-term"); wait("terminal", lambda: me("pgrep -f 'guest/term[.]py'")[0] == 0, 30); time.sleep(3); q.click(640, 420); time.sleep(.6)
+    # Does a key of the person's own reach it? If not, nothing VOCO types can either.
+    for n in range(3):
+        q.chord("k"); time.sleep(.7)
+        if terminal_text(): break
+        log("a key pressed on the keyboard didn't reach the terminal"); n == 1 and q.shot("no-key"); q.click(640, 420); time.sleep(1.5)
+    else: check("the terminal takes the keyboard's own keys", None, sh("cat /sys/class/tty/tty0/active; loginctl list-sessions --no-legend; grep -A4 'VOCO virtual' /proc/bus/input/devices")[1])
+    me(": > /tmp/lab-term.jsonl"); return t
 def close_terminal(): me("pkill -f 'guest/term[.]py'; systemctl --user stop lab-term 2>/dev/null; true"); time.sleep(1)
 def terminal_text(): return "".join(json.loads(l)["b"] for l in me("cat /tmp/lab-term.jsonl 2>/dev/null")[1].splitlines() if l.startswith("{"))
 def open_editor():
@@ -536,7 +544,7 @@ echo "helpers: xclip=$(pgrep -c xclip) wl-copy=$(pgrep -c wl-copy) zombies=$(ps 
 SEEN = {"cores": 0, "panics": 0}
 def crashes(label):
     """New core dumps, kernel fault lines and Rust panics since the last look."""
-    held = sh("ls /var/crash/*.crash /var/spool/abrt/*/ -d 2>/dev/null | grep -v lock")[1].split()
+    held = sh("ls /var/crash/*.crash /var/spool/abrt/*/ -d 2>/dev/null | grep -v 'lock\\|fwupd'")[1].split()
     if set(held) - SEEN.setdefault("records", set()):
         q.shot(f"crash-record-{label}"); new = sorted(set(held) - SEEN["records"]); SEEN["records"] |= set(held)
         detail = sh("for f in " + " ".join(map(shlex.quote, new)) + """; do echo "== $f"; if [ -d "$f" ]; then cat "$f/reason" "$f/cmdline" 2>/dev/null; head -40 "$f/core_backtrace" 2>/dev/null; else grep -aE '^(ExecutablePath|ProcCmdline|Signal|SignalName|InterpreterPath|Title|PythonArgs):' "$f"; grep -aA14 '^Traceback' "$f" | cut -c1-200; fi; done""", keep=6000)[1]
