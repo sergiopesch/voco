@@ -28,7 +28,7 @@ elif cmd == "press":
     while time.monotonic() < end:
         for n in nodes(who):
             try:
-                if (n.get_name() or "").strip() != want or n.get_role_name() not in ("push button", "button", "radio button", "toggle button", "check box", "switch"): continue
+                if (n.get_name() or "").strip() != want or n.get_role_name() not in ("push button", "button", "radio button", "toggle button", "check box", "switch", "page tab"): continue
                 s = n.get_state_set()
                 if not s.contains(Atspi.StateType.SENSITIVE) or not s.contains(Atspi.StateType.SHOWING): continue
                 if n.get_n_actions() and n.do_action(0): print("pressed", want); sys.exit(0)
@@ -45,3 +45,20 @@ elif cmd == "text":
                 if len(s) > len(best): best = s
         except (GLib.Error, TypeError): pass
     print(best, end="")
+elif cmd == "portal":
+    # GNOME's own dialog: turn on Allow Remote Interaction, then Share.
+    def button(n): return n.get_role_name() in ("push button", "button")
+    end, on = time.monotonic() + 30, False
+    while time.monotonic() < end:
+        for n in nodes("xdg-desktop-portal-gnome"):
+            try:
+                name = (n.get_name() or "").strip()
+                if not on and n.get_n_actions():
+                    acts = [n.get_action_name(i) for i in range(n.get_n_actions())]
+                    if "toggle" in acts or name == "Allow Remote Interaction" or n.get_role_name() in ("switch", "toggle button"):
+                        n.do_action(acts.index("toggle") if "toggle" in acts else 0); on = True; print("turned on", name, n.get_role_name()); time.sleep(.5)
+                elif on and name == "Share" and button(n) and n.get_state_set().contains(Atspi.StateType.SENSITIVE):
+                    n.do_action(0); print("shared"); sys.exit(0)
+            except GLib.Error: pass
+        time.sleep(.4)
+    print("no portal dialog"); sys.exit(1)

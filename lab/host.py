@@ -3,9 +3,9 @@ real key presses from QEMU's keyboard, speech through an emulated sound card, te
 import base64, json, os, re, shlex, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
 
-LAB = json.loads(os.environ["LAB"]); D, SESSION = LAB["distro"], LAB["session"]
+LAB = json.loads(os.environ["LAB"]); D, SESSION, DE = LAB["distro"], LAB["session"], LAB.get("desktop", "gnome")
 REPO = Path(__file__).resolve().parent.parent; W = Path("/tmp/labvm"); W.mkdir(exist_ok=True)
-RESULTS, T0 = [], time.monotonic()
+RESULTS, T0, q = [], time.monotonic(), None
 FAMILY = "fedora" if D.startswith("fedora") else "debian" if D.startswith("debian") else "ubuntu"
 CLIPS = {c["id"]: c for c in json.load(open(REPO / "tests/fixtures/speech/manifest.json"))["fixtures"]}
 
@@ -42,7 +42,8 @@ def boot():
         "-qmp", f"unix:{W}/qmp,server,nowait", "-serial", f"file:{W}/serial.log"], stderr=open(W / "qemu.log", "a"))
 
 
-SSH = ["ssh", "-i", f"{W}/key", "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5"]
+SSH = ["ssh", "-i", f"{W}/key", "-p", "2222", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=5",
+       "-o", "ControlMaster=auto", "-o", f"ControlPath={W}/cm-%r", "-o", "ControlPersist=900", "-o", "ServerAliveInterval=4", "-o", "ServerAliveCountMax=3"]
 def sh(cmd, user="root", timeout=120, quiet=True, stdin=None):
     try: p = subprocess.run(SSH + [f"{user}@127.0.0.1", cmd], capture_output=True, text=True, timeout=timeout, input=stdin, errors="replace")
     except subprocess.TimeoutExpired as e: return 124, f"timeout {timeout}s: {(e.stdout or b'')[-800:]}"
@@ -73,7 +74,7 @@ def fatal(why):
 
 class QMP:
     def __init__(s):
-        s.s = socket.socket(socket.AF_UNIX); s.s.connect(f"{W}/qmp"); s.f = s.s.makefile("rw"); s.f.readline(); s.q("qmp_capabilities")
+        s.s = socket.socket(socket.AF_UNIX); s.s.settimeout(30); s.s.connect(f"{W}/qmp"); s.f = s.s.makefile("rw"); s.f.readline(); s.q("qmp_capabilities")
     def q(s, c, **a):
         s.f.write(json.dumps({"execute": c, "arguments": a}) + "\n"); s.f.flush()
         while True:
@@ -135,41 +136,85 @@ users:
 DESK = {
     "ubuntu": "apt-get install -yq linux-generic ubuntu-desktop-minimal gnome-text-editor python3-gi gir1.2-atspi-2.0 acl pulseaudio-utils",
     "debian": "apt-get install -yq gnome-core firefox-esr gnome-text-editor python3-gi gir1.2-atspi-2.0 acl pulseaudio-utils sudo wget",
-    "fedora": "dnf -yq install --allowerasing @workstation-product-environment kernel-modules kernel-modules-extra ptyxis firefox gnome-text-editor python3-gobject at-spi2-core acl pulseaudio-utils wget",
+    "fedora": "dnf -yq install --allowerasing @workstation-product-environment kernel-modules kernel-modules-extra ptyxis firefox gnome-text-editor python3-gobject at-spi2-core acl pulseaudio-utils wget dbus-daemon",
 }
+AUDIO = "pipewire-audio wireplumber pipewire-pulse pulseaudio-utils python3-gi gir1.2-atspi-2.0 at-spi2-core acl wget xdg-utils gsettings-desktop-schemas"
+OTHER = {  # packages, display manager, session file, the process that says the desktop is up
+    "xfce": ("xfce4 xfce4-terminal xfce4-screensaver mousepad lightdm lightdm-gtk-greeter", "lightdm", "xfce", "xfce4-panel"),
+    "mate": ("mate-desktop-environment-core mate-terminal mate-screensaver mate-media pluma lightdm lightdm-gtk-greeter", "lightdm", "mate", "mate-panel"),
+    "cinnamon": ("cinnamon cinnamon-screensaver gnome-terminal gnome-text-editor lightdm lightdm-gtk-greeter", "lightdm", "cinnamon", "cinnamon"),
+    "cinnamon-wayland": ("cinnamon gnome-terminal gnome-text-editor lightdm lightdm-gtk-greeter xwayland", "lightdm", "cinnamon-wayland", "cinnamon"),
+    "kde": ("kde-plasma-desktop konsole sddm" if FAMILY != "fedora" else "@kde-desktop konsole sddm", "sddm", "plasmax11" if D == "debian13" and SESSION == "x11" else "plasma", "plasmashell"),
+    "sway": ("sway foot swaylock xwayland wl-clipboard dbus-user-session", None, "sway", "sway"),
+    "hyprland": ("hyprland foot hyprlock xwayland wl-clipboard dbus-user-session", None, "Hyprland", "Hyprland"),
+}
+if DE != "gnome": DESK[FAMILY] = (f"apt-get install -yq {'linux-generic snapd' if FAMILY == 'ubuntu' else 'firefox-esr sudo'} {AUDIO} {OTHER[DE][0]}" if FAMILY != "fedora"
+    else f"dnf -yq install --allowerasing {OTHER[DE][0]} kernel-modules kernel-modules-extra firefox python3-gobject at-spi2-core acl pulseaudio-utils wget dbus-daemon")
 def desktop():
     pre = "export DEBIAN_FRONTEND=noninteractive; for i in 1 2 3; do apt-get update -q >/dev/null && break; sleep 5; done; " if FAMILY != "fedora" else ""
-    rc, out = sh(pre + DESK[FAMILY] + " > /root/desk.log 2>&1; r=$?; tail -5 /root/desk.log; exit $r", timeout=2400); log("desktop packages", rc, out[-900:])
-    if rc: fatal("the desktop didn't install")
-    conf = {"ubuntu": "/etc/gdm3/custom.conf", "debian": "/etc/gdm3/daemon.conf", "fedora": "/etc/gdm/custom.conf"}[FAMILY]
-    sh(f"""printf '[daemon]\\nAutomaticLoginEnable=True\\nAutomaticLogin=tester\\nWaylandEnable={'false' if SESSION == 'x11' else 'true'}\\n' > {conf}
-systemctl set-default graphical.target; touch /etc/cloud/cloud-init.disabled
+    script = "export NEEDRESTART_SUSPEND=1\n" + pre + DESK[FAMILY] + " > /root/desk.log 2>&1 </dev/null; echo $? > /root/desk.rc\n"
+    sh("cat > /root/desk.sh; rm -f /root/desk.rc; systemd-run -q --unit=lab-desk bash /root/desk.sh", stdin=script); t = time.monotonic(); rc = 1
+    while time.monotonic() - t < 1800:
+        time.sleep(20); r, out = sh("echo RC=$(cat /root/desk.rc 2>/dev/null); tail -c 160 /root/desk.log | tail -1", timeout=20)
+        if r == 0 and (m := re.match(r"RC=(\d+)", out)): rc = int(m[1]); break
+        if int(time.monotonic() - t) % 120 < 20: log("installing:", out[-160:])
+    if rc: sh("tail -30 /root/desk.log; ps axf | tail -40; snap changes 2>/dev/null; snap tasks --last=install 2>/dev/null", quiet=False); fatal("the desktop didn't install")
+    log("desktop installed")
+    if FAMILY == "ubuntu" and DE != "gnome": sh("snap install firefox 2>&1 | tail -1", timeout=400, quiet=False)
+    if DE == "gnome":
+        conf = {"ubuntu": "/etc/gdm3/custom.conf", "debian": "/etc/gdm3/daemon.conf", "fedora": "/etc/gdm/custom.conf"}[FAMILY]
+        sh(f"printf '[daemon]\\nAutomaticLoginEnable=True\\nAutomaticLogin=tester\\nWaylandEnable={'false' if SESSION == 'x11' else 'true'}\\n' > {conf}")
+    elif OTHER[DE][1]:
+        dm, session = OTHER[DE][1:3]
+        sh(f"""ls /usr/share/xsessions /usr/share/wayland-sessions; mkdir -p /etc/lightdm/lightdm.conf.d /etc/sddm.conf.d; groupadd -rf autologin; groupadd -rf nopasswdlogin; usermod -aG autologin,nopasswdlogin tester
+printf '[Seat:*]\\nautologin-user=tester\\nautologin-session={session}\\nuser-session={session}\\n' > /etc/lightdm/lightdm.conf.d/50-lab.conf
+printf '[Autologin]\\nUser=tester\\nSession={session}\\n' > /etc/sddm.conf.d/50-lab.conf
+echo /usr/sbin/{dm} > /etc/X11/default-display-manager; systemctl disable gdm3 gdm lightdm sddm plasmalogin 2>/dev/null; systemctl enable --force {dm}""", quiet=False)
+        q_ = "kwriteconfig6" if FAMILY == "fedora" or D == "ubuntu2604" else "kwriteconfig5"
+        if DE == "kde": sh(f"{q_} --file kscreenlockerrc --group Daemon --key Autolock false; {q_} --file kwalletrc --group Wallet --key Enabled false; mkdir -p ~/.config/environment.d; echo QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 > ~/.config/environment.d/a11y.conf", "tester")
+    else:
+        exe = OTHER[DE][2]
+        up_ = "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE"
+        conf = (f"exec {up_}\ninclude /etc/sway/config\nbindsym F8 exec voco --toggle\nbindsym Shift+F8 exec voco --toggle\nexec VOCO_PERFORMANCE_LOG=1 voco\n" if DE == "sway"
+            else f"exec-once = {up_}\nmonitor = ,1280x800,0x0,1\nmisc {{\n disable_hyprland_logo = true\n}}\nbind = , F8, exec, voco --toggle\nbind = SHIFT, F8, exec, voco --toggle\nexec-once = VOCO_PERFORMANCE_LOG=1 voco\n")
+        path = "/home/tester/.config/sway/config" if DE == "sway" else "/home/tester/.config/hypr/hyprland.conf"
+        sh(f"""mkdir -p {os.path.dirname(path)} /etc/systemd/system/getty@tty1.service.d; cat > {path}
+printf '[Service]\\nExecStart=\\nExecStart=-/sbin/agetty --autologin tester --noclear %%I linux\\n' > /etc/systemd/system/getty@tty1.service.d/a.conf
+echo '[ "$(tty)" = /dev/tty1 ] && export XDG_CURRENT_DESKTOP={DE} WLR_RENDERER_ALLOW_SOFTWARE=1 && exec {exe} > ~/session.log 2>&1' > /home/tester/.bash_profile
+chown -R tester: /home/tester; systemctl disable gdm3 lightdm sddm 2>/dev/null; true""".replace("cat >", f"printf {shlex.quote(conf)} >"))
+    sh(f"""systemctl set-default {'graphical' if DE == 'gnome' or OTHER[DE][1] else 'multi-user'}.target; touch /etc/cloud/cloud-init.disabled
 systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer packagekit dnf-makecache.timer 2>/dev/null
 rm -f /etc/xdg/autostart/{{update-notifier,org.gnome.Software,gnome-initial-setup-first-login,gnome-initial-setup-copy-worker,ubuntu-advantage-notification,org.gnome.DejaDup.Monitor}}*.desktop
 apt-get remove -yq gnome-initial-setup update-notifier 2>/dev/null >/dev/null; true""", timeout=200)
     sh("""mkdir -p ~/.config; echo yes > ~/.config/gnome-initial-setup-done
 g() { dbus-run-session gsettings set "$@"; }
-g org.gnome.desktop.session idle-delay 0; g org.gnome.shell welcome-dialog-last-shown-version 99.0
+g org.gnome.desktop.session idle-delay 0; g org.gnome.shell welcome-dialog-last-shown-version 99.0; g org.cinnamon.desktop.session idle-delay 0; g org.cinnamon.desktop.interface toolkit-accessibility true; g org.mate.screensaver idle-activation-enabled false; g org.mate.interface accessibility true
 g org.gnome.desktop.interface toolkit-accessibility true; g org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing""", "tester", quiet=False)
     subprocess.run(["scp", "-q", "-r", *[x if x != "-p" else "-P" for x in SSH[1:]], f"{REPO}/lab/guest", f"{REPO}/scripts/report-performance.py", "tester@127.0.0.1:"], check=True)
     restart()
 
 
+UP = "gnome-shell" if DE == "gnome" else OTHER[DE][3]
 def restart():
     global q
-    sh("systemctl reboot"); time.sleep(8); up()
-    ok = wait("the desktop", lambda: me("pgrep -x gnome-shell && systemctl --user is-active graphical-session.target")[0] == 0, 150, 2)
-    q = QMP(); time.sleep(8)
+    sh("systemctl reboot")
+    for u in ("root", "tester"): subprocess.run(SSH + ["-O", "exit", f"{u}@127.0.0.1"], capture_output=True)
+    time.sleep(8); up()
+    ok = wait("the desktop", lambda: me(f"pgrep -x {UP}")[0] == 0 and me("test -n \"$DISPLAY$WAYLAND_DISPLAY\"")[0] == 0, 150, 2)
+    q = q or QMP(); time.sleep(12)   # QEMU answers one connection at a time, and it outlives a restart
+
     if not ok: q.shot("no-desktop"); sh("journalctl -b -p warning --no-pager | tail -40", quiet=False); fatal("no desktop session")
-    q.chord("esc"); time.sleep(1)   # leave GNOME's start-up overview
-    me("echo $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY; gnome-shell --version; pactl info | grep -E 'Server Name|Default Source'; pactl list short sources", quiet=False)
+    DE == "gnome" and q.chord("esc"); time.sleep(1)   # leave GNOME's start-up overview
+    me("echo $XDG_SESSION_TYPE $WAYLAND_DISPLAY $DISPLAY; gnome-shell --version 2>/dev/null; cinnamon --version 2>/dev/null; plasmashell --version 2>/dev/null; sway --version 2>/dev/null; pactl info | grep -E 'Server Name|Default Source'; pactl list short sources", quiet=False)
 
 
 # ── Targets: real apps that show what arrived ───────────────────────────
-TERMS = "for t in ptyxis kgx gnome-terminal; do command -v $t && break; done"
+TERMS = "for t in ptyxis kgx gnome-terminal xfce4-terminal mate-terminal konsole foot; do command -v $t && break; done"
 def open_terminal():
     me("rm -f /tmp/lab-term.jsonl"); t = me(TERMS)[1].split("/")[-1]
-    run = {"ptyxis": "ptyxis --new-window -- python3 /home/tester/guest/term.py", "kgx": "kgx -e python3 /home/tester/guest/term.py", "gnome-terminal": "gnome-terminal --wait -- python3 /home/tester/guest/term.py"}.get(t)
+    run = {"ptyxis": "ptyxis --new-window -- python3 /home/tester/guest/term.py", "kgx": "kgx -e python3 /home/tester/guest/term.py", "gnome-terminal": "gnome-terminal --wait -- python3 /home/tester/guest/term.py",
+        "xfce4-terminal": "xfce4-terminal --disable-server -x python3 /home/tester/guest/term.py", "mate-terminal": "mate-terminal --disable-factory -x python3 /home/tester/guest/term.py",
+        "konsole": "konsole -e python3 /home/tester/guest/term.py", "foot": "foot python3 /home/tester/guest/term.py"}.get(t)
     if not run: return check("a terminal to test in", False, t)
     app(run, "lab-term"); wait("terminal", lambda: me("pgrep -f guest/term.py")[0] == 0, 30); time.sleep(3); q.click(640, 420); time.sleep(.6); return t
 def close_terminal(): me("pkill -f guest/term.py; systemctl --user stop lab-term 2>/dev/null; true"); time.sleep(1)
@@ -238,7 +283,10 @@ def suite(label, targets, toggle=toggle_key, clips=(SHORT, LONGER, ["1919-142785
 # ── The person's journey ────────────────────────────────────────────────
 def voco_pid(): return me("pgrep -x voco | head -1")[1]
 def quit_voco(): me("pkill -x voco"); wait("VOCO to quit", lambda: not voco_pid(), 15)
-def launch(): app("gio launch /usr/share/applications/VOCO.desktop"); wait("VOCO", voco_pid, 15)
+def launch(entry="/usr/share/applications/VOCO.desktop", seconds=20):
+    # gio exits at once; without KillMode=process systemd would then end VOCO with it.
+    out = me(f"systemd-run --user --collect -q --unit=lab-voco -p KillMode=process -- gio launch {entry}")[1]
+    if not wait("VOCO", voco_pid, seconds): log("launch", out); me("journalctl --user -u lab-voco --no-pager | tail -20; journalctl --user -b --no-pager | grep -i voco | tail -20", quiet=False)
 def worker_ready(): return me("pgrep -f stream_worker.py")[0] == 0
 def names(): return me("python3 ~/guest/ax.py names voco", 30)[1]
 def press(name, seconds=20):
@@ -246,8 +294,10 @@ def press(name, seconds=20):
 
 
 def install():
-    rc, out = me("cd ~ && wget -qO voco-install https://raw.githubusercontent.com/sergiopesch/voco/voco.2026.0.82/install && VOCO_INSTALL_PLAIN=1 bash voco-install", 900)
-    check("the published guided installer", rc == 0, f"exit {rc}: {out[-1500:]}")
+    if FAMILY == "fedora": sh("dnf --version; rpm -q dnf5; dnf install -y -- /nonexistent.rpm", quiet=False)
+    subprocess.run(["scp", "-q", *[x if x != "-p" else "-P" for x in SSH[1:]], f"{REPO}/install", "tester@127.0.0.1:voco-install"], check=True)
+    rc, out = me("cd ~ && VOCO_INSTALL_PLAIN=1 bash voco-install", 900)
+    check("this branch's guided installer", rc == 0, f"exit {rc}: {out[-1500:]}")
     time.sleep(5); q.shot("after-install")
     sh("getfacl -p /dev/uinput; ls -l /dev/uinput; id tester", quiet=False)
     me("voco --check-desktop-input; echo $?; voco --check-panel; echo $?", quiet=False)
@@ -258,13 +308,16 @@ def install():
     me("rm -rf ~/.config/voco; mkdir -p ~/.config/environment.d; echo VOCO_PERFORMANCE_LOG=1 > ~/.config/environment.d/voco-lab.conf; systemctl --user set-environment VOCO_PERFORMANCE_LOG=1")
 
 
-def setup():
-    launch(); time.sleep(6); q.shot("setup-1"); log("setup shows\n" + names())
+def setup(started=True):
+    if started: launch()
+    time.sleep(6); q.shot("setup-1"); log("setup shows\n" + names())
     ok = press("Continue", 40) and press("Start test", 40)
     if ok:
         time.sleep(1.2); play(REPO / "tests/fixtures/speech" / CLIPS[LONGER[0]]["file"]).wait(); time.sleep(.5)
         ok = press("Finish test"); time.sleep(3); log("after the voice test\n" + names()); q.shot("setup-2")
         ok = ok and press("Continue", 30) and press("Skip for now", 30); time.sleep(1.5); log("last screen\n" + names()); q.shot("setup-3")
+        if LAB.get("package") == "snap" and SESSION == "wayland":
+            ok = ok and press("Allow typing", 20); time.sleep(3); q.shot("portal"); log("portal", me("python3 ~/guest/ax.py portal x", 60)[1]); time.sleep(4); q.shot("setup-4"); log(names())
         ok = ok and (press("Done", 15) or press("Check desktop setup", 5) and press("Done", 10))
     time.sleep(2)
     check("setup, from first launch to Done", ok, me("cat ~/.config/voco/config.json")[1][:600])
@@ -322,6 +375,46 @@ def summary():
     print(f"==== {sum(ok is True for _, ok, _ in RESULTS)} passed, {sum(ok is False for _, ok, _ in RESULTS)} failed", flush=True)
 
 
+def bind_f8():
+    """What docs/install.md tells people to do on a desktop where VOCO can't take a shortcut itself: F8, and Shift+F8."""
+    if DE == "cinnamon-wayland":
+        me("""S=org.cinnamon.desktop.keybindings; P=/org/cinnamon/desktop/keybindings/custom-keybindings/custom0/
+gsettings set $S.custom-keybinding:$P name voco; gsettings set $S.custom-keybinding:$P command 'voco --toggle'; gsettings set $S.custom-keybinding:$P binding "['F8','<Shift>F8']"; gsettings set $S custom-list "['custom0','__dummy__']" """, quiet=False)
+    if DE == "kde":
+        me("""mkdir -p ~/.local/share/applications; printf '[Desktop Entry]\\nType=Application\\nName=lab toggle\\nExec=voco --toggle\\nNoDisplay=true\\nX-KDE-GlobalAccel-CommandShortcut=true\\n' > ~/.local/share/applications/net.local.lab.desktop
+kwriteconfig6 --file kglobalshortcutsrc --group services --group net.local.lab.desktop --key _launch $'F8\\tShift+F8'; systemctl --user restart plasma-kglobalaccel; sleep 3; kbuildsycoca6 2>/dev/null; true""", quiet=False)
+
+
+def journey_other():
+    install()
+    if OTHER[DE][1]: setup()
+    else:
+        restart(); wait("VOCO", voco_pid, 40); setup(started=False)
+    restart(); check("VOCO starts at login", bool(wait("VOCO at login", voco_pid, 40)), me("cat ~/.config/autostart/*oco*")[1]); wait("worker", worker_ready, 40); time.sleep(8); q.shot("signed-in")
+    me("voco --check-desktop-input; echo $?", quiet=False); key = toggle_key
+    if SESSION == "wayland": bind_f8(); key = lambda: q.chord("f8")
+    suite(DE, ("terminal", "browser"), key); suite("long dictation", ("terminal",), key, clips=([i for i in CLIPS][1:6],))
+    if SESSION == "x11": held_key()
+    performance(DE); check("idle use", None, usage())
+    me("journalctl --user -b --no-pager | grep -iE 'voco' | grep -viE 'systemd|performance' | tail -40", quiet=False)
+    sh("coredumpctl list --no-pager 2>/dev/null | tail -5; ls /var/crash 2>/dev/null", quiet=False)
+
+
+def journey_snap():
+    """The Snap Store's VOCO, then the same snap with this branch's program mounted over its own."""
+    rc, out = sh("snap install voco 2>&1; snap list voco; snap connections voco", timeout=600, quiet=False); check("snap install voco", rc == 0, out[-300:])
+    for label in ("store", "branch"):
+        if label == "branch":
+            subprocess.run(["scp", "-q", *[x if x != "-p" else "-P" for x in SSH[1:]], f"{REPO}/out/voco", "root@127.0.0.1:/root/"], check=True)
+            quit_voco(); me("rm -rf ~/snap/voco"); rc, out = sh("install -m755 /root/voco /var/lib/lab-voco; mount --bind /var/lib/lab-voco $(readlink -f /snap/voco/current)/usr/bin/voco; /usr/lib/snapd/snap-discard-ns voco; snap run --shell voco -c 'sha256sum $SNAP/usr/bin/voco'; sha256sum /root/voco", quiet=False)
+            check("this branch's program runs in the snap", len(set(re.findall(r"[0-9a-f]{64}", out))) == 1, out)
+        launch("/var/lib/snapd/desktop/applications/voco_voco.desktop", 40); setup(started=False)
+        if SESSION == "wayland": time.sleep(2); me("dconf dump /org/gnome/settings-daemon/plugins/media-keys/", quiet=False)
+        suite("snap " + label, ("terminal", "editor", "browser")); suite(f"snap {label} long", ("terminal",), clips=([i for i in CLIPS][1:6],)); held_key(); lock_test(); check("idle use", None, usage())
+    restart(); check("the snap starts at login", bool(wait("VOCO at login", voco_pid, 60))); time.sleep(8); suite("snap after a restart", ("terminal",))
+    sh("journalctl -b --no-pager | grep -E 'apparmor=.DENIED.*voco' | tail -8; coredumpctl list --no-pager 2>/dev/null | tail -5", quiet=False)
+
+
 def journey():
     install(); setup(); restart()
     check("VOCO starts at login", bool(wait("VOCO at login", voco_pid, 40)), me("cat ~/.config/autostart/*oco*")[1]); wait("worker", worker_ready, 40); time.sleep(8); q.shot("signed-in")
@@ -340,11 +433,21 @@ gsettings set $S custom-keybindings "['$P']"; gsettings set $S.custom-keybinding
     sh("ausearch -m avc -ts boot 2>/dev/null | grep -i voco | tail; coredumpctl list --no-pager 2>/dev/null | tail -5; ls /var/crash 2>/dev/null", quiet=False)
     quit_voco(); rc, out = sh("(command -v apt-get >/dev/null && apt-get remove -yq voco || dnf -yq remove voco) 2>&1 | tail -3; for p in /usr/lib/voco /usr/share/voco /usr/bin/voco /usr/lib/udev/rules.d/70-voco-uinput.rules /usr/share/applications/VOCO.desktop; do test -e $p && echo LEFT $p; done; true", timeout=200)
     check("removal leaves nothing behind", "LEFT" not in out, out)
+    update()
+
+
+def update():
+    """Install update's root half, on real releases: 2026.0.81 installed, 2026.0.82 downloaded, this branch's helper."""
+    old, new = ("voco-2026.0.81-1.x86_64.rpm", "voco-2026.0.82-1.x86_64.rpm") if FAMILY == "fedora" else ("voco_2026.0.81_amd64.deb", "voco_2026.0.82_amd64.deb")
+    u = "https://github.com/sergiopesch/voco/releases/download/voco.2026.0."
+    rc, out = me(f"mkdir -m700 ~/update && cd ~/update && wget -q {u}82/{new} {u}82/voco_checksums.txt {u}82/voco_checksums.txt.asc && chmod 600 * && cd /tmp && wget -q {u}81/{old} && ls -l ~/update", 400); log(out)
+    rc, out = sh(f"export DEBIAN_FRONTEND=noninteractive; $(command -v apt-get || command -v dnf) install -y /tmp/{old} 2>&1 | tail -2; ls -l /usr/libexec/voco-update-helper; [ {FAMILY} = fedora ] && PKEXEC_UID=$(id -u tester) /usr/libexec/voco-update-helper /home/tester/update 2026.0.82; echo released helper $?; install -m755 /root/voco-update-helper /usr/libexec/; PKEXEC_UID=$(id -u tester) /usr/libexec/voco-update-helper /home/tester/update 2026.0.82; echo helper exit $?", timeout=600)
+    check("Install update from 2026.0.81", "helper exit 0" in out.splitlines()[-1:][0], out[-1800:])
 
 
 host_audio()
 try:
-    prepare(); desktop(); journey()
+    prepare(); desktop(); (journey_snap if LAB.get('package') == 'snap' else journey if DE == 'gnome' else journey_other)()
 except SystemExit: raise
 except Exception as e:
     import traceback; traceback.print_exc(); check("lab", False, repr(e))
