@@ -394,17 +394,7 @@ fn follow_keyboard(
     let Some(layout) = Layout::read(conn) else {
         return taken;
     };
-    let moves: Vec<(Keycode, u32, Keycode)> = hotkeys
-        .iter()
-        .flat_map(|(from, states)| {
-            let layout = &layout;
-            states.iter().filter_map(move |state| {
-                let to = layout.keycode_of(state.keysym, state.alone)?;
-                (to != *from).then_some((*from, state.id, to))
-            })
-        })
-        .collect();
-    for (from, id, to) in moves {
+    for (from, id, to) in moves(hotkeys, &layout) {
         let Some(mods) = hotkeys
             .get(&from)
             .and_then(|states| states.iter().find(|state| state.id == id))
@@ -438,6 +428,23 @@ fn follow_keyboard(
         hotkeys.entry(to).or_default().push(state);
     }
     taken
+}
+
+/// Each hotkey whose key is another one in `layout`: the key it is on, its id
+/// and the key it moves to.
+fn moves(
+    hotkeys: &BTreeMap<Keycode, Vec<HotKeyState>>,
+    layout: &Layout,
+) -> Vec<(Keycode, u32, Keycode)> {
+    hotkeys
+        .iter()
+        .flat_map(|(from, states)| {
+            states.iter().filter_map(move |state| {
+                let to = layout.keycode_of(state.keysym, state.alone)?;
+                (to != *from).then_some((*from, state.id, to))
+            })
+        })
+        .collect()
 }
 
 /// When to try a taken key again, each time after the one before. A desktop
@@ -1286,6 +1293,45 @@ mod layout_tests {
         assert_eq!(
             typed(&beside("Super+D"), "Alt+Shift+D"),
             Some((D, WITH_SHIFT))
+        );
+    }
+
+    #[test]
+    fn a_hotkey_moves_to_its_key_in_the_new_layout_by_its_own_shift() {
+        use xkeysym::key::{backslash, bar, slash};
+        // On the US / key: a hotkey, the one VOCO adds for its own Shift, and
+        // one whose Shift is the person's.
+        let mut hotkeys = BTreeMap::from([(61, vec![])]);
+        let mut add = |name: &str| {
+            let hotkey: HotKey = name.parse().unwrap();
+            let (keysym, alone) = typed_keysym(&hotkeys, hotkey).unwrap();
+            hotkeys.get_mut(&61).unwrap().push(HotKeyState {
+                id: hotkey.id(),
+                held: Held::No,
+                mods: modifiers_to_x11_mods(hotkey.mods),
+                keysym,
+                alone,
+            });
+            hotkey.id()
+        };
+        let (plain, added) = (add("Ctrl+Slash"), add("Shift+Ctrl+Slash"));
+        let own = add("Alt+Shift+Slash");
+        let us_then_russian = |group| Layout {
+            first: 51,
+            keys: (51..=94)
+                .map(|keycode| match keycode {
+                    51 => key(2, 0, &[[backslash, bar], [backslash, slash]]),
+                    61 => key(2, 0, &[[slash, 0], [CHE, CHE]]),
+                    94 => key(2, 0, &[[0, 0], [slash, bar]]),
+                    _ => key::<2>(0, 0, &[]),
+                })
+                .collect(),
+            group,
+        };
+        assert_eq!(moves(&hotkeys, &us_then_russian(0)), []);
+        assert_eq!(
+            moves(&hotkeys, &us_then_russian(1)),
+            [(61, plain, 94), (61, added, 94), (61, own, 51)]
         );
     }
 
