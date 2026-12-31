@@ -7,12 +7,11 @@ use std::time::{Duration, Instant};
 use crate::process_runner;
 use crate::selection_owner::{OwnerError, Selection, SelectionOwners};
 
-// One clipboard transaction at a time. The value is the latest paste whose
-// keys went out while VOCO doesn't know that the app has read it: the next copy
-// first waits for it (settle), so it can't replace the clipboard before a slow
-// app reads it. On GNOME the helpers report the app's read
-// (selection_owner.rs), and the next copy follows it at once.
-static DELIVERY: Mutex<Option<Unread>> = Mutex::new(None);
+// One clipboard transaction at a time, with what the next one must know.
+static DELIVERY: Mutex<Delivery> = Mutex::new(Delivery {
+    last: None,
+    keyboard_kept: false,
+});
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
 // How long a GNOME paste waits after its keys for the app to read the
 // selection, and the longest an X11 copy waits for a read of the paste before it.
@@ -47,6 +46,7 @@ pub struct InsertionResult {
 pub struct PasteMetrics {
     pub preflight_ms: u64,
     pub settle_ms: u64,
+    /// For held modifiers and, on X11, for a program that had the keyboard.
     pub modifier_wait_ms: u64,
     pub clipboard_ms: u64,
     pub keyboard_ms: u64,
@@ -307,6 +307,17 @@ fn validate_text(text: &str) -> Result<(), InsertionError> {
     Ok(())
 }
 
+struct Delivery {
+    /// The latest paste whose keys went out while VOCO doesn't know that the
+    /// app has read it: the next copy first waits for it (settle), so it can't
+    /// replace the clipboard before a slow app reads it. On GNOME the helpers
+    /// report the app's read (selection_owner.rs), and the next copy follows it
+    /// at once.
+    last: Option<Unread>,
+    /// On X11, a program kept the keyboard for as long as VOCO waits for it.
+    keyboard_kept: bool,
+}
+
 /// A paste whose keys went out, and whose read by the app VOCO doesn't know of.
 struct Unread {
     /// The earliest that the next copy may replace its text.
@@ -316,7 +327,7 @@ struct Unread {
     held: Option<(SelectionOwners, Instant)>,
 }
 
-fn delivery_slot() -> MutexGuard<'static, Option<Unread>> {
+fn delivery_slot() -> MutexGuard<'static, Delivery> {
     // The slot holds a timestamp and helper handles; a panicked delivery
     // cannot corrupt either.
     DELIVERY
@@ -355,7 +366,8 @@ fn settle(last_paste: Option<&Unread>) -> u64 {
 /// emulators. Terminals paste PRIMARY, so both selections get the same text.
 pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     validate_text(text)?;
-    let mut last_paste = delivery_slot();
+    let mut slot = delivery_slot();
+    let delivery = &mut *slot;
     let started = Instant::now();
     let preflight = input_preflight();
     if !preflight.diagnostics.clipboard.available {
@@ -395,7 +407,7 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     let payload = routed.as_str();
     let helper = desktop_clipboard_helper();
     let preflight_ms = elapsed_ms(started);
-    let settle_ms = settle(last_paste.as_ref());
+    let settle_ms = settle(delivery.last.as_ref());
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
     // until the shortcut is released, and VOCO's Shift would turn a shortcut
@@ -413,13 +425,17 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
     let modifier_wait_ms = Cell::new(0);
     // Whether a modifier has been down since the copy.
     let went_down = Cell::new(false);
-    let keys_free = || {
-        let waited = modifier_wait_ms.get();
-        let left = MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
-        let wait = wait_for_modifier_release(left, || {
+    let keyboard_kept = &mut delivery.keyboard_kept;
+    let mut keys_free = || {
+        let left = |waited| MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
+        let mut waited = modifier_wait_ms.get();
+        waited += wait_for_modifier_release(left(waited), || {
             held().inspect(|&down| went_down.set(went_down.get() || down))
         })?;
-        modifier_wait_ms.set(waited + wait);
+        if !wayland {
+            waited += wait_for_keyboard(left(waited), x11_keyboard_taken, keyboard_kept);
+        }
+        modifier_wait_ms.set(waited);
         // Behind a locked screen keys would reach the lock screen, not the app,
         // and on Wayland they reach whichever login owns the seat. Checked
         // after the waits, just before the copy, and again before keys, on
@@ -432,11 +448,11 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
         keys_free()?;
         went_down.set(false);
         match reads_for(preflight.session, helper) {
-            Reads::Told => observed_transaction(helper, payload, keys_free, |owners| {
+            Reads::Told => observed_transaction(helper, payload, &mut keys_free, |owners| {
                 send_paste_keys(keys, Some(owners), again)
             })
             .map(|(clipboard_ms, keyboard_ms, read)| (clipboard_ms, keyboard_ms, read, None)),
-            Reads::Seen => seen_transaction(helper, payload, keys_free, |owners| {
+            Reads::Seen => seen_transaction(helper, payload, &mut keys_free, |owners| {
                 send_paste_keys(keys, Some(owners), again)
             })
             .map(|(clipboard_ms, keyboard_ms, helpers)| {
@@ -449,14 +465,20 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
             }),
             Reads::Unseen => {
                 let (mut clipboard, mut primary) = copy_commands();
-                clipboard_transaction(payload, &mut clipboard, &mut primary, keys_free, || {
-                    // wl-copy doesn't tell VOCO of a newer copy, but one made
-                    // with the keyboard takes a modifier.
-                    if again && went_down.get() {
-                        return Err(replaced());
-                    }
-                    send_paste_keys(keys, None, again).map(|_| ())
-                })
+                clipboard_transaction(
+                    payload,
+                    &mut clipboard,
+                    &mut primary,
+                    &mut keys_free,
+                    || {
+                        // wl-copy doesn't tell VOCO of a newer copy, but one made
+                        // with the keyboard takes a modifier.
+                        if again && went_down.get() {
+                            return Err(replaced());
+                        }
+                        send_paste_keys(keys, None, again).map(|_| ())
+                    },
+                )
                 .map(|(clipboard_ms, keyboard_ms)| {
                     (clipboard_ms, keyboard_ms, PasteRead::Unobserved, None)
                 })
@@ -469,12 +491,12 @@ pub fn desktop_paste(text: &str) -> Result<InsertionResult, InsertionError> {
         Err(error) => {
             // Without a copy the clipboard still holds the last paste's text.
             if error.clipboard_changed {
-                *last_paste = settle_from(None, None, cinnamon);
+                delivery.last = settle_from(None, None, cinnamon);
             }
             return Err(error);
         }
     };
-    *last_paste = settle_from(Some(read), held, cinnamon);
+    delivery.last = settle_from(Some(read), held, cinnamon);
     Ok(InsertionResult {
         paste_metrics: PasteMetrics {
             preflight_ms,
@@ -575,8 +597,8 @@ pub fn copy_desktop_text(text: &str) -> Result<(), InsertionError> {
             "Copying dictation requires {helper}."
         )));
     }
-    let last_paste = delivery_slot();
-    settle(last_paste.as_ref());
+    let delivery = delivery_slot();
+    settle(delivery.last.as_ref());
     let (mut clipboard, mut primary) = copy_commands();
     copy_selections(&paste_text(text), &mut clipboard, &mut primary)
 }
@@ -687,6 +709,40 @@ fn wait_for_modifier_release(
         std::thread::sleep(Duration::from_millis(8));
     }
     Ok(elapsed_ms(started))
+}
+
+/// On X11 another program can have the keyboard to itself with no modifier down
+/// any more: a window manager keeps it for some tens of milliseconds after Alt
+/// comes up to end a switch between windows, and takes the keys sent meanwhile.
+/// Waits until it is free, but no longer than `timeout`: a program such as a
+/// remote desktop's keeps the keyboard for as long as it has the focus, and is
+/// then where the keys belong. After such a wait `kept` stays set, and no paste
+/// waits again until the keyboard has been free.
+fn wait_for_keyboard(
+    timeout: Duration,
+    mut taken: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+) -> u64 {
+    let started = Instant::now();
+    while taken() == Some(true) {
+        if *kept || started.elapsed() >= timeout {
+            *kept = true;
+            return elapsed_ms(started);
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    *kept = false;
+    elapsed_ms(started)
+}
+
+#[cfg(target_os = "linux")]
+fn x11_keyboard_taken() -> Option<bool> {
+    crate::x11_keyboard::keyboard_taken()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_keyboard_taken() -> Option<bool> {
+    None
 }
 
 fn paste_text(text: &str) -> String {
@@ -2656,6 +2712,36 @@ mod tests {
         assert_eq!(runs, COPIES);
         assert_eq!(held_back, Some(HeldBack::Keyboard));
         assert_eq!(copies, "clipboard\nprimary\nclipboard\nprimary\n");
+    }
+
+    #[test]
+    fn an_x11_paste_waits_for_a_window_switch_to_end_but_not_for_a_viewers_keyboard() {
+        let states = |states: Vec<Option<bool>>| {
+            let mut states = states.into_iter();
+            move || states.next().unwrap()
+        };
+        let mut kept = false;
+        let switch = states(vec![Some(true), Some(true), Some(false)]);
+        let waited = wait_for_keyboard(MODIFIER_RELEASE_TIMEOUT, switch, &mut kept);
+        assert!((16..1000).contains(&waited), "{waited}");
+        assert!(!kept);
+        // An unknown state never blocks.
+        assert_eq!(
+            wait_for_keyboard(MODIFIER_RELEASE_TIMEOUT, || None, &mut kept),
+            0
+        );
+        // A remote desktop viewer keeps the keyboard: the paste goes to it after
+        // one wait, and the next ones at once.
+        let started = Instant::now();
+        wait_for_keyboard(Duration::from_millis(40), || Some(true), &mut kept);
+        assert!(started.elapsed() >= Duration::from_millis(40));
+        assert!(kept);
+        let once = states(vec![Some(true)]);
+        wait_for_keyboard(MODIFIER_RELEASE_TIMEOUT, once, &mut kept);
+        assert!(kept);
+        // Once the keyboard has been free, the next switch is waited for again.
+        wait_for_keyboard(MODIFIER_RELEASE_TIMEOUT, || Some(false), &mut kept);
+        assert!(!kept);
     }
 
     #[test]

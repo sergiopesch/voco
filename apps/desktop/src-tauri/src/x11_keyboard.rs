@@ -18,7 +18,8 @@ use std::time::Instant;
 use evdev::KeyCode;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    ConnectionExt as _, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    ConnectionExt as _, CreateWindowAux, GrabMode, GrabStatus, KeyButMask, Window, WindowClass,
+    KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -48,6 +49,8 @@ pub enum PasteError {
 struct Server {
     connection: RustConnection,
     root: Window,
+    /// A window VOCO never shows, for asking who has the keyboard.
+    unseen: Window,
 }
 
 static SERVER: Mutex<Option<Server>> = Mutex::new(None);
@@ -61,7 +64,16 @@ fn slot() -> MutexGuard<'static, Option<Server>> {
 fn connect() -> Option<Server> {
     let (connection, screen) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots.get(screen)?.root;
-    Some(Server { connection, root })
+    let unseen = connection.generate_id().ok()?;
+    let (shape, class) = (CreateWindowAux::new(), WindowClass::INPUT_ONLY);
+    connection
+        .create_window(0, unseen, root, 0, 0, 1, 1, 0, class, 0, &shape)
+        .ok()?;
+    Some(Server {
+        connection,
+        root,
+        unseen,
+    })
 }
 
 /// Control, Alt (Mod1), Super (Mod4) and AltGr (Mod5): with one of them down,
@@ -100,6 +112,21 @@ impl Server {
             .reply()
             .ok()?;
         Some(reply.mask)
+    }
+
+    /// Whether another program has grabbed the keyboard. X has no request that
+    /// only asks, so VOCO asks to grab it for a window that isn't on the
+    /// screen: the server answers first that another program has it, and else
+    /// refuses because nobody can see the window, so nothing ever changes.
+    fn keyboard_taken(&self) -> Option<bool> {
+        let (window, mode) = (self.unseen, GrabMode::ASYNC);
+        let reply = self
+            .connection
+            .grab_keyboard(false, window, x11rb::CURRENT_TIME, mode, mode)
+            .ok()?
+            .reply()
+            .ok()?;
+        Some(reply.status == GrabStatus::ALREADY_GRABBED)
     }
 
     fn has_xtest(&self) -> bool {
@@ -157,6 +184,21 @@ pub fn modifiers_held() -> Option<bool> {
         *server = None;
     }
     mask.map(holds_modifier)
+}
+
+/// Whether another program has the keyboard to itself, so that VOCO's keys
+/// would go to it and not to the window with the focus: the window manager
+/// while it switches windows, or an open menu. Unknown as above.
+pub fn keyboard_taken() -> Option<bool> {
+    let mut server = slot();
+    if server.is_none() {
+        *server = connect();
+    }
+    let taken = server.as_ref()?.keyboard_taken();
+    if taken.is_none() {
+        *server = None;
+    }
+    taken
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -317,5 +359,49 @@ mod tests {
         );
         assert!(breaks_the_chord(down));
         assert_eq!(modifiers_held(), Some(false));
+    }
+
+    /// The real server. A second connection plays the window manager, which
+    /// keeps the keyboard for a moment after Alt+Tab with no modifier down. Run
+    /// as above, with a field focused that must receive the text once.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_paste_waits_while_another_program_has_the_keyboard_of_a_real_server() {
+        const SWITCH: std::time::Duration = std::time::Duration::from_millis(300);
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        check().unwrap();
+        let manager = connect().expect("a second connection to the X server");
+        let focus = || {
+            let server = connect().unwrap();
+            let reply = server.connection.get_input_focus().unwrap().reply();
+            reply.unwrap().focus
+        };
+        let focused = focus();
+        let (root, now, mode) = (manager.root, x11rb::CURRENT_TIME, GrabMode::ASYNC);
+        let grab = || {
+            let reply = manager
+                .connection
+                .grab_keyboard(true, root, now, mode, mode);
+            reply.unwrap().reply().unwrap().status
+        };
+        // Asking takes nothing: another program can still have the keyboard.
+        assert_eq!(keyboard_taken(), Some(false));
+        assert_eq!(grab(), GrabStatus::SUCCESS);
+        assert_eq!(keyboard_taken(), Some(true));
+        assert_eq!(modifiers_held(), Some(false));
+        assert_eq!(focus(), focused);
+        let manager_lets_go = std::thread::spawn(move || {
+            std::thread::sleep(SWITCH);
+            let request = manager.connection.ungrab_keyboard(now).unwrap();
+            request.check().unwrap();
+        });
+        let pasted = crate::insertion::desktop_paste("Typed after the switch.").unwrap();
+        let waited = u128::from(pasted.paste_metrics.modifier_wait_ms);
+        assert!(waited >= SWITCH.as_millis() / 2, "{waited}");
+        manager_lets_go.join().unwrap();
+        assert_eq!(keyboard_taken(), Some(false));
     }
 }

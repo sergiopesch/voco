@@ -452,7 +452,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   plus 400 ms when it is longer, after the last one, its repeats included. An
   X11 paste also waits, at most 1.5 s, while the X server's
   pointer state holds Shift, Control, Alt, Super or AltGr: VOCO's Shift under a
-  shortcut being pressed makes it another chord.
+  shortcut being pressed makes it another chord. No modifier down isn't enough
+  there: a window manager keeps the keyboard for itself for 8 to 77 ms after Alt
+  comes up to end an Alt+Tab, measured with xfwm4, and swallowed a paste sent
+  then. So within the same 1.5 s the paste waits until no other program has
+  the keyboard (`x11_keyboard::keyboard_taken`). Only GrabKeyboard tells: VOCO
+  asks for a window it never shows, so the server never grants it. A program that
+  keeps the keyboard for longer, as a remote desktop viewer does while it has the
+  focus, is where the keys belong, so they then go out, and no later paste waits
+  until the keyboard has been free.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a
   version that asks VOCO for work, the companion types the paste keys. VOCO never
   calls the Shell, because a confined VOCO can't: snapd's `dbus` slot lets a snap

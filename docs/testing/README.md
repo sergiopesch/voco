@@ -203,6 +203,9 @@ the program. `VOCO_DELIVERY_PLATFORM` is `x11`, a private Xvfb and the default, 
 
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
+With it, `x11` has two more cases: a modifier pressed under VOCO's Shift must
+get no Insert, and a paste must wait while another program has the keyboard, as
+a window manager has for a moment after Alt+Tab.
 On `gnome-wayland` that code types through VOCO's real virtual keyboard, which
 the [uinput bridge](#the-uinput-bridge) replays, so it needs
 `VOCO_UINPUT_BRIDGE=1`. With `VOCO_DELIVERY_KEYS=companion`, the session loads

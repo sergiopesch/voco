@@ -280,7 +280,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    every key while the chord is held, so the paste waits for the release. It
    also waits while the X server reports Shift, Control, Alt, Super or AltGr
    held: the Shift of Shift+Insert would turn a shortcut someone is pressing,
-   such as Super+X, into Super+Shift+X.
+   such as Super+X, into Super+Shift+X. In the same 1.5 seconds it waits until
+   no other program has the X server's keyboard to itself, as the window manager
+   has for a moment after Alt+Tab. A program that keeps it longer, such as a
+   remote desktop viewer, gets the keys, and later pastes don't wait for it.
    Where Hyprland or Sway sends the keys (step 6), no modifier held on a
    keyboard can join them, so VOCO waits only for one it reads on a keyboard.
 6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
