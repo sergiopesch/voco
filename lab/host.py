@@ -576,9 +576,21 @@ def update():
     check("Install update from 2026.0.81", "helper exit 0" in out, out[-1800:])
 
 
+def soak():
+    """The shipped way of starting VOCO, then long dictations one after another."""
+    install(); setup(); restart(); wait("VOCO at login", voco_pid, 60); wait("worker", worker_ready, 60); time.sleep(8); first = voco_pid()
+    ids, n, bad = [i for i in CLIPS][1:6], 0, 0; end = time.monotonic() + 60 * LAB.get("minutes", 30); open_terminal()
+    while time.monotonic() < end and voco_pid() == first:
+        got, ref, live = dictate(terminal_text, ids); n += 1; e = wer(ref, got); bad += e > .34
+        log(n, f"live={live} wer={e:.2f}", me(f"ls /proc/{first}/fd | wc -l; ls /proc/{first}/task | wc -l; grep VmRSS /proc/{first}/status")[1].replace("\n", " "))
+    alive = voco_pid() == first; check(f"VOCO outlives {n} long dictations", alive and not bad, f"alive={alive} bad={bad}")
+    check("idle use after them", None, usage())
+    sh("coredumpctl list --no-pager 2>/dev/null | tail -5; ls /var/crash 2>/dev/null", quiet=False)
+
+
 host_audio()
 try:
-    prepare(); desktop(); (probe if LAB.get('probe') else stress if LAB.get('stress') else journey_snap if LAB.get('package') == 'snap' else journey if DE == 'gnome' else journey_other)()
+    prepare(); desktop(); (probe if LAB.get('probe') else soak if LAB.get('soak') else stress if LAB.get('stress') else journey_snap if LAB.get('package') == 'snap' else journey if DE == 'gnome' else journey_other)()
 except SystemExit: raise
 except Exception as e:
     import traceback; traceback.print_exc(); check("lab", False, repr(e))
