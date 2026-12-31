@@ -881,7 +881,7 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::Equal => xkeysym::key::equal,
         Code::Minus => xkeysym::key::minus,
         Code::Period => xkeysym::key::period,
-        Code::Quote => xkeysym::key::leftsinglequotemark,
+        Code::Quote => xkeysym::key::apostrophe,
         Code::Semicolon => xkeysym::key::semicolon,
         Code::Slash => xkeysym::key::slash,
         Code::Backspace => xkeysym::key::BackSpace,
@@ -917,7 +917,7 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::Escape => xkeysym::key::Escape,
         Code::PrintScreen => xkeysym::key::Print,
         Code::ScrollLock => xkeysym::key::Scroll_Lock,
-        Code::NumLock => xkeysym::key::F1,
+        Code::NumLock => xkeysym::key::Num_Lock,
         Code::F1 => xkeysym::key::F1,
         Code::F2 => xkeysym::key::F2,
         Code::F3 => xkeysym::key::F3,
@@ -1132,6 +1132,98 @@ mod layout_tests {
         assert_eq!(russian.keycode_of(xkeysym::key::_0), Some(19));
         // Another key's name says nothing about where it is.
         assert_eq!(russian.keycode_of(xkeysym::key::semicolon), None);
+    }
+
+    /// Every key VOCO's Settings can record, by the name it records, on the
+    /// US keyboard of xkeyboard-config. The symbols are numbers here: written
+    /// as this file's table names them, a wrong name would agree with itself.
+    #[test]
+    fn every_key_settings_can_record_is_its_own_on_a_us_keyboard() {
+        const TYPED: [(Keycode, &str, &str); 5] = [
+            (10, "1234567890-=", "!@#$%^&*()_+"),
+            (24, "qwertyuiop[]", "QWERTYUIOP{}"),
+            (38, "asdfghjkl;'`", "ASDFGHJKL:\"~"),
+            (51, "\\zxcvbnm,./", "|ZXCVBNM<>?"),
+            (65, " ", " "),
+        ];
+        const NAMED: [(Keycode, &str, RawKeysym); 39] = [
+            (22, "Backspace", 0xff08),
+            (36, "Enter", 0xff0d),
+            (63, "NumpadMultiply", 0xffaa),
+            (66, "CapsLock", 0xffe5),
+            (67, "F1", 0xffbe),
+            (68, "F2", 0xffbf),
+            (69, "F3", 0xffc0),
+            (70, "F4", 0xffc1),
+            (71, "F5", 0xffc2),
+            (72, "F6", 0xffc3),
+            (73, "F7", 0xffc4),
+            (74, "F8", 0xffc5),
+            (75, "F9", 0xffc6),
+            (76, "F10", 0xffc7),
+            (77, "NumLock", 0xff7f),
+            (78, "ScrollLock", 0xff14),
+            (86, "NumpadAdd", 0xffab),
+            (95, "F11", 0xffc8),
+            (96, "F12", 0xffc9),
+            (107, "PrintScreen", 0xff61),
+            (110, "Home", 0xff50),
+            (111, "ArrowUp", 0xff52),
+            (112, "PageUp", 0xff55),
+            (113, "ArrowLeft", 0xff51),
+            (114, "ArrowRight", 0xff53),
+            (115, "End", 0xff57),
+            (116, "ArrowDown", 0xff54),
+            (117, "PageDown", 0xff56),
+            (118, "Insert", 0xff63),
+            (119, "Delete", 0xffff),
+            (121, "AudioVolumeMute", 0x1008_ff12),
+            (122, "AudioVolumeDown", 0x1008_ff11),
+            (123, "AudioVolumeUp", 0x1008_ff13),
+            (127, "Pause", 0xff13),
+            (171, "MediaTrackNext", 0x1008_ff17),
+            (172, "MediaPlay", 0x1008_ff14),
+            (173, "MediaTrackPrevious", 0x1008_ff16),
+            (174, "MediaStop", 0x1008_ff15),
+            (209, "MediaPause", 0x1008_ff31),
+        ];
+        let mut keys: BTreeMap<Keycode, (String, [RawKeysym; 2])> = NAMED
+            .iter()
+            .map(|(keycode, name, keysym)| (*keycode, ((*name).to_owned(), [*keysym, 0])))
+            .collect();
+        for (first, plain, shifted) in TYPED {
+            for ((keycode, plain), shifted) in (first..).zip(plain.chars()).zip(shifted.chars()) {
+                let name = if plain == ' ' {
+                    "Space".to_owned()
+                } else {
+                    plain.to_string()
+                };
+                keys.insert(keycode, (name, [plain.into(), shifted.into()]));
+            }
+        }
+        let us = Layout {
+            first: 0,
+            keys: (0..=Keycode::MAX)
+                .map(|keycode| match keys.get(&keycode) {
+                    Some((_, levels)) => key(1, 0, &[*levels]),
+                    None => key::<2>(0, 0, &[]),
+                })
+                .collect(),
+            group: 0,
+        };
+        let wrong: Vec<_> = keys
+            .iter()
+            .flat_map(|(keycode, (name, _))| {
+                [format!("Ctrl+{name}"), format!("Ctrl+Shift+{name}")]
+                    .map(|hotkey| (*keycode, hotkey))
+            })
+            .filter_map(|(keycode, hotkey)| {
+                let keysym = typed_keysym(&BTreeMap::new(), hotkey.parse().unwrap());
+                let found = keysym.and_then(|keysym| us.keycode_of(keysym));
+                (found != Some(keycode)).then_some((hotkey, keycode, found))
+            })
+            .collect();
+        assert_eq!(wrong, []);
     }
 
     #[test]
