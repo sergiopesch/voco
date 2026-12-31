@@ -1,9 +1,14 @@
 [
  {
-  "name": "Hyprland probe",
+  "name": "Fedora 44 KDE Wayland",
+  "distro": "fedora44",
+  "session": "wayland",
+  "desktop": "kde"
+ },
+ {
+  "name": "Debian 13 Hyprland",
   "distro": "debian13",
   "session": "wayland",
-  "desktop": "hyprland",
-  "probe": 1
+  "desktop": "hyprland"
  }
 ]

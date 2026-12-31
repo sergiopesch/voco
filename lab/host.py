@@ -90,6 +90,8 @@ class QMP:
     def type(s, text):
         for c in text: s.chord(c, .03); time.sleep(.03)
     def click(s, x, y, button="left"):
+        # Come from elsewhere, as a hand does: some desktops give a new window its place only once the pointer moves.
+        for d in (90, 45): s.q("input-send-event", events=[{"type": "abs", "data": {"axis": "x", "value": (x + d) * 32767 // 1280}}, {"type": "abs", "data": {"axis": "y", "value": (y + d) * 32767 // 800}}]); time.sleep(.05)
         s.q("input-send-event", events=[{"type": "abs", "data": {"axis": "x", "value": x * 32767 // 1280}}, {"type": "abs", "data": {"axis": "y", "value": y * 32767 // 800}}]); time.sleep(.2)
         for d in (True, False): s.q("input-send-event", events=[{"type": "btn", "data": {"button": button, "down": d}}]); time.sleep(.08)
     def shot(s, name):
@@ -442,6 +444,8 @@ kwriteconfig6 --file kglobalshortcutsrc --group services --group net.local.lab.d
 
 def journey_other():
     install()
+    sh("dpkg -l hyprland sway 2>/dev/null | grep ^ii; rpm -q plasma-workspace kwin 2>/dev/null", quiet=False)
+    wait("a calm computer", lambda: float(sh("cut -d' ' -f1 /proc/loadavg")[1].split()[0]) < .7, 240, 5); log("load", sh("cat /proc/loadavg; ps -eo pcpu,comm --sort=-pcpu | head -5")[1])
     if OTHER[DE][1]: setup()
     else:
         restart(); wait("VOCO", voco_pid, 40); setup(started=False)
