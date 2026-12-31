@@ -489,6 +489,8 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
         let app = app.clone();
         crate::desktop_session::watch_lockers(move || dictation_active(&app));
     }
+    // While it dictates, VOCO takes the shortcut under its own Shift too.
+    crate::follow_shifted_shortcut(app);
     #[cfg(not(target_os = "linux"))]
     let _ = dictating;
     refresh_tray(app);
@@ -725,6 +727,7 @@ pub fn begin_runtime_status_session(app: &tauri::AppHandle) -> Result<u64, Strin
     #[cfg(target_os = "linux")]
     crate::panel::clear_shortcut();
     drop(tray_state);
+    crate::follow_shifted_shortcut(app);
     refresh_tray(app);
     Ok(epoch)
 }

@@ -174,16 +174,20 @@ class VocoCoordinator:
         self.shortcut_armed_until = 0.0
         self.shortcut_specs = ()
         self.shortcut_config = None
+        # While VOCO dictates it holds Shift for each paste, and a press that
+        # lands there carries it: the shortcut counts with Shift too.
+        self.dictating = False
         self.trigger_to_deliver = None
         self.consumed_shortcut_keys: set[int] = set()
 
-    def poll_trigger(self, hotkey: Any) -> dict[str, Any]:
+    def poll_trigger(self, hotkey: Any, dictating: Any = False) -> dict[str, Any]:
         if not isinstance(hotkey, str) or _parse_session_hotkey(hotkey) is None:
             raise ValueError("a valid modified dictation hotkey is required")
         if hotkey != self.shortcut_config:
             self.shortcut_specs = session_control_hotkey_specs(hotkey)
             self.shortcut_config = hotkey
             self.trigger_to_deliver = None
+        self.dictating = dictating is True
         engine = self.focused_engine
         armed = bool(engine and engine.focus_active and engine.can_accept_preedit)
         # A negative poll is an explicit disarm acknowledgment to native. Do
@@ -204,7 +208,7 @@ class VocoCoordinator:
                      and engine is self.focused_engine and engine.focus_active
                      and engine.can_accept_preedit)
         if key in self.consumed_shortcut_keys:
-            if available and any(_matches_session_hotkey(keyval, state, hotkey)
+            if available and any(_matches_session_hotkey(keyval, state, hotkey, self.dictating)
                                  for hotkey in self.shortcut_specs):
                 return True  # A held matching chord must not create another toggle.
             # A lost release must never capture later ordinary typing, a changed
@@ -213,7 +217,7 @@ class VocoCoordinator:
         if not available:
             return False
         for hotkey in self.shortcut_specs:
-            if _matches_session_hotkey(keyval, state, hotkey):
+            if _matches_session_hotkey(keyval, state, hotkey, self.dictating):
                 token = secrets.token_hex(24)
                 self.trigger_to_deliver = {"triggerId": token,
                                            "mode": "dictation"}
@@ -234,6 +238,7 @@ class VocoCoordinator:
 
     def disconnect_client(self) -> None:
         self.shortcut_armed_until = 0.0
+        self.dictating = False
         self.trigger_to_deliver = None
 
 
@@ -588,13 +593,15 @@ def _matches_session_hotkey(
     keyval: int,
     state: int,
     expected: tuple[frozenset[str], int],
+    shift_may_be_vocos: bool = False,
 ) -> bool:
     actual_modifiers = _event_shortcut_modifiers(state)
     if actual_modifiers is None:
         return False
     expected_modifiers, expected_keyval = expected
     return (
-        actual_modifiers == expected_modifiers
+        (actual_modifiers == expected_modifiers
+         or shift_may_be_vocos and actual_modifiers == expected_modifiers | {"shift"})
         and _event_shortcut_keyval(keyval) == expected_keyval
     )
 
@@ -616,7 +623,7 @@ def dispatch_command(
     if operation in {"start", "update", "commit", "checkpoint", "finish-canonical", "cancel"}:
         raise RuntimeError(EXACT_FIELD_REQUIRED)
     if operation == "poll-trigger":
-        return coordinator.poll_trigger(command.get("hotkey"))
+        return coordinator.poll_trigger(command.get("hotkey"), command.get("dictating"))
     if operation in {"hello", "status"}:
         # Protocol 6 has no insertion session. Earlier protocol 6 apps decode
         # these keys and require ready, engineActive and focusLost; this app

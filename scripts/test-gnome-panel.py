@@ -616,6 +616,10 @@ try:
     for status in ('starting', 'recording', 'processing', 'attention', 'idle'):
         shortcut_state(status)
         assert press('alt+d') == consumed, status
+        # Under a paste's Shift, so only while VOCO dictates; otherwise that
+        # chord is the application's.
+        dictating = status in ('starting', 'recording', 'processing')
+        assert press('alt+shift+d') == (consumed if dictating else released), (status, 'with Shift')
     # Renewal is a heartbeat, independent of state polling and 'changed' work.
     mark=len(reservations);pump(2.5)
     renewals=reservations[mark:]

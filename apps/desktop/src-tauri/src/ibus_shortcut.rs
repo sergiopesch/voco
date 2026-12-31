@@ -253,25 +253,31 @@ impl IbusShortcutService {
 
     /// `sending` runs just before the poll-trigger request goes out. Only that
     /// request can arm the engine, so a failed connect or hello never calls it.
+    /// `dictating` has the engine take the shortcut with Shift too, which VOCO
+    /// itself holds while it pastes.
     pub fn poll_trigger(
         &self,
         hotkey: &str,
+        dictating: bool,
         sending: impl FnOnce(),
     ) -> Result<ShortcutPoll, ShortcutPollFailure> {
-        self.poll_trigger_from(SocketBridge::connect, hotkey, sending)
+        self.poll_trigger_from(SocketBridge::connect, hotkey, dictating, sending)
     }
 
     fn poll_trigger_from(
         &self,
         connect: impl FnOnce() -> Result<SocketBridge, String>,
         hotkey: &str,
+        dictating: bool,
         sending: impl FnOnce(),
     ) -> Result<ShortcutPoll, ShortcutPollFailure> {
         let mut may_have_armed = false;
         self.with_bridge_from(connect, |bridge| {
             may_have_armed = true;
             sending();
-            let result = bridge.send(&mut json!({"operation": "poll-trigger", "hotkey": hotkey}));
+            let result = bridge.send(&mut json!({
+                "operation": "poll-trigger", "hotkey": hotkey, "dictating": dictating
+            }));
             if matches!(result, Err(BridgeCommandError::Rejected(_))) {
                 may_have_armed = false;
             }
@@ -830,6 +836,7 @@ mod tests {
             .poll_trigger_from(
                 || SocketBridge::connect_to(&socket_path),
                 "Alt+D",
+                false,
                 || panic!("no poll-trigger was sent"),
             )
             .expect_err("no engine is listening");
@@ -882,8 +889,8 @@ mod tests {
         let announce = || {
             sent.fetch_add(1, Ordering::SeqCst);
         };
-        let disarmed = service.poll_trigger_from(connect, "Alt+D", announce);
-        let rejected = service.poll_trigger_from(connect, "Alt+D", announce);
+        let disarmed = service.poll_trigger_from(connect, "Alt+D", false, announce);
+        let rejected = service.poll_trigger_from(connect, "Alt+D", false, announce);
         server
             .join()
             .expect("each request was announced at the right time");
@@ -926,9 +933,9 @@ mod tests {
         let service = IbusShortcutService::default();
         let connect = || SocketBridge::connect_to(&socket_path);
         let oversized = "Alt+".repeat(MAX_REQUEST_BYTES / 4) + "D";
-        let refused = service.poll_trigger_from(connect, &oversized, || {});
+        let refused = service.poll_trigger_from(connect, &oversized, false, || {});
         assert!(!refused.expect_err("VOCO refuses to send it").may_have_armed);
-        let poll = service.poll_trigger_from(connect, "Alt+D", || {});
+        let poll = service.poll_trigger_from(connect, "Alt+D", false, || {});
         server.join().expect("the engine saw only the small poll");
         assert!(poll.expect("the same connection still polls").armed);
         service.shutdown(|| {});
