@@ -66,7 +66,7 @@ def refusals():
 def rest_of_setup():
     """From the voice test to the last screen. Returns the last screen's words, or None."""
     if not S.voice_test(): return None
-    if not (L.press("Continue", 30) and L.press("Skip for now", 30)): L.q.shot("no-continue"); return None
+    if not (S.go_on() and L.press("Skip for now", 30)): L.q.shot("no-continue"); return None
     time.sleep(3); return words("setup-last")
 
 

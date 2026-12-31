@@ -45,15 +45,23 @@ def repeats():
 
 
 def layouts():
+    """A layout without Latin letters. On GNOME 46 its input method takes Super with a letter before GNOME looks for a
+    shortcut, for every program (docs/troubleshooting.md names Alt+D instead); elsewhere Super+X must dictate."""
+    documented = L.D == "ubuntu2404"
     for label, value in (("English and Russian, Russian in use", "[('xkb', 'ru'), ('xkb', 'us')]"), ("Russian alone", "[('xkb', 'ru')]")):
-        L.me(f"gsettings set {SOURCES} sources \"{value}\"; gsettings set {SOURCES} mru-sources \"{value}\""); time.sleep(5)
-        t = S.clock(); before = L.terminal_text(); L.toggle(); time.sleep(.8); live = L.recording(); L.say(L.SHORT); time.sleep(.7); L.toggle()
-        got = L.settle(L.terminal_text, before)[len(before):]; ok = L.good(L.reference(L.SHORT), got)
-        L.check(f"layout {label}: Super+X dictates and the words arrive as spoken", live and ok, f"started={live} got={got!r} notifications={S.notes(t)}")
-        if live and not ok: L.log("clipboard", S.paste_clipboard())
-        if not live: L.me("voco --toggle"); time.sleep(1.5); L.note(f"layout {label}: voco --toggle", f"dictating={L.recording()}")
-        S.rest()
+        L.me(f"gsettings set {SOURCES} sources \"{value}\"; gsettings set {SOURCES} mru-sources \"{value}\""); time.sleep(5); S.rest()
+        for keys in ("meta_l+x", "alt+d") if documented else ("meta_l+x",):
+            if keys == "alt+d":
+                L.me(f"gsettings set {MK}.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voco/ binding '<Alt>d'"); time.sleep(3)
+            t = S.clock(); before = L.terminal_text(); L.q.chord(keys); time.sleep(1.2); live = L.recording(); L.say(L.SHORT); time.sleep(.7)
+            if live: L.q.chord(keys)
+            got = L.settle(L.terminal_text, before)[len(before):]; ok = live and L.good(L.reference(L.SHORT), got); time.sleep(1)
+            name = f"layout {label}: {'Super+X' if keys == 'meta_l+x' else 'Alt+D'} dictates and the words arrive as spoken"
+            L.check(name, None if documented and keys == "meta_l+x" else ok, f"started={live} got={got!r} notifications={S.notes(t)}")
+            if L.recording(): L.me("voco --toggle"); time.sleep(3)
+        if documented: L.me(f"gsettings set {MK}.custom-keybinding:/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/voco/ binding '<Super>x'"); time.sleep(3)
     L.me(f"gsettings set {SOURCES} sources \"[('xkb', 'us')]\"; gsettings reset {SOURCES} mru-sources"); time.sleep(4)
+    got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.check("back on the English layout, Super+X dictates", live and L.good(ref, got), f"live={live} got={got!r}"); S.rest()
 
 
 def entry_deleted():

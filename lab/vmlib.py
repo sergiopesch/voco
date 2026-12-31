@@ -464,6 +464,8 @@ kwriteconfig6 --file kglobalshortcutsrc --group services --group net.local.lab.d
 def seed_config(extra=None):
     """Writes VOCO's settings as if setup had been finished, plus any extra keys of config.json."""
     c = json.dumps({**SEED, **(extra or {})})
+    # snapd makes ~/snap/voco/current, a link, at the snap's first run; a folder made here in its place stops every later one.
+    if SNAP: me("test -L ~/snap/voco/current || snap run voco --version")
     me(f"mkdir -p {CONFIG_DIR} && chmod 700 {CONFIG_DIR} && cat > {CONFIG_DIR}/config.json && chmod 600 {CONFIG_DIR}/config.json", stdin=c)
 def config():
     try: return json.loads(me(f"cat {CONFIG_DIR}/config.json")[1])
