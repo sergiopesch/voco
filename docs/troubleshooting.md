@@ -412,7 +412,11 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 
 The Snap Store updates the snap. While VOCO runs, snapd holds an update back and
 notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu
-so the update can apply, then open VOCO again.
+so the update can apply, then open VOCO again. After 14 days the update goes in
+even while VOCO runs, as
+[Snapcraft's page on refresh awareness](https://snapcraft.io/docs/explanation/how-snaps-work/refresh-awareness/)
+describes, and the VOCO that still runs has to be reopened before it dictates
+again.
 
 ## Performance logs
 
