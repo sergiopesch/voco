@@ -175,8 +175,8 @@ export class DictationStream {
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
   private revised = false;
-  private signalFailure: () => void = () => {};
-  private readonly failed = new Promise<void>((resolve) => { this.signalFailure = resolve; });
+  private endWait: () => void = () => {};
+  private readonly waitEnded = new Promise<void>((resolve) => { this.endWait = resolve; });
 
   private quality(event: string, fields: Record<string, number | boolean | string | null> | (() => Record<string, number | boolean | string | null>) = {}) {
     if (!this.recordDeliveryQuality) return;
@@ -226,7 +226,7 @@ export class DictationStream {
   ) {
     this.schedule("start");
     this.timers = [
-      setTimeout(() => { if (!this.cancelled && !this.failure) this.onPreview("loading"); }, LOADING_NOTICE_S * 1000),
+      setTimeout(() => { if (!this.failure) this.onPreview("loading"); }, LOADING_NOTICE_S * 1000),
       // After Stop no more speech comes, so the backlog alone would never end the wait.
       setTimeout(() => this.failLoading(), LOADING_LIMIT_S * 1000),
     ];
@@ -262,7 +262,7 @@ export class DictationStream {
       this.failure = failure;
       this.revised = reason === "prefix_revision";
       this.dropPacket();
-      this.signalFailure();
+      this.endWait();
     }
     void invoke("speech_stream", {
       request: { op: "diagnostic", reason, session: this.session, dictation_session_id: this.dictationSessionId },
@@ -512,6 +512,9 @@ export class DictationStream {
     if (this.cancelled) return;
     this.cancelled = true;
     this.dropPacket();
+    this.timers.forEach(clearTimeout);
+    // The start may be answered only once the model has loaded, minutes later.
+    if (this.loading) this.endWait();
     this.pending = this.pending.then(async () => {
       await invoke("speech_stream", { request: { op: "cancel", session: this.session, seq: this.seq++, dictation_session_id: this.dictationSessionId } }).catch(() => {});
       await this.delivery;
@@ -526,10 +529,10 @@ export class DictationStream {
    * A recognition failure first lets the words recognized before it go out,
    * as the final text does: every push returned only words no later one could
    * change. Words that recognition revised are the exception, and stay
-   * untyped. A failure also ends the wait for the worker, which may never
-   * answer. */
+   * untyped. A failure, or a cancel before the start is answered, also ends the
+   * wait for the worker, which may never answer. */
   async finish(): Promise<{ undelivered: string; uncertain: boolean; complete: boolean; text: string }> {
-    await Promise.race([this.pending, this.failed]);
+    await Promise.race([this.pending, this.waitEnded]);
     await this.delivery;
     if (this.failure && !this.revised && !this.cancelled) {
       this.salvaging = true;

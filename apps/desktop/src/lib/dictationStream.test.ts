@@ -411,16 +411,27 @@ describe('append-only dictation stream',()=>{
     await vi.advanceTimersByTimeAsync(1000);expect(failure).toHaveBeenCalledOnce();await ended;
    }finally{vi.useRealTimers();}
   });
-  it('says nothing about loading once the worker answered, or after a cancel',async()=>{
+  it('says nothing about loading once the worker answered',async()=>{
    vi.useFakeTimers();
    try{
     const seen=vi.fn();
     const ready=loading(()=>({}));ready();
     new DictationStream(vi.fn(),vi.fn(),vi.fn(),seen);
     await vi.advanceTimersByTimeAsync(70000);
-    loading(()=>({}));const cancelled=new DictationStream(vi.fn(),vi.fn(),vi.fn(),seen);cancelled.cancel();
-    await vi.advanceTimersByTimeAsync(3500);
     expect(seen).not.toHaveBeenCalled();
+   }finally{vi.useRealTimers();}
+  });
+  it('ends at a cancel, without waiting for the model or reporting a failure later',async()=>{
+   vi.useFakeTimers();
+   try{
+    loading(()=>({}));const seen=vi.fn(),failure=vi.fn(),ended=vi.fn();
+    const queue=new DictationStream(vi.fn(),vi.fn(),failure,seen);speak(queue,2);
+    await vi.advanceTimersByTimeAsync(2000);expect(requests().map(r=>r.op)).toEqual(['start']);
+    queue.cancel();void queue.finish().then(ended);
+    await vi.advanceTimersByTimeAsync(0);expect(ended).toHaveBeenCalledWith(expect.objectContaining({undelivered:'',complete:false}));
+    await vi.advanceTimersByTimeAsync(70000);
+    expect(seen).not.toHaveBeenCalled();expect(failure).not.toHaveBeenCalled();
+    expect(transport.mock.calls.some(c=>c[1].request.op==='diagnostic')).toBe(false);
    }finally{vi.useRealTimers();}
   });
   // Once loaded, the worker takes `ms` for each 100 ms packet. Resolves to how the stream ended, and how long after Stop.
