@@ -50,6 +50,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `ibus_shortcut.rs` — Client for the optional IBus engine's private socket (protocol 6).
 - `shortcut_arbitration.rs` — Tells confirmed IBus authority apart from an unanswered poll, and guards evdev and X11 toggles; tells a held desktop shortcut's `voco --toggle` repeats from presses (`CommandCalls`), and how long its modifier counts as held.
 - `shortcut_readiness.rs` — Shortcut status observations and their text; it never registers or admits a shortcut.
+- `shutdown_signal.rs` — SIGINT and SIGTERM for VOCO alone: what it starts can still be asked to stop.
 - `hotkey_state.rs` — Physical key state per evdev device for the passive shortcut listener, each preset's chord matched with exactly its own modifiers, and the count of live keyboards that can type it, which shortcut status reports.
 - `hotkey_trace.rs` — Opt-in shortcut timing trace, enabled with `VOCO_HOTKEY_TRACE=1`.
 - `trigger_socket.rs` — Owner-only trigger socket `voco.sock`, with its `voice.sock` alias, that `voco --toggle` connects to.

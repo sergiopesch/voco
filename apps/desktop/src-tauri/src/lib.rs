@@ -44,6 +44,8 @@ mod processor;
 mod selection_owner;
 mod shortcut_arbitration;
 mod shortcut_readiness;
+#[cfg(target_os = "linux")]
+mod shutdown_signal;
 mod single_instance;
 mod speech_stream;
 mod tray_icons;
@@ -2262,36 +2264,15 @@ fn cleanup_socket_files() {
 
 #[cfg(target_os = "linux")]
 fn install_socket_cleanup_signal_handler() {
-    let mut signals = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
-    // SAFETY: `sigemptyset`, `sigaddset`, and `pthread_sigmask` are called with valid pointers,
-    // and the signal set is fully initialized before it is used by `sigwait`.
-    unsafe {
-        libc::sigemptyset(signals.as_mut_ptr());
-        libc::sigaddset(signals.as_mut_ptr(), libc::SIGINT);
-        libc::sigaddset(signals.as_mut_ptr(), libc::SIGTERM);
-
-        let signals = signals.assume_init();
-        let mask_status = libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
-        if mask_status != 0 {
-            warn!("Failed to install socket cleanup signal mask: {mask_status}");
-            return;
-        }
-
-        std::thread::spawn(move || loop {
-            let mut received_signal = 0;
-            let wait_status = libc::sigwait(&signals, &mut received_signal);
-            if wait_status != 0 {
-                warn!("sigwait failed while waiting for shutdown signal: {wait_status}");
-                continue;
-            }
-
-            native_capture_commands::shutdown();
-            crash_recovery::clean_exit();
-            cleanup_socket_files();
-            #[cfg(target_os = "linux")]
-            confinement::end_clipboard_helpers();
-            std::process::exit(128 + received_signal);
-        });
+    let watched = shutdown_signal::watch(|signal| {
+        native_capture_commands::shutdown();
+        crash_recovery::clean_exit();
+        cleanup_socket_files();
+        confinement::end_clipboard_helpers();
+        std::process::exit(128 + signal);
+    });
+    if let Err(error) = watched {
+        warn!("Failed to watch for a shutdown signal: {error}");
     }
 }
 

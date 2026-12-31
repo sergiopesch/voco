@@ -627,11 +627,14 @@ fn run_helper_with(
     arguments: &[&std::ffi::OsStr],
     stage: &mut impl FnMut(&str),
 ) -> Result<(), String> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::shutdown_signal::hold_back(&mut command);
+    let mut child = command
         .spawn()
         .map_err(|error| format!("VOCO couldn't ask for the administrator's password: {error}."))?;
     let stderr = child.stderr.take();
@@ -830,6 +833,19 @@ mod tests {
         );
         assert!(run_helper_with("/bin/true", &[], &mut |_: &str| {}).is_ok());
         assert!(run_helper_with("/nonexistent/pkexec", &[], &mut |_: &str| {}).is_err());
+    }
+
+    #[test]
+    fn a_ctrl_c_where_voco_was_started_does_not_reach_the_package_manager() {
+        let script = "kill -INT $$; kill -TERM $$; echo 'VOCO-UPDATE installed 2026.0.66'";
+        let mut seen = Vec::new();
+        let result = run_helper_with(
+            "/bin/sh",
+            &["-c".as_ref(), script.as_ref()],
+            &mut |line: &str| seen.push(line.to_string()),
+        );
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["VOCO-UPDATE installed 2026.0.66"]);
     }
 
     #[test]
