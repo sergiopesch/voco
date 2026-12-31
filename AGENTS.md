@@ -401,7 +401,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   starts to read only then, on X11 or GNOME, gets another 150 ms from there:
   GTK 3's text view asks for its own format and then for the text, and after a
   stall the second question got the next copy's text. Helpers that
-  lost their selection hold back nothing. A read is not proof of insertion,
+  lost their selection add no wait here. A read is not proof of insertion,
   and never changes its paste's outcome. All of that is xclip 0.13 as released,
   which Ubuntu and Debian ship. Fedora builds xclip from later source, which
   never says it waits for request number 1, the line 0.13 prints before any
@@ -423,14 +423,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   paste it twice. Nor tell the person to paste where the app hangs, which does
   the same: the notice says to wait there, and to paste only where no text field
   had the keyboard. It shows once for each wait, and not after Stop, which says
-  itself where the words went. The
+  itself where the words went. A helper counts its reads to the end, so when
+  somebody copies something else during the wait, the text is known to be in no
+  app and never forgotten: nobody can take it any more, and the next words wait
+  for Stop, which copies them all. VOCO doesn't take the clipboard back before
+  that, as the person may be working elsewhere until the app responds. A copy
+  less than 300 ms after the keys (`Held::due`) isn't that: an app that wasn't
+  busy pasted it in place of the words, so the next ones go out. The
   compositor's own read of a copy on GNOME and Cinnamon
   isn't an app's. When only a program that reads copies by itself, such as a
   clipboard manager, read one before its keys, the app may have it from there:
   VOCO waits only if an earlier paste of the dictation was read both before its
   keys and after them, which shows the app beside the manager, and only once, so
-  no manager stalls every paste. After a manager's read since the keys or a lost
-  selection, and with `wl-copy` or Fedora's xclip, nothing tells, and the next paste goes out as
+  no manager stalls every paste. After a manager's read since the keys, and with
+  `wl-copy` or Fedora's xclip, nothing tells, and the next paste goes out as
   above: a busy app can still lose words there, as can one that stops between
   asking for the text and taking it.
 - Never paste what somebody else copied. The person's Ctrl+C while VOCO typed
@@ -809,7 +815,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   copy, since a busy app may still paste what the clipboard holds. With
   nothing left to copy, Stop waits for the last paste's read as the next paste
   would (`desktop_paste_unread`); without one it says that the words are on the
-  clipboard and pastes no closing space over them. If the
+  clipboard, puts them back there if something else was copied since, and pastes
+  no closing space over them. If the
   copy fails too, `keep_crash_journal` moves the text into Review; only if the
   journal can't keep it does Stop report an interruption. A Chromium exact-field
   session whose field stopped taking text ends the same way.

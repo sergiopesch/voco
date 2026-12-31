@@ -325,9 +325,15 @@ there, which is why the notice says to wait for a busy app and to paste only
 where no text field had the keyboard. [Stop](#stop) copies the unread text with
 the words held back.
 
+A copy that somebody makes during that wait takes the text from the helpers with
+nobody having read it. No app can then take it any more, so VOCO holds the next
+words back until Stop, which copies all of them. A copy made less than 300 ms
+after the keys (`READ_TIMEOUT`) is different: an app that wasn't busy pasted that
+copy instead, those words are lost, and the next ones go out.
+
 VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
-Sway and Hyprland), with Fedora's xclip, once another program has taken the
-selection, or when a clipboard manager reads the copy after the keys. There the next paste goes out as in step 3, and an app that
+Sway and Hyprland), with Fedora's xclip, or when a clipboard manager reads the
+copy after the keys. There the next paste goes out as in step 3, and an app that
 stays busy for longer than that can lose words and get others twice. When a
 manager reads a copy before
 the keys, VOCO waits the 3 seconds only if an earlier paste of the dictation was
@@ -477,8 +483,9 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
 - If every word was typed, VOCO first makes sure somebody has read the last
   paste, where it can tell, and waits for a busy app until 3 seconds after its
   keys (`desktop_paste_unread`). If nobody has, the words are still on the
-  clipboard: VOCO notifies "Dictation copied to clipboard", asks you to wait for
-  a busy app and otherwise to paste them, and pastes no space over them. Then it clears the
+  clipboard, or VOCO puts them back there if something else was copied since. It
+  notifies "Dictation copied to clipboard", asks you to wait for a busy app and
+  otherwise to paste them, and pastes no space over them. Then it clears the
   audio and deletes the journal entry.
   When the text ends a sentence, it first pastes one space on its own after it,
   so the next dictation or typing starts apart. That paste carries no

@@ -359,6 +359,8 @@ struct Held {
     owners: SelectionOwners,
     /// When its keys were started: the app can only have read it after that.
     keys: Instant,
+    /// By when an app that isn't busy has read it.
+    due: Instant,
     /// How many reads the desktop itself makes of each copy, whatever runs.
     own_reads: usize,
 }
@@ -373,9 +375,10 @@ enum TextRead {
     /// manager, or an app that passes each copy on, as a remote desktop's does.
     BeforeKeys,
     /// Nobody, so no app can have it: the app is still busy, or the keys went
-    /// where nothing pastes.
+    /// where nothing pastes. That stays so once somebody copied something else.
     Never,
-    /// The helpers can't tell, as when somebody copied something else.
+    /// The helpers can't tell, or somebody copied something else right after
+    /// the keys: an app that wasn't busy pasted that then.
     Unknown,
 }
 
@@ -401,7 +404,7 @@ impl Held {
     }
 
     /// Who has read the text by `timeout` after its keys. A read since the keys
-    /// ends the wait, and so does another copy.
+    /// ends the wait, and so does another copy, after which nobody can.
     fn read_within(&self, timeout: Duration) -> TextRead {
         // In steps, since a lost selection alone doesn't end read_after's wait.
         const STEP: Duration = Duration::from_millis(50);
@@ -411,11 +414,17 @@ impl Held {
                 let again = read.earlier > self.own_reads;
                 return TextRead::SinceKeys { again };
             }
+            // Asked first: once a selection is lost its reads are all counted.
+            let lost = self.owners.lost();
             let Some(reads) = self.owners.reads() else {
                 return TextRead::Unknown;
             };
-            if self.keys.elapsed() >= timeout {
-                return if reads > self.own_reads {
+            let by_itself = reads > self.own_reads;
+            if lost.is_some_and(|lost| by_itself || lost < self.due) {
+                return TextRead::Unknown;
+            }
+            if self.keys.elapsed() >= timeout || self.owners.all_gone() {
+                return if by_itself {
                     TextRead::BeforeKeys
                 } else {
                     TextRead::Never
@@ -477,7 +486,9 @@ impl Delivery {
     /// up to `timeout` after the keys, and then:
     /// - where nobody has read the text, it refuses the next words, which stay
     ///   pending, until somebody does. It never sends that text again, since a
-    ///   busy app would paste it twice.
+    ///   busy app would paste it twice. Once somebody has copied something else
+    ///   nobody can read it any more, so the words wait for Stop, which copies
+    ///   them all.
     /// - where only a program that reads by itself has, the app may have it from
     ///   there, so the next words go out. VOCO waits for the app only where it
     ///   saw it read this dictation's pastes, and only once.
@@ -773,9 +784,26 @@ pub fn copy_desktop_text(text: &str, dictation: Option<&str>) -> Result<bool, In
 
 /// Whether nobody has read the last paste of `dictation`, once VOCO has waited
 /// for a busy app as it does before more words (hold): the text is in no app,
-/// only on the clipboard. False where the helpers can't tell.
+/// only on the clipboard, where VOCO puts it back if somebody copied something
+/// else since. False where the helpers can't tell.
 pub fn desktop_paste_unread(dictation: &str) -> bool {
-    delivery_slot().hold(Some(dictation), UNREAD_WAIT).is_err()
+    let mut delivery = delivery_slot();
+    if delivery.hold(Some(dictation), UNREAD_WAIT).is_ok() {
+        return false;
+    }
+    let replaced = delivery
+        .last_of(Some(dictation))
+        .filter(|held| held.owners.lost_a_selection())
+        .map(|held| held.text.clone());
+    if let Some(text) = replaced {
+        let (mut clipboard, mut primary) = copy_commands();
+        if let Err(error) = copy_selections(&text, &mut clipboard, &mut primary) {
+            log::warn!("Could not copy the last words again: {error}");
+            return false;
+        }
+        delivery.last = None;
+    }
+    true
 }
 
 /// Unknown state never blocks delivery: evdev may lack permission, and other
@@ -1688,6 +1716,7 @@ fn observed_transaction(
         send_keys,
     )?;
     let owners = transaction.copied;
+    let keys = transaction.keys_started;
     let read = match transaction.inserted {
         Some(inserted) if owners.clipboard_served_by(inserted) > 0 => owners
             .read_after(inserted, READ_TIMEOUT)
@@ -1697,7 +1726,8 @@ fn observed_transaction(
     let held = (read == PasteRead::None).then(|| Held {
         text: text.to_owned(),
         owners,
-        keys: transaction.keys_started,
+        keys,
+        due: transaction.inserted.unwrap_or(keys) + READ_TIMEOUT,
         own_reads: COMPOSITOR_READS,
     });
     Ok((
@@ -1740,10 +1770,12 @@ fn seen_transaction(
         before_paste,
         send_keys,
     )?;
+    let keys = transaction.keys_started;
     let held = Held {
         text: text.to_owned(),
         owners: transaction.copied,
-        keys: transaction.keys_started,
+        keys,
+        due: transaction.inserted.unwrap_or(keys) + READ_TIMEOUT,
         own_reads: 0,
     };
     Ok((
@@ -3072,6 +3104,28 @@ mod tests {
         release(&other);
     }
 
+    #[test]
+    fn another_copy_while_words_wait_never_drops_the_ones_nobody_read() {
+        let program = fake_xclip("held-then-replaced");
+        let _folder = Folder::of(&program);
+        let paste = x11_paste(&program, || {});
+        let mut delivery = after(paste, AppReads::Unseen);
+        // The app is busy, or nothing takes text, and the person copies
+        // something else: both helpers go, and nobody read the words.
+        release(&program);
+        for _ in 0..2 {
+            // No app can read them any more, so nothing is waited for.
+            let started = Instant::now();
+            assert_eq!(
+                held_back(delivery.hold(Some("this"), UNREAD_WAIT)),
+                Some(HeldBack::Unread)
+            );
+            let elapsed = started.elapsed();
+            assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+        }
+        assert_eq!(delivery.unread(Some("this")), Some("Synthetic phrase."));
+    }
+
     /// The runs of a paste whose selections another program takes before the
     /// keys: once, as a person's copy does, or each time.
     fn runs_while_taken(name: &str, each_time: bool) -> (u32, Option<HeldBack>, String) {
@@ -3215,6 +3269,16 @@ mod tests {
         assert!(!error.clipboard_changed);
     }
 
+    fn xclip(arguments: &[&str], input: &str) -> String {
+        let mut command = process_runner::command("xclip");
+        command.args(arguments);
+        if input.is_empty() {
+            return String::from_utf8(command.output().unwrap().stdout).unwrap();
+        }
+        run_helper(&mut command, Some(input.as_bytes()), HELPER_TIMEOUT).unwrap();
+        String::new()
+    }
+
     /// A real app that hangs: the process VOCO_FIXTURE_BUSY_APP, stopped until
     /// this is dropped, with a field focused that then takes what VOCO pasted.
     struct BusyApp(libc::pid_t);
@@ -3255,6 +3319,37 @@ mod tests {
             assert!(Instant::now() < deadline, "the app never took the words");
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// As above, but the person copies something else and then stops.
+    #[test]
+    #[ignore = "Needs a private X server and VOCO_FIXTURE_BUSY_APP"]
+    fn stop_copies_the_words_a_busy_app_never_took_whatever_was_copied_since() {
+        let _busy = BusyApp::stop();
+        paste("No word", Some("this")).unwrap();
+        for _ in 0..2 {
+            let next = paste(" is", Some("this")).unwrap_err();
+            assert_eq!(next.held_back, Some(HeldBack::Unread));
+            xclip(&["-selection", "clipboard", "-in"], "something else");
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        assert!(copy_desktop_text(" is lost.", Some("this")).unwrap());
+        let copied = xclip(&["-selection", "clipboard", "-o"], "");
+        assert_eq!(copied, "No word is lost.");
+    }
+
+    /// The same where every word had gone out by Stop.
+    #[test]
+    #[ignore = "Needs a private X server and VOCO_FIXTURE_BUSY_APP"]
+    fn stop_puts_the_last_words_back_where_no_app_took_them() {
+        let _busy = BusyApp::stop();
+        paste("All in one phrase.", Some("this")).unwrap();
+        std::thread::sleep(READ_TIMEOUT + Duration::from_millis(100));
+        xclip(&["-selection", "clipboard", "-in"], "something else");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(desktop_paste_unread("this"));
+        let copied = xclip(&["-selection", "clipboard", "-o"], "");
+        assert_eq!(copied, "All in one phrase.");
     }
 
     /// Application-delivery fixtures run this production paste against real

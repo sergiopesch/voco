@@ -50,6 +50,12 @@ LANDS_ONCE = {
     'An app that hangs': (
         'insertion::tests::the_words_after_a_busy_apps_wait_until_it_takes_the_last_ones',
         'Typed while the app hung.'),
+    'An app that hangs until Stop, and a copy meanwhile': (
+        'insertion::tests::stop_copies_the_words_a_busy_app_never_took_whatever_was_copied_since',
+        'No word is lost.'),
+    'An app that hangs through a whole dictation, and a copy': (
+        'insertion::tests::stop_puts_the_last_words_back_where_no_app_took_them',
+        'All in one phrase.'),
 }
 SCREENSHOT = """import sys
 import gi
