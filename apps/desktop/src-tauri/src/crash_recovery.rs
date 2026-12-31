@@ -39,6 +39,8 @@ struct Journal {
     directory: File,
     active: Option<(Entry, u64)>,
     recovered: Vec<Entry>,
+    /// Whether opening it moved a dictation cut short by an exit to Review.
+    cut_short: bool,
 }
 
 fn safe_id(id: &str) -> bool {
@@ -105,6 +107,7 @@ impl Journal {
             directory,
             active: None,
             recovered: Vec::new(),
+            cut_short: false,
         };
         let _ = journal.remove(PENDING);
         // Keep every valid entry of a damaged collection.
@@ -115,16 +118,21 @@ impl Journal {
             .filter(valid_entry)
             .take(MAX_RECOVERIES)
             .collect();
-        if let Err(error) = journal.recover_active() {
-            log::warn!("Interrupted dictation could not be moved to Review: {error}");
+        match journal.recover_active() {
+            Ok(moved) => journal.cut_short = moved,
+            Err(error) => {
+                log::warn!("Interrupted dictation could not be moved to Review: {error}");
+            }
         }
         Ok(journal)
     }
 
-    /// Moves an unfinished session's text into Review. The active slot is always
-    /// released, so a failure here cannot block the next session.
-    fn recover_active(&mut self) -> Result<(), String> {
+    /// Moves an unfinished session's text into Review, and says whether it had
+    /// any. The active slot is always released, so a failure here cannot block
+    /// the next session.
+    fn recover_active(&mut self) -> Result<bool, String> {
         self.active = None;
+        let mut moved = false;
         if let Some(entry) = self.read(ACTIVE) {
             if !entry.text.trim().is_empty() && !self.recovered.iter().any(|old| old.id == entry.id)
             {
@@ -134,9 +142,11 @@ impl Journal {
                 // The checkpoint is removed only once its text is safely in Review.
                 self.save(RECOVERED, &recovered)?;
                 self.recovered = recovered;
+                moved = true;
             }
         }
-        self.remove(ACTIVE)
+        self.remove(ACTIVE)?;
+        Ok(moved)
     }
 
     /// Opens a file we own for reading and tightens a loose mode. Anything else
@@ -346,10 +356,9 @@ impl State {
         self.journal()
     }
 
-    fn initialize(&mut self, root: &Path) -> Result<(), String> {
+    fn initialize(&mut self, root: &Path) -> Result<bool, String> {
         self.root = Some(root.into());
-        self.journal()?;
-        Ok(())
+        Ok(self.journal()?.cut_short)
     }
 
     /// VOCO is ending. A dictation still running may have words that reached no
@@ -380,7 +389,7 @@ impl State {
         self.epoch = epoch;
         // The replaced renderer cannot finish its session; keep its text for Review.
         match self.open_journal() {
-            Some(journal) => journal.recover_active(),
+            Some(journal) => journal.recover_active().map(|_| ()),
             None => Ok(()),
         }
     }
@@ -409,7 +418,9 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn initialize(root: &Path) -> Result<(), String> {
+/// Whether VOCO last ended during a dictation whose text this start moved to
+/// Review: nobody was there to say so then, so the start does.
+pub fn initialize(root: &Path) -> Result<bool, String> {
     state().initialize(root)
 }
 
@@ -570,6 +581,24 @@ mod tests {
         assert_eq!(journal.recovered.len(), 1);
         assert_eq!(journal.recovered[0].text, "Not typed yet");
         assert!(journal.read(ACTIVE).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_the_start_that_moves_a_dictation_to_review_says_so() {
+        let root = root();
+        let mut state = State::new();
+        assert!(!state.initialize(&root).unwrap());
+        // Nothing was recognized before this one ended.
+        state.current(0).unwrap().begin(ID.into()).unwrap();
+        assert!(!State::new().initialize(&root).unwrap());
+        let mut state = opened(&root);
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Cut short".into()).unwrap();
+        assert!(State::new().initialize(&root).unwrap());
+        assert!(!State::new().initialize(&root).unwrap());
+        assert_eq!(Journal::open(&root).unwrap().recovered.len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 

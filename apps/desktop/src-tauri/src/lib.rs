@@ -2942,9 +2942,10 @@ pub fn run() -> Result<(), String> {
     install_socket_cleanup_signal_handler();
     performance::initialize();
     // Recovery is optional: an unusable journal must not block dictation.
-    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
+    let cut_short = crash_recovery::initialize(&xdg_state_home()).unwrap_or_else(|error| {
         warn!("Crash recovery is unavailable: {error}");
-    }
+        false
+    });
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
     confinement::note_startup();
@@ -3040,7 +3041,7 @@ pub fn run() -> Result<(), String> {
             open_config_directory,
             get_account_name,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let browser_app = app.handle().clone();
             let browser = browser_broker::BrowserBroker::bind(move |trigger| {
                 BROWSER_EVENT_DELIVERY.dispatch(
@@ -3177,6 +3178,12 @@ pub fn run() -> Result<(), String> {
             if let Some((title, notice)) = configured_hotkey.notice {
                 warn!("{notice}");
                 send_notification(title, &notice);
+            }
+            if cut_short {
+                send_notification(
+                    "Dictation saved in Review",
+                    "VOCO closed before your last dictation ended. Choose Review in VOCO's menu to copy what it heard.",
+                );
             }
 
             let model_handle = app.handle().clone();

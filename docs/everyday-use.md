@@ -278,10 +278,13 @@ turn the extension off for the tab, click its toolbar button again.
 Review keeps text that didn't reach your app: a dictation that was running when
 VOCO closed, or one VOCO could neither paste nor copy. VOCO can close during a
 dictation because it crashed, or because you quit it, signed out or shut down
-before you stopped dictating. Choose **Review** in the tray menu or the GNOME
-panel menu. Each **Interrupted dictation** has **Copy transcript** and
-**Discard**, and some of its words may already be in your app. VOCO keeps the
-five most recent entries until you discard them.
+before you stopped dictating. The next time it starts, it shows **Dictation
+saved in Review**.
+
+Choose **Review** in the tray menu or the GNOME panel menu. Each
+**Interrupted dictation** has **Copy transcript** and **Discard**, and some of
+its words may already be in your app. VOCO keeps the five most recent entries
+until you discard them.
 
 ## What VOCO keeps
 
