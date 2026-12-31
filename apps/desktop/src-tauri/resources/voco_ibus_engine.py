@@ -137,7 +137,7 @@ SHIFTED_KEYVAL_NAMES = {
 # these characters on a US keyboard, by the character's own keysym.
 US_KEYCODES = {
     ord(character): code
-    for first, row in ((2, "1234567890"), (16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm"))
+    for first, row in ((2, "1234567890-="), (16, "qwertyuiop[]"), (30, "asdfghjkl;'`"), (43, "\\zxcvbnm,./"))
     for code, character in enumerate(row, first)
 }
 SENSITIVE_INPUT_HINT_MASK = int(IBus.InputHints.PRIVATE) | int(
@@ -604,6 +604,8 @@ def _types_other_script_on(keyval: int, keycode: int, expected_keyval: int) -> b
         and unicodedata.category(character)[0] in "LMN"
         and not character.isascii()
         and not unicodedata.name(character, "LATIN").startswith("LATIN")
+        # Latin layouts have ² and º on the keys of US signs. Greek starts here.
+        and (chr(expected_keyval).isalnum() or character >= "\u0370")
     )
 
 

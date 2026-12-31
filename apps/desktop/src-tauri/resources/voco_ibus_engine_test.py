@@ -520,6 +520,12 @@ class SessionControlHotkeyTests(unittest.TestCase):
         send = self.keyboard(coordinator)
         coordinator.poll_trigger("Super+X", True)
         self.assertTrue(send(IBus.keyval_from_name("Cyrillic_CHE"), 45, shifted))
+        # Russian has letters on the keys of these signs.
+        for hotkey, name, keycode in (("Super+,", "Cyrillic_be", 51), ("Super+;", "Cyrillic_zhe", 39),
+                                      ("Super+[", "Cyrillic_ha", 26), ("Super+`", "Cyrillic_io", 41)):
+            with self.subTest(hotkey=hotkey):
+                coordinator.poll_trigger(hotkey)
+                self.assertTrue(send(IBus.keyval_from_name(name), keycode, mod4))
 
     def test_a_latin_layout_names_the_shortcuts_key_itself(self) -> None:
         coordinator = VocoCoordinator()
@@ -533,6 +539,11 @@ class SessionControlHotkeyTests(unittest.TestCase):
                 self.assertFalse(send(IBus.keyval_from_name(name), 45, mod4))
         # Dvorak types its x where a US keyboard has B.
         self.assertTrue(send(IBus.keyval_from_name("x"), 48, mod4))
+        # French and Spanish have signs of their own on the key of the US `.
+        coordinator.poll_trigger("Super+`")
+        for name in ("twosuperior", "masculine"):
+            with self.subTest(types=name):
+                self.assertFalse(send(IBus.keyval_from_name(name), 41, mod4))
 
     def test_supported_non_shift_modifier_aliases_are_preserved(self) -> None:
         controls = {

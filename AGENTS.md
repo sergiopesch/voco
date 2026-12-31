@@ -913,10 +913,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   with a letter. Passive evdev and the IBus engine match the shortcut with
   exactly its own modifiers held, on any keyboard: Super+X never with Alt, Control or
   Shift, Alt+D never with Super or Shift. The engine alone also takes it with
-  Shift while VOCO's polls say it dictates (below). The engine goes by the
-  letter the layout types, except where that is a letter of another script, as
-  on a Russian layout: there it takes the key that has the shortcut's letter on
-  a US keyboard. An armed engine keeps evdev and the X11 grab away, so a key it
+  Shift while VOCO's polls say it dictates (below). The engine goes by what the
+  layout types, except where that is a letter of another script, as on a Russian
+  layout: there it takes the key that has the shortcut's letter or sign on a US
+  keyboard. An armed engine keeps evdev and the X11 grab away, so a key it
   doesn't know reaches only the app. Evdev gives keys and no layout, so it
   always takes the letter's key on a QWERTY keyboard, where AZERTY and QWERTZ
   have X and D too. On Dvorak and BÉPO that is another letter's key, and the
