@@ -1,0 +1,16 @@
+{
+ "about": "Where the words land, second round, with a harness that restarts VOCO reliably: exact text in shells, editors, browser fields and LibreOffice; an app stopped for a moment and a busy web page (words lost and doubled?); things the person copies while VOCO types; held keys; focus changes; two dictations close together; clipboard managers, one of them inside GNOME Shell; whether VOCO's clipboard helpers can be ended and hold up a restart; and the same faults in the published 2026.0.82. Xfce X11, GNOME Wayland with and without the companion, KDE Plasma Wayland.",
+ "defaults": {"minutes": 160},
+ "vms": [
+  {"name": "Ubuntu 24.04 Xfce X11 delivery", "distro": "ubuntu2404", "session": "x11", "desktop": "xfce",
+   "scenarios": ["delivery_focus", "delivery_clipboard", "delivery_hands", "delivery_pairs", "delivery_targets", "delivery_helpers", "delivery_released"],
+   "params": {"delivery_pairs": {"parts": ["scripted"]}, "delivery_focus": {"parts": ["stall", "page", "switch", "close", "none", "own"], "words": 120, "stalls": {"0.2": 3, "0.3": 3, "0.45": 4, "1.0": 3, "3.0": 2}}}},
+  {"name": "Ubuntu 26.04 GNOME Wayland delivery", "distro": "ubuntu2604", "session": "wayland",
+   "scenarios": ["delivery_focus", "delivery_clipboard", "delivery_hands", "delivery_pairs", "delivery_targets", "delivery_uinput", "delivery_helpers", "delivery_history"],
+   "params": {"delivery_pairs": {"parts": ["scripted"]}, "delivery_focus": {"parts": ["stall", "page", "switch", "close", "none", "own"], "words": 120, "stalls": {"0.2": 3, "0.3": 3, "0.45": 4, "1.0": 3, "3.0": 2}}}},
+  {"name": "Fedora 44 KDE Wayland delivery", "distro": "fedora44", "session": "wayland", "desktop": "kde",
+   "scenarios": ["delivery_focus", "delivery_clipboard", "delivery_hands", "delivery_pairs", "delivery_pace", "delivery_targets", "delivery_helpers", "delivery_released"],
+   "params": {"delivery_pairs": {"parts": ["scripted"]}, "delivery_pace": {"fast": 900, "long": 600, "loaded": 200},
+    "delivery_focus": {"parts": ["stall", "page", "switch", "close", "none", "own"], "words": 120, "stalls": {"0.2": 3, "0.3": 3, "0.45": 4, "1.0": 3, "3.0": 2}}}}
+ ]
+}

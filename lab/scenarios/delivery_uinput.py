@@ -13,7 +13,7 @@ PANEL = "voco-panel@sergiopesch.com"
 
 def route(target):
     got, facts = C.dictate(C.many(12), target, every=2)
-    keys = sorted({e.get("paste_keys") for e in facts["perf"] if e.get("event") == "native_dispatch" and e.get("paste_keys")})
+    keys = sorted({e.get("paste_keys") for e in C.native(facts["perf"]) if e.get("paste_keys")})
     C.exact("without the companion, numbered words arrive exactly", got, C.expected(C.many(12)), facts)
     return keys
 

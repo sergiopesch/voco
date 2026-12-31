@@ -18,11 +18,15 @@ async function tick(){try{const want=(await (await fetch('/focus')).text()).trim
   if(want!==last){last=want;fetch('/focused?id='+want+'&has='+document.hasFocus(),{method:'POST',body:''});}}
  }catch(x){} setTimeout(tick,200);}
 tick();
+// /busy says "MS EVERY": the page's own script then keeps it busy for MS of every EVERY milliseconds.
+async function busy(){let every=1000;try{const [ms,n]=(await (await fetch('/busy')).text()).trim().split(' ').map(Number);
+ if(ms){every=n;const end=performance.now()+ms;while(performance.now()<end);}}catch(x){} setTimeout(busy,every);}
+busy();
 </script>"""
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.startswith("/focus"):
-            try: body = open("/tmp/lab-dweb.focus").read().encode()
+        if self.path in ("/focus", "/busy"):
+            try: body = open("/tmp/lab-dweb" + self.path.replace("/", ".")).read().encode()
             except OSError: body = b""
             self.send_response(200); self.send_header("Content-Type", "text/plain"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body); return
         self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(PAGE)
