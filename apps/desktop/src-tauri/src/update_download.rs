@@ -160,6 +160,15 @@ pub fn clear(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Remove the download an Install update left when VOCO ended during it, if
+/// there is one.
+pub fn clear_leftover(state_home: &Path) -> io::Result<()> {
+    if !state_home.join("voco").join("update").exists() {
+        return Ok(());
+    }
+    clear(&folder(state_home)?)
+}
+
 /// Download `url` into `target`, which must not exist, at most `limit` bytes.
 /// `progress` hears about the bytes received, about ten times a second.
 pub fn fetch(

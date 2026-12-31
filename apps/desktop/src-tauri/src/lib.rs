@@ -2957,6 +2957,11 @@ pub fn run() -> Result<(), String> {
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
         warn!("Crash recovery is unavailable: {error}");
     }
+    // This process holds the instance lock and its window isn't there yet, so
+    // no Install update is downloading.
+    if let Err(error) = update_download::clear_leftover(&xdg_state_home()) {
+        warn!("Could not remove an earlier update's download: {error}");
+    }
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
     confinement::note_startup();
