@@ -386,10 +386,13 @@ impl State {
         }
     }
 
-    /// Opens the journal on first use, so a failed start is retried later.
+    /// Opens the journal on first use, so a failed start is retried later. Not
+    /// once VOCO is ending: opening it moves what the last run left to Review,
+    /// and only a start that goes on can say so.
     fn journal(&mut self) -> Result<&mut Journal, String> {
         let journal = match self.journal.take() {
             Some(journal) => journal,
+            None if self.closed => return Err("VOCO is ending".into()),
             None => Journal::open(
                 self.root
                     .as_deref()
@@ -660,6 +663,25 @@ mod tests {
         assert_eq!(journal.recovered.len(), 1);
         assert_eq!(journal.recovered[0].text, "Not typed yet");
         assert!(journal.read(ACTIVE).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn an_exit_as_voco_starts_leaves_the_last_dictation_to_the_next_start() {
+        let root = root();
+        let mut journal = Journal::open(&root).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Not typed yet".into()).unwrap();
+        drop(journal);
+        // A signal while GTK starts: the journal isn't open yet, and the start
+        // goes on beside the exit until the process ends.
+        let mut state = State::new();
+        state.close();
+        assert!(state.initialize(&root).is_err());
+        assert!(!state.take_unannounced());
+        let mut state = opened(&root);
+        assert!(state.take_unannounced(), "nobody was told of the dictation");
+        assert_eq!(state.journal().unwrap().recovered.len(), 1);
         fs::remove_dir_all(root).unwrap();
     }
 
