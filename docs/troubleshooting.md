@@ -41,6 +41,22 @@ from your computer, so read it before you share it.
 RUST_LOG=debug voco
 ```
 
+### Core dumps
+
+If VOCO crashes, `coredumpctl` lists nothing and Ubuntu offers no report: a
+[core dump would hold what you dictated](security/README.md#what-voco-keeps), so
+VOCO writes none. To find the cause of a crash that repeats, quit VOCO and start
+it with core dumps turned on:
+
+```bash
+VOCO_DEV_CORE_DUMPS=1 voco
+```
+
+Dictate made-up sentences only. The dump holds everything VOCO had in memory,
+words and audio included, so never attach it to a report, and delete it when
+you're done. While the system writes it, for up to a minute, the microphone can
+stay open and VOCO can't start again.
+
 ## The installer stops
 
 The installer prints the reason. When it keeps a log, it prints the path after
@@ -99,7 +115,7 @@ it, before DNF started. After a manual install, the checks in
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
 | **Choose a microphone in Microphone settings.** | Choose a microphone on the **Settings** page. |
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
-| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it. Quit VOCO from its menu and open it again. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it, and its tray icon or GNOME panel reads **Quit and reopen VOCO**. Quit VOCO from its menu, or run `pkill -x voco` if there's no tray icon or panel, then open it again. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 
 ## The tray says Speech model needs attention
 
@@ -416,6 +432,7 @@ gives the reason:
 | Reason | What to do |
 | --- | --- |
 | `VOCO is running but could not receive the launcher request` | The running VOCO didn't answer. This can happen with a copy started before an upgrade. Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. |
+| `VOCO is already running but doesn't answer` | The running VOCO or its window is frozen, or it crashed and hasn't ended yet. Wait a moment, then open VOCO again. If it still doesn't answer, run `pkill -KILL -x voco`, or sign out and back in, then open VOCO. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). |
 | `could not write the tray icons: …` | VOCO keeps its tray icons in `$XDG_RUNTIME_DIR/voco`, which is usually a small memory-backed folder. Free space there, or sign out and back in, then open VOCO again. |
 
 ## Install update didn't install

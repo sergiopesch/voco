@@ -11,6 +11,7 @@ mod browser_socket;
 mod command_binding;
 mod config;
 mod confinement;
+mod core_dumps;
 mod crash_recovery;
 #[cfg(target_os = "linux")]
 mod desktop_notifications;
@@ -1546,12 +1547,24 @@ fn window_restarted_notice(heard: bool) -> &'static str {
 }
 
 /// The same for a window that stays closed. Only the next VOCO can show Review.
+/// GNOME without the panel or a tray shows no menu to quit it from.
 fn window_closed_notice(heard: bool) -> &'static str {
     if heard {
-        "Its window keeps closing. Quit VOCO from its menu and open it again, then choose Review in that menu to copy what it heard."
+        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again. Choose Review in its menu to copy what it heard."
     } else {
-        "Its window keeps closing. Quit VOCO from its menu and open it again."
+        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again."
     }
+}
+
+/// Whether the dictation that the closed window ended is in Review. The next
+/// VOCO doesn't say so, since this one did.
+static CLOSED_WINDOW_LEFT_WORDS: AtomicBool = AtomicBool::new(false);
+
+/// Said when VOCO gives up on its window, and again when the person then asks
+/// for something only the window could do, which would otherwise do nothing.
+pub(crate) fn say_window_closed() {
+    let heard = CLOSED_WINDOW_LEFT_WORDS.load(Ordering::SeqCst);
+    send_notification("VOCO stopped working", window_closed_notice(heard));
 }
 
 #[cfg(target_os = "linux")]
@@ -1594,10 +1607,11 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         );
                         // No page load follows to end what the window held.
                         renderer_replaced(&handle);
-                        if let Err(error) = tray::begin_runtime_status_session(&handle) {
+                        CLOSED_WINDOW_LEFT_WORDS.store(heard, Ordering::SeqCst);
+                        if let Err(error) = tray::window_closed(&handle) {
                             warn!("{error}");
                         }
-                        send_notification("VOCO stopped working", window_closed_notice(heard));
+                        say_window_closed();
                     }
                 });
             })
@@ -2049,8 +2063,13 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
     }
 
     if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) {
-        buffer_toggle_until_frontend_ready(backend_used);
-        refuse_pending_toggle_while_paused(app_handle);
+        if tray::window_is_closed(app_handle) {
+            // No renderer follows to take a toggle that waits.
+            say_window_closed();
+        } else {
+            buffer_toggle_until_frontend_ready(backend_used);
+            refuse_pending_toggle_while_paused(app_handle);
+        }
         return;
     }
 
@@ -3010,18 +3029,25 @@ fn retire_legacy_input_service() {
 }
 
 pub fn run() -> Result<(), String> {
-    let single_instance_guard = match single_instance::acquire() {
-        Ok(guard) => guard,
+    // First of all: no crash may write one, and every process VOCO starts
+    // takes this over.
+    let dumps_refused = core_dumps::refuse();
+    let lock = activation::lock_or_ask(|| match single_instance::acquire() {
+        Ok(guard) => Ok(Some(guard)),
         #[cfg(target_os = "linux")]
-        Err(single_instance::SingleInstanceError::AlreadyRunning { .. }) => {
-            return activation::request()
-        }
-        Err(error) => return Err(error.to_string()),
+        Err(single_instance::SingleInstanceError::AlreadyRunning { .. }) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    })?;
+    let Some(single_instance_guard) = lock else {
+        return Ok(());
     };
 
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
         .format_timestamp_millis()
         .init();
+    if let Err(error) = dumps_refused {
+        warn!("A crash could write dictated words to a core dump: {error}");
+    }
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
 
@@ -3387,7 +3413,7 @@ mod tests {
             assert!(!notice(false).contains("Review"));
         }
         // Review opens only in a VOCO whose window loads.
-        assert!(window_closed_notice(true).contains("open it again, then choose Review"));
+        assert!(window_closed_notice(true).contains("open it again. Choose Review in its menu"));
     }
 
     #[test]

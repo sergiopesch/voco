@@ -39,10 +39,10 @@ pub fn paths() -> io::Result<[PathBuf; 2]> {
 /// Connect once: the app's listener treats connection acceptance as the trigger.
 /// Success means queued, not that recording has started or stopped.
 pub fn toggle() -> io::Result<()> {
-    connect_trigger(&paths()?[0])
+    connect_trigger(&paths()?[0]).map(drop)
 }
 
-pub(crate) fn connect_trigger(path: &Path) -> io::Result<()> {
+pub(crate) fn connect_trigger(path: &Path) -> io::Result<UnixStream> {
     private_directory(
         path.parent()
             .ok_or_else(|| rejected("Missing trigger parent"))?,
@@ -87,7 +87,7 @@ pub(crate) fn connect_trigger(path: &Path) -> io::Result<()> {
         )
     };
     if result == 0 {
-        Ok(())
+        Ok(socket.into())
     } else {
         Err(io::Error::last_os_error())
     }

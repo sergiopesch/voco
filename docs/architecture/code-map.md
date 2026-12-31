@@ -37,6 +37,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `update_download.rs` — Install update's download: release asset addresses, the redirect allowlist, size limits and cancelling, with libsoup.
 - `update_verify.rs` — Checks shared with the root helper: the release key's signature, the signed manifest, SHA-256 and package identity.
 - `bin/voco-update-helper.rs` — The root helper `pkexec` runs: copies the download out of the user's reach, verifies it again, installs it with APT or DNF and checks the result.
+- `core_dumps.rs` — Keeps a crash of VOCO, its worker, its window or its browser host from writing a core dump, which would hold dictated words and keep the dead process's microphone open.
 - `crash_recovery.rs` — Text-only crash journal and the Review store.
 - `tray.rs` — Tray icon, menu, status line and meter animation.
 - `tray_icons.rs` — Writes the state icons and 64 meter frames once, to paths that stay valid for the process lifetime, after removing the ones an earlier VOCO left behind.
@@ -225,13 +226,14 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `src-tauri/resources/voco_ibus_engine_test.py`, `voco_ibus_protocol_test.py` — Engine and protocol tests.
 - `src-tauri/resources/voco_gnome_panel.py` — Companion check and setup through GNOME Shell's D-Bus API.
 - `src-tauri/tests/glib_variant_iter.rs` — Regression test for the glib variant iterator fix.
+- `src-tauri/tests/core_dumps.rs` — VOCO and its browser host, crashed, leave no core dump.
 - `src-tauri/tests/desktop_notifications/mod.rs` — Notification tests on a private bus.
 - `src-tauri/examples/browser_broker_fixture.rs` — Test-only broker driver, never packaged.
 - `src-tauri/icons/*` — Application icons.
 
 ## Speech worker: `runtime/speech/`
 
-- `stream_worker.py` — Worker entry point; keeps native library output away from the JSON protocol.
+- `stream_worker.py` — Worker entry point; keeps native library output away from the JSON protocol, and ends quietly when VOCO is gone before its answer.
 - `worker_main.py` — Protocol loop: ready line, request size limit, default thread count and request dispatch.
 - `streaming.py` — Streaming session: sample-rate checks, silence gate, frame batching and the opt-in timing log.
 - `spelling.py` — British or American spelling for the whole hypothesis; a push returns only text that can't change.
@@ -249,6 +251,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test_streaming.py` — Silence gate accounting and log privacy.
 - `test_timing.py` — Timing instrumentation keeps sample order and transcripts.
 - `test_worker_audio.py` — A push's samples from base64 float32 and from a JSON list, bit for bit, and malformed audio rejected.
+- `test_worker_end.py` — The worker's own process, with a scripted model, when VOCO ends while it loads or finishes.
 - `test_worker_protocol.py` — Protocol and lifecycle checks against the real model.
 - `test_worker_mywords.py` — Each session's My words in the protocol loop: the boosted phrases, listed spellings and content-free diagnostics.
 - `test_worker_spelling.py` — Each session's spelling in the protocol loop, and a missing table failing startup.

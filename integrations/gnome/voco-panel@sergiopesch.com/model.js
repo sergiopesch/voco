@@ -7,7 +7,8 @@ export function presentation(state) {
     if (!Object.hasOwn(labels, state.status)) throw new Error('Unknown VOCO state');
     return {
         ...state,
-        label: labels[state.status],
+        // VOCO's own words for the pill, as beside its tray icon; an earlier VOCO sends none.
+        label: typeof state.label === 'string' && state.label.length <= 40 ? state.label : labels[state.status],
         active: ['starting', 'recording', 'processing'].includes(state.status),
         // Stop names the session it ends; VOCO has none to name until capture starts.
         canStop: state.canStop === true && typeof state.stopSession === 'string' &&

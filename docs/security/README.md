@@ -55,6 +55,25 @@ it then holds the raw audio of one recording per launch. Removing an entry
 unlinks its file and doesn't overwrite the disk, so rely on disk encryption for
 data at rest.
 
+A crash leaves no core dump, which would hold dictated words and audio in
+`/var/lib/systemd/coredump` or `/var/crash`, and which Ubuntu offers to send in
+a problem report. As the first thing it does, VOCO sets its limit on the size of
+a core dump to 1 byte, at which the kernel writes no file and starts neither
+systemd-coredump nor Apport. The speech worker, WebKit's processes, the paste
+helpers and `voco-browser-host` run with the same limit, in the snap too. Only
+the kernel's log names a program that crashed. A program VOCO opens for you,
+such as your browser, keeps the limit it would have had.
+
+VOCO can't set that limit where an administrator allows none above 0, as with
+`* hard core 0` in `/etc/security/limits.conf`. The kernel then still writes no
+file, but it hands a crash to a program such as Apport, which decides what it
+keeps. VOCO's log says so when it starts. Turn that program off on such a
+computer if no dictated words may reach the disk.
+
+Setting `VOCO_DEV_CORE_DUMPS=1`, for a developer, leaves your system's own
+handling of crashes in place: a dump then holds everything the crashed process
+had in memory.
+
 ## Clipboard and paste
 
 VOCO copies each new phrase to the clipboard and the primary selection, then

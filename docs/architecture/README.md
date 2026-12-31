@@ -670,7 +670,9 @@ crash, so a press while the window loads is taken by VOCO's own grab or evdev
 and waits too, instead of reaching only the focused app. If a dictation was
 running, VOCO notifies you, and names Review when it had heard words. If the
 window crashes again after three reloads in five minutes, VOCO leaves it closed,
-ends all of that itself, and asks you to quit and open VOCO again.
+ends all of that itself, and asks you to quit and open VOCO again. The tray and
+the GNOME panel say so too (`WindowClosed` in `tray.rs`), and VOCO repeats the
+notification when you press the shortcut or open VOCO again.
 
 ## Configuration
 

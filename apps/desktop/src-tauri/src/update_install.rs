@@ -825,6 +825,8 @@ fn relaunch_command(pid: u32, app: &str) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    // The new VOCO sets the limit itself, and gives this one back to what it opens.
+    crate::core_dumps::allow_again(&mut command);
     command
 }
 
@@ -1232,6 +1234,48 @@ mod tests {
         assert!(relaunch.wait().unwrap().success());
         assert!(marker.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_new_voco_starts_with_the_core_limit_this_one_started_with() {
+        // The limit is the whole process's, so the rest runs in one of its own.
+        let Some(dir) = std::env::var_os("VOCO_RELAUNCH_LIMIT_FIXTURE") else {
+            let dir =
+                std::env::temp_dir().join(format!("voco-relaunch-limit-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "update_install::tests::the_new_voco_starts_with_the_core_limit_this_one_started_with",
+                ])
+                .env("VOCO_RELAUNCH_LIMIT_FIXTURE", &dir)
+                .stdout(Stdio::null())
+                .status()
+                .unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(status.success());
+            return;
+        };
+        // SAFETY: both calls use the live structure they are given.
+        unsafe {
+            let mut limit = std::mem::zeroed::<libc::rlimit>();
+            assert_eq!(libc::getrlimit(libc::RLIMIT_CORE, &raw mut limit), 0);
+            limit.rlim_cur = 0;
+            assert_eq!(libc::setrlimit(libc::RLIMIT_CORE, &raw const limit), 0);
+        }
+        let _ = crate::core_dumps::refuse();
+        let limits = PathBuf::from(dir).join("limits");
+        let app = limits.with_file_name("app.sh");
+        let script = format!("#!/bin/sh\ncat /proc/self/limits >'{}'\n", limits.display());
+        std::fs::write(&app, script).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // No process has this ID, so the start waits for none.
+        let status = relaunch_command(i32::MAX as u32, app.to_str().unwrap()).status();
+        assert!(status.unwrap().success());
+        let limits = std::fs::read_to_string(&limits).unwrap();
+        let line = limits.lines().find(|line| line.contains("core file size"));
+        assert_eq!(line.unwrap().split_whitespace().nth(4), Some("0"));
     }
 
     #[test]

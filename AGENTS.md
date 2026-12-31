@@ -1314,7 +1314,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   refused reload: toggles wait for the next renderer, the active entry moves to
   Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
-  window loads.
+  window loads. After a refused reload, which no full-app case reaches, no
+  renderer comes: the tray's status is `WindowClosed`, whose label and status line
+  say to quit VOCO and open it again, and the shortcut and a second start repeat
+  the notification. Each time it names Review if that crash left words there: the
+  next VOCO doesn't announce them again.
 - The journal is owner-only, bounded, local and text only, never audio. Keep
   earlier entries until the user discards them: at most five, the oldest evicted
   by a sixth. Without a checkpoint dictation continues and notifies. The state
@@ -1328,6 +1332,17 @@ and the update check. [The snap](#the-snap) lists its rules.
   text, audio, My words or its taught versions, the account's name, clipboard
   values, URLs or window titles. Reject unsafe log and
   socket targets.
+- A crash leaves no core dump (`core_dumps.rs`). One holds dictated words and
+  audio, and until it is written the kernel keeps the dead process with its
+  microphone, its instance lock and its pipes: for some 40 s in the lab VOCO
+  couldn't start again, and the next dictations went to a dead speech worker.
+  `run()` sets a core size limit of 1 before anything else, and every process
+  VOCO starts takes it over; 0 wouldn't stop systemd-coredump or Apport. Never
+  replace it with an empty `/proc/self/coredump_filter`: a dump always has the
+  threads' registers, which held a whole dictated phrase, and the snap may not
+  write that file. Where an administrator set the hard limit to 0, nothing can
+  set 1: VOCO logs that, and such a program still gets a crash's memory.
+  `VOCO_DEV_CORE_DUMPS=1` keeps the dumps.
 - The developer capture audit needs all three flags (`VOCO_DEV_NATIVE_CAPTURE`,
   `VOCO_DEBUG_CAPTURE_AUDIO`, `VOCO_DEBUG_NATIVE_CAPTURE`) and completed private
   bundles; wait for their COMMIT receipts before ending an audited test process.
