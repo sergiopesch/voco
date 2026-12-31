@@ -1,0 +1,9 @@
+[
+ {"name": "Ubuntu 24.04 Wayland: journey, limits", "distro": "ubuntu2404", "session": "wayland", "plan": ["journey", "limits"], "timeout": 150},
+ {"name": "Ubuntu 24.04 X11: journey, limits", "distro": "ubuntu2404", "session": "x11", "plan": ["journey", "limits"], "timeout": 150},
+ {"name": "Ubuntu 26.04: journey, faults", "distro": "ubuntu2604", "session": "wayland", "plan": ["journey", "faults"], "timeout": 150},
+ {"name": "Debian 13 Wayland: journey, faults", "distro": "debian13", "session": "wayland", "plan": ["journey", "faults"], "timeout": 150},
+ {"name": "Debian 13 X11: limits, settings, keyboard", "distro": "debian13", "session": "x11", "plan": ["limits", "settings", "keyboard"], "timeout": 150},
+ {"name": "Fedora 44: journey, limits, faults", "distro": "fedora44", "session": "wayland", "plan": ["journey", "limits", "faults"], "timeout": 170},
+ {"name": "Ubuntu 26.04, two microphones: microphones, sleeps, sessions", "distro": "ubuntu2604", "session": "wayland", "mics": 2, "plan": ["microphones", "starve", "sleeps", "sessions"], "timeout": 150}
+]
