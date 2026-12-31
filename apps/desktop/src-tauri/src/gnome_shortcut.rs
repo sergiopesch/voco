@@ -377,6 +377,24 @@ pub fn hold_shifted(dictating: bool) {
     *shifted = wanted;
 }
 
+/// VOCO ends, perhaps in the middle of a dictation, as Quit VOCO lets it: the
+/// chord with Shift is given back. GNOME would keep it until VOCO's next start,
+/// and each press of it would run `voco --toggle` with no VOCO to reach. The
+/// process ends next, so this waits until GNOME's settings are written, but
+/// never long for a settings service that doesn't answer.
+pub fn end() {
+    if !available() {
+        return;
+    }
+    let (written, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = custom::hold_shifted(None);
+        gio::Settings::sync();
+        let _ = written.send(());
+    });
+    let _ = wait.recv_timeout(Duration::from_secs(2));
+}
+
 fn config_file(name: &str) -> Option<std::path::PathBuf> {
     crate::config::AppConfig::config_dir_without_migration()
         .ok()

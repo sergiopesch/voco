@@ -160,6 +160,8 @@ fn serve_the_portal_suite() {
         let line = line.expect("a command line");
         let command: Value = serde_json::from_str(&line).expect("a JSON command");
         if command["do"] == "quit" {
+            // What VOCO does about its GNOME shortcut as it ends.
+            crate::gnome_shortcut::end();
             break;
         }
         let began = Instant::now();
