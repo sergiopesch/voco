@@ -347,10 +347,15 @@ polling, and keeps watching when none is readable at startup.
   goes to the lock screen, and on Cinnamon into its password field.
 - logind reports the lock of one session, and VOCO follows the one its window
   is in. Started outside it, as over SSH, VOCO finds it by its display. When it
-  can't, as can happen when you are signed in to two desktops at once or start
-  the snap over SSH, its log says **VOCO can't tell which login its window is
-  in**: it then doesn't see GNOME and KDE Plasma lock, so stop dictation before
-  you lock the screen, or open VOCO from the desktop itself.
+  can't, as on GNOME and KDE Plasma on Wayland, when you are signed in to two
+  desktops at once or when you start the snap over SSH, VOCO starts nothing
+  while any desktop it could be on is locked or while none is in front, and
+  says **One of your desktops on this computer is locked or not in front**.
+  Unlock that desktop, or open VOCO from the desktop you are using.
+- In a desktop that you start by hand outside a graphical session, such as a VNC
+  server over SSH, VOCO follows the lock of no session, and its log says **VOCO
+  can't tell which login its window is in**. Stop dictation before you lock that
+  desktop.
 - VOCO can't see a screen locker that is none of those: one that isn't named
   above or runs under another name, xscreensaver before version 6, and for
   the snap every locker and screensaver outside GNOME and KDE Plasma. On Sway

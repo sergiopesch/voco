@@ -116,11 +116,13 @@ X11 as on Wayland: after a switch to another user or a text console, and
 behind the greeter that light-locker shows as its lock screen. A VOCO that runs
 outside the session its window is in, as one started over SSH with the
 desktop's `DISPLAY` does, finds that session by its display: by the X server or
-compositor behind it, or by the display's name in logind. If neither tells, and
-VOCO isn't in a session of its own either, it takes your only graphical
-session, or on Wayland without one your only text console's. When two could be
-it or nothing tells, VOCO follows none, says so in its log and doesn't see that
-session lock. The `.deb` and
+compositor behind it, or by the display's name in logind. If neither tells,
+VOCO goes by every session its window could be in: your graphical ones, or
+without one your text consoles'. It then neither listens nor types while any of
+them is locked or while none is in front, and it says so when it refuses to
+start. Only in a desktop that belongs to no such session, such as a VNC server
+you started by hand over SSH, does VOCO follow no session's lock; its log says
+so. The `.deb` and
 RPM also stop a dictation when logind asks the session to lock, as
 `loginctl lock-session` and idle tools do; that request alone refuses nothing
 afterwards, because logind sends it whether or not a locker answers.

@@ -1936,14 +1936,28 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
     });
 }
 
+/// Whether the lock refuses a dictation asked for now. Behind their own lock
+/// screen nobody needs a reason, but one that may be another desktop's is
+/// said: nothing else shows why VOCO doesn't start.
+#[cfg(target_os = "linux")]
+fn start_refused_locked(event: &str, backend_used: &str) -> bool {
+    let Some(detail) = desktop_session::refusal() else {
+        return false;
+    };
+    trace_hotkey_event(event, Some(backend_used));
+    if detail == desktop_session::UNSURE_DETAIL {
+        send_notification("Dictation could not start", detail);
+    }
+    true
+}
+
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
     // A passive listener still hears the chord on the lock screen; never start
     // a dictation behind it. The lock itself stopped any dictation in progress.
     #[cfg(target_os = "linux")]
-    if desktop_session::is_locked() {
-        trace_hotkey_event("eval_toggle_suppressed_locked", Some(backend_used));
+    if start_refused_locked("eval_toggle_suppressed_locked", backend_used) {
         return;
     }
 
@@ -3052,11 +3066,13 @@ pub fn run() -> Result<(), String> {
                     ),
                     || {
                         #[cfg(target_os = "linux")]
-                        if desktop_session::is_locked() {
-                            trace_hotkey_event("browser_start_suppressed_locked", Some("browser"));
-                            return true;
+                        {
+                            start_refused_locked("browser_start_suppressed_locked", "browser")
                         }
-                        false
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            false
+                        }
                     },
                     |event| {
                         browser_app

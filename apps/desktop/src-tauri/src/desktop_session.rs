@@ -27,6 +27,10 @@ const MAX_SESSIONS: usize = 16;
 const KEYBOARD_SEAT: &str = "seat0";
 const REFUSED: &str = "This desktop session isn't the active local session for VOCO's keyboard, so VOCO sent no paste keys.";
 const LOCKED_DETAIL: &str = "The screen is locked, so VOCO sent no paste keys.";
+/// Why VOCO starts nothing where the login that is locked may not be its own.
+/// Shown when the person presses the shortcut: they may sit at another desktop
+/// than the locked one, where nothing else would say why VOCO stays silent.
+pub const UNSURE_DETAIL: &str = "One of your desktops on this computer is locked or not in front, and VOCO can't tell whether it runs there, so it neither listens nor types. Unlock that desktop, or quit VOCO and open it from the desktop you are using.";
 pub const LOGIND_DENIED_DETAIL: &str = "The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
 /// A snap receives no session signals, so it reads its login this often. A
 /// locker's process tells nobody either, so VOCO looks for one as often while
@@ -230,6 +234,17 @@ fn resolve(sessions: &impl Sessions, uid: u32, hint: Option<&str>) -> (Binding, 
     })
 }
 
+/// The login whose lock VOCO follows, or the ones, and how it knows them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Followed {
+    /// The login VOCO is bound to.
+    Own(Origin),
+    /// Not bound to it, but VOCO's window is in it.
+    Window(Origin),
+    /// VOCO's window could be in any of these, and nothing says which, if any.
+    Perhaps(Vec<Origin>),
+}
+
 /// The login whose lock VOCO follows. One that may not take VOCO's keys still
 /// covers its window when it locks, and on X11 VOCO types without a bound
 /// login, through its own connection to the X server.
@@ -238,30 +253,37 @@ fn login_to_follow(
     sessions: &impl Sessions,
     uid: u32,
     hint: Option<&str>,
-) -> Watch<Origin> {
+) -> Watch<Followed> {
     match binding {
-        Binding::Bound(origin) => Watch::Ready(origin.clone()),
+        Binding::Bound(origin) => Watch::Ready(Followed::Own(origin.clone())),
         Binding::Unresolved | Binding::Refused => match screen_login(sessions, uid, hint) {
-            Ok(Some(login)) => Watch::Ready(login),
+            Ok(Some(followed)) => Watch::Ready(followed),
             Ok(None) if *binding == Binding::Refused => Watch::Never,
             Ok(None) | Err(_) => Watch::Later,
         },
     }
 }
 
-/// The user's login that VOCO's window is in, or None when nothing tells. Its
-/// display says best: the X server or compositor behind it runs in that login,
-/// unless the display manager or the user manager started it. Then it is the
-/// graphical login VOCO runs in, or the one its session ID names, else the one
-/// whose X display is VOCO's. Only a VOCO in no login at all, as the user
-/// manager starts one, takes the only graphical login there is, or on Wayland
-/// without one the only local console, where a compositor was started from. One
-/// started over SSH may be in a VNC desktop that no other login's lock covers.
+/// The user's login that VOCO's window is in, or None when it is in none of
+/// them. Its display says best: the X server or compositor behind it runs in
+/// that login. One that runs in another, as a VNC server started by hand over
+/// SSH does, is a desktop that no other login's lock covers. One that runs in
+/// none was started by the display manager, or by the user manager, as GNOME
+/// Shell and KWin are on Wayland. Then it is the graphical login VOCO runs in,
+/// or the one its session ID names, else the one whose X display is VOCO's.
+///
+/// Past that nothing is certain, and a microphone left open behind a lock is
+/// worse than a dictation refused: VOCO's window could be in any graphical
+/// login that names no other X display, first those of Wayland's type where
+/// VOCO is on Wayland, or without one in a local console, where a compositor
+/// was started from. Which login VOCO itself runs in says nothing here: one
+/// started over SSH, or in a tmux begun there, is on the desktop whose
+/// variables it was given.
 fn screen_login(
     sessions: &impl Sessions,
     uid: u32,
     hint: Option<&str>,
-) -> Result<Option<Origin>, LookupError> {
+) -> Result<Option<Followed>, LookupError> {
     let read = |found: Result<String, LookupError>| {
         let login = found.and_then(|path| sessions.read(&path).map(|session| (session, path)));
         match login {
@@ -276,9 +298,8 @@ fn screen_login(
     };
     if let Some((session, path)) = read(sessions.for_display())? {
         let covers = session.eligible(uid) || session.uid == uid && session.graphical_user();
-        return Ok((covers && !session.closing).then(|| origin(session, path)));
+        return Ok((covers && !session.closing).then(|| Followed::Window(origin(session, path))));
     }
-    let mut elsewhere = false;
     let hinted = hint
         .filter(|id| !id.is_empty())
         .map(|id| sessions.for_id(id));
@@ -286,44 +307,41 @@ fn screen_login(
         let Some((session, path)) = read(own)? else {
             continue;
         };
-        if !session.graphical_user() {
-            elsewhere = true;
-        } else if session.uid == uid && !session.closing {
-            return Ok(Some(origin(session, path)));
+        if session.graphical_user() && session.uid == uid && !session.closing {
+            return Ok(Some(Followed::Window(origin(session, path))));
         }
     }
-    let logins = sessions.for_user(uid)?;
-    if logins.len() > MAX_SESSIONS {
-        return Ok(None);
-    }
     let display = sessions.display();
-    let (mut same_display, mut desktops, mut consoles) = (Vec::new(), Vec::new(), Vec::new());
-    for (_, path) in logins {
+    let (mut named, mut desktops, mut consoles) = (Vec::new(), Vec::new(), Vec::new());
+    for (_, path) in sessions.for_user(uid)? {
         let Some((session, path)) = read(Ok(path))? else {
             continue;
         };
         if session.uid != uid || session.closing {
             continue;
         }
+        let same = match &display {
+            Some(display) => session.display == *display,
+            None => session.kind == "wayland",
+        };
         if !session.graphical_user() {
             if session.eligible(uid) {
                 consoles.push(origin(session, path));
             }
-        } else if session.display.is_empty() {
+        } else if same {
+            named.push(origin(session, path));
+        } else if display.is_none() || session.display.is_empty() {
             desktops.push(origin(session, path));
-        } else if display.as_ref() == Some(&session.display) {
-            same_display.push(origin(session, path));
         }
     }
-    let mut logins = if elsewhere || !same_display.is_empty() {
-        same_display
-    } else if display.is_some() || !desktops.is_empty() {
-        desktops
-    } else {
-        consoles
-    };
-    let last = logins.pop();
-    Ok(last.filter(|_| logins.is_empty()))
+    if let (Some(_), [login]) = (&display, named.as_slice()) {
+        return Ok(Some(Followed::Window(login.clone())));
+    }
+    let could_be = [named, desktops, consoles];
+    Ok(could_be
+        .into_iter()
+        .find(|logins| !logins.is_empty())
+        .map(Followed::Perhaps))
 }
 
 /// The process that serves VOCO's display, its X server or its compositor: the
@@ -446,6 +464,9 @@ pub enum Locker {
     Away,
     /// A process named in `locker_processes::LOCKERS` runs.
     Process,
+    /// Of the logins VOCO's window could be in, one is locked or none is in
+    /// front (`Candidates`).
+    Unsure,
 }
 
 impl Locker {
@@ -458,6 +479,7 @@ impl Locker {
             Self::Mate => "mate-screensaver",
             Self::Away => "session-inactive",
             Self::Process => "locker-process",
+            Self::Unsure => "login-unsure",
         }
     }
 
@@ -480,11 +502,13 @@ impl Lockers {
     }
 
     /// Why no keys go out while any locker says so: the login is only
-    /// switched away, or the screen is locked.
+    /// switched away, or a login that may not be VOCO's is locked, or the
+    /// screen is.
     fn detail(&self) -> Option<&'static str> {
         match self.0.load(Ordering::SeqCst) {
             0 => None,
             away if away == Locker::Away.bit() => Some(REFUSED),
+            unsure if unsure == Locker::Unsure.bit() => Some(UNSURE_DETAIL),
             _ => Some(LOCKED_DETAIL),
         }
     }
@@ -503,14 +527,101 @@ impl Lockers {
 
 type OnLock = Arc<dyn Fn(Locker) + Send + Sync>;
 type OnAsk = Arc<dyn Fn() + Send + Sync>;
+/// Takes what logind says of one login's properties.
+type OnTold = Arc<dyn Fn(&HashMap<String, glib::Variant>) + Send + Sync>;
+
+/// How VOCO knows a login whose lock it follows (`Followed`).
+#[derive(Clone)]
+enum Follow {
+    Own,
+    Window,
+    Perhaps(Arc<Candidates>),
+}
+
+impl Follow {
+    /// Record what logind says of the login at `path`.
+    fn note(
+        &self,
+        lockers: &Lockers,
+        path: &str,
+        properties: &HashMap<String, glib::Variant>,
+        on_lock: &dyn Fn(Locker),
+    ) {
+        match self {
+            Self::Own | Self::Window => note_session(lockers, properties, on_lock),
+            Self::Perhaps(candidates) => candidates.note(lockers, path, properties, on_lock),
+        }
+    }
+
+    /// The login at `path` left logind. Whether VOCO must look again for the
+    /// one its window is in.
+    fn ended(&self, lockers: &Lockers, path: &str, on_lock: &dyn Fn(Locker)) -> bool {
+        match self {
+            Self::Own => false,
+            Self::Window => true,
+            Self::Perhaps(candidates) => candidates.ended(lockers, path, on_lock),
+        }
+    }
+}
+
+/// What logind last said of each login VOCO's window could be in, by its path:
+/// whether it is locked, and whether it is away from the front.
+struct Candidates(Mutex<HashMap<String, (bool, bool)>>);
+
+impl Candidates {
+    fn new(logins: &[Origin]) -> Self {
+        let unlocked = |login: &Origin| (login.path.clone(), (false, false));
+        Self(Mutex::new(logins.iter().map(unlocked).collect()))
+    }
+
+    fn note(
+        &self,
+        lockers: &Lockers,
+        path: &str,
+        properties: &HashMap<String, glib::Variant>,
+        on_lock: &dyn Fn(Locker),
+    ) {
+        let covered = {
+            let mut logins = self.0.lock().unwrap_or_else(|error| error.into_inner());
+            let Some((locked, away)) = logins.get_mut(path) else {
+                return;
+            };
+            *locked = told(properties, "LockedHint").unwrap_or(*locked);
+            *away = told(properties, "Active").map_or(*away, |active| !active);
+            Self::covered(&logins)
+        };
+        lockers.note(Locker::Unsure, covered, on_lock);
+    }
+
+    /// Forget a login that left logind: VOCO still runs, so its window was
+    /// never in that one. Whether none is left.
+    fn ended(&self, lockers: &Lockers, path: &str, on_lock: &dyn Fn(Locker)) -> bool {
+        let covered = {
+            let mut logins = self.0.lock().unwrap_or_else(|error| error.into_inner());
+            logins.remove(path);
+            if logins.is_empty() {
+                return true;
+            }
+            Self::covered(&logins)
+        };
+        lockers.note(Locker::Unsure, covered, on_lock);
+        false
+    }
+
+    /// The screen counts as locked while one of the logins is, since that may
+    /// be VOCO's, and as away while none is in front, whichever is VOCO's.
+    fn covered(logins: &HashMap<String, (bool, bool)>) -> bool {
+        logins.values().any(|(locked, _)| *locked) || logins.values().all(|(_, away)| *away)
+    }
+}
 
 /// Follow the screen lock for the life of the process: LockedHint and Active of
-/// the login VOCO's window is in, logind's request to lock it, the screensavers that
-/// lock without setting the hint, and, while a dictation runs or starts, the
-/// lockers known by their process. `on_stop` runs on the GTK main thread each
-/// time the screen locks, with the name a trace gives what said so. While
-/// logind doesn't answer or the login isn't bound yet, the watch tries again,
-/// waiting up to 30 s between tries.
+/// the login VOCO's window is in, or of each it could be in, logind's request
+/// to lock it, the screensavers that lock without setting the hint, and, while
+/// a dictation runs or starts, the lockers known by their process. `on_stop`
+/// runs on the GTK main thread each time the screen locks, with the name a
+/// trace gives what said so. While logind doesn't answer or the login isn't
+/// bound yet, the watch tries again, waiting up to 30 s between tries.
 pub fn watch_lock(on_stop: impl Fn(&'static str) + Send + Sync + 'static) {
     let on_stop = Arc::new(on_stop);
     let asked = on_stop.clone();
@@ -539,14 +650,30 @@ fn follow_login(on_lock: OnLock, on_ask: OnAsk) {
             std::thread::sleep(delay);
         },
     );
-    if let Some((bus, login, bound)) = watched {
+    if let Some((bus, followed)) = watched {
         if tries.get() > 1 {
             log::info!("VOCO follows the screen lock after {} tries.", tries.get());
         }
-        if !bound {
-            log::info!("VOCO's window looks to be in login {}, so VOCO starts nothing while that login is locked or not in front.", login.id);
+        let (logins, follow) = match followed {
+            Followed::Own(login) => (vec![login], Follow::Own),
+            Followed::Window(login) => (vec![login], Follow::Window),
+            Followed::Perhaps(logins) => {
+                let candidates = Arc::new(Candidates::new(&logins));
+                (logins, Follow::Perhaps(candidates))
+            }
+        };
+        match (&follow, logins.as_slice()) {
+            (Follow::Own, _) => {}
+            (_, [login]) => log::info!("VOCO's window looks to be in login {}, so VOCO starts nothing while that login is locked or not in front.", login.id),
+            _ => {
+                let ids: Vec<_> = logins.iter().map(|login| login.id.as_str()).collect();
+                log::info!("VOCO can't tell which of the logins {} its window is in, so VOCO starts nothing while one of them is locked.", ids.join(", "));
+            }
         }
-        follow_lock(bus, login.path, bound, on_lock, on_ask);
+        for login in logins {
+            let (bus, follow) = (bus.clone(), follow.clone());
+            follow_lock(bus, login.path, follow, on_lock.clone(), on_ask.clone());
+        }
     } else {
         log::warn!("VOCO can't tell which login its window is in, so it won't see that login's screen lock. Stop dictation before you lock the screen.");
     }
@@ -642,7 +769,7 @@ fn lock_asked(lockers: &Lockers, stop: &dyn Fn()) {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Watch<T> {
     Ready(T),
     Later,
@@ -667,8 +794,8 @@ fn until_bound<T>(
 }
 
 /// The system bus and the login whose lock VOCO follows, once logind says which
-/// it is, and whether VOCO is bound to it.
-fn bound_session() -> Watch<(gio::DBusConnection, Origin, bool)> {
+/// it is.
+fn bound_session() -> Watch<(gio::DBusConnection, Followed)> {
     let Some(logind) = Logind::connect() else {
         return Watch::Later;
     };
@@ -678,10 +805,7 @@ fn bound_session() -> Watch<(gio::DBusConnection, Origin, bool)> {
         *binding = resolve(&logind, uid, SESSION_HINT.as_deref()).0;
     }
     match login_to_follow(&binding, &logind, uid, SESSION_HINT.as_deref()) {
-        Watch::Ready(login) => {
-            let bound = matches!(*binding, Binding::Bound(_));
-            Watch::Ready((logind.bus.clone(), login, bound))
-        }
+        Watch::Ready(followed) => Watch::Ready((logind.bus.clone(), followed)),
         Watch::Later => Watch::Later,
         Watch::Never => Watch::Never,
     }
@@ -691,18 +815,19 @@ fn bound_session() -> Watch<(gio::DBusConnection, Origin, bool)> {
 /// logind's request to lock it, then read the two properties, all on GTK's
 /// main context. The bus delivers the reply and the signals there in the
 /// order logind sent them, so the first read can't undo a newer change. A
-/// `bound` login that ends stays VOCO's; any other that ends was never the one
-/// VOCO's window is in, or that window would have gone with it.
+/// login VOCO is bound to stays VOCO's when it ends; any other that ends was
+/// never the one VOCO's window is in, or that window would have gone with it.
 fn follow_lock(
     bus: gio::DBusConnection,
     path: String,
-    bound: bool,
+    follow: Follow,
     on_lock: OnLock,
     on_ask: OnAsk,
 ) {
     glib::MainContext::default().invoke(move || {
-        if !bound {
-            let (ended, on_lock, on_ask) = (path.clone(), on_lock.clone(), on_ask.clone());
+        if !matches!(follow, Follow::Own) {
+            let (ended, follow) = (path.clone(), follow.clone());
+            let (on_lock, on_ask) = (on_lock.clone(), on_ask.clone());
             let _subscription = bus.signal_subscribe(
                 Some("org.freedesktop.login1"),
                 Some(MANAGER_INTERFACE),
@@ -711,7 +836,9 @@ fn follow_lock(
                 None,
                 gio::DBusSignalFlags::NONE,
                 move |_, _, _, _, _, parameters| {
-                    if removed_session(parameters).as_deref() == Some(&ended) {
+                    if removed_session(parameters).as_deref() == Some(&ended)
+                        && follow.ended(&LOCKED, &ended, &*on_lock)
+                    {
                         forget_login(&LOCKED);
                         let (on_lock, on_ask) = (on_lock.clone(), on_ask.clone());
                         std::thread::spawn(move || follow_login(on_lock, on_ask));
@@ -719,19 +846,23 @@ fn follow_lock(
                 },
             );
         }
+        let on_told: OnTold = {
+            let path = path.clone();
+            Arc::new(move |properties| follow.note(&LOCKED, &path, properties, &*on_lock))
+        };
         // A snap receives no session signals, since login-session-observe passes
         // only the manager's: it reads LockedHint and Active once a second
         // instead, and never hears a request to lock. The timeout keeps the
         // shared system bus for good.
         if crate::confinement::is_snap() {
-            read_session(bus.clone(), path.clone(), on_lock.clone(), LOCK_POLL);
+            read_session(bus.clone(), path.clone(), on_told.clone(), LOCK_POLL);
             glib::timeout_add_local(LOCK_POLL, move || {
-                poll_session(&bus, &path, &on_lock);
+                poll_session(&bus, &path, &on_told);
                 glib::ControlFlow::Continue
             });
             return;
         }
-        let signal_lock = on_lock.clone();
+        let signal_told = on_told.clone();
         let _subscription = bus.signal_subscribe(
             Some("org.freedesktop.login1"),
             Some("org.freedesktop.DBus.Properties"),
@@ -741,7 +872,7 @@ fn follow_lock(
             gio::DBusSignalFlags::NONE,
             move |_, _, _, _, _, parameters| {
                 if let Some(changed) = session_changes(parameters) {
-                    note_session(&LOCKED, &changed, &*signal_lock);
+                    signal_told(&changed);
                 }
             },
         );
@@ -755,7 +886,7 @@ fn follow_lock(
             move |_, _, _, _, _, _| lock_asked(&LOCKED, &*on_ask),
         );
         // A lock seen here stops a dictation that started meanwhile.
-        read_session(bus.clone(), path, on_lock, Duration::from_secs(1));
+        read_session(bus.clone(), path, on_told, Duration::from_secs(1));
         // A subscription lasts as long as its connection, and GIO keeps the
         // shared system bus only while something holds it: hold it for good.
         std::mem::forget(bus);
@@ -766,7 +897,7 @@ fn follow_lock(
 /// that answers without LockedHint reads as unlocked. One that doesn't answer
 /// is asked again after `delay`, then twice as long each time up to 30 s, so a
 /// screen locked before VOCO started is still seen.
-fn read_session(bus: gio::DBusConnection, path: String, on_lock: OnLock, delay: Duration) {
+fn read_session(bus: gio::DBusConnection, path: String, on_told: OnTold, delay: Duration) {
     let again = path.clone();
     bus.clone().call(
         Some("org.freedesktop.login1"),
@@ -781,12 +912,12 @@ fn read_session(bus: gio::DBusConnection, path: String, on_lock: OnLock, delay: 
         move |reply| match reply {
             Ok(reply) => {
                 if let Some(properties) = session_properties(&reply) {
-                    note_session(&LOCKED, &properties, &*on_lock);
+                    on_told(&properties);
                 }
             }
             Err(error) if remote_error(&error).is_none() => {
                 glib::timeout_add_local_once(delay, move || {
-                    read_session(bus, again, on_lock, longer(delay));
+                    read_session(bus, again, on_told, longer(delay));
                 });
             }
             Err(_) => {}
@@ -796,8 +927,8 @@ fn read_session(bus: gio::DBusConnection, path: String, on_lock: OnLock, delay: 
 
 /// One read of LockedHint and Active for the snap's poll. A refusal is
 /// remembered for setup; anything else waits for the next read.
-fn poll_session(bus: &gio::DBusConnection, path: &str, on_lock: &OnLock) {
-    let on_lock = on_lock.clone();
+fn poll_session(bus: &gio::DBusConnection, path: &str, on_told: &OnTold) {
+    let on_told = on_told.clone();
     bus.call(
         Some("org.freedesktop.login1"),
         path,
@@ -812,7 +943,7 @@ fn poll_session(bus: &gio::DBusConnection, path: &str, on_lock: &OnLock) {
             Ok(reply) => {
                 LOGIND_DENIED.store(false, Ordering::SeqCst);
                 if let Some(properties) = session_properties(&reply) {
-                    note_session(&LOCKED, &properties, &*on_lock);
+                    on_told(&properties);
                 }
             }
             Err(error) => {
@@ -835,19 +966,23 @@ fn note_session(
     properties: &HashMap<String, glib::Variant>,
     on_lock: &dyn Fn(Locker),
 ) {
-    let told = |name: &str| properties.get(name).and_then(|value| value.get::<bool>());
-    if let Some(locked) = told("LockedHint") {
+    if let Some(locked) = told(properties, "LockedHint") {
         lockers.note(Locker::Logind, locked, on_lock);
     }
-    if let Some(active) = told("Active") {
+    if let Some(active) = told(properties, "Active") {
         lockers.note(Locker::Away, !active, on_lock);
     }
+}
+
+/// What logind says of one of a login's yes-or-no properties, if anything.
+fn told(properties: &HashMap<String, glib::Variant>, name: &str) -> Option<bool> {
+    properties.get(name).and_then(|value| value.get::<bool>())
 }
 
 /// The login VOCO followed is gone, and what it last said with it: nothing
 /// would ever say that it is unlocked or in front again.
 fn forget_login(lockers: &Lockers) {
-    for locker in [Locker::Logind, Locker::Away] {
+    for locker in [Locker::Logind, Locker::Away, Locker::Unsure] {
         lockers.note(locker, false, &|_| {});
     }
 }
@@ -1447,12 +1582,13 @@ mod tests {
             Locker::Mate,
             Locker::Away,
             Locker::Process,
+            Locker::Unsure,
         ];
         let bits: std::collections::HashSet<_> =
             lockers.iter().map(|locker| locker.bit()).collect();
         let labels: std::collections::HashSet<_> =
             lockers.iter().map(|locker| locker.label()).collect();
-        assert_eq!((bits.len(), labels.len()), (6, 6));
+        assert_eq!((bits.len(), labels.len()), (7, 7));
         assert!(!labels.contains(LOCK_ASKED));
     }
 
@@ -1979,16 +2115,29 @@ mod tests {
         }
     }
 
-    /// What the lock watch follows once this process's login is resolved, by
-    /// its path.
-    fn followed(f: &Fixture, hint: Option<&str>) -> (Binding, Watch<String>) {
+    /// What the lock watch follows once this process's login is resolved.
+    fn followed(f: &Fixture, hint: Option<&str>) -> (Binding, Watch<Followed>) {
         let binding = resolve(f, 1000, hint).0;
-        let watch = match login_to_follow(&binding, f, 1000, hint) {
-            Watch::Ready(login) => Watch::Ready(login.path),
-            Watch::Later => Watch::Later,
-            Watch::Never => Watch::Never,
-        };
+        let watch = login_to_follow(&binding, f, 1000, hint);
         (binding, watch)
+    }
+
+    /// The fixture's login at `path`.
+    fn login(path: &str) -> Origin {
+        Origin {
+            id: path.rsplit('/').next().unwrap().into(),
+            path: path.into(),
+        }
+    }
+
+    fn window(path: &str) -> Watch<Followed> {
+        Watch::Ready(Followed::Window(login(path)))
+    }
+
+    fn perhaps(paths: &[&str]) -> Watch<Followed> {
+        Watch::Ready(Followed::Perhaps(
+            paths.iter().map(|path| login(path)).collect(),
+        ))
     }
 
     #[test]
@@ -1998,12 +2147,15 @@ mod tests {
         f.display = Some(":0".into());
         let desktop = f.add("desktop", true);
         f.process = Ok(desktop.clone());
-        assert_eq!(followed(&f, None).1, Watch::Ready(desktop.clone()));
+        assert_eq!(
+            followed(&f, None).1,
+            Watch::Ready(Followed::Own(login(&desktop)))
+        );
         // Started over SSH with the desktop's DISPLAY: the login VOCO runs in
         // is the SSH one, and the X server's is the desktop's.
         f.process = Ok(f.add_ssh());
         f.server = Ok(desktop.clone());
-        let expected = (Binding::Refused, Watch::Ready(desktop.clone()));
+        let expected = (Binding::Refused, window(&desktop));
         assert_eq!(followed(&f, Some("ssh")), expected);
         assert_eq!(followed(&f, None), expected);
         // A display manager that starts the X server itself names the display.
@@ -2013,8 +2165,86 @@ mod tests {
         // Started by the user manager, whose environment names a login that ended.
         f.process = Err(LookupError::Missing);
         assert_eq!(followed(&f, Some("old")), expected);
+        // Without that name the only desktop is as good as told.
         f.change(&desktop, |s| s.display.clear());
-        assert_eq!(followed(&f, Some("old")), expected);
+        assert_eq!(
+            followed(&f, Some("old")),
+            (Binding::Refused, perhaps(&[&desktop]))
+        );
+    }
+
+    #[test]
+    fn a_voco_from_another_login_follows_the_desktop_of_a_compositor_in_no_login() {
+        // GNOME Shell and KWin run in the user manager on Wayland, and so does
+        // Hyprland or Sway under uwsm, whose login a display manager or a text
+        // console opened: logind knows no login of theirs.
+        for kind in ["wayland", "tty"] {
+            let mut f = Fixture::new();
+            let desktop = f.add("desktop", true);
+            f.change(&desktop, |s| s.kind = kind.into());
+            let ssh = f.add_ssh();
+            let expected = (Binding::Refused, perhaps(&[&desktop]));
+            // Started over SSH with the desktop's variables.
+            f.process = Ok(ssh.clone());
+            assert_eq!(followed(&f, Some("ssh")), expected);
+            // From a tmux begun there, whose login has ended since.
+            f.change(&ssh, |s| s.closing = true);
+            assert_eq!(followed(&f, Some("ssh")), expected);
+            // The snap can ask for no process's login, and a program the user
+            // manager started may have inherited the ID.
+            f.process = Err(LookupError::Missing);
+            assert_eq!(followed(&f, Some("ssh")), expected);
+        }
+        // XWayland's display, where VOCO was given no WAYLAND_DISPLAY: logind
+        // names none for the login, or KWin's own.
+        for (kind, display) in [("wayland", ""), ("wayland", ":1"), ("tty", "")] {
+            let mut f = Fixture::new();
+            f.display = Some(":1".into());
+            let desktop = f.add("desktop", true);
+            f.change(&desktop, |s| s.kind = kind.into());
+            f.change(&desktop, |s| s.display = display.into());
+            f.process = Ok(f.add_ssh());
+            assert_eq!(
+                followed(&f, Some("ssh")).1,
+                if display.is_empty() {
+                    perhaps(&[&desktop])
+                } else {
+                    window(&desktop)
+                }
+            );
+        }
+        // However many other logins there are, as with a terminal left open
+        // for each of many SSH connections.
+        let mut f = Fixture::new();
+        for n in 0..=MAX_SESSIONS {
+            let ssh = f.add(&n.to_string(), true);
+            f.change(&ssh, |s| s.kind = "tty".into());
+            f.change(&ssh, |s| s.remote = true);
+        }
+        let desktop = f.add("desktop", true);
+        assert_eq!(followed(&f, None), (Binding::Refused, perhaps(&[&desktop])));
+    }
+
+    #[test]
+    fn two_desktops_of_one_user_are_told_apart_or_both_followed() {
+        // One on X11 and one on Wayland: the display is of one kind.
+        let mut f = Fixture::new();
+        let x11 = f.add("x11", false);
+        f.change(&x11, |s| s.kind = "x11".into());
+        f.change(&x11, |s| s.display = ":0".into());
+        let wayland = f.add("wayland", true);
+        f.process = Ok(f.add_ssh());
+        assert_eq!(followed(&f, None).1, perhaps(&[&wayland]));
+        f.display = Some(":0".into());
+        assert_eq!(followed(&f, None).1, window(&x11));
+        // Two on Wayland: nothing tells, for VOCO in no login either.
+        f.display = None;
+        f.change(&x11, |s| s.kind = "wayland".into());
+        for process in [f.process.clone(), Err(LookupError::Missing)] {
+            f.process = process;
+            let expected = (Binding::Refused, perhaps(&[&x11, &wayland]));
+            assert_eq!(followed(&f, None), expected);
+        }
     }
 
     #[test]
@@ -2034,19 +2264,18 @@ mod tests {
             // The SSH login ended and its processes stayed.
             f.change(&ssh, |s| s.closing = true);
             assert_eq!(followed(&f, None), nothing);
-            // The snap can't ask for a process's login: the ID it was given
-            // says that VOCO is in another login.
-            f.process = Err(LookupError::Missing);
-            f.server = Err(LookupError::Missing);
-            assert_eq!(followed(&f, Some("ssh")), nothing);
             // VOCO in no login, and a display that is the SSH login's.
+            f.process = Err(LookupError::Missing);
             f.server = Ok(ssh);
             assert_eq!(followed(&f, Some("old")), nothing);
-            // Nothing says whose server it is, and the other desktop has a
-            // display of its own, or is a console, where no X server is alone.
+            // The snap can't ask for a process's login: the other desktop
+            // could be VOCO's, but not one with a display of its own.
             f.server = Err(LookupError::Missing);
-            f.change(&local, |s| s.display = ":0".into());
-            assert_eq!(followed(&f, Some("old")), nothing);
+            assert_eq!(followed(&f, Some("ssh")).1, perhaps(&[&local]));
+            if kind != "tty" {
+                f.change(&local, |s| s.display = ":0".into());
+                assert_eq!(followed(&f, Some("old")), nothing);
+            }
         }
     }
 
@@ -2063,7 +2292,7 @@ mod tests {
             s.seat.clear();
         });
         // Its X server runs in it, or VOCO does, or has its ID.
-        let expected = (Binding::Refused, Watch::Ready(remote.clone()));
+        let expected = (Binding::Refused, window(&remote));
         f.server = Ok(remote.clone());
         assert_eq!(followed(&f, None), expected);
         f.server = Err(LookupError::Missing);
@@ -2072,7 +2301,10 @@ mod tests {
         f.process = Err(LookupError::Missing);
         assert_eq!(followed(&f, Some("remote")), expected);
         // With none of these, either desktop could be the one.
-        assert_eq!(followed(&f, None), (Binding::Refused, Watch::Never));
+        assert_eq!(
+            followed(&f, None),
+            (Binding::Refused, perhaps(&[&local, &remote]))
+        );
         // Another person's desktop says nothing about this one.
         f.change(&local, |s| s.uid = 1001);
         f.change(&remote, |s| s.uid = 1001);
@@ -2107,9 +2339,17 @@ mod tests {
                 });
             }
             // Two desktops could be VOCO's.
-            assert_eq!(followed(&f, None), (Binding::Refused, Watch::Never));
+            assert_eq!(
+                followed(&f, None),
+                (Binding::Refused, perhaps(&[&old, &new]))
+            );
             f.change(&old, |s| s.closing = true);
-            let expected = (Binding::Refused, Watch::Ready(new.clone()));
+            let only = if display.is_empty() {
+                perhaps(&[&new])
+            } else {
+                window(&new)
+            };
+            let expected = (Binding::Refused, only);
             assert_eq!(followed(&f, None), expected);
             // Its ID, left in an environment, names no desktop any more.
             f.change(&old, |s| s.seat.clear());
@@ -2125,30 +2365,85 @@ mod tests {
         let console = f.add("console", true);
         f.change(&console, |s| s.kind = "tty".into());
         let ssh = f.add_ssh();
-        let expected = (Binding::Unresolved, Watch::Ready(console.clone()));
-        assert_eq!(followed(&f, None), expected);
-        // With a second console, or one logind doesn't answer for, VOCO asks
-        // again: either could be the one, unless Sway's own process tells.
+        assert_eq!(
+            followed(&f, None),
+            (Binding::Unresolved, perhaps(&[&console]))
+        );
+        // With a second console either could be the one, unless Sway's own
+        // process tells. One logind doesn't answer for is asked again.
         let other = f.add("other", true);
         f.change(&other, |s| s.kind = "tty".into());
-        assert_eq!(followed(&f, None), (Binding::Unresolved, Watch::Later));
-        f.server = Ok(console);
-        assert_eq!(followed(&f, None), expected);
+        assert_eq!(
+            followed(&f, None),
+            (Binding::Unresolved, perhaps(&[&console, &other]))
+        );
+        f.server = Ok(console.clone());
+        assert_eq!(followed(&f, None), (Binding::Unresolved, window(&console)));
         f.server = Err(LookupError::Missing);
         f.sessions
             .get_mut()
             .insert(other, Err(LookupError::Unavailable));
         assert_eq!(followed(&f, None).1, Watch::Later);
-        // A graphical login is the one, whatever consoles there are, unless
-        // VOCO is known to be in another login.
+        // A graphical login is the one, whatever consoles there are and
+        // whichever login VOCO runs in.
         let desktop = f.add("desktop", true);
         f.sessions.get_mut().remove("/session/other");
-        assert_eq!(
-            followed(&f, Some("old")),
-            (Binding::Refused, Watch::Ready(desktop))
-        );
+        let expected = (Binding::Refused, perhaps(&[&desktop]));
+        assert_eq!(followed(&f, Some("old")), expected);
         f.process = Ok(ssh);
-        assert_eq!(followed(&f, None), (Binding::Refused, Watch::Never));
+        assert_eq!(followed(&f, None), expected);
+    }
+
+    #[test]
+    fn a_login_that_may_be_vocos_refuses_while_it_is_locked_and_says_why() {
+        let state = Lockers::new();
+        let stopped = RefCell::new(Vec::new());
+        let stop = |locker| stopped.borrow_mut().push(locker);
+        let (one, two) = (login("/session/1"), login("/session/2"));
+        let candidates = Arc::new(Candidates::new(&[one.clone(), two.clone()]));
+        let follow = Follow::Perhaps(candidates);
+        let say = |login: &Origin, name: &str, value: bool| {
+            let changes = session_changes(&changed(&[(name, value)])).unwrap();
+            follow.note(&state, &login.path, &changes, &stop);
+        };
+        // Two logins on one seat: one of them is always away, and that alone
+        // says nothing.
+        say(&one, "Active", false);
+        assert!(!state.any());
+        // Whichever is locked could be VOCO's. The person at the other one is
+        // told why the shortcut does nothing.
+        say(&one, "LockedHint", true);
+        say(&two, "IdleHint", true);
+        assert_eq!(*stopped.borrow(), [Locker::Unsure]);
+        assert_eq!(state.detail(), Some(UNSURE_DETAIL));
+        // Both locked, and one unlocked: nothing is free yet.
+        say(&two, "LockedHint", true);
+        say(&one, "LockedHint", false);
+        assert!(state.any());
+        say(&two, "LockedHint", false);
+        assert_eq!(state.detail(), None);
+        // A text console or another person's login in front: away from both.
+        say(&two, "Active", false);
+        assert_eq!(state.detail(), Some(UNSURE_DETAIL));
+        // A lock that is surely this screen's needs no such reason.
+        state.note(Locker::Process, true, &stop);
+        assert_eq!(state.detail(), Some(LOCKED_DETAIL));
+        state.note(Locker::Process, false, &stop);
+        // The locked one signs out while VOCO runs on: it was the other's.
+        say(&two, "Active", true);
+        say(&one, "LockedHint", true);
+        assert!(!follow.ended(&state, &one.path, &stop));
+        assert_eq!(state.detail(), None);
+        say(&one, "LockedHint", true);
+        assert_eq!(state.detail(), None);
+        // With the last one gone VOCO looks again, and nothing stays locked.
+        say(&two, "LockedHint", true);
+        assert!(follow.ended(&state, &two.path, &stop));
+        forget_login(&state);
+        assert_eq!(state.detail(), None);
+        // The login VOCO is bound to stays its own when it ends.
+        assert!(!Follow::Own.ended(&state, &one.path, &stop));
+        assert!(Follow::Window.ended(&state, &one.path, &stop));
     }
 
     #[test]

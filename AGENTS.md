@@ -676,16 +676,23 @@ and the update check. [The snap](#the-snap) lists its rules.
   listens on its socket, the X server or the compositor. Where the display
   manager or the user manager started that process, which is then in no login,
   it is the graphical login VOCO runs in, else the one its session ID names,
-  else the one whose `Display` in logind is VOCO's. Only a VOCO in no login at
-  all, as the user manager starts one, takes the user's only graphical login,
-  or on Wayland without one their only console on seat0, where a compositor
-  such as Sway was started from. Never guess so for a VOCO that is in another
-  login: in a VNC desktop started by hand over SSH, the lock of the desktop at
-  the computer then refused every dictation. A login logind calls `closing` has
-  no desktop any more: it stays listed while a process of it lives. With two
-  that could be it, or none, VOCO follows none and logs that. A followed login
-  that VOCO isn't bound to and that leaves logind takes its lock with it, and
-  VOCO looks again: nothing would ever say that it is unlocked.
+  else the one whose `Display` in logind is VOCO's. A display server in some
+  other login, as one started by hand over SSH, is a desktop no other login's
+  lock covers: follow none, or the lock of the desktop at the computer refuses
+  every dictation in it. Past that nothing is certain, and the privacy promise
+  decides (`Followed::Perhaps`): follow every login the window could be in, the
+  user's graphical ones that name no other display, or without one their
+  consoles on seat0, where a compositor was started from. GNOME Shell and KWin
+  on Wayland, and Sway or Hyprland under uwsm, run in the user manager, so this
+  is the rule for each VOCO started over SSH there: it kept the microphone open
+  behind the lock while it followed none. While any of these logins is locked,
+  or none is in front, nothing starts and no keys go out, and because the
+  person may sit at another desktop, a refused start says why in a
+  notification (`UNSURE_DETAIL`). A login logind calls `closing` has no desktop
+  any more: it stays listed while a process of it lives. A followed login that
+  VOCO isn't bound to and that leaves logind takes its lock with it, and with
+  the last one gone VOCO looks again: nothing would ever say that it is
+  unlocked.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event

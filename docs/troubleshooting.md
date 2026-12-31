@@ -120,8 +120,11 @@ While the screen is locked the shortcut starts nothing, and with the `.deb`
 and RPM that includes a screen locker left running, such as swaylock or
 i3lock: VOCO takes the screen for locked for as long as that program runs. A
 VOCO started outside the desktop it types in, as over SSH, follows the lock of
-the login it finds its window in, and names that login when you run `voco` in a
-terminal.
+the login it finds its window in, or of each login that could be the one, and
+names them when you run `voco` in a terminal. When you press the shortcut and
+one of those is locked, it shows **Dictation could not start** with **One of
+your desktops on this computer is locked or not in front**: unlock that desktop,
+or quit VOCO and open it from the desktop you are using.
 
 ## Dictation stopped by itself
 
