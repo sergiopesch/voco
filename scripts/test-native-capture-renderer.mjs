@@ -181,6 +181,7 @@ try {
             }
             if (name === 'getRuntimeDiagnostics') {
               const base = await previous(name,args);
+              window.polledReady = true;
               return {...base, desktopInput:{available:true,detail:'Input helpers are ready.'},
                 desktopPaste:{enabled:true,available:false,detail:'Pasting on Wayland requires: wl-copy.'},
                 ibusShortcut:{...base.ibusShortcut,setupState:'not-installed',available:false}};
@@ -273,6 +274,9 @@ try {
             return previous(name,args);
           };
         }, problem);
+        // Setup checks again by itself when its one-second poll first finds input ready. After the repair below, that
+        // could turn the button into Done while Playwright's click follows it to its new place, and finish setup.
+        await page.waitForFunction(()=>window.polledReady);
         await page.getByRole('button',{name:'Start test',exact:true}).click();
         await page.getByRole('region',{name:'Test transcript'}).getByText('This is my voice test',{exact:true}).waitFor();
         if (await page.getByRole('button',{name:'Finish test',exact:true}).count()) { await page.getByRole('button',{name:'Finish test',exact:true}).click(); await page.waitForFunction(()=>window.store.getState().onboardingTestPassed); }
