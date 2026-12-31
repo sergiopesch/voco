@@ -441,6 +441,8 @@ def crashes():
 def shift_free(read):
     """A plain letter typed by hand must arrive as itself: VOCO's own Shift must never stay down."""
     before = read(); q.chord("a"); time.sleep(.5); got = delta(before, read())
+    if not got:  # The keyboard is elsewhere, or keys don't arrive at all: show what is in front.
+        q.shot("keyboard-elsewhere"); me("ps -eo pid,etimes,comm,args --sort=etimes | grep -vE 'ps -eo|\\[' | head -40 | cut -c1-150; journalctl --user -b --no-pager -n 25 | cut -c1-220", quiet=False)
     return got == "a", got
 def health(label, pid=None, read=None):
     """What must hold after anything: VOCO runs, the microphone is closed, Shift is up, nothing crashed, and it still takes dictation."""
@@ -553,7 +555,7 @@ def ready():
 # ── Scenarios ───────────────────────────────────────────────────────────
 def priority():
     """Which of the speech worker's threads run at which nice level, and how the session shares the processors."""
-    said = me(r"""for p in $(pgrep -f 'python3.*stream_worker.py'); do for t in /proc/$p/task/*/stat; do sed 's/.*) //' $t | awk '{print "thread ran=" $12+$13 " nice=" $17}'; done; cat /proc/$p/cgroup; done
+    said = me(r"""for p in $(pgrep -f 'python3.*stream_worker.py'); do for t in /proc/$p/task/*/stat; do sed 's/.*) //' $t | awk '{print "thread ran=" $12+$13 " nice=" $17}'; done; cat /proc/$p/cgroup; echo "share: $(cat /sys/fs/cgroup$(sed -n 's/^0:://p' /proc/$p/cgroup)/cpu.weight 2>&1)"; done; systemctl --user --no-pager list-units 'voco-speech*' | head -3
 A=/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service; echo "user manager shares: $(cat $A/cgroup.subtree_control); apps share: $(cat $A/app.slice/cgroup.subtree_control)"
 systemctl is-active rtkit-daemon; journalctl -b --no-pager -u rtkit-daemon | grep -i voco | tail -3; journalctl --user -b --no-pager | grep -i 'speech worker' | tail -3""")[1]
     rows = re.findall(r"ran=(\d+) nice=(-?\d+)", said); check("the speech worker's threads have priority", (all(n == "-11" for ran, n in rows if int(ran) > 5) and bool(rows)) if PKG != "snap" else None, said)
