@@ -145,15 +145,15 @@ OTHER = {  # packages, display manager, session file, the process that says the 
     "cinnamon": ("cinnamon cinnamon-screensaver gnome-terminal gnome-text-editor lightdm lightdm-gtk-greeter", "lightdm", "cinnamon", "cinnamon"),
     "cinnamon-wayland": ("cinnamon gnome-terminal gnome-text-editor lightdm lightdm-gtk-greeter xwayland", "lightdm", "cinnamon-wayland", "cinnamon"),
     "kde": ("kde-plasma-desktop konsole sddm" if FAMILY != "fedora" else "@kde-desktop konsole sddm", "sddm", "plasmax11" if D == "debian13" and SESSION == "x11" else "plasma", "plasmashell"),
-    "sway": ("gnupg sway foot swaylock xwayland wl-clipboard dbus-user-session", None, "sway", "sway"),
-    "hyprland": ("-t trixie-backports gnupg hyprland foot hyprlock xwayland wl-clipboard dbus-user-session", None, "Hyprland", "Hyprland"),
+    "sway": ("systemd-coredump gnupg sway foot swaylock xwayland wl-clipboard dbus-user-session", None, "sway", "sway"),
+    "hyprland": ("systemd-coredump gnupg foot xwayland wl-clipboard dbus-user-session libwebkit2gtk-4.1-0 gir1.2-gtk-3.0 gir1.2-atk-1.0 libglib2.0-bin && apt-get install -yq --no-install-recommends -t trixie-backports hyprland hyprlock", None, "Hyprland", "Hyprland"),
 }
 if DE != "gnome": DESK[FAMILY] = (f"apt-get install -yq {'linux-generic snapd' if FAMILY == 'ubuntu' else 'firefox-esr sudo'} {AUDIO} {OTHER[DE][0]}" if FAMILY != "fedora"
     else f"dnf -yq install --allowerasing {OTHER[DE][0]} kernel-modules kernel-modules-extra firefox python3-gobject at-spi2-core acl pulseaudio-utils wget dbus-daemon")
 def desktop():
     global q
     pre = "export DEBIAN_FRONTEND=noninteractive; for i in 1 2 3; do apt-get update -q >/dev/null && break; sleep 5; done; " if FAMILY != "fedora" else ""
-    script = "export NEEDRESTART_SUSPEND=1\n" + pre + DESK[FAMILY] + " > /root/desk.log 2>&1 </dev/null; echo $? > /root/desk.rc\n"
+    script = "exec > /root/desk.log 2>&1; export NEEDRESTART_SUSPEND=1\n" + pre + DESK[FAMILY] + " </dev/null; echo $? > /root/desk.rc\n"
     sh("cat > /root/desk.sh; rm -f /root/desk.rc; systemd-run -q --unit=lab-desk bash /root/desk.sh", stdin=script); t = time.monotonic(); rc = 1
     while time.monotonic() - t < 1800:
         time.sleep(20); r, out = sh("echo RC=$(cat /root/desk.rc 2>/dev/null); tail -c 160 /root/desk.log | tail -1", timeout=20)
@@ -182,17 +182,18 @@ command -v {dm} > /etc/X11/default-display-manager; systemctl disable gdm3 gdm l
     else:
         exe = OTHER[DE][2]
         up_ = "dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE"
-        conf = (f"exec {up_}\ninclude /etc/sway/config\nbindsym F8 exec voco --toggle\nbindsym Shift+F8 exec voco --toggle\nexec VOCO_PERFORMANCE_LOG=1 voco\n" if DE == "sway"
-            else f"exec-once = {up_}\nmonitor = ,1280x800,0x0,1\nmisc {{\n disable_hyprland_logo = true\n}}\nbind = , F8, exec, voco --toggle\nbind = SHIFT, F8, exec, voco --toggle\nexec-once = VOCO_PERFORMANCE_LOG=1 voco\n")
+        conf = (f"exec {up_}\ninclude /etc/sway/config\nbindsym F8 exec voco --toggle\nbindsym Shift+F8 exec voco --toggle\nexec ~/start-voco\n" if DE == "sway"
+            else f"exec-once = {up_}\nmonitor = ,1280x800,0x0,1\nmisc {{\n disable_hyprland_logo = true\n}}\nbind = , F8, exec, voco --toggle\nbind = SHIFT, F8, exec, voco --toggle\nexec-once = ~/start-voco\n")
         path = "/home/tester/.config/sway/config" if DE == "sway" else "/home/tester/.config/hypr/hyprland.conf"
         sh(f"""mkdir -p {os.path.dirname(path)} /etc/systemd/system/getty@tty1.service.d; cat > {path}
 printf '[Service]\\nExecStart=\\nExecStart=-/sbin/agetty --autologin tester --noclear %%I linux\\n' > /etc/systemd/system/getty@tty1.service.d/a.conf
 echo '[ "$(tty)" = /dev/tty1 ] && export XDG_CURRENT_DESKTOP={DE} WLR_RENDERER_ALLOW_SOFTWARE=1 && exec {exe} > ~/session.log 2>&1' > /home/tester/.bash_profile
+printf '#!/bin/bash\nVOCO_PERFORMANCE_LOG=1 RUST_LOG=info voco >> ~/voco.log 2>&1\necho "$(date +%%T.%%N) voco ended with $?" >> ~/voco.log\n' > /home/tester/start-voco; chmod +x /home/tester/start-voco
 chown -R tester: /home/tester; systemctl disable gdm3 lightdm sddm 2>/dev/null; true""".replace("cat >", f"printf {shlex.quote(conf)} >"))
     sh(f"""systemctl set-default {'graphical' if DE == 'gnome' or OTHER[DE][1] else 'multi-user'}.target; touch /etc/cloud/cloud-init.disabled
 systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer packagekit dnf-makecache.timer 2>/dev/null
 rm -f /etc/xdg/autostart/{{update-notifier,org.gnome.Software,gnome-initial-setup-first-login,gnome-initial-setup-copy-worker,ubuntu-advantage-notification,org.gnome.DejaDup.Monitor}}*.desktop
-apt-get remove -yq gnome-initial-setup update-notifier 2>/dev/null >/dev/null; true""", timeout=200)
+true""", timeout=200)
     sh("""mkdir -p ~/.config; echo yes > ~/.config/gnome-initial-setup-done
 g() { dbus-run-session gsettings set "$@"; }
 g org.gnome.desktop.session idle-delay 0; g org.gnome.shell welcome-dialog-last-shown-version 99.0; g org.cinnamon.desktop.session idle-delay 0; g org.cinnamon.desktop.interface toolkit-accessibility true; g org.mate.screensaver idle-activation-enabled false; g org.mate.interface accessibility true
@@ -204,7 +205,7 @@ g org.gnome.desktop.interface toolkit-accessibility true; g org.gnome.settings-d
 UP = "gnome-shell" if DE == "gnome" else OTHER[DE][3]
 def restart():
     global q
-    sh("systemctl reboot")
+    if sh("systemctl reboot")[0] == 124: q = q or QMP(); q.q("system_reset")
     for u in ("root", "tester"): subprocess.run(SSH + ["-O", "exit", f"{u}@127.0.0.1"], capture_output=True)
     time.sleep(8); up()
     ok = wait("the desktop", lambda: me(f"pgrep -x {UP}")[0] == 0 and me("test -n \"$DISPLAY$WAYLAND_DISPLAY\"")[0] == 0, 150, 2)
@@ -420,7 +421,7 @@ def bind_f8():
 gsettings set $S.custom-keybinding:$P name voco; gsettings set $S.custom-keybinding:$P command 'voco --toggle'; gsettings set $S.custom-keybinding:$P binding "['F8','<Shift>F8']"; gsettings set $S custom-list "['custom0','__dummy__']" """, quiet=False)
     if DE == "kde":
         me("""mkdir -p ~/.local/share/applications; printf '[Desktop Entry]\\nType=Application\\nName=lab toggle\\nExec=voco --toggle\\nNoDisplay=true\\nX-KDE-GlobalAccel-CommandShortcut=true\\n' > ~/.local/share/applications/net.local.lab.desktop
-kwriteconfig6 --file kglobalshortcutsrc --group services --group net.local.lab.desktop --key _launch $'F8\\tShift+F8'; systemctl --user restart plasma-kglobalaccel; sleep 3; kbuildsycoca6 2>/dev/null; true""", quiet=False)
+kwriteconfig6 --file kglobalshortcutsrc --group services --group net.local.lab.desktop --key _launch $'F8\\tShift+F8'; kbuildsycoca6 2>/dev/null; tail -8 ~/.config/kglobalshortcutsrc""", quiet=False)
 
 
 def journey_other():
@@ -428,15 +429,17 @@ def journey_other():
     if OTHER[DE][1]: setup()
     else:
         restart(); wait("VOCO", voco_pid, 40); setup(started=False)
+    if SESSION == "wayland": bind_f8()
     restart(); check("VOCO starts at login", bool(wait("VOCO at login", voco_pid, 40)), me("cat ~/.config/autostart/*oco*")[1]); wait("worker", worker_ready, 40); time.sleep(8); q.shot("signed-in")
     me("voco --check-desktop-input; echo $?", quiet=False); key = toggle_key
-    if SESSION == "wayland": bind_f8(); key = lambda: q.chord("f8")
-    suite(DE, ("terminal", "browser"), key); suite("long dictation", ("terminal",), key, clips=([i for i in CLIPS][1:6],))
+    if SESSION == "wayland": key = lambda: q.chord("f8")
+    suite(DE, ("terminal", "browser"), key); suite("long dictation", ("terminal",), key, clips=([i for i in CLIPS][1:6],) * (3 if DE in ("sway", "hyprland") else 1))
+    if not voco_pid(): check("VOCO still runs", False, me("tail -30 ~/voco.log")[1])
     if SESSION == "x11": held_key()
     busy_stops(key)
     performance(DE); check("idle use", None, usage())
     me("journalctl --user -b --no-pager | grep -iE 'voco' | grep -viE 'systemd|performance' | tail -40", quiet=False)
-    sh("coredumpctl list --no-pager 2>/dev/null | tail -5; ls /var/crash 2>/dev/null", quiet=False)
+    sh("tail -40 ~tester/voco.log ~tester/session.log 2>/dev/null; coredumpctl list --no-pager 2>/dev/null | tail -5; coredumpctl info --no-pager 2>/dev/null | head -80; ls /var/crash 2>/dev/null; dmesg | tail -5", quiet=False)
 
 
 def journey_snap():
