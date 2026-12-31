@@ -1138,15 +1138,23 @@ mod layout_tests {
                 key(
                     3,
                     0,
-                    &[[backslash, 0, 0], [backslash, slash, 0], [plus, 0, slash]],
+                    &[[backslash, 0, 0], [backslash, slash, 0], [plus, 0, 0]],
                 ),
                 key(3, 0, &[[slash, 0, 0], [period, comma, 0], [CHE, CHE, 0]]),
+                key(3, 0, &[[comma, 0, 0], [CHE, CHE, 0], [CHE, CHE, slash]]),
             ],
             group,
         };
         assert_eq!(us_and_more(0).keycode_of(slash), Some(52));
         assert_eq!(us_and_more(1).keycode_of(slash), Some(51));
-        assert_eq!(us_and_more(2).keycode_of(slash), Some(51));
+        assert_eq!(us_and_more(2).keycode_of(slash), Some(53));
+        // Russian in use beside German, whose [ is on AltGr alone.
+        let german_and_russian = Layout {
+            first: 17,
+            keys: vec![key(2, 0, &[[_8, 0, bracketleft], [_8, asterisk, 0]])],
+            group: 1,
+        };
+        assert_eq!(german_and_russian.keycode_of(bracketleft), Some(17));
         // Czech's Russian layout has 4 with AltGr on the 4 key, which Settings
         // records by that name, and with Shift on another key.
         let czech_russian = Layout {
@@ -1199,8 +1207,10 @@ mod layout_tests {
     }
 
     /// Every key VOCO's Settings can record, by the name it records, on the
-    /// US keyboard of xkeyboard-config. The symbols are numbers here: written
-    /// as this file's table names them, a wrong name would agree with itself.
+    /// US keyboard of xkeyboard-config, but for those whose name is another
+    /// key's: most of the number pad, and a second Play, Pause or Print key.
+    /// The symbols are numbers here: written as this file's table names them,
+    /// a wrong name would agree with itself.
     #[test]
     fn every_key_settings_can_record_is_its_own_on_a_us_keyboard() {
         const TYPED: [(Keycode, &str, &str); 5] = [
@@ -1210,7 +1220,7 @@ mod layout_tests {
             (51, "\\zxcvbnm,./", "|ZXCVBNM<>?"),
             (65, " ", " "),
         ];
-        const NAMED: [(Keycode, &str, RawKeysym); 39] = [
+        const NAMED: [(Keycode, &str, RawKeysym); 38] = [
             (22, "Backspace", 0xff08),
             (36, "Enter", 0xff0d),
             (63, "NumpadMultiply", 0xffaa),
@@ -1249,12 +1259,22 @@ mod layout_tests {
             (172, "MediaPlay", 0x1008_ff14),
             (173, "MediaTrackPrevious", 0x1008_ff16),
             (174, "MediaStop", 0x1008_ff15),
-            (209, "MediaPause", 0x1008_ff31),
+        ];
+        // What some of them have on a second level: with Shift, the Play key
+        // is MediaPause.
+        const SECOND_LEVEL: [(Keycode, RawKeysym); 4] = [
+            (107, 0xff15),
+            (127, 0xff6b),
+            (172, 0x1008_ff31),
+            (174, 0x1008_ff2c),
         ];
         let mut keys: BTreeMap<Keycode, (String, [RawKeysym; 2])> = NAMED
             .iter()
             .map(|(keycode, name, keysym)| (*keycode, ((*name).to_owned(), [*keysym, 0])))
             .collect();
+        for (keycode, keysym) in SECOND_LEVEL {
+            keys.get_mut(&keycode).unwrap().1[1] = keysym;
+        }
         for (first, plain, shifted) in TYPED {
             for ((keycode, plain), shifted) in (first..).zip(plain.chars()).zip(shifted.chars()) {
                 let name = if plain == ' ' {
@@ -1288,6 +1308,8 @@ mod layout_tests {
             })
             .collect();
         assert_eq!(wrong, []);
+        let pause = typed_keysym(&BTreeMap::new(), "Ctrl+Shift+MediaPause".parse().unwrap());
+        assert_eq!(us.keycode_of(pause.unwrap()), Some(172));
     }
 
     #[test]
