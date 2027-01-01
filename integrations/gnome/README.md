@@ -104,8 +104,11 @@ press toggles once. The lease ends when the shortcut changes or the companion
 detaches, not when VOCO loads its window again: the grab is still held then, and
 a press waits for the window. When VOCO refuses a renewal, for example after you change
 the shortcut, the companion releases the grab, and when a call fails, it
-detaches and attaches again 2 seconds later. On X11 the companion grabs
-nothing, because VOCO's own grab consumes the chord.
+detaches and attaches again at once, or up to 2 seconds later when calls keep
+failing. A VOCO that stands still, as on a busy computer, keeps no key: the
+companion lets go within 2.5 seconds, and its next `Attach` waits up to 30
+seconds for the answer, so the shortcut works again the moment VOCO goes on. On
+X11 the companion grabs nothing, because VOCO's own grab consumes the chord.
 
 ## D-Bus interface
 

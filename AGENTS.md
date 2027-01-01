@@ -1394,6 +1394,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   fresh, passive evdev ignores the chord and the action toggles through the
   `gnome_panel` backend; otherwise the action is refused and evdev toggles. Release the grab on rejection, disconnect or
   disable; late replies about an earlier grab never act on a newer one.
+  After a failed call the companion attaches again at once, and its `Attach`
+  waits up to 30 s while it holds no key: a VOCO that stood still for over 1.5 s
+  then has its shortcut the moment it goes on. Waiting 2 s first let the
+  letter of every press in between into the app.
   End the lease only with the attachment or when the saved keys change, never
   because VOCO's window loads: the Shell keeps its grab then and renews the
   lease up to a second later, and until it did a press at a start, after a

@@ -16,6 +16,9 @@ const PATH = '/com/sergiopesch/voco/Panel';
 const INTERFACE = 'com.sergiopesch.voco.Panel1';
 // VOCO answers a pending NextRequest within 20 s, so the call never expires first.
 const REQUEST_TIMEOUT_MS = 30000;
+// How long after a failed call the companion attaches again: at once, then
+// later with each failure in a row.
+const RETRY_MS = [0, 250, 500, 1000, 2000];
 // GNOME 50 removed X11 sessions together with Meta.is_wayland_compositor().
 const isWayland = () => SHELL_MAJOR >= 50 || Meta.is_wayland_compositor();
 
@@ -29,6 +32,8 @@ export class Companion {
         this._polling = false;
         this._refreshQueued = false;
         this._requesting = false;
+        // Failures in a row: an attachment that lasts for two states ends them.
+        this._failures = 0;
         // The poll, request and retry timeouts, by name.
         this._sources = new Map();
         // Every call of the current attachment carries this. It is cancelled and
@@ -74,11 +79,11 @@ export class Companion {
         this._indicator = null;
     }
 
-    _call(method, parameters, done, failed = () => this._retry()) {
+    _call(method, parameters, done, failed = () => this._retry(), timeoutMs = 1500) {
         // Pinned to the unique owner, so an in-flight call can't reach a replacement app.
         const cancellable = this._cancellable;
         Gio.DBus.session.call(this._owner, PATH, INTERFACE, method, parameters, null,
-            Gio.DBusCallFlags.NO_AUTO_START, 1500, cancellable, (connection, result) => {
+            Gio.DBusCallFlags.NO_AUTO_START, timeoutMs, cancellable, (connection, result) => {
                 if (cancellable.is_cancelled())
                     return;
                 let reply;
@@ -100,6 +105,9 @@ export class Companion {
         }
     }
 
+    // This call waits for a VOCO that stands still, as on a busy computer, which
+    // then has its shortcut again the moment it goes on. Nothing holds the
+    // shortcut before VOCO has answered, so one that hangs never keeps it.
     _attach() {
         this._call('Attach', null, result => {
             this._attached = result.deep_unpack()[0] === true;
@@ -111,7 +119,7 @@ export class Companion {
             }
             this._poll();
             this._armRequest();
-        });
+        }, undefined, REQUEST_TIMEOUT_MS);
     }
 
     // A confined VOCO can answer the Shell but not call it, so the companion
@@ -180,6 +188,8 @@ export class Companion {
                 this._retry();
                 return;
             }
+            if (this._state)
+                this._failures = 0;
             this._state = state;
             // Consumed whenever attached, idle included, so the focused app never
             // also acts on it. X11 keeps VOCO's own exclusive global shortcut.
@@ -204,7 +214,8 @@ export class Companion {
         this._send('Detach', null);
         this._disconnect();
         if (this._owner)
-            this._schedule('retry', 2000, () => this._attach());
+            this._schedule('retry', RETRY_MS[this._failures], () => this._attach());
+        this._failures = Math.min(this._failures + 1, RETRY_MS.length - 1);
     }
 
     // Runs callback once after delayMs, in place of what key had scheduled.
