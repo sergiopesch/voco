@@ -919,7 +919,7 @@ fn save_cached_update_state(cache: CachedUpdateCheck) -> Result<(), String> {
 #[tauri::command]
 fn sync_panel_level(app: tauri::AppHandle, epoch: u64, level: f64) {
     #[cfg(target_os = "linux")]
-    panel::update_level(&app, epoch, level);
+    panel::update_level(&app, Some(epoch), level);
 }
 
 // --- Text insertion & notifications ---

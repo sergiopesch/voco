@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { useStore } from "@/store/useStore";
+const transport=vi.hoisted(()=>vi.fn());
+vi.mock("@tauri-apps/api/core",()=>({invoke:transport}));
 import { beginNativeCapture, nativeStereoToMono, parseNativeBatch, type NativeCaptureApi, type NativeCaptureIdentity, type NativeCaptureReceipt } from "./nativeCapture";
 const identity: NativeCaptureIdentity = {captureId:"capture-1",sessionId:1,generation:0};
 const source = {selectionToken:"chosen",name:"source",label:"Microphone",index:4,objectSerial:"99",isMonitor:false};
@@ -42,7 +45,7 @@ describe("native capture protocol and ownership",()=>{
     expect(opts.onSamples).toHaveBeenCalledTimes(1);
     expect([...opts.onSamples.mock.calls[0]![0]]).toEqual([.25,-1]);
     expect(done.acknowledgedSequence).toBe(1);
-    expect(api.drain).toHaveBeenNthCalledWith(2,{...identity,ackThroughSequence:1});
+    expect(api.drain).toHaveBeenNthCalledWith(2,{...identity,ackThroughSequence:1},true);
     expect(await session.stopAndDrain()).toBe(done);expect(api.cancel).not.toHaveBeenCalled();
   });
   it("accepts exact replay without appending twice and rejects changed replay",async()=>{
@@ -122,6 +125,16 @@ describe("native capture protocol and ownership",()=>{
       expect(slow.stop).toHaveBeenCalledTimes(3);expect(waits()).toBe(1);
     }finally{vi.mocked(setTimeout).mockRestore();}
   });
+  it("sends the meter's level with the read after the audio that moved it, and only then",async()=>{
+    const answers=[packet(),packet(1,false),new Promise(()=>{})];
+    transport.mockImplementation(async(name)=>name==="native_capture_begin"?descriptor:name==="native_capture_drain"?answers.shift():undefined);
+    const session=await beginNativeCapture({...callbacks(mockApi()),api:undefined,
+      onSamples:samples=>{useStore.getState().setAudioLevel(.4);return samples.length;}});
+    session.startDelivery();
+    const levels=()=>transport.mock.calls.filter(([name])=>name==="native_capture_drain").map(([,args])=>args.level);
+    await vi.waitFor(()=>expect(levels()).toHaveLength(3));
+    expect(levels()).toEqual([null,.4,null]);await session.cancel();
+  });
   it("sends Stop past a batch in flight, and keeps that batch before final ACK",async()=>{
     let resolve!: (value:unknown)=>void; const api=mockApi(); let first=true;
     api.drain=vi.fn(request=>{if(first){first=false;return new Promise(r=>{resolve=r;});}return Promise.resolve(packet(request.ackThroughSequence,false));});
@@ -131,7 +144,7 @@ describe("native capture protocol and ownership",()=>{
     expect(api.stop).toHaveBeenCalledOnce();await new Promise(r=>setTimeout(r,5));
     expect(api.drain).toHaveBeenCalledOnce();resolve(packet());
     await stopping;expect(opts.onSamples).toHaveBeenCalledTimes(1);expect(api.drain).toHaveBeenCalledTimes(2);
-    expect(api.drain).toHaveBeenLastCalledWith({...identity,ackThroughSequence:1});
+    expect(api.drain).toHaveBeenLastCalledWith({...identity,ackThroughSequence:1},true);
     // A Stop that fails while that batch is in flight is told once, after it.
     const failing=mockApi();let late!: (value:unknown)=>void;
     failing.drain=vi.fn(()=>new Promise(r=>{late=r;}));failing.stop=vi.fn(async()=>{throw new Error("stop refused");});

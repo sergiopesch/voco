@@ -155,7 +155,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `captureDescriptor.test.ts` — Retained audio format.
 - `audioInput.ts` — Opens the WebKit microphone stream at 44.1 kHz and picks the device: the chosen one, or the system's default by its label. The only code that stops a microphone stream, and never within 250 ms of its start.
 - `audioInput.test.ts` — The system's default microphone by its label, the snap's microphone access, the first opening that names WebKit's devices, and no stop within 250 ms of a start.
-- `audioLevel.ts` — Level meter values for every capture path, shown in the window, the tray and the companion.
+- `audioLevel.ts` — Level meter values for every capture path, shown in the window, the tray and the companion. Sends the window's recorder's to Rust; VOCO's own takes them with its reads (`nativeCapture.ts`).
 - `nativeCapture.ts` — Renderer side of native capture: sources, packets and acknowledgements.
 - `nativeCapture.test.ts` — Native capture protocol and ownership.
 - `nativeCaptureSettings.ts` — Native capture availability and source selection commands.

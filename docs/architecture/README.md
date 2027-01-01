@@ -94,6 +94,8 @@ all, and it reads audio as it comes. While recording it also looks every
 for audio once at a time. The worker answers when another 50 ms of the
 recording are there, after 100 ms if they don't come, and at once when the
 capture stops or fails or another command comes, so Stop waits for no batch.
+Each question also carries the level that the last batch moved the meter to, for
+the tray and the companion.
 Capture ends with "Renderer drain lease expired" if the
 renderer stops draining for 5 seconds, and the next start or microphone list
 then takes its place; only VOCO's main page may call it. Rust records from its

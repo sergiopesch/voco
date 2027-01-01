@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { createCaptureDescriptor, type CaptureDescriptor } from "@/lib/captureDescriptor";
 import type { NativeCaptureSource } from "@/lib/nativeCaptureSettings";
+import { useStore } from "@/store/useStore";
 
 export interface NativeCaptureIdentity { captureId: string; sessionId: number; generation: number }
 // Rust's protocol::MAX_FRAMES; parseBegin rejects a capture that reports another value.
@@ -17,13 +18,16 @@ interface BeginReply extends NativeCaptureIdentity {
 interface Block { sequence: number; frameStart: number; frames: number; byteOffset: number; byteLength: number }
 export interface NativeCaptureApi {
   begin(request: { sessionId: number; generation: number; selectionToken: string }): Promise<unknown>;
-  drain(request: NativeCaptureIdentity & { ackThroughSequence: number }): Promise<unknown>;
+  /** `heard` says that the last read brought audio, which moved the meter: its
+   * level goes to the tray and the panel with this one. A level sent without
+   * audio would hold up bars that fall once it is 250 ms old. */
+  drain(request: NativeCaptureIdentity & { ackThroughSequence: number }, heard: boolean): Promise<unknown>;
   stop(request: NativeCaptureIdentity): Promise<unknown>;
   cancel(request: NativeCaptureIdentity): Promise<unknown>;
 }
 const nativeCaptureApi: NativeCaptureApi = {
   begin: (request) => invoke("native_capture_begin", { request }),
-  drain: (request) => invoke("native_capture_drain", { request }),
+  drain: (request, heard) => invoke("native_capture_drain", { request, level: heard ? useStore.getState().audioLevel : null }),
   stop: (request) => invoke("native_capture_stop", { request }),
   cancel: (request) => invoke("native_capture_cancel", { request }),
 };
@@ -168,7 +172,7 @@ export async function beginNativeCapture(options: {
   // specs/tla/NativeCapture.tla models these phases.
   let phase: "begun" | "delivering" | "stopping" | "stopped" | "cancelled" = "begun";
   const cancelled = () => phase === "cancelled";
-  let sequence = 0, frames = 0, failure: string | null = null;
+  let sequence = 0, metered = 0, frames = 0, failure: string | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let active: Promise<NativeCaptureReceipt> | null = null, stopPromise: Promise<NativeCaptureReceipt> | null = null;
   const remembered = new Map<number, { start: number; bytes: Uint8Array }>();
@@ -179,8 +183,9 @@ export async function beginNativeCapture(options: {
     options.onInterrupted(failure);
   }
   async function drain(budgetMs = timeoutMs): Promise<NativeCaptureReceipt> {
-    const requestedAck = sequence;
-    const batch = parseNativeBatch(await bounded(api.drain({ ...identity, ackThroughSequence: requestedAck }), budgetMs), identity);
+    const requestedAck = sequence, heard = sequence !== metered;
+    metered = sequence;
+    const batch = parseNativeBatch(await bounded(api.drain({ ...identity, ackThroughSequence: requestedAck }, heard), budgetMs), identity);
     if (batch.receipt.acknowledgedSequence > requestedAck) throw new Error("Native capture acknowledged unretained audio");
     if (cancelled()) throw new Error("Native capture cancelled");
     if (!batch.receipt.health.healthy) interrupt(batch.receipt.health.reason ?? "Native microphone capture interrupted");

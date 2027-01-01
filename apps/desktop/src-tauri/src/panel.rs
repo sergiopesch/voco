@@ -439,21 +439,24 @@ pub fn publish() {
     }
 }
 
-pub fn update_level(app: &tauri::AppHandle, epoch: u64, value: f64) {
+/// The meter's level. The window's recorder names the page it is of; VOCO's own
+/// sends none with a read, which only the page that records can make.
+pub fn update_level(app: &tauri::AppHandle, epoch: Option<u64>, value: f64) {
     let Some(state) = app.try_state::<crate::tray::TrayMutex>() else {
         return;
     };
     let Ok(state) = state.lock() else {
         return;
     };
-    if state.runtime.epoch != epoch
+    let current = state.runtime.epoch;
+    if epoch.is_some_and(|epoch| epoch != current)
         || state.runtime.dictation_status != crate::tray::DictationStatus::Recording
     {
         return;
     }
     if let Ok(mut level) = LEVEL.lock() {
         *level = Some((
-            epoch,
+            current,
             if value.is_finite() {
                 value.clamp(0.0, 1.0)
             } else {
