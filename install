@@ -356,6 +356,11 @@ VOCO_UI_NO_MOTION=false
 VOCO_UI_LAST_BYTES=0
 VOCO_UI_LAST_TIME=0
 VOCO_UI_RATES=(0 0 0 0 0 0 0)
+# What a download that has brought nothing for this many seconds says. wget goes
+# on for up to five minutes before it gives up, and is right to: where IPv6
+# leads nowhere, it reaches GitHub only after minutes.
+VOCO_UI_NO_ANSWER_S=20
+VOCO_UI_NO_ANSWER="GitHub hasn't answered yet. Check your connection, or press Ctrl+C to stop."
 VOCO_UI_LINES=10
 # The art canvas: a graphite card holding the microphone and the wordmark, above
 # eight progress lines. Card columns: 2 padding, 14 microphone, 3 gap, 37 for the
@@ -1161,6 +1166,7 @@ voco_ui_download_observer() {
       if (( elapsed > 0 )); then
         voco_ui_size "$((bytes/elapsed))"; detail+=" · $VOCO_UI_SIZE/s avg"
       fi
+      if (( bytes == 0 && elapsed >= VOCO_UI_NO_ANSWER_S )); then detail=$VOCO_UI_NO_ANSWER; fi
       mark=''
       if [[ "$VOCO_UI_NO_MOTION" == true ]]; then mark='↓'; else
         # A fixed logarithmic scale keeps rates comparable without needing a known total.
@@ -1642,6 +1648,10 @@ voco_download() {
   # appends the whole file to the partial one.
   wget --no-verbose --continue --tries=3 --waitretry=2 --timeout=30 -O "$destination" "$url" >> "$VOCO_INSTALL_LOG" 2>&1 &
   DOWNLOAD_PID=$!
+  # bash can lose a signal that reaches a new child before it has dropped its
+  # parent's trap, and voco_ui_pause would then wait for a child that goes on. So
+  # it is forked without that trap; the cleanup runs at a TERM all the same.
+  trap - TERM
   if [[ "$VOCO_TERMINAL_MOTION" == true ]]; then
     if [[ -z "$VOCO_UI_TIMER_FD" ]]; then voco_ui_init; fi
     voco_ui_begin 'Bringing VOCO to your desktop.' "$label" '↓'
@@ -1656,7 +1666,15 @@ voco_download() {
     fi
   else
     dim "$label"
+    {
+      trap - EXIT
+      # Nothing ever comes from this pipe, so the time runs out: above 128. A
+      # sleep would outlive the installer.
+      IFS= read -r -t "$VOCO_UI_NO_ANSWER_S" <> <(:) || (( $? <= 128 )) || [[ -s "$destination" ]] || dim "$VOCO_UI_NO_ANSWER"
+    } &
+    VOCO_UI_PID=$!
   fi
+  trap 'exit 143' TERM
   # No polling interval or animation duration is on the completion path.
   wait "$DOWNLOAD_PID" || result=$?
   DOWNLOAD_PID=""

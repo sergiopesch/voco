@@ -192,6 +192,37 @@ class EarlierReleaseTests(unittest.TestCase):
                 self.assertEqual('press Ctrl+C' in run.stdout, bool(earlier), run.stdout)
 
 
+class SilentServerTests(unittest.TestCase):
+    def download(self, wget, plain):
+        """The installer's own download with a stand-in for wget, one second before it may say so."""
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'wget').write_text('#!/bin/bash\nwhile [[ "$1" != -O ]]; do shift; done\n' + wget)
+            (Path(folder) / 'wget').chmod(0o755)
+            env = fixture.art_env(folder, COLORTERM='', PATH=folder + ':' + os.environ['PATH'])
+            body = f'''
+VOCO_DOWNLOAD_DIR=$(mktemp -d)
+VOCO_TERMINAL_COLUMNS=80 VOCO_TERMINAL_ROWS=24
+VOCO_UI_NO_ANSWER_S=1
+VOCO_INSTALL_PLAIN={plain}
+voco_ui_init
+voco_download 'The fixture.' "$VOCO_DOWNLOAD_DIR/data" https://example.invalid/data || printf 'GAVE UP\\n'
+'''
+            return fixture.visible(fixture.terminal(['bash', '-c', PREFIX + body], env)[1].decode(errors='replace'))
+
+    def test_a_download_nobody_answers_says_so_while_it_goes_on(self):
+        said = "GitHub hasn't answered yet. Check your connection, or press Ctrl+C to stop."
+        for plain in ('0', '1'):
+            with self.subTest(plain=plain):
+                output = self.download('sleep 2.5; exit 4\n', plain)
+                self.assertIn(said, output)
+                self.assertLess(output.index(said), output.index('The download stopped.'))
+                self.assertIn('GAVE UP', output)
+                output = self.download('printf x > "$2"; sleep 2.5\n', plain)
+                self.assertNotIn(said, output)
+                self.assertIn('received', output)
+                self.assertNotIn('GAVE UP', output)
+
+
 class ClosedTerminalTests(unittest.TestCase):
     def test_a_terminal_closed_during_apt_leaves_no_download_behind(self):
         # A closed terminal hangs up and refuses every write. A second hangup,

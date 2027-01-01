@@ -11,6 +11,11 @@ VOCO_UI_NO_MOTION=false
 VOCO_UI_LAST_BYTES=0
 VOCO_UI_LAST_TIME=0
 VOCO_UI_RATES=(0 0 0 0 0 0 0)
+# What a download that has brought nothing for this many seconds says. wget goes
+# on for up to five minutes before it gives up, and is right to: where IPv6
+# leads nowhere, it reaches GitHub only after minutes.
+VOCO_UI_NO_ANSWER_S=20
+VOCO_UI_NO_ANSWER="GitHub hasn't answered yet. Check your connection, or press Ctrl+C to stop."
 VOCO_UI_LINES=10
 # The art canvas: a graphite card holding the microphone and the wordmark, above
 # eight progress lines. Card columns: 2 padding, 14 microphone, 3 gap, 37 for the
@@ -816,6 +821,7 @@ voco_ui_download_observer() {
       if (( elapsed > 0 )); then
         voco_ui_size "$((bytes/elapsed))"; detail+=" · $VOCO_UI_SIZE/s avg"
       fi
+      if (( bytes == 0 && elapsed >= VOCO_UI_NO_ANSWER_S )); then detail=$VOCO_UI_NO_ANSWER; fi
       mark=''
       if [[ "$VOCO_UI_NO_MOTION" == true ]]; then mark='↓'; else
         # A fixed logarithmic scale keeps rates comparable without needing a known total.

@@ -55,6 +55,7 @@ you set it, and only your account can read it.
 | `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; …` | VOCO can't run on this processor. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then run the installer again. |
 | `Your account isn't allowed to use sudo, and VOCO needs it to install. …` | As root (`su -`), run the `usermod` command the installer names. Sign out and back in, then run the installer again. |
 | `VOCO is installed as a snap, and only one VOCO can run. …` | Nothing was downloaded. To move from the snap to the package, run `sudo snap remove voco`, then run the installer again; VOCO starts with setup. To keep the snap, leave it: the Snap Store updates it. |
+| `GitHub hasn't answered yet. …` | Nothing of the download has come for 20 seconds. Check that you're online, and that a VPN or firewall lets you reach github.com. The installer goes on trying, and gives up by itself after a few minutes. |
 | `The download stopped.` | Check your connection and run the installer again. If the release file is unavailable, check that the release exists. |
 | `It couldn't be saved in /tmp, which needs about 700 MB free.` | The disk is full, or `/tmp` is kept in memory and too small. Make room there, or save the download in another folder: `TMPDIR=/var/tmp bash voco-install`. |
 | A key, signature, signer or checksum error | Nothing was installed. Run the installer again. If the check fails again, don't install the file another way, and report it as described in [SECURITY.md](../SECURITY.md). |
