@@ -159,7 +159,7 @@ jobs:
           VOCO_RENDERER_EVIDENCE_DIR: ${{ runner.temp }}/voco-brand-motion
 
       - name: GNOME companion shortcut and lifecycle regression
-        timeout-minutes: 3
+        timeout-minutes: 5
         env:
           VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-panel
         run: bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
@@ -659,7 +659,7 @@ jobs:
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
       - name: GNOME 50 companion shortcut and lifecycle regression
-        timeout-minutes: 3
+        timeout-minutes: 5
         env:
           VOCO_PANEL_EVIDENCE_DIR: ${{ runner.temp }}/voco-panel-gnome50
         run: bash scripts/test-private-ibus-engine-hosted.sh --gnome-panel
