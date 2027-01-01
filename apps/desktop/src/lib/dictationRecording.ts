@@ -307,13 +307,13 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     return captureFailure !== null && screenLockedAtMs < captureFailure.atMs + LOCK_AFTER_FAILURE_MS;
   }
 
-  /** Waits until the screen locks, or that would come too late to be why the
-   * microphone failed. */
-  function lockMayStillCome(failedAtMs: number) {
+  /** Waits until the screen locks, for as long after this moment as a lock can
+   * still be why the microphone failed. */
+  function lockMayStillCome(sinceMs: number) {
     return new Promise<void>(resolve => {
       if (lostWithScreen()) { resolve(); return; }
       onScreenLock = resolve;
-      setTimeout(resolve, failedAtMs + LOCK_AFTER_FAILURE_MS - performance.now());
+      setTimeout(resolve, sinceMs + LOCK_AFTER_FAILURE_MS - performance.now());
     });
   }
 
@@ -910,11 +910,12 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           if (!(error instanceof RecognitionFailure)) throw error;
           return { undelivered: error.undelivered, uncertain: error.uncertain, complete: false, text: "", failure: error as RecognitionFailure | null };
         });
-      // The worker can take a minute, as while the speech model loads, and the
-      // person would go on talking to a microphone that has failed.
+      // The worker mostly answers sooner, but can take a minute, as while the
+      // speech model loads, and the person would go on talking to a microphone
+      // that has failed.
       let toldFailure = false;
       if (captureFailure) {
-        const finished = await Promise.race([finishing.then(() => true), lockMayStillCome(captureFailure.atMs).then(() => false)]);
+        const finished = await Promise.race([finishing.then(() => true), lockMayStillCome(started).then(() => false)]);
         assertOutputAllowed(stoppingSessionId);
         if (!finished && !lostWithScreen()) {
           toldFailure = true;

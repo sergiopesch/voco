@@ -626,10 +626,10 @@ confirm its flush within 80 ms, or the recording counts as interrupted. Then:
   front, where keys could land in the wrong place. The worker still recognizes
   all that came before, and VOCO copies what isn't typed, or keeps it in Review.
   Then it notifies "Dictation interrupted", asks you to check the text field and
-  says why. If the worker needs more than half a second after the failure, as it
-  does while the speech model loads, that notification comes first and says that
-  VOCO still works on your words. If VOCO had heard only silence, it doesn't wait
-  for the worker. When the screen locked first, or within half a second after, the
+  says why. If the worker needs more than half a second, as it does while the
+  speech model loads, that notification comes first and says that VOCO still
+  works on your words. If VOCO had heard only silence, it doesn't wait for the
+  worker. When the screen locked first, or within half a second after, the
   lock is why, and VOCO notifies "Dictation stopped" instead.
 
 A press of the shortcut while the person's own Stop still finishes asks for the

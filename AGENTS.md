@@ -1040,8 +1040,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   the microphone also goes as another login or a text console comes to the
   front, and keys sent then could land there. What came before is recognized to
   its end and copied, or kept in Review, and only then is the failure reported.
-  Where that isn't done half a second after the failure, as while the speech
-  model loads, VOCO reports it first and says that the words follow, or the
+  Where recognizing it takes more than half a second, as while the speech model
+  loads, VOCO reports the failure first and says that the words follow, or the
   person goes on talking to a microphone that is gone. Silence alone is not
   waited for.
   The sound server drops audio without a mark, so after `capture-duration-deficit`

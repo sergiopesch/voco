@@ -1358,6 +1358,23 @@ it("ends a dictation whose microphone went with the screen as one that the scree
   }
 });
 
+it("puts the words before the reason where only letting go of the microphone took long", async () => {
+  // As with a sound server that hangs: VOCO gives it three seconds to answer.
+  vi.useFakeTimers();
+  try {
+    const h = harness();
+    const { capture, queue } = await unfinishedRecording(h, "");
+    vi.mocked(h.env.teardownAudioGraph).mockImplementation(async () => { await new Promise(done => setTimeout(done, 3000)); throw new AudioCaptureFlushError(); });
+    vi.mocked(queue.finish).mockImplementation(async () => { await new Promise(done => setTimeout(done, 300)); return { undelivered: " and the rest" }; });
+    capture.onInterrupted("stream-failed");
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(h.current.current.phase).toBe("idle");
+    expect(h.notify.mock.calls).toEqual([lastWords, interrupted]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("takes a screen lock that is reported twice as one", async () => {
   // logind asks for a lock, and then the screen is locked or another login in front.
   vi.useFakeTimers();
