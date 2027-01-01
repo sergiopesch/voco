@@ -73,9 +73,13 @@ setup and pull requests.
   launcher start's popover about 70 ms after it opened. Never tell the two apart by
   the time since VOCO asked for the window: a busy computer took more than a second
   to show it, and a click elsewhere just after it showed is the only loss X11
-  reports. A start that finds the popover open on X11 closes it and goes on: a
-  short press of the shortcut gives the focus back within those 150 ms, and
-  would otherwise only hide the popover. On X11 VOCO presents
+  reports. The shortcut pressed while a VOCO window is open hides that window,
+  starts nothing and says so: VOCO can't know which app the person wants the
+  text in. The popover on X11 is the exception. A grabbed key takes the keyboard
+  from it, whether VOCO or the desktop grabbed it, so the press closes the
+  popover and starts, and the text goes to the app that was in front. A short
+  press gives the focus back within those 150 ms and finds the popover still
+  open, so the start closes it itself. On X11 VOCO presents
   a window with the X server's current time (`window_focus.rs`): the click
   that asked for it, on the launcher or a menu, never reaches VOCO as an X
   event, and GTK left to itself sends the time of the last click in a VOCO
@@ -190,7 +194,12 @@ window that asks for no keyboard: when it has the keyboard as it hides, and
 when the keyboard arrives while it is hidden. GTK writes that zero only when
 focus-on-map changes and a present leaves its own time there, so VOCO writes
 it before each map, and asks for the hidden place again, since a window
-mapped again is placed anew. It does so every time the keyboard arrives:
+mapped again is placed anew. The first map is one of them: Tauri maps a
+visible window as it creates it, so on X11 setup creates VOCO's unmapped and
+maps it once it has said so (`before_first_map`). Mapped by Tauri, it took the
+keyboard for 90 to 460 ms at every start under xfwm4, Marco, Muffin, Metacity,
+KWin, Openbox and Mutter alike, and what the person typed meanwhile was lost.
+The window gives the keyboard back every time it arrives:
 Mutter puts the hidden window next in line behind the window in front, and
 gives it the keyboard whenever that one closes. Never during a dictation,
 which needs the window mapped: a keyboard that arrived then is given back when
@@ -212,8 +221,8 @@ ignores that window's own request after it, so a popover opened next got no
 keyboard and never closed when the person turned away. The full-app
 `launcher` case covers the hand-back at Escape and at the arrivals after it,
 what the window asks for once mapped and that an opening popover stays mapped,
-where no window manager runs and the X server passes the keyboard on, and
-`held-command` the one after a dictation.
+where no window manager runs and the X server passes the keyboard on,
+`held-command` the one after a dictation, and `autostart` the first map.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
@@ -607,7 +616,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   modifiers once more just before Insert, as the portal's keyboard does: one
   that went down under its Shift would make the paste another chord that types
   nothing while VOCO counted the words as typed. Shift then comes back up
-  alone and the paste is refused. VOCO accepts a report only from the
+  alone and the paste is refused. From version 26 it also refuses, at both
+  moments, while the Shell has the keyboard itself (`shellHasKeyboard`): with a
+  menu, a dialog or the overview open, or a window or text being dragged, no app
+  got the keys and the words were lost. Ask who takes the keys, as Mutter does:
+  an actor with the key focus, or with none a modal grab or a drag. Neither
+  `Main.modalCount` nor the stage's grab tells alone: a top bar used from the
+  keyboard isn't modal, and an app's own popup has such a grab and gets the keys.
+  The Shell's own text fields, its search, Alt+F2 and the password prompts, take a
+  paste as an app's do. VOCO asks before the copy, in X11 sessions too, where the
+  Shell's grab took XTEST's keys, and waits up to 3 s (`wait_for_shell`). Then the
+  paste is `no-mutation` with `heldBack` `shell`, the notice says to close what is
+  open, and every later try looks once until the words can go out. The
+  companion answers `modifiers` with `ShellHasKeyboard` then, or, to a VOCO
+  without that method, with a held modifier. VOCO accepts a report only from the
   attached Shell and only for its open request. A refusal, a companion that isn't
   attached, or one without a pending request, sent no Insert: `no-mutation`
   though the clipboard changed, its text pending like any other. No
@@ -771,7 +793,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   bound passes. A paste answered with a modifier held, while another is in flight,
   in the `unlock-dialog` session mode or after the companion is disabled sends
   no key. A modifier pressed under the companion's Shift gets no Insert and a
-  refusal, never a paste reported done that typed nothing. A paste lands after the menu was opened, an item chosen and VOCO's
+  refusal, never a paste reported done that typed nothing. Nor does a paste with
+  VOCO's menu, the calendar, quick settings or the overview open, the top bar
+  focused or the app's text being dragged, and it lands once that is over; the
+  search, Alt+F2 and an app with its own menu open still get one. A paste lands after the menu was opened, an item chosen and VOCO's
   state changed, with the Shell's keyboard focus left on the stage. The application job's GNOME Wayland delivery runs through the
   companion as well as through uinput. CI's snap probe proves the confinement
   the protocol relies on: a strict snap with a session `dbus` slot answers an
@@ -1037,7 +1062,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   in virtual machines, and what was said after a press within that time was lost
   whole. While VOCO ends a recording by itself (`ending`: its limit, a failure,
   a cancel), the first press is the Stop the person didn't know was over, and
-  starts nothing. The screen lock drops a start that waits, and says nothing. So
+  starts nothing. So is the first press within 1.5 s after such an end
+  (`LATE_STOP_MS`, `consumeLateStop`): the person decided on it while VOCO still
+  listened, and taken for a start it opened the microphone they thought they had
+  closed. Either may have been meant as a start all the same, so VOCO notifies
+  "Dictation had already stopped", and the next press starts. Count the 1.5 s
+  from the session's end, when the notice of a failure comes: a frozen sound
+  server took 3 s to that, and a press just after it was still a Stop. Keep the
+  same rule in Rust for a dictation that VOCO's window took with it when it crashed
+  (`takes_late_stop`), where a press would otherwise wait for the next window
+  and start there. That goes only for one that listened: while the last words go
+  out the status doesn't tell VOCO's own end from the person's Stop, whose next
+  press starts. Start dictation in the tray's menu (`tray:start`) is always a
+  start. A start that failed never showed Listening, so the press after it is a
+  new start. The screen lock drops a start that waits, and says nothing. So
   does a Stop that still arrives then: neither menu offers one while VOCO
   finishes, but one may have been chosen just before, and in the snap GNOME's
   remote-access icon has its own. A Stop that ends in a notification refuses it,
@@ -1235,6 +1273,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   fresh, passive evdev ignores the chord and the action toggles through the
   `gnome_panel` backend; otherwise the action is refused and evdev toggles. Release the grab on rejection, disconnect or
   disable; late replies about an earlier grab never act on a newer one.
+  End the lease only with the attachment or when the saved keys change, never
+  because VOCO's window loads: the Shell keeps its grab then and renews the
+  lease up to a second later, and until it did a press at a start, after a
+  window crash or behind Retry reached neither VOCO nor the app.
 - On X11 the shortcut is grabbed on the root window and on every child of it,
   and the actor follows windows as they become children of the root or leave
   it for a frame. A window manager that keeps a modifier key, as Mutter keeps
@@ -1338,7 +1380,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shell's `EnableExtension` where Shell has found the companion, and never
   reports `restart`, which no sign-in would end. Where a policy locks the list
   with the companion on it, setup changes neither list and reports `blocked`,
-  since the Extensions app can't turn it on either. The snap can't
+  since the Extensions app can't turn it on either. Setup never changes GNOME's
+  switch for the extensions a person added (`disable-user-extensions`) either,
+  but GNOME sets it by itself when Shell crashes within a minute after sign-in,
+  and VOCO's shortcut is then dead from the next sign-in. So that `blocked` names
+  the `gsettings` command that undoes it, beside the Extensions app, which Ubuntu
+  doesn't install. It never says that all extensions are off: Ubuntu's own, such
+  as its dock, stay on. The snap can't
   enable extensions, since GNOME's Extensions interface is out of its reach. For
   the snap the companion is optional: setup never asks for it, and Settings offers
   its page on extensions.gnome.org, opened through the portal, as a top-bar meter
