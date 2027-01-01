@@ -6,10 +6,10 @@
     
 
 
-<link rel="preconnect" href="https://images.nvidia.com" crossorigin/>
 
 
-    <link rel="preload" href="https://images.nvidia.com/etc/designs/nvidiaGDC/clientlibs_base/fonts/nvidia-sans/NALA/var/NVIDIASansVF_NALA_W_Wght.woff2" as="font" type="font/woff2" crossorigin/> 
+
+     
 
 
 
@@ -77,26 +77,20 @@
 
 
     
-<script src="/etc.clientlibs/clientlibs/granite/jquery.min.cee8557e8779d371fe722bbcdd3b3eb7.js"></script>
-<script src="/etc.clientlibs/clientlibs/granite/utils.min.4a192b590a2c2926fb000264370c0588.js"></script>
-<script src="/etc.clientlibs/foundation/clientlibs/shared.min.e9d9a3990d7779c2e8e3361187f3d36b.js"></script>
-<script src="/etc.clientlibs/nvidiaweb/clientlibs/clientlib-webfoundation.min.efc0fdf7ab6cfd024ef52932bbdebd3a.js"></script>
+
+
+
+
 
 
 
 
 
 		
-	<script type="text/javascript" src="https://cdn.cookielaw.org/scripttemplates/otSDKStub.js" charset="UTF-8" data-domain-script="3e2b62ff-7ae7-4ac5-87c8-d5949ecafff5" data-document-language="true">	
-	</script>
-	<script>
-        function OptanonWrapper() {	
-            var event = new Event('bannerLoaded');
-            window.dispatchEvent(event);
-        }
-	</script>
+	
+	
     
-        <script type="text/javascript" src="https://images.nvidia.com/aem-dam/Solutions/ot-js/ot-custom.js"></script>
+        
     
 
 
@@ -104,7 +98,7 @@
 
 
 
-<script src="//assets.adobedtm.com/5d4962a43b79/96fada676f0e/launch-95431b44ee81.min.js" data-ot-ignore></script>
+
 
 
 
@@ -120,8 +114,8 @@
 
     
     
-<link rel="stylesheet" href="/etc.clientlibs/nvidiaweb/clientlibs/clientlib-site.min.4bc41d6211db48d6007515e960b1001b.css" type="text/css">
-<link rel="stylesheet" href="/etc.clientlibs/nvidiaweb/clientlibs/clientlib-base.min.8684b0f16f804cac8396aa31fdf033e6.css" type="text/css">
+
+
 
 
 
@@ -137,7 +131,6 @@
 
 
     
-<link rel="stylesheet" href="/etc.clientlibs/nvidiaweb/clientlibs/clientlib-nvgdccart.min.d41d8cd98f00b204e9800998ecf8427e.css" type="text/css">
 
 
 
@@ -150,697 +143,25 @@
 
 
 
-<script type="text/javascript">
-
-var NVIDIAGDC = NVIDIAGDC || {};
-
-;(function ( nvidiaGDC ){
-  
-
-    nvidiaGDC.addProperty = function(obj, name, val){
-        if (!obj && !name){
-            return;
-        }
-        
-        nvidiaGDC[obj] = nvidiaGDC[obj] || {};
-        
-        if(typeof val != "undefined" && val != null){
-            if(!nvidiaGDC[obj].hasOwnProperty(name) || !nvidiaGDC[obj][name]){
-                nvidiaGDC[obj][name] = val;
-            }    
-        }
-    };
 
 
-   nvidiaGDC.addProperty('Accounts', 'LoginPage', 'https://www.nvidia.com/en-us/account/');
-   nvidiaGDC.addProperty('Accounts', 'LoginGatePage', 'https://www.nvidia.com/en-us/account/login-gate/');
-	nvidiaGDC.addProperty('Accounts', 'accountsJarvisSrvcBase', 'https://accounts.nvgs.nvidia.com');
-	nvidiaGDC.addProperty('Accounts', 'accountsJarvisHeaderMagicValue', '');
-	nvidiaGDC.addProperty('Accounts', 'accountsJarvisHeaderCFGRefereID', 'Account Mini-Site');
-	nvidiaGDC.addProperty('apps', 'endpoint', 'https://api-prod.nvidia.com');
-	nvidiaGDC.addProperty('web', 'env', 'p-prod');
-    nvidiaGDC.addProperty('web', 'q1', '');
-    nvidiaGDC.addProperty('web', 'q2', '');
-    nvidiaGDC.addProperty('web', 'q3', '');
-    var genai="";
-    if(genai===""){
-    	genai="true";
-    }
-    nvidiaGDC.addProperty('ai', 'gen', genai);
-
-})(NVIDIAGDC);
-</script>
 
 
 
 
 
     
-<script src="/etc.clientlibs/nvidiaweb/clientlibs/clientlib-preload.min.628b00303a043cfb35e700fd4032c671.js"></script>
 
 
 
 
-<script type="text/javascript">
-
-var nvidiaGDClogqueue = [];
-var nvidiaGDClog = function() {
-    nvidiaGDClogqueue.push(arguments)
-};
-
-;(function ( nvidiaGDC ){
-    
-    nvidiaGDC.SC = nvidiaGDC.SC || {};
-    nvidiaGDC.SC.vars = nvidiaGDC.SC.vars || {};
-    nvidiaGDC.SC.vars.pageTemplate = "/conf/nvidiaweb/settings/wcm/templates/enterprise-template".toLowerCase();
-    
-
-    var nvidiaGDCFunctionQueue = function(){
-                this.queue = [];
-            };
-            nvidiaGDCFunctionQueue.prototype.addToQueue = function(funcItem){
-                nvidiaGDClog("funcqueue/add");
-                nvidiaGDClog(funcItem);
-                this.queue.push(funcItem);
-            };
-            nvidiaGDCFunctionQueue.prototype.clearQueue = function(){
-                this.queue.length = 0;
-            };
-            nvidiaGDCFunctionQueue.prototype.executeQueue = function(){
-
-                var nQueueLength = this.queue.length;
-                var sTargetID,
-                    sMethodName,
-                    aParams,
-                    $targetElement,
-                    fMethod;
-
-                for (var i = 0; i < this.queue.length; i++) {
-                    try {
-                        var funcItem = this.queue[i];
-
-                        if (typeof funcItem === 'object') {
-                            nvidiaGDClog("funcqueue/object: " + funcItem['method']);
-                                sTargetID = funcItem['id'];
-                                sMethodName = funcItem['method'];
-                                aParams = funcItem['params'];
-                                $targetElement = $(document.getElementById(sTargetID));
-                                fMethod = $targetElement[sMethodName];
-
-                            fMethod.apply($targetElement, aParams);
-
-                        } else if (typeof funcItem === 'string' && nvidiaGDC.Func) {
-                            nvidiaGDClog("funcqueue/string: " + funcItem);
-                            if (typeof nvidiaGDC.Func[funcItem] === 'function') {
-                                nvidiaGDC.Func[funcItem].call();
-                            }
-
-                        }
-                    } catch(err) {
-                        if (typeof console == "object") {
-                            nvidiaGDClog("Error running script - " + err + " (Has plugin been included?)");
-                            nvidiaGDClog({
-                                "sTargetID" : sTargetID,
-                                "sMethodName" : sMethodName,
-                                "aParams" : aParams,
-                                "$targetElement" : $targetElement,
-                                "fMethod" : fMethod
-                            });
-                        }
-                    }
-                }
-                this.clearQueue();
-            };
-
-            nvidiaGDC.funcQueue = nvidiaGDC.funcQueue || new nvidiaGDCFunctionQueue();
-     
-})(NVIDIAGDC);
 
 
-</script>
 
 
 
     
-    <script>
-        (() => {
-            let getViewportDimensions = () => {
-                return {
-                    width: Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0),
-                    height: Math.max(document.documentElement.clientHeight || 0, window.clientHeight || 0)
-                }
-            }
-
-            let getViewportType = () => {
-                const viewport = getViewportDimensions();
-                if (viewport.width < 640) {
-                    return 'mobile';
-                } else if (viewport.width >= 640 && viewport.width < 1024) {
-                    return 'tablet';
-                } else if (viewport.width >= 1024 && viewport.width < 1350) {
-                    return 'laptop';
-                } else if (viewport.width >= 1350) {
-                    return 'desktop';
-                }
-            }
-            let currentViewportType = getViewportType();
-
-            window.addEventListener("resize", () => {
-                const oldResolution = currentViewportType;
-                currentViewportType = getViewportType();
-                if (oldResolution !== currentViewportType) {
-                    window.dispatchEvent(new CustomEvent("onNvBreakpointChange", {
-                      detail: {
-                            breakpoint: currentViewportType,
-                            changedFrom: oldResolution,
-                            vw: getViewportDimensions().width,
-                            vh: getViewportDimensions().height
-                        }
-                    }));
-                }
-            });
-
-            // START: Header Height Calculation and Custom Event for Header Height Change
-            
-            let lastTotalHeight = 0;
-            const headerSelectors = [
-                // Below are Common Selectors
-                '.global-nav:not(.pull-up)>.geo-locator', // Geo - Locator
-                '.global-nav:not(.pull-up)>.nav-header', // Main Nav - Desktop
-                '.global-nav:not(.pull-up)>.mobile-nav', // Main Nav - Mobile
-                '.global-nav>#unibrow-container', // Unibrow - Injected via Target
-                '.global-nav>.sub-brand-nav', // Common Sub Brand Nav
-                '.global-nav>.breadcrumb .subnav', // Page Sub Brand Nav
-                '.global-nav>.in-page-nav-outer-container', // In-page Nav
-                '.global-nav>.cmp-verticalnavigation__toc-mobile', // Vertical navigation
-            ];
-
-            // Configuration for MutationObservers.
-            // Add a `debugName` property to help identify which observer is firing.
-            const mutationObserversConfig = [
-              {
-                selector: 'nav.global-nav',
-                debugName: 'Global Navigation Container',
-                options: { attributes: true, attributeFilter: ['class', 'style'], childList: true }
-              },
-              {
-                selector: '.global-nav>.geo-locator',
-                debugName: 'Geo Locator',
-                options: { attributes: true, attributeFilter: ['class', 'style'], childList: true }
-              },
-              {
-                selector: '.global-nav>#unibrow-container',
-                debugName: 'Unibrow Container',
-                options: { attributes: true, attributeFilter: ['class', 'style'], childList: true }
-              }
-            ];
-
-            // Configuration for ResizeObservers.
-            // Add new objects to this array to monitor additional elements for size changes.
-            const resizeObserversConfig = [
-              {
-                selector: '.global-nav>.geo-locator',
-                debugName: 'Geo Locator (ResizeObserver)'
-              }
-            ];
-
-            // ---------------------------------------------------------------------
-            // Utility Functions
-            // ---------------------------------------------------------------------
-
-            /**
-             * Function to calculate the total height of the header elements.
-             * This function loops through the provided header selectors, calculates their height, 
-             * and returns the total sum of these heights.
-             * 
-             * @returns {Number} The total height of all header elements.
-             */
-            const calculateTotalHeight = () => {
-                let totalHeight = 0;
-                    headerSelectors.forEach((headerSelector) => {
-                    const headerHeight = document.querySelector(headerSelector)?.offsetHeight || 0;
-                    totalHeight += headerHeight;
-                });
-                return totalHeight;
-            }
-
-            /**
-             * Updates the header layout by recalculating the total header height,
-             * updating CSS custom properties, and dispatching a custom event if a change occurred.
-             */
-            const updateHeaderLayout = () => {
-              const newTotalHeight = calculateTotalHeight();
-              if (newTotalHeight !== lastTotalHeight) {
-                lastTotalHeight = newTotalHeight;
-                window.dispatchEvent(new CustomEvent("onNvHeaderHeightChange", { detail: newTotalHeight }));
-                document.documentElement.style.setProperty('--nv-header-height', newTotalHeight + 'px');
-              
-                // Calculate pull-up height using either the mobile navigation or desktop navigation
-                // plus the geo-locator height.
-                const mobileNavHeight = 
-                  document.querySelector('.global-nav>.mobile-nav')?.offsetHeight ||
-                  document.querySelector('.global-nav>.nav-header')?.offsetHeight || 0;
-                const geoLocatorHeight = document.querySelector('.global-nav>.geo-locator')?.offsetHeight || 0;
-                const pullUpHeight = mobileNavHeight + geoLocatorHeight;
-                document.documentElement.style.setProperty('--nv-global-nav-pull-up', pullUpHeight + 'px');
-              }
-            };
-
-            /**
-            * Attaches a MutationObserver to the given element using the specified options.
-            *
-            * @param {HTMLElement} element - The DOM element to observe.
-            * @param {Object} options - Options for the MutationObserver.
-            * @param {String} debugName - A name to identify this observer in logs.
-            */
-            const attachMutationObserver = (element, options, debugName = 'Unknown MutationObserver') => {
-              if (!element) return;
-              const observer = new MutationObserver((mutationsList) => {
-                updateHeaderLayout();
-              });
-              observer.observe(element, options);
-            };
-          
-            /**
-             * Attaches a ResizeObserver to the given element.
-             *
-             * @param {HTMLElement} element - The DOM element to observe for size changes.
-             * @param {String} debugName - A name to identify this observer in logs.
-             */
-            const attachResizeObserver = (element, debugName = 'Unknown ResizeObserver') => {
-              if (!element || !window.ResizeObserver) return;
-              const resizeObserver = new ResizeObserver((entries) => {
-                updateHeaderLayout();
-              });
-              resizeObserver.observe(element);
-            };
-          
-            // ---------------------------------------------------------------------
-            // Observer Initialization Functions
-            // ---------------------------------------------------------------------
-          
-            /**
-             * Initializes and attaches MutationObservers for all configured elements.
-             */
-            const setMutationObservers = () => {
-              mutationObserversConfig.forEach(config => {
-                const element = document.querySelector(config.selector);
-                attachMutationObserver(element, config.options, config.debugName);
-              });
-            };
-          
-            /**
-             * Initializes and attaches ResizeObservers for all configured elements.
-             */
-            const setResizeObservers = () => {
-              resizeObserversConfig.forEach(config => {
-                const element = document.querySelector(config.selector);
-                attachResizeObserver(element, config.debugName);
-              });
-            };
-              
-            /**
-             * Main function to set up all header observers—both MutationObservers and ResizeObservers.
-             * Calling window.setHeaderObservers() will initialize and attach all observers.
-             */
-            window.setHeaderObservers = () => {
-              setMutationObservers();
-              setResizeObservers();
-              // Perform an initial update to ensure proper header layout on load.
-              updateHeaderLayout();
-            };
-            
-            /**
-             * Function to get the current total height of all header elements.
-             * This function returns the total header height by retrieving --nv-header-height value.
-             * 
-             * @returns {Number} The current total height of all header elements.
-             */
-            window.getHeaderHeight = () => {
-                const rootStyles = getComputedStyle(document.documentElement);
-                const headerHeight = rootStyles.getPropertyValue('--nv-header-height').trim();
-                return parseFloat(headerHeight);
-            };
-            
-            // END: Header Height Calculation and Custom Event for Header Height Change
-
-            // START: setContainerHeight
-            /* 
-                setContainerHeight sets the height of nv-container image or video.
-                This is included in head section to improve the page performance
-            */
-            
-            const containerWithFitBgEnabled = [];
-            window.setContainerHeight = (containerID) => {
-                var element = document.getElementById(containerID);
-                var disableMidgroundImgAutoHeight = null;
-                var disableVideoAutoHeight = null;
-                if (element.classList.contains('v1-1')) {
-                    disableMidgroundImgAutoHeight = 'true';
-                    disableVideoAutoHeight = 'true';
-                }
-                var vpWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
-                var imageContainer = element.querySelector('.nv-img-as-bg');
-                var videoContainer = element.querySelector('.nv-video-as-bg');
-                var image = element.querySelector('#image-' + containerID);
-                var video = element.querySelector('#video-' + containerID);
-                disableMidgroundImgAutoHeight = disableMidgroundImgAutoHeight || element.getAttribute('data-cmp-disableMidgroundAutoHeight');
-                disableVideoAutoHeight = disableVideoAutoHeight || element.getAttribute('data-cmp-disableVideoAutoHeight');
-                if (!image && !video) {
-                    return;
-                }
-                if (!containerWithFitBgEnabled.includes(containerID)
-                    && (imageContainer?.classList.contains('t-img-fit')
-                    || imageContainer?.classList.contains('p-img-fit')
-                    || imageContainer?.classList.contains('t-image-fit-contain')
-                    || imageContainer?.classList.contains('t-image-fit-cover')
-                    || imageContainer?.classList.contains('p-image-fit-contain')
-                    || imageContainer?.classList.contains('p-image-fit-cover')
-                    || videoContainer?.classList.contains('t-video-fit')
-                    || videoContainer?.classList.contains('p-video-fit')
-                    || videoContainer?.classList.contains('t-video-fit-contain')
-                    || videoContainer?.classList.contains('t-video-fit-cover')
-                    || videoContainer?.classList.contains('p-video-fit-contain')
-                    || videoContainer?.classList.contains('p-video-fit-cover'))) {
-                        containerWithFitBgEnabled.push(containerID);
-                }
-                if (image && !image.classList.contains('hide')) {
-                    var imgHeight = image.naturalHeight;
-                    var imgRenderedHeight = image.height;
-                    var childElement = imageContainer;
-                    if (imgHeight === 1 || imgRenderedHeight === 1) {
-                        return;
-                    }
-                }
-                if (video && !video.classList.contains('hide') && video.children.length > 0) {
-                    var videoHeight = video.videoHeight;
-                    var videoRenderedHeight = video.getBoundingClientRect().height;
-                    var childElement = videoContainer;
-                }
-
-                element.style.height = null;
-                if (childElement) childElement.style.height = null;
-
-                const isMobileViewport = vpWidth < 640;
-                const isTabletViewport = vpWidth >= 640 && vpWidth < 1024;
-
-                if (isMobileViewport) {
-                    if (imageContainer?.classList.contains('p-image-c-top') || imageContainer?.classList.contains('p-image-c-bottom')) {
-                        disableMidgroundImgAutoHeight = 'false';
-                    }
-                    if (videoContainer?.classList.contains('p-video-c-top') || videoContainer?.classList.contains('p-video-c-bottom')) {
-                        disableVideoAutoHeight = 'false';
-                    }
-                }
-
-                if (isTabletViewport) {
-                    if (imageContainer?.classList.contains('t-image-c-top') || imageContainer?.classList.contains('t-image-c-bottom')) {
-                        disableMidgroundImgAutoHeight = 'false';
-                    }
-                    if (videoContainer?.classList.contains('t-video-c-top') || videoContainer?.classList.contains('t-video-c-bottom')) {
-                        disableVideoAutoHeight = 'false';
-                    }   
-                }
-
-                if (videoHeight !== undefined && videoHeight != 1 && videoHeight !== 0 && disableVideoAutoHeight  !== 'true') {
-                    const pVideoCTop = childElement.classList.contains('p-video-c-top');
-                    const pVideoCBottom = childElement.classList.contains('p-video-c-bottom');
-                    const pVideoFit = childElement.classList.contains('p-video-fit');
-
-                    const tVideoCTop = childElement.classList.contains('t-video-c-top');
-                    const tVideoCBottom = childElement.classList.contains('t-video-c-bottom');
-                    const tVideoFit = childElement.classList.contains('t-video-fit');
-
-                    let setChildHeight = false;
-                    let height = videoHeight;
-
-                    if (isMobileViewport && (pVideoCTop || pVideoCBottom || pVideoFit)) {
-                      setChildHeight = pVideoCTop || pVideoCBottom;
-                      height = pVideoFit ? videoRenderedHeight : videoHeight;
-                    } else if (isTabletViewport && (tVideoCTop || tVideoCBottom || tVideoFit)) {
-                      setChildHeight = tVideoCTop || tVideoCBottom;
-                      height = tVideoFit ? videoRenderedHeight : videoHeight;
-                    }
-                    
-                    setChildHeight ? (childElement.style.height = height + 'px') : (element.style.height = height + 'px');
-                }
-                else if (imgHeight !== undefined && imgHeight != 1 && disableMidgroundImgAutoHeight !== 'true') {
-                    const pImageCTop = childElement.classList.contains('p-image-c-top');
-                    const pImageCBottom = childElement.classList.contains('p-image-c-bottom');
-                    const pImgFit = childElement.classList.contains('p-img-fit');
-
-                    const tImageCTop = childElement.classList.contains('t-image-c-top');
-                    const tImageCBottom = childElement.classList.contains('t-image-c-bottom');
-                    const tImgFit = childElement.classList.contains('t-img-fit');
-
-                    let height = imgHeight;
-                    let setChildHeight = false;
-
-                    if (isMobileViewport && (pImageCTop || pImageCBottom || pImgFit)) {
-                      height = imgRenderedHeight;
-                      setChildHeight = pImageCTop || pImageCBottom;
-                    } else if (isTabletViewport && (tImageCTop || tImageCBottom || tImgFit)) {
-                      height = imgRenderedHeight;
-                      setChildHeight = tImageCTop || tImageCBottom;
-                    }
-
-                    setChildHeight ? (childElement.style.height = height + 'px') : (element.style.height = height + 'px');
-                } else if (video?.hasAttribute('poster') && disableVideoAutoHeight !== 'true') {
-                    element.style.height = videoRenderedHeight + 'px';
-                }
-
-                // If container is authored inside carousel - adjust height as per first container height 
-                var nvContainer = element.parentNode,
-                    nvContainerParent = nvContainer?.parentNode,
-                    isCarouselSlide = nvContainerParent?.classList.contains('cmp-carousel__item') || false;
-                if (isCarouselSlide) {
-                    var carouselSlideId = nvContainerParent.getAttribute('id'),
-                        carouselId = carouselSlideId.match(/(.*)-item-(.*)-tabpanel/)[1],
-                        firstSlide = document.querySelector('#' + carouselId + ' [data-cmp-slide-no="1"]'),
-                        firstSlideImageHeight = firstSlide?.querySelector('.nv-img-as-bg')?.style.height,
-                        firstSlideVideoHeight = firstSlide?.querySelector('.nv-video-as-bg')?.style.height,
-                        containerImg = nvContainer.querySelector('.nv-img-as-bg'),
-                        containerVideo = nvContainer.querySelector('.nv-video-as-bg');
-
-                    if (firstSlideImageHeight && containerImg) containerImg.style.height = firstSlideImageHeight;
-                    if (firstSlideVideoHeight && containerVideo) containerVideo.style.height = firstSlideVideoHeight;
-                }
-            }
-
-            window.addEventListener('onNvBreakpointChange', (e) => {
-                document.querySelectorAll('[data-cmp-is="nv-container"]').forEach((container) => {
-                    const containerId = container.getAttribute('id');
-                    window.initBuildVideo(containerId);
-                    window.initLazyLoadingImages(containerId);
-                    window.setContainerHeight(containerId);
-                });
-            });
-
-            // Call setContainerHeight for containers with Fit Image Background or Fit Video Background is Enabled
-            // Fit Image / Video Background is applicabled only for Mobile & Tablet viewports
-            window.addEventListener('resize', (e) => {
-                if (containerWithFitBgEnabled.length > 0) {
-                    const vpWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
-                    if (vpWidth <= 1023) {
-                        containerWithFitBgEnabled.forEach(containerId => window.setContainerHeight(containerId));
-                    }
-                }
-            });
-            // END: setContainerHeight
-
-            // Variables
-            let videoSources = {};
-
-            /**
-             * @breif Accepts components JSON data to build source elements for each device type
-             * @param Object videoSource 
-             */
-            let buildSources = (videoSource) => {
-                for (const viewport in videoSource) {
-                    const fragment = createSrcFragment(videoSource[viewport]);
-                    videoSources[viewport] = fragment;
-                }
-            }
-
-            /**
-             * @breif Creats document fragment that contain maximum of upto 3 <source> tags (webm, mp4, ogg)
-             * @param {*} videos - Array of objects with type and src properties
-             * @returns DocumentFragment with maximum of upto 3 <source> tags
-             */
-            let createSrcFragment = (videos) => {
-                const fragment = new DocumentFragment();
-                const videoWebm = videos.find((src) => src.type === 'video/webm');
-                const videoMp4 = videos.find((src) => src.type === 'video/mp4');
-                const videoOgg = videos.find((src) => src.type === 'video/ogg');
-                if (videoWebm && videoWebm.src && videoWebm.type) {
-                    fragment.appendChild(createSource(videoWebm));
-                }
-                if (videoMp4 && videoMp4.src && videoMp4.type) {
-                    fragment.appendChild(createSource(videoMp4));
-                }
-                if (videoOgg && videoOgg.src && videoOgg.type) {
-                    fragment.appendChild(createSource(videoOgg));
-                }
-                return fragment;
-            }
-
-            /**
-             * @breif Creates source element
-             * @param {*} videos - Object with type and src properties
-             * @returns HTMLElement <source>
-             */
-            let createSource = (video) => {
-                const source = document.createElement('source');
-                source.setAttribute('src', video.src);
-                source.setAttribute('type', video.type);
-                return source;
-            }
-
-            /**
-             * Adds source elments to video and trigger play
-             * @param {*} videoEle 
-             * @param {*} videoSources 
-             */
-            let loadVideo = (videoEle, videoSources) => {
-                videoEle.classList.remove('hide');
-                videoEle.appendChild(videoSources);
-            }
-
-            let initLazyLoadingVideo = (containerId) => {
-                //Select all videos that have lazy loading enabled
-                const container = document.getElementById(containerId);
-                const videoTarget = container.querySelector('video[data-nv-lazyload]');
-            
-                if (videoTarget) {
-                    //Intersection Observer Callback Function
-                    const loadVideo = (entries, observer) => {
-                        const [entry] = entries;
-                        if (!entry.isIntersecting) {
-                            return;
-                        }
-                        entry.target.play();
-                    
-                        videoTarget.removeAttribute('data-nv-lazyload');
-                    
-                        observer.unobserve(entry.target);
-                    };
-                
-                    const videoObserver = new IntersectionObserver(loadVideo, {
-                        root: null,
-                        rootMargin: "300px"
-                    })
-                
-                    // Set the Videos to be observed
-                    videoObserver.observe(videoTarget);
-                
-                }
-            }
-
-            /**
-             * @breif Build <source> and append to <video>. Handles changing video source by screen size.
-             */
-            window.initBuildVideo = (containerId) => {
-                const container = document.getElementById(containerId);
-                const video = container.querySelector('.nv-video-load-src>video');
-                if (video) {
-                    const videoSource = JSON.parse(video.dataset.videoSource);
-                    let screen = document.documentElement.clientWidth || document.body.clientWidth;
-                    buildSources(videoSource);
-                
-                    if (Object.keys(videoSources).length > 0) {
-                        while (video.firstChild) {
-                            video.removeChild(video.lastChild);
-                        }
-                        if (screen < 640) {
-                            if (videoSources.mobile) loadVideo(video, videoSources.mobile);
-                            else video.classList.add('hide');
-                        } else if (screen >= 640 && screen < 1024) {
-                            if (videoSources.tablet) loadVideo(video, videoSources.tablet);
-                            else video.classList.add('hide');
-                        } else if (screen >= 1024 && screen < 1350) {
-                            if (videoSources.laptop) loadVideo(video, videoSources.laptop);
-                            else video.classList.add('hide');
-                        } else if (screen >= 1350) {
-                            if (videoSources.desktop) loadVideo(video, videoSources.desktop);
-                            else video.classList.add('hide');
-                        }
-                    }
-
-                    if (video.hasAttribute('poster')) {
-                        window.setContainerHeight(containerId);
-                    }
-                
-                    video.onloadeddata = function() {
-                        window.setContainerHeight(containerId);
-                        video.play();
-                    }
-                    video.onended = () => {
-                        if (!video.hasAttribute('loop')) {
-                            video.classList.add('hide');
-                            window.setContainerHeight(containerId);
-                        }
-                    }
-                
-                    if (video.hasAttribute('data-nv-lazyload')) {
-                        initLazyLoadingVideo(containerId);
-                    } else {
-                        video.load();
-                    }
-                
-                    video.classList.remove('nv-video-load-src');
-                    video.classList.add('nv-video-src-loaded');
-                }
-            }
-
-            window.initLazyLoadingImages = (containerId) => {
-                //Select all images that have lazy loading enabled
-                const container = document.getElementById(containerId);
-                const picture = container.querySelector('picture[data-nv-lazyload]');
-                if (picture) {
-                    const imageTarget = picture.querySelector('img');
-                
-                    //Intersection Observer Callback Function
-                    const loadImage = (entries, observer) => {
-                        const [entry] = entries;
-                        if (!entry.isIntersecting) {
-                            return;
-                        }
-                    
-                        const picture = entry.target.parentNode,
-                            srcsetMobile = picture.getAttribute('data-srcset-mobile'),
-                            srcsetTablet = picture.getAttribute('data-srcset-tablet'),
-                            srcsetLaptop = picture.getAttribute('data-srcset-laptop'),
-                            srcsetDesktop = picture.getAttribute('data-srcset-desktop');
-                        picture.querySelector('source[data-source-mobile]').srcset = srcsetMobile;
-                        picture.querySelector('source[data-source-tablet]').srcset = srcsetTablet;
-                        picture.querySelector('source[data-source-laptop]').srcset = srcsetLaptop;
-                        picture.querySelector('source[data-source-desktop]').srcset = srcsetDesktop;
-                        picture.querySelector('img').src = srcsetDesktop.split(',')[0];
-                        picture.querySelector('img').srcset = srcsetDesktop.split(',')[1];
-                    
-                        if (imageTarget.closest('.nv-img-as-bg')) {
-                            imageTarget.onload = function() {
-                                window.setContainerHeight(containerId);
-                            }
-                        }
-                    
-                        picture.removeAttribute('data-nv-lazyload');
-                    
-                        observer.unobserve(entry.target);
-                    };
-                
-                    const imageObserver = new IntersectionObserver(loadImage, {
-                        root: null,
-                        rootMargin: "300px"
-                    });
-                
-                    // Set the Images to be observed
-                    imageObserver.observe(imageTarget);
-                
-                }
-            };
-        })();
-    </script>
+    
 
 
 
@@ -1471,258 +792,7 @@ body.v4_design.base_v4 .navigation .global-nav .nav-header-container .nav-tools-
 </div>
 
 
-<script type="text/javascript">
-    (() => {
-      const countrySelector = document.querySelector('#country-selector');
-      const GEO_LOCATOR_COOKIE_NAME = 'geo_locator';
-      const DISMISSAL_DAYS = 7;
-      
-      // Get cookie value by name
-      const getCookie = (name) => {
-        const value = `; ${document.cookie}`;
-        const parts = value.split(`; ${name}=`);
-        return parts.length === 2 ? parts.pop().split(";").shift() : null;
-      };
-      
-      // Set cookie with expiration and domain
-      const setCookie = (name, value, days) => {
-        const date = new Date();
-        date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
-        const expires = `expires=${date.toUTCString()}`;
-        document.cookie = `${name}=${value};${expires};domain=.nvidia.com;path=/`;
-      };
-      
-      // Get geo locator cookie data
-      const getGeoLocatorCookie = () => {
-        const cookieValue = getCookie(GEO_LOCATOR_COOKIE_NAME);
-        if (!cookieValue) return null;
-        try {
-          return JSON.parse(cookieValue);
-        } catch (e) {
-          return null;
-        }
-      };
-      
-      // Set geo locator cookie data
-      const setGeoLocatorCookie = (data) => {
-        setCookie(GEO_LOCATOR_COOKIE_NAME, JSON.stringify(data), DISMISSAL_DAYS);
-      };
-      
-      // Check if Geo Locator was dismissed
-      const isDismissed = () => {
-        const cookieData = getGeoLocatorCookie();
-        return cookieData && cookieData.dismissed === true;
-      };
-      
-      // Set dismissal status
-      const setDismissed = () => {
-        const existingData = getGeoLocatorCookie() || {};
-        const updatedData = {
-          ...existingData,
-          dismissed: true,
-          dismissedAt: new Date().toISOString()
-        };
-        setGeoLocatorCookie(updatedData);
-      };
-    
-      // Update select option values based on <link rel="alternate"> in head.
-      const updateOptionValuesFromHead = () => {
-        const alternateLinks = document.querySelectorAll('head link[rel="alternate"][hreflang][href]');
-        if (!alternateLinks.length) return;
-        if (!countrySelector) return;
-        Array.from(countrySelector.options).forEach(option => {
-          const optCountry = option.getAttribute('data-country');
-          if (!optCountry) return;
-          alternateLinks.forEach(link => {
-            const hreflang = link.getAttribute('hreflang');
-            if (hreflang && hreflang.includes('-') && hreflang.toLowerCase().endsWith(`-${optCountry.toLowerCase()}`)) {
-              option.value = link.getAttribute('href');
-            }
-          });
-        });
-      };
-    
-      // Fetch translations from the GraphQL endpoint.
-      const fetchTranslations = () => 
-        fetch('/graphql/execute.json/geo-locator/translations')
-          .then(response => response.json())
-          .then(data => data.data.geoLocatorList.items)
-          .catch(err => {
-            console.error('Error fetching translations:', err);
-            return [];
-          });
-      
-      // Check current path against master.disableGeoLocRegExps
-      const matchesDisableByRegex = (translations) => {
-        const master = translations.find(item => item._variation === 'master');
-        if (!master || !Array.isArray(master.disableGeoLocRegExps)) return false;
 
-        const path = window.location.pathname;
-        return master.disableGeoLocRegExps.some(pattern => {
-          try {
-            const rx = new RegExp(pattern);
-            return rx.test(path);
-          } catch (err) {
-            console.error('Invalid regex in disableGeoLocRegExps:', pattern, err);
-            return false;
-          }
-        });
-      };
-
-      const getUserGeoLocatorFlag = (translations, userRegion) => {
-        const t = translations.find(item => {
-          if (item._variation.includes('-')) {
-            const regionPart = item._variation.split('-')[1].toUpperCase();
-            return regionPart === userRegion.toUpperCase();
-          }
-          return false;
-        });
-        return t?.disableGeoLocatorUserRegion;
-      };
-
-      const getGeoLocatorFlag = (translations, pageRegion) => {
-        const translation = translations.find(item => {
-          if (item._variation.includes('-')) {
-            const variantRegion = item._variation.split('-')[1].toUpperCase();
-            return variantRegion === pageRegion.toUpperCase();
-          }
-          return false;
-        });
-        return translation?.disableGeoLocatorPageRegion;
-      };
-    
-      // Select the correct translation by comparing last two characters of _variation with userRegion.
-      const getTranslation = (translations, userRegion) => {
-        let translation = translations.find(item => {
-          if (item._variation.includes('-')) {
-            const variantRegion = item._variation.split('-')[1].toUpperCase();
-            return variantRegion === userRegion.toUpperCase();
-          }
-          return false;
-        });
-        return translation || translations.find(item => item._variation.toLowerCase() === 'master');
-      };
-    
-      // Update the Geo Locator with the fetched translation and update UI.
-      const updateGeoLocator = (translation, userRegion, lookupKey) => {
-        if (!translation || translation?.disableGeoLocatorPageRegionFlag) return;
-        
-        // Check if Geo Locator was dismissed
-        if (isDismissed()) {
-          console.log('Geo Locator was dismissed by user. Will not show for 7 days.');
-          return;
-        }
-        
-        const geoLocator = document.querySelector('.geo-locator');
-        if (!geoLocator) return;
-        
-        // Update the message text
-        const geoLocatorText = geoLocator.querySelector('.geo-locator-text > p');
-        if (geoLocatorText && translation.geoLocatorMessage) {
-          geoLocatorText.textContent = translation.geoLocatorMessage.plaintext;
-        }
-        
-        // Update the Continue button text
-        const continueButton = geoLocator.querySelector('.geo-locator-cta .btn-content');
-        if (continueButton) {
-          continueButton.textContent = translation.continue;
-        }
-        
-        // Update the country dropdown selection to match the user's region
-        if (countrySelector) {
-          // Use lookupKey if provided (for special cases like BE), otherwise use userRegion
-          const countryKey = lookupKey || userRegion.toLowerCase();
-          const optionToSelect = countrySelector.querySelector(`option[data-country="${countryKey}"]`);
-          if (optionToSelect) {
-            optionToSelect.selected = true;
-            // Also update the Continue button's URL based on the selected option
-            if (continueButton) {
-              continueButton.href = optionToSelect.value;
-            }
-          }
-        }
-        
-        // Remove the hide class to display the Geo Locator
-        geoLocator.classList.remove('hide');
-      };
-    
-      // Retrieve user's region from the cookie and page region from the xml:lang attribute.
-      const userRegion = getCookie("c_code");
-      const pageLocale = document.documentElement.getAttribute("xml:lang");
-      let pageRegion = null;
-      if (pageLocale) {
-        const parts = pageLocale.split("-");
-        if (parts.length > 1) pageRegion = parts[1].toUpperCase();
-      }
-    
-      // Only proceed if both userRegion and pageRegion exist and they differ.
-      if (userRegion && pageRegion && userRegion.toUpperCase() !== pageRegion) {
-        // Special case: Skip Geo Locator for Canadian visitors on en-us pages to prevent infinite loop
-        if (userRegion.toUpperCase() === 'CA' && pageLocale && pageLocale.toLowerCase() === 'en-us') {
-          console.log('Skipping Geo Locator for Canadian visitors on en-us locale to prevent infinite loop.');
-          return;
-        }
-        
-        // Special case: Skip Geo Locator for Latin American visitors on es-la pages to prevent infinite loop
-        const latinAmericanCountries = ['MX', 'CO', 'AR', 'PE', 'CL'];
-        if (latinAmericanCountries.includes(userRegion.toUpperCase()) && pageLocale && pageLocale.toLowerCase() === 'es-la') {
-          console.log(`Skipping Geo Locator for ${userRegion} visitors on es-la locale to prevent infinite loop.`);
-          return;
-        }
-        
-        // map BE to be-fr, otherwise use raw
-        let lookupKey = userRegion.toLowerCase();
-        if (lookupKey === 'be') lookupKey = 'be-fr';
-
-        // if there's no matching dropdown entry, bail out
-        const userOption = countrySelector.querySelector(`option[data-country="${lookupKey}"]`);
-        // If we don't have a matching dropdown option, skip showing the Geo Locator
-        if (!userOption) return;
-
-        updateOptionValuesFromHead();
-        fetchTranslations().then(translations => {
-          if (matchesDisableByRegex(translations)) {
-            console.log('Page path matches disableGeoLocRegExps, skipping Geo Locator.');
-            return;
-          }
-          const pageFlag = getGeoLocatorFlag(translations, pageRegion);
-          const userFlag = getUserGeoLocatorFlag(translations, userRegion);
-
-          // only show if neither the page‐region nor the user‐region flag is set
-          if (!pageFlag && !userFlag) {
-            const translation = getTranslation(translations, userRegion);
-            updateGeoLocator(translation, userRegion, lookupKey);
-          }
-        });
-    
-        // Update Continue button URL on dropdown change.
-        if (countrySelector) {
-          countrySelector.addEventListener('change', (e) => {
-            const selectedUrl = e.target.value;
-            const continueButton = document.querySelector('.geo-locator-cta .btn-content');
-            if (continueButton) continueButton.href = selectedUrl;
-          });
-        }
-    
-        // Close button hides the Geo Locator.
-        const closeButton = document.querySelector('.geo-locator .close-button');
-        if (closeButton) {
-          closeButton.addEventListener('click', () => {
-            const geoLocator = document.querySelector('.geo-locator');
-            if (geoLocator) {
-              geoLocator.classList.add('hide');
-              // Set dismissal cookie when user closes the Geo Locator
-              setDismissed();
-              console.log('Geo Locator dismissed. Will not show for 7 days.');
-            }
-          });
-        }
-      } else {
-        // If there's no mismatch, do nothing or log as needed.
-        console.log("User region and page region match, or data is missing. Geo Locator will not be shown.");
-      }
-    })();
-</script>
 
 
 	<!-- Geo Locator Ends -->
@@ -5940,34 +5010,8 @@ body.v4_design.base_v4 .navigation .global-nav .nav-header-container .nav-tools-
       </div>
     </div>
   </div>
-	<script src="/assets/account-wrapper/starfleet.js" id="starfleet-script"></script>
-	<script>	
-	 	if(false){
-			var searchPath = document.getElementById("search-path");
-			searchPath.value = window.location.pathname;
-     	}
-	    NVIDIAGDC.funcQueue.addToQueue({ 
-	        id : "meganavigation8dfd7aa1_956c_4350_8994_4fc7aae890d5",
-	        method : "navigation-megamenu",
-	        params : [{
-	            globalSite:false,
-	            breadCrumbAdded: false,
-	            enableSearchLibrary: false,
-	            isSolr:false,
-	            searchOptions: {
-	                destination: "https://www.nvidia.com/en-us/search/",
-	                apiUrl: "https://api-prod.nvidia.com/search/graphql",
-	                triggerId: 'nvidia-search-box-link',
-	                referenceId: 'nvidia-search-box-link'
-	              }
-	            }]
-	    });
-	    
-	    NVIDIAGDC.isBrandPage = true;
-		NVIDIAGDC.isMegaMenu = true;
-		NVIDIAGDC.disableOldBrandNav = false;
-		window.setHeaderObservers();
-	</script>
+	
+	
 
 </nav>
 
@@ -6391,7 +5435,7 @@ ol > li::before {
     	
 		
 
-    <div> <script>$(".in-page-nav-outer-container .in-page-nav-displayed-list li a[href='#agreements']").attr("href", "https://www.nvidia.com/en-us/agreements/")</script> 
+    <div>  
 <style>
 .in-page-nav-outer-container {
     margin-top: 44px;
@@ -6715,13 +5759,7 @@ html[style*="--nv-header-height: 0px;"] .root.responsivegrid {
         right:15px;
     } 
 </style>
-<script>
-$(document).ready(function(){
-    $('.image-credit').each(function(){
-        var imageOuter = $(this).parent().parent().prev().children('.image-container').append(this);
-    })
-})
-</script>
+
 
 <style>
 .navigation .global-nav .desktop-nav .nav-header-container #tab4-nv-level2-tab8:checked~.menu3-container .nv-level3-tab8 {
@@ -6772,24 +5810,9 @@ $(document).ready(function(){
 </style>
 
 
-	<script src="/content/dam/en-zz/Solutions/librarian/bundle-search-prod-pub-v3.1.js" defer></script>
+	
 <div id="librarian-search"></div>
-<script defer>
-window.addEventListener('load', () => {
-    LIBRARIAN.Home.mount({
-                elementId: 'librarian-search',
-                searchPage: false,
-                placeholder:'',
-                site : 'https://www.nvidia.com',
-                generateSummary: false,
-                page:"",  
-                searchRedirectPath: '',
-                preSelectedFilters: '',
-                retainFilters: false,
-                suggestedSearchPills: []
-	})
-});
-</script>
+
 
 
 </div>
@@ -6802,8 +5825,8 @@ window.addEventListener('load', () => {
             
     
     
-<script src="/etc.clientlibs/nvidiaweb/clientlibs/clientlib-site.min.7ad58d8af30ad7b8ec09ea3fb3d0d437.js"></script>
-<script src="/etc.clientlibs/nvidiaweb/clientlibs/clientlib-base.min.c615b422b69815dda8c5379a2b245500.js"></script>
+
+
 
 
 
@@ -6816,13 +5839,7 @@ window.addEventListener('load', () => {
 
 	
 	
-	<script type="text/javascript">
-		NVIDIAGDC.funcQueue.executeQueue();
-		//DTM code Execution
-		//if(typeof _satellite !== "undefined"){
-		//	_satellite.pageBottom();
-		//}	
-	</script>
+	
 	
 	
 
@@ -6833,164 +5850,10 @@ window.addEventListener('load', () => {
 				<div id="cs-end"></div>
 			</div>
 		</div>
-		<script type="text/javascript" src="/content/dam/en-zz/Solutions/country-selector/countrySelector.js"></script>
+		
 	
 	
-	<script>
-		$(function(){
-			$(window).bind('load', function(){
-				var ubContainer="";
-				if(typeof t_ubContainer !== 'undefined' && t_ubContainer.length>0){
-					ubContainer = t_ubContainer;
-					var cookieKey = "";
-					if(typeof t_cookieKey !== 'undefined' && t_cookieKey.length>0){
-						cookieKey = t_cookieKey
-					}
-					var ubcookie = "";
-					if(cookieKey.length>0){
-						ubcookie = Cookies.get(cookieKey)!=='undefined'?Cookies.get(cookieKey):"";
-					} else {
-						ubcookie = "";
-					}
-					// var ubcookie = Cookies.get(cookieKey);
-					var isCookie = typeof ubcookie !== 'undefined'?ubcookie:"";
-					if(!isCookie){
-						if(isCookie.length<1){
-							if ($('#unibrow-container').length >0){
-								$('#unibrow-container').removeClass('hide-unibrow');
-								$('#unibrow-container').append(ubContainer);
-
-								// Marquee initialization (only when .unibrow-marquee class is present)
-								if ($('#unibrow-style.unibrow-marquee').length > 0) {
-									// Apply configurable scroll speed from API variable
-									var scrollSpeed = 15;
-									if (typeof t_ubScrollSpeed !== 'undefined' && !isNaN(t_ubScrollSpeed)) {
-										scrollSpeed = t_ubScrollSpeed;
-									}
-									document.documentElement.style.setProperty('--unibrow-scroll-speed', scrollSpeed + 's');
-
-									// Clone text twice (3 copies total) for seamless continuous scroll
-									var $track = $('.unibrow-scroll-track');
-									if ($track.length > 0) {
-										var $original = $track.find('.unibrow-scroll-text');
-										var $clone1 = $original.clone().attr('aria-hidden', 'true');
-										var $clone2 = $original.clone().attr('aria-hidden', 'true');
-										$track.append($clone1).append($clone2);
-									}
-								}
-
-								if ($(".sub-brand-nav").length >0){
-									$(".sub-brand-nav").addClass('unibrow-top');
-								}
-								var ubsc = $(window).width();
-								if(ubsc < NVIDIAGDC.tabletBreakpoint){
-									var ml = $('#unibrow-container'),
-									mcurHeight = ml.height(),
-									mautoHeight = ml.css('height', 'auto').height();
-									ml.height(mcurHeight).css('height', mautoHeight+10+'px');
-								} else if(ubsc==NVIDIAGDC.desktopBreakpoint-1){
-									var el = $('#unibrow-container'),
-									tbcurHeight = el.height(),
-									tbautoHeight = el.css('height', 'auto').height();
-									el.height(tbcurHeight).css('height', tbautoHeight+11+'px');
-								} else if(ubsc > NVIDIAGDC.tabletBreakpoint && ubsc < NVIDIAGDC.desktopBreakpoint){
-									var ml = $('#unibrow-container'),
-									tcurHeight = ml.height(),
-									tautoHeight = ml.css('height', 'auto').height();
-									ml.height(tcurHeight).css('height', tautoHeight+10+'px');
-								} else {
-									var el = $('#unibrow-container'),
-									curHeight = el.height(),
-									autoHeight = el.css('height', 'auto').height();
-									el.height(curHeight).css('height', autoHeight+11+'px');
-								}
-								
-								// Trigger custom event when unibrow is loaded
-								if ($('#unibrow-container').height() > 0) {
-									window.dispatchEvent(new CustomEvent("nvOnUnibrowLoaded"));
-								}
-
-								if($(".unibrow-close").length >0){
-									$( ".unibrow-close" ).click(function(e) {
-										e.preventDefault();
-										//$(".unibrow-top").animate({'marginTop': '0px'}, { duration: animationCloseTime, queue: false });
-										$(".unibrow-top").css('marginTop', '0px');
-										//$("#unibrow-container").animate({'height': '0px'}, { duration: animationCloseTime, queue: false });
-										$("#unibrow-container").css('height', '0px');
-										$("#unibrow-style-outer").remove();
-										$('.sub-brand-nav').removeClass('unibrow-top');
-										if(ubsc < NVIDIAGDC.tabletBreakpoint){
-											$(".subnav").css('marginTop', '');
-										} else if(ubsc > NVIDIAGDC.tabletBreakpoint && ubsc < NVIDIAGDC.desktopBreakpoint){
-											$(".subnav").css('marginTop', '');
-										}
-										if(typeof t_cookieKey !== 'undefined' && t_cookieKey.length>0){
-											var cookieVal = "";
-											var cookieExpires = 0;
-											if(typeof t_cookieVal !== 'undefined' && t_cookieVal.length>0){
-												cookieVal = t_cookieVal;
-											}
-											if(typeof t_cookieExpires !== 'undefined'){ cookieExpires = t_cookieExpires; }
-											var expires = (new Date(Date.now()+ 86400*1000)).toUTCString();
-											document.cookie = cookieKey + "=" +  cookieVal + "; expires=" + cookieExpires + ";path=/;";
-										}
-		                                $("#unibrow-container").addClass('hide-unibrow');
-										if($(".subnav").length>0){
-											$(".subnav").removeClass('unibrow-subnav');
-										}
-										$(".nv-page-body > .root").css("marginTop","");
-										if($(".stbrdcrmbblock").length>0){
-											$(".stbrdcrmbblock").css("top","");
-		                                    $(".stbrdcrmbblock").css("position", "");
-		                                    $(".stbrdcrmbblock").addClass("stbrdcrmbshadow");
-										}
-
-										// Trigger custom event when unibrow is loaded
-										window.dispatchEvent(new CustomEvent("nvOnUnibrowClose"));
-									});
-								}
-							}
-						}
-						
-					}
-				}
-			});
-		});
-		
-		var position = $(window).scrollTop();
-		
-		$(window).scroll(function() {
-			if($(".hide-unibrow").length<1 && $(".stbrdcrmbblock.stbrdcrmbstick").length>0) {
-				var scroll = $(window).scrollTop();
-				if (scroll > position) {
-					if($(window).width() < NVIDIAGDC.tabletBreakpoint){
-						$(".stbrdcrmbblock").css("top", parseInt($(".global-nav").css("height"))+56+"px");
-					} else if($(window).width() > NVIDIAGDC.tabletBreakpoint && $(window).width() < NVIDIAGDC.desktopBreakpoint){
-						$(".stbrdcrmbblock").css("top", parseInt($(".global-nav").css("height"))+46+"px");
-					} else if($(window).width() == NVIDIAGDC.desktopBreakpoint) {
-						$(".stbrdcrmbblock").css("top", parseInt($(".global-nav").css("height"))-46+"px");
-					} else {
-						$(".stbrdcrmbblock").css("top", parseInt($(".global-nav").css("height"))+"px");
-					}
-					$(".stbrdcrmbblock").addClass("stbrdcrmbstick");
-		            //console.log('scrollDown');
-				} else {
-					if($(window).width() < NVIDIAGDC.tabletBreakpoint){
-						$(".stbrdcrmbblock").css("top", parseInt($(".global-nav").css("height"))+46+56+"px");
-					} else if($(window).width() > NVIDIAGDC.tabletBreakpoint && $(window).width() < NVIDIAGDC.desktopBreakpoint){
-						$(".stbrdcrmbblock").css("top", parseInt($(".global-nav").css("height"))+46+46+"px");
-					} else if($(window).width() == NVIDIAGDC.desktopBreakpoint) {
-						$(".stbrdcrmbblock").css("top", parseInt($(".global-nav").css("height"))+"px");
-					} else {
-						$(".stbrdcrmbblock").css("top", parseInt($(".global-nav").css("height"))+46+"px");
-					}
-					$(".stbrdcrmbblock").addClass("stbrdcrmbstickwthhead");
-		            //console.log('scrollUp');
-				}
-				position = scroll;
-			}
-		});
-	</script>
+	
 
 
 

@@ -295,8 +295,9 @@ release newer than the one running.
 
 1. **Download.** VOCO builds each address from the release version itself,
    never from the releases API's answer: the release's `voco_checksums.txt`,
-   its signature and this system's package (the `.deb` where `apt-get` and
-   `dpkg-query` exist, otherwise the RPM), from
+   its signature and this system's package, which it picks as the guided
+   installer does (the `.deb` with APT, the RPM with DNF, and on a system with
+   both the one the system itself was installed with), from
    `github.com/sergiopesch/voco/releases/download/`. It follows a redirect only
    to `release-assets.githubusercontent.com` over HTTPS, at most three, and
    refuses files larger than any release. The files go into
@@ -321,7 +322,10 @@ release newer than the one running.
    the lock `/run/voco-update.lock`. Then it
    runs exactly `apt-get install` or `dnf install` on the copy, with a cleared
    environment, and checks that the package manager reports exactly that
-   release. It removes its copy whatever happens.
+   release. That decides, also where APT ends with an error over another package
+   that was left half configured. While another program installs software it
+   waits up to two minutes; for DNF it reads whether rpm's lock is held, and
+   never takes it. It removes its copy whatever happens.
 4. **Restart.** Once no dictation is running, VOCO starts `/usr/bin/voco` in a
    new session with your desktop's environment, after the running VOCO has
    exited, as the installer's launch does.

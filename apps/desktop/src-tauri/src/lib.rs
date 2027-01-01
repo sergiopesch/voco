@@ -3269,15 +3269,27 @@ fn tray_starts_dictation() -> bool {
 /// Without the companion or a StatusNotifier host, which stock Debian and
 /// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
 /// usual attach time, say so once and how to add one, unless setup's last
-/// screen has just said it.
+/// screen has just said it. With a companion, say that its update waits.
 #[cfg(target_os = "linux")]
-fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
+fn notify_top_bar_needs(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
         let seen_last_screen = setup_window::wait();
         // "VOCO stopped working" has said all that helps: this names what to do
-        // in a window that no longer opens, and comes with the next start.
-        if tray::window_is_closed(&app) || !top_bar_is_empty() {
+        // in a window that no longer opens, and comes with the next start. So
+        // does the panel's update, which isn't noted as said yet.
+        if tray::window_is_closed(&app) {
+            return;
+        }
+        if panel::is_attached() {
+            if panel_setup::panel_update_is_news(&panel_setup::cached_check()) && !seen_last_screen
+            {
+                let (summary, body) = panel_setup::PANEL_UPDATE_WAITS;
+                send_notification(summary, body);
+            }
+            return;
+        }
+        if !top_bar_is_empty() {
             return;
         }
         let status = panel_setup::cached_check();
@@ -3695,7 +3707,7 @@ pub fn run() -> Result<(), String> {
                 ensure_evdev_hotkey_listener(&app_handle);
             }
             #[cfg(target_os = "linux")]
-            notify_missing_top_bar_presence(app_handle.clone());
+            notify_top_bar_needs(app_handle.clone());
 
             // The renderer, the model thread and the companion all assume the
             // tray state exists, so a VOCO without it stops here.

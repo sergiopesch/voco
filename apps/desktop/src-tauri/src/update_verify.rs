@@ -27,8 +27,8 @@ pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const GPGV: &str = "/usr/bin/gpgv";
 const GPGV_DEADLINE: Duration = Duration::from_secs(30);
 
-/// Which package this installation takes: the guided installer's choice,
-/// the `.deb` where APT is, otherwise the RPM.
+/// Which package this installation takes: the `.deb` with APT, or the RPM with
+/// DNF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PackageKind {
     Deb,
@@ -36,6 +36,45 @@ pub enum PackageKind {
 }
 
 impl PackageKind {
+    /// The guided installer's choice (`voco_detect_package_manager`): what the
+    /// system has the tools for. One can have the other's too, as Fedora has
+    /// with its `apt` package, but only the database that installed the system
+    /// lists its own. Where rpm's doesn't, a system with both takes the `.deb`.
+    pub fn of_this_system() -> Option<Self> {
+        let present = |path: &str| Path::new(path).is_file();
+        let lists = |program: &str, arguments: [&str; 2]| {
+            Command::new(program)
+                .args(arguments)
+                .env_clear()
+                .env("LC_ALL", "C")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        };
+        Self::choose(
+            present("/usr/bin/apt-get") && present("/usr/bin/dpkg-query"),
+            present("/usr/bin/dnf") && present("/usr/bin/rpm"),
+            || lists("/usr/bin/dpkg-query", ["--show", "dpkg"]),
+            || lists("/usr/bin/rpm", ["--query", "rpm"]),
+        )
+    }
+
+    fn choose(
+        apt: bool,
+        dnf: bool,
+        dpkg_listed: impl FnOnce() -> bool,
+        rpm_listed: impl FnOnce() -> bool,
+    ) -> Option<Self> {
+        match (apt, dnf) {
+            (true, true) if !dpkg_listed() && rpm_listed() => Some(Self::Rpm),
+            (true, _) => Some(Self::Deb),
+            (false, true) => Some(Self::Rpm),
+            (false, false) => None,
+        }
+    }
+
     /// The release asset's exact name for `version`.
     pub fn asset_name(self, version: &Version) -> String {
         match self {
@@ -356,6 +395,23 @@ mod tests {
         ] {
             assert_eq!(Version::parse(refused), None, "{refused:?}");
         }
+    }
+
+    #[test]
+    fn a_system_with_both_package_managers_takes_its_own() {
+        let choose = |apt, dnf, dpkg_listed: bool, rpm_listed: bool| {
+            PackageKind::choose(apt, dnf, || dpkg_listed, || rpm_listed)
+        };
+        // Fedora with its apt package, Debian with dnf, and neither listed.
+        assert_eq!(choose(true, true, false, true), Some(PackageKind::Rpm));
+        assert_eq!(choose(true, true, true, false), Some(PackageKind::Deb));
+        assert_eq!(choose(true, true, true, true), Some(PackageKind::Deb));
+        assert_eq!(choose(true, true, false, false), Some(PackageKind::Deb));
+        // With one of them there is nothing to ask.
+        let only = |apt, dnf| PackageKind::choose(apt, dnf, || unreachable!(), || unreachable!());
+        assert_eq!(only(true, false), Some(PackageKind::Deb));
+        assert_eq!(only(false, true), Some(PackageKind::Rpm));
+        assert_eq!(only(false, false), None);
     }
 
     #[test]
