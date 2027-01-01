@@ -3,11 +3,13 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="MenuAfter"><arg type="u" direction="in"/></method><method name="Places"><arg type="s" direction="out"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method><method name="BusyDrawing"><arg type="u" direction="in"/></method><method name="SlowInputMethod"><arg type="u" direction="in"/><arg type="u" direction="out"/></method></interface></node>';
+import {ModalDialog} from 'resource:///org/gnome/shell/ui/modalDialog.js';
+const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="DesktopIcons"><arg type="b" direction="in"/></method><method name="Unfocus"/><method name="StrayModal"><arg type="b" direction="in"/></method><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="MenuAfter"><arg type="u" direction="in"/></method><method name="Places"><arg type="s" direction="out"/></method><method name="Dialog"><arg type="b" direction="in"/></method><method name="ScreenshotTool"><arg type="b" direction="in"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method><method name="BusyDrawing"><arg type="u" direction="in"/></method><method name="SlowInputMethod"><arg type="u" direction="in"/><arg type="u" direction="out"/></method></interface></node>';
 function bounds(actor) {
     const [x, y] = actor.get_transformed_position();
     const [width, height] = actor.get_transformed_size();
@@ -97,6 +99,25 @@ export default class Probe extends Extension {
             'GetState', null, null, Gio.DBusCallFlags.NO_AUTO_START, 1500, null).deep_unpack()[0];
     }
     Overview() { Main.overview.hide(); }
+    // Makes the focused window what Ubuntu's desktop icons are to the Shell: of
+    // the desktop's type where an extension can set one, else marked at the bottom.
+    DesktopIcons(enabled) {
+        const window = global.display.focus_window;
+        if (window.set_type) window.set_type(enabled ? Meta.WindowType.DESKTOP : Meta.WindowType.NORMAL);
+        else window.customJS_ding = enabled ? {keepAtBottom: true} : null;
+    }
+    // No window has the focus, as where it follows the mouse and the pointer left.
+    Unfocus() { global.display.unset_input_focus(global.get_current_time()); }
+    // A dialog whose extension let go of the grab and never told the Shell,
+    // which then counts a modal although every window gets its keys.
+    StrayModal(enabled) {
+        if (!enabled) { Main.popModal(this.stray); this.strayActor.destroy(); return; }
+        this.strayActor = new St.Widget();
+        Main.uiGroup.add_child(this.strayActor);
+        this.stray = Main.pushModal(this.strayActor);
+        this.stray.dismiss();
+        global.stage.set_key_focus(null);
+    }
     // What ScreenShield.activate() and its deactivation do to the session mode,
     // without a display manager; this probe's metadata keeps it through both.
     PushSessionMode(mode) { Main.sessionMode.pushMode(mode); }
@@ -133,6 +154,15 @@ export default class Probe extends Extension {
             search: bounds(Main.overview.searchEntry), window: frame ? {x: frame.x, y: frame.y, width: frame.width, height: frame.height} : null,
             text: global.stage.key_focus?.text ?? null});
     }
+    // A dialog of the Shell's with one button, as its questions have.
+    Dialog(open) {
+        this.dialog?.close(); this.dialog = null;
+        if (!open) return;
+        this.dialog = new ModalDialog({destroyOnClose: true});
+        this.dialog.addButton({label: 'Cancel', action: () => this.Dialog(false)});
+        this.dialog.open();
+    }
+    ScreenshotTool(open) { if (open) Main.screenshotUI.open(); else Main.screenshotUI.close(true); }
     // Has each frame take this much of the Shell's time, with one always due, as a
     // fade does on a slow computer. 0 ends it.
     BusyDrawing(ms) {

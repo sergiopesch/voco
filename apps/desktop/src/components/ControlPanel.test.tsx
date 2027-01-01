@@ -96,6 +96,27 @@ describe("Silver Lens output guidance", () => {
 });
 
 describe("ControlPanel", () => {
+  it("says once in the popover why the lock ended a start, where its notice gives the reason too", () => {
+    const reason = "VOCO stopped listening when the screen locked.";
+    const times = (markup: string) => markup.split(reason).length - 1;
+    expect(times(renderPanel({ errorMessage: reason, captureNotice: `Dictation stopped. ${reason}` }))).toBe(1);
+    expect(times(renderPanel({ errorMessage: reason, captureNotice: "Dictation copied to clipboard." }))).toBe(1);
+    expect(renderPanel({ errorMessage: "Speech recognition stopped.", captureNotice: `Dictation stopped. ${reason}` })).toContain("Speech recognition stopped.");
+  });
+
+  it("comes back to setup's words step after a save that failed, not after a recording that did", () => {
+    const wordsStep = (errorMessage: string | null, error: string | null) => {
+      useStore.setState({ onboardingWordsStep: { draft: "" }, onboardingTestPassed: true, error });
+      try {
+        return renderPanel({ surface: "onboarding", errorMessage }).includes("Will VOCO get your name right?");
+      } finally {
+        useStore.setState({ onboardingWordsStep: null, onboardingTestPassed: false, error: null });
+      }
+    };
+    expect(wordsStep("Couldn't save your settings.", null)).toBe(true);
+    expect(wordsStep("Microphone startup failed.", "Microphone startup failed.")).toBe(false);
+  });
+
   it("keeps popover dictation focus-safe and names the microphone clearly", () => {
     const markup = renderPanel();
     expect(markup).toContain("Click where you want the text, then start dictation.");
@@ -438,7 +459,7 @@ describe("shortcut recording", () => {
 
 describe("settings save errors", () => {
   it("show the reason the native save gave, which Tauri passes as a string", () => {
-    const reason = "Dictation hotkey must include Alt, Control, or Super in addition to the main key";
+    const reason = "A shortcut needs Alt, Ctrl or Super plus another key.";
     expect(saveErrorMessage(reason)).toBe(reason);
     expect(saveErrorMessage(new Error("Disk full"))).toBe("Disk full");
     for (const unknown of ["", undefined, { outcome: "uncertain" }]) {

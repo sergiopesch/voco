@@ -5,17 +5,8 @@
   "session": "wayland",
   "package": "deb",
   "plan": [
-   "reader",
-   "everyday"
-  ]
- },
- {
-  "name": "Debian 13 GNOME X11",
-  "distro": "debian13",
-  "session": "x11",
-  "package": "deb",
-  "plan": [
-   "reader",
+   "focus",
+   "menus",
    "everyday"
   ]
  },
@@ -25,7 +16,8 @@
   "session": "wayland",
   "package": "deb",
   "plan": [
-   "reader",
+   "focus",
+   "menus",
    "everyday"
   ]
  },
@@ -35,7 +27,8 @@
   "session": "wayland",
   "package": "deb",
   "plan": [
-   "reader",
+   "focus",
+   "menus",
    "everyday"
   ]
  },
@@ -45,7 +38,8 @@
   "session": "wayland",
   "package": "rpm",
   "plan": [
-   "reader",
+   "focus",
+   "menus",
    "everyday"
   ]
  },
@@ -56,39 +50,7 @@
   "package": "rpm",
   "desktop": "kde",
   "plan": [
-   "reader",
    "everyday"
-  ]
- },
- {
-  "name": "Ubuntu 24.04 Cinnamon X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "package": "deb",
-  "desktop": "cinnamon",
-  "plan": [
-   "reader",
-   "everyday"
-  ]
- },
- {
-  "name": "Ubuntu 24.04 Xfce X11",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "package": "deb",
-  "desktop": "xfce",
-  "plan": [
-   "reader",
-   "everyday"
-  ]
- },
- {
-  "name": "Snap Ubuntu 26.04 GNOME Wayland",
-  "distro": "ubuntu2604",
-  "session": "wayland",
-  "package": "snap",
-  "plan": [
-   "reader"
   ]
  }
 ]

@@ -367,7 +367,9 @@ runs them, so otherwise VOCO doesn't start at sign-in there by itself: setup's
 last screen gives the
 [line to add to their configuration](everyday-use.md#start-when-you-sign-in).
 For VOCO's tray menu, use a bar that shows tray menus, such as waybar; Sway's
-own bar shows VOCO's icon and its meter while you dictate, but no menu.
+own bar shows VOCO's icon and its meter while you dictate, but no menu. For its
+notifications, run a notification service, such as mako or dunst; without one,
+[VOCO's window says what you missed](troubleshooting.md#voco-shows-no-notifications).
 
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those. If you slowed your keyboard's
@@ -415,6 +417,7 @@ IBus is the input method framework that GNOME and many other desktops use. The
 optional **VOCO Dictation** input source reserves your shortcut in text fields
 while it is selected, so the key press doesn't also reach the app. It never
 types; VOCO still pastes as usual. It ignores password, PIN and terminal fields.
+In an X11 session you don't need it: VOCO's shortcut never reaches the app there.
 
 On Ubuntu 24.04 with GNOME on Wayland, use the [GNOME panel](#gnome-panel)
 instead of this source: it keeps `Super+X` from your app as well. With this

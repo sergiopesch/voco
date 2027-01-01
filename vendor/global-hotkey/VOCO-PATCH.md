@@ -10,7 +10,7 @@ use the vendored examples or their development dependencies.
 
 Both VOCO and tauri-plugin-global-shortcut must resolve to this single patched
 copy; `scripts/verify-shortcut-backport.py` rejects a split graph. The crate's
-public API is upstream's.
+public API is upstream's with one function more, `hear_through_grabs` (below).
 
 The actor waits on the X11 connection fd and a nonblocking UnixStream command signal
 with `libc::poll`; idle operation has no periodic wakeup. Command senders queue
@@ -28,9 +28,9 @@ Event draining is bounded so a continuous backlog cannot starve command handling
 indefinitely. Registration/unregistration propagate actor send or reply-channel
 failure instead of reporting success after actor shutdown.
 
-Modified upstream files: `Cargo.toml` and `src/platform_impl/x11/mod.rs`. New
-production modules: `src/platform_impl/x11/wake.rs` and
-`src/platform_impl/x11/layout.rs`. The X11 actor's
+Modified upstream files: `Cargo.toml`, `src/lib.rs` and
+`src/platform_impl/x11/mod.rs`. New production modules, in
+`src/platform_impl/x11/`: `wake.rs`, `layout.rs` and `grabbed.rs`. The X11 actor's
 bulk-registration response now sends one terminal result, avoiding a bounded
 reply-channel deadlock on a partial registration failure. Unregister checks all
 server replies before reporting success, so a buffered write cannot report a
@@ -107,6 +107,21 @@ application's own XTEST keys would move each hotkey away and back.
 Unregistering removes a hotkey from the key it is on, found by its id, so none
 stays grabbed after the layout changed.
 
+Another client's active grab, as an open menu, a window manager's overview or a
+remote desktop viewer has, takes every key from a passive one, so a hotkey did
+nothing meanwhile and the client got its key. `hear_through_grabs(true)` has the
+actor ask for XInput's raw key events on the root, which a client that knows
+version 2.1 gets all the same, and for XKB's modifier state, since raw events
+name no modifiers (`grabbed.rs`). A raw press of a hotkey's key under exactly its
+modifiers counts as its press. Where nobody else has the keyboard, the grab's own
+event follows the raw one and changes nothing. The client with the grab gets the
+key too. The server then tells the actor of every key anybody presses, so the
+application asks only while a press would stop a dictation;
+`hear_through_grabs(false)` ends it, and a hotkey still held is then asked for
+every 20 ms, as above. A window manager that keeps Super can hand on a press that a
+raw event told of when its key is up again: the same time tells that it is the same
+press.
+
 Two names in the table of keys (`keycode_to_x11_keysym`) are not upstream's:
 `Quote` is the apostrophe, where upstream has a curly quotation mark no US keyboard
 types, and `NumLock` is Num Lock, where upstream has F1. Two more, `NumpadEnter`
@@ -118,4 +133,4 @@ application. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
 that keeps Super as Mutter does, and its `layout-change` case changes and
 switches the layout under a registered shortcut. Its X11 delivery suite runs the
-grab in one keyboard layout after another.
+grab in one keyboard layout after another, and under another client's grab.

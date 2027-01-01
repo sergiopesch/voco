@@ -107,8 +107,9 @@ WebKitGTK supports it, a backdrop blur of 18 px on the settings sidebar and 14 p
 elsewhere. The blur samples VOCO's own window, not the desktop behind it, and
 isn't drawn on a computer without a graphics card (`graphics.rs`). Behind
 the glass, `apps/desktop/public/textures/settings-studio.webp` (1040 × 760) fills
-Settings and `microphone-mesh.webp` the other windows. Their sources and prompts
-are in `assets/brand-sources/`.
+Settings, and a larger window goes on in the colour of its dark edges;
+`microphone-mesh.webp` fills the other windows. Their sources and prompts are in
+`assets/brand-sources/`.
 
 ## Motion and accessibility
 
@@ -146,10 +147,10 @@ The popover never opens during a dictation. The main button is Hide to tray,
 and the footer holds the microphone, which opens microphone settings, and
 Help. Escape hides the popover.
 
-**Settings** is 1040 × 760 and at least 760 × 560. Its sidebar has two groups:
-Settings and Shortcut, then Updates and Help. The microphone controls are on the
-Settings page. Hide to tray sits at the top right, with Back to setup beside it
-until setup is complete.
+**Settings** is 1040 × 760 and at least 760 × 560, or four fifths of the screen
+where that is less. Its sidebar has two groups: Settings and Shortcut, then
+Updates and Help. The microphone controls are on the Settings page. Hide to tray
+sits at the top right, with Back to setup beside it until setup is complete.
 
 **Setup** opens with "Which English do you write?": two flag cards, British
 English preselected, a sample sentence in the chosen spelling, and Continue.
@@ -169,7 +170,8 @@ shows Done. When a dictation fails before Done, the voice test comes back with
 the reason, Test again and Change microphone. When Done can't save, the reason
 stands above it. Four short marks beside Setup show the step, the current
 one longest. Hide to tray sits at the top right. Each later phase moves keyboard
-focus to its main action.
+focus to its main action. Put away and opened again, setup comes back to the step
+it was at.
 
 While text waits in Review, a ghost **Review** button sits at the top right of
 each of these: beside the popover's Settings button, or beside Hide to tray. The

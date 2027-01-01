@@ -24,6 +24,8 @@ import {
   saveConfigPatch,
   setWindowClickThrough,
   showNotification,
+  unshownNotices,
+  forgetUnshownNotices,
   syncRuntimeStatus,
   syncPanelLevel,
   releaseBrowserRecording,
@@ -61,7 +63,7 @@ import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
 import { ALREADY_STOPPED, canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, LOCK_AFTER_CLOSE_MS, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
 import { hasCrashRecovery } from "@/lib/crashRecovery";
-import { monitorAt, placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
+import { monitorAt, panelMinimum, placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
   canToggleDictationWithPermission,
@@ -201,6 +203,8 @@ function ResizeHandles() {
 
 /** On X11, how long the popover stays open once the focus has left it, unless the focus comes back. */
 const POPOVER_FOCUS_RETURN_MS = 150;
+/** How long the popover stays open before what it says counts as read. */
+const NOTICES_READ_MS = 5_000;
 
 /** A start that is still looking for its microphone. A Stop or a second press
  * cancels it; `stopped` is true of the Stop. */
@@ -262,6 +266,7 @@ export function App() {
     discardRecovery,
     finishOnboardingTest,
     toggle,
+    say,
     onHotkeyPressed,
   } = useDictation({ getCaptureSelection });
   const [testPreparing, setTestPreparing] = useState(false);
@@ -304,6 +309,24 @@ export function App() {
     void hasCrashRecovery().then(waiting => { if (current) setReviewWaiting(waiting === true); }, () => {});
     return () => { current = false; };
   }, [surface]);
+  // What no notification could say. A popover that closes sooner than anyone can
+  // read it, as on X11 when it loses the focus as it opens, hasn't said it.
+  const [lateNotices, setLateNotices] = useState<string[]>([]);
+  useEffect(() => {
+    if (surface !== "popover") return;
+    let open = true;
+    let read: ReturnType<typeof setTimeout> | undefined;
+    void unshownNotices().then(notices => {
+      if (!open || !notices?.length) return;
+      setLateNotices(notices);
+      read = setTimeout(() => void forgetUnshownNotices(notices).catch(() => {}), NOTICES_READ_MS);
+    }, () => {});
+    return () => {
+      open = false;
+      clearTimeout(read);
+      setLateNotices([]);
+    };
+  }, [surface]);
   const [closeRequestId, setCloseRequestId] = useState(0);
   const [soundCheckStops, setSoundCheckStops] = useState(0);
   const [soundCheckOpen, setSoundCheckOpen] = useState(false);
@@ -324,6 +347,8 @@ export function App() {
   const initStartedRef = useRef(false);
   const appMountedLoggedRef = useRef(false);
   const panelSizeRef = useRef<LogicalSize>(PANEL_SIZE);
+  // The smallest the window can be made on the screen it was last shown on.
+  const panelMinimumRef = useRef<{ width: number; height: number }>(PANEL_MIN_SIZE);
   // Until when the window's resizes are VOCO's own (performance.now()).
   const panelSettlesAtRef = useRef(0);
   const configSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -446,12 +471,7 @@ export function App() {
     // The lock's Stop keeps its own id: it cancels a start in flight, where a
     // person's waits for the microphone to open.
     const locked = triggerId === "session:locked";
-    const sayStopped = () => showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {
-      // Where the desktop shows no notifications the popover says it, unless
-      // it already says where the words are.
-      const state = useStore.getState();
-      if (!state.captureNotice) state.setCaptureNotice(detail ?? STOPPED_AT_LOCK);
-    });
+    const sayStopped = () => say("Dictation stopped", detail ?? STOPPED_AT_LOCK);
     // The window shows what the voice test or Say it heard. Where no locked
     // screen says why it ended, the lock's own `detail` does.
     if (currentState.surface === "onboarding" && currentState.dictationPurpose === "onboarding" && isDictationActive(currentState.status)) {
@@ -460,7 +480,7 @@ export function App() {
         return true;
       }
       toggle(locked ? triggerId : "onboarding:test", "stop", undefined, detail);
-      if (detail) await sayStopped();
+      if (detail) sayStopped();
       return true;
     }
     // The shortcut ends a Say it check the way it ends dictation.
@@ -470,7 +490,7 @@ export function App() {
         return true;
       }
       toggle(locked ? triggerId : "words:check", "stop", undefined, detail);
-      if (detail) await sayStopped();
+      if (detail) sayStopped();
       return true;
     }
     const currentSurface = currentState.surface;
@@ -508,7 +528,7 @@ export function App() {
     const endedAtLock = triggerId === "session:locked" && performance.now() - typingClosedAtRef.current < LOCK_AFTER_CLOSE_MS;
     if (triggerId === "session:locked") typingClosedAtRef.current = Number.NEGATIVE_INFINITY;
     if (!dictationActive && action === "stop") {
-      if (endedAtLock) await sayStopped();
+      if (endedAtLock) sayStopped();
       return true;
     }
     // Before VOCO looks for a microphone: finding none would answer a start.
@@ -553,9 +573,9 @@ export function App() {
     }
     const stopped = toggle(triggerId, action, undefined, detail);
     if (triggerId === "typing:closed" && stopped) typingClosedAtRef.current = performance.now();
-    if (triggerId === "session:locked" && (stopped || endedAtLock)) await sayStopped();
+    if (triggerId === "session:locked" && (stopped || endedAtLock)) sayStopped();
     return true;
-  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, takeLateStop, toggle]);
+  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, say, setError, takeLateStop, toggle]);
   const handleStartTest = useCallback(async () => {
     const state = useStore.getState();
     if (startRequestRef.current || isDictationActive(state.status) || state.surface !== "onboarding") return;
@@ -1195,15 +1215,17 @@ export function App() {
       await setWindowClickThrough(false).catch(() => {});
       await currentWindow.setAlwaysOnTop(false).catch(() => {});
       await currentWindow.setSkipTaskbar(false).catch(() => {});
-      await currentWindow.setMinSize(PANEL_MIN_SIZE).catch(() => {});
+      const workArea = await shownWorkArea(runtimeSessionTypeRef.current);
+      const smallest = panelMinimum(workArea, PANEL_MIN_SIZE);
+      panelMinimumRef.current = smallest;
+      await currentWindow.setMinSize(new LogicalSize(smallest.width, smallest.height)).catch(() => {});
       await currentWindow.setResizable(true).catch(() => {});
       if (!isCurrentRequest()) {
         return;
       }
       // The place comes from the size asked for, never from the window's own centre():
       // on X11 that reads the size the window still has, the popover's or the hidden one's.
-      const workArea = await shownWorkArea(runtimeSessionTypeRef.current);
-      const panel = placePanel(workArea, wanted, PANEL_MIN_SIZE);
+      const panel = placePanel(workArea, wanted, smallest);
       if (!isCurrentRequest()) return;
       await showInteractiveWindow({
         request: syncVersion,
@@ -1245,8 +1267,8 @@ export function App() {
           if (version !== surfaceSyncVersionRef.current || useStore.getState().surface !== surface) return;
           const logicalSize = payload.toLogical(scaleFactor);
           if (
-            logicalSize.width >= PANEL_MIN_SIZE.width &&
-            logicalSize.height >= PANEL_MIN_SIZE.height
+            logicalSize.width >= panelMinimumRef.current.width &&
+            logicalSize.height >= panelMinimumRef.current.height
           ) {
             panelSizeRef.current = new LogicalSize(
               Math.round(logicalSize.width),
@@ -1443,6 +1465,7 @@ export function App() {
         runtimeDiagnostics={runtimeDiagnostics}
         dictationStatus={status}
         captureNotice={captureNotice}
+        lateNotices={lateNotices}
         onPrepareDictation={() => void handlePrepareDictation()}
         onDraftStateChange={handleDraftStateChange}
         onShortcutCaptureChange={handleShortcutCaptureChange}

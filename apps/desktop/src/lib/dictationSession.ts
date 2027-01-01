@@ -16,7 +16,8 @@ export type DictationQueuedAction = "stop" | "start" | null;
  * of it. The person decided on that press before they could see that VOCO had
  * stopped; someone who saw it and wants the next dictation takes longer. It
  * counts from the session's end, not from when VOCO stopped listening: the
- * notice of a failure comes only then, 3 s later where the sound server froze. */
+ * notice of a failure mostly comes only then, 3 s later where the sound server
+ * froze. */
 export const LATE_STOP_MS = 1_500;
 
 export interface DictationSessionState {

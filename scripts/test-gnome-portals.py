@@ -730,6 +730,31 @@ try:
         return {'calls': presses}
     check('longStop', long_stop)
 
+    def silent_stop():
+        # The same press to stop a dictation with nothing left to type, which
+        # is over before the repeat comes: its session waits for the chord,
+        # which still toggles once, and then closes.
+        presses = []
+        for _ in range(8):
+            time.sleep(.8)
+            session = begin('silent-stop')
+            before = voco.counts()
+            key(SUPER, True); time.sleep(.03)
+            pressed = time.monotonic(); key(X, True)
+            assert toggled(before['toggles'] + 1), 'the press did not toggle'
+            voco.ask('end')
+            assert voco.ask('session')['session'] == session, 'the session closed under the chord that stopped its dictation'
+            time.sleep(max(0, pressed + .512 - time.monotonic()))
+            key(X, False); time.sleep(.03); key(SUPER, False); time.sleep(.6)
+            after = voco.counts()
+            presses.append(after['calls'] - before['calls'])
+            assert after['toggles'] == before['toggles'] + 1, f'a press that ran the command {presses[-1]} times toggled {after["toggles"] - before["toggles"]} times'
+            end(session)
+            if presses[-1] == 2: break
+        assert presses[-1] == 2, f'no press was let go right after its first repeat: {presses}'
+        return {'calls': presses}
+    check('silentStop', silent_stop)
+
     def held_modifier():
         # A modifier held with no shortcut press, as Control under a finger:
         # GNOME's keyboard connection reports it, so the paste waits for it

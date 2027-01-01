@@ -1336,6 +1336,33 @@ fn screensaver_active(parameters: &glib::Variant) -> Option<bool> {
     parameters.get::<(bool,)>().map(|(active,)| active)
 }
 
+/// Whether GNOME's own lock screen covers the desktop, locked or only blank.
+/// GNOME turns extensions off behind either, and LockedHint tells only of the
+/// first. Asked of GNOME Shell itself: its screensaver's own name would start a
+/// program. A strict snap may ask neither.
+pub(crate) fn gnome_shield_is_up() -> bool {
+    if crate::confinement::is_snap() {
+        return false;
+    }
+    let Some(Ok(bus)) = within(LOOKUP_BUDGET, gio::bus_get_future(gio::BusType::Session)) else {
+        return false;
+    };
+    bus.call_sync(
+        Some("org.gnome.Shell"),
+        "/org/gnome/ScreenSaver",
+        "org.gnome.ScreenSaver",
+        "GetActive",
+        None,
+        None,
+        gio::DBusCallFlags::NO_AUTO_START,
+        500,
+        gio::Cancellable::NONE,
+    )
+    .ok()
+    .and_then(|reply| screensaver_active(&reply))
+    .unwrap_or(false)
+}
+
 /// The properties a logind session PropertiesChanged signal carries new
 /// values of.
 fn session_changes(parameters: &glib::Variant) -> Option<HashMap<String, glib::Variant>> {

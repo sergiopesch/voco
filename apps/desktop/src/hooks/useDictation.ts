@@ -557,12 +557,13 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
 
   const toggle = useCallback((triggerId?: string, action?: DictationTriggerAction, expectedSessionId?: number, detail = STOPPED_AT_LOCK) => {
     if (expectedSessionId !== undefined && expectedSessionId !== sessionRef.current.sessionId) return false;
+    const endedForLock = triggerId === "session:locked" && recording.noteScreenLock();
     if (!admitsDictationTrigger(sessionRef.current.phase, activeTriggerIdRef.current, triggerId, action)) {
       void traceDictationEvent(action === "start" ? "dictation_trigger_start_rejected" : "dictation_trigger_stop_rejected").catch(() => {});
       if (action === "start" && triggerId !== activeTriggerIdRef.current) releaseRecordingOrigin(triggerId);
       // The screen lock, or a Stop from VOCO's own menus: nothing may start after it.
       if (action === "stop" && !isBrowserTrigger(triggerId)) sessionRef.current = dropQueuedStart(sessionRef.current);
-      return false;
+      return endedForLock;
     }
     // The screen locked while a start was in flight. Nothing may record behind
     // the lock, so that start is cancelled where it stands, before its typing
@@ -604,6 +605,10 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     return useStore.getState().status === "idle" && useStore.getState().onboardingTestPassed;
   }, []);
 
+  /** Says something about this dictation that the popover keeps where the
+   * desktop shows no notifications. */
+  const say = useCallback((title: string, body: string) => recordingRef.current?.say(title, body), []);
+
   const onHotkeyPressed = useCallback(() => {
     if (initialHotkeyPressLoggedRef.current) {
       return;
@@ -625,6 +630,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     discardRecovery,
     finishOnboardingTest,
     toggle,
+    say,
     onHotkeyPressed,
   };
 }

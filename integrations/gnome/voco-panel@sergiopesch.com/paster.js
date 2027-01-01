@@ -6,12 +6,10 @@ import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {SHELL_MAJOR} from './version.js';
 
-// A paste sends only these, evdev codes as VOCO's uinput keyboard declares
-// them, with VOCO's 12 ms between events.
+// A paste sends only these, evdev codes as VOCO's uinput keyboard declares them.
 const KEY_LEFTSHIFT = 42;
 const KEY_RIGHTSHIFT = 54;
 const KEY_INSERT = 110;
-const PASTE_GAP_MS = 12;
 // GNOME's keyboard option that makes the left Shift switch layouts: pressed for
 // a paste it would do that, and the app would get a plain Insert.
 const LEFT_SHIFT_SWITCHES = 'grp:lshift_toggle';
@@ -20,6 +18,10 @@ const SCREEN_READER = 'org.gnome.Orca.KeyboardMonitor';
 // How long a paste beside it waits for GNOME to take its first Insert, where
 // GNOME took the last paste's: an input method gets each key first.
 const FIRST_INSERT_WAIT_MS = 200;
+// The time GNOME gets for that first Insert at the least.
+const FIRST_INSERT_MS = 12;
+// Kept of the keyboard's repeat delay, for the second Insert to get there in time.
+const REPEAT_MARGIN_MS = 48;
 // Added to the delay of Bounce Keys, under which GNOME ignores a key that is
 // pressed again sooner.
 const BOUNCE_MARGIN_MS = 20;
@@ -36,28 +38,40 @@ export function modifiersClear(modifiers = MODIFIERS) {
     return (global.get_pointer()[2] & modifiers) === 0;
 }
 
-// Whether the keys typed now go to the Shell and not to an app. A Shell actor
-// with the key focus takes them, as in an open menu or dialog or a panel used
-// from the keyboard; only a text field of the Shell, such as the overview's
-// search, takes a paste as an app does. With no actor focused the overview takes
-// them, a window being moved, or a drag, whose grab of the stage has the button
-// down. That grab alone doesn't tell: an app's own popup has one too, and its
-// text field gets the keys.
-export function shellHasKeyboard() {
-    // With no actor focused GNOME 46 answers with the stage, later ones with null.
+// Who takes the keys typed now where no app would: the Shell, or nobody. Named as
+// VOCO's methods for it and as PasteRefused's reasons, or null where an app or a
+// text field of the Shell, such as the overview's search, takes a paste.
+export function keyboardElsewhere() {
+    // A Shell actor with the key focus takes them, as in an open menu or dialog or
+    // a panel used from the keyboard. With none focused GNOME 46 answers with the
+    // stage, later ones with null.
     const focus = global.stage.get_key_focus();
     if (focus && focus !== global.stage)
-        return !(focus instanceof Clutter.Text && focus.editable);
-    return Main.modalCount > 0 || global.display.is_grabbed() ||
-        (global.stage.get_grab_actor() !== null &&
-            (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK) !== 0);
+        return focus instanceof Clutter.Text && focus.editable ? null : 'ShellHasKeyboard';
+    // Then the overview takes them, a window being moved, or a drag, whose grab of
+    // the stage has the button down. That grab alone doesn't tell: an app's own
+    // popup has one too, and its text field gets the keys, even while no window has
+    // the focus, as where that follows the mouse. Nor does the Shell's count of its
+    // modals alone: it can be stale, as after an extension's dialog.
+    const grabbed = global.stage.is_grabbed;
+    const dragging = (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK) !== 0;
+    if (global.display.is_grabbed() || (grabbed && (Main.modalCount > 0 || dragging)))
+        return 'ShellHasKeyboard';
+    // Ubuntu's desktop icons are a window too, focused while no app's is. It has
+    // the desktop's type from GNOME 50, and only this mark before. Its box for a
+    // file's new name is a text field to GNOME's input method, but before GNOME 51
+    // not yet the first time it opens.
+    const window = global.display.focus_window;
+    if (window?.get_window_type() === Meta.WindowType.DESKTOP || window?.customJS_ding?.keepAtBottom)
+        return Main.inputMethod.currentFocus ? null : 'NoWindow';
+    return window || grabbed ? null : 'NoWindow';
 }
 
-// Why a paste can't go out now, as PasteRefused tells VOCO, or null.
+// Why a paste can't go out now, as PasteRefused tells VOCO, or null. The
+// modifiers are read last, right before the keys: one would make the paste
+// another chord, which types nothing.
 function refusal(modifiers = MODIFIERS) {
-    if (!modifiersClear(modifiers))
-        return 'ModifiersHeld';
-    return shellHasKeyboard() ? 'ShellHasKeyboard' : null;
+    return keyboardElsewhere() ?? (modifiersClear(modifiers) ? null : 'ModifiersHeld');
 }
 
 // A press of Insert that nothing acts on, for a paste beside a screen reader.
@@ -107,118 +121,122 @@ export class Paster {
         }, () => (this._screenReader = false));
     }
 
-    // Shift, Insert and their releases, PASTE_GAP_MS apart, then PasteDone with
-    // the Insert press's monotonic time for VOCO's paste-read detection. A
-    // refusal sends no Insert and says why: before the gesture no key at all,
-    // and under its Shift only that Shift, which comes back up alone. The right
-    // Shift is pressed where the left one switches layouts. Beside a screen
-    // reader, a press that nothing acts on goes before the Insert.
+    // Shift, Insert and their releases, all in one turn of the Shell's main
+    // loop. Mutter's input thread takes keys that wait together before it reads
+    // the keyboards again, so no key the person presses gets this Shift: with
+    // 12 ms between the keys Super+L became Super+Shift+L, which locks nothing.
+    // Then PasteDone with the Insert press's monotonic time for VOCO's paste-read
+    // detection, or PasteRefused with the reason. The right Shift is pressed where
+    // the left one switches layouts.
     paste(id) {
         if (this._paste) {
-            this._report('PasteRefused', new GLib.Variant('(us)', [id, 'Busy']));
-            return;
-        }
-        const refused = refusal();
-        if (refused) {
-            this._report('PasteRefused', new GLib.Variant('(us)', [id, refused]));
+            this._refuse(id, 'Busy');
             return;
         }
         // GNOME 48 and later reach the seat through the stage's context; GNOME 51
         // removed Clutter.get_default_backend(), which GNOME 46 still needs.
         const backend = SHELL_MAJOR >= 48 ? global.stage.context.get_backend() : Clutter.get_default_backend();
         this._keyboard ??= backend.get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-        const keyboard = this._keyboard;
-        const paste = {id, sourceId: 0, held: new Set(), insertUs: 0,
-            swallow: this._screenReader ? swallowInsert() : null};
-        this._paste = paste;
         const shift = this._inputSources.get_strv('xkb-options').includes(LEFT_SHIFT_SWITCHES)
             ? KEY_RIGHTSHIFT : KEY_LEFTSHIFT;
-        const key = (code, pressed) => {
-            keyboard.notify_key(GLib.get_monotonic_time(), code,
-                pressed ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
-            if (pressed)
-                paste.held.add(code);
-            else
-                paste.held.delete(code);
-        };
-        const insert = () => {
-            // A modifier that went down under this Shift, as the shortcut's
-            // does when it is pressed to stop just as words go out, would
-            // make the paste another chord, which types nothing. A menu that
-            // opened meanwhile would take the Insert.
-            const refusedNow = refusal(MODIFIERS_UNDER_SHIFT);
-            if (refusedNow) {
-                key(shift, false);
-                return refusedNow;
-            }
-            key(KEY_INSERT, true);
-            return null;
-        };
-        const pasteInsert = () => {
-            const refusedNow = insert();
-            paste.insertUs = GLib.get_monotonic_time();
-            return refusedNow;
-        };
-        const steps = [
-            () => key(shift, true),
-            pasteInsert,
-            () => key(KEY_INSERT, false),
-            () => key(shift, false),
-        ];
-        // Runs once the Shell has had every key before it. An input method can still
-        // have the first Insert then, and the app would get it. So where GNOME takes
-        // that one, or may, this waits until it has, though not past the time in
-        // which the reader lets the app have the second.
-        let pressed = 0;
+        const swallow = this._screenReader ? swallowInsert() : null;
+        const refused = refusal();
+        if (refused) {
+            swallow?.end();
+            this._refuse(id, refused);
+        } else if (swallow) {
+            this._pasteBesideReader(id, shift, swallow);
+        } else {
+            this._key(shift, true);
+            this._insert(id, () => {
+                this._key(KEY_INSERT, false);
+                this._key(shift, false);
+            });
+        }
+    }
+
+    // The same beside a screen reader, after an Insert that nothing acts on. GNOME
+    // must have that one before the second goes out, so Shift stays down for two
+    // turns of the main loop here, and a key pressed meanwhile gets it. Up in
+    // between, and the reader would keep the second Insert too.
+    _pasteBesideReader(id, shift, swallow) {
+        const paste = this._paste = {id, shift, swallow, sourceId: 0};
+        this._key(shift, true);
+        this._key(KEY_INSERT, true);
+        this._key(KEY_INSERT, false);
+        const pressed = GLib.get_monotonic_time();
         const since = () => (GLib.get_monotonic_time() - pressed) / 1000;
-        const letThrough = () => {
-            const wait = Math.min(FIRST_INSERT_WAIT_MS, this._keys.get_uint('delay') - 4 * PASTE_GAP_MS);
-            if (this._shellTakesInsert && !paste.swallow.taken && since() < wait) {
-                next--;
-                return null;
+        if (!modifiersClear(MODIFIERS_UNDER_SHIFT)) {
+            this._refuse(this.cancel(), 'ModifierWentDown');
+            return;
+        }
+        const later = (priority, ms, step) => (paste.sourceId = GLib.timeout_add(priority, Math.ceil(ms), () => {
+            paste.sourceId = 0;
+            step();
+            return GLib.SOURCE_REMOVE;
+        }));
+        const pasteNow = () => {
+            const refused = refusal(MODIFIERS_UNDER_SHIFT);
+            if (refused) {
+                this._refuse(this.cancel(), refused);
+                return;
             }
-            this._shellTakesInsert = paste.swallow.taken;
-            paste.swallow.end();
-            paste.swallow = null;
-            return null;
-        };
-        if (paste.swallow) {
-            steps.splice(1, 0, insert, () => {
-                key(KEY_INSERT, false);
-                pressed = GLib.get_monotonic_time();
-            }, letThrough);
+            this._paste = null;
             // Orca answers two Inserts in a row with one it types itself, through
             // the X server, which asks the user's permission for that in a dialog.
             // Another key before the second one's release, and it counts none.
-            steps.push(steps.splice(-2, 1)[0]);
-        }
-        let next = 0;
-        const run = () => {
-            paste.sourceId = 0;
-            const refusedNow = steps[next++]();
-            if (refusedNow) {
-                paste.swallow?.end();
-                this._paste = null;
-                this._report('PasteRefused', new GLib.Variant('(us)', [id, refusedNow]));
-                return GLib.SOURCE_REMOVE;
-            }
-            if (next < steps.length) {
-                // GNOME handles keys at the default priority, and draws after that.
-                const priority = steps[next] === letThrough ? GLib.PRIORITY_DEFAULT + 1 : GLib.PRIORITY_HIGH;
-                const again = pressed && steps[next] === pasteInsert && this._typing.get_boolean('bouncekeys-enable');
-                const bounce = again ? this._typing.get_int('bouncekeys-delay') + BOUNCE_MARGIN_MS - since() : 0;
-                paste.sourceId = GLib.timeout_add(priority, Math.max(PASTE_GAP_MS, Math.ceil(bounce)), run);
-                return GLib.SOURCE_REMOVE;
-            }
-            this._paste = null;
-            this._report('PasteDone', new GLib.Variant('(ut)', [id, paste.insertUs]));
-            return GLib.SOURCE_REMOVE;
+            this._insert(id, () => {
+                this._key(shift, false);
+                this._key(KEY_INSERT, false);
+            });
         };
-        run();
+        // An input method can still have the first Insert, and the app would get it.
+        // So where GNOME takes that one, or may, this waits until it has, though not
+        // past the time in which the reader lets the app have the second.
+        const wait = Math.min(FIRST_INSERT_WAIT_MS, this._keys.get_uint('delay') - REPEAT_MARGIN_MS);
+        const letThrough = () => {
+            if (this._shellTakesInsert && !swallow.taken && since() < wait) {
+                later(GLib.PRIORITY_DEFAULT + 1, FIRST_INSERT_MS, letThrough);
+                return;
+            }
+            this._shellTakesInsert = swallow.taken;
+            paste.swallow = null;
+            swallow.end();
+            const bounce = this._typing.get_boolean('bouncekeys-enable')
+                ? this._typing.get_int('bouncekeys-delay') + BOUNCE_MARGIN_MS - since() : 0;
+            if (bounce > 0)
+                later(GLib.PRIORITY_HIGH, bounce, pasteNow);
+            else
+                pasteNow();
+        };
+        // GNOME handles keys at the default priority, and draws after that.
+        later(GLib.PRIORITY_DEFAULT + 1, FIRST_INSERT_MS, letThrough);
     }
 
-    // Stops a gesture in progress and releases what it holds, so no key stays
-    // down. Returns its request ID, which VOCO must hear was cut short, or null.
+    // The Insert that pastes, under a Shift that is down. A modifier that went
+    // down just then may have been ahead of it.
+    _insert(id, release) {
+        this._key(KEY_INSERT, true);
+        const insertUs = GLib.get_monotonic_time();
+        release();
+        if (modifiersClear(MODIFIERS_UNDER_SHIFT))
+            this._report('PasteDone', new GLib.Variant('(ut)', [id, insertUs]));
+        else
+            this._refuse(id, 'ModifierWentDown');
+    }
+
+    _key(code, pressed) {
+        this._keyboard.notify_key(GLib.get_monotonic_time(), code,
+            pressed ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+    }
+
+    _refuse(id, reason) {
+        this._report('PasteRefused', new GLib.Variant('(us)', [id, reason]));
+    }
+
+    // Stops a paste beside a screen reader between its two Inserts and releases
+    // its Shift. Returns its request ID, which VOCO must hear was cut short, or
+    // null.
     cancel() {
         const paste = this._paste;
         if (!paste)
@@ -226,8 +244,7 @@ export class Paster {
         this._paste = null;
         if (paste.sourceId)
             GLib.Source.remove(paste.sourceId);
-        for (const code of paste.held)
-            this._keyboard.notify_key(GLib.get_monotonic_time(), code, Clutter.KeyState.RELEASED);
+        this._key(paste.shift, false);
         paste.swallow?.end();
         return paste.id;
     }

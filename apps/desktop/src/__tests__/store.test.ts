@@ -206,4 +206,24 @@ describe("useStore", () => {
     useStore.getState().setConfig(base);
     expect(useStore.getState()).toMatchObject({ onboardingWordsConfirmed: false, onboardingWordsChecked: false });
   });
+
+  it("keeps the words step while setup is put away in it, until it is done or setup runs again", () => {
+    const base = {
+      hotkey: "Alt+D", selectedMic: null, onboardingCompleted: false, startAtLogin: true, updateChannel: "stable" as const,
+      automaticUpdateChecks: true, installChannel: "github-release" as const, englishSpelling: "british" as const,
+      myWords: [], myWordsHeard: [],
+    };
+    useStore.setState({ config: null, onboardingWordsConfirmed: false, onboardingWordsStep: null });
+    useStore.getState().setConfig(base);
+    useStore.getState().setOnboardingWordsStep({ draft: "Oughterard" });
+    useStore.getState().setConfig({ ...base, myWords: ["Siobhán"] });
+    expect(useStore.getState().onboardingWordsStep).toEqual({ draft: "Oughterard" });
+    useStore.getState().setConfig({ ...base, onboardingCompleted: true });
+    useStore.getState().setConfig(base);
+    expect(useStore.getState().onboardingWordsStep).toBeNull();
+    useStore.getState().setOnboardingWordsStep({});
+    useStore.getState().confirmOnboardingWords(false);
+    useStore.getState().setOnboardingWordsStep({ draft: "Oughterard" });
+    expect(useStore.getState().onboardingWordsStep).toBeNull();
+  });
 });

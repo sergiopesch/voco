@@ -1,5 +1,7 @@
 //! VOCO's strict snap, which can't use what confinement forbids: /dev/uinput,
 //! evdev, its IBus engine, systemd's user manager or the network (AGENTS.md).
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 /// Whether this process runs as VOCO's snap.
@@ -94,8 +96,8 @@ pub const REPLACED_DETAIL: &str = "VOCO was updated. Quit VOCO and open it again
 /// Whether snapd runs another revision of the snap than this process, as after
 /// an update that went in under a running VOCO. The snap's AppArmor profile then
 /// lets only the new revision change its own folders, so this process can still
-/// run and read but saves nothing: no setting, no checkpoint of a dictation and
-/// not the next typing permission GNOME hands out.
+/// run and read but saves nothing there: no setting and not the next typing
+/// permission GNOME hands out. Nor can it count on typing or copying any more.
 pub fn replaced() -> bool {
     is_snap()
         && std::env::var_os("SNAP")
@@ -111,6 +113,20 @@ fn another_is_current(snap: &std::path::Path) -> bool {
     })
 }
 
+/// The snap's folder that every revision shares (`SNAP_USER_COMMON`), for the
+/// words of a dictation: a process that snapd updated the snap under can still
+/// write here, and the next VOCO finds them (`replaced`). None outside the snap.
+pub fn shared_folder() -> Option<PathBuf> {
+    shared_folder_for(is_snap(), std::env::var_os("SNAP_USER_COMMON"))
+}
+
+fn shared_folder_for(confined: bool, common: Option<OsString>) -> Option<PathBuf> {
+    common
+        .filter(|_| confined)
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
+}
+
 /// Until the store connects the snap's audio-record plug on its own, setup
 /// names the command that does (AGENTS.md).
 pub const MICROPHONE_DETAIL: &str =
@@ -124,6 +140,10 @@ pub const MICROPHONE_DETAIL: &str =
 pub const MICROPHONE_RESTART_DETAIL: &str = "The VOCO snap can't use the microphone yet. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:audio-record. Then quit VOCO and open it again.";
 pub const MICROPHONE_RECONNECTED_DETAIL: &str =
     "VOCO can use the microphone you connected once it restarts. Quit VOCO and open it again.";
+
+/// Without snapd, which alone knows what the snap may do, Ubuntu's sound server
+/// shows it no microphone, however many are connected.
+const SNAPD_SILENT_DETAIL: &str = "Your system's snap service isn't answering, so VOCO can't use the microphone. Restart the computer, then try again.";
 
 /// The audio-record plug as this process started, about when WebKit listed
 /// its microphones; set only in the snap.
@@ -155,6 +175,8 @@ fn access_at_start(at_start: Option<bool>) -> MicrophoneAccess {
 #[serde(rename_all = "camelCase")]
 pub struct MicrophoneAccess {
     pub allowed: bool,
+    /// Why it isn't, and what to do; where it is, what to say all the same of a
+    /// microphone that is missing or won't record.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<&'static str>,
 }
@@ -179,7 +201,8 @@ pub fn microphone_access() -> MicrophoneAccess {
     )
 }
 
-/// A snapctl that can't answer leaves the capture to report what went wrong.
+/// A snapctl that can't answer refuses nothing, since snapd may be back before
+/// the capture needs it, and only names the reason for one that fails.
 /// `native` is native capture, which connects to PipeWire only once it may
 /// record; `at_start` is the plug as this process started.
 fn microphone_access_for(
@@ -188,22 +211,21 @@ fn microphone_access_for(
     native: bool,
     at_start: Option<bool>,
 ) -> MicrophoneAccess {
-    let detail = if !confined {
-        None
-    } else if connected() == Some(false) {
+    let connected = if confined { connected() } else { Some(true) };
+    let refusal = if connected == Some(false) {
         Some(if native {
             MICROPHONE_DETAIL
         } else {
             MICROPHONE_RESTART_DETAIL
         })
-    } else if !native && at_start == Some(false) {
+    } else if confined && !native && at_start == Some(false) {
         Some(MICROPHONE_RECONNECTED_DETAIL)
     } else {
         None
     };
     MicrophoneAccess {
-        allowed: detail.is_none(),
-        detail,
+        allowed: refusal.is_none(),
+        detail: refusal.or(connected.is_none().then_some(SNAPD_SILENT_DETAIL)),
     }
 }
 
@@ -238,10 +260,12 @@ fn recording_access_for(
     if !microphone.allowed {
         return microphone;
     }
-    let detail = uncovered();
-    MicrophoneAccess {
-        allowed: detail.is_none(),
-        detail,
+    match uncovered() {
+        None => microphone,
+        detail => MicrophoneAccess {
+            allowed: false,
+            detail,
+        },
     }
 }
 
@@ -335,13 +359,11 @@ mod tests {
         assert!(!refused.allowed);
         assert_eq!(refused.detail, Some(MICROPHONE_DETAIL));
         assert!(MICROPHONE_DETAIL.contains("snap connect voco:audio-record"));
-        // Connected, or snapctl couldn't say: the capture itself decides.
-        for answer in [Some(true), None] {
-            assert_eq!(
-                microphone_access_for(true, || answer, true, Some(false)),
-                allowed
-            );
-        }
+        // Connected: the capture itself decides.
+        assert_eq!(
+            microphone_access_for(true, || Some(true), true, Some(false)),
+            allowed
+        );
         // Outside the snap nothing asks snapctl.
         assert!(microphone_access_for(false, || panic!("asked snapctl"), false, None).allowed);
     }
@@ -412,8 +434,12 @@ mod tests {
         // What snapctl prints while snapd is stopped, with exit code 1.
         let stopped = b"error: cannot communicate with server: Post \"http://localhost/v2/snapctl\": dial unix /run/snapd-snap.socket: connect: connection refused\n";
         assert_eq!(plug_state(Some(1), stopped), None);
-        let access = microphone_access_for(true, || plug_state(Some(1), stopped), true, None);
-        assert!(access.allowed && access.detail.is_none());
+        // So the capture decides, and where it finds no microphone the person
+        // reads why. It isn't that none is connected.
+        let access = || microphone_access_for(true, || plug_state(Some(1), stopped), true, None);
+        assert!(access().allowed);
+        assert!(access().detail.unwrap().contains("snap service"));
+        assert_eq!(recording_access_for(access(), || None), access());
     }
 
     #[test]
@@ -436,6 +462,20 @@ mod tests {
         point("x1");
         assert!(another_is_current(&own));
         std::fs::remove_dir_all(&snaps).unwrap();
+    }
+
+    #[test]
+    fn only_the_snap_keeps_words_in_the_folder_its_revisions_share() {
+        let common = || Some(OsString::from("/home/u/snap/voco/common"));
+        assert_eq!(
+            shared_folder_for(true, common()),
+            Some("/home/u/snap/voco/common".into())
+        );
+        // Started from another snap's terminal, a package has that one's.
+        assert_eq!(shared_folder_for(false, common()), None);
+        for unusable in [None, Some(OsString::new()), Some("snap/voco".into())] {
+            assert_eq!(shared_folder_for(true, unusable), None);
+        }
     }
 
     #[test]

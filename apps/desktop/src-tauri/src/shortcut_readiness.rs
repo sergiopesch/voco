@@ -33,6 +33,21 @@ pub(crate) fn tray_starts(
     !companion && compositor != Some(ByHand::Sway) && shown() != Some(false)
 }
 
+/// Whether the desktop shows tray icons; None when nobody could say. `host` is
+/// a StatusNotifier host. Without one the tray library shows an X11 icon with
+/// the same menu in an X11 session, where something, such as i3's bar, shows
+/// those (`x11_tray`).
+pub(crate) fn tray_shown(
+    host: Option<bool>,
+    wayland: bool,
+    x11_tray: impl FnOnce() -> Option<bool>,
+) -> Option<bool> {
+    match host {
+        Some(false) if !wayland => x11_tray(),
+        _ => host,
+    }
+}
+
 struct PollObservation {
     revision: u64,
     hotkey: String,
@@ -122,6 +137,14 @@ impl Observations {
                 "The shortcut handler is not currently confirmed.",
             );
         }
+        // VOCO's X11 grab takes the chord ahead of an armed IBus engine.
+        if !snapshot.use_evdev && snapshot.plugin_hotkey == Some(snapshot.hotkey) {
+            return status(
+                Some("global-shortcut"),
+                "available",
+                "The configured shortcut has an active global registration.",
+            );
+        }
         let Ok(poll) = self.poll.lock() else {
             return status(None, "unknown", "Shortcut observations are unavailable.");
         };
@@ -161,13 +184,6 @@ impl Observations {
                 Some("gnome-shortcut"),
                 "available",
                 "GNOME holds this shortcut for VOCO.",
-            );
-        }
-        if !snapshot.use_evdev && snapshot.plugin_hotkey == Some(snapshot.hotkey) {
-            return status(
-                Some("global-shortcut"),
-                "available",
-                "The configured shortcut has an active global registration.",
             );
         }
         if snapshot.use_evdev
@@ -324,6 +340,18 @@ mod tests {
                 ..snapshot()
             });
             assert_eq!(status.tray_start, tray_start);
+        }
+    }
+    #[test]
+    fn without_a_host_only_x11_can_still_show_the_icon() {
+        // i3 with its bar, without one, and an X server that doesn't answer.
+        for x11_tray in [Some(true), Some(false), None] {
+            assert_eq!(tray_shown(Some(false), false, || x11_tray), x11_tray);
+        }
+        // On Wayland the tray library shows no X11 icon, whoever shows others'.
+        assert_eq!(tray_shown(Some(false), true, || Some(true)), Some(false));
+        for host in [Some(true), None] {
+            assert_eq!(tray_shown(host, false, || Some(false)), host);
         }
     }
     #[test]
@@ -497,6 +525,13 @@ mod tests {
         let mut s = snapshot();
         s.use_evdev = false;
         s.plugin_hotkey = Some("Alt+D");
+        assert_eq!(o.status(s).route, Some("global-shortcut"));
+        // The X11 grab takes the chord whatever the IBus engine says.
+        o.poll(o.ticket(), 1, "Alt+D", 100, PollOutcome::Armed);
+        let mut s = snapshot();
+        s.use_evdev = false;
+        s.plugin_hotkey = Some("Alt+D");
+        s.consuming_lease = true;
         assert_eq!(o.status(s).route, Some("global-shortcut"));
     }
     #[test]

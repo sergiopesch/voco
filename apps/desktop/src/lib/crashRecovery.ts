@@ -22,9 +22,9 @@ export class CrashJournal {
   /** Set once the journal is open. */
   private epoch: number | null = null;
   cleanupComplete = false;
-  /** The snap was updated under this VOCO, which can no longer delete the
-   * checkpoint: the dictation is done, and only a restart helps. */
-  leftByUpdate = false;
+  /** The snap was updated under this VOCO by the end of the dictation, and only
+   * a restart helps. */
+  updated = false;
   constructor(private readonly id: string) {}
   /** Opens the journal once `earlier`, the end of the one before, is through. */
   async begin(earlier: Promise<void> = Promise.resolve()) {
@@ -66,7 +66,7 @@ export class CrashJournal {
   async finish() {
     await this.settle();
     if (this.epoch !== null) {
-      try { this.leftByUpdate = await invoke<boolean>("finish_crash_journal", { id: this.id, epoch: this.epoch }) === true; }
+      try { this.updated = await invoke<boolean>("finish_crash_journal", { id: this.id, epoch: this.epoch }) === true; }
       catch { throw new CrashJournalCleanupError(); }
     }
     this.cleanupComplete = true;

@@ -310,7 +310,7 @@ jobs:
             libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev libpulse-dev python3-numpy libsentencepiece0 \
             pulseaudio pulseaudio-utils bubblewrap binutils \
-            sway wev libxkbcommon-tools wl-clipboard
+            sway wev foot fonts-dejavu-core libxkbcommon-tools wl-clipboard
           sudo apt-get autoclean
 
       # Only master saves, as in Frontend Checks.
@@ -373,7 +373,8 @@ jobs:
       # The keyboard VOCO makes inside Sway and the copies it holds there,
       # against Ubuntu's own Sway running headless: another keyboard holds Super
       # while VOCO's types, and the client with the keyboard focus must get
-      # Shift+Insert under Shift alone; wl-paste must read VOCO's copy.
+      # Shift+Insert under Shift alone; wl-paste must read VOCO's copy; and a
+      # terminal that hangs past Stop must get every word.
       - name: VOCO's keyboard and copies in a real Sway
         timeout-minutes: 3
         run: bash scripts/test-sway-keyboard.sh
@@ -543,6 +544,13 @@ jobs:
           VOCO_DELIVERY_EVIDENCE_DIR: ${{ runner.temp }}/voco-application-delivery-x11
         run: bash scripts/test-private-ibus-engine-hosted.sh --application-delivery
 
+      - name: Browser delivery through VOCO's own X connection on X11
+        timeout-minutes: 5
+        env:
+          VOCO_DELIVERY_PLATFORM: x11
+          VOCO_DELIVERY_EVIDENCE_DIR: ${{ runner.temp }}/voco-browser-delivery-x11
+        run: bash scripts/test-private-ibus-engine-hosted.sh --browser-delivery
+
       # Only the next two steps give their namespace /dev/uinput, and the bridge
       # outside reads and grabs each VOCO keyboard. Both grants are for the runner
       # alone; nothing becomes world-writable.
@@ -608,6 +616,7 @@ jobs:
             ${{ runner.temp }}/voco-application-panel/
             ${{ runner.temp }}/voco-application-native/
             ${{ runner.temp }}/voco-application-delivery-x11/
+            ${{ runner.temp }}/voco-browser-delivery-x11/
             ${{ runner.temp }}/voco-application-delivery-gnome-wayland/
             ${{ runner.temp }}/voco-browser-delivery-gnome-wayland/
             ${{ runner.temp }}/voco-application-delivery-gnome-companion/

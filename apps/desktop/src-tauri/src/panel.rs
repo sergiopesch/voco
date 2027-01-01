@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 use webkit2gtk::gio;
 
+use crate::insertion::GnomeKeyboard;
+
 // Under the maintainer's own domain, as the Snap Store requires of the snap's
 // dbus slot. A companion from before this name speaks only org.voco.Panel and
 // never attaches here (AGENTS.md).
@@ -26,6 +28,7 @@ const XML: &str = r#"<node><interface name="com.sergiopesch.voco.Panel1">
 <method name="PasteRefused"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
 <method name="ModifiersState"><arg type="u" direction="in"/><arg type="b" direction="in"/></method>
 <method name="ShellHasKeyboard"><arg type="u" direction="in"/></method>
+<method name="NoWindow"><arg type="u" direction="in"/></method>
 <method name="CompanionAsking"><arg type="b" direction="out"/></method>
 <method name="Toggle"/>
 </interface></node>"#;
@@ -39,6 +42,8 @@ const SHORTCUT_LEASE: Duration = Duration::from_millis(2500);
 /// How long the indicator stays the companion's without a GetState from it.
 const PANEL_LEASE: Duration = Duration::from_secs(5);
 static OWNER: Mutex<Option<String>> = Mutex::new(None);
+// Counts each Attach and each end of an attachment.
+static ATTACHMENT: AtomicU32 = AtomicU32::new(0);
 static LEVEL: Mutex<Option<(u64, f64, Instant)>> = Mutex::new(None);
 // The attached Shell's latest proven grab: a ReserveShortcut accelerator.
 static SHORTCUT_UNTIL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -50,9 +55,9 @@ static ASKING: Mutex<Option<String>> = Mutex::new(None);
 static OPEN: Mutex<Option<Open>> = Mutex::new(None);
 static NEXT_REQUEST_ID: AtomicU32 = AtomicU32::new(1);
 static SERVE_CONTEXT: Mutex<Option<glib::MainContext>> = Mutex::new(None);
-// The companion reports a paste once its 36 ms gesture is out, which beside a
-// screen reader takes up to 300 ms, and longer with Bounce Keys. After that the
-// Shell is stuck, and its keys may or may not have gone.
+// The companion reports a paste as soon as its keys are out, which beside a
+// screen reader takes up to 200 ms, and longer with Bounce Keys. After that the
+// Shell is stuck, and they may or may not have gone.
 const PASTE_TIMEOUT: Duration = Duration::from_millis(1000);
 // A modifier check waits at most this long; the companion reads its state at once.
 const MODIFIERS_TIMEOUT: Duration = Duration::from_millis(150);
@@ -118,10 +123,17 @@ pub fn is_attached() -> bool {
     OWNER.lock().is_ok_and(|owner| owner.is_some())
 }
 
+/// 0 until a companion has attached, and a new number each time one attaches
+/// or is gone.
+pub(crate) fn attachment() -> u32 {
+    ATTACHMENT.load(Ordering::SeqCst)
+}
+
 fn set_owner(sender: Option<String>) {
     if let Ok(mut owner) = OWNER.lock() {
         *owner = sender;
     }
+    ATTACHMENT.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut asking) = ASKING.lock() {
         *asking = None;
     }
@@ -144,17 +156,18 @@ pub(crate) fn paste_modifiers_clear() -> Result<bool, String> {
     }
 }
 
-/// Whether GNOME Shell itself has the keyboard, as it has with a menu, a dialog
-/// or the overview open, so that no app would get a paste's keys. A companion
-/// from before version 26 can't tell, and answers only about the modifiers.
-pub(crate) fn shell_has_keyboard() -> Option<bool> {
+/// Who would get a paste's keys. A companion from before version 27 can't tell
+/// that nobody would, nor one from before 26 that the Shell would, and it answers
+/// only about the modifiers.
+pub(crate) fn keyboard() -> Option<GnomeKeyboard> {
     if !companion_asks_for_work() {
         return None;
     }
     let id = next_request_id();
     match ask(Request::Modifiers(id), id, MODIFIERS_TIMEOUT) {
-        Ok(Report::ShellHasKeyboard) => Some(true),
-        Ok(Report::Modifiers(_)) => Some(false),
+        Ok(Report::ShellHasKeyboard) => Some(GnomeKeyboard::Shell),
+        Ok(Report::NoWindow) => Some(GnomeKeyboard::Nobody),
+        Ok(Report::Modifiers(_)) => Some(GnomeKeyboard::App),
         _ => None,
     }
 }
@@ -224,8 +237,10 @@ enum Report {
     Pasted(u64),
     Refused(String),
     Modifiers(bool),
-    /// In place of the modifiers: the Shell would take the keys itself.
+    /// In place of the modifiers: the Shell would take the keys itself, or
+    /// nobody would.
     ShellHasKeyboard,
+    NoWindow,
 }
 
 /// The one request VOCO waits on, and where its report goes: pastes are
@@ -401,23 +416,29 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
     match reply {
         Ok(Report::Pasted(insert_us)) => Ok(instant_at(insert_us, now, now_us)),
         Ok(Report::Refused(reason)) => Err(refusal(&reason)),
-        Ok(Report::Modifiers(_) | Report::ShellHasKeyboard) | Err(Unanswered::NoReport) => Err(
-            CompanionPasteError::Uncertain("The GNOME panel's paste may not have finished.".into()),
-        ),
+        Ok(Report::Modifiers(_) | Report::ShellHasKeyboard | Report::NoWindow)
+        | Err(Unanswered::NoReport) => Err(CompanionPasteError::Uncertain(
+            "The GNOME panel's paste may not have finished.".into(),
+        )),
         Err(Unanswered::NeverTaken) => Err(CompanionPasteError::NoMutation(
             "The GNOME panel didn't take the paste; no paste keys were sent.".into(),
         )),
     }
 }
 
-/// A refusal sent no Insert: it comes before any key, or with a modifier down
-/// or a menu opened under the gesture's Shift, which then came back up alone. A
-/// gesture cut short by disabling may have typed.
+/// A refusal comes before any key, except that a modifier can go down just as
+/// the keys do, and the app may then have got another chord. A companion before
+/// version 27, and beside a screen reader a later one too, waits between its
+/// keys. It also refuses there, while another paste is in flight, and when it is
+/// disabled, by when the Insert may have gone.
 fn refusal(reason: &str) -> CompanionPasteError {
     match reason {
         "Disabled" => CompanionPasteError::Uncertain(
             "The GNOME panel stopped before the paste finished.".into(),
         ),
+        "ModifierWentDown" => {
+            CompanionPasteError::Uncertain(crate::x11_keyboard::WENT_UNDER.into())
+        }
         "ModifiersHeld" => CompanionPasteError::NoMutation(
             "A keyboard modifier is held; the GNOME panel sent no Insert.".into(),
         ),
@@ -427,6 +448,9 @@ fn refusal(reason: &str) -> CompanionPasteError {
         ),
         "Busy" => CompanionPasteError::NoMutation(
             "Another paste is in flight; no paste keys were sent.".into(),
+        ),
+        "NoWindow" => CompanionPasteError::NoMutation(
+            "No app you can see has the keyboard, so the GNOME panel sent no paste keys.".into(),
         ),
         _ => CompanionPasteError::NoMutation(
             "The GNOME panel refused the paste; no paste keys were sent.".into(),
@@ -576,6 +600,8 @@ trait Host {
     fn toggle(&self);
     fn action(&self, action: &str, token: &str) -> bool;
     fn show_tray(&self, visible: bool);
+    /// The companion that was attached is gone.
+    fn companion_gone(&self) {}
 }
 
 impl Host for tauri::AppHandle {
@@ -609,6 +635,10 @@ impl Host for tauri::AppHandle {
     fn show_tray(&self, visible: bool) {
         crate::tray::panel_visibility(self, visible);
     }
+
+    fn companion_gone(&self) {
+        crate::watch_for_lost_shortcut(self);
+    }
 }
 
 /// Forget the Shell connection: nothing stays reserved and the native tray returns.
@@ -620,6 +650,7 @@ fn release(host: &impl Host, lease: &mut Lease) {
     clear_shortcut();
     set_owner(None);
     host.show_tray(true);
+    host.companion_gone();
 }
 
 type Reply = Result<Option<glib::Variant>, (&'static str, &'static str)>;
@@ -715,6 +746,10 @@ fn handle(
         "ShellHasKeyboard" => {
             let (id,) = parameters.get::<(u32,)>().unwrap_or_default();
             return report_for(id, Report::ShellHasKeyboard);
+        }
+        "NoWindow" => {
+            let (id,) = parameters.get::<(u32,)>().unwrap_or_default();
+            return report_for(id, Report::NoWindow);
         }
         _ => return Err((UNKNOWN_METHOD, "Unknown panel method")),
     };
@@ -1001,6 +1036,7 @@ mod tests {
         toggles: Cell<usize>,
         actions: RefCell<Vec<(String, String)>>,
         tray: Cell<Option<bool>>,
+        gone: Cell<usize>,
     }
 
     impl Host for FakeHost {
@@ -1025,6 +1061,10 @@ mod tests {
 
         fn show_tray(&self, visible: bool) {
             self.tray.set(Some(visible));
+        }
+
+        fn companion_gone(&self) {
+            self.gone.set(self.gone.get() + 1);
         }
     }
 
@@ -1314,6 +1354,24 @@ mod tests {
     }
 
     #[test]
+    fn a_companion_that_goes_is_noticed_however_it_went() {
+        let _serial = serial();
+        let host = fake(idle(None));
+        let mut lease = attach(":1.5");
+        let attached = attachment();
+        assert_ne!(attached, 0);
+        let detach = ().to_variant();
+        assert_eq!(call(&host, &mut lease, ":1.5", "Detach", detach), Ok(false));
+        assert_eq!(host.gone.get(), 1);
+        assert_ne!(attachment(), attached);
+        // Or Shell just stops asking.
+        let mut lease = attach(":1.5");
+        lease.seen = Some(Instant::now() - PANEL_LEASE);
+        lease.look(&host);
+        assert_eq!(host.gone.get(), 2);
+    }
+
+    #[test]
     fn released_or_expired_reservation_does_not_suppress_passive_start() {
         let _serial = serial();
         *SHORTCUT_UNTIL.lock().unwrap() =
@@ -1390,29 +1448,36 @@ mod tests {
     }
 
     #[test]
-    fn refusals_typed_nothing_and_a_cut_gesture_may_have() {
+    fn refusals_typed_nothing_and_keys_met_by_a_modifier_may_have() {
         for reason in ["ModifiersHeld", "ShellHasKeyboard", "Busy", "Unfamiliar"] {
             assert!(
                 matches!(refusal(reason), CompanionPasteError::NoMutation(_)),
                 "{reason}"
             );
         }
+        // Said as on X11, not as a reason this VOCO doesn't know.
         assert!(matches!(
-            refusal("Disabled"),
-            CompanionPasteError::Uncertain(_)
+            refusal("NoWindow"),
+            CompanionPasteError::NoMutation(message) if message.contains("No app you can see")
         ));
+        for reason in ["Disabled", "ModifierWentDown"] {
+            assert!(
+                matches!(refusal(reason), CompanionPasteError::Uncertain(_)),
+                "{reason}"
+            );
+        }
     }
 
     #[test]
-    fn the_companion_says_when_the_shell_has_the_keyboard() {
+    fn the_companion_says_when_no_app_has_the_keyboard() {
         let _serial = serial();
         let mut lease = attach(":1.5");
         // No companion that asks for work, so nobody can tell.
-        assert_eq!(shell_has_keyboard(), None);
+        assert_eq!(keyboard(), None);
         *ASKING.lock().unwrap() = Some(":1.5".into());
         let mut answered = |method: &str, clear: Option<bool>| {
             std::thread::scope(|threads| {
-                let asked = threads.spawn(shell_has_keyboard);
+                let asked = threads.spawn(keyboard);
                 let id = loop {
                     if let Some(open) = OPEN.lock().unwrap().as_ref() {
                         break open.id;
@@ -1428,14 +1493,67 @@ mod tests {
                 asked.join().unwrap()
             })
         };
-        assert_eq!(answered("ShellHasKeyboard", None), Some(true));
+        let shell = Some(GnomeKeyboard::Shell);
+        assert_eq!(answered("ShellHasKeyboard", None), shell);
+        assert_eq!(answered("NoWindow", None), Some(GnomeKeyboard::Nobody));
         // An app has it, and a modifier is another matter.
-        assert_eq!(answered("ModifiersState", Some(true)), Some(false));
-        assert_eq!(answered("ModifiersState", Some(false)), Some(false));
+        let app = Some(GnomeKeyboard::App);
+        assert_eq!(answered("ModifiersState", Some(true)), app);
+        assert_eq!(answered("ModifiersState", Some(false)), app);
         set_owner(None);
         let info = gio::DBusNodeInfo::for_xml(XML).unwrap();
         let interface = info.lookup_interface(INTERFACE).unwrap();
-        assert!(interface.lookup_method("ShellHasKeyboard").is_some());
+        for method in ["ShellHasKeyboard", "NoWindow"] {
+            assert!(interface.lookup_method(method).is_some(), "{method}");
+        }
+    }
+
+    /// GNOME's X11 session, where the Shell opens a menu between VOCO's look
+    /// before its copy and the keys, which then reached the menu. Run by the X11
+    /// application delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_menu_the_shell_opens_after_the_copy_gets_no_words_on_a_real_server() {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{ConnectionExt, GrabMode};
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let _serial = serial();
+        let mut lease = attach(":1.5");
+        *ASKING.lock().unwrap() = Some(":1.5".into());
+        let (shell, screen) = x11rb::connect(None).unwrap();
+        let (root, now, mode) = (
+            shell.setup().roots[screen].root,
+            x11rb::CURRENT_TIME,
+            GrabMode::ASYNC,
+        );
+        let error = std::thread::scope(|threads| {
+            let pasted = threads.spawn(|| crate::insertion::desktop_paste("Never typed."));
+            let mut menu = false;
+            while !pasted.is_finished() {
+                let Some(id) = OPEN.lock().unwrap().as_ref().map(|open| open.id) else {
+                    std::thread::yield_now();
+                    continue;
+                };
+                let (method, parameters) = if menu {
+                    ("ShellHasKeyboard", (id,).to_variant())
+                } else {
+                    ("ModifiersState", (id, true).to_variant())
+                };
+                let host = FakeHost::default();
+                let _ = call(&host, &mut lease, ":1.5", method, parameters);
+                if !menu {
+                    let taken = shell.grab_keyboard(true, root, now, mode, mode);
+                    taken.unwrap().reply().unwrap();
+                    menu = true;
+                }
+            }
+            pasted.join().unwrap().unwrap_err()
+        });
+        set_owner(None);
+        assert_eq!(error.held_back, Some(crate::insertion::HeldBack::Shell));
     }
 
     #[test]

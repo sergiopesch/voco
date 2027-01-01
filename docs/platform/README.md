@@ -105,7 +105,7 @@ it never touches a service that someone else set up.
 | Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
 | Clipboard | VOCO itself on KDE Plasma, Sway and Hyprland, with `wl-copy` for what you copy and where the compositor has no data-control protocol; `xclip` through XWayland on GNOME and Cinnamon | `xclip` |
 | Paste keys | The GNOME companion while it's attached (version 17 and later); on Hyprland, Hyprland itself; in Sway, a keyboard VOCO makes in Sway; otherwise VOCO's virtual keyboard through `/dev/uinput`. The snap uses GNOME's RemoteDesktop portal | VOCO's own connection to the X server, through XTEST |
-| Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
+| Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab or `voco --toggle` |
 
 ## Paste helpers
 
@@ -177,12 +177,15 @@ companion presses the paste keys instead, from a keyboard of its own inside GNOM
 Shell. From version 17 it asks VOCO for its work, so a confined VOCO, which can
 answer GNOME Shell but not call it, can use it too; with an older companion, VOCO
 keeps using its own keyboard. The companion sends the same Shift+Insert, takes
-work only from VOCO and sends nothing while a modifier is held. GNOME turns it off at the lock
+work only from VOCO and sends nothing while a modifier is held, or while no app
+and no text field of GNOME's own would get the keys; VOCO then keeps the words
+for the next window. GNOME turns it off at the lock
 screen, so it can't type there. VOCO still needs access to `/dev/uinput`, which
 setup checks, because its own keyboard types whenever the companion isn't
 attached.
 
-Each paste is Shift+Insert, sent as separate key events 12 ms apart. In Cinnamon
+Each paste is Shift+Insert. VOCO's own keyboard sends its key events 12 ms apart,
+the companion sends them at once. In Cinnamon
 on Wayland, Shift stays down until the app has read the paste, for 1 s at most.
 Spaces
 travel inside the pasted text, never at a paste's edge, because Chromium's
@@ -270,7 +273,7 @@ Alt+D do. GNOME 48 and later have no such fault.
 | Wayland with Super+X, Alt+D or Alt+Shift+D, no companion | Passive evdev. The focused app also acts on the chord. |
 | Wayland with any other shortcut | A desktop keybinding that runs `voco --toggle`. |
 | X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. The key is the one that types the letter in the keyboard layout you use, or the letter's place on a US keyboard where none of your layouts has it, and VOCO follows when you change layouts. Where another program holds that key with the same modifiers, the shortcut stays on the key it was on until that program lets go. |
-| Any session, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
+| Wayland, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
 
 With passive evdev, few apps act on Super+X, but browsers move the cursor to
 the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
@@ -286,6 +289,14 @@ settings, so there setup, the notice and Settings give the
 [lines to add to the compositor's configuration](../install.md#wayland-compositor-shortcuts)
 instead. In an X11 session the same notice says when your desktop or another
 program holds the shortcut, until a key you bound has toggled VOCO.
+
+When the companion that took the chord stops, as when you turn it off, VOCO
+notifies "Your shortcut no longer reaches VOCO" once, unless the companion is
+back within a few seconds or something else takes the chord. During a dictation
+the title is "VOCO is still listening", and the notice says first how to stop
+it: from the tray menu, or by locking the screen where the desktop shows no
+tray. GNOME turns extensions off behind its lock screen, so no such notice comes
+there, nor just after you unlock.
 
 `voco --toggle` connects once to VOCO's owner-only socket,
 `$XDG_RUNTIME_DIR/voco.sock`; the connection is the request. It never launches
@@ -313,10 +324,11 @@ While the **VOCO Dictation** input source is selected, its engine arms VOCO's
 shortcut for 1 second at a time, renewed while VOCO keeps asking, in a focused
 field that supports preedit, reports a known and current content type, isn't
 for a password, PIN or terminal, and has no private or hidden-text hint. While
-armed, it consumes the chord and tells VOCO to toggle, passive evdev ignores the
-chord, and VOCO releases its X11 grab. When VOCO closes its connection to the
-engine, as when its window loads again, the engine stops taking the chord and
-VOCO's grab comes back at once. The engine never edits text.
+armed, it consumes the chord and tells VOCO to toggle, and passive evdev ignores
+the chord. When VOCO closes its connection to the engine, as when its window
+loads again, the engine stops taking the chord at once. On X11 VOCO's own grab
+takes the chord first, so the input source adds nothing there. The engine never
+edits text.
 
 ### Keyboard access for evdev
 
@@ -438,8 +450,9 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   interface that allows it. With a screen reader install the `.deb`, which isn't
   confined and gives it every control.
 - On GNOME, apps that inhibit system shortcuts, such as virtual machines and
-  remote desktops, receive the companion's chord. In Shell menus and dialogs it
-  does nothing.
+  remote desktops, receive the companion's chord. In the Shell's own dialogs the
+  chord only stops a dictation, and without the companion the shortcut that the
+  snap keeps in GNOME's settings does nothing in the Shell's menus and dialogs.
 - The companion supports GNOME 46, 48, 50 and 51, and `voco --check-panel` reports
   other versions as unsupported. Elsewhere VOCO uses the tray, which on GNOME
   needs an AppIndicator extension. Debian 13 and Fedora 44 don't turn one on.

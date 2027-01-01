@@ -116,8 +116,6 @@ mod portal_keys;
 #[cfg(target_os = "linux")]
 mod shortcut_chord;
 mod tray;
-#[cfg(target_os = "linux")]
-mod tray_host;
 
 use config::{
     load_cached_update_check, save_cached_update_check, AppConfig, AppConfigPatch,
@@ -220,6 +218,17 @@ fn xdg_state_home() -> std::path::PathBuf {
     dirs::state_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join(".local/state")))
         .unwrap_or_else(std::env::temp_dir)
+}
+
+/// The snap's is in the folder its revisions share, where a process the snap was
+/// updated under can still write.
+fn open_crash_journal() -> Result<(), String> {
+    let state_home = xdg_state_home();
+    match confinement::shared_folder() {
+        // A VOCO before this one kept it in its own revision's folder.
+        Some(shared) => crash_recovery::initialize(&shared, Some(&state_home)),
+        None => crash_recovery::initialize(&state_home, None),
+    }
 }
 
 fn hotkey_trace_path() -> std::path::PathBuf {
@@ -672,7 +681,8 @@ fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
     // The parser's own errors ask people to report the key to its project.
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
-        .map_err(|_| {
+        .map_err(|error| {
+            warn!("The parser refused a shortcut: {error}");
             format!(
                 "\"{hotkey}\" isn't a shortcut VOCO can use. A shortcut is Alt, Ctrl or Super \
                  plus one other key, such as {DEFAULT_HOTKEY}."
@@ -683,10 +693,7 @@ fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
         | tauri_plugin_global_shortcut::Modifiers::SUPER
         | tauri_plugin_global_shortcut::Modifiers::META;
     if !shortcut.mods.intersects(required_modifiers) {
-        return Err(
-            "Dictation hotkey must include Alt, Control, or Super in addition to the main key"
-                .to_string(),
-        );
+        return Err("A shortcut needs Alt, Ctrl or Super plus another key.".to_string());
     }
 
     Ok(())
@@ -755,8 +762,9 @@ fn restore_hotkey(
     match rebind(previous) {
         Ok(()) => error,
         Err(rollback) => {
-            let error = error.trim_end_matches('.');
-            format!("{error}. Restoring {previous} also failed: {rollback}")
+            warn!("Could not go back to the shortcut {previous}: {rollback}");
+            let stop = if error.ends_with('.') { "" } else { "." };
+            format!("{error}{stop} VOCO can't use {previous} again either.")
         }
     }
 }
@@ -944,7 +952,7 @@ fn persist_config_patch(
 
     let snapshot = publish_config(app, config, "authoritative");
     if hotkey_changed && notify_hotkey_change {
-        send_notification(
+        send_passing_notification(
             "Shortcut preference saved",
             &format!("Preferred shortcut: {}", snapshot.config.hotkey),
         );
@@ -997,7 +1005,85 @@ fn sync_runtime_status(
     Ok(())
 }
 
+/// What the desktop showed no notification of, as Sway and Hyprland without a
+/// notification service, title and text, oldest first. VOCO's popover says it
+/// the next time it opens (`unshown_notices`).
+static UNSHOWN_NOTICES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn keep_unshown_notice(summary: &str, body: &str) {
+    forget_unshown_notice(summary);
+    if let Ok(mut notices) = UNSHOWN_NOTICES.lock() {
+        notices.push((summary.into(), body.into()));
+    }
+}
+
+/// Whether the notice was still unsaid.
+fn forget_unshown_notice(summary: &str) -> bool {
+    UNSHOWN_NOTICES.lock().is_ok_and(|mut notices| {
+        let kept = notices.len();
+        notices.retain(|(title, _)| title != summary);
+        notices.len() < kept
+    })
+}
+
+/// What no notification could say, for the popover, until that has said it
+/// (`forget_unshown_notices`). The shortcut may have been mended since, by a
+/// panel, an input method, a keyboard or a desktop's own binding, so what VOCO
+/// said of it is asked again.
+#[tauri::command(async)]
+fn unshown_notices(app: tauri::AppHandle) -> Vec<String> {
+    notices_that_hold(|title| match title {
+        #[cfg(target_os = "linux")]
+        SHORTCUT_UNREACHABLE if !gnome_shortcut::applies() => {
+            evdev_preset().is_some_and(|preset| shortcut_unreachable(&app, preset))
+                || held_shortcut(&app).is_some()
+        }
+        SHORTCUT_UNREACHABLE | SHORTCUT_SHARED => stop_shortcut_setup_issue(&app).is_some(),
+        _ => true,
+    })
+}
+
+/// The popover has said these for long enough to be read.
+#[tauri::command(async)]
+fn forget_unshown_notices(notices: Vec<String>) {
+    if let Ok(mut unshown) = UNSHOWN_NOTICES.lock() {
+        unshown.retain(|notice| !notices.contains(&popover_line(notice)));
+    }
+}
+
+fn popover_line((title, body): &(String, String)) -> String {
+    format!("{title}. {body}")
+}
+
+/// The kept notices that still say something true. The others are forgotten.
+fn notices_that_hold(holds: impl Fn(&str) -> bool) -> Vec<String> {
+    let notices = UNSHOWN_NOTICES.lock().map(|notices| notices.clone());
+    let mut notices = notices.unwrap_or_default();
+    notices.retain(|(title, body)| {
+        let names_review = *title == SAVED_IN_REVIEW.0 || *body == window_restarted_notice(true);
+        // The person may have found Review in the tray's menu.
+        let holds = holds(title) && (!names_review || crash_recovery::waiting());
+        if !holds {
+            forget_unshown_notice(title);
+        }
+        holds
+    });
+    notices.iter().map(popover_line).collect()
+}
+
 fn send_notification(summary: &str, body: &str) {
+    let summary = summary.to_string();
+    let body = body.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        if deliver_notification(&summary, &body).is_err() {
+            keep_unshown_notice(&summary, &body);
+        }
+    });
+}
+
+/// For what is only worth knowing now, or what the person who has VOCO's window
+/// open knows from it.
+fn send_passing_notification(summary: &str, body: &str) {
     let summary = summary.to_string();
     let body = body.to_string();
     tauri::async_runtime::spawn_blocking(move || deliver_notification(&summary, &body));
@@ -1016,17 +1102,29 @@ fn deliver_notification(summary: &str, body: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Nothing takes the shortcut, or the focused app takes it too, or a new one
+/// wasn't taken. Where no notification says so, the popover does while it holds.
+const SHORTCUT_UNREACHABLE: &str = "Your shortcut can't reach VOCO yet";
+const SHORTCUT_SHARED: &str = "Your shortcut also reached the app";
+const SHORTCUT_KEPT: &str = "VOCO kept your shortcut";
+
+const SAVED_IN_REVIEW: (&str, &str) = (
+    "Dictation saved in Review",
+    "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
+);
+
 /// Says that a dictation VOCO ended in the middle of is in Review. Nobody was
-/// there to say so then.
+/// there to say so then. A desktop may never have a notification service, so
+/// the popover says it until one comes.
 fn announce_review() {
     if !crash_recovery::take_unannounced() {
         return;
     }
+    keep_unshown_notice(SAVED_IN_REVIEW.0, SAVED_IN_REVIEW.1);
     let notify = || {
-        send_notification(
-            "Dictation saved in Review",
-            "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
-        );
+        if forget_unshown_notice(SAVED_IN_REVIEW.0) {
+            send_notification(SAVED_IN_REVIEW.0, SAVED_IN_REVIEW.1);
+        }
     };
     #[cfg(target_os = "linux")]
     desktop_notifications::when_served(notify);
@@ -1036,12 +1134,18 @@ fn announce_review() {
 
 /// Fails where the desktop shows no notifications, as Sway and Hyprland
 /// without a notification service, so the window can keep a notice that says
-/// where the words went.
+/// where the words went. What `lasts` beyond the next dictation is kept here.
 #[tauri::command]
-async fn show_notification(summary: String, body: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || deliver_notification(&summary, &body))
-        .await
-        .map_err(|error| error.to_string())?
+async fn show_notification(summary: String, body: String, lasts: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        deliver_notification(&summary, &body).inspect_err(|_| {
+            if lasts {
+                keep_unshown_notice(&summary, &body);
+            }
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -1241,9 +1345,14 @@ fn choose_gnome_shortcut(
 /// the menu has nowhere to show it, and in the snap GNOME refuses keys
 /// something else uses.
 pub(crate) fn change_hotkey_from_tray(app: &tauri::AppHandle, hotkey: &str) {
-    if let Err(error) = change_hotkey_runtime(app, hotkey) {
-        error!("Failed to change hotkey: {error}");
-        send_notification("VOCO kept your shortcut", &error);
+    match change_hotkey_runtime(app, hotkey) {
+        Ok(_) => {
+            forget_unshown_notice(SHORTCUT_KEPT);
+        }
+        Err(error) => {
+            error!("Failed to change hotkey: {error}");
+            send_notification(SHORTCUT_KEPT, &error);
+        }
     }
 }
 
@@ -1307,6 +1416,7 @@ async fn paste_desktop_text(
         message: "Input task interrupted; review retained text before retrying.".into(),
         clipboard_changed: true,
         held_back: None,
+        updated: false,
     })?
 }
 
@@ -1327,6 +1437,7 @@ async fn copy_desktop_text(
         message: "Copy task interrupted; check the clipboard before pasting.".into(),
         clipboard_changed: true,
         held_back: None,
+        updated: false,
     })?
 }
 
@@ -1527,6 +1638,8 @@ fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), 
             .hide()
             .map_err(|e| format!("Failed to hide VOCO window: {e}"));
     }
+    #[cfg(target_os = "linux")]
+    pointer_region::conceal(window)?;
     window
         .set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
             HIDDEN_WINDOW_SIZE,
@@ -1999,11 +2112,14 @@ fn refresh_shortcut_config(
 }
 
 /// The global-shortcut plugin grabs keys through X11, where XWayland would see
-/// them only over X11 apps. So it registers only outside Wayland, and only while
-/// no IBus engine consumes the chord; a Wayland chord other than the evdev
-/// presets needs a desktop shortcut for `voco --toggle`.
-fn should_register_shortcut_fallback(session_is_wayland: bool, consuming_context: bool) -> bool {
-    !session_is_wayland && !consuming_context
+/// them only over X11 apps. So it registers only outside Wayland; a Wayland
+/// chord other than the evdev presets needs a desktop shortcut for
+/// `voco --toggle`. It stays registered beside an armed IBus engine: X11 gives
+/// a grabbed chord to VOCO alone, so no press reaches both. With the grab gone,
+/// GNOME's own grab of Super took the focus from the field, which disarms the
+/// engine, and a quick Super+X reached neither and typed an x.
+fn should_register_shortcut_fallback(session_is_wayland: bool) -> bool {
+    !session_is_wayland
 }
 
 /// The failure of a try to register the fallback, at a start, after Retry or
@@ -2024,16 +2140,25 @@ fn fallback_failure() -> std::sync::MutexGuard<'static, shortcut_arbitration::Fa
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Logs a warning that would come again at every try only when its words
+/// change; None, for a try that worked, starts anew.
+fn warn_of_change(last: &Mutex<String>, warning: Option<String>) {
+    let warning = warning.unwrap_or_default();
+    let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *last != warning {
+        if !warning.is_empty() {
+            warn!("{warning}");
+        }
+        *last = warning;
+    }
+}
+
 fn schedule_shortcut_arbitration(
     app: &tauri::AppHandle,
     snapshot: &ConfigSnapshot,
     posts: &mut shortcut_arbitration::ArbitrationPosts,
 ) {
-    let fallback = should_register_shortcut_fallback(
-        is_wayland_session(),
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
-    if !posts.should_post(snapshot.revision, fallback, shortcut_monotonic_ms()) {
+    if !posts.should_post(snapshot.revision, shortcut_monotonic_ms()) {
         return;
     }
     let handle = app.clone();
@@ -2048,10 +2173,7 @@ fn schedule_shortcut_arbitration(
         if CONFIG_REVISION.load(Ordering::SeqCst) != revision {
             return;
         }
-        let enable_plugin = should_register_shortcut_fallback(
-            is_wayland_session(),
-            IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-        );
+        let enable_plugin = should_register_shortcut_fallback(is_wayland_session());
         let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
         if let Some(error) = new_fallback_failure(&handle, result) {
             warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
@@ -2059,37 +2181,13 @@ fn schedule_shortcut_arbitration(
     });
 }
 
-/// Closes VOCO's channel to the IBus engine, on the main thread. The engine
-/// disarms the shortcut at once, so the lease ends with the channel and the
-/// fallback follows before anything else runs: with the lease left to run
-/// out, a press while the window loaded again reached only the focused app,
-/// for up to a second. On X11 the grab that comes back takes the chord ahead
-/// of the engine, and the toggle waits for the next renderer like any other.
+/// Closes VOCO's channel to the IBus engine, which disarms the shortcut at
+/// once, so the lease ends with the channel and evdev takes the chord again:
+/// with the lease left to run out, a press while the window loaded again
+/// reached only the focused app, for up to a second.
 fn close_ibus_channel(app: &tauri::AppHandle) {
-    let mut lease_ended = false;
     app.state::<ibus_shortcut::IbusShortcutService>()
-        .shutdown(|| lease_ended = IBUS_SHORTCUT_LEASE.channel_closed(shortcut_monotonic_ms()));
-    // Without a lease the fallback is already where arbitration put it, as at
-    // the first page load, before the tray holds a shortcut to read.
-    if !lease_ended {
-        return;
-    }
-    // As in schedule_shortcut_arbitration: never wait here for a writer. The
-    // listener's next pass, at most 50 ms away, covers a skipped one.
-    let Ok(_guard) = CONFIG_WRITE_LOCK.try_lock() else {
-        return;
-    };
-    let Ok(hotkey) = tray::current_hotkey(app) else {
-        return;
-    };
-    let enable_plugin = should_register_shortcut_fallback(
-        is_wayland_session(),
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
-    let result = sync_global_shortcut_binding(app, &hotkey, enable_plugin);
-    if let Some(error) = new_fallback_failure(app, result) {
-        warn!("Could not bring back the global shortcut after closing the IBus channel: {error}");
-    }
+        .shutdown(|| IBUS_SHORTCUT_LEASE.channel_closed());
 }
 
 /// What makes the passes that bring back a shortcut another program let go of,
@@ -2358,7 +2456,7 @@ fn refuse_pending_toggle_while_paused(app_handle: &tauri::AppHandle) {
         &PENDING_TOGGLE_BACKEND,
         tray::settings_unreadable(app_handle),
     ) {
-        send_notification(DICTATION_PAUSED.0, DICTATION_PAUSED.1);
+        send_passing_notification(DICTATION_PAUSED.0, DICTATION_PAUSED.1);
     }
 }
 
@@ -2375,12 +2473,14 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 /// said: nothing else shows why VOCO doesn't start.
 #[cfg(target_os = "linux")]
 fn start_refused_locked(event: &str, backend_used: &str) -> bool {
+    const SUMMARY: &str = "Dictation could not start";
     let Some(detail) = desktop_session::refusal() else {
+        forget_unshown_notice(SUMMARY);
         return false;
     };
     trace_hotkey_event(event, Some(backend_used));
     if detail == desktop_session::UNSURE_DETAIL {
-        send_notification("Dictation could not start", detail);
+        send_notification(SUMMARY, detail);
     }
     true
 }
@@ -2474,7 +2574,7 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
 
     if takes_late_stop(&DICTATION_LOST_AT, pressed) && toggle_payload(backend_used).is_none() {
         trace_hotkey_event("late_stop_taken", Some(backend_used));
-        send_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
+        send_passing_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
         return;
     }
 
@@ -2499,7 +2599,7 @@ fn notify_passive_shortcut_once(app_handle: &tauri::AppHandle) {
     std::thread::spawn(move || {
         if let Some(detail) = stop_shortcut_setup_issue(&app) {
             if !NOTIFIED.swap(true, Ordering::SeqCst) {
-                send_notification("Your shortcut also reached the app", &detail);
+                send_notification(SHORTCUT_SHARED, &detail);
             }
         }
     });
@@ -2582,7 +2682,8 @@ fn listen_for_plugin_shortcut(
     // held. Toggle on release so the following paste keys reach the focused app.
     let complete_on_release = cfg!(target_os = "linux");
 
-    app.global_shortcut()
+    let refused = app
+        .global_shortcut()
         .on_shortcut(shortcut, move |_app, _shortcut, event| {
             let current_version = HOTKEY_BINDING_VERSION.load(Ordering::SeqCst);
             let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
@@ -2605,24 +2706,34 @@ fn listen_for_plugin_shortcut(
             );
             eval_toggle_with_backend(&handle, "global_shortcut");
         })
-        .map_err(|error| refused_shortcut(chord, &error))?;
-    Ok(())
+        .err()
+        .map(|error| error.to_string());
+    // Its Shift chord is only a help, and asked for in each dictation.
+    if chord == binding.hotkey {
+        static REFUSED: Mutex<String> = Mutex::new(String::new());
+        let warning = refused
+            .as_ref()
+            .map(|error| format!("Could not register the global shortcut {chord}: {error}"));
+        warn_of_change(&REFUSED, warning);
+    }
+    refused.map_or(Ok(()), |error| Err(refused_shortcut(chord, &error)))
 }
 
 /// How the refusal of a chord that something else holds begins. A key that the
 /// keyboard doesn't have is refused as well, and nothing holds that one.
 const SHORTCUT_HELD: &str = "Your desktop or another program already uses";
 
-/// Why `chord` can't be grabbed, for the Shortcut page. For a chord the desktop
-/// or another program holds, the library prints its own record of the shortcut.
-fn refused_shortcut(chord: &str, error: &tauri_plugin_global_shortcut::Error) -> String {
-    let error = error.to_string();
-    // The plugin hands on only the library's text.
-    if error.starts_with("HotKey already registered") {
-        format!("{SHORTCUT_HELD} {chord}. Choose another shortcut.")
+/// Why `chord` can't be grabbed, for the Shortcut page. The plugin passes on only
+/// its library's text, `error`, which names the key by a struct.
+fn refused_shortcut(chord: &str, error: &str) -> String {
+    let why = if error.starts_with("HotKey already registered") {
+        format!("{SHORTCUT_HELD} {chord}.")
+    } else if error.contains("Unable to find keycode") {
+        format!("Your keyboard layout has no key for {chord}.")
     } else {
-        format!("Failed to register global shortcut {chord}: {error}")
-    }
+        format!("VOCO can't use {chord}.")
+    };
+    format!("{why} Choose another shortcut.")
 }
 
 fn sync_global_shortcut_binding(
@@ -2704,10 +2815,29 @@ pub(crate) fn follow_shifted_shortcut(app: &tauri::AppHandle) {
     let follow = move || {
         sync_shifted_shortcut(&handle);
         #[cfg(target_os = "linux")]
+        hear_stop_through_menus(&handle);
+        #[cfg(target_os = "linux")]
         gnome_shortcut::hold_shifted(tray::dictation_active(&handle));
     };
     if let Err(error) = app.run_on_main_thread(follow) {
         warn!("Could not follow the dictation with the shortcut: {error}");
+    }
+}
+
+/// On X11 an open menu keeps every key for itself, VOCO's grab gets no press,
+/// and the microphone stayed on. So while a press would stop a dictation, VOCO
+/// hears it in spite of such a menu. Only then: the X server tells VOCO of every
+/// key meanwhile.
+#[cfg(target_os = "linux")]
+fn hear_stop_through_menus(app: &tauri::AppHandle) {
+    static HEARS: AtomicBool = AtomicBool::new(false);
+
+    let held = REGISTERED_PLUGIN_SHORTCUT
+        .try_lock()
+        .is_ok_and(|plugin| plugin.is_some());
+    let hear = held && tray::dictation_stoppable(app);
+    if HEARS.swap(hear, Ordering::SeqCst) != hear {
+        global_hotkey::hear_through_grabs(hear);
     }
 }
 
@@ -2753,10 +2883,7 @@ fn apply_hotkey_runtime_state(app: &tauri::AppHandle, new_hotkey: &str) -> Resul
         ensure_evdev_hotkey_listener(app);
     }
 
-    let enable_plugin = should_register_shortcut_fallback(
-        session_is_wayland,
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
+    let enable_plugin = should_register_shortcut_fallback(session_is_wayland);
     sync_global_shortcut_binding(app, new_hotkey, enable_plugin)?;
 
     USE_EVDEV_HOTKEY.store(use_evdev_hotkey, Ordering::SeqCst);
@@ -3261,10 +3388,53 @@ fn ensure_evdev_hotkey_listener(app_handle: &tauri::AppHandle) {
     let app = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        if !setup_window::wait() && !tray::window_is_closed(&app) {
-            notify_unreachable_shortcut(&app);
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
+        // A panel that attached and went has a watch of its own.
+        if !setup_window::wait() && !tray::window_is_closed(&app) && panel::attachment() == 0 {
+            notify_unreachable_shortcut(&app, false);
         }
     });
+}
+
+/// How long the panel may be away before VOCO says what went with it. One that
+/// only lost a call, or that GNOME turns on again as the person comes back to
+/// the screen, is there sooner.
+#[cfg(target_os = "linux")]
+const PANEL_BACK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The panel that took the shortcut is gone: the person or GNOME turned it off,
+/// it failed, or an update took it away. Where nothing else takes the chord it
+/// just stopped working, long after the notice of a start was due. Says so
+/// once, unless the panel comes back.
+#[cfg(target_os = "linux")]
+pub(crate) fn watch_for_lost_shortcut(app: &tauri::AppHandle) {
+    let (app, attachment) = (app.clone(), panel::attachment());
+    std::thread::spawn(move || {
+        std::thread::sleep(PANEL_BACK);
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
+        // Attached again, or gone once more, which has a watch of its own.
+        if panel::attachment() == attachment && !tray::window_is_closed(&app) {
+            notify_unreachable_shortcut(&app, true);
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn screen_is_covered() -> bool {
+    desktop_session::gnome_shield_is_up() || desktop_session::is_locked()
+}
+
+/// Waits while the screen is locked or blank, and then until the panel has had
+/// its time to come back. GNOME turns extensions off behind its lock screen:
+/// what is missing there isn't missing for the person who returns.
+#[cfg(target_os = "linux")]
+fn wait_for_open_screen(covered: impl Fn() -> bool, wait: impl Fn(std::time::Duration)) {
+    while covered() {
+        wait(std::time::Duration::from_secs(30));
+        if !covered() {
+            wait(PANEL_BACK);
+        }
+    }
 }
 
 /// Whether nothing takes the Wayland chord: no readable keyboard, no attached
@@ -3308,8 +3478,9 @@ fn shortcut_unreachable(_app: &tauri::AppHandle, _preset: Preset) -> bool {
     false
 }
 
+/// `lost` tells that VOCO's panel took the chord until a moment ago.
 #[cfg(target_os = "linux")]
-fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
+fn notify_unreachable_shortcut(app: &tauri::AppHandle, lost: bool) {
     let Some(preset) = evdev_preset() else {
         return;
     };
@@ -3317,6 +3488,14 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
         return;
     }
     let status = panel_setup::cached_check();
+    if lost {
+        let stop_in_tray = tray::recording(app).then(|| tray_shown() == Some(true));
+        let (title, detail) =
+            panel_setup::lost_shortcut_notice(preset.label(), status, stop_in_tray);
+        // GNOME, which alone has the panel, shows notifications.
+        send_passing_notification(title, &detail);
+        return;
+    }
     // Where the same missing panel leaves the top bar empty, one notice says
     // both, and the top bar's own stays silent.
     let detail = top_bar_is_empty()
@@ -3331,15 +3510,13 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
             )
         });
     if let Some(detail) = detail {
-        send_notification("Your shortcut can't reach VOCO yet", &detail);
+        send_notification(SHORTCUT_UNREACHABLE, &detail);
     }
 }
 
 /// Where something else holds the shortcut on X11, pressing it never reaches
 /// VOCO. Say so once per launch if that still is so 20 s later, as for a
-/// program that took the keys at login before VOCO. Not where they may be the
-/// person's own for `voco --toggle`, or the snap's entry in GNOME's keyboard
-/// shortcuts: the desktop holds those, and they work.
+/// program that took the keys at login before VOCO.
 #[cfg(target_os = "linux")]
 fn notify_held_shortcut(app: tauri::AppHandle) {
     static NOTIFIED: AtomicBool = AtomicBool::new(false);
@@ -3354,34 +3531,47 @@ fn notify_held_shortcut(app: tauri::AppHandle) {
         if seen_last_screen || tray::window_is_closed(&app) {
             return;
         }
-        // Another shortcut chosen meanwhile works at once.
-        let grabbed = REGISTERED_PLUGIN_SHORTCUT
-            .lock()
-            .is_ok_and(|binding| binding.is_some());
-        let refusal = fallback_failure().last();
-        let Some(refusal) = refusal.filter(|why| !grabbed && why.starts_with(SHORTCUT_HELD)) else {
-            return;
-        };
-        let held_for_voco = command_binding::seen()
-            || tray::current_hotkey(&app).is_ok_and(|hotkey| gnome_shortcut::present(&hotkey));
-        if !held_for_voco && !NOTIFIED.swap(true, Ordering::SeqCst) {
-            send_notification("Your shortcut can't reach VOCO yet", &refusal);
+        if let Some(refusal) = held_shortcut(&app) {
+            if !NOTIFIED.swap(true, Ordering::SeqCst) {
+                send_notification(SHORTCUT_UNREACHABLE, &refusal);
+            }
         }
     });
+}
+
+/// What VOCO says of a shortcut that something else holds on X11, while it
+/// does. Another one chosen meanwhile works at once. Not where the keys may be
+/// the person's own for `voco --toggle`, or the snap's entry in GNOME's keyboard
+/// shortcuts: the desktop holds those, and they work.
+#[cfg(target_os = "linux")]
+fn held_shortcut(app: &tauri::AppHandle) -> Option<String> {
+    let held_for_voco = command_binding::seen()
+        || tray::current_hotkey(app).is_ok_and(|hotkey| gnome_shortcut::present(&hotkey));
+    let grabbed = REGISTERED_PLUGIN_SHORTCUT
+        .lock()
+        .is_ok_and(|binding| binding.is_some());
+    let refusal = fallback_failure().last();
+    refusal.filter(|why| !grabbed && !held_for_voco && why.starts_with(SHORTCUT_HELD))
 }
 
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
-    !panel::is_attached() && tray_host_present() == Some(false)
+    !panel::is_attached() && tray_shown() == Some(false)
 }
 
 #[cfg(target_os = "linux")]
 fn tray_starts_dictation() -> bool {
-    shortcut_readiness::tray_starts(
-        panel::is_attached(),
-        login_start::compositor(),
-        tray_host_present,
+    shortcut_readiness::tray_starts(panel::is_attached(), login_start::compositor(), tray_shown)
+}
+
+/// Whether the desktop shows tray icons; None when unknown.
+#[cfg(target_os = "linux")]
+fn tray_shown() -> Option<bool> {
+    shortcut_readiness::tray_shown(
+        status_notifier_host_present(),
+        is_wayland_session(),
+        x11_keyboard::shows_tray_icons,
     )
 }
 
@@ -3390,14 +3580,15 @@ fn tray_starts_dictation() -> bool {
     true
 }
 
-/// Without the companion or a tray, which stock Debian and Fedora GNOME both
-/// lack, VOCO has nothing in the top bar. After the panel's usual attach time,
-/// say so once and how to add one, unless setup's last screen has just said it.
-/// With a companion, say that its update waits.
+/// Without the companion or anything that shows tray icons, which stock Debian
+/// and Fedora GNOME both lack, VOCO has nothing in the top bar. After the
+/// panel's usual attach time, say so once and how to add one, unless setup's
+/// last screen has just said it. With a companion, say that its update waits.
 #[cfg(target_os = "linux")]
 fn notify_top_bar_needs(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
         let seen_last_screen = setup_window::wait();
         // "VOCO stopped working" has said all that helps: this names what to do
         // in a window that no longer opens, and comes with the next start. So
@@ -3424,14 +3615,8 @@ fn notify_top_bar_needs(app: tauri::AppHandle) {
             return;
         }
         let detail = panel_setup::missing_top_bar_detail(status);
-        send_notification("VOCO has no icon in the top bar", &detail);
+        send_passing_notification("VOCO has no icon in the top bar", &detail);
     });
-}
-
-/// Whether a tray of either kind shows VOCO's icon; None when unknown.
-#[cfg(target_os = "linux")]
-fn tray_host_present() -> Option<bool> {
-    tray_host::present(status_notifier_host_present(), !is_wayland_session())
 }
 
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
@@ -3602,7 +3787,7 @@ pub fn run() -> Result<(), String> {
     // After all that can end the start: what it moves to Review, only a start
     // that goes on can say. Recovery is optional: an unusable journal must not
     // block dictation.
-    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
+    if let Err(error) = open_crash_journal() {
         warn!("Crash recovery is unavailable: {error}");
     }
 
@@ -3691,6 +3876,8 @@ pub fn run() -> Result<(), String> {
             fix_window_size,
             present_window,
             show_notification,
+            unshown_notices,
+            forget_unshown_notices,
             open_external_url,
             open_config_directory,
             get_account_name,
@@ -3818,11 +4005,10 @@ pub fn run() -> Result<(), String> {
                 let _ = hide_overlay_window(&window);
             }
 
-            // No IBus engine has answered yet, so only the session decides.
             let registered = sync_global_shortcut_binding(
                 &app_handle,
                 &hotkey,
-                should_register_shortcut_fallback(wayland_session, false),
+                should_register_shortcut_fallback(wayland_session),
             );
             let failure = match registered {
                 // While VOCO can't use the settings it asks for its default
@@ -3896,10 +4082,7 @@ pub fn run() -> Result<(), String> {
                 }
                 performance::shutdown();
                 native_capture_commands::shutdown();
-                app.state::<ibus_shortcut::IbusShortcutService>()
-                    .shutdown(|| {
-                        IBUS_SHORTCUT_LEASE.channel_closed(shortcut_monotonic_ms());
-                    });
+                close_ibus_channel(app);
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
                 {
@@ -3917,6 +4100,20 @@ pub fn run() -> Result<(), String> {
 mod tests {
     use super::*;
     use config::PatchField;
+
+    #[test]
+    fn every_clean_exit_hands_over_the_copy_voco_holds() {
+        let (code, _) = include_str!("lib.rs").split_once("\nmod tests {").unwrap();
+        let exits: Vec<_> = code.split("crash_recovery::clean_exit();").collect();
+        // A signal, and the event loop's end, which Quit and an update bring.
+        assert_eq!(exits.len(), 3);
+        for exit in &exits[1..] {
+            let (before, _) = exit
+                .split_once("confinement::end_clipboard_helpers();")
+                .unwrap();
+            assert!(before.contains("insertion::hand_over_copy();"));
+        }
+    }
 
     #[test]
     fn the_shortcut_under_vocos_shift_is_the_same_chord_with_shift() {
@@ -3982,6 +4179,36 @@ mod tests {
         );
     }
 
+    /// The tray of a bar that shows X11 icons only, such as i3's: it owns the
+    /// screen's tray selection as long as this connection lasts.
+    #[cfg(target_os = "linux")]
+    fn x11_tray() -> x11rb::rust_connection::RustConnection {
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        let (bar, screen) = x11rb::connect(None).expect("the private X server");
+        let window = bar.setup().roots[screen].root;
+        let name = bar.intern_atom(false, b"_NET_SYSTEM_TRAY_S0").unwrap();
+        let selection = name.reply().unwrap().atom;
+        bar.set_selection_owner(window, selection, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        bar
+    }
+
+    /// The real server, and a session bus without a StatusNotifier host. Run
+    /// by the X11 application delivery suite.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "Needs a private X server and session bus without a tray"]
+    fn on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons() {
+        assert_eq!(status_notifier_host_present(), Some(false));
+        assert!(!tray_starts_dictation(), "no icon has a menu to open");
+        assert!(top_bar_is_empty(), "nothing shows VOCO's icon");
+        let _bar = x11_tray();
+        assert!(tray_starts_dictation(), "the X11 icon has the menu");
+        assert!(!top_bar_is_empty(), "the X11 icon is there");
+    }
+
     #[test]
     fn a_voco_that_must_be_quit_names_a_way_without_a_menu() {
         // GNOME on Debian 13 and Fedora 44 shows no tray icons.
@@ -3991,6 +4218,51 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_updated_snap_marks_failed_pastes_and_keeps_words_in_its_shared_folder() {
+        // A child, since what snapd says is in a process's environment.
+        if std::env::var_os("VOCO_UPDATED_SNAP_FIXTURE").is_some() {
+            open_crash_journal().unwrap();
+            // Refused before it asks the desktop for anything.
+            let failed = insertion::correlated_desktop_paste("", None).unwrap_err();
+            println!("{}", serde_json::to_string(&failed).unwrap());
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("voco-updated-snap-{}", std::process::id()));
+        let [snap, common, state] = ["17", "common", "state"].map(|folder| root.join(folder));
+        std::fs::create_dir_all(&snap).unwrap();
+        std::os::unix::fs::symlink("18", root.join("current")).unwrap();
+        // What a VOCO up to 2026.0.82 left in its revision's folder.
+        let [shared, earlier] =
+            [&common, &state].map(|home| home.join("voco/crash-recovery/recovered.json"));
+        std::fs::create_dir_all(earlier.parent().unwrap()).unwrap();
+        let entry =
+            r#"[{"id":"11111111-1111-1111-1111-111111111111","text":"Kept","createdAt":1}]"#;
+        std::fs::write(&earlier, entry).unwrap();
+        let start = |snap_name: &str| {
+            let mut voco = std::process::Command::new(std::env::current_exe().unwrap());
+            voco.args(["--exact", "--nocapture"])
+                .arg("tests::an_updated_snap_marks_failed_pastes_and_keeps_words_in_its_shared_folder")
+                .env("VOCO_UPDATED_SNAP_FIXTURE", "1")
+                .env("SNAP_NAME", snap_name)
+                .env("SNAP", &snap)
+                .env("SNAP_USER_COMMON", &common)
+                .env("XDG_STATE_HOME", &state);
+            let output = voco.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        // A package has another snap's variables where that snap's terminal
+        // started it.
+        assert!(!start("another").contains(r#""updated""#));
+        assert!(earlier.exists() && !common.exists());
+        assert!(start("voco").contains(r#""updated":true"#));
+        assert!(!earlier.exists());
+        assert!(std::fs::read_to_string(shared).unwrap().contains("Kept"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -4008,7 +4280,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let root = std::env::temp_dir().join(format!("voco-closed-window-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        crash_recovery::initialize(&root).unwrap();
+        crash_recovery::initialize(&root, None).unwrap();
         assert!(!window_closed_notice().contains("Review"));
         block_on(crash_recovery::begin_crash_journal(ID.into(), 0)).unwrap();
         let heard = crash_recovery::update_crash_journal(ID.into(), 0, 1, "Not typed yet".into());
@@ -4253,21 +4525,13 @@ mod tests {
     }
 
     #[test]
-    fn consuming_context_releases_global_grab_and_unavailable_context_restores_it() {
-        assert!(should_register_shortcut_fallback(false, false));
-        assert!(!should_register_shortcut_fallback(false, true));
-        assert!(!should_register_shortcut_fallback(true, true));
-        assert!(!should_register_shortcut_fallback(true, false));
-    }
-
-    #[test]
     fn a_shortcut_another_program_let_go_of_comes_back_wherever_voco_grabs_it() {
         for (snap, wayland) in [(false, false), (false, true), (true, false), (true, true)] {
             let passes = shortcut_passes(snap, wayland);
             // Outside the snap the passes also follow the IBus engine.
             assert_eq!(
                 passes.is_some(),
-                !snap || should_register_shortcut_fallback(wayland, false),
+                !snap || should_register_shortcut_fallback(wayland),
                 "snap {snap}, Wayland {wayland}"
             );
         }
@@ -4479,7 +4743,7 @@ mod tests {
             assert!(
                 validate_dictation_hotkey(hotkey)
                     .unwrap_err()
-                    .contains("must include Alt, Control, or Super"),
+                    .contains("needs Alt, Ctrl or Super"),
                 "unsafe hotkey was not rejected: {hotkey}"
             );
         }
@@ -4570,29 +4834,33 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_shortcut_another_program_holds_is_explained_in_plain_words() {
+    fn a_refused_shortcut_is_explained_in_plain_words() {
+        use global_hotkey::Error::{AlreadyRegistered, FailedToRegister};
         let chord = "Ctrl+Alt+K";
-        let refusal = |error: global_hotkey::Error| refused_shortcut(chord, &error.into());
+        let refusal = |error: global_hotkey::Error| {
+            let error: tauri_plugin_global_shortcut::Error = error.into();
+            refused_shortcut(chord, &error.to_string())
+        };
+        let held = refusal(AlreadyRegistered(chord.parse().unwrap()));
         assert_eq!(
-            refusal(global_hotkey::Error::AlreadyRegistered(
-                chord.parse().unwrap()
-            )),
+            held,
             "Your desktop or another program already uses Ctrl+Alt+K. Choose another shortcut."
         );
+        // The person hears only of keys that something else holds, and a
+        // keyboard without the key is refused as well.
+        assert!(held.starts_with(SHORTCUT_HELD));
+        let no_key = refusal(FailedToRegister(
+            "Unable to find keycode for key: KeyK".into(),
+        ));
         assert_eq!(
-            refusal(global_hotkey::Error::FailedToRegister("no server".into())),
-            "Failed to register global shortcut Ctrl+Alt+K: Unable to register hotkey: no server"
+            no_key,
+            "Your keyboard layout has no key for Ctrl+Alt+K. Choose another shortcut."
         );
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_person_hears_only_of_keys_that_something_else_holds() {
-        let held = global_hotkey::Error::AlreadyRegistered("Super+X".parse().unwrap());
-        assert!(refused_shortcut("Super+X", &held.into()).starts_with(SHORTCUT_HELD));
-        // A keyboard without the key is refused as well.
-        let no_key = global_hotkey::Error::FailedToRegister("no keycode for F20".into());
-        assert!(!refused_shortcut("Super+F20", &no_key.into()).starts_with(SHORTCUT_HELD));
+        assert!(!no_key.starts_with(SHORTCUT_HELD));
+        assert_eq!(
+            refusal(FailedToRegister("no server".into())),
+            "VOCO can't use Ctrl+Alt+K. Choose another shortcut."
+        );
     }
 
     #[test]
@@ -4603,7 +4871,7 @@ mod tests {
         };
         assert!(validate_loaded_config(&invalid)
             .unwrap_err()
-            .contains("must include Alt, Control, or Super"));
+            .contains("needs Alt, Ctrl or Super"));
 
         let valid = AppConfig {
             hotkey: "Alt+D".to_string(),
@@ -4644,16 +4912,13 @@ mod tests {
             rebound.push(hotkey.to_string());
             Err("grab refused".into())
         });
-        assert_eq!(
-            failed,
-            "save failed. Restoring Alt+D also failed: grab refused"
-        );
+        assert_eq!(failed, "save failed. VOCO can't use Alt+D again either.");
         // An error that is a sentence keeps its one full stop.
         assert_eq!(
             restore_hotkey("Alt+D", "Choose another shortcut.".into(), |_| Err(
                 "grab refused".into()
             )),
-            "Choose another shortcut. Restoring Alt+D also failed: grab refused"
+            "Choose another shortcut. VOCO can't use Alt+D again either."
         );
         assert_eq!(rebound, ["Alt+D", "Alt+D"]);
     }
@@ -4670,12 +4935,36 @@ mod tests {
         assert_eq!(wayland_preset(false, "Alt+Shift+D"), None);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_missing_panel_is_looked_for_once_the_screen_has_been_open_for_a_while() {
+        // The screen at each moment, and the seconds waited until the look.
+        let waited = |covered: &[bool]| {
+            let (looks, waits) = (std::cell::Cell::new(0), std::cell::RefCell::new(vec![]));
+            wait_for_open_screen(
+                || {
+                    looks.set(looks.get() + 1);
+                    covered[looks.get() - 1]
+                },
+                |time| waits.borrow_mut().push(time.as_secs()),
+            );
+            assert_eq!(looks.get(), covered.len());
+            waits.into_inner()
+        };
+        assert!(waited(&[false]).is_empty());
+        // Never behind the lock screen, nor as the person returns from it, when
+        // GNOME still turns the panel on again.
+        assert_eq!(waited(&[true, true, true, false, false]), [30, 30, 5]);
+        // Locked again before the panel had its time.
+        assert_eq!(waited(&[true, false, true, false, false]), [30, 5, 30, 5]);
+    }
+
     #[test]
     fn the_x11_grab_registers_only_outside_wayland() {
         let backends = |wayland, hotkey| {
             (
                 wayland_preset(wayland, hotkey).is_some(),
-                should_register_shortcut_fallback(wayland, false),
+                should_register_shortcut_fallback(wayland),
             )
         };
         assert_eq!(backends(true, "Alt+D"), (true, false));

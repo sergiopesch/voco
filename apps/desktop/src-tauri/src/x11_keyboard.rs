@@ -14,6 +14,9 @@
 //! an Insert left down pastes over and over. So a VOCO that ends lets its paste
 //! finish first (`end`), and one that starts lets go of the keys that a
 //! killed VOCO left down (`release_left_keys`).
+//!
+//! The connection also answers whether anything shows X11 tray icons, which
+//! VOCO's texts about its tray depend on.
 
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
@@ -23,8 +26,9 @@ use x11rb::errors::ReplyError;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, GrabMode, GrabStatus, InputFocus,
-    KeyButMask, ModMask, PropMode, Window, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, GetWindowAttributesReply,
+    GrabMode, GrabStatus, InputFocus, KeyButMask, MapState, ModMask, PropMode, Window, WindowClass,
+    KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -43,7 +47,7 @@ const INSERT: u32 = 0xff63;
 const XTEST: &[u8] = b" XTEST keyboard";
 
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
-const WENT_UNDER: &str = "A modifier key went down with VOCO's paste keys, so the app may not have taken the words. Automatic typing stopped.";
+pub(crate) const WENT_UNDER: &str = "A modifier key went down with VOCO's paste keys, so the app may not have taken the words. Automatic typing stopped.";
 const NOT_SHIFT: &str = "The Shift key VOCO pressed didn't work as Shift, so the app may not have taken the words. Automatic typing stopped.";
 pub const NO_XTEST: &str =
     "This X server has no XTEST extension or no Insert key, so VOCO can't send the paste keys.";
@@ -75,6 +79,27 @@ pub enum Keyboard {
 
 /// The root window's note of the keycodes a paste has down.
 const KEYS_DOWN: &[u8] = b"_VOCO_PASTE_KEYS_DOWN";
+/// How a window says what it is, and the types that menus have: Chromium's has
+/// the first, those of GTK 3 and Qt the others. GTK 4 gives the first to every
+/// popover, one with a text field for a new name too. Such a popover takes the
+/// keyboard for itself and a menu of Chromium's doesn't, so the first says
+/// something only while nobody has the keyboard.
+const WINDOW_TYPE: &str = "_NET_WM_WINDOW_TYPE";
+const MENU_TYPES: &[&str] = &[
+    "_NET_WM_WINDOW_TYPE_MENU",
+    "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
+    "_NET_WM_WINDOW_TYPE_POPUP_MENU",
+    "_NET_WM_WINDOW_TYPE_COMBO",
+];
+/// EWMH's types for the window that shows the desktop and its icons, and for
+/// others that show something without taking text.
+const DESKTOP: &str = "_NET_WM_WINDOW_TYPE_DESKTOP";
+const NO_APPS: &[&str] = &[
+    DESKTOP,
+    "_NET_WM_WINDOW_TYPE_DOCK",
+    "_NET_WM_WINDOW_TYPE_NOTIFICATION",
+    "_NET_WM_WINDOW_TYPE_TOOLTIP",
+];
 /// The longest VOCO's exit waits for the keys of a paste, which take about a
 /// millisecond: an X server that no longer answers must not keep VOCO from
 /// quitting.
@@ -82,6 +107,7 @@ const EXIT_WAIT: Duration = Duration::from_millis(500);
 
 struct Server {
     connection: RustConnection,
+    screen: usize,
     root: Window,
     keys_down: Atom,
     clipboard: Atom,
@@ -122,6 +148,7 @@ fn connect() -> Option<Server> {
         .ok()?;
     Some(Server {
         connection,
+        screen,
         root,
         keys_down: keys_down.atom,
         clipboard,
@@ -151,6 +178,10 @@ fn holds_modifier(mask: KeyButMask) -> bool {
 /// manager keeps its own.
 fn before_the_screen(x: i16, width: u16, y: i16, height: u16) -> bool {
     i32::from(x) + i32::from(width) <= 0 || i32::from(y) + i32::from(height) <= 0
+}
+
+fn reads_keys(window: &GetWindowAttributesReply) -> bool {
+    window.all_event_masks.contains(EventMask::KEY_PRESS)
 }
 
 /// The X server's keymap: what each key does in the layout in use.
@@ -232,6 +263,11 @@ impl Keymap {
 }
 
 impl Server {
+    fn atom(&self, name: &str) -> Option<Atom> {
+        let atom = self.connection.intern_atom(false, name.as_bytes()).ok()?;
+        Some(atom.reply().ok()?.atom)
+    }
+
     /// The modifiers and buttons the server holds, from its pointer state.
     fn mask(&self) -> Option<KeyButMask> {
         let reply = self
@@ -250,19 +286,23 @@ impl Server {
         Some([clipboard.reply().ok()?.owner, primary.reply().ok()?.owner])
     }
 
-    /// What the window manager calls itself, by the window that EWMH has it name
-    /// for that.
+    /// The window of the window manager's own that EWMH has it name.
+    fn managers_window(&self) -> Option<Window> {
+        let named = self.atom("_NET_SUPPORTING_WM_CHECK")?;
+        let named = self
+            .connection
+            .get_property(false, self.root, named, AtomEnum::WINDOW, 0, 1);
+        let window = named.ok()?.reply().ok()?.value32()?.next();
+        window
+    }
+
+    /// What the window manager calls itself.
     fn window_manager(&self) -> Option<String> {
-        let x = &self.connection;
-        let read = |window, name: &[u8]| {
-            let property = x.intern_atom(true, name).ok()?.reply().ok()?.atom;
-            let property = x.get_property(false, window, property, AtomEnum::ANY, 0, 64);
-            property.ok()?.reply().ok()
-        };
-        let window = read(self.root, b"_NET_SUPPORTING_WM_CHECK")?
-            .value32()?
-            .next()?;
-        let name = read(window, b"_NET_WM_NAME")?.value;
+        let (window, name) = (self.managers_window()?, self.atom("_NET_WM_NAME")?);
+        let name = self
+            .connection
+            .get_property(false, window, name, AtomEnum::ANY, 0, 64);
+        let name = name.ok()?.reply().ok()?.value;
         Some(String::from_utf8_lossy(&name).into_owned())
     }
 
@@ -281,10 +321,15 @@ impl Server {
         Some(reply.status == GrabStatus::ALREADY_GRABBED)
     }
 
-    /// Who gets keys sent now; `own` is VOCO's window. GTK can keep the
-    /// keyboard in a window of its own inside the toplevel, so a child counts
-    /// too.
+    /// Who gets keys sent now; `own` is VOCO's window. A window can go away
+    /// between two of the questions, so a failure asks once more.
     fn keyboard(&self, own: Window) -> Option<Keyboard> {
+        self.look(own).or_else(|| self.look(own))
+    }
+
+    /// GTK can keep the keyboard in a window of its own inside the toplevel, so
+    /// a child of VOCO's counts too.
+    fn look(&self, own: Window) -> Option<Keyboard> {
         let x = &self.connection;
         let focus = x.get_input_focus().ok()?.reply().ok()?.focus;
         let inside = x.query_tree(own).ok()?.reply().ok()?;
@@ -297,45 +342,146 @@ impl Server {
         if focus == u32::from(InputFocus::POINTER_ROOT) || focus == self.root {
             // The keys then go to the window under the pointer, if there is one.
             let under = x.query_pointer(self.root).ok()?.reply().ok()?.child;
-            return Some(if under == x11rb::NONE {
-                Keyboard::Nobody
-            } else {
+            return Some(if under != x11rb::NONE && self.is_an_app(under)? {
                 Keyboard::Another
+            } else {
+                Keyboard::Nobody
             });
         }
-        let attributes = x.get_window_attributes(focus).ok()?.reply().ok()?;
-        let place = x.get_geometry(focus).ok()?.reply().ok()?;
-        let toplevel = x.query_tree(focus).ok()?.reply().ok()?.parent == self.root;
-        let stand_in = toplevel
-            && attributes.override_redirect
-            && before_the_screen(place.x, place.width, place.y, place.height);
-        Some(if stand_in || self.in_the_desktop(focus)? {
+        let stand_in = x.query_tree(focus).ok()?.reply().ok()?.parent == self.root
+            && self.is_a_stand_in(focus)?;
+        Some(if stand_in || self.has_type(focus, &[DESKTOP])? {
             Keyboard::Nobody
         } else {
             Keyboard::Another
         })
     }
 
-    /// Whether a window is the desktop's own or lies in it, by the type EWMH
-    /// has for it: GTK keeps the keyboard in a child that has no type.
-    fn in_the_desktop(&self, window: Window) -> Option<bool> {
+    /// Whether a window straight on the screen that has the keyboard is one a
+    /// window manager keeps for when no app has it: Mutter's, KWin's and
+    /// Openbox's lie off the screen, Blackbox's and ratpoison's are a single
+    /// pixel, and spectrwm's covers the screen, shows nothing and reads no keys.
+    /// Deskflow does read those of such a window, for another computer.
+    fn is_a_stand_in(&self, window: Window) -> Option<bool> {
         let x = &self.connection;
-        let types = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE").ok()?;
-        let desktop = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE_DESKTOP").ok()?;
-        let (types, desktop) = (types.reply().ok()?.atom, desktop.reply().ok()?.atom);
+        let attributes = x.get_window_attributes(window).ok()?.reply().ok()?;
+        let place = x.get_geometry(window).ok()?.reply().ok()?;
+        Some(
+            (place.width, place.height) == (1, 1)
+                || attributes.class == WindowClass::INPUT_ONLY && !reads_keys(&attributes)
+                || attributes.override_redirect
+                    && before_the_screen(place.x, place.width, place.y, place.height),
+        )
+    }
+
+    /// Whether an app gets the keys that go to this window straight on the
+    /// screen, and not a bar, the desktop's icons, a notification or a menu. A
+    /// window the window manager made is its own, unless an app's lies in it. Of
+    /// the windows it doesn't look after, an app's is one that shows something
+    /// without asking to be left alone, or that reads its keys, as rofi's.
+    fn is_an_app(&self, window: Window) -> Option<bool> {
+        let client = self.client_in(window)?;
+        let whose = client.unwrap_or(window);
+        if self.is_the_managers(whose) || self.has_type(whose, NO_APPS)? {
+            return Some(false);
+        }
+        let attributes = self.connection.get_window_attributes(window).ok()?;
+        let attributes = attributes.reply().ok()?;
+        let plain = !attributes.override_redirect && attributes.class != WindowClass::INPUT_ONLY;
+        Some(client.is_some() || plain || reads_keys(&attributes))
+    }
+
+    /// The app's window that is or lies in `window`: a window manager marks each
+    /// it looks after with ICCCM's WM_STATE, and frames it two or three deep.
+    fn client_in(&self, window: Window) -> Option<Option<Window>> {
+        let x = &self.connection;
+        let state = self.atom("WM_STATE")?;
+        let mut level = vec![window];
+        for _ in 0..4 {
+            let mut inside = Vec::new();
+            for window in level {
+                let property = x.get_property(false, window, state, AtomEnum::ANY, 0, 0);
+                if property.ok()?.reply().ok()?.type_ != x11rb::NONE {
+                    return Some(Some(window));
+                }
+                inside.extend(x.query_tree(window).ok()?.reply().ok()?.children);
+            }
+            level = inside;
+        }
+        Some(None)
+    }
+
+    /// Whether the window manager made this window, as its bar: the server
+    /// numbers each program's windows in a range of its own.
+    fn is_the_managers(&self, window: Window) -> bool {
+        let program = |window: Window| window & !self.connection.setup().resource_id_mask;
+        self.managers_window()
+            .is_some_and(|named| program(named) == program(window))
+    }
+
+    /// Whether a window has one of EWMH's types `kinds` or lies in one that
+    /// does: GTK keeps the keyboard in a child that has no type.
+    fn has_type(&self, window: Window, kinds: &[&str]) -> Option<bool> {
+        let x = &self.connection;
+        let types = self.atom(WINDOW_TYPE)?;
+        let kinds = kinds
+            .iter()
+            .map(|kind| self.atom(kind))
+            .collect::<Option<Vec<_>>>()?;
         let mut window = window;
         while window != self.root && window != x11rb::NONE {
             let property = x.get_property(false, window, types, AtomEnum::ATOM, 0, 16);
             let property = property.ok()?.reply().ok()?;
             if property
                 .value32()
-                .is_some_and(|mut types| types.any(|kind| kind == desktop))
+                .is_some_and(|mut types| types.any(|kind| kinds.contains(&kind)))
             {
                 return Some(true);
             }
             window = x.query_tree(window).ok()?.reply().ok()?.parent;
         }
         Some(false)
+    }
+
+    /// Whether a tray for X11 icons runs on this screen: it owns the screen's
+    /// tray selection, by freedesktop.org's system tray protocol.
+    fn has_tray(&self) -> Option<bool> {
+        let selection = self.atom(&format!("_NET_SYSTEM_TRAY_S{}", self.screen))?;
+        let owner = self.connection.get_selection_owner(selection).ok()?;
+        Some(owner.reply().ok()?.owner != x11rb::NONE)
+    }
+
+    /// Whether a menu is on the screen: a window that no window manager manages,
+    /// of a type that toolkits give a menu or a combo box's list. `taken` is
+    /// whether another program has the keyboard (MENU_TYPES).
+    fn menu_shows(&self, taken: bool) -> Option<bool> {
+        let server = &self.connection;
+        let windows = server.query_tree(self.root).ok()?.reply().ok()?.children;
+        // All asked at once, as each paste asks. A window can go at any time,
+        // and is then no menu.
+        let asked: Vec<_> = windows
+            .into_iter()
+            .filter_map(|window| Some((window, server.get_window_attributes(window).ok()?)))
+            .collect();
+        let unmanaged: Vec<Window> = asked
+            .into_iter()
+            .filter_map(|(window, asked)| Some((window, asked.reply().ok()?)))
+            .filter(|(_, is)| is.override_redirect && is.map_state == MapState::VIEWABLE)
+            .map(|(window, _)| window)
+            .collect();
+        if unmanaged.is_empty() {
+            return Some(false);
+        }
+        let kind = self.atom(WINDOW_TYPE)?;
+        let menus = MENU_TYPES.iter().skip(usize::from(taken));
+        let menus: Vec<Atom> = menus.map(|name| self.atom(name)).collect::<Option<_>>()?;
+        let is_menu = |window| {
+            let kinds = server.get_property(false, window, kind, AtomEnum::ATOM, 0, 8);
+            let kinds = kinds.ok()?.reply().ok()?;
+            let is_one = kinds.value32()?.any(|kind| menus.contains(&kind));
+            Some(is_one)
+        };
+        Some(unmanaged.into_iter().any(|one| is_menu(one) == Some(true)))
     }
 
     fn has_xtest(&self) -> bool {
@@ -557,6 +703,19 @@ pub fn key_filters() -> KeyFilters {
     filters.unwrap_or_default()
 }
 
+/// Whether something shows X11 tray icons, such as i3's bar. Unknown as above.
+pub fn shows_tray_icons() -> Option<bool> {
+    ask(Server::has_tray)
+}
+
+/// Whether an open menu is to be seen, which is what gets the keys then. It has
+/// the keyboard to itself (`taken`), or the app whose window has the focus hands
+/// it the keys, as Chromium does. Cinnamon and GNOME draw theirs
+/// without a window, and nothing tells of them here. Unknown as above.
+pub fn menu_shows(taken: bool) -> Option<bool> {
+    slot().as_ref()?.menu_shows(taken)
+}
+
 /// Whether this X server can take VOCO's paste keys. It opens the connection
 /// and reads; it sends no key.
 pub fn check() -> Result<(), String> {
@@ -604,11 +763,46 @@ pub fn release_left_keys() {
 /// by clearing the note there once more. Chromium can leave a key, or the text it
 /// asked for, unread on its connection until the server sends it more. The
 /// keys of a paste came apart before, and each woke it for the one before; all at
-/// once, one paste in forty stayed empty in Chrome or came seconds late.
+/// once, one paste in forty stayed empty in Chrome or came seconds late. On
+/// Wayland no paste of VOCO's goes through the X server, so VOCO connects for
+/// this alone, and only for an app that runs through XWayland.
 pub fn wake_apps() {
     if let Some(connected) = slot().as_ref() {
         connected.note_keys_down(&[]);
+        return;
     }
+    if let Some(connected) = has_apps().then(connect).flatten() {
+        connected.note_keys_down(&[]);
+        // The server has taken it before the connection ends.
+        let _ = connected.connection.sync();
+    }
+}
+
+/// Whether any app is connected to the X server, by the kernel's list of
+/// sockets: Sway and KWin start XWayland for the first who connects, VOCO
+/// included. Yes where the list can't be read.
+pub fn has_apps() -> bool {
+    let Ok(display) = std::env::var("DISPLAY") else {
+        return false;
+    };
+    std::fs::read("/proc/net/unix").map_or(true, |sockets| {
+        serves_apps(&String::from_utf8_lossy(&sockets), &display)
+    })
+}
+
+/// Whether /proc/net/unix has a connection to the server `display` names: a
+/// socket of its path in the kernel's connected state, 03.
+fn serves_apps(sockets: &str, display: &str) -> bool {
+    let display = display.rsplit(':').next().unwrap_or_default();
+    let number = display.split('.').next().unwrap_or_default();
+    let server = format!("/tmp/.X11-unix/X{number}");
+    sockets.lines().any(|socket| {
+        let mut fields = socket.split_whitespace().skip(5);
+        fields.next() == Some("03")
+            && fields
+                .nth(1)
+                .is_some_and(|path| path.trim_start_matches('@') == server)
+    })
 }
 
 /// For VOCO's exit: waits for a gesture in flight, at most EXIT_WAIT, and lets
@@ -827,8 +1021,9 @@ mod tests {
     fn what_a_real_server_tells_unasked_does_not_pile_up() {
         let person = private_server();
         check().unwrap();
-        let uses: [(&str, fn()); 4] = [
+        let uses: [(&str, fn()); 5] = [
             ("the check", || check().unwrap()),
+            ("the tray", || assert_eq!(shows_tray_icons(), Some(false))),
             ("the modifiers", || {
                 assert_eq!(modifiers_held(), Some(false))
             }),
@@ -886,25 +1081,131 @@ mod tests {
             pointer.child == x11rb::NONE
         });
         let (left, top) = free.expect("a corner of the screen without a window");
-        let window = || {
-            let window = x.generate_id().unwrap();
-            let look = CreateWindowAux::new().override_redirect(1);
-            let class = WindowClass::INPUT_OUTPUT;
-            x.create_window(0, window, person.root, left, top, 9, 9, 0, class, 0, &look)
+        // No window manager runs here, so each window lies where it is put.
+        let window = |by: &Server, parent, class, size, look: CreateWindowAux| {
+            let (x, window) = (&by.connection, by.connection.generate_id().unwrap());
+            let at = if parent == by.root {
+                (left, top)
+            } else {
+                (0, 0)
+            };
+            x.create_window(
+                0, window, parent, at.0, at.1, size, size, 0, class, 0, &look,
+            )
+            .unwrap()
+            .check()
+            .unwrap();
+            window
+        };
+        let mark = |window, property: &str, kind: AtomEnum, value: u32| {
+            let property = person.atom(property).unwrap();
+            x.change_property32(PropMode::REPLACE, window, property, kind, &[value])
                 .unwrap()
                 .check()
                 .unwrap();
+        };
+        let looked_after = |window| mark(window, "WM_STATE", AtomEnum::CARDINAL, 1);
+        let typed = |window, kind: &str| {
+            let kind = person.atom(kind).unwrap();
+            mark(window, "_NET_WM_WINDOW_TYPE", AtomEnum::ATOM, kind);
             window
         };
-        // Both there, neither shown yet.
-        let (own, app) = (window(), window());
+        let plain = CreateWindowAux::new;
+        let unmanaged = || plain().override_redirect(1);
+        let reading = |look: CreateWindowAux| look.event_mask(EventMask::KEY_PRESS);
+        let shown = |look| window(&person, person.root, WindowClass::INPUT_OUTPUT, 9, look);
+        let unseen = |look| window(&person, person.root, WindowClass::INPUT_ONLY, 9, look);
+        // A window manager's frame, with an app's window two deep in it.
+        let framed = || {
+            let frame = shown(unmanaged());
+            let inner = window(&person, frame, WindowClass::INPUT_OUTPUT, 9, plain());
+            let app = window(&person, inner, WindowClass::INPUT_OUTPUT, 9, plain());
+            looked_after(app);
+            (frame, app)
+        };
+        let (frame, _) = framed();
+        let (bar_frame, bar) = framed();
+        typed(bar, "_NET_WM_WINDOW_TYPE_DOCK");
+        // The window manager is a program of its own, and looks after its bar.
+        let manager = connect().expect("the window manager's connection");
+        let of_the_manager =
+            |look| window(&manager, manager.root, WindowClass::INPUT_OUTPUT, 9, look);
+        let (own_bar, kept_bar) = (
+            of_the_manager(reading(unmanaged())),
+            of_the_manager(plain()),
+        );
+        looked_after(kept_bar);
+        mark(
+            person.root,
+            "_NET_SUPPORTING_WM_CHECK",
+            AtomEnum::WINDOW,
+            own_bar,
+        );
+
+        let own = shown(unmanaged());
+        let (deaf, forwarding) = (unseen(plain()), unseen(reading(plain())));
+        let notification = typed(
+            shown(reading(unmanaged())),
+            "_NET_WM_WINDOW_TYPE_NOTIFICATION",
+        );
+        // All there, none shown yet.
+        let cases = [
+            ("an app's window", shown(plain()), Keyboard::Another),
+            ("an app's window in a frame", frame, Keyboard::Another),
+            ("a launcher", shown(reading(unmanaged())), Keyboard::Another),
+            (
+                "a window that forwards its keys",
+                forwarding,
+                Keyboard::Another,
+            ),
+            (
+                "a bar",
+                typed(shown(plain()), "_NET_WM_WINDOW_TYPE_DOCK"),
+                Keyboard::Nobody,
+            ),
+            ("a bar in a frame", bar_frame, Keyboard::Nobody),
+            ("the window manager's bar", own_bar, Keyboard::Nobody),
+            ("one it looks after", kept_bar, Keyboard::Nobody),
+            (
+                "the desktop",
+                typed(shown(plain()), DESKTOP),
+                Keyboard::Nobody,
+            ),
+            ("a menu", shown(unmanaged()), Keyboard::Nobody),
+            ("a notification", notification, Keyboard::Nobody),
+            ("a window nobody sees or reads", deaf, Keyboard::Nobody),
+        ];
         for at in [u32::from(InputFocus::POINTER_ROOT), person.root] {
             focus(at);
             assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
-            x.map_window(app).unwrap().check().unwrap();
-            assert_eq!(keyboard(own), Some(Keyboard::Another), "focus {at:#x}");
-            x.unmap_window(app).unwrap().check().unwrap();
+            for (name, window, who) in cases {
+                x.map_window(window).unwrap().check().unwrap();
+                x.map_subwindows(window).unwrap().check().unwrap();
+                assert_eq!(keyboard(own), Some(who), "{name}, focus {at:#x}");
+                x.unmap_window(window).unwrap().check().unwrap();
+            }
         }
+        let pixel = window(&person, person.root, WindowClass::INPUT_OUTPUT, 1, plain());
+        for (name, window, who) in [
+            ("a window of one pixel", pixel, Keyboard::Nobody),
+            ("a window nobody sees or reads", deaf, Keyboard::Nobody),
+            (
+                "a window that forwards its keys",
+                forwarding,
+                Keyboard::Another,
+            ),
+            ("a launcher", cases[2].1, Keyboard::Another),
+        ] {
+            x.map_window(window).unwrap().check().unwrap();
+            focus(window);
+            assert_eq!(keyboard(own), Some(who), "{name} with the focus");
+            x.unmap_window(window).unwrap().check().unwrap();
+        }
+        let named = person.atom("_NET_SUPPORTING_WM_CHECK").unwrap();
+        x.delete_property(person.root, named)
+            .unwrap()
+            .check()
+            .unwrap();
         focus(before.focus);
     }
 
@@ -1635,6 +1936,74 @@ mod tests {
         choose_layout(&person, "us", 0);
     }
 
+    /// An open menu, a window manager's overview or a remote desktop viewer keeps
+    /// every key from VOCO's grab. While a press could stop a dictation it counts
+    /// all the same, and once, also when the window manager keeps Super and hands
+    /// the press on late.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn the_shortcut_is_heard_while_another_program_has_the_keyboard_of_a_real_server() {
+        use x11rb::protocol::xproto::Allow;
+        let person = private_server();
+        choose_layout(&person, "us", 0);
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        manager.register(SUPER_X.0.parse().unwrap()).unwrap();
+        let pressed = || takes(&person, SUPER_X.1, US_X);
+        let another = private_server();
+        let (root, now, mode) = (another.root, x11rb::CURRENT_TIME, GrabMode::ASYNC);
+        let menu = |open: bool| {
+            let server = &another.connection;
+            if open {
+                let taken = server.grab_keyboard(true, root, now, mode, mode).unwrap();
+                assert_eq!(taken.reply().unwrap().status, GrabStatus::SUCCESS);
+            } else {
+                server.ungrab_keyboard(now).unwrap().check().unwrap();
+            }
+        };
+        let hear = |hear| {
+            global_hotkey::hear_through_grabs(hear);
+            std::thread::sleep(FOLLOWED);
+        };
+        for heard in [false, true, false] {
+            hear(heard);
+            assert!(pressed(), "with no menu, heard {heard}");
+            menu(true);
+            assert_eq!(pressed(), heard, "with a menu, heard {heard}");
+            assert!(!takes(&person, SUPER_X.1, DVORAK_X), "another key");
+            menu(false);
+            assert!(pressed(), "after a menu, heard {heard}");
+        }
+        hear(true);
+        // Mutter's way with Super, slower than the whole press.
+        let keeper = connect().unwrap();
+        let wait = GrabMode::SYNC;
+        let kept = keeper
+            .connection
+            .grab_key(true, root, ModMask::ANY, SUPER_X.1, mode, wait);
+        kept.unwrap().check().unwrap();
+        let hands_on = std::thread::spawn(move || {
+            for allow in [Allow::SYNC_KEYBOARD, Allow::REPLAY_KEYBOARD] {
+                while !matches!(
+                    keeper.connection.wait_for_event().unwrap(),
+                    x11rb::protocol::Event::KeyPress(_)
+                ) {}
+                std::thread::sleep(KEY_GAP * 8);
+                keeper
+                    .connection
+                    .allow_events(allow, now)
+                    .unwrap()
+                    .check()
+                    .unwrap();
+            }
+        });
+        assert!(pressed(), "once, however late it is handed on");
+        hands_on.join().unwrap();
+        std::thread::sleep(FOLLOWED);
+        let events = global_hotkey::GlobalHotKeyEvent::receiver();
+        assert!(events.is_empty(), "the same press came again");
+        hear(false);
+    }
+
     /// The XTEST keyboard, VOCO's paste keys among its keys, can have a keymap of
     /// its own: the shortcut is a key of the person's.
     #[test]
@@ -1797,6 +2166,53 @@ mod tests {
             woken.len() == 2 && woken[1] - woken[0] >= apart,
             "{woken:?}"
         );
+    }
+
+    #[test]
+    fn only_a_server_with_an_app_connected_counts_as_serving_apps() {
+        // As Linux 6.8 lists them.
+        let listening =
+            "0000000000000000: 00000002 00000000 00010000 0001 01 20717 @/tmp/.X11-unix/X1\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 20963\n\
+             0000000000000000: 00000003 00000000 00000000 0001 03 20964 /run/user/1000/bus\n";
+        let connected = |path| {
+            format!(
+                "{listening}0000000000000000: 00000003 00000000 00000000 0001 03 21045 {path}\n"
+            )
+        };
+        assert!(!serves_apps(listening, ":1"));
+        for path in ["@/tmp/.X11-unix/X1", "/tmp/.X11-unix/X1"] {
+            for display in [":1", ":1.0", "unix:1"] {
+                assert!(serves_apps(&connected(path), display), "{path} {display}");
+            }
+            // Another server's.
+            assert!(!serves_apps(&connected(path), ":0"));
+            assert!(!serves_apps(&connected(path), ":11"));
+        }
+    }
+
+    /// On Wayland no paste connects VOCO to the X server, so it does so to wake
+    /// the apps. Run by the X11 application delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server"]
+    fn an_app_is_woken_without_a_paste_through_a_real_server() {
+        use x11rb::protocol::xproto::{ChangeWindowAttributesAux, EventMask};
+        use x11rb::protocol::Event;
+        let app = private_server();
+        let watched = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        app.connection
+            .change_window_attributes(app.root, &watched)
+            .unwrap()
+            .check()
+            .unwrap();
+        assert!(slot().is_none(), "no paste has connected VOCO");
+        wake_apps();
+        app.mask().unwrap();
+        assert!(matches!(
+            app.connection.poll_for_event().unwrap(),
+            Some(Event::PropertyNotify(note)) if note.atom == app.keys_down
+        ));
+        assert!(slot().is_none());
     }
 
     /// The real server and VOCO's whole paste, with an xclip that reports

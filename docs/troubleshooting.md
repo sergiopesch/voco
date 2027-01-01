@@ -225,7 +225,9 @@ act on `Super+X`. On `Alt+D`, browsers jump to the address bar, so your words
 land there, and terminals delete a word. VOCO warns once per launch with
 **Your shortcut also reached the app**. If VOCO can't read any keyboard either, the shortcut does nothing, and shortly after VOCO starts
 it says **Your shortcut can't reach VOCO yet**. The first time, setup's last
-screen says it instead. The snap can't read keyboards,
+screen says it instead. If the GNOME panel stops later, VOCO says **Your shortcut
+no longer reaches VOCO**, or during a dictation **VOCO is still listening**, with
+how to stop it. The snap can't read keyboards,
 so on Wayland its shortcut works only once GNOME holds it. Fix either one of
 these ways:
 
@@ -253,10 +255,22 @@ VOCO other than those three and bind it to `voco --toggle`.
 On Ubuntu 24.04 under Wayland, with a layout that has no Latin letters, such as
 Russian or Greek, `Super+X` can type its letter into the field you're in and
 start nothing. GNOME 46 does that to every Super shortcut with a letter. The
-[VOCO panel](install.md#gnome-panel) keeps `Super+X` working there. In the snap
-without the panel, choose a shortcut with Ctrl, such as `Ctrl+Super+X`, on
-VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
+[VOCO panel](install.md#gnome-panel) keeps `Super+X` working there. With the
+snap, GNOME's own keyboard shortcuts usually hold the keys, even if you added the
+panel: choose a shortcut with Ctrl, such as `Ctrl+Super+X`, on VOCO's **Shortcut**
+page. `Alt+D` starts VOCO there too, but with it
 [words go missing in some apps](#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
+
+## Super+L doesn't lock the screen while VOCO types
+
+VOCO presses Shift for a moment with each phrase. On GNOME with the VOCO panel,
+unless the Orca screen reader runs, and in an X11 session no key of yours falls
+into that moment. After an update, sign
+out and back in once, since GNOME keeps the panel it loaded until then.
+
+Elsewhere on Wayland, Super+L pressed just as words arrive can turn into
+Super+Shift+L, which does nothing: the screen stays open and VOCO keeps listening.
+Press it again, and check that the screen locked before you walk away.
 
 ## Words don't appear
 
@@ -290,10 +304,12 @@ VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
   Wayland only on GNOME, through GNOME's permission to type or the VOCO panel;
   see [The VOCO snap](#the-voco-snap).
 - If VOCO shows **VOCO is waiting to type**, no app has taken your last words. If
-  the app hangs, wait: they appear once it responds. If you weren't in a text
-  field, click in one and press Shift+Insert or Ctrl+V; VOCO then types the rest.
-  If it says that GNOME has the keyboard, close the open menu, dialog or overview.
-  If it says that no app has the keyboard, click in your text field.
+  the app hangs, wait: they appear once it responds. If they don't, or you weren't
+  in a text field, click in one and press Shift+Insert or Ctrl+V; VOCO then types
+  the rest. If it says that GNOME has the keyboard, close the open menu, dialog or
+  overview, or press your shortcut to stop: VOCO then copies the words. If it says
+  that an open menu has it, do the same with that menu. If it says that no app has
+  the keyboard, click in your text field.
   See [If a paste fails](everyday-use.md#if-a-paste-fails).
 - If VOCO types into some apps, such as Firefox or LibreOffice, but never into
   others, such as KWrite, Konsole, or some chat apps and browsers, see
@@ -309,10 +325,15 @@ When a paste fails, VOCO shows **VOCO stopped typing** and keeps listening. At
 Stop, it copies the words it didn't type to the clipboard. See
 [If a paste fails](everyday-use.md#if-a-paste-fails).
 
-Sway and Hyprland show VOCO's notifications only while a notification service
-such as mako or dunst runs. Without one, open VOCO after a dictation: it says
-there whether the rest of your words are on the clipboard or in Review. If VOCO
-closed during a dictation, look in [Review](everyday-use.md#review) yourself.
+## VOCO shows no notifications
+
+Sway, Hyprland and i3 show VOCO's notifications only while a notification
+service such as mako or dunst runs. Install one and start it when you sign in.
+Without one, open VOCO from your app menu, or run `voco` in a terminal: it says
+there what you missed, such as whether the rest of your words are on the
+clipboard or in [Review](everyday-use.md#review), why VOCO stopped by itself or
+didn't start again, or that an update is available. What VOCO says while you
+dictate, such as that it waits to type, needs a notification service.
 
 ## Words go missing in Firefox, Thunderbird, LibreOffice or VS Code
 
@@ -372,6 +393,7 @@ it can't trust the rest of the recording:
 | The microphone disconnected or stopped sending audio | Check the connection and your sound settings. |
 | Your system paused the microphone, or muted it where VOCO's window records | Check your sound settings, then start again. |
 | Some of the microphone's audio was lost | Start again. If it happens again, close busy programs. |
+| Your computer went to sleep without locking its screen | Start again. |
 | VOCO can't reach your system's sound server, which stopped or restarted | Start again in a moment. If that doesn't help, sign out and back in. |
 | Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or with the snap on Ubuntu 24.04, one can still slow it too much. |
 | Recognition revised words it had already given | Start again. |
@@ -383,12 +405,13 @@ The words VOCO already typed stay in your app. When recognition fell behind
 or stopped answering, VOCO first types the words it had already recognised,
 and copies them to the clipboard if it can't. When the speech model hadn't
 loaded yet, VOCO recognised nothing, so nothing was typed. When VOCO's window
-stopped, all it had heard is in Review. In the other cases, the words it hadn't
-typed are on the clipboard, as when you stop: those that waited for a busy app,
-for GNOME to give the keyboard back or for any app to have it, and those since
-**VOCO stopped typing**. The last word can miss its end. Either way VOCO heard
-nothing after the interruption, so check the end of your text and start again. A
-next dictation you had already asked for doesn't start by itself.
+stopped, all it had heard is in Review. When the microphone or the sound server
+failed, VOCO types nothing more: it copies the words it had heard and not typed
+yet to the clipboard, and shows **Dictation copied to clipboard** once they are
+there, which takes longer while the speech model still loads. Paste them with
+Shift+Insert or Ctrl+V. Words that recognition revised aren't kept. Either way
+VOCO heard nothing after the interruption, so check the end of your text and
+start again. A next dictation you had already asked for doesn't start by itself.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with
 `VOCO_WINDOW_CAPTURE=1`, **Dictation won't
@@ -414,6 +437,7 @@ open it once more.
 | **Microphone changed** | The microphone you chose was disconnected or stopped working, or your system's sound server restarted, so VOCO uses the system default. Choose it again when it's connected. |
 | `VOCO requires a microphone sample rate from 8 to 96 kHz.` | Choose a supported format in your sound settings, then restart VOCO. |
 | **Microphone setup required**, with **No default microphone is available.** | Connect a microphone, or choose one on the **Settings** page. If your system's default input is a speaker monitor, choose a microphone instead. |
+| `Your system's snap service isn't answering, so VOCO can't use the microphone. …` | Ubuntu shows the snap no microphone while snapd, the service that manages snaps, is stopped. Restart the computer, or run `sudo systemctl start snapd`. Then start again. |
 | **Microphone setup required** after the microphone you chose failed or was unplugged | VOCO stopped using it. Choose one again on the **Settings** page, or press your shortcut to dictate with the system default. |
 | **The microphone was disconnected or stopped working.** or **The microphone sent no audio.** | Check its connection and your sound settings, then start again. |
 | **The microphone list changed.** | A microphone came or went, or the sound server restarted, since VOCO read the list. Choose **Refresh devices**, then pick the microphone again. |
@@ -423,7 +447,7 @@ open it once more.
 | **The sound server couldn't provide the required audio format** | Try another input in **Settings**. The sound server needs to supply 16-bit stereo at 44,100 Hz to VOCO. It can convert a mono microphone or a different sample rate. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |
 | In an X11 session, VOCO hears nothing or stops listening by itself, and your sound server is PipeWire | VOCO records by itself there. Start it once with `VOCO_WINDOW_CAPTURE=1 voco`, which lets its window record as it does with PulseAudio itself, and tell us what happened with Help's **Report a problem**. |
-| **VOCO heard nothing** | From start to stop your microphone sent only silence, as a muted one does. Unmute it, or turn its input level up from zero, in your sound settings. A mute switch or key on the microphone or keyboard counts too. |
+| **VOCO heard nothing** | From start to stop your microphone sent only silence, as a muted one does. Unmute it, or turn its input level up from zero, in your sound settings. A mute switch or key on the microphone or keyboard counts too. With **The microphone sent no audio.** not even silence came: check its connection too, then start again. |
 | Missing or wrong words | Set the input level in your sound settings so your voice is clear but not distorted, and reduce background noise. |
 
 ## The GNOME panel doesn't appear
@@ -590,7 +614,7 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | `The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. …` | Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then dictate again. VOCO checks the session before each paste. |
 | `The VOCO snap can't see whether the screen is locked, so it opens no microphone. …` | The voice test, **Say it** and **Test microphone** need the same permission: nothing else could close the microphone when the screen locks. Allow it as above, then try again. |
 | `VOCO stopped listening because the snap can no longer see whether the screen is locked. …` | Its session permission was turned off while VOCO listened, for a dictation, the voice test or **Say it**, so VOCO could no longer stop when the screen locks. Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then start again. |
-| `VOCO was updated. Quit VOCO and open it again.` | The Snap Store updated VOCO while it ran, and the running one can't save anything any more. Choose **Quit VOCO** in the tray or panel menu, or run `pkill -x voco`, then open VOCO again. If a dictation was under way, check its last words; **Review** in the new VOCO has them up to the update. |
+| `VOCO was updated. Quit VOCO and open it again.` | The Snap Store updated VOCO while it ran, and the running one can't save anything any more. Choose **Quit VOCO** in the tray or panel menu, or run `pkill -x voco`, then open VOCO again. If it stopped listening in the middle of a dictation and names **Review**, all you said is there. If it says that it copied your words, paste them before you quit. Otherwise it typed them. |
 | `VOCO types into your apps through GNOME, which asks you once. …` | Choose **Allow typing** in setup or on the **Help** page. In GNOME's **Remote Desktop** dialog, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `GNOME didn't remember the permission. …` | **Remember This Selection** was unticked in GNOME's dialog, so its answer counted once only. Choose **Allow typing** again, leave that box ticked, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `VOCO isn't allowed to type yet. …` | The same: choose **Allow typing** on the **Help** page and allow it in GNOME's dialog. |

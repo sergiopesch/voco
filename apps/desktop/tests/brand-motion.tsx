@@ -6,7 +6,7 @@ import type { ComponentProps } from "react";
 import { ControlPanel } from "../src/components/ControlPanel";
 import { CrashReview } from "../src/components/CrashReview";
 import { useStore } from "../src/store/useStore";
-import type { DictationStatus } from "../src/types";
+import type { DictationStatus, RuntimeDiagnostics } from "../src/types";
 import type { NativeCaptureSource } from "../src/lib/nativeCaptureSettings";
 import "@fontsource/geist/latin-400.css";
 import "@fontsource/geist/latin-500.css";
@@ -25,6 +25,13 @@ const sources: NativeCaptureSource[] = [
 ];
 const sampleTranscript = "A quiet space for your voice. Your words stay on this computer.";
 const askSpelling = params.get("spelling") === "ask";
+// A desktop whose own shortcut for VOCO is still to be made, which Settings says above its first page.
+const shortcutWaits: RuntimeDiagnostics = { sessionType: "wayland",
+  desktopInput: { available: true, setupArea: "portal", shortcutWaitsFor: "setup", detail: "Alt+D doesn't reach VOCO yet. In your desktop's keyboard settings, add a shortcut that runs voco --toggle." },
+  shortcut: { hotkey: "Alt+D", detail: "Fixture", trayStart: false, route: null, state: "unavailable" },
+  typeSimulation: { available: true, requiredCommands: [], missingCommands: [], detail: "" },
+  clipboard: { available: true, requiredCommands: [], missingCommands: [], detail: "" },
+  ibusShortcut: { available: false, setupState: "not-installed", detail: "", error: null } };
 useStore.setState({ audioLevel: initial === "recording" ? .65 : 0, dictationPurpose: initial === "idle" ? "cursor" : "onboarding", onboardingTestPassed: initial === "success",
   onboardingSpellingConfirmed: !askSpelling,
   transcript: initial === "recording" || initial === "success" || initial === "error" ? sampleTranscript : "" });
@@ -39,7 +46,7 @@ function Fixture() {
     statusLabel={status === "error" ? "Needs attention" : "Ready to listen"}
     errorMessage={initial === "error" ? "The test could not finish. Try again when your microphone is ready." : null}
     updateState={{ status: "idle", currentVersion: desktopPackage.version, latestRelease: null, lastCheckedAt: null, error: null }}
-    runtimeDiagnostics={null} requestedSection={section} requestedSectionRequestId={0}
+    runtimeDiagnostics={params.get("shortcut") === "waits" ? shortcutWaits : null} requestedSection={section} requestedSectionRequestId={0}
     selectedDeviceId={null} availableDevices={[]} microphonePermission="unknown"
     nativeMicrophone={{ mode: "native", sources: { revision: "1", defaultSelectionToken: "desk", sources }, selected, chosen: Boolean(selected), busy: false, error: null,
       initialize: noop, refresh: noop, ensureDefault: noop, followDefault: async () => { setSelected(null); return true; }, select: async token => { const source = sources.find(source => source.selectionToken === token); setSelected(source ?? null); return Boolean(source); } }}

@@ -67,7 +67,7 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:native-capture-renderer` | Native source selection, capture-failure recovery, and Review from the menus, Help, the popover and setup; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
-| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
+| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words, skipping, and setup put away in it while My words changes; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
 | `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; Report a problem; and what is said where the browser opens no page |
 | `npm run test:brand-motion` | The setup, popover, settings and Review surfaces with synthetic state, as [Branding](../branding.md#check-the-presentation) describes |
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
@@ -157,7 +157,7 @@ has sixteen cases:
 - **`slow-reader`:** the field starts each paste 250 ms after its keys, as a
   busy app reads the clipboard late. Each paste must still bring its own text,
   so the next copy waits for that read; otherwise it delivers as in `delivery`.
-- **`super-key`:** the shortcut is Super+X, no VOCO input source is active, and
+- **`super-key`:** the shortcut is Super+X, VOCO's input source is active, and
   a stand-in (`fixtures/x11-modifier-grab.py`) keeps the Super key as GNOME's
   window manager does on X11, replaying the keys pressed under it. Super+X
   must still start and stop the dictation through VOCO's own grab, and no `x`
@@ -194,10 +194,11 @@ has sixteen cases:
   screen, as a window manager does with no window to give it to: the clip's
   words must wait there, and reach the field once it has the keyboard. So must
   those of a dictation that starts while that window has it, and of one during
-  which a window of the desktop's type gets it, as the one with the icons does.
+  which a window of the desktop's type gets it, as the one with the icons does. A
+  start menu opened over no window gets its words in its search field.
   Last, the microphone goes away while the words wait. VOCO must have said that
   they wait, and must copy them.
-- **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
+- **`layout-change`:** no VOCO input source is active, and VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it
   (`fixtures/x11-keyboard-layout.py`, which also presses the keys by their
@@ -213,17 +214,23 @@ has sixteen cases:
   itself once it's ready, with no second launch. Escape must hide it, and the
   hidden window must give the keyboard back then and each time the harness gives
   it the keyboard again, until the harness insists, and once more a little
-  later. Mapped again, it must ask to be left out of the taskbar and the pager.
-  A popover opened under the pointer, with the keyboard following the pointer,
-  must stay mapped while it opens. After another launch the harness tells the
-  popover it has the hidden window's size, as a window manager's answer to
-  VOCO's move does, and the popover must go on telling the X server its own size
-  and no other. Settings, opened from that popover while the harness sends such
-  answers with the popover's size, must keep its own size, stand in the middle
-  of its work area, and accept its minimum size again a second later.
+  later. Mapped again, it must ask to be left out of the taskbar and the pager,
+  and leave one pixel on the screen; no shape may cut the popover off. A popover
+  opened under the pointer, with the keyboard following the pointer, must stay
+  mapped while it opens. After another launch the harness tells the popover it
+  has the hidden window's size, as a window manager's answer to VOCO's move does,
+  and the popover must go on telling the X server its own size and no other.
+  Settings, opened from that popover while the harness sends such answers with
+  the popover's size, must keep its own size, stand in the middle of its work
+  area, and accept its minimum size again a second later. Settings is then
+  maximized and closed, and the hidden window must not say that it's maximized
+  still.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
-  must stay in the tray, and VOCO's window must ask for no keyboard from the
-  first time it is mapped.
+  must stay in the tray, with one pixel of the hidden window on the screen. From
+  the first time it is mapped, VOCO's window must ask for no keyboard, have no
+  frame and name the one size it accepts. The harness reads the frame from the
+  requests the X server records, in their order, and the size while it stands in
+  for a window manager.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; `layout-change` and the two launch cases don't
@@ -277,11 +284,19 @@ A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
 With it, `x11` has more cases than those above: a modifier pressed just before
 VOCO's keys must hold them back, keys typed during pastes must never arrive
-under VOCO's Shift, and two more events must follow the keys, because Chromium
+under VOCO's Shift, and two more events must follow the keys, also where VOCO has
+no connection to the X server yet, as on Wayland, because Chromium
 may read its answer only with them. A paste must wait while another program has
 the keyboard, as a window manager has for a moment after Alt+Tab, and VOCO must
 copy nothing while Control is down, so that a copy made then never lands in the
 words' place. An xclip that is late to take a selection must hold the keys back.
+With a field's own menu open and a clipboard manager running, a paste must wait
+and land once the menu closes, or type nothing and say so, and one into a start
+menu's search field, a busy one too, must land there and count as typed. Both run
+again with an xclip that can't tell a read from a question for the formats. Nor may a paste go into a menu
+that GNOME opens after the copy, or the shortcut miss a press while another
+program has the keyboard. On `x11` the `browser` suite also pastes with
+Chromium's own menu open, which must type nothing and say so.
 A paste whose Shift the server doesn't count, because another program left its
 own down, must never count as typed. VOCO must tell a window under the pointer
 from an empty screen that has the keyboard. An application stopped in the middle
@@ -372,7 +387,8 @@ chord is down goes out within 250 ms of Super coming up, by GNOME's keyboard
 connection; with Super let go before X the paste waits for nothing; a chord
 held past the repeat delay, whose every repeat runs the command, toggles once
 and keeps its paste waiting; a press half a second after the last, during a
-dictation, toggles, and one let go right after its first repeat toggles once;
+dictation, toggles, and one let go right after its first repeat toggles once,
+also where the dictation it stopped is over before that repeat;
 a paste under Control alone waits for its release, and
 types nothing when it is held past 1.5 s; a modifier pressed while the fixture
 holds VOCO's Shift gets no Insert, and the same text lands once it is up; with
@@ -489,7 +505,7 @@ requests into it, on Ubuntu 24.04 unless the table says otherwise. Evidence arti
 | RustSec Audit | `cargo audit` with cargo-audit 0.23.0 | None |
 | Frontend Checks | `verify:devops`, `verify:security`, `check`, `lint` and `npm test`; the installer suites again in a German locale, where Bash writes times with a decimal comma; the spelling table against the pinned VarCon file and the everyday words against the pinned 12dicts files; the renderer suites, the panel model and the exact-field suite; the GNOME companion; both delivery suites on `x11`; the IBus engine, native desktop and native Wayland suites; the frontend build, and desktop entry and AppStream validation | `native-desktop-evidence` |
 | Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, the vendored shortcut actor's unit tests, VOCO's keyboard and copies in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
-| Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites on `gnome-wayland` through the release build's production paste and the uinput bridge, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
+| Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites through the release build's production paste, on `x11` and, with the uinput bridge, on `gnome-wayland`, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
 | GNOME 50 Companion | On `ubuntu-26.04`, the companion regression headless on GNOME Shell 50 | `gnome50-panel-evidence` |
 | GNOME 51 Companion | The same regression on GNOME Shell 51, built from a digest-pinned Fedora 45 image and run in rootless Podman | `gnome51-panel-evidence` |
 | GNOME 50 Portals | On `ubuntu-26.04`, the lib test binary, then the [portal suite](#the-portal-suite) headless on GNOME Shell 50 | `gnome50-portal-evidence` |

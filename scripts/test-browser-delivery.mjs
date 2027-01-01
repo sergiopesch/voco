@@ -4,7 +4,7 @@
 // picks the browser's x11 (default on x11) or wayland (default on gnome-wayland)
 // Ozone platform. Run only through scripts/test-application-delivery.sh.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -23,7 +23,8 @@ else assert.equal(process.env.DISPLAY, ':0');
 const uinput = wayland && Boolean(process.env.VOCO_FIXTURE_PASTE_BINARY);
 assert.ok(!existsSync('/dev/input') && existsSync('/dev/uinput') === uinput, 'Private fixture display required');
 const output = process.argv[2];
-const helper = fileURLToPath(new URL('fixtures/focused-paste.py', import.meta.url));
+const fixture = name => fileURLToPath(new URL(`fixtures/${name}`, import.meta.url));
+const helper = fixture('focused-paste.py');
 const paste = text => execFileSync('/usr/bin/python3', [helper, text], { stdio: ['ignore', 'inherit', 'inherit'], timeout: 40_000 });
 // Test-only keys that focus and read back the address bar; delivery never sends these.
 const key = (...keys) => execFileSync('xdotool', ['key', '--clearmodifiers', ...keys], { env: keyboard, timeout: 5000 });
@@ -138,6 +139,23 @@ try {
       }
       return copied;
     });
+  });
+  // Chromium's menus get the keys without taking the X server's keyboard, and do
+  // nothing with a paste, while a clipboard manager reads each copy all the same.
+  if (!wayland && process.env.VOCO_FIXTURE_PASTE_BINARY) await trial("the browser's own menu is open", async () => {
+    const manager = spawn('/usr/bin/python3', [fixture('clipboard-manager.py')], { stdio: 'ignore' });
+    try {
+      await setup('<textarea id="target"></textarea>');
+      await chunks([['One.', 'One.']]);
+      key('shift+F10');
+      await page.waitForTimeout(500);
+      assert.throws(() => execFileSync('/usr/bin/python3', [helper, ' Two.'], { stdio: 'pipe', timeout: 40_000 }), /held_back: Some\(Menu\)/);
+      assert.equal(await text(), 'One.');
+      key('Escape');
+      await chunks([[' Two.', 'One. Two.']]);
+    } finally {
+      manager.kill();
+    }
   });
 } finally {
   const pasteMode = process.env.VOCO_FIXTURE_PASTE_BINARY ? 'production' : 'replica';

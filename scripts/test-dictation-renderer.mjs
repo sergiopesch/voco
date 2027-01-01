@@ -248,21 +248,24 @@ assert.equal(await page.evaluate(()=>window.store.getState().transcript),'');
 assert.equal(await page.evaluate(()=>window.journalCalls.at(-1)[0]),'finish_crash_journal');
 results.push('Uncertain browser receipt never retries the field; Stop copies the words it may not have taken and clears temporary text.');
 
+const copies=()=>page.evaluate(()=>window.nativeCalls.filter(c=>c[0]==='copyDesktopText').map(c=>c[1]));
 await load();await page.evaluate(()=>{window.desktopPaste=true;window.desktopStream=true;window.streamTextAt=[];});
 await start(0.5);
 await page.evaluate(()=>window.captureWorklet.port.onmessage({data:{type:'capture-interrupted'}}));
 await interrupted();
 assert.equal(await page.evaluate(()=>window.nativeCalls.filter(c=>c[0]==='pasteDesktopText').length),0);
 assert.match(await page.evaluate(()=>window.store.getState().error),/microphone stopped/);
-results.push('A capture interruption cancels stream output and clears the received prefix after controlled Stop.');
+assert.deepEqual(await copies(),['Recovered words for manual review.']);
+results.push('A capture interruption types nothing more, and leaves the words of the received prefix on the clipboard.');
 
 await load();await page.evaluate(()=>{window.desktopPaste=true;window.desktopStream=true;window.streamTextAt=[];});
 await start(0.5);
 await page.evaluate(()=>{window.captureWorklet.port.postMessage=()=>{};});
 await stop();await interrupted();
-assert.equal(await page.evaluate(()=>window.speechRequests.some(r=>r.op==='finish')),false);
+assert.equal(await page.evaluate(()=>window.nativeCalls.some(c=>c[0]==='pasteDesktopText')),false);
 assert.match(await page.evaluate(()=>window.store.getState().error),/end of this recording/);
-results.push('A missing capture-flush receipt cannot finish recognition or deliver a final suffix.');
+assert.deepEqual(await copies(),['Recovered words for manual review.']);
+results.push('A missing capture-flush receipt never types a final suffix, and leaves it on the clipboard.');
 // Default NVIDIA route must honor the same capture-completeness policy.
 for (const failure of ['module', 'construction']) {
   await load();
@@ -326,9 +329,10 @@ await load();await page.evaluate(()=>{window.desktopPaste=true;window.desktopStr
 await start();await page.evaluate(()=>window.captureWorklet.port.onmessage({data:{type:'samples',data:new Float32Array(16000)}}));
 await page.waitForFunction(()=>Boolean(window.resolveInference));
 await page.evaluate(()=>window.captureWorklet.port.onmessage({data:{type:'capture-interrupted'}}));await page.evaluate(()=>window.resolveInference());
-await page.waitForFunction(()=>window.speechRequests.some(r=>r.op==='cancel'));
+await interrupted();
 assert.equal(await page.evaluate(()=>window.nativeCalls.filter(c=>c[0]==='pasteDesktopText').length),0);
-results.push('A capture interruption while a progressive worker request is in flight drains the cancel command and suppresses its late paste.');
+assert.deepEqual(await copies(),['Recovered words for manual review.']);
+results.push('A capture interruption while a progressive worker request is in flight waits for its words, suppresses their late paste and copies them.');
 for (const [failCopy, failKeep] of [[false, false], [true, false], [true, true]]) {
   await load();await page.evaluate(([failCopy,failKeep])=>{window.desktopPaste=true;window.desktopStream=true;window.failPaste=true;window.failCopy=failCopy;window.failKeep=failKeep;},[failCopy,failKeep]);
   await start();await page.evaluate(()=>window.captureWorklet.port.onmessage({data:{type:'samples',data:new Float32Array(16000)}}));

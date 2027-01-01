@@ -95,6 +95,15 @@ struct Progress {
     lost: Option<Instant>,
     /// When VOCO saw each of the first answered requests.
     served: Vec<Instant>,
+    /// And the latest one, however many there were.
+    answered: Option<Instant>,
+}
+
+impl Progress {
+    /// Whether the selection still has the text.
+    fn held(&self) -> bool {
+        self.lost.is_none() && !self.finished
+    }
 }
 
 /// What one line of a helper's report says.
@@ -179,6 +188,8 @@ struct Helper {
 struct Shared {
     progress: Mutex<Vec<Progress>>,
     changed: Condvar,
+    /// What the next reader gets of the selections that VOCO holds itself.
+    text: Mutex<Arc<str>>,
 }
 
 /// The helpers of one paste, CLIPBOARD first, then PRIMARY.
@@ -193,6 +204,7 @@ impl SelectionOwners {
             shared: Arc::new(Shared {
                 progress: Mutex::new(Vec::new()),
                 changed: Condvar::new(),
+                text: Mutex::default(),
             }),
             helpers: Vec::new(),
         }
@@ -206,9 +218,9 @@ impl SelectionOwners {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The selections VOCO holds itself (wayland_selection.rs), which tell of
-    /// every read through the notes.
-    pub(crate) fn voco(selections: [Selection; 2]) -> (Self, SelectionNotes) {
+    /// The selections VOCO holds itself with `text` (wayland_selection.rs),
+    /// which tell of every read through the notes.
+    pub(crate) fn voco(selections: [Selection; 2], text: &str) -> (Self, SelectionNotes) {
         let mut owners = Self::new();
         for selection in selections {
             owners.helpers.push(Helper {
@@ -225,7 +237,24 @@ impl SelectionOwners {
             shared: Arc::clone(&owners.shared),
             selections,
         };
+        owners.change_text(text);
         (owners, notes)
+    }
+
+    /// Gives `text` from now on out of the selections that still have a copy
+    /// VOCO holds itself, and returns these. A helper's text stays as it is.
+    pub(crate) fn change_text(&self, text: &str) -> Vec<Selection> {
+        *self
+            .shared
+            .text
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = text.into();
+        self.helpers
+            .iter()
+            .zip(self.progress().iter())
+            .filter(|(helper, progress)| helper.pid.is_none() && progress.held())
+            .map(|(helper, _)| helper.selection)
+            .collect()
     }
 
     /// Starts `program`, an xclip, owning `selection` with `text`, and returns
@@ -478,6 +507,13 @@ impl SelectionOwners {
         }
     }
 
+    /// Whether a helper has answered any request after `inserted`, one for the
+    /// formats too, which an xclip of later source counts.
+    pub(crate) fn asked_since(&self, inserted: Instant) -> bool {
+        let progress = self.progress();
+        progress.iter().any(|one| one.answered > Some(inserted))
+    }
+
     /// When another program first took a selection these helpers held.
     pub(crate) fn lost(&self) -> Option<Instant> {
         self.progress()
@@ -489,11 +525,6 @@ impl SelectionOwners {
     /// Whether another program has taken a selection these helpers held.
     pub(crate) fn lost_a_selection(&self) -> bool {
         self.lost().is_some()
-    }
-
-    /// Whether the text goes when VOCO does, as VOCO holds it itself.
-    pub(crate) fn end_with_voco(&self) -> bool {
-        self.helpers.iter().any(|helper| helper.pid.is_none())
     }
 
     /// Whether no helper holds its selection any more, so nobody can still read
@@ -571,6 +602,12 @@ impl SelectionNotes {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// What a program that asks now gets.
+    pub(crate) fn text(&self) -> Arc<str> {
+        let text = self.shared.text.lock();
+        Arc::clone(&text.unwrap_or_else(std::sync::PoisonError::into_inner))
+    }
+
     /// A program has all of the text.
     pub(crate) fn served(&self, index: usize) {
         let served = &mut self.progress()[index].served;
@@ -594,8 +631,7 @@ impl SelectionNotes {
 
     /// Whether the selection still has the text.
     pub(crate) fn holds(&self, index: usize) -> bool {
-        let progress = &self.progress()[index];
-        progress.lost.is_none() && !progress.finished
+        self.progress()[index].held()
     }
 
     /// The selections that still have it.
@@ -675,6 +711,7 @@ fn serve(
                     helper.reads_only = true;
                 }
                 Report::WaitsFor(_) => {
+                    helper.answered = Some(now);
                     let what = asked.take();
                     helper.reads_only &= !names_targets || what.is_some();
                     if what != Some(Asked::Formats) && helper.served.len() < TRACKED_REQUESTS {
@@ -947,6 +984,7 @@ done
         let started = Instant::now();
         assert_eq!(owners.read_after(inserted, Duration::from_secs(5)), None);
         assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(owners.asked_since(inserted) && !owners.asked_since(Instant::now()));
         finish(&owners, &program);
     }
 
@@ -991,7 +1029,8 @@ done
 
     #[test]
     fn a_copy_voco_holds_waits_for_the_reads_it_expects_and_no_longer() {
-        let (owners, notes) = SelectionOwners::voco([Selection::Clipboard, Selection::Primary]);
+        let (owners, notes) =
+            SelectionOwners::voco([Selection::Clipboard, Selection::Primary], "text");
         let long = Duration::from_secs(60);
         owners.wait_reads(0, long);
         let started = Instant::now();

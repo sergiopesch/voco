@@ -2,10 +2,11 @@
 //! ignores key presses, whichever keyboard they come from.
 //!
 //! Slow Keys ignores a key until it has been held for a while, 300 ms unless
-//! the person changes it, and VOCO holds Insert for 12 ms, or on X11 for no time
-//! at all: none of a paste's keys reached the app, though every one was sent,
-//! and VOCO counted the words as typed. So VOCO refuses to paste, before it copies, and says why. Holding
-//! its keys that long would leave Shift down under whatever the person presses.
+//! the person changes it, and VOCO holds Insert for 12 ms, or for no time at all
+//! on X11 and through the GNOME companion: none of a paste's keys reached the
+//! app, though every one was sent, and VOCO counted the words as typed. So VOCO
+//! refuses to paste, before it copies, and says why. Holding its keys that long
+//! would leave Shift down under whatever the person presses.
 //!
 //! Bounce Keys ignores a key pressed again too soon after it came up, 300 ms
 //! as well. A paste close behind another lost its Shift, and the app got a
@@ -26,7 +27,7 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 use webkit2gtk::gio::{self, prelude::SettingsExt};
 
-/// How long each of VOCO's Wayland keyboards holds Insert, the companion's too.
+/// How long each of VOCO's own Wayland keyboards holds Insert.
 pub const KEY_HELD: Duration = Duration::from_millis(12);
 
 /// The longest Bounce Keys delay that VOCO waits out. Stop can wait for it
