@@ -76,9 +76,24 @@ try {
         await page.screenshot({ path: path.join(out, `${name}-${label}.png`) });
         assert.deepEqual(await page.evaluate(() => window.__fixtureViolations), []);
       };
+      // VOCO's windows are transparent outside their rounded shell. A shadow there ends at the window's edge and
+      // shows as grey corners over a light app.
+      const cornersAreClear = async surface => {
+        const picture = (await page.screenshot({ omitBackground: true })).toString('base64');
+        const corners = await page.evaluate(async picture => {
+          const image = new Image();
+          image.src = 'data:image/png;base64,' + picture;
+          await image.decode();
+          const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d');
+          canvas.drawImage(image, 0, 0);
+          return [1, image.width - 2].flatMap(x => [1, image.height - 2].map(y => canvas.getImageData(x, y, 1, 1).data[3]));
+        }, picture);
+        assert.deepEqual(corners, [0, 0, 0, 0], `${surface} paints outside its shell`);
+      };
       await page.setViewportSize({width:850,height:680});
       // Setup asks which English to write first; arrow keys choose between native radios.
       await load('surface=onboarding&spelling=ask');
+      await cornersAreClear('Setup');
       const spelling = page.getByRole('radiogroup', { name: 'Which English do you write?' });
       assert.equal(await spelling.getByRole('radio', { name: 'British English' }).isChecked(), true);
       assert.equal(await page.getByRole('button', { name: 'Start test', exact: true }).count(), 0);
@@ -322,6 +337,7 @@ try {
       await page.setViewportSize({width:420,height:380});
       await load('surface=popover');
       await capture('popover-ready');
+      await cornersAreClear('The popover');
       assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight),true);
       const picker = page.getByRole('button', { name: /^Microphone:/ });
       const box = await picker.boundingBox();
@@ -331,7 +347,7 @@ try {
       await page.getByRole('tooltip').waitFor();
       await settings.press('Escape');
       assert.equal(await page.getByRole('tooltip').count(), 0);
-      results.push({ engine: name, check: 'compact popover, microphone target, focus tooltip and Escape', passed: true });
+      results.push({ engine: name, check: 'compact popover, clear corners, microphone target, focus tooltip and Escape', passed: true });
 
       await page.goto(`${origin}tests/brand-motion.html?surface=review`);
       const recovered = page.getByRole('textbox', {name:'Recovered transcript'});
