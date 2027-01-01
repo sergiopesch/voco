@@ -613,16 +613,16 @@ fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
     }
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
-        .map_err(|error| format!("Invalid hotkey '{hotkey}': {error}"))?;
+        .map_err(|error| {
+            warn!("The parser refused a shortcut: {error}");
+            format!("VOCO doesn't know the shortcut {hotkey}. Write one like Ctrl+Alt+D.")
+        })?;
     let required_modifiers = tauri_plugin_global_shortcut::Modifiers::ALT
         | tauri_plugin_global_shortcut::Modifiers::CONTROL
         | tauri_plugin_global_shortcut::Modifiers::SUPER
         | tauri_plugin_global_shortcut::Modifiers::META;
     if !shortcut.mods.intersects(required_modifiers) {
-        return Err(
-            "Dictation hotkey must include Alt, Control, or Super in addition to the main key"
-                .to_string(),
-        );
+        return Err("A shortcut needs Alt, Ctrl or Super plus another key.".to_string());
     }
 
     Ok(())
@@ -1712,6 +1712,19 @@ fn should_register_shortcut_fallback(session_is_wayland: bool, consuming_context
     !session_is_wayland && !consuming_context
 }
 
+/// Logs a warning that would come again at every try only when its words
+/// change; None, for a try that worked, starts anew.
+fn warn_of_change(last: &Mutex<String>, warning: Option<String>) {
+    let warning = warning.unwrap_or_default();
+    let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *last != warning {
+        if !warning.is_empty() {
+            warn!("{warning}");
+        }
+        *last = warning;
+    }
+}
+
 fn schedule_shortcut_arbitration(
     app: &tauri::AppHandle,
     snapshot: &ConfigSnapshot,
@@ -1740,13 +1753,14 @@ fn schedule_shortcut_arbitration(
             is_wayland_session(),
             IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
         );
-        let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
-        match result {
-            Ok(()) => {}
-            Err(error) => {
-                warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
-            }
-        }
+        // Tried again each second, for keys another program has let go of.
+        static REFUSED: Mutex<String> = Mutex::new(String::new());
+        let refused = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin)
+            .err()
+            .map(|error| {
+                format!("Could not arbitrate consuming shortcut and global fallback: {error}")
+            });
+        warn_of_change(&REFUSED, refused);
     });
 }
 
@@ -2107,7 +2121,8 @@ fn listen_for_plugin_shortcut(
     // held. Toggle on release so the following paste keys reach the focused app.
     let complete_on_release = cfg!(target_os = "linux");
 
-    app.global_shortcut()
+    let refused = app
+        .global_shortcut()
         .on_shortcut(shortcut, move |_app, _shortcut, event| {
             let current_version = HOTKEY_BINDING_VERSION.load(Ordering::SeqCst);
             let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
@@ -2130,8 +2145,26 @@ fn listen_for_plugin_shortcut(
             );
             eval_toggle_with_backend(&handle, "global_shortcut");
         })
-        .map_err(|e| format!("Failed to register global shortcut {chord}: {e}"))?;
-    Ok(())
+        .err()
+        .map(|error| error.to_string());
+    static REFUSED: Mutex<String> = Mutex::new(String::new());
+    let warning = refused
+        .as_ref()
+        .map(|error| format!("Could not register the global shortcut {chord}: {error}"));
+    warn_of_change(&REFUSED, warning);
+    refused.map_or(Ok(()), |error| Err(shortcut_refusal(chord, &error)))
+}
+
+/// What the person reads where the X server didn't give VOCO `chord`. The
+/// plugin passes on only its library's text, which names the key by a struct.
+fn shortcut_refusal(chord: &str, error: &str) -> String {
+    if error.starts_with("HotKey already registered") {
+        format!("Another program already uses {chord}. Choose other keys.")
+    } else if error.contains("Unable to find keycode") {
+        format!("Your keyboard layout has no key for {chord}. Choose other keys.")
+    } else {
+        format!("VOCO can't use {chord}. Choose other keys.")
+    }
 }
 
 fn sync_global_shortcut_binding(
@@ -3697,9 +3730,36 @@ mod tests {
             assert!(
                 validate_dictation_hotkey(hotkey)
                     .unwrap_err()
-                    .contains("must include Alt, Control, or Super"),
+                    .contains("needs Alt, Ctrl or Super"),
                 "unsafe hotkey was not rejected: {hotkey}"
             );
+        }
+    }
+
+    #[test]
+    fn a_refused_shortcut_says_what_to_do_without_the_library_s_words() {
+        for hotkey in ["Ctrl+Foo", "Ctrl+Alt+", "D+Ctrl+X"] {
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!("VOCO doesn't know the shortcut {hotkey}. Write one like Ctrl+Alt+D.")
+            );
+        }
+        // The texts of vendor/global-hotkey.
+        for (library, said) in [
+            (
+                "HotKey already registered: HotKey { mods: Modifiers(SUPER), key: KeyX, id: 1 }",
+                "Another program already uses Super+X. Choose other keys.",
+            ),
+            (
+                "Unable to register hotkey: Unable to find keycode for key: KeyX",
+                "Your keyboard layout has no key for Super+X. Choose other keys.",
+            ),
+            (
+                "Unable to register hotkey: connection closed",
+                "VOCO can't use Super+X. Choose other keys.",
+            ),
+        ] {
+            assert_eq!(shortcut_refusal("Super+X", library), said);
         }
     }
 
@@ -3781,7 +3841,7 @@ mod tests {
         };
         assert!(validate_loaded_config(&invalid)
             .unwrap_err()
-            .contains("must include Alt, Control, or Super"));
+            .contains("needs Alt, Ctrl or Super"));
 
         let valid = AppConfig {
             hotkey: "Alt+D".to_string(),
