@@ -155,6 +155,14 @@ impl ArbitrationPosts {
     }
 }
 
+/// Keeps the answer to VOCO's own grab, and returns a refusal that differs from
+/// the `last`. X11 refuses the grab while something else holds the keys, and the
+/// passes above ask again every second, so the log gets each refusal once.
+pub fn new_refusal(last: &mut Option<String>, answer: Result<(), String>) -> Option<String> {
+    let earlier = std::mem::replace(last, answer.err());
+    last.clone().filter(|_| *last != earlier)
+}
+
 /// Whether a toggle passes the debounce all routes share. `pressed` is when
 /// its press reached VOCO, not when VOCO took it for one: a `voco --toggle`
 /// that waited to be told from a repeat is still the press evdev read a

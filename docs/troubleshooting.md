@@ -120,8 +120,10 @@ once that works. If it stays:
    [Start when you sign in](everyday-use.md#start-when-you-sign-in).
 2. Open **Help**, then **My shortcut is not working**. It says how the shortcut
    reaches VOCO and whether that works. In an X11 session your desktop or
-   another program may already use it: choose **Change shortcut** on the
-   **Shortcut** page.
+   another program may already use it, and VOCO notifies **Your shortcut can't
+   reach VOCO yet**: choose **Change shortcut** on the **Shortcut** page, or turn
+   it off in the other program. After that, the snap has to be quit and opened
+   again.
 3. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
    you can choose **Start dictation** there instead; the GNOME panel's menu has
    no such item. If dictation starts, the problem is the shortcut.

@@ -1101,6 +1101,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
   otherwise once a second, and the main-thread closure re-checks its inputs.
+  X11 refuses the grab while something else holds the keys: each of those tries
+  asks again, and the log gets a refusal once (`new_refusal`). When keys found
+  held, at a start or later, still are 20 s on, VOCO notifies once per launch
+  (`notify_held_shortcut`), unless they may already work: the command has toggled
+  VOCO, or the snap's entry in GNOME's keyboard shortcuts has them. The snap
+  doesn't ask again, so its notice also says to open VOCO again. A key the
+  keyboard doesn't have is refused too, and only logged, like the default keys
+  VOCO asks for while it can't use the settings: the person's may be others.
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll

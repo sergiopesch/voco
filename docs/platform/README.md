@@ -265,7 +265,8 @@ see which key you bound, so it shows no keys for the shortcut and says to
 press the key you bind to `voco --toggle`. Sway and Hyprland have no keyboard
 settings, so there setup, the notice and Settings give the
 [lines to add to the compositor's configuration](../install.md#wayland-compositor-shortcuts)
-instead.
+instead. In an X11 session the same notice says when your desktop or another
+program holds the shortcut, until a key you bound has toggled VOCO.
 
 `voco --toggle` connects once to VOCO's owner-only socket,
 `$XDG_RUNTIME_DIR/voco.sock`; the connection is the request. It never launches

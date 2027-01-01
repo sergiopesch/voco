@@ -604,7 +604,13 @@ no keys there, since the saved shortcut isn't the key the desktop bound:
 wherever it says what to press, `shortcutPresentation.ts` gives it "the key you
 bind to voco --toggle". In an X11 session another shortcut helps too, so
 Settings always offers **Change shortcut** there, and until that note exists a
-refused grab has no route and is said to be held by something else.
+refused grab has no route and is said to be held by something else. VOCO asks
+for the keys again once a second, except in the snap, and logs each refusal
+once. Keys that something still holds 20 seconds after VOCO found them held
+bring one notice per launch, unless that note exists, the snap's entry in
+GNOME's keyboard shortcuts has them, or they are the default that stands in for
+settings VOCO can't use. In the snap the notice also says to quit VOCO and open
+it again.
 
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion and GNOME's keyboard shortcuts

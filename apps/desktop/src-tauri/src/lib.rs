@@ -147,6 +147,8 @@ static TRACE_MODES: LazyLock<(bool, bool)> = LazyLock::new(|| {
 static CONFIG_WRITE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 static CONFIG_REVISION: AtomicU64 = AtomicU64::new(0);
 static REGISTERED_PLUGIN_SHORTCUT: Mutex<Option<PluginShortcut>> = Mutex::new(None);
+/// Why X11 last refused that grab; None once it was given or not asked for.
+static GRAB_REFUSAL: Mutex<Option<String>> = Mutex::new(None);
 /// The binding version and the chord grabbed for it under VOCO's own Shift.
 static SHIFTED_PLUGIN_SHORTCUT: Mutex<Option<(u64, String)>> = Mutex::new(None);
 #[cfg(target_os = "linux")]
@@ -739,8 +741,11 @@ fn adopt_config(
 /// Binds the shortcut of settings already in use. The tray shows it even when
 /// the grab is refused, since VOCO keeps trying it.
 fn bind_adopted_hotkey(app: &tauri::AppHandle, hotkey: &str) -> Result<(), String> {
-    apply_hotkey_runtime_state(app, hotkey)
-        .inspect_err(|_| tray::update_hotkey_display(app, hotkey))
+    apply_hotkey_runtime_state(app, hotkey).inspect_err(|error| {
+        tray::update_hotkey_display(app, hotkey);
+        // adopt_config logs it, so the next try must not.
+        new_grab_refusal(app, Err(error.clone()));
+    })
 }
 
 #[tauri::command]
@@ -1793,11 +1798,8 @@ fn schedule_shortcut_arbitration(
             IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
         );
         let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
-        match result {
-            Ok(()) => {}
-            Err(error) => {
-                warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
-            }
+        if let Some(error) = new_grab_refusal(&handle, result) {
+            warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
         }
     });
 }
@@ -1829,7 +1831,8 @@ fn close_ibus_channel(app: &tauri::AppHandle) {
         is_wayland_session(),
         IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
     );
-    if let Err(error) = sync_global_shortcut_binding(app, &hotkey, enable_plugin) {
+    let result = sync_global_shortcut_binding(app, &hotkey, enable_plugin);
+    if let Some(error) = new_grab_refusal(app, result) {
         warn!("Could not bring back the global shortcut after closing the IBus channel: {error}");
     }
 }
@@ -2205,15 +2208,41 @@ fn listen_for_plugin_shortcut(
     Ok(())
 }
 
+/// How the refusal of a chord that something else holds begins. A key that the
+/// keyboard doesn't have is refused as well, and nothing holds that one.
+const SHORTCUT_HELD: &str = "Your desktop or another program already uses";
+
 /// Why `chord` can't be grabbed, for the Shortcut page. For a chord the desktop
 /// or another program holds, the library prints its own record of the shortcut.
 fn refused_shortcut(chord: &str, error: &tauri_plugin_global_shortcut::Error) -> String {
     let error = error.to_string();
     // The plugin hands on only the library's text.
     if error.starts_with("HotKey already registered") {
-        format!("Your desktop or another program already uses {chord}. Choose another shortcut.")
+        format!("{SHORTCUT_HELD} {chord}. Choose another shortcut.")
     } else {
         format!("Failed to register global shortcut {chord}: {error}")
+    }
+}
+
+/// The refusal in `answer`, unless the log has it already: VOCO asks again
+/// every second. The person hears of a shortcut that something else holds.
+fn new_grab_refusal(app: &tauri::AppHandle, answer: Result<(), String>) -> Option<String> {
+    let refusal = shortcut_arbitration::new_refusal(&mut *GRAB_REFUSAL.lock().ok()?, answer)?;
+    #[cfg(target_os = "linux")]
+    if refusal.starts_with(SHORTCUT_HELD) {
+        notify_held_shortcut(app.clone());
+    }
+    Some(refusal)
+}
+
+/// What the notice says of a shortcut that something else holds. Only the snap
+/// doesn't ask for the keys again while it runs.
+#[cfg(target_os = "linux")]
+fn held_shortcut_notice(refusal: String, snap: bool) -> String {
+    if snap {
+        format!("{refusal} Or free this one there, then quit VOCO and open it again.")
+    } else {
+        refusal
     }
 }
 
@@ -2512,6 +2541,10 @@ fn start_socket_listener(app_handle: tauri::AppHandle) {
                         // each repeat while the chord is held (gnome_shortcut.rs).
                         #[cfg(target_os = "linux")]
                         if confinement::is_snap() {
+                            // On X11 a key the person bound may hold the shortcut.
+                            if !is_wayland_session() {
+                                command_binding::note();
+                            }
                             if gnome_shortcut::note_command_press() {
                                 eval_toggle_with_backend(&handle, "socket");
                             } else {
@@ -2939,6 +2972,38 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
     }
 }
 
+/// Where something else holds the shortcut on X11, pressing it never reaches
+/// VOCO. Say so once per launch if that still is so 20 s later, as for a
+/// program that took the keys at login before VOCO. Not where they may be the
+/// person's own for `voco --toggle`, or the snap's entry in GNOME's keyboard
+/// shortcuts: the desktop holds those, and they work.
+#[cfg(target_os = "linux")]
+fn notify_held_shortcut(app: tauri::AppHandle) {
+    static NOTIFIED: AtomicBool = AtomicBool::new(false);
+    if NOTIFIED.load(Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        // Another shortcut chosen meanwhile works at once.
+        let grabbed = REGISTERED_PLUGIN_SHORTCUT
+            .lock()
+            .is_ok_and(|binding| binding.is_some());
+        let refusal = GRAB_REFUSAL.lock().ok().and_then(|refusal| refusal.clone());
+        let Some(refusal) = refusal.filter(|why| !grabbed && why.starts_with(SHORTCUT_HELD)) else {
+            return;
+        };
+        let held_for_voco = command_binding::seen()
+            || tray::current_hotkey(&app).is_ok_and(|hotkey| gnome_shortcut::present(&hotkey));
+        if !held_for_voco && !NOTIFIED.swap(true, Ordering::SeqCst) {
+            send_notification(
+                "Your shortcut can't reach VOCO yet",
+                &held_shortcut_notice(refusal, confinement::is_snap()),
+            );
+        }
+    });
+}
+
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
@@ -3277,11 +3342,19 @@ pub fn run() -> Result<(), String> {
             }
 
             // No IBus engine has answered yet, so only the session decides.
-            if let Err(e) = sync_global_shortcut_binding(
+            let result = sync_global_shortcut_binding(
                 &app_handle,
                 &hotkey,
                 should_register_shortcut_fallback(wayland_session, false),
-            ) {
+            );
+            let refusal = match result {
+                // While VOCO can't use the settings it asks for its default
+                // keys, which may not be the person's: no notice names them,
+                // and Retry or Reset asks anew.
+                Err(e) if get_config().is_err() => Some(e),
+                result => new_grab_refusal(&app_handle, result),
+            };
+            if let Some(e) = refusal {
                 warn!("{e}");
             }
 
@@ -3826,6 +3899,48 @@ mod tests {
         assert_eq!(
             refusal(global_hotkey::Error::FailedToRegister("no server".into())),
             "Failed to register global shortcut Ctrl+Alt+K: Unable to register hotkey: no server"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_grab_refused_every_second_is_logged_once() {
+        let held = |chord: &str| {
+            let error = global_hotkey::Error::AlreadyRegistered(chord.parse().unwrap());
+            refused_shortcut(chord, &error.into())
+        };
+        let mut last = None;
+        let mut answer = |answer| shortcut_arbitration::new_refusal(&mut last, answer);
+        let mut posts = shortcut_arbitration::ArbitrationPosts::default();
+        let mut logged = Vec::from_iter(answer(Err(held("Super+X"))));
+        // An hour of the listener's passes while another program holds the keys.
+        for now in (0..3_600_000).step_by(50) {
+            if posts.should_post(1, true, now) {
+                logged.extend(answer(Err(held("Super+X"))));
+            }
+        }
+        assert_eq!(logged, [held("Super+X")]);
+        assert!(answer(Err(held("Alt+D"))).is_some(), "other keys");
+        assert_eq!(answer(Ok(())), None);
+        // A program that took the keys while VOCO didn't ask for them.
+        assert!(answer(Err(held("Alt+D"))).is_some(), "refused anew");
+
+        // The person hears only of keys that something else holds: a keyboard
+        // without the key is refused as well.
+        assert!(held("Super+X").starts_with(SHORTCUT_HELD));
+        let no_key = global_hotkey::Error::FailedToRegister("no keycode for F20".into());
+        assert!(!refused_shortcut("Super+F20", &no_key.into()).starts_with(SHORTCUT_HELD));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_held_shortcut_in_the_snap_also_needs_voco_opened_again() {
+        // Outside the snap VOCO asks for the keys again every second.
+        let refusal = format!("{SHORTCUT_HELD} Super+X. Choose another shortcut.");
+        assert_eq!(held_shortcut_notice(refusal.clone(), false), refusal);
+        assert_eq!(
+            held_shortcut_notice(refusal, true),
+            "Your desktop or another program already uses Super+X. Choose another shortcut. Or free this one there, then quit VOCO and open it again."
         );
     }
 
