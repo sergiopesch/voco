@@ -2,7 +2,7 @@ import { DeviceSelect } from "./DeviceSelect";
 import { StatusMark } from "./StatusMark";
 import { UpdateInstall } from "./UpdateInstall";
 import { Tooltip } from "./Tooltip";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
@@ -235,6 +235,15 @@ export function ControlPanel({
   const [finishError, setFinishError] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [saveOutcome, setSaveOutcome] = useState<"idle" | "success" | "attention">("idle");
+  // A page the browser couldn't be opened for is said where a failed save is,
+  // before anything else there: an unsaved shortcut would hide it.
+  const [notOpened, setNotOpened] = useState<{ message: string } | null>(null);
+  const feedbackRef = useRef<HTMLParagraphElement>(null);
+  // Help is longer than its window, so that line may be out of sight. Each
+  // failure is a new object, so another click brings it back into sight.
+  useLayoutEffect(() => {
+    if (notOpened) feedbackRef.current?.scrollIntoView({ block: "nearest" });
+  }, [notOpened]);
   const [confirmHide, setConfirmHide] = useState(false);
   const [microphoneChecked, setMicrophoneChecked] = useState(false);
   const [editingShortcut, setEditingShortcut] = useState(false);
@@ -423,7 +432,7 @@ export function ControlPanel({
 
   useEffect(() => () => onShortcutCaptureChange?.(false), [onShortcutCaptureChange]);
 
-  useEffect(() => { setSaveFeedback(null); }, [activeSection, surface]);
+  useEffect(() => { setSaveFeedback(null); setNotOpened(null); }, [activeSection, surface]);
 
   useEffect(() => {
     headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
@@ -578,6 +587,7 @@ export function ControlPanel({
     setSavingCount((count) => count + 1);
     setSaveFeedback(null);
     setSaveOutcome("idle");
+    setNotOpened(null);
     try {
       await onConfigChange(patch);
       setSaveFeedback("Saved on this device.");
@@ -586,11 +596,15 @@ export function ControlPanel({
     } catch (error) {
       setSaveFeedback("Changes could not be saved. Review the error and try again.");
       setSaveOutcome("attention");
+      setNotOpened(null);
       return { ok: false, message: saveErrorMessage(error) };
     } finally {
       setSavingCount((count) => Math.max(0, count - 1));
     }
   }
+
+  const showNotOpened = (error: unknown) => setNotOpened({ message: saveErrorMessage(error) });
+  const openPage = (url: string) => onOpenReleasePage(url).catch(showNotOpened);
 
   async function saveMyWords(words: string[], heard: HeardVersion[]): Promise<string | null> {
     const result = await savePatch({ myWords: words, myWordsHeard: heard });
@@ -929,7 +943,7 @@ export function ControlPanel({
             shortcutArea={shortcutNote ? shortcutInput?.setupArea ?? null : null}
             storeSetup={updatesByStore}
             onCheckDesktopSetup={() => void checkDesktopSetup()}
-            onOpenDesktopSetupGuide={() => void onOpenReleasePage(setupGuide)}
+            onOpenDesktopSetupGuide={() => void openPage(setupGuide)}
             checkingDesktopSetup={checkingInput}
             preparing={testPreparing || finishingTest}
             saving={saving}
@@ -1109,13 +1123,13 @@ export function ControlPanel({
                     <p className="voco-preferences__status" role="status">{updateStatusCopy}</p>
                     <div className="voco-preferences__actions">
                       <button className="voco-button voco-button--primary" disabled={updateState.status === "checking"} onClick={() => void onCheckForUpdates()}>{updateState.status === "checking" ? "Checking…" : "Check for updates"}</button>
-                      {updateState.latestRelease?.url ? <button className="voco-button voco-button--secondary" onClick={() => void onOpenReleasePage(updateState.latestRelease!.url)}>Open latest release</button> : null}
+                      {updateState.latestRelease?.url ? <button className="voco-button voco-button--secondary" onClick={() => void openPage(updateState.latestRelease!.url)}>Open latest release</button> : null}
                     </div>
                     <UpdateInstall
                       availableVersion={updateState.status === "available" ? updateState.latestRelease?.version ?? null : null}
                       releaseUrl={updateState.latestRelease?.url ?? null}
                       dictating={dictationBusy}
-                      onOpenReleasePage={onOpenReleasePage}
+                      onOpenReleasePage={openPage}
                     />
                   </div>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>Update settings</summary>
@@ -1146,7 +1160,7 @@ export function ControlPanel({
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>How to dictate</summary><p>Click where you want your words and press {shortcut.keys ? <kbd>{shortcut.keys}</kbd> : BOUND_KEY}. VOCO’s bars move once it is listening. Press again to finish.</p><p>VOCO pastes into whichever app has keyboard focus, including terminals and browsers. It replaces clipboard text and never presses Enter.</p><p>In a terminal, don’t dictate while a program waits for an answer, such as a permission prompt: it may read your words as typed keys.</p>{updatesByStore ? null : <p>In an enabled Chromium tab, use <kbd>Alt+Shift+V</kbd> for direct delivery to a plain text field.</p>}</details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My microphone is not working</summary><p>Check the selected microphone and allow access for this session.</p><button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Audio")}>Microphone settings</button></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My shortcut is not working</summary><p>{shortcut.detail}</p>{shortcut.setup ? <p>{shortcut.setup}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Hotkeys")}>Shortcut settings</button></details>
-                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO closes while you dictate, choose Review in VOCO’s menu to get your words back.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => void onOpenReleasePage(setupGuide)}>Open setup instructions</button></details>
+                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO closes while you dictate, choose Review in VOCO’s menu to get your words back.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => void openPage(setupGuide)}>Open setup instructions</button></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>Technical details</summary>
                   <div className="voco-preferences__group"><h3 className="voco-preferences__group-title">Runtime checks</h3>
                     <div className="voco-preferences__card">
@@ -1163,25 +1177,22 @@ export function ControlPanel({
                   <div className="voco-preferences__actions">
                     <button className="voco-button voco-button--secondary" onClick={() => void onRefreshRuntimeDiagnostics()}>Refresh runtime checks</button>
                     <Tooltip text="Opens VOCO’s bug form in your browser with your version and desktop filled in. Nothing is sent until you submit it.">
-                      <button className="voco-button voco-button--secondary" onClick={() => void openProblemReport().catch((error: unknown) => {
-                        setSaveFeedback(saveErrorMessage(error));
-                        setSaveOutcome("attention");
-                      })}>Report a problem</button>
+                      <button className="voco-button voco-button--secondary" onClick={() => void openProblemReport().catch(showNotOpened)}>Report a problem</button>
                     </Tooltip>
-                    {desktopSetupError ? <button className="voco-button voco-button--secondary" onClick={() => void onOpenReleasePage(setupGuide)}>Open setup instructions</button> : null}
+                    {desktopSetupError ? <button className="voco-button voco-button--secondary" onClick={() => void openPage(setupGuide)}>Open setup instructions</button> : null}
                     <button className="voco-button voco-button--ghost" disabled={saving || hotkeyDirty} title={hotkeyDirty ? "Apply or cancel your shortcut before restarting setup." : undefined}
                       onClick={async () => { const result = await savePatch({ onboardingCompleted: false }); if (result.ok) onSurfaceChange("onboarding"); }}>Run setup again</button>
                   </div>
                 </section>
               ) : null}
-              {saving || hotkeyDirty || saveFeedback ? <p className="voco-preferences__feedback voco-motion-feedback" role="status"><StatusMark state={saving ? "working" : hotkeyDirty ? "idle" : saveOutcome} />{saving ? "Saving…" : hotkeyDirty ? "Unsaved shortcut — apply or cancel it." : saveFeedback}</p> : null}
+              {notOpened || saving || hotkeyDirty || saveFeedback ? <p ref={feedbackRef} className="voco-preferences__feedback voco-motion-feedback" role="status"><StatusMark state={notOpened ? "attention" : saving ? "working" : hotkeyDirty ? "idle" : saveOutcome} />{notOpened ? notOpened.message : saving ? "Saving…" : hotkeyDirty ? "Unsaved shortcut — apply or cancel it." : saveFeedback}</p> : null}
             </div>
           </section>
         )}
 
-        {isOnboarding && (saving || saveFeedback) ? (
+        {isOnboarding && (notOpened || saving || saveFeedback) ? (
           <footer className="voco-panel__footer">
-            <span className="voco-save-status" role="status">{saving ? "Saving…" : hotkeyDirty ? "Unsaved shortcut — apply or cancel it." : saveFeedback}</span>
+            <span className="voco-save-status" role="status">{notOpened ? notOpened.message : saving ? "Saving…" : hotkeyDirty ? "Unsaved shortcut — apply or cancel it." : saveFeedback}</span>
           </footer>
         ) : null}
       </section>

@@ -423,6 +423,86 @@ try {
     assert.equal(await page.evaluate(() => window.calls.some(([name]) => name === 'openExternalUrl')), false);
     results.push({ case: 'help-reports-a-problem-through-rust', passed: true });
 
+    // A page the browser can't be opened for, as without xdg-open, is said
+    // where the button is, with its address: such a button did nothing.
+    const refuseBrowser = () => page.evaluate(() => {
+        window.nativeHandlers.openExternalUrl = ([url]) => { throw `VOCO couldn't open this page in your browser: ${url}`; };
+        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'missing', canEnable: false, detail: 'Install the VOCO panel.', url: 'https://panel.example/' });
+    });
+    const guide = 'https://github.com/sergiopesch/voco/blob/master/docs/platform/README.md#wayland-paste-keys';
+    const notOpened = url => page.getByText(`VOCO couldn't open this page in your browser: ${url}`, { exact: true });
+    const selectable = text => text.evaluate(element => getComputedStyle(element).userSelect);
+    // An unsaved shortcut has its reminder in the line that says it.
+    const unsaved = page.getByText('Unsaved shortcut — apply or cancel it.', { exact: true });
+    const draftShortcut = async () => {
+        await button('Shortcut').click();
+        await button('Change shortcut').click();
+        await recordingField.press('Escape');
+        await recordingField.fill('Ctrl+Alt+J');
+        await unsaved.waitFor();
+    };
+    await refuseBrowser();
+    await page.setViewportSize({ width: 760, height: 560 }); // VOCO's smallest window.
+    await page.getByText('My words are not appearing', { exact: true }).click();
+    // On a slow computer a frame can come before React has the line on the page.
+    await page.evaluate(() => {
+        const nextFrame = window.requestAnimationFrame;
+        let drawing = false;
+        window.requestAnimationFrame = draw => {
+            if (drawing) return nextFrame(draw);
+            drawing = true;
+            try { draw(performance.now()); } finally { drawing = false; }
+            return 0;
+        };
+    });
+    // Help is longer than VOCO's window: the line comes into sight by itself,
+    // also when the same page can't be opened a second time.
+    for (let click = 0; click < 2; click++) {
+        await page.locator('.voco-preferences__content').evaluate(content => { content.scrollTop = 0; });
+        await page.getByRole('button', { name: 'Open setup instructions', exact: true }).click();
+        await notOpened(guide).waitFor();
+        await page.waitForFunction(() => {
+            const line = document.querySelector('.voco-preferences__feedback').getBoundingClientRect();
+            const { top, bottom } = document.querySelector('.voco-preferences__content').getBoundingClientRect();
+            return line.top >= top && line.bottom <= bottom + 1;
+        });
+    }
+    assert.equal(await selectable(notOpened(guide)), 'text', 'The address can be copied');
+    await page.getByRole('button', { name: 'Updates', exact: true }).click();
+    assert.equal(await notOpened(guide).count(), 0, 'It goes with its page');
+    // Someone whose shortcut doesn't work may well have an unsaved one.
+    await draftShortcut();
+    await button('Help').click();
+    await page.getByText('My words are not appearing', { exact: true }).click();
+    await button('Open setup instructions').click();
+    await notOpened(guide).waitFor();
+    await page.evaluate(() => { window.nativeHandlers.openProblemReport = () => { throw "VOCO couldn't open the form in your browser."; }; });
+    await button('Report a problem').click();
+    await page.getByText("VOCO couldn't open the form in your browser.", { exact: true }).waitFor();
+    await button('Updates').click();
+    await unsaved.waitFor();
+    await page.getByRole('button', { name: 'Help', exact: true }).click();
+    await page.getByRole('button', { name: 'Get the VOCO panel', exact: true }).click();
+    await notOpened('https://panel.example/').waitFor();
+    await page.evaluate(() => { window.nativeHandlers.openExternalUrl = () => undefined; });
+    await page.getByRole('button', { name: 'Get the VOCO panel', exact: true }).click();
+    await notOpened('https://panel.example/').waitFor({ state: 'detached' });
+    await load({ onboardingCompleted: false });
+    await refuseBrowser();
+    await page.evaluate(() => {
+        window.nativeHandlers.getDesktopInputStatus = () => ({ available: false, detail: 'VOCO needs ydotool.' });
+        window.store.getState().setSurface('onboarding');
+        // Setup checks the desktop once its voice test has passed.
+        window.store.getState().setOnboardingTestPassed(true);
+    });
+    await page.getByRole('button', { name: 'Open setup instructions', exact: true }).click();
+    await notOpened(guide).waitFor();
+    assert.equal(await selectable(notOpened(guide)), 'text', 'The address can be copied');
+    await page.waitForTimeout(400); // Let the page's entrance settle.
+    await page.screenshot({ path: out + '/setup-browser-not-opened.png' });
+    await page.setViewportSize({ width: 1100, height: 800 });
+    results.push({ case: 'a-page-the-browser-cant-be-opened-for-is-said', passed: true });
+
     await load({ onboardingCompleted: true, startAtLogin: true }, false, false, true);
     await page.evaluate(() => window.store.getState().setSurface('settings'));
     await loginSwitch.waitFor();
@@ -500,6 +580,34 @@ try {
     await report({ stage: 'failed', version: '2026.0.66', message: 'The password prompt was dismissed, so nothing was installed. You can still update with the installer command on the release page.' });
     await page.getByText('The update didn’t install').waitFor();
     await page.getByText('The password prompt was dismissed').waitFor();
+    // The release page a failed update sends to, and the latest release's.
+    await refuseBrowser();
+    const releasePage = notOpened('https://github.com/sergiopesch/voco/releases/tag/voco.2026.0.66');
+    for (const draft of [false, true]) {
+        if (draft) await draftShortcut();
+        for (const name of ['Open release page', 'Open latest release']) {
+            await page.getByRole('button', { name: 'Help', exact: true }).click();
+            await page.getByRole('button', { name: 'Updates', exact: true }).click();
+            await page.getByRole('button', { name, exact: true }).click();
+            await releasePage.waitFor();
+            if (!draft && name === 'Open release page') await page.screenshot({ path: out + '/release-page-not-opened.png' });
+        }
+    }
+    await button('Shortcut').click();
+    await button('Cancel').click();
+    await button('Updates').click();
+    // A save takes the line over, and says it if it fails, however the two meet.
+    await button('Open release page').click();
+    await releasePage.waitFor();
+    await page.evaluate(() => { window.nativeHandlers.saveConfigPatch = () => new Promise((_, reject) => { window.refuseNow = () => reject('Refused'); }); });
+    await page.getByText('Update settings', { exact: true }).click();
+    await page.getByLabel('Update channel').selectOption('beta');
+    await page.getByText('Saving…', { exact: true }).waitFor();
+    await button('Open release page').click();
+    await releasePage.waitFor();
+    await page.evaluate(() => window.refuseNow());
+    await page.getByText('Changes could not be saved. Review the error and try again.', { exact: true }).waitFor();
+    results.push({ case: 'a-release-page-the-browser-cant-be-opened-for-is-said', passed: true });
     // A failure that ended while the page was away is still there on return.
     await page.getByRole('button', { name: 'Help', exact: true }).click();
     await page.getByRole('button', { name: 'Updates', exact: true }).click();

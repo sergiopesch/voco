@@ -928,8 +928,13 @@ fn open_external_url(url: String) -> Result<(), String> {
         return Err("Only VOCO release and desktop setup URLs are supported".to_string());
     }
 
-    process_runner::spawn_desktop_launcher(process_runner::command("xdg-open").arg(&url))
-        .map_err(|error| format!("Failed to open external URL: {error}"))?;
+    // The window shows the address, so the person can open the page by hand.
+    process_runner::spawn_desktop_launcher(process_runner::command("xdg-open").arg(&url)).map_err(
+        |error| {
+            log::warn!("Could not open a page in the browser: {error}");
+            format!("VOCO couldn't open this page in your browser: {url}")
+        },
+    )?;
     Ok(())
 }
 

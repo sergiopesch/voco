@@ -580,10 +580,13 @@ input[type="checkbox"]:focus-visible {
   outline-offset: 4px;
 }
 
+/* It can name a page the browser couldn't be opened for, to be copied. */
 .voco-save-status {
   color: var(--voco-text-muted);
   font-size: 0.84rem;
   line-height: 1.5;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .voco-unsaved-notice {
