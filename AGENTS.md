@@ -645,10 +645,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   once more just before Insert: one that went down under its Shift, as the
   shortcut's does when it is pressed to stop just as words go out, would make
   the paste another chord that types nothing while VOCO counted the words as
-  typed. Shift then comes back up alone, and the paste is `no-mutation`
-  though the clipboard changed, its text pending like any other. A
-  paste before the session has started, a session that failed to start, or one
-  GNOME closed, typed nothing: `no-mutation`. A key that fails after Shift went
+  typed. Shift then comes back up alone, and the paste is `no-mutation`, its
+  text pending like any other. A paste before the session has started, a
+  session that failed to start, or one GNOME closed, typed nothing:
+  `no-mutation`. A key that fails after Shift went
   out is uncertain, and VOCO then releases Shift. Only setup's and Settings'
   explicit button starts a session without a restore token, which shows GNOME's
   dialog; dictation without a token is refused with that remedy. Each Start's new
@@ -704,9 +704,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shift is down, sends Insert and tells it no modifier is down. A Hyprland
   configured in Lua reads a dispatch as Lua and refuses the words, and the
   other way round, so VOCO asks in the form that worked last, the words first;
-  one refused in both typed nothing, `no-mutation` though the clipboard
-  changed, and that process pastes through uinput from then on, the pending
-  text first. Without an answer the paste is uncertain. In Sway VOCO makes a
+  one refused in both typed nothing, `no-mutation`, and that process pastes
+  through uinput from then on, the pending text first. Without an answer the
+  paste is uncertain. In Sway VOCO makes a
   `zwp_virtual_keyboard_v1` keyboard on the seat (`wayland_keyboard.rs`), which
   Sway never groups with another keyboard, so the window is told that
   keyboard's modifiers alone. It takes the seat's keymap only where Shift and
@@ -1001,7 +1001,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   `VOCO_DESKTOP_STREAM=0` is set.
 - Only a `no-mutation` failure, which typed nothing, keeps its text pending for the
   next chunk, a quiet release, tried again after each quiet stretch, or Stop's
-  bounded retries (three, 250 ms apart). A rejected or
+  bounded retries (three, 250 ms apart). On every route a keyboard that says it
+  sent no Insert gives one, though the clipboard changed. A rejected or
   uncertain paste stops automatic delivery; recognition keeps running until Stop.
   A paste rejection keeps microphone readiness; only a capture failure clears it.
 - Stop copies the undelivered remainder, what waited included, with

@@ -143,8 +143,8 @@ pub struct InsertionError {
     pub outcome: DeliveryOutcome,
     pub message: String,
     pub clipboard_changed: bool,
-    /// Why VOCO sent no paste keys though it could have: the text stays
-    /// pending, as after a wait for a modifier.
+    /// Why the paste sent no Insert after all: the text stays pending, as after
+    /// a wait for a modifier.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held_back: Option<HeldBack>,
 }
@@ -152,7 +152,8 @@ pub struct InsertionError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HeldBack {
-    /// The keyboard sent no Insert, as when a modifier went down under its Shift.
+    /// The keyboard sent no Insert, as when a modifier went down under its
+    /// Shift or the desktop refused its keys.
     Keyboard,
     /// Another program took a selection after VOCO's copy.
     Replaced,
@@ -1284,10 +1285,8 @@ fn send_paste_keys(
         )
         .map(Some)
         .map_err(|failure| match failure {
-            crate::virtual_keyboard::PasteError::HeldBack(message) => held_back(message),
-            crate::virtual_keyboard::PasteError::NoMutation(message) => {
-                InsertionError::no_mutation(message)
-            }
+            crate::virtual_keyboard::PasteError::HeldBack(message)
+            | crate::virtual_keyboard::PasteError::NoMutation(message) => held_back(message),
             crate::virtual_keyboard::PasteError::Uncertain(message) => {
                 InsertionError::uncertain(message)
             }
@@ -1302,9 +1301,7 @@ fn send_paste_keys(
         PasteKeys::Sway => crate::wayland_keyboard::paste()
             .map(Some)
             .map_err(|failure| match failure {
-                crate::wayland_keyboard::PasteError::NoMutation(message) => {
-                    InsertionError::no_mutation(message)
-                }
+                crate::wayland_keyboard::PasteError::NoMutation(message) => held_back(message),
                 crate::wayland_keyboard::PasteError::Uncertain(message) => {
                     InsertionError::uncertain(message)
                 }
@@ -1314,10 +1311,10 @@ fn send_paste_keys(
             crate::portal_keys::paste()
                 .map(Some)
                 .map_err(|failure| match failure {
-                    crate::portal_keys::PortalPasteError::NoMutation(message) => {
-                        InsertionError::no_mutation(message)
+                    crate::portal_keys::PortalPasteError::HeldBack(message)
+                    | crate::portal_keys::PortalPasteError::NoMutation(message) => {
+                        held_back(message)
                     }
-                    crate::portal_keys::PortalPasteError::HeldBack(message) => held_back(message),
                     crate::portal_keys::PortalPasteError::Uncertain(message) => {
                         InsertionError::uncertain(message)
                     }
@@ -1330,10 +1327,8 @@ fn send_paste_keys(
             crate::x11_keyboard::paste(|| any_held(Some(taken()), x11_shortcut_held()))
                 .map(Some)
                 .map_err(|failure| match failure {
-                    crate::x11_keyboard::PasteError::NoMutation(message) => {
-                        InsertionError::no_mutation(message)
-                    }
-                    crate::x11_keyboard::PasteError::HeldBack(message) => held_back(message),
+                    crate::x11_keyboard::PasteError::HeldBack(message)
+                    | crate::x11_keyboard::PasteError::NoMutation(message) => held_back(message),
                     crate::x11_keyboard::PasteError::Uncertain(message) => {
                         InsertionError::uncertain(message)
                     }
@@ -1702,8 +1697,8 @@ fn paste_transaction<T>(
     let inserted = send_keys(&copied).map_err(|mut error| {
         error.clipboard_changed = true;
         // A keyboard that says it sent no Insert, as one that saw a modifier
-        // go down under its Shift does, typed nothing: the text goes again
-        // once the modifier is up, as after the wait above.
+        // go down under its Shift does, or one that the desktop refused, typed
+        // nothing: the text goes again, as after the wait above.
         if error.held_back.is_some() {
             return error;
         }
@@ -2487,6 +2482,24 @@ mod tests {
         // Asked and silent, Hyprland may have sent the keys: never again.
         let error = paste(PasteError::Uncertain("Hyprland didn't say.".into()));
         assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn keys_refused_after_the_copy_keep_the_text_pending() {
+        // GNOME's portal has no session for a test, so no key goes out. The
+        // text is still to type, and nobody is told to look for it in the app.
+        let error = paste_transaction(
+            || Ok(()),
+            || Ok(()),
+            |_| send_paste_keys(PasteKeys::Portal, None, false),
+        )
+        .map(|_| ())
+        .unwrap_err();
+        assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+        assert!(error.clipboard_changed);
+        assert_eq!(error.held_back, Some(HeldBack::Keyboard));
+        assert!(!error.message.contains("avoid duplicates"), "{error}");
     }
 
     #[test]
