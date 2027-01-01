@@ -380,6 +380,18 @@ it.each([
   await vi.waitFor(() => expect(h.setError).toHaveBeenLastCalledWith(words));
 });
 
+it("says why recognition ended a dictation that went to Review too", async () => {
+  const h = harness();
+  await journaledRecording(h, () => Promise.reject(new RecognitionFailure(new Error("worker response timed out"), "rest of the words", false)));
+  h.copy.mockRejectedValue(new Error("No clipboard"));
+  await h.stopRecording();
+  expect(journalCalls("keep_crash_journal")).toHaveLength(1);
+  expect(journalDeletions()).toEqual([]);
+  expect(h.notify.mock.calls.map(([title]) => title)).toEqual(["Dictation saved in Review", "Dictation interrupted"]);
+  expect(h.setError).toHaveBeenLastCalledWith("Speech recognition stopped unexpectedly. Start again.");
+  expect(h.current.current.phase).toBe("idle");
+});
+
 it("copies nothing when a recognition failure left every recognized word typed", async () => {
   const h = harness();
   h.recordingWith(() => Promise.reject(new RecognitionFailure(new Error("worker response timed out"), " ", false)));
@@ -1299,7 +1311,7 @@ it("copies the words heard before the microphone failed, or keeps them in Review
     const kept = saved?.[0] === "Dictation saved in Review";
     expect(h.copy.mock.calls).toEqual(words ? [[words, "stream"]] : []);
     expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
-    expect(h.notify.mock.calls).toEqual([...(saved ? [saved] : []), ...(kept ? [] : [interrupted])]);
+    expect(h.notify.mock.calls).toEqual([...(saved ? [saved] : []), interrupted]);
     expect(journalCalls("keep_crash_journal")).toHaveLength(kept ? 1 : 0);
     expect(journalDeletions()).toHaveLength(kept ? 0 : 1);
   }

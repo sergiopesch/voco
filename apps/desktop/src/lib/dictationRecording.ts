@@ -948,8 +948,6 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
           useStore.getState().setCaptureNotice(null);
           void showNotification("Dictation saved in Review", SAVED_IN_REVIEW + refuseQueuedStart()).catch(() => {});
-          finalizeIdleState();
-          return;
         }
       } else if (desktopPasteSessionRef.current && !browser && await desktopPasteUnread(queue.session).catch(() => false)) {
         // Every word went out, but nobody took the last ones, which for a short
@@ -969,7 +967,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         void showNotification("Dictation copied to clipboard", copiedNotice + notStarted).catch(() => {});
       }
       // A recognition failure is reported only now that the words recognized
-      // before it are typed or copied; one kept in Review returned above.
+      // before it are typed, copied or in Review.
       if (failure) {
         queue.cancel();
         throw new Error(told(failure, recognitionFailure));
