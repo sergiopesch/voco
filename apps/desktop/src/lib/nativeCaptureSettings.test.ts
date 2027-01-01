@@ -53,9 +53,9 @@ describe("a microphone list or choice the recorder refuses", () => {
     invoke.mockRejectedValueOnce("source-list-failed").mockRejectedValueOnce("Source selection is stale");
     await expect(listNativeCaptureSources()).rejects.toThrow(
       /^VOCO can't reach your system's sound server\. Try again in a moment\. If that doesn't help, sign out and back in\.$/);
-    await expect(selectNativeCaptureSource("token-headset")).rejects.toThrow(
+    await expect(selectNativeCaptureSource("token-headset", true)).rejects.toThrow(
       /^The microphone list changed\. Choose Refresh devices in Settings, then try again\.$/);
     invoke.mockResolvedValueOnce(headset);
-    await expect(selectNativeCaptureSource("token-headset")).resolves.toBe(headset);
+    await expect(selectNativeCaptureSource("token-headset", true)).resolves.toBe(headset);
   });
 });

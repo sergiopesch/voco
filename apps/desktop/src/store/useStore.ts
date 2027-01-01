@@ -44,7 +44,9 @@ interface AppState {
   nativeCaptureSourceLost: boolean;
   setCaptureBackendMode: (mode: CaptureBackendMode) => void;
   setNativeCaptureSource: (source: NativeCaptureSource | null, chosen?: boolean) => void;
-  loseNativeCaptureSource: () => void;
+  /** `chosen`: a choice was lost that this page never held, as one made in the
+   * page it replaced. */
+  loseNativeCaptureSource: (chosen?: boolean) => void;
   /** Who a recording's words are for: the focused app, setup's voice test, or
    * a Say it check of My words. Only the first pastes. */
   dictationPurpose: DictationPurpose;
@@ -107,11 +109,11 @@ export const useStore = create<AppState>((set) => ({
     nativeCaptureSourceLost: nativeCaptureSource ? false : state.nativeCaptureSourceLost,
     microphoneReady: state.captureBackendMode === "native" ? Boolean(nativeCaptureSource) : state.microphoneReady,
   })),
-  loseNativeCaptureSource: () => set((state) => ({
+  loseNativeCaptureSource: (chosen = false) => set((state) => ({
     nativeCaptureSource: null,
     nativeCaptureSourceChosen: false,
     // Only a choice asks for a new one: the next start takes the default anew.
-    nativeCaptureSourceLost: state.nativeCaptureSourceChosen || state.nativeCaptureSourceLost,
+    nativeCaptureSourceLost: chosen || state.nativeCaptureSourceChosen || state.nativeCaptureSourceLost,
     microphoneReady: state.captureBackendMode === "native" ? false : state.microphoneReady,
   })),
   dictationPurpose: "cursor",

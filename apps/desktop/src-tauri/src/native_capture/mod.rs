@@ -42,7 +42,7 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(8);
 type Reply = SyncSender<Result<Response, String>>;
 enum Request {
     List,
-    Select(String, bool),
+    Select(String, bool, bool),
     Begin(BeginRequest),
     Drain(DrainRequest),
     Stop(Identity),
@@ -105,8 +105,9 @@ impl NativeCaptureService {
         &self,
         selection_token: String,
         acknowledged: bool,
+        chosen: bool,
     ) -> Result<Source, String> {
-        match self.call(Request::Select(selection_token, acknowledged))? {
+        match self.call(Request::Select(selection_token, acknowledged, chosen))? {
             Response::Source(v) => Ok(v),
             _ => Err("Native response mismatch".into()),
         }
@@ -234,6 +235,9 @@ struct Worker<B: CaptureBackend> {
     sources: Vec<Source>,
     epoch: u64,
     approved: Option<String>,
+    /// The microphone the person chose, kept until VOCO quits so that a page
+    /// that replaces another can select it again. It grants nothing itself.
+    chosen: Option<Source>,
     session: Option<Session>,
     next_capture: u64,
     request_deadline: Option<Instant>,
@@ -247,6 +251,7 @@ impl<B: CaptureBackend> Worker<B> {
             sources: Vec::new(),
             epoch: 0,
             approved: None,
+            chosen: None,
             session: None,
             next_capture: 0,
             request_deadline: None,
@@ -448,13 +453,17 @@ impl<B: CaptureBackend> Worker<B> {
                 {
                     self.approved = None;
                 }
+                let chosen_selection_token = self.chosen.as_ref().map(|s| {
+                    pulse::source_token(epoch, s.index, &s.name, s.object_serial.as_deref())
+                });
                 Ok(Response::Sources(SourceList {
                     revision: format!("{epoch}:{revision}"),
                     sources,
                     default_selection_token,
+                    chosen_selection_token,
                 }))
             }
-            Request::Select(token, acknowledged) => {
+            Request::Select(token, acknowledged, chosen) => {
                 if !acknowledged {
                     return Err("Explicit native microphone acknowledgement is required".into());
                 }
@@ -471,6 +480,7 @@ impl<B: CaptureBackend> Worker<B> {
                     );
                 }
                 self.approved = Some(token);
+                self.chosen = chosen.then(|| source.clone());
                 Ok(Response::Source(source))
             }
             Request::Begin(request) => {

@@ -47,6 +47,21 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     return () => { mounted.current = false; request.current += 1; };
   }, []);
 
+  // A page that replaces another, as after a crash of the window, starts with
+  // no microphone chosen. Its first list names the one the person had chosen,
+  // and the page selects it again. One that is gone is a lost choice like any
+  // other. From then on the store knows.
+  const adopted = useRef(false);
+  const adoptChoice = useCallback(async (list: NativeCaptureSourceList, id: number) => {
+    const token = adopted.current ? null : list.chosenSelectionToken;
+    const listed = list.sources.some((source) => source.selectionToken === token);
+    const source = token && listed ? await selectNativeCaptureSource(token, true) : null;
+    if (!mounted.current || request.current !== id) return;
+    adopted.current = true;
+    if (source) useStore.getState().setNativeCaptureSource(source, true);
+    else if (token) useStore.getState().loseNativeCaptureSource(true);
+  }, []);
+
   const refresh = useCallback(async () => {
     const state = useStore.getState();
     if (state.captureBackendMode !== "native" || ["recording", "processing"].includes(state.status)) return;
@@ -56,6 +71,8 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       const next = await listNativeCaptureSources();
       if (!mounted.current || request.current !== id) return;
       setSources(next);
+      await adoptChoice(next, id);
+      if (!mounted.current || request.current !== id) return;
       const { nativeCaptureSource: previous, nativeCaptureSourceChosen: wasChosen } = useStore.getState();
       const gone = previous && !next.sources.some((source) => source.selectionToken === previous.selectionToken);
       if (gone && wasChosen) {
@@ -75,7 +92,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     } finally {
       if (mounted.current && request.current === id) setBusy(false);
     }
-  }, []);
+  }, [adoptChoice]);
 
   const initialize = useCallback(async () => {
     const id = ++request.current;
@@ -104,7 +121,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     // A change must never leave the previous grant looking like the new choice.
     state.setNativeCaptureSource(null);
     try {
-      const source = await selectNativeCaptureSource(token);
+      const source = await selectNativeCaptureSource(token, true);
       if (!mounted.current || request.current !== id) return false;
       useStore.getState().setNativeCaptureSource(source, true);
       setError(null);
@@ -134,16 +151,23 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       const next = await listNativeCaptureSources();
       assertCurrent();
       setSources(next);
+      if (replaceChoice) adopted.current = true;
+      await adoptChoice(next, id);
+      assertCurrent();
+      if (useStore.getState().nativeCaptureSourceChosen && !replaceChoice) {
+        setError(null);
+        return;
+      }
       const held = useStore.getState().nativeCaptureSource;
       const step = defaultSourceStep(next, held);
       if (step.kind === "unavailable") throw new Error("No default microphone is available. Connect a microphone or choose one in Microphone settings.");
-      if (step.kind === "keep") {
-        // Only "System default" chosen over a picked microphone changes anything here.
-        if (useStore.getState().nativeCaptureSourceChosen) useStore.getState().setNativeCaptureSource(held);
-      } else {
+      // The one VOCO holds is selected again only when "System default" was
+      // chosen over it: it is then nobody's choice, for Rust as well.
+      const source = step.kind === "take" ? step.source : useStore.getState().nativeCaptureSourceChosen ? held : null;
+      if (source) {
         // A change must never leave the previous grant looking like the new one.
         if (held) useStore.getState().setNativeCaptureSource(null);
-        const selection = await selectNativeCaptureSource(step.source.selectionToken);
+        const selection = await selectNativeCaptureSource(source.selectionToken, false);
         assertCurrent();
         const replacesChoice = useStore.getState().nativeCaptureSourceLost && !replaceChoice;
         useStore.getState().setNativeCaptureSource(selection);
@@ -155,7 +179,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     } finally {
       if (mounted.current && request.current === id) setBusy(false);
     }
-  }, []);
+  }, [adoptChoice]);
 
   const followDefault = useCallback(async () => {
     const state = useStore.getState();

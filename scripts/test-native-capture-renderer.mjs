@@ -53,6 +53,11 @@ try {
         }
         window.source={selectionToken:'token-1',name:'fixture-source',label:'Public fixture source',index:62,objectSerial:'62',isMonitor:false};
         window.catalog={revision:'r1',sources:[window.source],defaultSelectionToken:'token-1'};
+        // VOCO's process outlives its page. Stood in for by the tab's session
+        // storage, it remembers which microphone the person chose.
+        window.rust=new URL(location.href).searchParams.get('choice');
+        if(window.rust) window.catalog={...window.catalog,chosenSelectionToken:sessionStorage.getItem('chosen'),
+          sources:[window.source,...(window.rust==='unplugged'?[]:[{...window.source,selectionToken:'token-2',name:'fixture-headset',label:'Public fixture headset',index:63,objectSerial:'63'}])]};
         window.nativeInvoke=async(name,args)=>{
           window.nativeCommands.push({name,args});
           if(name==='get_crash_journal_epoch') return 1;
@@ -73,7 +78,7 @@ try {
             return {enabled:window.captureScenario!=='off'};
           }
           if(name==='native_capture_list_sources') {if(window.holdCatalog)await window.holdCatalog;if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
-          if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};return window.catalog.sources.find(source=>source.selectionToken===args.selectionToken)??window.source;}
+          if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};if(window.rust){if(args.chosen)sessionStorage.setItem('chosen',args.selectionToken);else sessionStorage.removeItem('chosen');}return window.catalog.sources.find(source=>source.selectionToken===args.selectionToken)??window.source;}
           if(name==='native_capture_begin') {
             if(window.deferBegin) await new Promise((resolve,reject)=>{window.rejectBegin=reject;});
             if(!window.allowBegin)throw Error('source-removed');
@@ -621,7 +626,7 @@ try {
     assert.equal(await page.getByRole('checkbox').count(),0);assert.equal(await page.getByRole('button',{name:'Use this microphone',exact:true}).count(),0);assert.equal((await state()).source,null);record(expected[5]);
     await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-1');await noCapture();record(expected[6]);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await noCapture();
-    assert.deepEqual((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args,{selectionToken:'token-1',acknowledged:true});assert.equal((await state()).ready,true);record(expected[7]);
+    assert.deepEqual((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args,{selectionToken:'token-1',acknowledged:true,chosen:true});assert.equal((await state()).ready,true);record(expected[7]);
     await noCapture();
     await page.evaluate(()=>window.selectError='Source selection is stale');await chooseNative('token-1');await page.getByText(plainWords.listChanged,{exact:true}).waitFor();assert.equal((await state()).source,null);await noCapture();assert.equal((await state()).ready,false);record(expected[8]);
     await page.evaluate(()=>window.selectError=null);await chooseNative('system-default');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-1');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args.selectionToken,'token-1');assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),false);await noCapture();record(expected[9]);
@@ -1095,6 +1100,43 @@ try {
     await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
     assert.equal(await dictateFrom(1),'token-1','A chosen microphone must outlast a change of the system default');
     expected.push('chosen-microphone-outlasts-a-changed-system-default');record(expected.at(-1));
+    // The page is replaced, as after a crash of the window: the microphone the
+    // person chose in the one before stays, also when the new page can't read
+    // its first list.
+    const chosenIs=async(token)=>{
+      await page.waitForFunction(token=>window.store.getState().nativeCaptureSource?.selectionToken===token&&window.store.getState().nativeCaptureSourceChosen===true,token);
+      assert.equal((await state()).ready,true);
+    };
+    const dictateHidden=async()=>{
+      await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+      return dictateFrom(1);
+    };
+    await load('enabled&choice=kept');await chooseNative('token-2');await chosenIs('token-2');
+    await load('enabled&choice=kept');
+    assert.equal(await dictateHidden(),'token-2','A chosen microphone must outlast the page it was chosen in');
+    await chosenIs('token-2');assert.deepEqual(await changed(),[]);
+    await load('enabled&choice=kept&catalogError=Source enumeration unavailable');await page.getByText(plainWords.noServer,{exact:true}).waitFor();
+    await page.evaluate(()=>{window.catalogError=null;});
+    assert.equal(await dictateHidden(),'token-2');await chosenIs('token-2');assert.deepEqual(await changed(),[]);
+    expected.push('chosen-microphone-outlasts-a-replaced-page');record(expected.at(-1));
+    // Gone by then, it is a lost choice: the new page's next start takes the
+    // system default in its place and says so, and the page after it starts
+    // from there.
+    await load('enabled&choice=unplugged');
+    await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceLost===true);
+    assert.equal((await state()).source,null);assert.equal((await state()).ready,false);
+    assert.equal(await dictateHidden(),'token-1');assert.deepEqual(await changed(),[microphoneChanged]);
+    await load('enabled&choice=kept');
+    assert.equal(await dictateHidden(),'token-1');assert.deepEqual(await changed(),[]);
+    expected.push('chosen-microphone-gone-with-the-page-is-replaced-with-a-word');record(expected.at(-1));
+    // "System default" chosen over a microphone is what the next page starts from, also where that microphone is the default.
+    await load('enabled&choice=kept');await chooseNative('token-1');await chosenIs('token-1');await chooseNative('system-default');
+    await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===false&&window.store.getState().nativeCaptureSource!==null);
+    await load('enabled&choice=kept');
+    assert.equal(await dictateHidden(),'token-1');
+    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),false);
+    expected.push('system-default-chosen-again-outlasts-a-replaced-page');record(expected.at(-1));
     for(const recoveredMode of ['off','enabled']) {
       await load('error');await page.waitForFunction(()=>window.store.getState().error?.startsWith('Failed to initialize:'));
       assert.equal(await page.evaluate(()=>window.workletLoads||0),0);

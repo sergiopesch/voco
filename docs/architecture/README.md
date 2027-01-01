@@ -673,7 +673,8 @@ WebKit runs the window in a separate web process. If that process crashes,
 VOCO loads the window again. Like any new page, the new renderer gets a new
 epoch, the unfinished entry moves to Review, native capture is cancelled, the
 Chromium exact-field session ends, and shortcuts wait until the renderer says it
-is ready. VOCO closes its channel to the IBus engine as soon as it sees the
+is ready. For VOCO's own recorder, Rust remembers the microphone you chose,
+and the new renderer selects it again. VOCO closes its channel to the IBus engine as soon as it sees the
 crash, so a press while the window loads is taken by VOCO's own grab or evdev
 and waits too, instead of reaching only the focused app. If a dictation was
 running, VOCO notifies you. If the window crashes
