@@ -98,7 +98,7 @@ If you stop first, VOCO copies the phrase and all the words after it to the
 clipboard and shows **Dictation copied to clipboard**. The same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
 Until you paste them they are only on the clipboard, so copying something else
-after you stop, or dictating somewhere else, replaces them.
+after you stop, or dictating again, replaces them, even if the app was only busy.
 
 With a clipboard manager running, and on a few less common Wayland desktops,
 VOCO often can't tell whether an app took a phrase. It may then go on typing and

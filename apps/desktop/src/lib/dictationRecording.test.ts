@@ -905,7 +905,8 @@ it("copies the words no app has taken with the rest, and says they may still app
   h.copy.mockResolvedValue(true);
   await h.stopRecording();
   expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.", "stream");
-  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one"));
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard",
+    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. Until then, a new dictation replaces them.");
   expect(h.unread).not.toHaveBeenCalled();
 });
 
@@ -918,7 +919,8 @@ it("says when no app took the last words, and pastes no space over them", async 
   // They are still on the clipboard, which a copy or the space would replace.
   expect(h.copy).not.toHaveBeenCalled();
   expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
-  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one"));
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard",
+    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. Until then, a new dictation replaces them.");
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
   expect(h.current.current.phase).toBe("idle");
 });
