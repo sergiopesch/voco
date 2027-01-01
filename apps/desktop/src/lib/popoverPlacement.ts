@@ -6,6 +6,22 @@ export interface PhysicalMonitorBounds {
   scaleFactor: number;
 }
 
+interface MonitorRectangle {
+  position: { x: number; y: number };
+  size: { width: number; height: number };
+}
+
+/** The monitor a point is on, all in device pixels; tao's own search takes the
+ * point for logical ones, and is wrong at any scale but 100%. */
+export function monitorAt<M extends MonitorRectangle>(
+  point: { x: number; y: number },
+  monitors: M[],
+): M | undefined {
+  return monitors.find(({ position, size }) =>
+    point.x >= position.x && point.x < position.x + size.width &&
+    point.y >= position.y && point.y < position.y + size.height);
+}
+
 interface LogicalPopoverSize {
   width: number;
   height: number;

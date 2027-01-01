@@ -162,13 +162,18 @@ const windowModule = `
                 window.dragRequests = (window.dragRequests || 0) + 1;
                 window.calls.push(['window:' + name]);
               };
-              return async () => { window.calls.push(['window:' + name]); };
+              return async value => {
+                window.calls.push(['window:' + name]);
+                if (name === 'setPosition') window.placedAt = value;
+              };
             }
           });
           export const getCurrentWindow = () => windowHandle;
-          // A suite names the monitor VOCO's window is on with window.monitor.
+          // A suite names the monitor VOCO's window is on with window.monitor, all of them with
+          // window.monitors and the pointer's place with window.pointer.
           export const currentMonitor = async () => window.monitor ?? null;
-          export const availableMonitors = async () => [];
+          export const availableMonitors = async () => window.monitors ?? [];
+          export const cursorPosition = async () => window.pointer ?? { x: 0, y: 0 };
         `;
 
 // tauri.ts's wrappers become window.nativeCall; coreInvoke is the suite's own

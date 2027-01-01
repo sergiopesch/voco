@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { placePanel, placeTrayPopover } from "@/lib/popoverPlacement";
+import { monitorAt, placePanel, placeTrayPopover } from "@/lib/popoverPlacement";
+
+describe("the monitor a point is on", () => {
+  const left = { position: { x: 0, y: 0 }, size: { width: 1920, height: 1080 } };
+  const right = { position: { x: 1920, y: 0 }, size: { width: 2560, height: 1440 } };
+  const above = { position: { x: 0, y: -1080 }, size: { width: 1920, height: 1080 } };
+
+  it("is the one whose rectangle holds it, wherever the monitor stands", () => {
+    const monitors = [above, left, right];
+    expect(monitorAt({ x: 1919, y: 1079 }, monitors)).toBe(left);
+    expect(monitorAt({ x: 1920, y: 1200 }, monitors)).toBe(right);
+    expect(monitorAt({ x: 40, y: -1 }, monitors)).toBe(above);
+  });
+
+  it("is none beyond every monitor and without monitors", () => {
+    expect(monitorAt({ x: 100, y: 1200 }, [left, right])).toBeUndefined();
+    expect(monitorAt({ x: 0, y: 0 }, [])).toBeUndefined();
+  });
+});
 
 describe("tray popover placement", () => {
   it("scales the logical popover on HiDPI monitors and centres it in the work area", () => {
