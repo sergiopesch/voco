@@ -116,5 +116,5 @@ def run(P):
     if not L.open_terminal(): return
     L.me("gnome-shell --version; cat /sys/class/dmi/id/product_name 2>/dev/null; gsettings get org.gnome.desktop.peripherals.keyboard delay; gsettings get org.gnome.desktop.peripherals.keyboard repeat-interval", quiet=False)
     gnome_stop()
-    if P.get("revoke", True): revoked(P)
+    if P.get("revoke", True): revoked(P); S.gnome_keeps()
     L.close_terminal()

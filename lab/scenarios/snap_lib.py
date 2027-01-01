@@ -195,11 +195,22 @@ def shortcuts():
     return L.me("dconf dump /org/gnome/settings-daemon/plugins/media-keys/")[1]
 
 
+LEFT = 0   # the sessions GNOME itself keeps, one for each of its dialogs that was refused
+
+
+def gnome_keeps():
+    """Counts those with VOCO ended, so that typing_sessions leaves them out from now on. Round 3: three refusals in setup
+    left three, and every ending of VOCO after them was reported as one that left a session behind."""
+    global LEFT
+    LEFT = 0; L.quit_voco(); time.sleep(2); LEFT = max(0, typing_sessions()); L.log("GNOME keeps", LEFT, "sessions of refused dialogs while no VOCO runs"); L.start_voco(); L.ready(90); time.sleep(6)
+
+
 def typing_sessions():
     """How many remote-desktop sessions GNOME holds now: one while VOCO types through the portal, none at rest."""
     out = L.me("gdbus introspect --session --dest org.gnome.Mutter.RemoteDesktop --object-path /org/gnome/Mutter/RemoteDesktop --recurse 2>&1 | grep -c 'node /org/gnome/Mutter/RemoteDesktop/Session/'")[1]
-    try: return int(out.strip().splitlines()[-1])
+    try: n = int(out.strip().splitlines()[-1])
     except (ValueError, IndexError): return -1
+    return n - LEFT if n >= LEFT else n
 
 
 def scope():
@@ -257,17 +268,23 @@ def finish_test(start=None):
     return push("Finish test", 12, avoid=(), at=start or (174, 682))
 
 
+START = None   # where the voice test's Start test stood
+
+
 def go_on(seconds=20):
-    """Continue after the voice test: by its words, or, where they aren't read (round 2), by its place beside Test again."""
+    """Continue after the voice test: by its words, or, where they aren't read (round 2), by its place beside Test again,
+    or, where those aren't read either (round 3), where Start test stood: while typing isn't allowed yet it is there."""
     if push("Continue", seconds): return True
     p = L.click_words("Test again", 6, find=True)
-    if p: L.q.click(p[0] - 119, p[1]); L.log("Continue wasn't read, so it is clicked beside Test again", p)
-    return bool(p)
+    if p: L.q.click(p[0] - 119, p[1]); L.log("Continue wasn't read, so it is clicked beside Test again", p); return True
+    if START: L.q.click(*START); L.log("neither button was read, so Continue is clicked where Start test stood", START)
+    return bool(START)
 
 
 def voice_test():
     """The voice test of setup's second screen. Returns whether its next screen came."""
-    places = find_words("Start test"); at = places[-1][:2] if places else None
+    global START
+    places = find_words("Start test"); at = START = places[-1][:2] if places else None
     if not push("Start test", 30, avoid=("turns", "tums"), at=at): return False
     time.sleep(1.2); L.play(L.clip(L.LONGER[0])).wait(); time.sleep(.5); finish_test(at); time.sleep(3)
     return True

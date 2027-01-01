@@ -114,4 +114,5 @@ def run(P):
         cfg = L.config() or {}
         if not (cfg.get("onboardingCompleted") and cfg.get("hotkey", "Super+X") == "Super+X" and L.me(f"test -s {L.CONFIG_DIR}/remote-desktop-token")[0] == 0 and "voco/" in S.shortcuts()):
             L.log("setup is walked again the lab's proven way, so what follows has a working VOCO"); L.q.shot("before-repair"); fresh(); S.walk_setup() or L.setup(required=False); time.sleep(3)
+        S.gnome_keeps()
         L.note("after setup: config, GNOME's shortcuts", f"{L.config()}\n{S.shortcuts()}")
