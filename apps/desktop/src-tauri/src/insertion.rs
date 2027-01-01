@@ -884,21 +884,28 @@ fn vocos_copy(text: &str) -> Result<SelectionOwners, InsertionError> {
     #[cfg(target_os = "linux")]
     match crate::wayland_selection::own(text, HELPER_TIMEOUT) {
         Ok(owners) => return Ok(owners),
-        // As when wl-copy doesn't end in time.
-        Err(error) if crate::wayland_selection::may_still_take(&error) => {
-            log::warn!("The compositor didn't take VOCO's copy in time: {error}");
-            return Err(InsertionError {
-                clipboard_changed: true,
-                ..InsertionError::uncertain(
-                    "The desktop didn't take VOCO's copy in time. Automatic typing stopped.",
-                )
-            });
-        }
-        Err(error) => log::warn!("VOCO couldn't hold its copy itself, so wl-copy does: {error}"),
+        Err(error) => left_to_helpers(&error)?,
     }
     let (mut clipboard, mut primary) = copy_commands();
     copy_selections(text, &mut clipboard, &mut primary)?;
     Ok(SelectionOwners::new())
+}
+
+/// Whether wl-copy may make the copy that VOCO couldn't: not where the
+/// compositor may still take VOCO's, as when wl-copy doesn't end in time.
+#[cfg(target_os = "linux")]
+fn left_to_helpers(error: &std::io::Error) -> Result<(), InsertionError> {
+    if !crate::wayland_selection::may_still_take(error) {
+        log::warn!("VOCO couldn't hold its copy itself, so wl-copy does: {error}");
+        return Ok(());
+    }
+    log::warn!("The compositor didn't take VOCO's copy in time: {error}");
+    Err(InsertionError {
+        clipboard_changed: true,
+        ..InsertionError::uncertain(
+            "The desktop didn't take VOCO's copy in time. Automatic typing stopped.",
+        )
+    })
 }
 
 /// How often the desktop's own clipboard manager reads each new CLIPBOARD:
@@ -3413,6 +3420,17 @@ mod tests {
         let paste = x11_paste(&program, || {}).unwrap().held.unwrap();
         assert_eq!(copies(&paste, all), [Some(all.into()), Some(all.into())]);
         release(&program);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn helpers_copy_for_voco_unless_the_compositor_may_still_take_its_own() {
+        use std::io::{Error, ErrorKind};
+        let refused = Error::from(ErrorKind::PermissionDenied);
+        assert!(left_to_helpers(&refused).is_ok());
+        let late = left_to_helpers(&Error::from(ErrorKind::TimedOut)).unwrap_err();
+        assert_eq!(late.outcome, DeliveryOutcome::Uncertain);
+        assert!(late.clipboard_changed);
     }
 
     #[test]
