@@ -64,8 +64,9 @@ pub enum Keyboard {
     /// VOCO's own window.
     Own,
     /// No window of any app. With none to give the keyboard to, a window
-    /// manager gives it to a window of its own that nobody sees, or to the
-    /// desktop's, which shows its icons, and the keys are lost there.
+    /// manager gives it to a window of its own that nobody sees, to the
+    /// desktop's, which shows its icons, or to the empty screen, and the keys
+    /// are lost there.
     Nobody,
     Another,
 }
@@ -206,7 +207,13 @@ impl Server {
             return Some(Keyboard::Nobody);
         }
         if focus == u32::from(InputFocus::POINTER_ROOT) || focus == self.root {
-            return Some(Keyboard::Another);
+            // The keys then go to the window under the pointer, if there is one.
+            let under = x.query_pointer(self.root).ok()?.reply().ok()?.child;
+            return Some(if under == x11rb::NONE {
+                Keyboard::Nobody
+            } else {
+                Keyboard::Another
+            });
         }
         let attributes = x.get_window_attributes(focus).ok()?.reply().ok()?;
         let place = x.get_geometry(focus).ok()?.reply().ok()?;
@@ -719,6 +726,61 @@ mod tests {
         let up = [false, false];
         // Killed under Shift alone, then with Insert down, then after it.
         assert_eq!(left, [([true, false], up), (up, up), (up, up)]);
+    }
+
+    /// The real server, with the keyboard at the screen itself: dwm, bspwm,
+    /// xmonad, Fluxbox and JWM leave it there while no window is open. Run by
+    /// the X11 application delivery suite, whose field gets the keyboard back.
+    #[test]
+    #[ignore = "Needs a private X server; it moves the focus and the pointer"]
+    fn only_a_window_under_the_pointer_gets_the_screens_keys_from_a_real_server() {
+        use x11rb::protocol::xproto::{CreateWindowAux, WindowClass};
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let person = connect().expect("a second connection to the X server");
+        let x = &person.connection;
+        let before = x.get_input_focus().unwrap().reply().unwrap();
+        let focus = |window: Window| {
+            x.set_input_focus(InputFocus::POINTER_ROOT, window, x11rb::CURRENT_TIME)
+                .unwrap()
+                .check()
+                .unwrap();
+        };
+        // The suite's own field lies over part of the screen.
+        let size = x.get_geometry(person.root).unwrap().reply().unwrap();
+        let (right, bottom) = (size.width as i16 - 9, size.height as i16 - 9);
+        let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)];
+        let free = corners.into_iter().find(|(left, top)| {
+            x.warp_pointer(x11rb::NONE, person.root, 0, 0, 0, 0, left + 4, top + 4)
+                .unwrap()
+                .check()
+                .unwrap();
+            let pointer = x.query_pointer(person.root).unwrap().reply().unwrap();
+            pointer.child == x11rb::NONE
+        });
+        let (left, top) = free.expect("a corner of the screen without a window");
+        let window = || {
+            let window = x.generate_id().unwrap();
+            let look = CreateWindowAux::new().override_redirect(1);
+            let class = WindowClass::INPUT_OUTPUT;
+            x.create_window(0, window, person.root, left, top, 9, 9, 0, class, 0, &look)
+                .unwrap()
+                .check()
+                .unwrap();
+            window
+        };
+        // Both there, neither shown yet.
+        let (own, app) = (window(), window());
+        for at in [u32::from(InputFocus::POINTER_ROOT), person.root] {
+            focus(at);
+            assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
+            x.map_window(app).unwrap().check().unwrap();
+            assert_eq!(keyboard(own), Some(Keyboard::Another), "focus {at:#x}");
+            x.unmap_window(app).unwrap().check().unwrap();
+        }
+        focus(before.focus);
     }
 
     /// The real server, which tells every connection of each change of the

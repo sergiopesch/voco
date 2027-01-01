@@ -41,6 +41,7 @@ results = []; processes = []; windows = []
 HELD_BACK_TEST = 'x11_keyboard::tests::a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
 CAPS_LOCK_TEST = 'x11_keyboard::tests::a_shift_that_cancels_caps_lock_gets_no_insert_from_a_real_server'
 UNREAD_TEST = 'x11_keyboard::tests::what_a_real_server_tells_unasked_does_not_pile_up'
+SCREEN_TEST = 'x11_keyboard::tests::only_a_window_under_the_pointer_gets_the_screens_keys_from_a_real_server'
 QUIT_TEST = 'x11_keyboard::tests::an_exit_during_a_paste_leaves_no_key_down_on_a_real_server'
 KILL_TEST = 'x11_keyboard::tests::a_kill_during_a_paste_leaves_no_key_down_on_a_real_server'
 TRAY_TEST = 'tests::on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons'
@@ -198,6 +199,7 @@ def modifier_under_shift():
                        stderr=subprocess.DEVNULL, check=True, timeout=5)
     real_server(HELD_BACK_TEST)
     real_server(UNREAD_TEST)
+    real_server(SCREEN_TEST)
     time.sleep(.3)
     assert ask() == empty, 'A key reached the field though VOCO held its paste back'
     paste('Typed once.')

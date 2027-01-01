@@ -196,9 +196,11 @@ as the hidden window has the keyboard, for whichever reason, every paste is
 typed. The same holds while no app's window has the keyboard, as before the
 first one opens or once the only one has closed, whether or not VOCO's had it in
 between: hidden on another workspace, it never does. Mutter then keeps the
-keyboard in a window of its own off the screen, and where a desktop shows icons
-the window manager gives it to their window, which has EWMH's desktop type
-(`Keyboard::Nobody`). The text would be lost in either. It waits for the next
+keyboard in a window of its own off the screen, where a desktop shows icons
+the window manager gives it to their window, which has EWMH's desktop type, and
+dwm, bspwm and others leave it at the screen itself, whose keys go to the
+window under the pointer or to none (`Keyboard::Nobody`). The text would be
+lost in all three. It waits for the next
 window that gets the keyboard, and Stop copies what still waits. A text box on
 the desktop, as a note's or a file's new name, looks the same to the X server,
 so its words wait too: Stop's copy keeps them, and a paste among the icons would
