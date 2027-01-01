@@ -27,14 +27,19 @@ const HELPER: &str = "/usr/libexec/voco-update-helper";
 /// login start entry names (`login_start.rs`).
 pub(crate) const INSTALLED_APP: &str = "/usr/bin/voco";
 /// pkexec's own exit codes: the prompt dismissed; or the action not allowed,
-/// or no way to ask for the password, as on a desktop with no polkit agent.
+/// a password that wasn't accepted included, or no prompt possible (`NO_AGENT`).
 const PKEXEC_DISMISSED: i32 = 126;
 const PKEXEC_NOT_AUTHORIZED: i32 = 127;
+/// What pkexec writes, untranslated, in each of its messages about a session
+/// where no polkit authentication agent runs, as Sway and Hyprland start none,
+/// and VOCO has no terminal on which pkexec could ask itself. The helper never
+/// ran then, so none of the output is the package manager's.
+const NO_AGENT: &str = "authentication agent";
 /// The helper's, from `voco-update-helper.rs`.
 const HELPER_REFUSED: i32 = 10;
 const HELPER_INSTALL_FAILED: i32 = 11;
 const HELPER_NOT_INSTALLED: i32 = 12;
-/// The most of the helper's error output kept for the message.
+/// The most of the helper's error output kept for the message and the log.
 const HELPER_ERROR_BYTES: usize = 4096;
 const MANUAL: &str = "You can still update with the installer command on the release page.";
 /// After a failure that left the new release's program on disk.
@@ -674,15 +679,49 @@ fn stage_event(line: &str, version: &str) -> Option<InstallEvent> {
     }
 }
 
-/// What the user reads for the helper's exit, with its own words when it refused.
-fn helper_failure(code: Option<i32>, detail: &str) -> String {
-    let detail = detail
+/// Why the install failed, in dpkg's or APT's own words. DNF's output is only
+/// logged.
+fn apt_reason(output: &str) -> Option<&str> {
+    let under = |heading: &str| {
+        let mut lines = output.lines();
+        lines.find(|line| line.starts_with(heading))?;
+        lines.next().map(str::trim)
+    };
+    // dpkg gives its reason on the line under this one.
+    if let Some(reason) = under("dpkg: error processing ") {
+        return Some(reason);
+    }
+    // APT starts each of its errors with "E: ". That dpkg returned an error code
+    // says no more than the helper's exit status.
+    let error = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("E: "))
+        .map(str::trim)
+        .find(|error| !error.contains("returned an error code"))?;
+    // APT 2 and 3.0 say this whenever a dependency can't be met, also with nothing
+    // on hold. The dependency is on the line under the heading.
+    if error.contains("you have held broken packages") {
+        return under("The following packages have unmet dependencies:");
+    }
+    // APT 3 can go on after a colon on more lines, which only the log has.
+    if error.ends_with(':') {
+        error.rfind(". ").map(|end| &error[..=end])
+    } else {
+        Some(error)
+    }
+}
+
+/// What the user reads for the helper's exit, with its own words when it refused
+/// and APT's when APT did.
+fn helper_failure(code: Option<i32>, output: &str) -> String {
+    let detail = output
         .lines()
         .rev()
         .find_map(|line| line.strip_prefix("voco-update-helper: "))
         .map(str::trim)
         .filter(|detail| !detail.is_empty());
-    let with_detail = |lead: &str| match detail {
+    let with_detail = |lead: &str, detail: Option<&str>| match detail {
+        Some(detail) if detail.ends_with(['.', '?']) => format!("{lead}: {detail}"),
         Some(detail) => format!("{lead}: {detail}."),
         None => format!("{lead}."),
     };
@@ -690,18 +729,22 @@ fn helper_failure(code: Option<i32>, detail: &str) -> String {
         Some(PKEXEC_DISMISSED) => {
             "The password prompt was dismissed, so nothing was installed.".into()
         }
+        Some(PKEXEC_NOT_AUTHORIZED) if output.contains(NO_AGENT) => {
+            "No program in this session can ask for an administrator's password, so nothing was installed.".into()
+        }
         Some(PKEXEC_NOT_AUTHORIZED) => {
-            "Your system didn't allow the update, or couldn't ask for a password, so nothing was installed.".into()
+            "Your system didn't allow the update, so nothing was installed.".into()
         }
         Some(HELPER_REFUSED) => format!(
             "{} Nothing was installed.",
-            with_detail("The update was refused")
+            with_detail("The update was refused", detail)
         ),
-        Some(HELPER_INSTALL_FAILED) => {
-            with_detail("The package manager couldn't install the update")
-        }
-        Some(HELPER_NOT_INSTALLED) => with_detail("The update didn't take"),
-        _ => with_detail("The update stopped"),
+        Some(HELPER_INSTALL_FAILED) => with_detail(
+            "The package manager couldn't install the update",
+            apt_reason(output).or(detail),
+        ),
+        Some(HELPER_NOT_INSTALLED) => with_detail("The update didn't take", detail),
+        _ => with_detail("The update stopped", detail),
     }
 }
 
@@ -732,7 +775,7 @@ fn run_helper_with(
         .map_err(|error| format!("VOCO couldn't ask for the administrator's password: {error}."))?;
     let stderr = child.stderr.take();
     // Read to the end, so the package manager never writes into a closed
-    // pipe, and keep only the tail, where the helper's own reason is.
+    // pipe, and keep only the tail, where its reason and the helper's are.
     let errors = std::thread::spawn(move || {
         let mut tail: Vec<u8> = Vec::new();
         if let Some(mut stderr) = stderr {
@@ -764,6 +807,7 @@ fn run_helper_with(
     if status.success() {
         Ok(())
     } else {
+        log::warn!("Install update stopped with {status}:\n{detail}");
         Err(helper_failure(status.code(), &detail))
     }
 }
@@ -898,11 +942,9 @@ mod tests {
         );
         assert_eq!(stage_event("Reading package lists...", "2026.0.66"), None);
         assert!(helper_failure(Some(126), "").contains("dismissed"));
-        // pkexec exits 127 for an account that may not, and as well where
-        // the desktop runs nothing that could ask for a password.
         assert_eq!(
             helper_failure(Some(127), ""),
-            "Your system didn't allow the update, or couldn't ask for a password, so nothing was installed."
+            "Your system didn't allow the update, so nothing was installed."
         );
         assert_eq!(
             helper_failure(Some(10), "noise\nvoco-update-helper: VOCO 2026.0.66 is installed, not older than 2026.0.66\n"),
@@ -955,6 +997,100 @@ mod tests {
         assert_eq!(
             result.unwrap_err(),
             "The package manager couldn't install the update: apt-get exited with 100."
+        );
+    }
+
+    #[test]
+    fn the_package_managers_own_reason_is_shown_and_its_output_logged() {
+        // The package manager's output, then the helper's line and exit.
+        let fail = |output: &str| {
+            let script = "printf '%s\\n' \"$1\" 'voco-update-helper: the package manager exited with exit status: 100' >&2; exit 11";
+            let arguments = ["-c", script, "sh", output].map(std::ffi::OsStr::new);
+            crate::config::tests::logged(|| {
+                run_helper_with("/bin/sh", &arguments, &mut |_: &str| {}).unwrap_err()
+            })
+        };
+        // APT's words for a package on hold, a broken-off dpkg and a lock, then
+        // dpkg's for a full disk, and APT 2.8's, 3.0's and 3.2's for a missing
+        // dependency.
+        for (error, shown) in [
+            (
+                "E: Held packages were changed and -y was used without --allow-change-held-packages.",
+                "Held packages were changed and -y was used without --allow-change-held-packages.",
+            ),
+            (
+                "E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem. ",
+                "dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.",
+            ),
+            (
+                "E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?",
+                "Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?",
+            ),
+            (
+                "dpkg: error processing archive /var/cache/voco-update/9/voco_2_amd64.deb (--unpack):\r\n cannot copy extracted data for './usr/share/voco/blob' to '/usr/share/voco/blob.dpkg-new': failed to write (No space left on device)\r\nErrors were encountered while processing:\r\n /var/cache/voco-update/9/voco_2_amd64.deb\r\nE: Sub-process /usr/bin/dpkg returned an error code (1)",
+                "cannot copy extracted data for './usr/share/voco/blob' to '/usr/share/voco/blob.dpkg-new': failed to write (No space left on device).",
+            ),
+            (
+                "The following packages have unmet dependencies:\n voco : Depends: libexample9 (>= 2) but it is not installable\nE: Unable to correct problems, you have held broken packages.",
+                "voco : Depends: libexample9 (>= 2) but it is not installable.",
+            ),
+            (
+                "The following packages have unmet dependencies:\n voco : Depends: libexample9 (>= 2) but it is not installable\nE: Unable to correct problems, you have held broken packages.\nE: The following information from --solver 3.0 may provide additional context:\n   Unable to satisfy dependencies. Reached two conflicting decisions:\n   1. voco:amd64=2 is selected as a downgrade\n   2. voco:amd64=2 Depends libexample9 (>= 2)\n      but none of the choices are installable:\n      [no choices]",
+                "voco : Depends: libexample9 (>= 2) but it is not installable.",
+            ),
+            (
+                "E: Unable to satisfy dependencies. Reached two conflicting assignments:\n   1. voco:amd64=2 is selected as an upgrade\n   2. voco:amd64=2 Depends libexample9 (>= 2)\n      but none of the choices are installable:\n      [no choices]",
+                "Unable to satisfy dependencies.",
+            ),
+        ] {
+            let (message, _) = fail(&format!("Reading package lists...\n{error}"));
+            assert_eq!(
+                message,
+                format!("The package manager couldn't install the update: {shown}")
+            );
+        }
+        // Output with no such line, as DNF's, or a dpkg that gave no reason
+        // where VOCO looks for it: the log has what it said.
+        for output in [
+            "Problem: nothing provides libexample",
+            "dpkg: error: 1 expected program not found in PATH or not executable\nE: Sub-process /usr/bin/dpkg returned an error code (2)",
+        ] {
+            let (message, logged) = fail(output);
+            assert_eq!(
+                message,
+                "The package manager couldn't install the update: the package manager exited with exit status: 100."
+            );
+            assert!(
+                logged.iter().any(|line| line.contains(output)),
+                "{logged:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_session_with_no_password_prompt_is_not_an_account_without_rights() {
+        let refused = |said: &str| {
+            let script = "printf '%s\\n' \"$1\" >&2; exit 127";
+            let arguments = ["-c", script, "sh", said].map(std::ffi::OsStr::new);
+            run_helper_with("/bin/sh", &arguments, &mut |_: &str| {}).unwrap_err()
+        };
+        // pkexec 124 to 127 where no polkit agent runs: without a terminal to
+        // ask on, and with one it can't use.
+        for said in [
+            "Error creating textual authentication agent: Error opening current controlling terminal for the process (`/dev/tty'): No such device or address",
+            "Error registering local authentication agent: GDBus.Error:org.freedesktop.PolicyKit1.Error.Failed: An authentication agent already exists for the given subject",
+            "Error executing command as another user: No authentication agent found.",
+        ] {
+            assert_eq!(
+                refused(said),
+                "No program in this session can ask for an administrator's password, so nothing was installed.",
+                "{said}"
+            );
+        }
+        // With one, a wrong password, or an account or a session that may not.
+        assert_eq!(
+            refused("Error executing command as another user: Not authorized\n\nThis incident has been reported."),
+            "Your system didn't allow the update, so nothing was installed."
         );
     }
 
