@@ -640,8 +640,8 @@ and an invalid one resets to `config::DEFAULT_HOTKEY`.
 Shortcut status text comes from `shortcut_readiness.rs`, and what to do to
 start a dictation from `shortcutPresentation.ts`, which names the tray's menu
 only where `trayStart` says that menu can be opened: no companion stands in for
-the tray, a StatusNotifier host runs, and the compositor isn't Sway, whose own
-bar shows the icon without its menu.
+the tray, a tray shows the icon (`tray_host.rs`), and the compositor isn't Sway,
+whose own bar shows the icon without its menu.
 
 ## Tray and GNOME companion
 
