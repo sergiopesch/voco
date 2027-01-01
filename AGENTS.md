@@ -616,7 +616,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   modifiers once more just before Insert, as the portal's keyboard does: one
   that went down under its Shift would make the paste another chord that types
   nothing while VOCO counted the words as typed. Shift then comes back up
-  alone and the paste is refused. VOCO accepts a report only from the
+  alone and the paste is refused. From version 26 it also refuses, at both
+  moments, while the Shell has the keyboard itself (`shellHasKeyboard`): with a
+  menu, a dialog or the overview open, or a window or text being dragged, no app
+  got the keys and the words were lost. Ask who takes the keys, as Mutter does:
+  an actor with the key focus, or with none a modal grab or a drag. Neither
+  `Main.modalCount` nor the stage's grab tells alone: a top bar used from the
+  keyboard isn't modal, and an app's own popup has such a grab and gets the keys.
+  The Shell's own text fields, its search, Alt+F2 and the password prompts, take a
+  paste as an app's do. VOCO asks before the copy, in X11 sessions too, where the
+  Shell's grab took XTEST's keys, and waits up to 3 s (`wait_for_shell`). Then the
+  paste is `no-mutation` with `heldBack` `shell`, the notice says to close what is
+  open, and every later try looks once until the words can go out. The
+  companion answers `modifiers` with `ShellHasKeyboard` then, or, to a VOCO
+  without that method, with a held modifier. VOCO accepts a report only from the
   attached Shell and only for its open request. A refusal, a companion that isn't
   attached, or one without a pending request, sent no Insert: `no-mutation`
   though the clipboard changed, its text pending like any other. No
@@ -780,7 +793,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   bound passes. A paste answered with a modifier held, while another is in flight,
   in the `unlock-dialog` session mode or after the companion is disabled sends
   no key. A modifier pressed under the companion's Shift gets no Insert and a
-  refusal, never a paste reported done that typed nothing. A paste lands after the menu was opened, an item chosen and VOCO's
+  refusal, never a paste reported done that typed nothing. Nor does a paste with
+  VOCO's menu, the calendar, quick settings or the overview open, the top bar
+  focused or the app's text being dragged, and it lands once that is over; the
+  search, Alt+F2 and an app with its own menu open still get one. A paste lands after the menu was opened, an item chosen and VOCO's
   state changed, with the Shell's keyboard focus left on the stage. The application job's GNOME Wayland delivery runs through the
   companion as well as through uinput. CI's snap probe proves the confinement
   the protocol relies on: a strict snap with a session `dbus` slot answers an

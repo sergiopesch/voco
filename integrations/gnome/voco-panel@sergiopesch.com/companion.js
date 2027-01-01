@@ -4,7 +4,7 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {VocoIndicator} from './indicator.js';
 import {presentation} from './model.js';
-import {Paster, modifiersClear} from './paster.js';
+import {Paster, modifiersClear, shellHasKeyboard} from './paster.js';
 import {Shortcut} from './shortcut.js';
 import {SHELL_MAJOR} from './version.js';
 
@@ -139,10 +139,24 @@ export class Companion {
                 if (kind === 'paste')
                     this._paster.paste(id);
                 else if (kind === 'modifiers')
-                    this._call('ModifiersState', new GLib.Variant('(ub)', [id, modifiersClear()]), () => {}, () => {});
+                    this._reportKeyboard(id);
                 else if (kind === 'changed')
                     this._poll();
             });
+    }
+
+    // Whether a paste may go out: not while a modifier is held, nor while the
+    // Shell itself has the keyboard.
+    _reportKeyboard(id) {
+        const modifiers = clear =>
+            this._call('ModifiersState', new GLib.Variant('(ub)', [id, clear]), () => {}, () => {});
+        if (shellHasKeyboard()) {
+            // A VOCO from before this method answers with an error. It waits as
+            // it does for a held modifier, and keeps the words.
+            this._call('ShellHasKeyboard', new GLib.Variant('(u)', [id]), () => {}, () => modifiers(false));
+        } else {
+            modifiers(modifiersClear());
+        }
     }
 
     _poll() {

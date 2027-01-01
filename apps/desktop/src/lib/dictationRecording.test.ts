@@ -1207,9 +1207,17 @@ it("says once for each wait that it waits to type while no app takes the last wo
   // The app took them, and the rest went out. A later wait is another one.
   await speak(async () => ({ outcome: "dispatched" })); waits(1);
   for (const twice of [2, 2]) { await speak(unread); waits(twice); }
+  // Here the words wait for a menu to close, and no app is asked for anything.
+  await speak(async () => ({ outcome: "dispatched" }));
+  const shell = () => Promise.reject({ outcome: "no-mutation", message: "A menu is open.", clipboardChanged: false, heldBack: "shell" });
+  for (let n = 0; n < 2; n++) {
+    await speak(shell);
+    expect(h.notify.mock.calls.slice(2)).toEqual([["VOCO is waiting to type",
+      "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words."]]);
+  }
 });
 
-it("says only that it copied the words where they first wait at Stop", async () => {
+it.each(["unread", "shell"])("says only that it copied the words where they first wait at Stop: %s", async (heldBack) => {
   const h = harness();
   h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
   vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
@@ -1220,7 +1228,7 @@ it("says only that it copied the words where they first wait at Stop", async () 
     if (command === "speech_stream") return { ...args?.request, mode: "append-only", text: args?.request?.op === "finish" ? "Nobody took this." : null };
   });
   h.copy.mockResolvedValue(true);
-  vi.mocked(h.env.pasteDesktopText).mockRejectedValue({ outcome: "no-mutation", message: "Nobody read it.", clipboardChanged: false, heldBack: "unread" });
+  vi.mocked(h.env.pasteDesktopText).mockRejectedValue({ outcome: "no-mutation", message: "Nobody read it.", clipboardChanged: false, heldBack });
   await h.startRecording();
   h.env.dictationStreamRef.current!.enqueue!();
   await h.stopRecording();

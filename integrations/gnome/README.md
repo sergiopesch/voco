@@ -150,13 +150,23 @@ with `idle` after 20 seconds:
     nothing. It then sends no Insert, releases its Shift and calls
     `PasteRefused(id, "ModifiersHeld")`. VOCO keeps a refused paste's words and
     types them once the modifier is up.
+  - From version 26 it looks, at the same two moments, whether the Shell has the
+    keyboard itself: an open menu, a dialog or the overview, or a window or
+    text being dragged. An app would get no key, so it sends none and calls
+    `PasteRefused(id, "ShellHasKeyboard")`. A text field of the Shell's, such as
+    the overview's search, Alt+F2 or a password prompt, takes the paste as an
+    app's does.
   - Disabled mid-gesture, it releases the keys it holds and calls
     `PasteRefused(id, "Disabled")`, which VOCO treats as uncertain.
   - Its metadata names no session modes, so GNOME disables it at the lock
     screen, where it can't type.
 - `modifiers`: it calls `ModifiersState(id, b)`, true when the compositor
   reports no modifier held. VOCO asks before a Wayland paste when it can't read
-  the keyboards, with a 150 ms limit.
+  the keyboards, with a 150 ms limit. From version 26 it calls
+  `ShellHasKeyboard(id)` instead while the Shell has the keyboard. VOCO asks
+  before each paste's copy, in X11 sessions too, and waits up to 3 seconds for an
+  app to have it again. A VOCO without that method answers with an error, and
+  the companion then reports a modifier held, for which it waits too.
 - `changed`: it polls `GetState` at once.
 
 VOCO accepts a report only from the attached Shell and only for its open
@@ -210,6 +220,12 @@ writes a reproducible archive of these ten files, attached to each release.
   - with Alt pressed at a spread of moments after VOCO's answer, every paste
     reported done has typed its text, and one refused under the companion's
     Shift sent no Insert and left no key down;
+  - no key arrives from a paste with VOCO's menu, the calendar, quick settings or
+    the overview open, the top bar focused or the app's text being dragged, each
+    opened with the pointer where a person would, nor from one that a menu opens
+    under; each says so, and a paste lands once it is over;
+  - the overview's search and Alt+F2 take a paste, and the companion still types
+    with the app's own menu open;
   - a modifier request reports the compositor's held modifiers;
   - after the menu was opened with the pointer, an item chosen and VOCO's state
     changed, the Shell's keyboard focus is on the stage and a paste lands.
@@ -233,5 +249,8 @@ writes a reproducible archive of these ten files, attached to each release.
   Firefox, Thunderbird, LibreOffice and VS Code open their menu bar, which takes
   VOCO's pastes. That is why Super+X is the default. Apps that inhibit system
   shortcuts, such as virtual machines and remote desktops, receive the chord.
+- Only the companion can tell that the Shell has the keyboard. Without it, as on
+  GNOME 49, a paste sent while a menu or the overview is open reaches no app.
+  VOCO then holds back the next words, as where no text field is focused.
 - The tests use a synthetic VOCO service in a nested or headless session, not
   other themes, other panel extensions or physical displays.

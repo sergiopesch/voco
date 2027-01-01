@@ -256,7 +256,9 @@ the [uinput bridge](#the-uinput-bridge) replays, so it needs
 the repository's GNOME companion instead. Each paste serves VOCO's panel bridge
 until the companion attaches and asks for work, then the companion types. The null device stands
 in for `/dev/uinput`, which the paste check opens, so a paste that reached for
-VOCO's own keyboard couldn't create it, and no bridge runs. CI runs
+VOCO's own keyboard couldn't create it, and no bridge runs. There a paste also
+begins with GNOME's calendar open: it must wait and land once that closes, or
+type nothing when it stays open. CI runs
 `gnome-wayland` only with production paste, through both keyboards, with a
 release build of the test executable. `VOCO_DELIVERY_EVIDENCE_DIR` receives `results.json`,
 the bridge's `uinput-bridge.jsonl` and failure screenshots.
