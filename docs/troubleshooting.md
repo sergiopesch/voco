@@ -69,8 +69,10 @@ you set it, and only your account can read it.
 | `… is required before downloading VOCO.` | Install the named tool with `sudo apt install`, or `sudo dnf install` on Fedora, then run the installer again. |
 | `VOCO needs glibc 2.39 or later, …` | The system is older than the [supported systems](platform/README.md#supported-systems). Install VOCO on one of them. |
 | `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; …` | VOCO can't run on this processor. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then run the installer again. |
-| `sudo is required before downloading VOCO.`, or `… is not in the sudoers file` | Your account can't use `sudo` yet, as on a Debian system installed with a root password. As root (`su -`), run `apt install sudo` and `adduser <your user name> sudo`, sign out and back in, then run the installer again. |
+| `sudo is required before downloading VOCO.`, or `Your account isn't allowed to use sudo, and VOCO needs it to install. …` | Your account can't use `sudo` yet, as on a Debian system installed with a root password. As root (`su -`), run `apt install sudo` if it's missing, then the `usermod` command the installer names. Sign out and back in, then run the installer again. |
+| `VOCO is installed as a snap, and only one VOCO can run. …` | Nothing was downloaded. To move from the snap to the package, run `sudo snap remove voco`, then run the installer again; VOCO starts with setup. To keep the snap, leave it: the Snap Store updates it. |
 | `The download stopped.` | Check your connection and run the installer again. If the release file is unavailable, check that the release exists. |
+| `It couldn't be saved in /tmp, which needs about 700 MB free.` | The disk is full, or `/tmp` is kept in memory and too small. Make room there, or save the download in another folder: `TMPDIR=/var/tmp bash voco-install`. |
 | A key, signature, signer or checksum error | Nothing was installed. Run the installer again. If the check fails again, don't install the file another way, and report it as described in [SECURITY.md](../SECURITY.md). |
 | `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. After `Could not get lock`, wait for the program it names to finish first. |
 | `Packages were downgraded and -y was used without --allow-downgrades.` | The installers of 2026.0.82 and earlier can't replace a newer VOCO. Run `sudo apt remove voco`, which keeps your settings, then run the installer again. |
@@ -115,7 +117,7 @@ it, before DNF started. After a manual install, the checks in
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
 | **Choose a microphone in Microphone settings.** | Choose a microphone on the **Settings** page. |
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
-| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it, and its tray icon or GNOME panel reads **Quit and reopen VOCO**. Quit VOCO from its menu, or run `pkill -x voco` if there's no tray icon or panel, then open it again. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it, and its tray icon or GNOME panel reads **Quit and reopen VOCO**. Quit VOCO from its menu, or run `pkill -x voco` if there's no tray icon or panel, then open it again. If the notice names Review, choose [Review](everyday-use.md#review) then to copy what VOCO heard. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 
 ## The tray says Speech model needs attention
 
@@ -161,7 +163,9 @@ one of those is locked, it shows **Dictation could not start** with **One of
 your desktops on this computer is locked or not in front**: unlock that desktop
 or sign out of it. If you started VOCO over SSH, you can also quit it and open it
 from the desktop you are using. In a VNC desktop, the locked one can be yours at
-the computer: see [Known limits](platform/README.md#known-limits).
+the computer: see [Known limits](platform/README.md#known-limits). The voice
+test, **Say it** and **Test microphone** open no microphone there either, and say
+the same in VOCO's window.
 
 ## Dictation stopped by itself
 
@@ -180,9 +184,26 @@ stops it, and it says **VOCO stopped listening because one of your desktops on
 this computer was locked or no longer in front**. The shortcut then says what to
 do, as in [The shortcut does nothing](#the-shortcut-does-nothing).
 
+The snap also stops a dictation when you turn its session permission off, and
+says **VOCO stopped listening because the snap can no longer see whether the
+screen is locked**. Turn the permission on again, as in
+[The VOCO snap](#the-voco-snap), then start again.
+
 If VOCO keeps listening behind a lock screen instead, it can't see that
 locker. [Known limits](platform/README.md#known-limits) lists the lockers it
 sees and gives a lock script for any other.
+
+## VOCO is gone
+
+When memory runs out, Linux ends programs. VOCO's speech recognition holds about
+1 GB, so it is often the one. With the `.deb` and RPM, VOCO stays: a dictation
+that was running ends with **Dictation interrupted**, and the next one loads the
+speech model again, which takes a few seconds. If all of VOCO is gone, close
+programs you don't need, then open VOCO again.
+
+All of VOCO goes when `systemd-oomd` ends it, which many systems run to act before
+memory is quite gone, when you started VOCO from a terminal, and in the snap,
+which can't change what systemd does with it.
 
 ## The shortcut also reaches your app, or does nothing
 
@@ -191,7 +212,8 @@ On Wayland without the GNOME panel, the `.deb` and RPM watch for `Super+X`,
 act on `Super+X`. On `Alt+D`, browsers jump to the address bar, so your words
 land there, and terminals delete a word. VOCO warns once per launch with
 **Your shortcut also reached the app**. If VOCO can't read any keyboard either, the shortcut does nothing, and shortly after VOCO starts
-it says **Your shortcut can't reach VOCO yet**. The snap can't read keyboards,
+it says **Your shortcut can't reach VOCO yet**. The first time, setup's last
+screen says it instead. The snap can't read keyboards,
 so on Wayland its shortcut works only once GNOME holds it. Fix either one of
 these ways:
 
@@ -330,7 +352,9 @@ or signed out, or VOCO couldn't paste or copy the rest, the text is in
 [Review](everyday-use.md#review). VOCO tells you so. If VOCO closed, it shows
 **Dictation saved in Review** the next time it starts. If only its window
 crashed, it shows **Dictation interrupted** or **VOCO stopped working** at once,
-and the notice names Review.
+and the notice names Review. To get the text, open VOCO from your app menu and
+choose **Review** at the top. If no window opens, VOCO had only just started:
+open it once more.
 
 ## Microphone problems
 
@@ -384,7 +408,8 @@ when the panel needs a step.
 - With the `.deb` or RPM, if the panel files are missing, reinstall the VOCO
   package. With the snap, install the panel again from extensions.gnome.org.
 - On other GNOME versions, `voco --check-panel` says that the panel supports
-  GNOME 46, 48, 50 and 51. There and on other desktops, use the tray menu.
+  GNOME 46, 48, 50 and 51. There and on other desktops, use your shortcut or
+  the key you bind to `voco --toggle`, and the tray menu if your desktop shows it.
 
 On Debian 13 and Fedora 44, VOCO's tray icon needs an AppIndicator extension,
 which they don't turn on, so until the panel loads VOCO has no icon in the top
@@ -392,7 +417,8 @@ bar, and shortly after it starts VOCO says **VOCO has no icon in the top bar**,
 with what the panel still needs. After a fresh install that's signing out and
 back in, since the installer has turned the panel on. Where the shortcut waits
 for the same panel, one notice, **Your shortcut can't reach VOCO yet**, says
-both. Open VOCO from your app menu in the meantime.
+both. While setup is open neither notice comes: its last screen says it. Open
+VOCO from your app menu in the meantime.
 
 While you dictate, GNOME's microphone privacy indicator appears and moves the
 VOCO panel to the left. This is expected.
@@ -487,9 +513,10 @@ downloaded. The message says which step stopped:
 | `The password prompt was dismissed` | Choose **Try again** and enter an administrator's password. |
 | `Your system didn't allow the update, or couldn't ask for a password` | The password wasn't accepted, your account isn't an administrator, the session isn't local and active, or your desktop has no polkit authentication agent, the program that asks for passwords: Sway and Hyprland start none by themselves. Ask an administrator, or start an agent and choose **Try again**, or run the installer. |
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |
+| `The update was refused: another VOCO update is still running.` | An update started earlier, or by someone else signed in to this computer, isn't finished. It goes on even when the VOCO that started it was quit. Wait for it, then quit VOCO and open it again. |
 | `The package manager couldn't install the update: …` on Fedora, from VOCO 2026.0.82 or earlier | These versions can't install updates on Fedora: they pass DNF an argument it refuses, and an update runs the installed VOCO's helper, so trying again fails the same way. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The package manager couldn't install the update: …` anywhere else | Another program may be installing software. Wait for it to finish, then choose **Try again**. If it fails again, run the installer. |
-| `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, then open VOCO again. |
+| `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, or run `pkill -x voco`, then open VOCO again. |
 
 ## The VOCO snap
 
@@ -503,15 +530,26 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | `The VOCO snap can't use the microphone yet. …, then try again.` | In Settings, open **Apps**, then **VOCO**, and allow the microphone. Or run `snap connect voco:audio-record`, which asks for your password. Then start dictation again. |
 | `The VOCO snap can't use the microphone yet. … Then quit VOCO and open it again.` | In an X11 session, a VOCO that couldn't use the microphone when it started lists microphones once, at startup. Allow the microphone in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:audio-record`. Then quit VOCO and open it again. |
 | `The VOCO snap can't see whether this session is active or locked, so it sent no paste keys. …` | Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then dictate again. VOCO checks the session before each paste. |
+| `The VOCO snap can't see whether the screen is locked, so it opens no microphone. …` | The voice test, **Say it** and **Test microphone** need the same permission: nothing else could close the microphone when the screen locks. Allow it as above, then try again. |
+| `VOCO stopped listening because the snap can no longer see whether the screen is locked. …` | Its session permission was turned off while VOCO listened, for a dictation, the voice test or **Say it**, so VOCO could no longer stop when the screen locks. Allow it in Settings, under **Apps**, then **VOCO**, or run `snap connect voco:login-session-observe`. Then start again. |
+| `VOCO was updated. Quit VOCO and open it again.` | The Snap Store updated VOCO while it ran, and the running one can't save anything any more. Choose **Quit VOCO** in the tray or panel menu, or run `pkill -x voco`, then open VOCO again. If a dictation was under way, check its last words; **Review** in the new VOCO has them up to the update. |
 | `VOCO types into your apps through GNOME, which asks you once. …` | Choose **Allow typing** in setup or on the **Help** page. In GNOME's **Remote Desktop** dialog, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `GNOME didn't remember the permission. …` | **Remember This Selection** was unticked in GNOME's dialog, so its answer counted once only. Choose **Allow typing** again, leave that box ticked, turn on **Allow Remote Interaction**, then choose **Share**. |
 | `VOCO isn't allowed to type yet. …` | The same: choose **Allow typing** on the **Help** page and allow it in GNOME's dialog. |
 | `GNOME's Stop ended VOCO's typing, so it sent no paste keys.` | You chose **Stop** on GNOME's orange icon. VOCO stopped and copied the rest of your words; paste them with Shift+Insert or Ctrl+V. The next dictation connects again by itself. |
 | `The VOCO snap types only on GNOME and in X11 sessions. …` | The snap can't type on other Wayland desktops. Install the `.deb` or RPM from VOCO's [GitHub releases](https://github.com/sergiopesch/voco/releases) instead. |
 
+A screen reader reads nothing in the snap's window, and no permission changes
+that. Install the `.deb` instead, as in
+[Snap Store](install.md#snap-store).
+
 The Snap Store updates the snap. While VOCO runs, snapd holds an update back and
-notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu
-so the update can apply, then open VOCO again.
+notifies you that it is pending. Choose **Quit VOCO** in the tray or panel menu,
+or run `pkill -x voco`, so the update can apply, then open VOCO again. After 14
+days the update goes in even while VOCO runs, as
+[Snapcraft's page on refresh awareness](https://snapcraft.io/docs/explanation/how-snaps-work/refresh-awareness/)
+describes, and the VOCO that still runs has to be reopened before it dictates
+again.
 
 ## Performance logs
 

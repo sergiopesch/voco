@@ -16,6 +16,8 @@ import subprocess
 import sys
 import textwrap
 
+import unit_drop_ins
+
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = ROOT / "packaging/rpm/voco.spec.in"
 POST_SCRIPT = ROOT / "packaging/rpm/post.sh"
@@ -24,17 +26,19 @@ ARCH = "x86_64"
 
 # VOCO's own folders, listed recursively, so rpm removes them with the package.
 OWNED_TREES = ("usr/lib/voco", "usr/share/voco", "usr/share/doc/voco",
-               "usr/share/gnome-shell/extensions/voco-panel@sergiopesch.com")
+               "usr/share/gnome-shell/extensions/voco-panel@sergiopesch.com",
+               *map(unit_drop_ins.folder, unit_drop_ins.UNITS))
 # Shared folders that no VOCO dependency creates on Fedora 44. A folder may have
 # several owners, so VOCO owns these too and removal leaves no empty folder.
 SHARED_DIRECTORIES = ("etc/chromium", "etc/chromium/native-messaging-hosts", "etc/opt/chrome",
                       "etc/opt/chrome/native-messaging-hosts", "usr/share/gnome-shell",
                       "usr/share/gnome-shell/extensions")
-# Folders that filesystem, systemd-udev, hicolor-icon-theme, ibus or polkit own
+# Folders that filesystem, systemd, systemd-udev, hicolor-icon-theme, ibus or polkit own
 # on Fedora 44. VOCO never owns them.
 SYSTEM_DIRECTORIES = (
     "etc", "etc/opt", "usr", "usr/bin", "usr/lib", "usr/libexec", "usr/lib/udev",
-    "usr/lib/udev/rules.d", "usr/lib/modules-load.d", "usr/share", "usr/share/applications",
+    "usr/lib/udev/rules.d", "usr/lib/modules-load.d", "usr/lib/systemd", unit_drop_ins.FOLDER,
+    "usr/share", "usr/share/applications",
     "usr/share/doc", "usr/share/metainfo", "usr/share/ibus", "usr/share/ibus/component",
     "usr/share/icons", "usr/share/icons/hicolor", "usr/share/polkit-1",
     "usr/share/polkit-1/actions",
@@ -43,8 +47,9 @@ SYSTEM_DIRECTORIES = (
 DOC_ROOT = "usr/share/doc/voco"
 # License notices stay installed when documentation is skipped (tsflags=nodocs).
 LICENSE_ENTRIES = ("copyright", "THIRD-PARTY-NOTICES.txt", "nvidia", "vendor")
-# rpm expands macros and globs in file lists, so listed paths stay plain.
-SAFE_PATH = re.compile(r"[A-Za-z0-9._@+/-]+")
+# rpm expands macros and globs in file lists, so listed paths stay plain, but
+# for the backslash in a systemd unit's name.
+SAFE_PATH = re.compile(r"[A-Za-z0-9._@+/\\-]+")
 SPEECH = "usr/lib/voco/speech"
 APP_EXECUTABLES = ("usr/bin/voco", "usr/bin/voco-browser-host", "usr/libexec/voco-browser-host",
                    "usr/libexec/voco-update-helper")
@@ -95,7 +100,9 @@ def _inside(relative, tree):
 def _spec_path(relative):
     if not SAFE_PATH.fullmatch(relative) or "//" in relative or relative.endswith("/"):
         raise ValueError(f"Path cannot be listed in the RPM file list: /{relative}")
-    return "/" + relative
+    # rpm 4.18 reads a listed backslash as itself and 4.20 as an escape. Both
+    # match one with ?.
+    return "/" + relative.replace("\\", "?")
 
 
 def _entries(root):

@@ -89,6 +89,29 @@ pub fn end_clipboard_helpers() {
     }
 }
 
+/// Shown once snapd updated the snap under this process.
+pub const REPLACED_DETAIL: &str = "VOCO was updated. Quit VOCO and open it again.";
+
+/// Whether snapd runs another revision of the snap than this process, as after
+/// an update that went in under a running VOCO. The snap's AppArmor profile then
+/// lets only the new revision change its own folders, so this process can still
+/// run and read but saves nothing: no setting, no checkpoint of a dictation and
+/// not the next typing permission GNOME hands out.
+pub fn replaced() -> bool {
+    is_snap()
+        && std::env::var_os("SNAP")
+            .is_some_and(|snap| another_is_current(std::path::Path::new(&snap)))
+}
+
+/// Whether `current`, beside the folder this revision runs from, leads to
+/// another. snapd takes the link away for a moment as it updates, when nothing
+/// is known yet.
+fn another_is_current(snap: &std::path::Path) -> bool {
+    std::fs::read_link(snap.with_file_name("current")).is_ok_and(|current| {
+        current.file_name().is_some() && current.file_name() != snap.file_name()
+    })
+}
+
 /// Until the store connects the snap's audio-record plug on its own, setup
 /// names the command that does (AGENTS.md).
 pub const MICROPHONE_DETAIL: &str =
@@ -138,9 +161,16 @@ pub struct MicrophoneAccess {
 }
 
 /// Whether a recording may open the microphone. Only the snap's audio-record
-/// plug can stop it here; outside the snap capture reports its own failures.
+/// plug and an update can stop it here; outside the snap capture reports its own
+/// failures.
 #[tauri::command]
 pub fn microphone_access() -> MicrophoneAccess {
+    if replaced() {
+        return MicrophoneAccess {
+            allowed: false,
+            detail: Some(REPLACED_DETAIL),
+        };
+    }
     microphone_access_for(
         is_snap(),
         || plug_connected("audio-record"),
@@ -177,6 +207,44 @@ fn microphone_access_for(
     }
 }
 
+/// Shown when nothing could tell VOCO that the screen locked, which must end
+/// whatever records. A dictation's paste check says it of the paste keys first;
+/// the voice test, Say it and the microphone test paste nothing and ask only here.
+const UNSEEN_LOCK_DETAIL: &str = "The VOCO snap can't see whether the screen is locked, so it opens no microphone. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
+
+/// Whether a recording may start: the microphone may be opened, and a lock
+/// would still close it. In the snap logind must say whether the screen is
+/// locked, and nowhere may a desktop that could be VOCO's be locked already:
+/// only the first lock stops anything, so VOCO's own would close nothing.
+#[tauri::command(async)]
+pub fn recording_access() -> MicrophoneAccess {
+    #[cfg(target_os = "linux")]
+    let uncovered = || {
+        if is_snap() && crate::desktop_session::logind_denied() {
+            Some(UNSEEN_LOCK_DETAIL)
+        } else {
+            crate::desktop_session::unsure()
+        }
+    };
+    #[cfg(not(target_os = "linux"))]
+    let uncovered = || None;
+    recording_access_for(microphone_access(), uncovered)
+}
+
+fn recording_access_for(
+    microphone: MicrophoneAccess,
+    uncovered: impl FnOnce() -> Option<&'static str>,
+) -> MicrophoneAccess {
+    if !microphone.allowed {
+        return microphone;
+    }
+    let detail = uncovered();
+    MicrophoneAccess {
+        allowed: detail.is_none(),
+        detail,
+    }
+}
+
 /// snapctl's answer for one of this snap's plugs, within two seconds.
 pub(crate) fn plug_connected(plug: &str) -> Option<bool> {
     let child = crate::process_runner::command("snapctl")
@@ -186,14 +254,16 @@ pub(crate) fn plug_connected(plug: &str) -> Option<bool> {
     let output =
         crate::process_runner::wait_with_output(child, std::time::Duration::from_secs(2), 4096)
             .ok()?;
-    plug_state(output.status.code())
+    plug_state(output.status.code(), &output.stderr)
 }
 
-/// `snapctl is-connected` exits 0 for a connected plug and 1 for one that isn't.
-fn plug_state(code: Option<i32>) -> Option<bool> {
+/// `snapctl is-connected` exits 0 for a connected plug and, in silence, 1 for
+/// one that isn't. It also exits 1 with an `error:` line when snapd didn't
+/// answer it, which says nothing about the plug.
+fn plug_state(code: Option<i32>, stderr: &[u8]) -> Option<bool> {
     match code {
         Some(0) => Some(true),
-        Some(1) => Some(false),
+        Some(1) if !stderr.starts_with(b"error:") => Some(false),
         _ => None,
     }
 }
@@ -277,6 +347,26 @@ mod tests {
     }
 
     #[test]
+    fn nothing_records_where_no_lock_would_close_the_microphone() {
+        let connected = || microphone_access_for(true, || Some(true), true, Some(true));
+        let refused = recording_access_for(connected(), || Some(UNSEEN_LOCK_DETAIL));
+        assert!(!refused.allowed);
+        assert!(refused
+            .detail
+            .unwrap()
+            .contains("snap connect voco:login-session-observe"));
+        assert!(recording_access_for(connected(), || None).allowed);
+        // Nor does anything where another desktop that may be VOCO's is locked.
+        let refused = recording_access_for(connected(), || Some("another is locked"));
+        assert!(!refused.allowed);
+        assert_eq!(refused.detail, Some("another is locked"));
+        // Of two missing permissions the microphone's is named first.
+        let neither = microphone_access_for(true, || Some(false), true, Some(false));
+        let refused = recording_access_for(neither, || panic!("asked logind"));
+        assert_eq!(refused.detail, Some(MICROPHONE_DETAIL));
+    }
+
+    #[test]
     fn webkit_capture_needs_a_restart_for_a_plug_connected_after_start() {
         let allowed = MicrophoneAccess {
             allowed: true,
@@ -300,11 +390,42 @@ mod tests {
 
     #[test]
     fn snapctl_exit_codes_read_as_connected_or_not() {
-        assert_eq!(plug_state(Some(0)), Some(true));
-        assert_eq!(plug_state(Some(1)), Some(false));
+        assert_eq!(plug_state(Some(0), b""), Some(true));
+        assert_eq!(plug_state(Some(1), b""), Some(false));
         for code in [Some(2), Some(-1), None] {
-            assert_eq!(plug_state(code), None);
+            assert_eq!(plug_state(code, b""), None);
         }
+    }
+
+    #[test]
+    fn a_snapd_that_does_not_answer_takes_no_plug_away() {
+        // What snapctl prints while snapd is stopped, with exit code 1.
+        let stopped = b"error: cannot communicate with server: Post \"http://localhost/v2/snapctl\": dial unix /run/snapd-snap.socket: connect: connection refused\n";
+        assert_eq!(plug_state(Some(1), stopped), None);
+        let access = microphone_access_for(true, || plug_state(Some(1), stopped), true, None);
+        assert!(access.allowed && access.detail.is_none());
+    }
+
+    #[test]
+    fn an_update_under_a_running_voco_is_known_by_the_current_link() {
+        let snaps = std::env::temp_dir().join(format!("voco-snap-{}", std::process::id()));
+        let own = snaps.join("18");
+        std::fs::create_dir_all(&own).unwrap();
+        let link = snaps.join("current");
+        let point = |to: &str| {
+            let _ = std::fs::remove_file(&link);
+            std::os::unix::fs::symlink(to, &link).unwrap();
+        };
+        // No link, as for a moment during an update: nothing is known.
+        assert!(!another_is_current(&own));
+        point("18");
+        assert!(!another_is_current(&own));
+        point("19");
+        assert!(another_is_current(&own));
+        // A revision installed from a file is named x1, and so on.
+        point("x1");
+        assert!(another_is_current(&own));
+        std::fs::remove_dir_all(&snaps).unwrap();
     }
 
     #[test]

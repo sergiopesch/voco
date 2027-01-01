@@ -15,7 +15,7 @@ or desktop session and stops at the first failure:
 | Group | Steps |
 | --- | --- |
 | Source provenance | `verify-speech-engine.py`, which finds no second speech engine in shipping source or dependency metadata; `verify-tray-backport.py` and `verify-shortcut-backport.py`, which check the vendored tray and shortcut crates against upstream and that the app resolves only those copies |
-| Speech reports, the package assembler and the speech runtime | `test:dictation-quality`, `test:dictation-quality-events`, `test:speech-report`, `test:speech-package` (the package assembler, the model's tokenizer, the Debian maintainer script, and the RPM and snap checks), `test:speech-runtime` (the worker's unit tests), `test-report-performance.py` and `test-check-privacy.py` |
+| Speech reports, the package assembler and the speech runtime | `test:dictation-quality`, `test:dictation-quality-events`, `test:speech-report`, `test:speech-package` (the package assembler, the model's tokenizer, the Debian maintainer script, the systemd drop-ins, and the RPM and snap checks), `test:speech-runtime` (the worker's unit tests), `test-report-performance.py` and `test-check-privacy.py` |
 | Capture and desktop integration | `test-panel-setup.py`, `audio-worklet-capture.test.mjs`, `test:native-capture-audit`, `test:ibus`, `test-native-kde-identity.py` and `test-speech-worker.py` |
 | Dictation scoring and evaluation tools | `comparative-dictation.test.mjs`, `test-audio-continuity.py`, `speech-score.test.mjs`, `speech-integrity.test.mjs`, `speech-continuity.test.mjs`, `browser-long-accuracy.test.mjs`, `browser-capture-lifecycle.test.mjs` and `test:dictation-evaluation` |
 | The desktop app | Vitest, as `vitest run` in `apps/desktop` |
@@ -108,7 +108,7 @@ against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application`
 runs in a private X11 session with a PulseAudio fixture. The fixture's source
 carries a PipeWire serial, as every source of PipeWire's PulseAudio service
 does, so VOCO's own recorder captures, and each case fails if another did. It
-has fifteen cases:
+has sixteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -139,7 +139,9 @@ has fifteen cases:
   load its window again and say once that the dictation was interrupted. The
   web process then dies again, and the shortcut is pressed while the window
   loads: that press must wait for the new renderer and start a dictation, which
-  delivers as in `delivery`.
+  delivers as in `delivery`. It then dies at rest, and once more during a
+  dictation of nothing in which the hidden window got the keyboard: VOCO must
+  put the window away for good, which gives the keyboard back.
 - **`modifier-hold`:** Alt is held from the start of speech until VOCO has
   requested a paste, and 0.3 s more. That paste must wait for the release, then
   deliver as in `delivery`.
@@ -187,7 +189,9 @@ has fifteen cases:
   itself once it's ready, with no second launch. Escape must hide it, and the
   hidden window must give the keyboard back then and each time the harness
   gives it the keyboard again, until the harness insists. Mapped again, it must
-  ask to be left out of the taskbar and the pager. After a second launch the
+  ask to be left out of the taskbar and the pager. A popover opened under the
+  pointer, with the keyboard following the pointer, must stay mapped while it
+  opens. After another launch the
   harness tells the popover it has the hidden window's size, as a window
   manager's answer to VOCO's move does, and the popover must go on telling the
   X server its own size and no other. Settings, opened from that popover while
@@ -199,6 +203,10 @@ has fifteen cases:
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; the two launch cases don't dictate.
+The dictation cases keep WebKit's OpenGL on, as a computer with a graphics card
+does. The launch cases leave that to VOCO, which must turn it off where the
+machine has no card.
+
 `--browser-application` runs a short recording and, with
 `VOCO_BROWSER_LONG_CAPTURE=1`, a long one.
 
@@ -463,11 +471,13 @@ account, because dictation replaces the clipboard, and made-up sentences.
 5. Switch windows while you dictate. Later words go to the new window; the first
    keeps only what it had.
 6. Watch the tray icon or GNOME panel as the microphone starts, while you speak
-   and while VOCO finishes. Open Settings and Review from its menu.
+   and while VOCO finishes. Open Settings and Review from its menu, if your desktop
+   shows one.
 7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again:
-   it notifies "Dictation saved in Review". Open Review, and find the interrupted
-   dictation with Copy transcript and Discard. Do the same with `pkill -x voco`,
-   and with Quit VOCO in the tray menu.
+   it notifies "Dictation saved in Review". Open VOCO from the app menu: the
+   popover offers Review, which holds the interrupted dictation with Copy
+   transcript and Discard. Discard it, and the popover offers Review no more. Do
+   the same with `pkill -x voco`, and with Quit VOCO in the tray menu.
 8. Start VOCO with `VOCO_PERFORMANCE_LOG=1 voco`, dictate, quit, and run the
    [report scripts](../troubleshooting.md#performance-logs).
    `npm run report:linux-runtime` prints the session, desktop and paste helpers.

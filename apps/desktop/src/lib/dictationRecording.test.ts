@@ -124,7 +124,7 @@ function harness() {
     debugNativeCaptureEnabled: vi.fn(async () => false),
     beginNativeCapture: vi.fn(),
     releaseBrowserRecording: vi.fn(async () => {}),
-    microphoneAccess: vi.fn(async () => ({ ...microphone })),
+    recordingAccess: vi.fn(async () => ({ ...microphone })),
     speechProcessorProblem: vi.fn(async () => processor.problem),
   } as unknown as DictationRecordingEnv;
   const recording = createDictationRecording(env);
@@ -164,6 +164,8 @@ async function journaledRecording(h: ReturnType<typeof harness>, finish: () => P
 it.each([
   { change: { enabled: false }, title: "Dictation could not start", notice: "Desktop dictation is unavailable. Complete desktop input setup before recording." },
   { change: { available: false, detail: "Sign out and back in once after installing VOCO." }, title: "Dictation setup incomplete", notice: "Sign out and back in once after installing VOCO." },
+  // The snap updated under a running VOCO has its setup still.
+  { change: { available: false, detail: "VOCO was updated. Quit VOCO and open it again.", updated: true }, title: "Dictation could not start", notice: "VOCO was updated. Quit VOCO and open it again." },
   { change: { streamingEnabled: false }, title: "Dictation could not start", notice: "Streaming dictation is disabled in the desktop environment." },
 ])("explains missing desktop input before capture without an error screen: $notice", async ({ change, title, notice }) => {
   const h = harness();
@@ -223,7 +225,7 @@ it.each([
   h.processor.problem = problem;
   await h.startRecording(trigger);
   expect(h.pasteStatus).not.toHaveBeenCalled();
-  expect(h.env.microphoneAccess).not.toHaveBeenCalled();
+  expect(h.env.recordingAccess).not.toHaveBeenCalled();
   expect(h.captureSelection).not.toHaveBeenCalled();
   expect(ipc.mock.calls.some(([command]) => command === "speech_stream")).toBe(false);
   expect(h.current.current.phase).toBe("error");
@@ -254,7 +256,7 @@ it("records when the processor check can't answer, and asks again next time", as
 
 it("leaves the microphone to the capture when its access check can't answer", async () => {
   const h = harness();
-  vi.mocked(h.env.microphoneAccess).mockRejectedValueOnce(new Error("no snapctl"));
+  vi.mocked(h.env.recordingAccess).mockRejectedValueOnce(new Error("no snapctl"));
   await h.startRecording();
   // The fixture reaches source selection, past the check.
   expect(h.captureSelection).toHaveBeenCalledOnce();
@@ -673,6 +675,7 @@ it("records without a crash checkpoint when the journal cannot open, notifying o
   expect(ipc).toHaveBeenCalledWith("begin_crash_journal", expect.anything());
   expect(h.current.current.phase).toBe("recording");
   expect(h.queue.current).not.toBeNull();
+  await vi.waitFor(() => expect(h.notify).toHaveBeenCalled());
   expect(h.setError).not.toHaveBeenCalled();
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.");
   await h.stopRecording();
@@ -682,6 +685,146 @@ it("records without a crash checkpoint when the journal cannot open, notifying o
   expect(h.notify).toHaveBeenCalledOnce();
   h.unmount();
   expect(journalDeletions()).toEqual([]);
+});
+
+// Holds a journal command open, as a disk with a backlog does, until told.
+function slowDisk(command: string) {
+  const held = deferred(), answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (name: string, args?: object) => {
+    if (name === command) await held.promise;
+    return answer(name, args);
+  });
+  return held;
+}
+
+it("opens the microphone while the disk still opens the crash checkpoint, and deletes one that opened late", async () => {
+  const h = harness(), disk = slowDisk("begin_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  expect(h.env.beginNativeCapture).toHaveBeenCalledOnce();
+  expect(journalCalls("begin_crash_journal")).toHaveLength(1);
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  expect(journalDeletions()).toEqual([]);
+  disk.resolve();
+  await vi.waitFor(() => expect(journalDeletions()).toEqual(journalCalls("begin_crash_journal")));
+  expect(h.notify).not.toHaveBeenCalled();
+});
+
+it.each(["still open", "over"])("says once that a checkpoint can't be opened, unless the dictation is over: %s", async (dictation) => {
+  const h = harness(), disk = slowDisk("begin_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  if (dictation === "over") await h.stopRecording();
+  failing.add("begin_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(h.notify).toHaveBeenCalledTimes(dictation === "over" ? 0 : 1));
+  await h.stopRecording();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(h.notify).toHaveBeenCalledTimes(dictation === "over" ? 0 : 1);
+  expect(h.current.current.phase).toBe("idle");
+});
+
+it("takes the next dictation while the disk still deletes the last checkpoint, which ends first", async () => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const [first] = journalCalls("begin_crash_journal");
+  expect(journalCalls("begin_crash_journal")).toEqual([first]);
+  // That dictation's checkpoint replaces a text that can't be deleted.
+  failing.add("finish_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(journalCalls("begin_crash_journal")).toHaveLength(2));
+  expect(new Set(journalDeletions())).toEqual(new Set([first]));
+  expect(h.notify).not.toHaveBeenCalled();
+});
+
+it("starts the dictation that a press during Stop asked for before a slow disk is done", async () => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const stopping = h.stopRecording();
+  h.current.current = session.requestToggle(h.current.current).state;
+  await stopping;
+  expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(true);
+  expect(h.notify).not.toHaveBeenCalled();
+  disk.resolve();
+});
+
+it("reports a checkpoint that turns out not to be deletable once VOCO is ready again", async () => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  expect(h.notify).not.toHaveBeenCalled();
+  failing.add("finish_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation interrupted", expect.stringContaining("could not be deleted")));
+});
+
+it.each(["it finds no desktop input", "it is the voice test", "its own can't be opened"])(
+  "reports a checkpoint that can't be deleted after a start that replaces none: %s", async (start) => {
+  const h = harness(), disk = slowDisk("finish_crash_journal");
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  await h.stopRecording();
+  if (start.includes("input")) h.pasteStatus.mockResolvedValue({ ...await h.pasteStatus(), available: false });
+  if (start.includes("own")) failing.add("begin_crash_journal");
+  await h.startRecording(start.includes("test") ? "onboarding:test" : undefined);
+  const failures = () => h.notify.mock.calls.filter(([, body]) => String(body).includes("could not be deleted"));
+  expect(failures()).toEqual([]);
+  failing.add("finish_crash_journal");
+  disk.resolve();
+  await vi.waitFor(() => expect(failures()).toHaveLength(1));
+  await h.stopRecording();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(failures()).toHaveLength(1);
+});
+
+it("names a checkpoint that can't be deleted once, however long the second try takes", async () => {
+  const h = harness();
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  failing.add("finish_crash_journal");
+  const disk = deferred(), answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (name: string, args?: object) => {
+    if (journalDeletions().length > 1) await disk.promise;
+    return answer(name, args);
+  });
+  await h.stopRecording();
+  expect(journalDeletions()).toHaveLength(2);
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation interrupted", expect.stringContaining("could not be deleted"));
+  disk.resolve();
+  await new Promise(resolve => setTimeout(resolve));
+  expect(h.notify).toHaveBeenCalledOnce();
+});
+
+it("ends a dictation the snap was updated under as done, and says to reopen VOCO", async () => {
+  const h = harness();
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (command: string, args?: { request?: object }) => command === "finish_crash_journal" ? true : answer(command, args));
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  expect(h.notify.mock.calls).toEqual([["VOCO was updated", "Quit VOCO and open it again."]]);
+  // Only the restarted VOCO can delete the checkpoint: this one tries once.
+  await h.startRecording();
+  expect(journalDeletions()).toHaveLength(1);
+});
+
+it("says once to reopen an updated VOCO, however long the disk takes to refuse its checkpoint", async () => {
+  const h = harness();
+  await journaledRecording(h, async () => ({ undelivered: "" }));
+  const answer = ipc.getMockImplementation()!;
+  ipc.mockImplementation(async (command: string, args?: { request?: object }) => command === "finish_crash_journal" ? true : answer(command, args));
+  const disk = slowDisk("finish_crash_journal");
+  await h.stopRecording();
+  expect(h.current.current.phase).toBe("idle");
+  // The next start tries the same checkpoint again while the first try runs.
+  await h.startRecording();
+  expect(journalDeletions()).toHaveLength(2);
+  disk.resolve();
+  const updated = () => h.notify.mock.calls.filter(([title]) => title === "VOCO was updated");
+  await vi.waitFor(() => expect(updated()).toHaveLength(1));
+  await new Promise(resolve => setTimeout(resolve));
+  expect(updated()).toHaveLength(1);
 });
 
 it("a checkpoint that still cannot be deleted does not block the next Start", async () => {
@@ -910,7 +1053,7 @@ it("refuses the next dictation a press asked for when the words go to Review, wh
   finished.resolve({ undelivered: "Uncopied fixture words." });
   await stopping;
   expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review",
-    `VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it.${NOT_STARTED}`);
+    `VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.${NOT_STARTED}`);
   expect(h.current.current).toMatchObject({ phase: "idle", queuedAction: null });
 });
 
@@ -1089,7 +1232,7 @@ it("copies the words that wait for an app when the microphone fails, or keeps th
   // VOCO said that it copies them all if the person stops. Nobody could stop.
   for (const [copies, words, saved] of [
     [true, " and the rest", ["Dictation copied to clipboard", expect.stringContaining("If the app is busy, wait: they appear once it responds.")]],
-    [false, " and the rest", ["Dictation saved in Review", "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it."]],
+    [false, " and the rest", ["Dictation saved in Review", "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it."]],
     [true, "", null],
   ] as const) {
     const h = harness();
@@ -1156,7 +1299,7 @@ it("keeps the dictation in Review when the Stop clipboard copy fails", async () 
   expect(journalCalls("keep_crash_journal")).toEqual(journalCalls("begin_crash_journal"));
   expect(journalDeletions()).toEqual([]);
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_kept");
-  expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review", expect.stringContaining("Review in VOCO's menu"));
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation saved in Review", expect.stringContaining("choose Review"));
   expect(h.setError).not.toHaveBeenCalledWith(expect.any(String));
   expect(h.state.recovery).toBeNull();
   expect(h.current.current.phase).toBe("idle");

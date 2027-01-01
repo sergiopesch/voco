@@ -45,7 +45,7 @@ try {
         // The Snap Store's VOCO, whose last screen always shows GNOME's setup.
         if (new URLSearchParams(location.search).get('store') === '1') window.nativeHandlers.storeUpdates = () => true;
         window.nativeHandlers.getDesktopInputStatus = () => ({ available: true, detail: '' });
-        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'other-desktop', detail: 'Use the VOCO tray menu for status and Stop.', canEnable: false });
+        window.nativeHandlers.getPanelSetupStatus = () => ({ status: 'other-desktop', detail: "VOCO's live panel is only for GNOME. You don't need it on this desktop.", canEnable: false });
         window.nativeHandlers.saveConfigPatch = ([patch]) => {
             if (window.failNextSave) {
                 window.failNextSave = false;
@@ -196,8 +196,8 @@ try {
     const streams = () => page.evaluate(() => window.streamRequests || 0);
     const before = await streams();
     await page.evaluate(() => {
-        const held = new Promise(resolve => { window.releaseMicrophoneAccess = resolve; });
-        window.nativeHandlers.microphoneAccess = async () => { await held; return { allowed: true }; };
+        const held = new Promise(resolve => { window.releaseRecordingAccess = resolve; });
+        window.nativeHandlers.recordingAccess = async () => { await held; return { allowed: true }; };
     });
     await page.locator('.voco-words-name').getByRole('button', { name: /^Say it/ }).click();
     await page.waitForFunction(() => window.store.getState().status === 'starting');
@@ -205,7 +205,7 @@ try {
     await page.waitForTimeout(150);
     await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } }));
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await page.evaluate(() => { window.releaseMicrophoneAccess(); delete window.nativeHandlers.microphoneAccess; });
+    await page.evaluate(() => { window.releaseRecordingAccess(); delete window.nativeHandlers.recordingAccess; });
     await page.waitForFunction(() => window.store.getState().status === 'idle');
     assert.equal(await streams(), before, 'A lock as the check starts opened the microphone');
     await result().getByText('VOCO didn’t hear anything.').waitFor();

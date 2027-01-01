@@ -98,6 +98,9 @@ pub struct RuntimeStatusSnapshot {
     pub dictation_status: DictationStatus,
     #[serde(default)]
     pub dictation_session_id: u64,
+    /// Settings' microphone test holds the microphone open for its level.
+    #[serde(default)]
+    pub sound_check_open: bool,
     pub cursor_delivery: CursorDeliveryState,
     pub cursor_required: bool,
     pub cursor_setup_state: String,
@@ -106,6 +109,13 @@ pub struct RuntimeStatusSnapshot {
     // both runtime transitions keep this field.
     #[serde(skip)]
     model_download_status: ModelDownloadStatus,
+}
+
+#[cfg(target_os = "linux")]
+impl RuntimeStatusSnapshot {
+    fn listening(&self) -> bool {
+        self.sound_check_open || dictation_is_active(self.dictation_status)
+    }
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
@@ -149,6 +159,14 @@ pub fn dictation_active(app: &tauri::AppHandle) -> bool {
             .lock()
             .is_ok_and(|state| dictation_is_active(state.runtime.dictation_status))
     })
+}
+
+/// Whether the renderer last reported anything a lock has to end: a dictation,
+/// or Settings' microphone test.
+#[cfg(target_os = "linux")]
+fn listening(app: &tauri::AppHandle) -> bool {
+    app.try_state::<TrayMutex>()
+        .is_some_and(|state| state.lock().is_ok_and(|state| state.runtime.listening()))
 }
 
 /// Whether the renderer last reported that it can't load VOCO's settings, which
@@ -504,6 +522,8 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
         tray_state.runtime.dictation_status,
         DictationStatus::Starting | DictationStatus::Recording | DictationStatus::Processing
     );
+    #[cfg(target_os = "linux")]
+    let may_listen = tray_state.runtime.listening();
     drop(tray_state);
     // A return to idle means the dictation's last paste, Stop's space
     // included, is done: the snap's typing session closes (AGENTS.md).
@@ -513,11 +533,12 @@ pub fn update_runtime_status(app: &tauri::AppHandle, snapshot: RuntimeStatusSnap
     if was_dictating && !dictating {
         crate::window_focus::dictation_ended(app);
     }
-    // The lockers that tell nobody are looked for only during a dictation.
+    // The lockers that tell nobody are looked for only while a lock has
+    // something to end.
     #[cfg(target_os = "linux")]
-    if dictating {
+    if may_listen {
         let app = app.clone();
-        crate::desktop_session::watch_lockers(move || dictation_active(&app));
+        crate::desktop_session::watch_lockers(move || listening(&app));
     }
     // While it dictates, VOCO takes the shortcut under its own Shift too.
     crate::follow_shifted_shortcut(app);
@@ -1454,12 +1475,28 @@ mod tests {
             "microphoneReady": false,
             "microphonePermission": "denied",
             "dictationStatus": "idle",
+            "soundCheckOpen": true,
             "cursorDelivery": "inactive",
             "cursorRequired": false,
             "cursorSetupState": "ready"
         });
         let snapshot: RuntimeStatusSnapshot = serde_json::from_value(payload.clone())
             .expect("frontend runtime snapshot should deserialize");
+        // An open microphone test is watched for a lock as a dictation is.
+        #[cfg(target_os = "linux")]
+        {
+            assert!(snapshot.listening());
+            let closed = RuntimeStatusSnapshot {
+                sound_check_open: false,
+                ..snapshot.clone()
+            };
+            assert!(!closed.listening());
+            assert!(RuntimeStatusSnapshot {
+                dictation_status: DictationStatus::Starting,
+                ..closed
+            }
+            .listening());
+        }
 
         assert!(snapshot.runtime_initialized);
         assert_eq!(snapshot.microphone_permission, MicrophonePermission::Denied);
@@ -1532,6 +1569,7 @@ mod tests {
                 native_microphone_ready: Some(false),
                 dictation_status: DictationStatus::Recording,
                 dictation_session_id: 2,
+                sound_check_open: true,
                 cursor_delivery: CursorDeliveryState::Owned,
                 cursor_required: true,
                 cursor_setup_state: "not-enabled".to_string(),

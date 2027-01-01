@@ -45,10 +45,12 @@ describe("directed browser recording triggers", () => {
     for (const origin of [undefined, "browser:a", "onboarding:test"]) {
       for (const phase of ["starting", "recording"] as const) {
         expect(admitsDictationTrigger(phase, origin, "tray:stop", "stop")).toBe(true);
+        expect(admitsDictationTrigger(phase, origin, "typing:closed", "stop")).toBe(true);
       }
       for (const phase of ["idle", "error", "stopping", "ending"] as const) {
         expect(admitsDictationTrigger(phase, origin, "tray:stop", "stop")).toBe(false);
         expect(admitsDictationTrigger(phase, origin, "tray:stop", "start")).toBe(false);
+        expect(admitsDictationTrigger(phase, origin, "typing:closed", "stop")).toBe(false);
       }
     }
   });

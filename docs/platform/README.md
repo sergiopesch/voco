@@ -261,7 +261,8 @@ the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
 shortcut also reached the app" once per launch, with the fix for your desktop.
 When VOCO can read no keyboard and no companion or input source takes the
 chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
-shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that
+shortcut can't reach VOCO yet" once, with the same fix. While setup is open the
+notice waits, since setup's last screen says it. Outside GNOME that
 stops once a key you bound to `voco --toggle` has toggled VOCO. VOCO can't
 see which key you bound, so it shows no keys for the shortcut and says to
 press the key you bind to `voco --toggle`. Sway and Hyprland have no keyboard
@@ -326,8 +327,8 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   still redirect keys. A user signed in only
   remotely has no access to `/dev/uinput`.
 - While the screen is locked, VOCO sends no keys and its shortcut doesn't start
-  dictation, and locking the screen stops a dictation. VOCO knows about the lock
-  in these ways:
+  dictation, and locking the screen stops a dictation and closes the microphone
+  of **Test microphone**. VOCO knows about the lock in these ways:
   - GNOME and KDE Plasma report it to logind.
   - A desktop session that is no longer the one in front counts as locked:
     after a switch to another user or a text console, and behind the greeter
@@ -339,10 +340,10 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
     RPM know them by their running program: swaylock, hyprlock, gtklock and
     waylock on Wayland, i3lock, slock, xsecurelock, xtrlock and xlock on X11,
     physlock on the console, and xscreensaver 6 while it blanks or locks.
-    VOCO looks for them once a second while it dictates, when you press the
-    shortcut and before it types: a dictation stops about a second
-    after the lock, with the microphone open until then, and from a tenth of a second
-    after the locker started VOCO types nothing.
+    VOCO looks for them once a second while it dictates or **Test microphone**
+    is open, when you press the shortcut and before it types: a dictation stops
+    about a second after the lock, with the microphone open until then, and from
+    a tenth of a second after the locker started VOCO types nothing.
   - The `.deb` and RPM also stop a dictation when logind asks the session to
     lock, as `loginctl lock-session` and idle tools such as swayidle, hypridle
     and xss-lock do, whichever locker they start.
@@ -393,6 +394,11 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   ```
 
   Locking then stops a dictation there as it does on GNOME.
+- A screen reader finds the snap's window but nothing in it. WebKit's web
+  process joins the accessibility tree through a name it owns on the
+  accessibility bus, and strict confinement refuses it that name: snapd has no
+  interface that allows it. With a screen reader install the `.deb`, which isn't
+  confined and gives it every control.
 - On GNOME, apps that inhibit system shortcuts, such as virtual machines and
   remote desktops, receive the companion's chord. In Shell menus and dialogs it
   does nothing.

@@ -21,6 +21,9 @@ const ACTIVE: &CStr = c"active.json";
 const RECOVERED: &CStr = c"recovered.json";
 const PENDING: &CStr = c"pending.tmp";
 static STATE: Mutex<State> = Mutex::new(State::new());
+/// Held by a test that uses the process's one journal.
+#[cfg(test)]
+pub(crate) static JOURNAL_TEST: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -454,6 +457,12 @@ impl State {
         self.take_unannounced()
     }
 
+    /// Whether Review holds anything, whichever dictation left it there.
+    fn waiting(&mut self) -> bool {
+        self.journal()
+            .is_ok_and(|journal| !journal.recovered.is_empty())
+    }
+
     fn renderer_restarted(&mut self, epoch: u64) -> Result<(), String> {
         self.epoch = epoch;
         // The replaced renderer cannot finish its session; keep its text for Review.
@@ -513,25 +522,50 @@ pub fn renderer_restarted(epoch: u64) -> Result<(), String> {
     state().renderer_restarted(epoch)
 }
 
+/// Runs a command where it may wait for the disk. A sync can take seconds, and
+/// a computer with one processor answers every command of the window from one
+/// thread: waiting there would hold up the microphone and the recording.
+async fn off_the_runtime<T: Send + 'static>(
+    command: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(command)
+        .await
+        .map_err(|_| "Crash recovery stopped unexpectedly")?
+}
+
 #[tauri::command]
 pub async fn get_crash_journal_epoch() -> Result<u64, String> {
-    Ok(state().epoch)
+    off_the_runtime(|| Ok(state().epoch)).await
+}
+
+/// Whether text waits in Review, for the window to offer Review and a notice to
+/// name it. The text itself stays here until the person opens Review.
+pub fn waiting() -> bool {
+    state().waiting()
+}
+
+#[tauri::command]
+pub async fn has_crash_recovery() -> Result<bool, String> {
+    off_the_runtime(|| Ok(waiting())).await
 }
 
 #[tauri::command]
 pub async fn list_crash_recovery() -> Result<Vec<Entry>, String> {
-    Ok(state().journal()?.recovered.clone())
+    off_the_runtime(|| Ok(state().journal()?.recovered.clone())).await
 }
 #[tauri::command]
 pub async fn dismiss_crash_recovery(id: String) -> Result<(), String> {
-    state().journal()?.dismiss(&id)
+    off_the_runtime(move || state().journal()?.dismiss(&id)).await
 }
 #[tauri::command]
 pub async fn begin_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    let begun = state().current(epoch).and_then(|journal| journal.begin(id));
-    // What VOCO couldn't move to Review as it started may have moved here.
-    crate::announce_review();
-    begun
+    off_the_runtime(move || {
+        let begun = state().current(epoch).and_then(|journal| journal.begin(id));
+        // What VOCO couldn't move to Review as it started may have moved here.
+        crate::announce_review();
+        begun
+    })
+    .await
 }
 #[tauri::command]
 pub async fn update_crash_journal(
@@ -540,15 +574,26 @@ pub async fn update_crash_journal(
     sequence: u64,
     text: String,
 ) -> Result<(), String> {
-    state().current(epoch)?.update(&id, sequence, text)
+    off_the_runtime(move || state().current(epoch)?.update(&id, sequence, text)).await
 }
 #[tauri::command]
-pub async fn finish_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    state().finish(&id, epoch)
+pub async fn finish_crash_journal(id: String, epoch: u64) -> Result<bool, String> {
+    off_the_runtime(move || finished(state().finish(&id, epoch), crate::confinement::replaced))
+        .await
 }
+
+/// Whether the checkpoint stays because snapd updated the snap under this
+/// process, which may no longer delete it, now or before the next recording.
+fn finished(result: Result<(), String>, replaced: impl FnOnce() -> bool) -> Result<bool, String> {
+    match result {
+        Err(_) if replaced() => Ok(true),
+        result => result.map(|()| false),
+    }
+}
+
 #[tauri::command]
 pub async fn keep_crash_journal(id: String, epoch: u64) -> Result<(), String> {
-    state().keep(&id, epoch)
+    off_the_runtime(move || state().keep(&id, epoch)).await
 }
 
 #[cfg(test)]
@@ -574,6 +619,51 @@ mod tests {
         state.initialize(root).unwrap();
         state
     }
+    #[test]
+    fn a_command_that_waits_for_the_disk_leaves_the_runtime_free() {
+        type Command = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>;
+        let _alone = JOURNAL_TEST.lock().unwrap_or_else(PoisonError::into_inner);
+        let commands: [Command; 8] = [
+            Box::pin(async { drop(get_crash_journal_epoch().await) }),
+            Box::pin(async { drop(has_crash_recovery().await) }),
+            Box::pin(async { drop(list_crash_recovery().await) }),
+            Box::pin(async { drop(dismiss_crash_recovery(ID.into()).await) }),
+            Box::pin(async { drop(begin_crash_journal(ID.into(), 0).await) }),
+            Box::pin(async { drop(update_crash_journal(ID.into(), 0, 1, "".into()).await) }),
+            Box::pin(async { drop(finish_crash_journal(ID.into(), 0).await) }),
+            Box::pin(async { drop(keep_crash_journal(ID.into(), 0).await) }),
+        ];
+        // Another command holds the journal while it syncs.
+        let syncing = state();
+        let mut running = Vec::new();
+        for (index, mut command) in commands.into_iter().enumerate() {
+            let (answer, answered) = std::sync::mpsc::channel();
+            running.push(std::thread::spawn(move || {
+                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+                let _ = answer.send(command.as_mut().poll(&mut context).is_pending());
+                tauri::async_runtime::block_on(command);
+            }));
+            assert_eq!(
+                answered.recv_timeout(std::time::Duration::from_secs(5)),
+                Ok(true),
+                "command {index} held a thread of the runtime"
+            );
+        }
+        drop(syncing);
+        // They still reach the journal, which the next test may open.
+        for command in running {
+            command.join().unwrap();
+        }
+    }
+    #[test]
+    fn an_updated_snap_leaves_its_checkpoint_to_the_restart() {
+        let refused = || Err("Cannot remove recovery file".to_string());
+        // Another failure is retried before the next recording.
+        assert!(finished(refused(), || false).is_err());
+        assert_eq!(finished(refused(), || true), Ok(true));
+        assert_eq!(finished(Ok(()), || panic!("asked snapd")), Ok(false));
+    }
+
     #[test]
     fn crash_only_text_survives_and_clean_capture_keeps_previous_crash() {
         let root = root();
@@ -836,6 +926,28 @@ mod tests {
         fs::create_dir(&blocker).unwrap();
         assert!(!state.window_died());
         fs::remove_dir(&blocker).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// VOCO gives up on a window that crashes again and again. The words may
+    /// have come with an earlier crash than the last.
+    #[test]
+    fn words_wait_in_review_until_the_person_discards_them() {
+        let root = root();
+        let mut state = opened(&root);
+        assert!(!state.waiting());
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Heard by VOCO".into()).unwrap();
+        // A dictation under way is no text to review.
+        assert!(!state.waiting());
+        assert!(state.window_died());
+        state.renderer_restarted(1).unwrap();
+        // The next crash comes at rest and brings no words of its own.
+        assert!(!state.window_died());
+        assert!(state.waiting());
+        state.journal().unwrap().dismiss(ID).unwrap();
+        assert!(!state.waiting());
         fs::remove_dir_all(root).unwrap();
     }
 

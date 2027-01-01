@@ -57,7 +57,8 @@ try {
           window.nativeCommands.push({name,args});
           if(name==='get_crash_journal_epoch') return 1;
           if(name.endsWith('_crash_journal')) return null;
-          if(name==='list_crash_recovery') return window.crashEntries??[];
+          if(name==='has_crash_recovery') return Boolean(window.crashEntries?.length);
+          if(name==='list_crash_recovery') {await window.holdReview?.();return window.crashEntries??[];}
           if(name==='dismiss_crash_recovery') { window.crashEntries=(window.crashEntries??[]).filter(entry=>entry.id!==args.id); return null; }
           if(name==='speech_stream') {
             const r=args.request;
@@ -466,20 +467,53 @@ try {
       const shown=await page.evaluate(()=>window.calls.find(c=>c[0]==='traceHotkeyEvent'&&c[1]==='interactive_surface_shown')[2]);
       assert.ok(Number.isInteger(shown?.durationMs)&&shown.durationMs>=0,JSON.stringify(shown));
       await page.waitForFunction(()=>window.calls.some(c=>c[0]==='getRuntimeDiagnostics'));
-      // X11 can report focus gained and lost again as the shown window settles.
-      // That closed the popover about 70 ms after it opened; it now stays.
-      await page.evaluate(()=>{window.focusListeners.forEach(listener=>listener({payload:true}));window.focusListeners.forEach(listener=>listener({payload:false}));});
-      await page.waitForFunction(()=>window.calls.some(c=>c[0]==='traceHotkeyEvent'&&c[1]==='popover_focus_loss_ignored'));
-      await page.waitForTimeout(300);
+      // X11 can report the focus lost and gained again as the shown window settles. That closed the
+      // popover about 70 ms after it opened; it now stays, however late the computer shows the window.
+      const focus=(...changes)=>page.evaluate(changes=>{for(const payload of changes)window.focusListeners.forEach(listener=>listener({payload}));},changes);
+      const ignored=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='traceHotkeyEvent'&&c[1]==='popover_focus_loss_ignored').length);
+      await focus(true,false,true);
+      await page.waitForTimeout(700);
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a focus loss while the popover settles closed it');
-      results.push({case:'an-x11-focus-loss-as-the-popover-opens-closes-nothing',passed:true});
-      // Once it has settled, a focus loss closes it, as a click elsewhere does.
-      await page.waitForTimeout(500);
-      await page.evaluate(()=>window.focusListeners.forEach(listener=>listener({payload:false})));
+      await focus(false,true);
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a focus loss taken back at once closed the popover');
+      assert.equal(await ignored(),2);
+      results.push({case:'an-x11-focus-loss-taken-back-at-once-closes-nothing',passed:true});
+      // A loss that stays closes it, as a click elsewhere does.
+      await focus(false);
       await page.waitForFunction(()=>window.store.getState().surface==='hidden');
       const surfaceTrace=await page.evaluate(()=>window.calls.filter(c=>c[0]==='traceHotkeyEvent'&&/^(popover_focus|interactive_surface)_/.test(c[1])).map(c=>c[1]));
-      assert.deepEqual(surfaceTrace,['interactive_surface_shown','popover_focus_gained','popover_focus_lost','popover_focus_loss_ignored','popover_focus_lost','interactive_surface_dismissed']);
+      assert.deepEqual(surfaceTrace,['interactive_surface_shown','popover_focus_gained','popover_focus_lost','popover_focus_gained','popover_focus_loss_ignored',
+        'popover_focus_lost','popover_focus_gained','popover_focus_loss_ignored','popover_focus_lost','interactive_surface_dismissed']);
       results.push({case:'an-x11-focus-loss-closes-the-popover-and-says-so',passed:true});
+      // So does one right after the popover appears. No other loss follows it: missed, it left the
+      // popover open on top of everything, whatever the person clicked next.
+      const openAgain=async()=>{
+        const before=await page.evaluate(()=>window.calls.filter(c=>c[1]==='interactive_surface_shown').length);
+        await page.evaluate(()=>{window.activationPending=true;window.listeners['voco:activate']({payload:null});});
+        await page.waitForFunction(before=>window.calls.filter(c=>c[1]==='interactive_surface_shown').length>before,before);
+      };
+      await openAgain();
+      await focus(true,false);
+      await page.waitForFunction(()=>window.store.getState().surface==='hidden',null,{timeout:2000});
+      results.push({case:'an-x11-click-elsewhere-as-the-popover-appears-closes-it',passed:true});
+      // The launcher click that asks for the popover again takes its focus first: it stays.
+      await openAgain();
+      await focus(true,false);
+      await openAgain();
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a second launcher click closed the popover it asked for');
+      results.push({case:'an-x11-launcher-click-that-takes-the-popover-s-focus-keeps-it',passed:true});
+      // The shortcut with the popover open starts. Its grab takes the focus and, released soon, gives it
+      // back just before the press arrives: the popover still shows, and isn't in the way.
+      const hides=await page.evaluate(()=>window.calls.filter(c=>c[0]==='hideStatusOverlay').length);
+      await focus(false,true);
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin'),null,{timeout:5000});
+      assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='VOCO hidden')),false,'a press with the popover open only hid it');
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'hidden');
+      assert.ok(await page.evaluate(()=>window.calls.filter(c=>c[0]==='hideStatusOverlay').length)>hides);
+      results.push({case:'an-x11-press-with-the-popover-open-starts',passed:true});
       await page.setViewportSize({width:1100,height:800});
       await loadTest();
       await page.evaluate(()=>window.silentFixture=true);
@@ -491,6 +525,15 @@ try {
       await page.getByText('No speech detected.',{exact:false}).waitFor();
       await noOutput();
       results.push({case:'silence-does-not-complete-onboarding',passed:true});
+      // A stop for the lock that brings its own reason says it in setup too.
+      await loadTest();
+      await page.getByRole('button',{name:'Start test',exact:true}).click();
+      await page.waitForFunction(()=>window.ack===4);
+      const unseen='VOCO stopped listening because the snap can no longer see whether the screen is locked.';
+      await page.evaluate(detail=>{window.calls=[];window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail}});},unseen);
+      await page.waitForFunction(()=>window.store.getState().status==='idle');
+      assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',unseen]]);
+      results.push({case:'a-stop-for-the-lock-says-its-reason-in-setup',passed:true});
       await loadTest();
       await page.evaluate(()=>{window.silentFixture=true;window.mutedFixture=true;});
       await page.getByRole('button',{name:'Start test',exact:true}).click();
@@ -541,21 +584,24 @@ try {
       await noOutput();
       results.push({case:'alt-d-stops-test-and-keeps-setup-open',passed:true});
       // The test shows "starting" and its microphone isn't open yet. The person's
-      // shortcut there finishes the test once it is; the screen lock opens none.
-      for (const [trigger, begins] of [[null, 1], ['session:locked', 0]]) {
+      // shortcut there finishes the test once it is; the screen lock opens none,
+      // and says why only where its stop brings a reason.
+      for (const [trigger, begins, detail] of [[null, 1], ['session:locked', 0], ['session:locked', 0, 'One of your desktops was locked.']]) {
         await loadTest();
         await page.evaluate(() => {
-          const held=new Promise(resolve=>{window.releaseMicrophoneAccess=resolve;});
-          window.nativeHandlers.microphoneAccess=async()=>{await held;return {allowed:true};};
+          const held=new Promise(resolve=>{window.releaseRecordingAccess=resolve;});
+          window.nativeHandlers.recordingAccess=async()=>{await held;return {allowed:true};};
         });
         await page.getByRole('button',{name:'Start test',exact:true}).click();
         await page.waitForFunction(()=>window.store.getState().status==='starting');
-        await page.evaluate(trigger=>window.listeners['voco:toggle-dictation']({payload:trigger?{triggerId:trigger,action:'stop'}:null}),trigger);
+        await page.evaluate(stop=>window.listeners['voco:toggle-dictation']({payload:stop}),trigger?{triggerId:trigger,action:'stop',detail}:null);
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-        await page.evaluate(()=>window.releaseMicrophoneAccess());
+        await page.evaluate(()=>window.releaseRecordingAccess());
         await page.waitForFunction(()=>window.store.getState().status==='idle');
         assert.equal(await page.evaluate(()=>window.nativeCommands.filter(c=>c.name==='native_capture_begin').length),begins,
           `A voice test stopped by ${trigger??'the shortcut'} as it starts must open the microphone ${begins} time(s)`);
+        if(trigger)assert.equal(await page.evaluate(()=>window.store.getState().captureNotice),detail??'VOCO stopped listening when the screen locked.');
+        assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),detail?[['showNotification','Dictation stopped',detail]]:[]);
         assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
         await noOutput();
       }
@@ -924,7 +970,7 @@ try {
     const later="VOCO hasn't started the next dictation: press the shortcut again when you're ready.";
     for (const [end,title,body] of [
       ['words-left-on-the-clipboard','Dictation copied to clipboard',"Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest. VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again."],
-      ['words-kept-in-review','Dictation saved in Review',"VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it. "+later],
+      ['words-kept-in-review','Dictation saved in Review',"VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it. "+later],
       ['an-interruption','Dictation interrupted','Nothing was typed. Speech engine unavailable for this test. '+later],
     ]) {
       await stopSlowly();
@@ -940,6 +986,33 @@ try {
       assert.deepEqual(await page.evaluate(()=>window.calls.filter(call=>call[0]==='showNotification').map(call=>call.slice(1))),[[title,body]],end);
       expected.push(end+'-keeps-the-next-dictation-from-starting');record(expected.at(-1));
     }
+    // The snap stops a dictation with no lock to blame when it can no longer
+    // see one, and says that instead of that the screen locked.
+    await activate();const blind='VOCO stopped listening because the snap can no longer see whether the screen is locked.';
+    await page.evaluate(detail=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail}}),blind);
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',blind]]);
+    expected.push('a-stop-for-the-lock-says-the-reason-it-brings');record(expected.at(-1));
+    // GNOME closes the snap's typing session at the lock, before VOCO can read
+    // that the screen is locked: the dictation ends at once and the lock, read
+    // later, still says why. GNOME's own Stop closes it too, with no lock.
+    const stopEvent=triggerId=>page.evaluate(triggerId=>window.listeners['voco:toggle-dictation']({payload:{triggerId,action:'stop'}}),triggerId);
+    const stoppedNotices=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1,3)));
+    await activate();await stopEvent('typing:closed');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
+    assert.deepEqual(await stoppedNotices(),[]);
+    await stopEvent('session:locked');
+    await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'));
+    // One lock is one notice, and a person's own Stop before a lock is none.
+    await stopEvent('session:locked');await page.waitForTimeout(100);
+    assert.deepEqual(await stoppedNotices(),[['Dictation stopped','VOCO stopped listening when the screen locked.']]);
+    await activate();await stopEvent('tray:stop');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    await stopEvent('session:locked');await page.waitForTimeout(100);
+    assert.deepEqual(await stoppedNotices(),[]);
+    expected.push('a-lock-read-after-gnome-closed-the-typing-session-is-named');record(expected.at(-1));
     await activate();await page.evaluate(()=>window.transcriptionError=true);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
@@ -1399,7 +1472,7 @@ try {
       await noCapture();
       expected.push('late-observer-after-' + transition + '-cannot-publish'); record(expected.at(-1));
     }
-    // Review is an explicit tray action, independent of current recording state.
+    // Review is an explicit action, independent of current recording state.
     await page.setViewportSize({ width: 820, height: 680 });
     await activate();
     await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: null }));
@@ -1440,6 +1513,93 @@ try {
     assert.equal(await page.evaluate(()=>window.crashEntries.length),0);
     assert.equal(await page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='dismiss_crash_recovery').length),1);
     expected.push('explicit-tray-review-copies-hides-and-discards-only-prior-crash-text');record(expected.at(-1));
+    // Where a desktop shows neither VOCO's tray menu nor its panel, a click on
+    // its launcher is the only way in, so each page it can open on offers
+    // Review: only while words wait there, and without reading them.
+    const transcript=page.getByRole('textbox',{name:'Recovered transcript',exact:true});
+    const reviewButton=page.getByRole('button',{name:'Review',exact:true});
+    const wordsRead=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='list_crash_recovery').length);
+    const asked=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length);
+    const launch=async()=>{
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');window.activationPending=true;window.listeners['voco:activate']({payload:null});});
+      await page.waitForFunction(()=>window.store.getState().surface!=='hidden');
+    };
+    const opensReview=async(description,button=reviewButton)=>{
+      assert.equal(await wordsRead(),0,description+' read the words before the person asked');
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await transcript.waitFor();
+      assert.equal(await transcript.inputValue(),'Synthetic interrupted dictation.');
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'review');
+    };
+    for (const [name,address,ready] of [
+      ['popover','enabled&onboarded=1',()=>page.getByRole('button',{name:'Help',exact:true})],
+      ['settings','enabled&onboarded=1',()=>page.getByRole('heading',{name:'Settings',exact:true})],
+      ['help','enabled&onboarded=1',()=>page.getByText('My words are not appearing',{exact:true})],
+      ['setup','enabled',()=>page.getByRole('button',{name:'Hide to tray',exact:true})],
+      ['settings-recovery','config-error',()=>page.getByRole('heading',{name:'VOCO settings need attention',exact:true})],
+    ]) {
+      await page.goto(origin+'/app-microphone-check?scenario='+address);
+      await page.waitForFunction(()=>window.store&&window.listeners['voco:activate']&&window.listeners['voco:open-review']);
+      const show=async()=>{
+        await launch();
+        if(name==='settings')await page.getByRole('button',{name:'Settings',exact:true}).click();
+        if(name==='help')await page.getByRole('button',{name:'Help',exact:true}).click();
+        await ready().waitFor();
+      };
+      const before=await asked();
+      await show();
+      await page.waitForFunction(count=>window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length>count,before);
+      assert.equal(await reviewButton.count(),0,name+' offers Review with nothing in it');
+      await page.evaluate(()=>{window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];});
+      await show();
+      await reviewButton.waitFor();
+      if(name==='help') {
+        // Help names Review where words are missing, so it opens it whatever waits.
+        await ready().click();
+        await opensReview(name,page.getByRole('button',{name:'Open Review',exact:true}));
+      } else await opensReview(name);
+      expected.push('review-opens-from-voco-s-window-'+name);record(expected.at(-1));
+    }
+    // A typed shortcut that isn't saved yet keeps the window open, and the
+    // question about it only offers to hide VOCO, so Review waits for its answer.
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>window.store&&window.listeners['voco:activate']&&window.listeners['voco:open-review']);
+    await page.evaluate(()=>{window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];});
+    await launch();
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('button',{name:'Shortcut',exact:true}).click();
+    await page.getByRole('button',{name:'Change shortcut',exact:true}).click();
+    const typedShortcut=page.getByLabel('Start and stop dictation',{exact:true});
+    await typedShortcut.press('Escape');
+    await typedShortcut.fill('Ctrl+Alt+K');
+    assert.equal(await reviewButton.isDisabled(),true,'Review asks about hiding VOCO instead of opening');
+    await page.getByRole('button',{name:'Help',exact:true}).click();
+    await page.getByText('My words are not appearing',{exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Open Review',exact:true}).isDisabled(),true);
+    await page.getByRole('button',{name:'Shortcut',exact:true}).click();
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await opensReview('settings after an unsaved shortcut');
+    expected.push('review-waits-for-an-unsaved-shortcut');record(expected.at(-1));
+    // The list can arrive between a render and that render's effect, which then
+    // took the focus meant for a transcript still to come. React leaves the gap
+    // where a render takes 5 ms, so the clock jumps with each one, and the list
+    // comes with the first after Review asked for it.
+    await page.addInitScript(()=>{window.__REACT_DEVTOOLS_GLOBAL_HOOK__={renderers:new Map(),supportsFiber:true,inject:()=>1,
+      onCommitFiberRoot:()=>window.rendered?.(),onCommitFiberUnmount:()=>{}};});
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']));
+    await page.evaluate(()=>{
+      const now=performance.now.bind(performance);let ahead=0;
+      performance.now=()=>now()+ahead;
+      window.holdReview=()=>new Promise(resolve=>{window.answerReview=resolve;});
+      window.rendered=()=>{ahead+=10;window.answerReview?.();};
+      window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];
+      window.listeners['voco:open-review']({payload:{}});
+    });
+    await transcript.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Recovered transcript',null,{timeout:5000});
+    expected.push('review-focuses-its-transcript-whenever-the-list-arrives');record(expected.at(-1));
     await page.goto(origin+'/app-microphone-check?scenario=config-error');
     await page.getByRole('heading',{name:'VOCO settings need attention',exact:true}).waitFor();
     await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']) &&
