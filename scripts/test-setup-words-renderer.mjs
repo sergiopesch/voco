@@ -465,16 +465,41 @@ try {
     const enabledButtons = () => page.locator('.voco-setup button:enabled').allInnerTexts();
     assert.deepEqual(await enabledButtons(), ['Change microphone', 'Test again'], 'A microphone that failed left setup no way on');
     await shot('setup-microphone-failed-after-words');
-    await page.evaluate(() => { window.heardNext = 'This is my voice, typed.'; });
-    await page.getByRole('button', { name: 'Test again', exact: true }).click();
-    await page.waitForFunction(() => window.store.getState().status === 'recording');
-    await page.evaluate(() => window.say());
-    await page.getByRole('button', { name: 'Finish test', exact: true }).click();
+    const testAgain = async () => {
+        await page.evaluate(() => { window.heardNext = 'This is my voice, typed.'; });
+        await page.getByRole('button', { name: 'Test again', exact: true }).click();
+        await page.waitForFunction(() => window.store.getState().status === 'recording');
+        await page.evaluate(() => window.say());
+        await page.getByRole('button', { name: 'Finish test', exact: true }).click();
+    };
+    await testAgain();
     await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
     await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.waitForFunction(() => window.store.getState().surface === 'hidden');
     assert.deepEqual(await saves(), [{ onboardingCompleted: true }]);
     results.push({ case: 'a-microphone-that-fails-after-the-words-step-can-be-tested-again', passed: true });
+
+    // The same with setup put away at the words step: the test comes first, and then that step as it was.
+    await load();
+    await more.fill('Oughterard');
+    await page.evaluate(() => {
+        window.nativeHandlers.getDesktopPasteStatus = () => ({ enabled: true, available: true, streamingEnabled: true, detail: '' });
+        window.failNextStream = true;
+    });
+    await press();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await press();
+    await page.waitForFunction(() => window.store.getState().status === 'error');
+    await reopen();
+    await page.getByRole('alert').filter({ hasText: 'Microphone could not be read; it may be busy.' }).waitFor({ timeout: 3000 })
+        .catch(() => assert.fail('Setup came back to the words step without a word about the microphone that failed'));
+    assert.deepEqual(await enabledButtons(), ['Change microphone', 'Test again']);
+    await testAgain();
+    await page.getByRole('heading', { name: 'VOCO heard you.' }).waitFor();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('heading', { name: 'Will VOCO get your name right?' }).waitFor();
+    assert.deepEqual([await nameField().inputValue(), await more.inputValue()], ['Siobhán Kelly', 'Oughterard']);
+    results.push({ case: 'a-microphone-that-fails-with-setup-put-away-at-the-words-step-is-tested-again', passed: true });
 
     // Done's own save can fail, as on a full disk: setup says why, and Done saves again.
     await lastScreen();

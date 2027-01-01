@@ -66,8 +66,8 @@ interface AppState {
    * skips the question, and Run setup again asks it again. */
   onboardingSpellingConfirmed: boolean;
   confirmOnboardingSpelling: () => void;
-  /** The words step once it has opened, empty until setup is put away in it:
-   * it comes back to this step, with what the person had typed. */
+  /** What the words step held when setup was put away in it: setup comes back
+   * to that step, with what the person had typed. */
   onboardingWordsStep: Partial<WordsStep> | null;
   setOnboardingWordsStep: (step: Partial<WordsStep>) => void;
   /** Setup offers My words after the voice test until this is set, every time it runs. */

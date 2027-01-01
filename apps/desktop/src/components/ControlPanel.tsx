@@ -281,9 +281,13 @@ export function ControlPanel({
   const spellingConfirmed = useStore(state => state.onboardingSpellingConfirmed);
   const wordsConfirmed = useStore(state => state.onboardingWordsConfirmed);
   const wordsChecked = useStore(state => state.onboardingWordsChecked);
-  // The words step opens from the passed voice test; leaving it confirms it.
+  // The words step opens from the passed voice test; leaving it confirms it. Put
+  // away in it, setup comes back to it, unless a microphone that failed meanwhile,
+  // as at a start from the shortcut, brings back the test.
   const wordsStep = useStore(state => state.onboardingWordsStep);
-  const setupStep = !spellingConfirmed ? 1 : wordsConfirmed ? 4 : wordsStep ? 3 : 2;
+  const [wordsStepOpen, setWordsStepOpen] = useState(() => wordsStep !== null && testPassed
+    && !(nativeMicrophone?.error ?? (testPurpose === "words" ? null : errorMessage)));
+  const setupStep = !spellingConfirmed ? 1 : wordsConfirmed ? 4 : wordsStepOpen ? 3 : 2;
   // The choice shows at once; a failed save puts the saved one back.
   const [spelling, setSpelling] = useState(() => englishSpelling(config));
   const [spellingSaveError, setSpellingSaveError] = useState<string | null>(null);
@@ -918,9 +922,9 @@ export function ControlPanel({
         ) : isOnboarding && !spellingConfirmed ? (
           <EnglishSpellingStep value={spelling} saving={saving} error={spellingSaveError}
             onChange={value => void chooseSpelling(value)} onContinue={() => void confirmSpelling()} />
-        ) : isOnboarding && wordsStep && !wordsConfirmed ? (
+        ) : isOnboarding && wordsStepOpen && !wordsConfirmed ? (
           <SetupWords accountName={accountName} words={config.myWords} heard={config.myWordsHeard} saving={saving}
-            left={wordsStep} onPutAway={useStore.getState().setOnboardingWordsStep}
+            left={wordsStep ?? {}} onPutAway={useStore.getState().setOnboardingWordsStep}
             onSave={saveMyWords} onStartCheck={onStartWordsCheck} onStopCheck={onStopWordsCheck}
             onContinue={checked => useStore.getState().confirmOnboardingWords(checked)} />
         ) : isOnboarding ? (
@@ -929,7 +933,7 @@ export function ControlPanel({
             focusPrimary={askedSpelling.current || wordsConfirmed}
             wordsDone={wordsConfirmed}
             wordsChecked={wordsChecked && config.myWords.length > 0}
-            onContinue={() => useStore.getState().setOnboardingWordsStep({})}
+            onContinue={() => setWordsStepOpen(true)}
             microphone={nativeMicrophone?.mode === "native"
               ? nativeMicrophone.selected?.label || nativeMicrophone.sources?.sources.find(source => source.selectionToken === nativeMicrophone.sources?.defaultSelectionToken)?.label || "System default"
               : selectedDeviceLabel}
