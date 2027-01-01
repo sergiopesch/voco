@@ -1197,7 +1197,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   posts fallback arbitration only when the config revision or the decision changes,
   otherwise once a second, and the main-thread closure re-checks its inputs. It
   logs a failure once until it changes (`FallbackFailure`): another program that
-  holds the shortcut on X11 fails every pass alike.
+  holds the shortcut on X11 fails every pass alike. The snap ships no engine to
+  listen to, so on X11 it makes these passes alone (`shortcut_passes`).
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll
