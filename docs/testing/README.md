@@ -246,8 +246,10 @@ ended must be Shift+Insert, and its Slow Keys, under which VOCO must copy nothin
 and name the setting. One ends VOCO in the middle of a paste, by a signal it
 handles and by one it can't: no key may stay down once it has ended, or once the
 next VOCO has started.
-A last one starts a program on that Xvfb and one beside it, and VOCO, which tells
+One more starts a program on that Xvfb and one beside it, and VOCO, which tells
 by this whose slock it sees, must name only the first as its own display's.
+And VOCO must find its tray once a panel has taken the X server's notification
+area, and not before.
 
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.

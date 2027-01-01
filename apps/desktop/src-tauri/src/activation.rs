@@ -12,9 +12,9 @@ use tauri::Emitter;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pending {
     Nothing,
-    /// This start came with a startup ID and no autostart ID: a click on
-    /// Plasma's launcher if the process is in the launcher's scope when the
-    /// renderer asks (`in_launcher_scope`).
+    /// This start came with a startup ID or, on Wayland, an activation token,
+    /// and no autostart ID: a click on Plasma's launcher if the process is in
+    /// the launcher's scope when the renderer asks (`in_launcher_scope`).
     StartupId,
     /// A launcher click, at this start or from a second launch.
     Click,
@@ -155,9 +155,10 @@ fn request(stream: UnixStream, window_loaded: bool) {
 /// a login autostart, from VOCO's own `voco-login.desktop` (`login_start.rs`) or
 /// another, carries DESKTOP_AUTOSTART_ID, an autostart entry or neither, so those
 /// leave VOCO in the tray. KDE Plasma's launchers name no entry: such a start is
-/// told by its startup ID, noted here, and by the scope it runs in, read only
-/// when the renderer asks (`take_launcher_activation`). Call it before GTK
-/// starts, which removes DESKTOP_AUTOSTART_ID and DESKTOP_STARTUP_ID.
+/// told by its startup ID or activation token, noted here, and by the scope it
+/// runs in, read only when the renderer asks (`take_launcher_activation`). Call
+/// it before GTK starts, which removes DESKTOP_AUTOSTART_ID and
+/// DESKTOP_STARTUP_ID.
 pub fn note_launch() {
     let entry = std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE");
     let pid = std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE_PID");
@@ -170,9 +171,14 @@ pub fn note_launch() {
             std::process::id(),
             crate::confinement::is_snap(),
         ),
-        std::env::var_os("DESKTOP_STARTUP_ID").is_some(),
+        std::env::var_os("DESKTOP_STARTUP_ID").is_some()
+            || std::env::var_os(ACTIVATION_TOKEN).is_some(),
         autostart,
     );
+    // GTK 3 neither reads it nor removes it, as it does the startup ID. What
+    // VOCO starts must not inherit it: a VOCO started after an update runs in
+    // the launcher's scope too. No other thread runs yet.
+    std::env::remove_var(ACTIVATION_TOKEN);
     set_pending(pending);
     if pending == Pending::Click {
         crate::trace_hotkey_event("launcher_activation_requested", Some("launch"));
@@ -247,6 +253,9 @@ fn in_autostart(entry: &Path) -> bool {
         .any(|part| part.as_os_str() == "autostart")
 }
 
+/// The startup ID's counterpart on Wayland, where KIO sets no startup ID.
+const ACTIVATION_TOKEN: &str = "XDG_ACTIVATION_TOKEN";
+
 fn at_start(gio_launcher: bool, startup_id: bool, autostart: bool) -> Pending {
     if gio_launcher {
         Pending::Click
@@ -276,12 +285,13 @@ fn opened_by_launcher(
 }
 
 /// KDE Plasma's launchers start a program through KIO, not GIO, so nothing in
-/// its environment names a desktop entry. KIO gives it a startup ID and, once
-/// it runs, asks systemd to move it, alone, into a scope named after the
-/// entry, `app-VOCO-<32 hex digits>.scope`. GTK removes the startup ID as it
-/// starts, so a VOCO that this one starts, as after an update, has none. A
-/// start from a terminal runs in the terminal's scope, and a login start in a
-/// unit named after its autostart entry: both stay in the tray.
+/// its environment names a desktop entry. KIO gives it a startup ID on X11, an
+/// activation token on Wayland and, once it runs, asks systemd to move it,
+/// alone, into a scope named after the entry, `app-VOCO-<32 hex digits>.scope`.
+/// GTK removes the startup ID as it starts and `note_launch` the token, so a
+/// VOCO that this one starts, as after an update, has neither. A start from a
+/// terminal runs in the terminal's scope, and a login start in a unit named
+/// after its autostart entry: both stay in the tray.
 ///
 /// The move comes after the start: a program Plasma's menu started was still
 /// in `plasma-plasmashell.service` for its first 18 to 36 ms. VOCO reads its
@@ -474,6 +484,50 @@ mod tests {
         ] {
             let cgroup = format!("{slice}/app.slice/{other}\n");
             assert!(!in_launcher_scope(&cgroup), "{other}");
+        }
+    }
+
+    /// KIO's launch on X11 and on Wayland, and VOCO's login start with each.
+    #[test]
+    fn kde_s_launch_is_noted_from_the_environment_and_handed_on_to_nobody() {
+        const LAUNCHED: [&str; 5] = [
+            "GIO_LAUNCHED_DESKTOP_FILE",
+            "GIO_LAUNCHED_DESKTOP_FILE_PID",
+            "DESKTOP_AUTOSTART_ID",
+            "DESKTOP_STARTUP_ID",
+            "XDG_ACTIVATION_TOKEN",
+        ];
+        // The environment is the whole process's, so each runs in one of its own.
+        if let Ok(expected) = std::env::var("VOCO_LAUNCH_FIXTURE") {
+            note_launch();
+            assert_eq!(format!("{:?}", *PENDING.lock().unwrap()), expected);
+            // GTK removes the startup ID itself.
+            assert_eq!(std::env::var_os("XDG_ACTIVATION_TOKEN"), None);
+            return;
+        }
+        for (set, expected) in [
+            (["DESKTOP_STARTUP_ID"].as_slice(), "StartupId"),
+            (&["XDG_ACTIVATION_TOKEN"], "StartupId"),
+            (&["DESKTOP_AUTOSTART_ID", "XDG_ACTIVATION_TOKEN"], "Nothing"),
+            (&[], "Nothing"),
+        ] {
+            let mut launch = std::process::Command::new(std::env::current_exe().unwrap());
+            launch.args([
+                "--exact",
+                "activation::tests::kde_s_launch_is_noted_from_the_environment_and_handed_on_to_nobody",
+            ]);
+            for name in LAUNCHED {
+                launch.env_remove(name);
+            }
+            launch.envs(set.iter().map(|name| (name, "from-the-launcher")));
+            let launched = launch
+                .env("VOCO_LAUNCH_FIXTURE", expected)
+                .output()
+                .unwrap();
+            let output = String::from_utf8_lossy(&launched.stdout);
+            // libtest also exits 0 when its filter matches nothing.
+            let ran = launched.status.success() && output.contains("1 passed");
+            assert!(ran, "{set:?}: {output}");
         }
     }
 

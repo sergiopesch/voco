@@ -785,8 +785,8 @@ Shell 46.0). A saved shortcut is never migrated, and an invalid one resets to
 Shortcut status text comes from `shortcut_readiness.rs`, and what to do to
 start a dictation from `shortcutPresentation.ts`, which names the tray's menu
 only where `trayStart` says that menu can be opened: no companion stands in for
-the tray, a StatusNotifier host runs, and the compositor isn't Sway, whose own
-bar shows the icon without its menu.
+the tray, a tray shows the icon (`tray_host.rs`), and the compositor isn't Sway,
+whose own bar shows the icon without its menu.
 
 ## Tray and GNOME companion
 
@@ -944,7 +944,8 @@ arguments, of which there are none. A login start is never a launcher click
 (`activation.rs`): the entry isn't `VOCO.desktop` and lives in an `autostart`
 folder, so VOCO stays in the tray. KDE Plasma's launchers start a program
 through KIO, which names no entry: there a launcher click is told by a
-startup ID at the start and by the systemd scope KIO moves VOCO into,
+startup ID at the start, or on Wayland an activation token, which VOCO then
+removes from its environment, and by the systemd scope KIO moves VOCO into,
 `app-VOCO-<32 hex digits>.scope`, read when the window first asks, since the
 move comes after the start. A login start runs in a unit named after
 `voco-login.desktop`. One that finds VOCO running, as from a startup entry of

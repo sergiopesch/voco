@@ -62,10 +62,12 @@ setup and pull requests.
   A click on VOCO's launcher opens the popover whether or not VOCO was running:
   `activation.rs` counts a start as a launcher click only when GIO names
   `VOCO.desktop` and this process, or when the process came with a startup ID
-  and runs in the systemd scope KDE Plasma's launchers give a program,
-  `app-VOCO-<32 hex digits>.scope`: Plasma starts programs through KIO, which
-  names no entry. It reads the environment before GTK removes
-  `DESKTOP_AUTOSTART_ID` and `DESKTOP_STARTUP_ID`, and the scope only when the
+  or a Wayland activation token and runs in the systemd scope KDE Plasma's
+  launchers give a program, `app-VOCO-<32 hex digits>.scope`: Plasma starts
+  programs through KIO, which names no entry and on Wayland sets only
+  `XDG_ACTIVATION_TOKEN`. It reads the environment before GTK removes
+  `DESKTOP_AUTOSTART_ID` and `DESKTOP_STARTUP_ID`, removes the token itself so
+  that nothing VOCO starts inherits it, and reads the scope only when the
   renderer asks: Plasma moves a program into its scope some tens of
   milliseconds after it started it, and read at the start, a launcher click
   now and then started VOCO in the tray. A start from a terminal or a login autostart stays in
@@ -1596,8 +1598,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   leave primary presses and touches to the pill.
 - Only the tray's menu offers Start dictation, so a text sends the person
   there only where that menu can be opened: not while the companion is
-  attached, not without a StatusNotifier host, and never in Sway, whose own
-  bar shows the icon without its menu. Rust decides it (`tray_starts` in
+  attached, not without a tray, and never in Sway, whose own bar shows the icon
+  without its menu. Rust decides it (`tray_starts` in
   `shortcut_readiness.rs`) and `shortcutPresentation.ts` alone words it; no
   shortcut detail from Rust names the tray. Without a tray the texts give the
   `voco --toggle` binding, or first the sign-in the shortcut waits for, and
@@ -1621,8 +1623,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 - On GNOME the fallback tray needs an AppIndicator extension. Ubuntu turns one
   on; Debian 13 and Fedora 44 don't, so there the companion is VOCO's only
   top-bar presence. When 20 s after startup neither the companion is attached nor
-  a StatusNotifier host owns its name, VOCO notifies once with what the panel
-  still needs (`missing_top_bar_detail`): after a fresh install, where the
+  a tray shows the icon, VOCO notifies once with what the panel still needs
+  (`missing_top_bar_detail`): after a fresh install, where the
   installer has enabled it, only the sign-in that loads it. Where the same
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
@@ -1643,6 +1645,15 @@ and the update check. [The snap](#the-snap) lists its rules.
 - GNOME's privacy microphone indicator appears while the capture stream exists and
   shifts the indicators on its left, VOCO included. Never hide it or hold a stream
   open to avoid that.
+- A tray is a StatusNotifier host or, in an X11 session, a panel that owns the X
+  server's notification area (`tray_host.rs`). MATE's on Debian and i3bar are
+  only the second: libayatana-appindicator puts VOCO's icon and menu there, and
+  VOCO said that it had no icon. Nothing counts on Wayland but the first.
+- Each bar of the tray's meter reaches 3:1 on light panels and on dark ones, at
+  every size from 16 px, so it carries a graphite edge: silver alone nearly
+  vanished on Xfce's and MATE's light panels while VOCO recorded. The
+  companion's bars turn graphite where the theme's text in the top bar is dark,
+  as in GNOME Classic.
 - Keep tray PNG paths immutable for the process lifetime, and keep explicit Stop
   actions. The fallback tray names each icon by its file's name without the
   extension, with its folder as the icon theme path, never by a full path:

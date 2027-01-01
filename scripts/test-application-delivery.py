@@ -73,6 +73,7 @@ LANDS_ONCE = {
         'insertion::tests::stop_puts_the_last_words_back_where_no_app_took_them',
         'All in one phrase.'),
 }
+TRAY_TEST = 'a_panel_s_notification_area_is_found_on_a_real_server'
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -415,6 +416,7 @@ try:
         for name, (test, words) in LANDS_ONCE.items():
             trial(name, lambda test=test, words=words: lands_once(test, words), 'VOCO_FIXTURE_PASTE_BINARY')
         trial("A program on VOCO's display", lambda: x11_test(DISPLAY_TEST, 'locker_processes'), 'VOCO_FIXTURE_PASTE_BINARY')
+        trial("An X11 panel's notification area", lambda: x11_test(TRAY_TEST, 'tray_host'), 'VOCO_FIXTURE_PASTE_BINARY')
     if companion:
         trial("GNOME's own menu is open", gnome_menu_open)
     trial('GNOME Text Editor', text_editor)
