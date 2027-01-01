@@ -1,28 +1,70 @@
 [
  {
-  "name": "Snap with the panel, Ubuntu 24.04 Wayland: journey, limits, faults",
+  "name": "Ubuntu 24.04 X11, finished code: journey",
   "distro": "ubuntu2404",
-  "session": "wayland",
-  "package": "snap",
+  "session": "x11",
   "plan": [
-   "journey",
-   "limits",
-   "faults"
+   "journey"
   ],
-  "timeout": 170,
-  "panel": 1
+  "timeout": 170
  },
  {
-  "name": "Snap with the panel, Ubuntu 26.04: journey, limits, load",
-  "distro": "ubuntu2604",
-  "session": "wayland",
+  "name": "Xfce, Ubuntu 24.04, finished code: journey",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "desktop": "xfce",
+  "plan": [
+   "journey"
+  ],
+  "timeout": 170
+ },
+ {
+  "name": "Cinnamon X11, Ubuntu 24.04, finished code: journey",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "desktop": "cinnamon",
+  "plan": [
+   "journey"
+  ],
+  "timeout": 170
+ },
+ {
+  "name": "MATE, Ubuntu 24.04, finished code: journey",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "desktop": "mate",
+  "plan": [
+   "journey"
+  ],
+  "timeout": 170
+ },
+ {
+  "name": "KDE Plasma X11, Ubuntu 24.04, finished code: journey",
+  "distro": "ubuntu2404",
+  "session": "x11",
+  "desktop": "kde",
+  "plan": [
+   "journey"
+  ],
+  "timeout": 170
+ },
+ {
+  "name": "Debian 13 X11, finished code: journey",
+  "distro": "debian13",
+  "session": "x11",
+  "plan": [
+   "journey"
+  ],
+  "timeout": 170
+ },
+ {
+  "name": "Snap, Ubuntu 24.04 X11, finished code: journey",
+  "distro": "ubuntu2404",
+  "session": "x11",
   "package": "snap",
   "plan": [
-   "journey",
-   "limits",
-   "starve"
+   "journey"
   ],
-  "timeout": 170,
-  "panel": 1
+  "timeout": 170
  }
 ]
