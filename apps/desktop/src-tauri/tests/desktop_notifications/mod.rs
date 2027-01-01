@@ -6,8 +6,9 @@ use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-// Every fixture owns a private bus. Tests never send to the user's desktop or
-// mutate the process-wide session bus environment, even under parallel cargo test.
+// Every fixture owns a private bus, which can't start the notification program
+// installed on this machine. Tests never send to the user's desktop or mutate
+// the process-wide session bus environment, even under parallel cargo test.
 struct Fixture {
     daemon: Child,
     address: String,
@@ -52,7 +53,11 @@ impl Fixture {
 
     fn start(served: bool) -> Self {
         let mut daemon = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
+            .args(["--nofork", "--print-address=1", "--config-file"])
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/desktop_notifications/bus.conf"
+            ))
             .stdout(Stdio::piped())
             .spawn()
             .expect("private notification fixture needs dbus-daemon");
@@ -321,4 +326,32 @@ fn a_notice_that_must_not_be_lost_waits_for_the_service_and_is_sent_once() {
             assert_eq!(sent_after(Duration::from_millis(300), 2), 1);
         })
         .unwrap();
+}
+
+/// The next test's child: the window's own command, on that test's private bus.
+#[test]
+fn unserved_window_child() {
+    if std::env::var_os("VOCO_UNSERVED_NOTICE_FIXTURE").is_none() {
+        return;
+    }
+    let shown = crate::show_notification("Synthetic".into(), "Synthetic notification".into());
+    assert_eq!(
+        tauri::async_runtime::block_on(shown),
+        Err("desktop_notification_request_failed".into())
+    );
+}
+
+#[test]
+fn the_window_hears_that_no_service_shows_its_notice() {
+    let fixture = Fixture::start(false);
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "desktop_notifications::tests::unserved_window_child",
+        ])
+        .env("VOCO_UNSERVED_NOTICE_FIXTURE", "1")
+        .env("DBUS_SESSION_BUS_ADDRESS", &fixture.address)
+        .stdout(Stdio::null())
+        .status();
+    assert!(child.unwrap().success(), "the window heard nothing");
 }

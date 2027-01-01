@@ -171,9 +171,24 @@ impl Journal {
         Ok(journal)
     }
 
-    /// Moves an unfinished session's text into Review. The active slot is always
-    /// released, so a failure here cannot block the next session.
+    /// Whether the active session has nothing for Review: nothing was recognized,
+    /// or it is over and only its file couldn't be deleted.
+    fn nothing_for_review(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|(entry, _)| entry.text.trim().is_empty())
+    }
+
+    /// Moves an unfinished session's text into Review. A failure here never
+    /// blocks the next session.
     fn recover_active(&mut self) -> Result<(), String> {
+        if self.nothing_for_review() {
+            // Until its file is deleted the session stays, so that the next one
+            // replaces that file rather than move it.
+            self.remove(ACTIVE)?;
+            self.active = None;
+            return Ok(());
+        }
         self.active = None;
         if let Some(entry) = self.read(ACTIVE) {
             if !entry.text.trim().is_empty() && !self.recovered.iter().any(|old| old.id == entry.id)
@@ -350,8 +365,8 @@ impl Journal {
 
     fn finish(&mut self, id: &str) -> Result<(), String> {
         if let Some((entry, _)) = self.active.as_mut().filter(|(entry, _)| entry.id == id) {
-            // The dictation is over even when its file can't be deleted, so an
-            // exit deletes that file rather than leave it for Review.
+            // The dictation is over even when its file can't be deleted, so
+            // that file is only ever deleted or replaced, never kept for Review.
             entry.text.clear();
             self.remove(ACTIVE)?;
             self.active = None;
@@ -430,8 +445,7 @@ impl State {
         let Some(journal) = self.journal.as_ref() else {
             return;
         };
-        let active = journal.active.as_ref();
-        if active.is_some_and(|(entry, _)| entry.text.trim().is_empty()) {
+        if journal.nothing_for_review() {
             if let Err(error) = journal.remove(ACTIVE) {
                 log::warn!("Crash journal cleanup failed: {error}");
             }
@@ -737,24 +751,36 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_dictation_is_never_kept_as_voco_ends() {
-        let root = root();
-        let path = root.join("voco/crash-recovery/active.json");
-        let mut state = opened(&root);
-        let journal = state.current(0).unwrap();
-        journal.begin(ID.into()).unwrap();
-        journal.update(ID, 1, "Typed in full".into()).unwrap();
-        // A directory in its place makes the delete fail, even for root.
-        let typed = fs::read(&path).unwrap();
-        fs::remove_file(&path).unwrap();
-        fs::create_dir(&path).unwrap();
-        assert!(state.finish(ID, 0).is_err());
-        fs::remove_dir(&path).unwrap();
-        fs::write(&path, typed).unwrap();
-        state.close();
-        assert!(!path.exists());
-        assert!(Journal::open(&root).unwrap().recovered.is_empty());
-        fs::remove_dir_all(root).unwrap();
+    fn a_finished_dictation_that_could_not_be_deleted_stays_out_of_review() {
+        // VOCO ends, another page takes over, or the page's process dies with the
+        // file still stuck and the next dictation takes its place.
+        for next in ["exit", "page", "dictation"] {
+            let root = root();
+            let path = root.join("voco/crash-recovery/active.json");
+            let mut state = opened(&root);
+            let journal = state.current(0).unwrap();
+            journal.begin(ID.into()).unwrap();
+            journal.update(ID, 1, "Typed in full".into()).unwrap();
+            // A directory in its place makes the delete fail, even for root.
+            let typed = fs::read(&path).unwrap();
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
+            assert!(state.finish(ID, 0).is_err());
+            if next == "dictation" {
+                assert!(!state.window_died());
+            }
+            fs::remove_dir(&path).unwrap();
+            fs::write(&path, typed).unwrap();
+            match next {
+                "exit" => state.close(),
+                "page" => state.renderer_restarted(1).unwrap(),
+                _ => state.current(0).unwrap().begin(OTHER.into()).unwrap(),
+            }
+            assert_eq!(path.exists(), next == "dictation");
+            assert!(state.journal().unwrap().recovered.is_empty());
+            assert!(Journal::open(&root).unwrap().recovered.is_empty());
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]
@@ -1149,6 +1175,73 @@ mod tests {
             "Synthetic crash recovery fixture."
         );
         assert!(journal.read(ACTIVE).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The next test's child: a dictation with words, and VOCO's own signal
+    /// thread waiting.
+    #[test]
+    fn signalled_child() {
+        let Some(root) = std::env::var_os("VOCO_JOURNAL_SIGNAL_FIXTURE") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        initialize(&root).unwrap();
+        let mut state = state();
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Not typed yet".into()).unwrap();
+        drop(state);
+        crate::install_socket_cleanup_signal_handler();
+        fs::write(root.join("ready"), b"ready").unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+
+    #[test]
+    fn a_signal_that_ends_voco_leaves_the_words_for_review_at_once() {
+        use std::os::unix::process::CommandExt;
+        let root = root();
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "--exact",
+                "crash_recovery::tests::signalled_child",
+                "--nocapture",
+            ])
+            .env("VOCO_JOURNAL_SIGNAL_FIXTURE", &root)
+            .stdout(std::process::Stdio::null());
+        // VOCO blocks the signal before its first thread starts. The test harness
+        // has threads by then, so its child starts with it blocked.
+        // SAFETY: both calls are async-signal-safe, and the set is initialized.
+        unsafe {
+            command.pre_exec(|| {
+                let mut signals = std::mem::zeroed::<libc::sigset_t>();
+                libc::sigaddset(&mut signals, libc::SIGTERM);
+                libc::sigprocmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
+                Ok(())
+            });
+        }
+        let mut child = command.spawn().unwrap();
+        let wait = |seconds, done: &mut dyn FnMut() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+            while !done() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        };
+        wait(20, &mut || root.join("ready").exists());
+        // SAFETY: a signal to this test's own child, which is not reaped yet.
+        unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+        // A sign-out doesn't wait for a Stop, so VOCO doesn't either.
+        wait(5, &mut || child.try_wait().unwrap().is_some());
+        // Does nothing to a child the signal has ended.
+        child.kill().unwrap();
+        let status = child.wait().unwrap();
+        assert_eq!(status.code(), Some(128 + libc::SIGTERM));
+        let journal = Journal::open(&root).unwrap();
+        assert_eq!(journal.recovered.len(), 1);
+        assert_eq!(journal.recovered[0].text, "Not typed yet");
         fs::remove_dir_all(root).unwrap();
     }
 }
