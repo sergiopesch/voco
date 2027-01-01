@@ -61,6 +61,8 @@ mod virtual_keyboard;
 #[cfg(target_os = "linux")]
 mod wayland_keyboard;
 #[cfg(target_os = "linux")]
+mod wayland_selection;
+#[cfg(target_os = "linux")]
 mod wayland_wire;
 mod window_data;
 #[cfg(target_os = "linux")]
@@ -2605,6 +2607,7 @@ fn install_socket_cleanup_signal_handler() {
             x11_keyboard::end();
             native_capture_commands::shutdown();
             cleanup_socket_files();
+            insertion::hand_over_copy();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
             std::process::exit(128 + received_signal);
@@ -3179,6 +3182,12 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
 #[cfg(target_os = "linux")]
 fn status_notifier_host_present() -> Option<bool> {
+    session_bus_name_owned("org.kde.StatusNotifierWatcher")
+}
+
+/// Whether a program has `name` on the session bus; None when unknown.
+#[cfg(target_os = "linux")]
+pub(crate) fn session_bus_name_owned(name: &str) -> Option<bool> {
     use glib::variant::ToVariant;
     use webkit2gtk::gio;
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok()?;
@@ -3187,7 +3196,7 @@ fn status_notifier_host_present() -> Option<bool> {
         "/org/freedesktop/DBus",
         "org.freedesktop.DBus",
         "NameHasOwner",
-        Some(&("org.kde.StatusNotifierWatcher",).to_variant()),
+        Some(&(name,).to_variant()),
         None,
         gio::DBusCallFlags::NONE,
         500,
@@ -3617,7 +3626,10 @@ pub fn run() -> Result<(), String> {
                     });
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
-                confinement::end_clipboard_helpers();
+                {
+                    insertion::hand_over_copy();
+                    confinement::end_clipboard_helpers();
+                }
             }
         });
 

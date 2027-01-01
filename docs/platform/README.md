@@ -103,7 +103,7 @@ it never touches a service that someone else set up.
 | | Wayland | X11 |
 | --- | --- | --- |
 | Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
-| Clipboard | `wl-copy`, or `xclip` through XWayland on GNOME and Cinnamon | `xclip` |
+| Clipboard | VOCO itself on KDE Plasma, Sway and Hyprland, with `wl-copy` for what you copy and where the compositor has no data-control protocol; `xclip` through XWayland on GNOME and Cinnamon | `xclip` |
 | Paste keys | The GNOME companion while it's attached (version 17 and later); on Hyprland, Hyprland itself; in Sway, a keyboard VOCO makes in Sway; otherwise VOCO's virtual keyboard through `/dev/uinput`. The snap uses GNOME's RemoteDesktop portal | VOCO's own connection to the X server, through XTEST |
 | Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
 
@@ -118,12 +118,15 @@ On Wayland, VOCO sends the keys through its
 [virtual keyboard](#wayland-paste-keys), except where the GNOME companion,
 Hyprland or Sway sends them for it. On X11 it sends them through the
 X server's XTEST extension, on its own connection, and reads the held
-modifiers once more just before Insert. Where your layout gives the left Shift
+modifiers once more just before them. Where your layout gives the left Shift
 another job, such as switching layouts, it uses the right one.
 
 On GNOME and Cinnamon under Wayland with `DISPLAY` set, the clipboard goes
 through `xclip` and XWayland, because they lack the data-control protocol and
-`wl-copy` would need a temporary window that takes focus.
+`wl-copy` would need a temporary window that takes focus. On KDE Plasma, Sway
+and Hyprland VOCO holds the clipboard itself while it runs, which shows it
+whether an app has taken your words, and gives it to `wl-copy` when you quit
+VOCO.
 
 Desktop dictation starts only when [desktop input](#check-desktop-input) is
 ready. Otherwise VOCO notifies "Dictation setup incomplete" with the reason, the
