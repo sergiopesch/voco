@@ -206,7 +206,8 @@ highlight, tinted `rgba(190, 198, 208, 0.14)` whenever VOCO isn't idle. The
 
 - From the moment the microphone starts until the text is ready, seven 2 × 14 px
   bars in `#dfe3e9` open on its left over 220 ms, in whole pixels, and only if
-  the top bar has room beside the clock.
+  the top bar has room beside the clock. On a light top bar, such as GNOME
+  Classic's, they are `#181b21`.
 - Listening bars follow the measured level, rising in 45 ms and falling in
   100 ms. While VOCO processes they rest at 35% height and pulse over 700 ms.
 - In the same place, the pill reads Starting VOCO while VOCO initializes,

@@ -7,3 +7,4 @@
 .voco-panel-status { font-size: 0.9em; }
 .voco-panel-wave { spacing: 2px; }
 .voco-panel-bar { width: 2px; height: 14px; border-radius: 2px; background-color: #dfe3e9; }
+.voco-panel-wave-on-light .voco-panel-bar { background-color: #181b21; }
