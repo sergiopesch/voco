@@ -678,7 +678,7 @@ it("records without a crash checkpoint when the journal cannot open, notifying o
   expect(h.queue.current).not.toBeNull();
   await vi.waitFor(() => expect(h.notify).toHaveBeenCalled());
   expect(h.setError).not.toHaveBeenCalled();
-  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.");
+  expect(h.notify).toHaveBeenCalledExactlyOnceWith("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.", true);
   await h.stopRecording();
   expect(h.current.current.phase).toBe("idle");
   await h.startRecording();
@@ -799,12 +799,15 @@ it("names a checkpoint that can't be deleted once, however long the second try t
 
 it("ends a dictation the snap was updated under as done, and says to reopen VOCO", async () => {
   const h = harness();
+  // Where no notification shows it, the popover says it.
+  h.notify.mockRejectedValue("desktop_notification_request_failed");
   await journaledRecording(h, async () => ({ undelivered: "" }));
   const answer = ipc.getMockImplementation()!;
   ipc.mockImplementation(async (command: string, args?: { request?: object }) => command === "finish_crash_journal" ? true : answer(command, args));
   await h.stopRecording();
   expect(h.current.current.phase).toBe("idle");
   expect(h.notify.mock.calls).toEqual([["VOCO was updated", "Quit VOCO and open it again."]]);
+  expect(h.state.setCaptureNotice).toHaveBeenLastCalledWith("VOCO was updated. Quit VOCO and open it again.");
   // Only the restarted VOCO can delete the checkpoint: this one tries once.
   await h.startRecording();
   expect(journalDeletions()).toHaveLength(1);

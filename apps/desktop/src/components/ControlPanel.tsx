@@ -68,6 +68,7 @@ interface ControlPanelProps {
   runtimeDiagnostics: RuntimeDiagnostics | null;
   dictationStatus: DictationStatus;
   captureNotice?: string | null;
+  unshownNotices?: string[];
   onPrepareDictation?: () => void;
   onDraftStateChange?: (dirty: boolean) => void;
   onShortcutCaptureChange?: (active: boolean) => void;
@@ -199,6 +200,7 @@ export function ControlPanel({
   runtimeDiagnostics,
   dictationStatus,
   captureNotice,
+  unshownNotices,
   onPrepareDictation,
   onDraftStateChange,
   onShortcutCaptureChange,
@@ -923,6 +925,7 @@ export function ControlPanel({
               <p>{desktopSetupError ? "Open Help to finish desktop setup." : shortcut.available ? "Click where you want the text, then use your shortcut." : shortcut.unavailable ? "Check shortcut setup in Help." : "Click where you want the text, then start dictation."}</p>
             </div>
             {captureNotice ? <div className="voco-inline-note" role="status">{captureNotice}</div> : null}
+            {unshownNotices?.map(notice => <div key={notice} className="voco-inline-note" role="status">{notice}</div>)}
             <div className="voco-popover__actions">
               <button {...glassPointer} ref={hideToTrayRef} className="voco-button voco-glass voco-glass--primary" disabled={saving}
                 onClick={prepareDictation}>Hide to tray</button>

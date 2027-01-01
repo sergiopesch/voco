@@ -460,6 +460,16 @@ try {
         assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='traceHotkeyEvent'&&c[1]==='launcher_activation_presented')),launch === 'pending',launch);
       }
       results.push({case:'cold-launch-opens-the-popover-only-for-a-pending-launch',passed:true});
+      // What no notification could say waits for the popover, the one page that says it, and it says it once.
+      const late=['Synthetic review. It waits.','Synthetic shortcut. Check it.'];
+      await page.evaluate(late=>{window.nativeHandlers.takeUnshownNotices=()=>late.splice(0);},late);
+      const open=surface=>page.evaluate(surface=>{window.store.getState().setSurface(surface);return new Promise(resolve=>setTimeout(resolve,100));},surface);
+      const notes=()=>page.locator('.voco-popover > .voco-inline-note').allTextContents();
+      await open('settings');await open('popover');
+      assert.deepEqual(await notes(),late);
+      await open('hidden');await open('popover');
+      assert.deepEqual(await notes(),[]);
+      results.push({case:'the-popover-says-once-what-no-notification-could',passed:true});
       // A launcher start's popover can close as it opens (#204). The trace says when it
       // was shown and what closed it: on X11, a focus loss.
       await page.goto(origin + '/app-microphone-check?scenario=enabled&onboarded=1&launcher=pending&session=x11');
@@ -1079,7 +1089,7 @@ try {
     await toggleAndSettle('recording');
     assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').at(-1).args.request.selectionToken,'token-default');
     const changed=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1)));
-    const microphoneChanged=['Microphone changed','VOCO lost its connection to the microphone you chose and is using the system default. To go back to yours, choose it again in Settings.'];
+    const microphoneChanged=['Microphone changed','VOCO lost its connection to the microphone you chose and is using the system default. To go back to yours, choose it again in Settings.',true];
     assert.deepEqual(await changed(),[microphoneChanged]);
     await toggleAndSettle('idle');await toggleAndSettle('recording');assert.equal((await changed()).length,1);
     expected.push('chosen-microphone-that-failed-is-replaced-with-a-word');record(expected.at(-1));

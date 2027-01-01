@@ -105,7 +105,7 @@ export interface DictationRecordingEnv {
   /** The snap opens its typing session with GNOME (portal_keys.rs). */
   beginDesktopTyping?: () => Promise<void>;
   traceDictationEvent: (event: string, fields?: HotkeyTraceFields | null) => Promise<void>;
-  showNotification: (title: string, body: string) => Promise<void>;
+  showNotification: (title: string, body: string, lasts?: boolean) => Promise<void>;
   logDictationFailure: (reason: string) => Promise<void>;
   setStatus: (status: DictationStatus) => void;
   setTranscript: (text: string) => void;
@@ -225,7 +225,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (owned.cleanupComplete && journal === owned) journal = null;
       if (owned.leftByUpdate && journalTold !== owned) {
         journalTold = owned;
-        void showNotification("VOCO was updated", "Quit VOCO and open it again.").catch(() => {});
+        say("VOCO was updated", "Quit VOCO and open it again.");
       }
     });
     const cleanup = finished.catch(() => {});
@@ -554,7 +554,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current || (phase !== "starting" && phase !== "recording")) return false;
           if (!crashRecoveryUnavailableNotified) {
             crashRecoveryUnavailableNotified = true;
-            void showNotification("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.").catch(() => {});
+            void showNotification("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.", true).catch(() => {});
           }
           return false;
         });

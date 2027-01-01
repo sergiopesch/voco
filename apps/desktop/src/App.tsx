@@ -24,6 +24,7 @@ import {
   saveConfigPatch,
   setWindowClickThrough,
   showNotification,
+  takeUnshownNotices,
   syncRuntimeStatus,
   syncPanelLevel,
   releaseBrowserRecording,
@@ -288,6 +289,17 @@ export function App() {
     let current = true;
     void hasCrashRecovery().then(waiting => { if (current) setReviewWaiting(waiting === true); }, () => {});
     return () => { current = false; };
+  }, [surface]);
+  // What no notification could say since the popover was last open.
+  const [unshownNotices, setUnshownNotices] = useState<string[]>([]);
+  useEffect(() => {
+    if (surface !== "popover") {
+      setUnshownNotices([]);
+      return;
+    }
+    void takeUnshownNotices().then(taken => {
+      if (taken?.length) setUnshownNotices(before => [...before, ...taken]);
+    }, () => {});
   }, [surface]);
   const [closeRequestId, setCloseRequestId] = useState(0);
   const [soundCheckStops, setSoundCheckStops] = useState(0);
@@ -1407,6 +1419,7 @@ export function App() {
         runtimeDiagnostics={runtimeDiagnostics}
         dictationStatus={status}
         captureNotice={captureNotice}
+        unshownNotices={unshownNotices}
         onPrepareDictation={() => void handlePrepareDictation()}
         onDraftStateChange={handleDraftStateChange}
         onShortcutCaptureChange={handleShortcutCaptureChange}

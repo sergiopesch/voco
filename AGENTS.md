@@ -1027,7 +1027,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   true once this one has ended and nothing else says it: `say` in
   `dictationRecording.ts` sends these, as where the words are, or that the lock
   or the time limit ended the dictation. What `setError` shows, or what holds
-  only while VOCO listens, when the popover can't open, needs no `say`.
+  only while VOCO listens, when the popover can't open, needs no `say`. What the
+  person needs however many dictations later waits in Rust until the popover has
+  said it once (`UNSHOWN_NOTICES`): what `send_notification` sends, and what the
+  window sends with `lasts`. `send_passing_notification` is for the rest.
 - A recognition failure ends the dictation as a Stop does, and only then is
   reported. What the pushes had returned before it is final, so the part still
   untyped, at least the letter each live paste holds back, goes out first as
@@ -1599,7 +1602,7 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A start that moves a dictation to Review says so once, "Dictation saved in
   Review", without any of its words. Never leave words waiting there unannounced:
   the notice waits for a notification service, which a login can start after
-  VOCO. Text that couldn't move there, as on a full disk, moves at the next
+  VOCO, and the popover says it if it opens before one comes. Text that couldn't move there, as on a full disk, moves at the next
   dictation, which says so. While it can't, that dictation has no checkpoint:
   its entry would replace the text. A Stop that keeps words there notifies too. A
   crashed window's words move there at once (`window_died`), and the notice of a

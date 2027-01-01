@@ -166,7 +166,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
         useStore.getState().setNativeCaptureSource(selection);
         // The chosen microphone failed or went away, and nobody asked for
         // another. Said here, where that happens, whatever the start becomes.
-        if (replacesChoice) void showNotification("Microphone changed", CHOICE_REPLACED).catch(() => {});
+        if (replacesChoice) void showNotification("Microphone changed", CHOICE_REPLACED, true).catch(() => {});
       }
       setError(null);
     } finally {

@@ -316,8 +316,15 @@ export async function presentWindow(): Promise<void> {
   return invoke("present_window");
 }
 
-export async function showNotification(summary: string, body: string): Promise<void> {
-  return invoke("show_notification", { summary, body });
+/** Rejects where the desktop shows no notifications. The popover then says what
+ * `lasts` beyond the next dictation once, when it next opens. */
+export async function showNotification(summary: string, body: string, lasts = false): Promise<void> {
+  return invoke("show_notification", { summary, body, lasts });
+}
+
+/** What no notification could say, for the popover, which says it once. */
+export async function takeUnshownNotices(): Promise<string[]> {
+  return invoke("take_unshown_notices");
 }
 
 /** Opens VOCO's bug form in the browser with the version, the package and

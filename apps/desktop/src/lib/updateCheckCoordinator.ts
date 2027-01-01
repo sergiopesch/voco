@@ -16,7 +16,7 @@ interface UpdateCheckCoordinatorDependencies {
     channel: UpdateChannel,
     state: UpdateCheckState,
   ) => Promise<void>;
-  showNotification: (summary: string, body: string) => Promise<void>;
+  showNotification: (summary: string, body: string, lasts?: boolean) => Promise<void>;
 }
 
 interface UpdateCheckRequest {
@@ -120,6 +120,7 @@ export class UpdateCheckCoordinator {
           .showNotification(
             "Update available",
             `VOCO ${nextUpdateState.latestRelease.version} is available on the ${channel} channel. Open VOCO's Settings, then Updates, to install it.`,
+            true,
           )
           .catch(() => {});
       }

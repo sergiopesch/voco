@@ -628,7 +628,10 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   popover keeps either notice until the next dictation. It does the same for the
   other notices that nothing else shows: that the lock or the time limit stopped
   the dictation, that a Stop took too long to start the next one, or that the
-  journal's text couldn't be deleted.
+  journal's text couldn't be deleted. What isn't about the last dictation, as a
+  shortcut that can't reach VOCO or an update, waits in Rust instead
+  (`UNSHOWN_NOTICES` in `lib.rs`) until the popover opens and says it once
+  (`take_unshown_notices`).
 - A recognition failure ends the dictation at once, without a Stop and
   without waiting for the worker. The words recognized before it are final, so
   what isn't typed yet goes out as above: pasted, else copied, else kept in
@@ -788,7 +791,7 @@ Review, which keeps up to five entries and evicts the oldest. An orderly exit
 interruption that causes can't delete the entry, and deletes an entry only when
 it has no words or its dictation is over. The start that moves an entry
 notifies "Dictation saved in Review", once the desktop has a notification
-service. Review opens only when you ask for it. The tray menu and the GNOME panel
+service, and until then the popover says so when it opens. Review opens only when you ask for it. The tray menu and the GNOME panel
 have it, and since a desktop may show neither, so does every page VOCO's own
 window opens on (the popover, setup, Settings and the panel for unreadable
 settings), while text waits there. The window learns only that some waits

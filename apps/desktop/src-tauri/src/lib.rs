@@ -897,7 +897,7 @@ fn persist_config_patch(
 
     let snapshot = publish_config(app, config, "authoritative");
     if hotkey_changed && notify_hotkey_change {
-        send_notification(
+        send_passing_notification(
             "Shortcut preference saved",
             &format!("Preferred shortcut: {}", snapshot.config.hotkey),
         );
@@ -950,7 +950,55 @@ fn sync_runtime_status(
     Ok(())
 }
 
+/// What the desktop showed no notification of, as Sway and Hyprland without a
+/// notification service, title and text, oldest first. VOCO's popover says it
+/// the next time it opens (`take_unshown_notices`).
+static UNSHOWN_NOTICES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn keep_unshown_notice(summary: &str, body: &str) {
+    forget_unshown_notice(summary);
+    if let Ok(mut notices) = UNSHOWN_NOTICES.lock() {
+        notices.push((summary.into(), body.into()));
+    }
+}
+
+/// Whether the notice was still unsaid.
+fn forget_unshown_notice(summary: &str) -> bool {
+    UNSHOWN_NOTICES.lock().is_ok_and(|mut notices| {
+        let kept = notices.len();
+        notices.retain(|(title, _)| title != summary);
+        notices.len() < kept
+    })
+}
+
+/// Hands the popover what no notification could say, once.
+#[tauri::command(async)]
+fn take_unshown_notices() -> Vec<String> {
+    let notices = UNSHOWN_NOTICES
+        .lock()
+        .map(|mut notices| std::mem::take(&mut *notices))
+        .unwrap_or_default();
+    notices
+        .into_iter()
+        // The person may have found Review in the tray's menu.
+        .filter(|(title, _)| title != SAVED_IN_REVIEW.0 || crash_recovery::waiting())
+        .map(|(title, body)| format!("{title}. {body}"))
+        .collect()
+}
+
 fn send_notification(summary: &str, body: &str) {
+    let summary = summary.to_string();
+    let body = body.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        if deliver_notification(&summary, &body).is_err() {
+            keep_unshown_notice(&summary, &body);
+        }
+    });
+}
+
+/// For what is only worth knowing now, or what the person who has VOCO's window
+/// open knows from it.
+fn send_passing_notification(summary: &str, body: &str) {
     let summary = summary.to_string();
     let body = body.to_string();
     tauri::async_runtime::spawn_blocking(move || deliver_notification(&summary, &body));
@@ -969,17 +1017,23 @@ fn deliver_notification(summary: &str, body: &str) -> Result<(), String> {
     Ok(())
 }
 
+const SAVED_IN_REVIEW: (&str, &str) = (
+    "Dictation saved in Review",
+    "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
+);
+
 /// Says that a dictation VOCO ended in the middle of is in Review. Nobody was
-/// there to say so then.
+/// there to say so then. A desktop may never have a notification service, so
+/// the popover says it until one comes.
 fn announce_review() {
     if !crash_recovery::take_unannounced() {
         return;
     }
+    keep_unshown_notice(SAVED_IN_REVIEW.0, SAVED_IN_REVIEW.1);
     let notify = || {
-        send_notification(
-            "Dictation saved in Review",
-            "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
-        );
+        if forget_unshown_notice(SAVED_IN_REVIEW.0) {
+            send_notification(SAVED_IN_REVIEW.0, SAVED_IN_REVIEW.1);
+        }
     };
     #[cfg(target_os = "linux")]
     desktop_notifications::when_served(notify);
@@ -989,12 +1043,18 @@ fn announce_review() {
 
 /// Fails where the desktop shows no notifications, as Sway and Hyprland
 /// without a notification service, so the window can keep a notice that says
-/// where the words went.
+/// where the words went. What `lasts` beyond the next dictation is kept here.
 #[tauri::command]
-async fn show_notification(summary: String, body: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || deliver_notification(&summary, &body))
-        .await
-        .map_err(|error| error.to_string())?
+async fn show_notification(summary: String, body: String, lasts: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        deliver_notification(&summary, &body).inspect_err(|_| {
+            if lasts {
+                keep_unshown_notice(&summary, &body);
+            }
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -2159,7 +2219,7 @@ fn refuse_pending_toggle_while_paused(app_handle: &tauri::AppHandle) {
         &PENDING_TOGGLE_BACKEND,
         tray::settings_unreadable(app_handle),
     ) {
-        send_notification(DICTATION_PAUSED.0, DICTATION_PAUSED.1);
+        send_passing_notification(DICTATION_PAUSED.0, DICTATION_PAUSED.1);
     }
 }
 
@@ -2176,12 +2236,14 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 /// said: nothing else shows why VOCO doesn't start.
 #[cfg(target_os = "linux")]
 fn start_refused_locked(event: &str, backend_used: &str) -> bool {
+    const SUMMARY: &str = "Dictation could not start";
     let Some(detail) = desktop_session::refusal() else {
+        forget_unshown_notice(SUMMARY);
         return false;
     };
     trace_hotkey_event(event, Some(backend_used));
     if detail == desktop_session::UNSURE_DETAIL {
-        send_notification("Dictation could not start", detail);
+        send_notification(SUMMARY, detail);
     }
     true
 }
@@ -2267,7 +2329,7 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
 
     if takes_late_stop(&DICTATION_LOST_AT, pressed) && toggle_payload(backend_used).is_none() {
         trace_hotkey_event("late_stop_taken", Some(backend_used));
-        send_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
+        send_passing_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
         return;
     }
 
@@ -3200,7 +3262,7 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
             return;
         }
         let detail = panel_setup::missing_top_bar_detail(status);
-        send_notification("VOCO has no icon in the top bar", &detail);
+        send_passing_notification("VOCO has no icon in the top bar", &detail);
     });
 }
 
@@ -3445,6 +3507,7 @@ pub fn run() -> Result<(), String> {
             fix_window_size,
             present_window,
             show_notification,
+            take_unshown_notices,
             open_external_url,
             open_config_directory,
             get_account_name,
