@@ -189,6 +189,16 @@ input region larger than any window, not a removed shape. xfwm4 copies the
 window's input shape to its frame only when the shape changes, at the size the
 window has then, and VOCO resizes afterwards: with the shape removed, every
 VOCO window on Xfce took clicks only in its top-left 200 px square.
+Hidden on X11, the window keeps one pixel on the screen wherever nothing blends
+it or a window manager has it in a frame (`pointer_region::conceal`). A window
+manager keeps it some 200 px square over the screen's top left corner: a black
+box without a compositor, and, once it had given the keyboard back, in a new
+frame that took that corner's clicks under xfwm4, Openbox and i3. Mutter and
+Muffin do neither, and the window keeps its shape there: they go on masking a
+window whose shape was removed until its size changes. With the shape set
+everywhere and removed as the window was presented, nine popovers in 22 were
+invisible on GNOME; removed before the window grows, still one in ten under
+Muffin. Never an empty shape, which those two take for none.
 Hidden and still mapped, the window gives the keyboard back
 (`window_focus.rs`). A window manager gives a window it maps the keyboard,
 and a window that had the keyboard when VOCO hid it kept it: after a start,
@@ -260,7 +270,10 @@ pastes that wait while the window records and the hand-back after it.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
-smaller. Hiding the window removes it. A resize alone can be lost: VOCO moves
+smaller. Hiding the window removes it, and ends its being maximized: after a
+maximized Settings the popover covered the screen under Marco, and lay in its
+corner in GNOME on Wayland, where VOCO ends it only as the popover opens.
+A resize alone can be lost: VOCO moves
 the window right after it resizes it, and GTK takes the window manager's
 answer to that move, which carries the old size, for the answer to the
 resize. A window that isn't resizable and has no size request then tells the
@@ -275,7 +288,11 @@ the popover, Settings stood 310 px right of the centre. It reads the size to
 ask for before it changes the window, and for that second takes no size the
 window reports for the person's choice: made resizable, the popover's window
 first grows to Settings' minimum, and that size, remembered as chosen, was
-now and then the one Settings asked for. The full-app `launcher` case covers
+now and then the one Settings asked for. That minimum is 760 x 560, or four
+fifths of the work area where that is less (`panelMinimum`): a window manager
+can't shrink a window under its minimum, and on a 1920 x 1080 screen at 200 %
+Settings' lower edge was out of reach. Not all of the work area, since GTK
+names the whole screen for it on Wayland. The full-app `launcher` case covers
 the window, with the harness sending the window manager's answers, and the
 native-capture renderer suite what the renderer remembers.
 The renderer asks for a window's size in logical pixels, worked out with the
@@ -1681,7 +1698,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   saved only if they keep it and continue, or say it, and a name they edit is
   checked like any entry. Run setup again keeps the saved list and its versions:
   the account's name, if listed, shows as saved, and the step changes only the
-  name and the words added in it, never the rest of the list. Anything else is
+  name and the words added in it, never the rest of the list. Put away and
+  opened again, it shows what the person had typed, and as saved only what My
+  words still holds: Settings can have changed the list. Anything else is
   theirs to type; setup suggests no kinds of words. If they say no word, or
   leave nothing listed, setup says they can personalise VOCO in Settings later.
 - Say it, in setup and Settings, uses the same queue with local-only output and

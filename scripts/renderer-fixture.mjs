@@ -154,6 +154,11 @@ const windowModule = `
                 window.windowSize = { width, height };
                 window.calls.push(['window:setSize']);
               };
+              // The smallest size the window can be given, in logical pixels.
+              if (name === 'setMinSize') return async size => {
+                window.smallestSize = size && { width: size.width, height: size.height };
+                window.calls.push(['window:setMinSize']);
+              };
               if (name === 'isFocused') return async () => {
                 if (window.deferFocusRead) return new Promise(resolve => window.focusReads.push(resolve));
                 return window.focused;

@@ -24,7 +24,9 @@
   border-radius: inherit;
   z-index: -1;
   pointer-events: none;
-  background: url('/textures/settings-studio.webp') left top / 1040px 760px no-repeat;
+  /* A larger window goes on in the colour of the picture's own dark edges, so
+     no line shows where it ends. */
+  background: #0a0d13 url('/textures/settings-studio.webp') left top / 1040px 760px no-repeat;
   opacity: 0.55;
 }
 .voco-panel[data-surface="settings"] .voco-panel__error-slot:empty { display: none; }

@@ -457,10 +457,25 @@ try {
       await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
       await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
       assert.deepEqual(await settingsSize(),['fixWindowSize',800,600,'while-settling'],'Settings forgot the size the person gave it');
+      // A 1080p laptop at 200 % leaves 513 logical pixels under Xfce's panel. Settings kept its usual minimum
+      // of 560 there, and its lower edge lay below the screen.
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+      await page.evaluate(()=>{window.monitor={scaleFactor:2,position:{x:0,y:0},size:{width:1920,height:1080},workArea:{position:{x:0,y:54},size:{width:1920,height:1026}}};});
+      assert.deepEqual(await settingsSize(),['fixWindowSize',1600,1026,'while-settling'],'Settings is taller than the screen');
+      const smallest=await page.evaluate(()=>window.smallestSize);
+      assert.ok(smallest.width===760&&smallest.height<=513,`Settings can't shrink to the screen: ${JSON.stringify(smallest)}`);
+      // The size the person gives it there is under the usual minimum, and was forgotten for that.
+      await page.waitForTimeout(1100);
+      await page.evaluate(()=>window.resizeListeners.forEach(listener=>listener({payload:{toLogical:()=>({width:900,height:480})}})));
+      await page.waitForTimeout(100);
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+      assert.deepEqual(await settingsSize(),['fixWindowSize',1800,960,'while-settling'],'Settings forgot the size the person gave it on a small screen');
       // Hidden on Wayland, the window keeps the scale of the monitor it was last on, while GTK names the
       // monitor at the layout's origin. Where the two scales differ, a size in that monitor's device pixels
-      // gave a popover and Settings half or twice their size.
-      for (const [monitorScale,windowScale] of [[1,2],[2,1]]) for (const [surface,width,height] of [['popover',420,380],['settings',800,600]]) {
+      // gave a popover and Settings half or twice their size. Here Settings has its usual minimum again.
+      for (const [monitorScale,windowScale] of [[1,2],[2,1]]) for (const [surface,width,height] of [['popover',420,380],['settings',900,560]]) {
         await page.evaluate(()=>window.store.getState().setSurface('hidden'));
         await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
         await page.evaluate(([scaleFactor,windowScale,surface])=>{

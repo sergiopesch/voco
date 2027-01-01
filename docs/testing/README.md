@@ -67,7 +67,7 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | `npm run test:native-capture-renderer` | Native source selection, capture-failure recovery, and Review from the menus, Help, the popover and setup; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
-| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
+| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words, skipping, and setup put away in it while My words changes; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
 | `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; and Report a problem |
 | `npm run test:brand-motion` | The setup, popover, settings and Review surfaces with synthetic state, as [Branding](../branding.md#check-the-presentation) describes |
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
@@ -213,17 +213,20 @@ has sixteen cases:
   itself once it's ready, with no second launch. Escape must hide it, and the
   hidden window must give the keyboard back then and each time the harness gives
   it the keyboard again, until the harness insists, and once more a little
-  later. Mapped again, it must ask to be left out of the taskbar and the pager.
-  A popover opened under the pointer, with the keyboard following the pointer,
-  must stay mapped while it opens. After another launch the harness tells the
-  popover it has the hidden window's size, as a window manager's answer to
-  VOCO's move does, and the popover must go on telling the X server its own size
-  and no other. Settings, opened from that popover while the harness sends such
-  answers with the popover's size, must keep its own size, stand in the middle
-  of its work area, and accept its minimum size again a second later.
+  later. Mapped again, it must ask to be left out of the taskbar and the pager,
+  and leave one pixel on the screen; no shape may cut the popover off. A popover
+  opened under the pointer, with the keyboard following the pointer, must stay
+  mapped while it opens. After another launch the harness tells the popover it
+  has the hidden window's size, as a window manager's answer to VOCO's move does,
+  and the popover must go on telling the X server its own size and no other.
+  Settings, opened from that popover while the harness sends such answers with
+  the popover's size, must keep its own size, stand in the middle of its work
+  area, and accept its minimum size again a second later. Settings is then
+  maximized and closed, and the hidden window must not say that it's maximized
+  still.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
-  must stay in the tray, and VOCO's window must ask for no keyboard from the
-  first time it is mapped.
+  must stay in the tray, with one pixel of the hidden window on the screen, and
+  VOCO's window must ask for no keyboard from the first time it is mapped.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; `layout-change` and the two launch cases don't

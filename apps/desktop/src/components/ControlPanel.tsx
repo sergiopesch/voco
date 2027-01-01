@@ -296,8 +296,12 @@ export function ControlPanel({
   const spellingConfirmed = useStore(state => state.onboardingSpellingConfirmed);
   const wordsConfirmed = useStore(state => state.onboardingWordsConfirmed);
   const wordsChecked = useStore(state => state.onboardingWordsChecked);
-  // The words step opens from the passed voice test; leaving it confirms it.
-  const [wordsStepOpen, setWordsStepOpen] = useState(false);
+  // The words step opens from the passed voice test; leaving it confirms it. Put
+  // away in it, setup comes back to it, unless a microphone that failed meanwhile,
+  // as at a start from the shortcut, brings back the test.
+  const wordsStep = useStore(state => state.onboardingWordsStep);
+  const [wordsStepOpen, setWordsStepOpen] = useState(() => wordsStep !== null && testPassed
+    && !(nativeMicrophone?.error ?? (testPurpose === "words" ? null : errorMessage)));
   const setupStep = !spellingConfirmed ? 1 : wordsConfirmed ? 4 : wordsStepOpen ? 3 : 2;
   // The choice shows at once; a failed save puts the saved one back.
   const [spelling, setSpelling] = useState(() => englishSpelling(config));
@@ -444,8 +448,14 @@ export function ControlPanel({
 
   useEffect(() => { setSaveFeedback(null); }, [activeSection, surface]);
 
+  // Every page starts at its top, with its heading focused for a screen reader.
+  // The focus itself must not scroll: on X11 a page renders while its window is
+  // still the small hidden one, and grew with Hide to tray scrolled off it.
   useEffect(() => {
-    headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
+    const panel = headingContainerRef.current;
+    const page = panel?.querySelector(".voco-preferences__content");
+    if (page) page.scrollTop = 0;
+    panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }, [surface, activeSection]);
 
   useEffect(() => { setMicrophoneChecked(false); }, [selectedDeviceId]);
@@ -944,6 +954,7 @@ export function ControlPanel({
             onChange={value => void chooseSpelling(value)} onContinue={() => void confirmSpelling()} />
         ) : isOnboarding && wordsStepOpen && !wordsConfirmed ? (
           <SetupWords accountName={accountName} words={config.myWords} heard={config.myWordsHeard} saving={saving}
+            left={wordsStep ?? {}} onPutAway={useStore.getState().setOnboardingWordsStep}
             onSave={saveMyWords} onStartCheck={onStartWordsCheck} onStopCheck={onStopWordsCheck}
             onContinue={checked => useStore.getState().confirmOnboardingWords(checked)} />
         ) : isOnboarding ? (
