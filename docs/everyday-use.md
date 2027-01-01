@@ -106,9 +106,11 @@ If you copy something else while VOCO waits, your words wait until you stop.
 On GNOME, a menu of the top bar, a dialog of GNOME's own or the overview takes
 the keyboard while it's open. With [VOCO's panel](install.md#gnome-panel) turned
 on, your words wait and go into your text field once you close it. After about 3
-seconds VOCO shows **VOCO is waiting to type** and says what to close. If you stop
-first, it copies them to the clipboard. Without the panel, words said then can be
-lost, so close the menu before you go on.
+seconds VOCO shows **VOCO is waiting to type** and says what to close. To stop,
+close a menu or dialog first: while it's open, neither your shortcut nor a click
+on the panel stops VOCO. If you stop while the overview is open, VOCO copies the
+words to the clipboard instead. Without the panel, words said then can be lost,
+so close the menu before you go on.
 
 On KDE Plasma, Sway, Hyprland and Fedora, and beside some clipboard managers,
 VOCO can't tell whether an app took a phrase, so it goes on typing and shows
