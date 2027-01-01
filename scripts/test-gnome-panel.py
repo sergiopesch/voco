@@ -331,6 +331,9 @@ try:
     remote = RemoteInput()
     report['remoteDesktopInput'] = True
     mousemove, click, keys = remote.move, remote.click, remote.keys
+    if suite == 'bridge':
+        native_bridge(); report['passed'] = True
+        sys.exit()  # finally still writes the results and stops the Shell
     def styled(data, name):
         return [actor for actor in data['actors'] if name in (actor.get('style') or '').split()]
     def anchors(data):
