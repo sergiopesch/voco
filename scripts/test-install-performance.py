@@ -930,9 +930,12 @@ class InstallerArtTests(unittest.TestCase):
                                          lines, art_card, shine], {**os.environ, 'TERM': 'xterm-256color'})
                 self.assertEqual(code, 0, output)
                 check(output.decode().replace('\r\n', '\n'), 'The APT display')
-        # setup.sh has no card at all.
-        for colour in re.findall(r'38;2;(\d+);(\d+);(\d+)m', (ROOT / 'scripts/setup.sh').read_text()):
+        # setup.sh has no card at all. The terminal's own white and black each
+        # vanish on one of the two.
+        setup = (ROOT / 'scripts/setup.sh').read_text()
+        for colour in re.findall(r'38;2;(\d+);(\d+);(\d+)m', setup):
             shows(tuple(map(int, colour)), 'setup.sh')
+        self.assertEqual(re.findall(r'\\033\[(30|37|97)m', setup), [])
 
     def test_each_mosaic_uses_only_the_symbols_its_terminals_draw(self):
         generator = load('installer_art', ROOT / 'scripts/generate-installer-art.py')
