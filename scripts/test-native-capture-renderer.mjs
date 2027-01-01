@@ -1081,9 +1081,11 @@ try {
     expected.push('microphone-that-fails-leaves-what-came-before-on-the-clipboard');record(expected.at(-1));
     // Another login or a text console in front takes the sound card as the screen locks, and VOCO hears of the two in either order: the lock is why it stopped.
     for(const first of ['microphone','lock']){
-      await activate();
+      await activate();await page.evaluate(()=>{window.holdFinish=new Promise(resolve=>{window.releaseFinish=resolve;});window.lock=()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail:null}});});
       if(first==='microphone'){await page.evaluate(()=>window.unhealthy=true);await page.waitForFunction(()=>window.store.getState().status==='processing');}
-      await page.evaluate(()=>{window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail:null}});window.unhealthy=true;});
+      await page.evaluate(()=>{window.lock();window.unhealthy=true;});
+      // logind can report one lock twice, as it asks for it and as the screen is locked.
+      await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');await page.evaluate(()=>window.lock());await releaseFinish();
       await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(100);
       assert.deepEqual((await stoppedNotices()).sort(),[lastWords,['Dictation stopped','VOCO stopped listening when the screen locked.']].sort(),first);
       assert.equal(await page.evaluate(()=>window.copiedText),'Fixture transcript');assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);

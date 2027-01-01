@@ -315,8 +315,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   }
 
   /** Notes the screen lock, and returns whether the microphone had just ended a
-   * dictation for it, which a lock otherwise stops itself. */
+   * dictation for it, which a lock otherwise stops itself. Rust can pass one
+   * lock on twice, as it is asked for and as it comes, and the first counts. */
   function noteScreenLock(): boolean {
+    if (screenLockedAtMs !== Number.POSITIVE_INFINITY) return false;
     screenLockedAtMs = performance.now();
     onScreenLock();
     return sessionRef.current.phase !== "idle" && lostWithScreen();

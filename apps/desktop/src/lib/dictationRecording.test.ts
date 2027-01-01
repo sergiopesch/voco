@@ -1346,6 +1346,32 @@ it("ends a dictation whose microphone went with the screen as one that the scree
   }
 });
 
+it("takes a screen lock that is reported twice as one", async () => {
+  // logind asks for a lock, and then the screen is locked or another login in front.
+  vi.useFakeTimers();
+  try {
+    for (const first of ["lock", "microphone"]) {
+      const h = harness(), words = deferred<{ undelivered: string }>();
+      const { capture, queue } = await unfinishedRecording(h, "");
+      vi.mocked(queue.finish).mockReturnValue(words.promise);
+      if (first === "lock") expect(h.noteScreenLock()).toBe(false);
+      capture.onInterrupted("stream-failed");
+      // What returns true here says "Dictation stopped".
+      if (first === "microphone") expect(h.noteScreenLock()).toBe(true);
+      for (const laterMs of [150, 900]) {
+        await vi.advanceTimersByTimeAsync(laterMs);
+        expect(h.noteScreenLock()).toBe(false);
+      }
+      words.resolve({ undelivered: " and the rest" });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(h.current.current.phase).toBe("idle");
+      expect(h.notify.mock.calls).toEqual([lastWords]);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("says that the microphone failed while the speech model still loads, and copies what it heard once that has loaded", async () => {
   const reason = "The microphone was disconnected or stopped working. Check its connection, then try again.";
   const told = ["Dictation interrupted", `${reason} VOCO is still working on what you said before that, and copies any words it hasn't typed to the clipboard.`];
