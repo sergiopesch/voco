@@ -87,8 +87,11 @@ The capture worker's own connection
 lasts, and PipeWire can leave such a connection with the default of before a
 change: its Pulse server answers each connection from that connection's own
 copy, and a change reaches no connection that exists while another client is
-connecting. Rust pumps the stream every
-5 ms while recording. Capture ends with "Renderer drain lease expired" if the
+connecting. The capture worker waits, in one
+poll, for the sound server and for a command, so at rest it doesn't wake at
+all, and it reads audio as it comes. While recording it also looks every
+100 ms for what nothing tells, such as audio that stays out.
+Capture ends with "Renderer drain lease expired" if the
 renderer stops draining for 5 seconds, and the next start or microphone list
 then takes its place; only VOCO's main page may call it. Rust records from its
 answer to a start on, so the renderer cancels a capture whose answer it

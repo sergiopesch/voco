@@ -26,18 +26,22 @@ pub fn sources_carry_serials(
 ) -> Result<Option<bool>, String> {
     pulse::sources_carry_serials(access)
 }
+use std::fs::File;
+use std::io::Write;
+use std::os::fd::FromRawFd;
 use std::sync::{
     mpsc::{self, Receiver, SyncSender},
-    Mutex,
+    Arc, Mutex,
 };
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const LEASE: Duration = Duration::from_secs(5);
-// A capturing or still-draining session needs the 5 ms pump for audio and the
-// lease check. Otherwise only Pulse housekeeping remains, so poll slowly.
-const LIVE_PUMP: Duration = Duration::from_millis(5);
-const IDLE_PUMP: Duration = Duration::from_millis(250);
+/// The longest a capturing or still-draining session goes without a check.
+/// Audio, a change at the sound server and a command end the worker's wait at
+/// once; what nothing tells, such as audio that stays out, is looked for at
+/// this pace.
+const LIVE_CHECK: Duration = Duration::from_millis(100);
 const CALL_TIMEOUT: Duration = Duration::from_secs(8);
 type Reply = SyncSender<Result<Response, String>>;
 enum Request {
@@ -67,18 +71,44 @@ struct Envelope {
 /// Lives in a static and is never dropped; `shutdown()` is the joined teardown.
 /// The worker owns every resource, and a disconnected channel also shuts it down.
 pub struct NativeCaptureService {
+    // Dropped in this order: the last wake-up finds the channel disconnected.
     commands: SyncSender<Envelope>,
+    wake: Wake,
     thread: Mutex<Option<JoinHandle<()>>>,
+}
+/// Ends the worker's wait for the sound server: an eventfd it waits on too.
+struct Wake(Arc<File>);
+impl Wake {
+    fn new() -> std::io::Result<Self> {
+        let fd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: eventfd returned a descriptor that nothing else owns.
+        Ok(Self(Arc::new(unsafe { File::from_raw_fd(fd) })))
+    }
+    fn wake(&self) {
+        // A full counter, the only refusal, is a wake-up already waiting.
+        let _ = (&*self.0).write(&1u64.to_ne_bytes());
+    }
+}
+impl Drop for Wake {
+    fn drop(&mut self) {
+        self.wake();
+    }
 }
 impl NativeCaptureService {
     pub fn new() -> Result<Self, String> {
         let (commands, incoming) = mpsc::sync_channel(8);
+        let wake = Wake::new().map_err(|e| e.to_string())?;
+        let woken = wake.0.clone();
         let worker = thread::Builder::new()
             .name("voco-native-capture".into())
-            .spawn(move || worker(incoming))
+            .spawn(move || worker(incoming, &woken))
             .map_err(|e| e.to_string())?;
         Ok(Self {
             commands,
+            wake,
             thread: Mutex::new(Some(worker)),
         })
     }
@@ -91,6 +121,7 @@ impl NativeCaptureService {
                 reply,
             })
             .map_err(|_| "Native capture worker unavailable or busy".to_string())?;
+        self.wake.wake();
         result
             .recv_timeout(CALL_TIMEOUT)
             .map_err(|_| "Native capture command deadline exceeded".to_string())?
@@ -223,6 +254,9 @@ trait CaptureBackend {
     fn enumerate(&mut self, epoch: u64) -> Result<(u64, Vec<Source>, Option<String>), String>;
     fn begin(&mut self, source: &Source) -> Result<(), String>;
     fn tick(&mut self);
+    /// Waits for the sound server, for a write to `wake` or, when there is
+    /// one, for the limit. False when it couldn't wait.
+    fn wait(&mut self, wake: &File, limit: Option<Duration>) -> bool;
     fn stop(&mut self);
     fn cancel(&mut self);
     fn status(&self) -> Status;
@@ -290,26 +324,47 @@ impl<B: CaptureBackend> Worker<B> {
             thread::sleep(Duration::from_millis(1));
         }
     }
-    fn pump_interval(&self) -> Option<Duration> {
+    /// How long the worker may wait for an event: until the next check of a
+    /// live session, no later than its lease ends. None without one, when only
+    /// the sound server or a command gives the worker something to do.
+    fn wait_limit(&self) -> Option<Duration> {
+        let session = self.session.as_ref()?;
         let status = self.pulse.as_ref()?.status();
-        let live = self.session.as_ref().is_some_and(|session| {
-            !status.stopped
-                || (session.failure.is_none() && session.delivery.acknowledged() != status.blocks)
-        });
-        Some(if live { LIVE_PUMP } else { IDLE_PUMP })
+        let drained = session.delivery.acknowledged() == status.blocks;
+        if status.stopped && (session.failure.is_some() || drained) {
+            return None;
+        }
+        // A lease that ended is a failure the last tick found already.
+        let lease = if session.failure.is_none() {
+            LEASE.saturating_sub(session.lease.elapsed())
+        } else {
+            LIVE_CHECK
+        };
+        Some(lease.min(LIVE_CHECK))
     }
     fn next_command(
-        &self,
+        &mut self,
         incoming: &Receiver<Envelope>,
+        wake: &File,
     ) -> Result<Envelope, mpsc::RecvTimeoutError> {
-        match self.pump_interval() {
-            // A connected backend still needs event pumping and lease checks.
-            Some(interval) => incoming.recv_timeout(interval),
-            // With no backend, tick has no work. Wake for a command or channel
-            // disconnection instead of polling 200 times per second while idle.
-            None => incoming
+        let limit = self.wait_limit();
+        let Some(pulse) = self.pulse.as_mut() else {
+            return incoming
                 .recv()
-                .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected);
+        };
+        // A command is sent before its wake-up is, so one that this misses
+        // ends the wait.
+        match incoming.try_recv() {
+            Ok(envelope) => Ok(envelope),
+            Err(mpsc::TryRecvError::Disconnected) => Err(mpsc::RecvTimeoutError::Disconnected),
+            Err(mpsc::TryRecvError::Empty) => {
+                if pulse.wait(wake, limit) {
+                    Err(mpsc::RecvTimeoutError::Timeout)
+                } else {
+                    incoming.recv_timeout(LIVE_CHECK)
+                }
+            }
         }
     }
     fn tick(&mut self) {
@@ -665,11 +720,11 @@ impl<B: CaptureBackend> Worker<B> {
         }
     }
 }
-fn worker(incoming: Receiver<Envelope>) {
+fn worker(incoming: Receiver<Envelope>, wake: &File) {
     let mut state = Worker::<Pulse>::new();
     loop {
         state.tick();
-        match state.next_command(&incoming) {
+        match state.next_command(&incoming, wake) {
             Ok(envelope) => {
                 let shutdown = matches!(envelope.request, Request::Shutdown);
                 let result = state.dispatch(envelope.request, envelope.deadline);

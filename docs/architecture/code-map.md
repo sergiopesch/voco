@@ -65,7 +65,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `process_runner.rs` — Bounded helper processes: timeouts, output limits and reaping.
 - `digest_hex.rs` — Lowercase hex for SHA-256 digests.
 - `native_capture_commands.rs` — Chooses the recorder: VOCO's own on Wayland, and on X11 where the sound server's sources carry PipeWire's serial, asked once at startup; otherwise the window's. Tauri commands for native capture and for the label of the system's default microphone, callable only from VOCO's main page.
-- `native_capture/mod.rs` — Native capture manager: the capture worker, the 5 ms pump, the 5-second drain lease and retained audio.
+- `native_capture/mod.rs` — Native capture manager: the capture worker and its one wait for the sound server and commands, the 5-second drain lease and retained audio.
 - `native_capture/pulse.rs` — Rust side of the libpulse shim; libpulse types stay in C. Reads the system's default source, and whether the server's sources carry PipeWire's serial, each on a connection of its own.
 - `native_capture/protocol.rs` — Packets and acknowledgements between native capture and the renderer.
 - `native_capture/audit.rs` — Opt-in, one-shot capture audit for debugging.

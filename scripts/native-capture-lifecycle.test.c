@@ -90,7 +90,17 @@ static const char *lookup_name;
 static unsigned lookup_dispatches, lookup_disconnects, lookup_unrefs, lookup_waited_ms;
 static int lookup_longest_wait;
 pa_mainloop *pa_mainloop_new(void) { lookup_loop.freed=0; return &lookup_loop; }
-pa_mainloop_api *pa_mainloop_get_api(pa_mainloop *m) { assert(m==&lookup_loop); return NULL; }
+/* A capture's own loop, which the worker waits in: what it waits on and for how long. */
+static pa_mainloop_api wait_api;
+static struct pa_mainloop *wait_loop;
+static pa_io_event_cb_t wait_woken;
+static int wait_fd, wait_timeout, wait_failing;
+static unsigned wait_steps;
+static pa_io_event *wait_io_new(pa_mainloop_api *api,int fd,pa_io_event_flags_t events,pa_io_event_cb_t cb,void *data) {
+    assert(api==&wait_api && events==PA_IO_EVENT_INPUT && !data && !wait_woken); wait_fd=fd; wait_woken=cb; return (pa_io_event *)&wait_api;
+}
+static int wait_step(int step) { assert(wait_steps++==(unsigned)step); return wait_failing==step?-1:0; }
+pa_mainloop_api *pa_mainloop_get_api(pa_mainloop *m) { if(m==wait_loop)return &wait_api; assert(m==&lookup_loop); return NULL; }
 void pa_mainloop_free(pa_mainloop *m) { assert(m==&lookup_loop && !m->freed); m->freed++; }
 pa_context *pa_context_new(pa_mainloop_api *api,const char *name) {
     assert(!api && !strcmp(name,"VOCO")); context.state=PA_CONTEXT_UNCONNECTED; lookup_running=true; return &context;
@@ -104,14 +114,18 @@ int pa_context_connect(pa_context *c,const char *server,pa_context_flags_t flags
 void pa_context_disconnect(pa_context *c) { assert(c==&context && !lookup_state_cb); lookup_disconnects++; }
 void pa_context_unref(pa_context *c) { assert(c==&context && lookup_disconnects==1); lookup_unrefs++; lookup_running=false; }
 int pa_mainloop_prepare(pa_mainloop *m,int timeout) {
-    assert(m==&lookup_loop && timeout>0 && timeout<=VC_LOOKUP_MS);
+    if(m==wait_loop) { wait_timeout=timeout; wait_steps=0; return wait_step(0); }
+    /* libpulse's timeout is in microseconds. */
+    assert(m==&lookup_loop && timeout>0 && timeout<=VC_LOOKUP_MS*1000 && timeout%1000==0);
+    timeout/=1000;
     if(timeout>lookup_longest_wait)lookup_longest_wait=timeout;
     /* A server that says nothing keeps the poll waiting its whole timeout. */
     if(lookup_script==LOOKUP_SILENT) { fake_ms+=(uint64_t)timeout; lookup_waited_ms+=(unsigned)timeout; }
     return 0;
 }
-int pa_mainloop_poll(pa_mainloop *m) { assert(m==&lookup_loop); return 0; }
+int pa_mainloop_poll(pa_mainloop *m) { if(m==wait_loop)return wait_step(1); assert(m==&lookup_loop); return 0; }
 int pa_mainloop_dispatch(pa_mainloop *m) {
+    if(m==wait_loop)return wait_step(2);
     assert(m==&lookup_loop && lookup_state_cb);
     if(lookup_script==LOOKUP_SILENT)return 0;
     if(!lookup_dispatches++) {
@@ -422,6 +436,18 @@ static void bounded_pump(void) {
     p=fresh();iterate_error=true;vc_tick(p);assert(iterate_calls==1&&!strcmp(p->status.error,"mainloop-failed")&&p->stopping);free(p);
     puts("{\"case\":\"bounded-pump\",\"cases\":5,\"maximumDispatches\":64,\"maximumPumpMs\":2}");
 }
+/* The worker waits for the sound server and for its wake-up in one poll, for
+ * as long as it says, and hears of a wait that failed. */
+static void worker_wait(void) {
+    struct pa_mainloop loop={0};
+    wait_loop=&loop; wait_api.io_new=wait_io_new; wait_failing=-1;
+    vc_pulse *p=fresh(); p->loop=&loop;
+    assert(vc_wait(p,7,100)==0 && wait_timeout==100000 && wait_steps==3 && wait_fd==7 && wait_woken);
+    assert(vc_wait(p,7,-1)==0 && wait_timeout==-1 && wait_steps==3);
+    for(wait_failing=0;wait_failing<3;wait_failing++)assert(vc_wait(p,7,0)==-1 && wait_steps==(unsigned)wait_failing+1);
+    free(p); wait_loop=NULL;
+    puts("{\"case\":\"worker-wait\",\"cases\":5}");
+}
 static int look_up(enum lookup_script script,const char *name,char *out,size_t size) {
     memset(ops,0,sizeof ops); nops=0; reject_operation=false; fake_ms=10000;
     lookup_script=script; lookup_name=name; lookup_state_cb=NULL; lookup_info_cb=NULL;
@@ -506,8 +532,9 @@ int main(void) {
     split_edge();capacity_edge();highwater_edge();wrap_edge();reuse_edge();ceiling_edge();terminal_tail_edge();occupancy_profile(56);occupancy_profile(63);
     duration_integrity();
     bounded_pump();
+    worker_wait();
     default_lookup_cases();
     record_targets();
     rejected_streams();
-    puts("{\"passed\":true,\"cases\":100,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
+    puts("{\"passed\":true,\"cases\":105,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
 }

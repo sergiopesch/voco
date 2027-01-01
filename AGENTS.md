@@ -311,6 +311,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   three seconds further behind. After Stop, what waited has as long as it took to
   say, so VOCO never types on for minutes.
 - Native Pulse ticks drain ready transport events within bounded work and time.
+  Between ticks the capture worker waits in Pulse's own poll, which a command
+  ends through an eventfd written after the command is sent; don't give it a
+  timer back. A live session's wait is at most 100 ms, and ends with its lease.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;
   healthy local ACKs alone don't prove source continuity.

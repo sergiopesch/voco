@@ -2,7 +2,10 @@ use super::protocol::{Block, Source, BATCH_BLOCKS, BLOCK_BYTES};
 use super::CaptureBackend;
 use std::{
     ffi::{c_char, c_int, CString},
+    fs::File,
+    os::fd::AsRawFd,
     ptr::NonNull,
+    time::Duration,
 };
 
 #[repr(C)]
@@ -50,6 +53,7 @@ unsafe extern "C" {
     fn vc_default_name(socket: *const c_char, out: *mut c_char, size: usize) -> c_int;
     fn vc_begin(p: *mut std::ffi::c_void, source: *const RawSource) -> c_int;
     fn vc_tick(p: *mut std::ffi::c_void);
+    fn vc_wait(p: *mut std::ffi::c_void, wake_fd: c_int, limit_ms: c_int) -> c_int;
     fn vc_stop(p: *mut std::ffi::c_void);
     fn vc_cancel(p: *mut std::ffi::c_void);
     fn vc_get_status(p: *mut std::ffi::c_void, out: *mut RawStatus);
@@ -209,6 +213,11 @@ impl CaptureBackend for Pulse {
     }
     fn tick(&mut self) {
         unsafe { vc_tick(self.ptr.as_ptr()) }
+    }
+    fn wait(&mut self, wake: &File, limit: Option<Duration>) -> bool {
+        // Rounded up, so that a limit has passed when its wait ends.
+        let limit = limit.map_or(-1, |limit| limit.as_millis().min(60_000) as c_int + 1);
+        unsafe { vc_wait(self.ptr.as_ptr(), wake.as_raw_fd(), limit) == 0 }
     }
     fn stop(&mut self) {
         unsafe { vc_stop(self.ptr.as_ptr()) }
@@ -385,6 +394,42 @@ mod identity_tests {
         assert_eq!(default_label("speakers.monitor", sources()), None);
         assert_eq!(default_label("gone", sources()), None);
         assert_eq!(default_label("", sources()), None);
+    }
+
+    /// With libpulse's own main loop, whose connection fails at once.
+    #[test]
+    fn a_wait_ends_at_its_limit_or_at_a_wake_up_and_not_before() {
+        use std::{io::Write, os::fd::FromRawFd, time::Instant};
+        let socket = CString::new("unix:/nonexistent/voco-test").unwrap();
+        let mut pulse = Pulse {
+            ptr: NonNull::new(unsafe { vc_new(socket.as_ptr()) }).unwrap(),
+            catalog: None,
+        };
+        let eventfd = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+        assert!(eventfd >= 0);
+        let wake = unsafe { File::from_raw_fd(eventfd) };
+        // Whatever the failed connection left to do is done first.
+        for _ in 0..3 {
+            pulse.tick();
+            assert!(pulse.wait(&wake, Some(Duration::ZERO)));
+        }
+        let started = Instant::now();
+        assert!(pulse.wait(&wake, Some(Duration::from_millis(80))));
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(80) && waited < Duration::from_secs(5));
+        let mut waker = wake.try_clone().unwrap();
+        let sender = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(80));
+            waker.write_all(&1u64.to_ne_bytes()).unwrap();
+        });
+        let started = Instant::now();
+        assert!(pulse.wait(&wake, None));
+        assert!(started.elapsed() >= Duration::from_millis(40));
+        sender.join().unwrap();
+        // One wake-up ends one wait.
+        let started = Instant::now();
+        assert!(pulse.wait(&wake, Some(Duration::from_millis(40))));
+        assert!(started.elapsed() >= Duration::from_millis(40));
     }
 
     #[test]

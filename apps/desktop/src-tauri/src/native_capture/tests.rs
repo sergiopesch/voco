@@ -96,6 +96,19 @@ impl CaptureBackend for Fake {
         }
     }
     fn tick(&mut self) {}
+    fn wait(&mut self, wake: &File, limit: Option<Duration>) -> bool {
+        use std::{io::Read, os::fd::AsRawFd};
+        let mut wanted = libc::pollfd {
+            fd: wake.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let limit = limit.map_or(-1, |limit| limit.as_millis() as i32 + 1);
+        if unsafe { libc::poll(&mut wanted, 1, limit) } > 0 {
+            let _ = (&*wake).read(&mut [0; 8]);
+        }
+        true
+    }
     fn stop(&mut self) {
         self.stopped = true;
         self.status.stopped = true;
@@ -866,59 +879,79 @@ fn delivered_stop_finishes_the_audit_once_as_complete() {
     assert!(receive.try_recv().is_err());
 }
 
-#[test]
-fn disconnected_backend_waits_for_commands_without_poll_timeouts() {
-    let worker = Worker::<Fake>::new();
-    let (send, incoming) = mpsc::sync_channel(1);
+/// Every look for a command until one sent after a while arrives, the last
+/// being the one that found it.
+fn looks_until_a_command(worker: &mut Worker<Fake>) -> usize {
+    let (commands, incoming) = mpsc::sync_channel(1);
+    let wake = Wake::new().unwrap();
+    let woken = wake.0.clone();
     let sender = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(30));
+        thread::sleep(Duration::from_millis(600));
         let (reply, _) = mpsc::sync_channel(1);
-        send.send(Envelope {
-            deadline: Instant::now() + CALL_TIMEOUT,
-            request: Request::List,
-            reply,
-        })
-        .unwrap();
+        commands
+            .send(Envelope {
+                deadline: Instant::now() + CALL_TIMEOUT,
+                request: Request::List,
+                reply,
+            })
+            .unwrap();
+        wake.wake();
+        thread::sleep(Duration::from_millis(100));
+        // Dropping both is how a service that went away ends its worker.
+        drop((commands, wake));
     });
-    assert!(matches!(
-        worker.next_command(&incoming).unwrap().request,
-        Request::List
-    ));
+    let mut looks = 0;
+    loop {
+        worker.tick();
+        looks += 1;
+        match worker.next_command(&incoming, &woken) {
+            Ok(envelope) => {
+                assert!(matches!(envelope.request, Request::List));
+                break;
+            }
+            Err(error) => assert!(matches!(error, mpsc::RecvTimeoutError::Timeout)),
+        }
+    }
+    loop {
+        worker.tick();
+        match worker.next_command(&incoming, &woken) {
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Ok(_) => panic!("No second command was sent"),
+        }
+    }
     sender.join().unwrap();
-    assert!(matches!(
-        worker.next_command(&incoming),
-        Err(mpsc::RecvTimeoutError::Disconnected)
-    ));
+    looks
 }
 
 #[test]
-fn pump_interval_is_fast_only_while_a_session_captures_or_drains() {
-    assert_eq!(Worker::<Fake>::new().pump_interval(), None);
+fn an_idle_worker_wakes_only_for_a_command() {
+    assert_eq!(looks_until_a_command(&mut Worker::new()), 1, "no backend");
     let mut worker = active();
-    assert_eq!(worker.pump_interval(), Some(LIVE_PUMP), "live capture");
-    worker.handle(drain(0)).unwrap();
-    worker.pulse.as_mut().unwrap().status.stopped = true;
-    assert_eq!(
-        worker.pump_interval(),
-        Some(LIVE_PUMP),
-        "stopped with blocks still to deliver"
-    );
-    worker.handle(drain(2)).unwrap();
-    assert_eq!(
-        worker.pump_interval(),
-        Some(IDLE_PUMP),
-        "stopped and acknowledged"
-    );
     worker.session = None;
-    assert_eq!(worker.pump_interval(), Some(IDLE_PUMP), "no session");
+    assert!(looks_until_a_command(&mut worker) <= 2, "no session");
+    let mut worker = active();
+    worker.handle(Request::Stop(identity())).unwrap();
+    worker.handle(drain(0)).unwrap();
+    worker.handle(drain(2)).unwrap();
+    assert!(looks_until_a_command(&mut worker) <= 2, "stopped and read");
 }
 
 #[test]
-fn connected_backend_keeps_periodic_pump_and_lease_checks() {
-    let worker = active();
-    let (_send, incoming) = mpsc::sync_channel(1);
-    assert!(matches!(
-        worker.next_command(&incoming),
-        Err(mpsc::RecvTimeoutError::Timeout)
-    ));
+fn a_live_session_is_checked_often_and_when_its_lease_ends() {
+    assert_eq!(Worker::<Fake>::new().wait_limit(), None, "no backend");
+    let mut worker = active();
+    assert_eq!(worker.wait_limit(), Some(LIVE_CHECK), "live capture");
+    worker.handle(drain(0)).unwrap();
+    worker.pulse.as_mut().unwrap().stop();
+    assert_eq!(worker.wait_limit(), Some(LIVE_CHECK), "blocks to deliver");
+    worker.session.as_mut().unwrap().lease = Instant::now() - (LEASE - LIVE_CHECK / 2);
+    assert!(
+        worker.wait_limit().unwrap() <= LIVE_CHECK / 2,
+        "the lease ends first"
+    );
+    worker.session.as_mut().unwrap().lease = Instant::now() - LEASE;
+    worker.tick();
+    assert!(worker.session.as_ref().unwrap().failure.is_some());
+    assert_eq!(worker.wait_limit(), None, "abandoned and stopped");
 }
