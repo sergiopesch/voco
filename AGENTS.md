@@ -1381,10 +1381,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   VOCO. Ask the package database whether this run installed exactly this release,
   and where it did, go on and say that something else failed.
   Ctrl+C ends the installer with 130 there too, as its page says, and it says
-  whether VOCO is installed. APT and DNF end then as at any error, and sudo can
-  keep the press from the installer, so a fixed root wrapper notes it. Under
-  sudo-rs's progress display only APT itself gets the press, so it stays without
-  the wrapper, and the installer hears the press itself.
+  whether VOCO is installed. APT and DNF end then as at any error, or finish as if
+  nothing had happened, and sudo can keep the press from the installer, so a fixed
+  root wrapper notes it in every run, with the progress display or without. Where
+  sudo-rs runs APT for a pipe, as behind the display, only APT itself gets the
+  press, so it stays without the wrapper, and the installer hears the press itself.
+  A sudo policy that permits only APT or DNF keeps the plain command.
   Ask for a password (`sudo -v`) only where sudo wants one for what runs next: `-v`
   asks an account that one of its rules lets in without, as a cloud image's has,
   if another of its rules wants one.

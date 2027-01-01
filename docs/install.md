@@ -68,7 +68,7 @@ logo symbol.
 | 0 | VOCO is installed and desktop input works. As root, over SSH or on a text console, desktop input isn't checked. |
 | 1 | The installer stopped. It prints the reason and, when it keeps one, the path of a private log. |
 | 2 | VOCO is installed, but desktop input needs one more step. |
-| 130 or 143 | The installer was stopped: 130 by Ctrl+C, 143 by a termination signal, as `kill` sends. Stopped while APT or DNF works, it says whether VOCO is installed already. Run it again. |
+| 130 or 143 | The installer was stopped: 130 by Ctrl+C, 143 by a termination signal, as `kill` sends. Stopped while APT or DNF works, it says whether VOCO is installed already. Run it again. Where `sudo` lets your account run only APT or DNF, or asks for no password only for them, Ctrl+C may end just that command. |
 
 After status 2, fix the problem the installer names until
 `voco --check-desktop-input` passes. On Wayland it's usually

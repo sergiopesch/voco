@@ -1238,11 +1238,14 @@ voco_wait_for_rpm() {
 }
 
 # A script for sudo's shell that runs COMMAND, and ends with 130 if Ctrl+C was
-# pressed meanwhile: APT and DNF end then as at any error, and a sudo that gives
-# them a terminal of their own keeps the press from this shell.
+# pressed meanwhile: APT and DNF end then as at any error, or even without one,
+# and a sudo that gives them a terminal of their own keeps the press from this
+# shell.
 voco_noting_ctrl_c() {
   printf '%s' 'stopped=; trap "stopped=130" INT; ' "$1" '; result=$?; exit "${stopped:-$result}"'
 }
+
+voco_sudo_rs() { sudo --version 2>/dev/null | grep -q '^sudo-rs'; }
 
 # Whether sudo runs COMMAND now without a password. "sudo -n -v" says no for an
 # account with a rule of its own that needs none, as a cloud image's has, if
@@ -1258,6 +1261,23 @@ voco_get_permission() {
   voco_ui_release
   dim "VOCO · $(voco_system_name) needs your permission to install."
   sudo -v
+}
+
+# Runs APT or DNF as root in its own presentation, and notes Ctrl+C. Where a sudo
+# policy permits only that command, or wants a password only for anything else,
+# nothing notes the press. And where sudo-rs runs a command for a pipe, it passes
+# the press on to just the process it started, which must be APT or DNF itself
+# then, and this shell hears the press too.
+voco_run_as_root() {
+  local wrapper
+  wrapper=$(voco_noting_ctrl_c '"$@"')
+  voco_get_permission "$1" --version || return $?
+  if { [[ -t 0 && -t 1 && -t 2 ]] || ! voco_sudo_rs; } &&
+    sudo -n -l -- sh -c "$wrapper" voco "$@" >/dev/null 2>&1 && voco_sudo_is_free sh -c :; then
+    sudo sh -c "$wrapper" voco "$@"
+  else
+    sudo "$@"
+  fi
 }
 
 # Every APT run waits up to two minutes for another program's lock, such as an
@@ -1278,7 +1298,7 @@ voco_run_apt() {
   # is never a download/install of a framework just to display progress.
   if [[ "$VOCO_TERMINAL_MOTION" != true || ! -t 0 ]] || ! command -v python3 >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    voco_run_as_root apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   # sudo-rs, Ubuntu 26.04's sudo, runs a command whose output feeds a pipe in
@@ -1289,7 +1309,7 @@ voco_run_apt() {
   # keeps a configuration file someone changed. If APT fails, it runs again on
   # the terminal, where it can ask. Ctrl+C reaches this shell there, and only the
   # command sudo-rs started, so that is APT itself.
-  if sudo --version 2>/dev/null | grep -q '^sudo-rs'; then
+  if voco_sudo_rs; then
     sudo_rs=true
     wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 "$@"'
   fi
@@ -1298,7 +1318,7 @@ voco_run_apt() {
   # owners to broaden permissions just for presentation.
   if ! sudo -n -l -- sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" --allow-downgrades -- "$@" >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    voco_run_as_root apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   voco_ui_release
@@ -1330,7 +1350,7 @@ voco_run_apt() {
     dim 'VOCO · APT runs again here, where it can ask you.'
     # The first run may have unpacked VOCO, which changes what APT must do.
     voco_apt_action "$version"
-    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    voco_run_as_root apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     result=$?
   fi
   if (( result != 0 )); then
@@ -1341,21 +1361,13 @@ voco_run_apt() {
 }
 
 voco_run_dnf() {
-  local wrapper
-  wrapper=$(voco_noting_ctrl_c 'dnf "$@"')
   voco_ui_probe_settle
   # DNF keeps its own presentation, prompts included; VOCO only hands it a
   # clear terminal and says who is asking for the password.
   voco_ui_release
-  voco_get_permission dnf --version || return $?
   # "install" or "reinstall", then absolute paths only: DNF 5 refuses the "--"
-  # that would end the options. As with APT, a sudo policy may permit only dnf, or
-  # want a password for anything else.
-  if sudo -n -l -- sh -c "$wrapper" voco-dnf "$1" -y "${@:2}" >/dev/null 2>&1 && voco_sudo_is_free sh -c :; then
-    sudo sh -c "$wrapper" voco-dnf "$1" -y "${@:2}"
-  else
-    sudo dnf "$1" -y "${@:2}"
-  fi
+  # that would end the options.
+  voco_run_as_root dnf "$1" -y "${@:2}"
 }
 
 voco_apt_display() {

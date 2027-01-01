@@ -58,7 +58,7 @@ def at_terminal(command, env, when, then):
 SUDO = r'''#!/usr/bin/python3
 import os, pty, select, sys, termios, tty
 if sys.argv[1] in ('-n', '-v', '--version'):
-    sys.exit()
+    sys.exit(print(os.environ.get('FIXTURE_SUDO', '')) if sys.argv[1] == '--version' else 0)
 plain = [not os.isatty(fd) for fd in range(3)]
 kept = [os.dup(fd) for fd in range(3)]
 child, terminal = pty.fork()
@@ -87,7 +87,7 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
 class PackageStepTests(unittest.TestCase):
     """The installer's own install step, with stand-ins for sudo, APT and DNF."""
 
-    def install_step(self, manager, package_manager, press=None, rpm='', before=''):
+    def install_step(self, manager, package_manager, press=None, rpm='', before='', **extra):
         source = (ROOT / 'install').read_text()
         step = source[source.index('# ─── Install ──'):source.index('\nrm -rf "$VOCO_DOWNLOAD_DIR"')]
         with tempfile.TemporaryDirectory() as folder:
@@ -110,20 +110,27 @@ voco_ui_init
 printf 'SETUP GOES ON\\n'
 '''
             (Path(folder) / '.rpm.lock').touch()
-            env = fixture.art_env(folder, COLORTERM='', PATH=folder + ':' + os.environ['PATH'])
+            env = fixture.art_env(folder, COLORTERM='', PATH=folder + ':' + os.environ['PATH'], **extra)
             code, output = fixture.terminal(['bash', '-c', PREFIX + body], env, reply=press)
             return code, fixture.visible(output.decode(errors='replace'))
 
     def test_ctrl_c_ends_with_130_and_says_whether_voco_is_installed(self):
-        for manager in ('apt', 'dnf'):
-            for installed in (False, True):
-                with self.subTest(manager=manager, installed=installed):
-                    # Stopped by Ctrl+C, APT and DNF end as at any other error.
+        # Stopped by Ctrl+C, APT and DNF end as at any other error, or finish their
+        # work as if nothing had happened.
+        for manager, route, extra in (
+                ('apt', 'display', {}), ('dnf', 'its own', {}), ('apt', 'plain', {'VOCO_INSTALL_PLAIN': '1'}),
+                # Under sudo-rs APT fails where it can't ask, and runs again.
+                ('apt', 'again', {'FIXTURE_SUDO': 'sudo-rs 0.2.13'})):
+            for installed, ends in ((False, 1), (True, 1), (True, 0)):
+                with self.subTest(manager=manager, route=route, installed=installed, ends=ends):
                     code, output = self.install_step(
-                        manager, ('touch "$TMPDIR/installed"\n' if installed else '') +
-                        "trap 'exit 1' INT\necho 'INSTALLS NOW' >&2\nsleep 5 & wait\n", (b'INSTALLS NOW', b'\x03'))
+                        manager, ('[[ -t 0 ]] || exit 1\n' if route == 'again' else '') +
+                        ('touch "$TMPDIR/installed"\n' if installed else '') +
+                        f"trap 'exit {ends}' INT\necho 'INSTALLS NOW' >&2\nsleep 5 & wait\n",
+                        (b'INSTALLS NOW', b'\x03'), **extra)
                     self.assertEqual(code, 130, output)
                     self.assertNotIn('could not install', output)
+                    self.assertNotIn('APT also reported', output)
                     self.assertNotIn('SETUP GOES ON', output)
                     self.assertIn(f'VOCO {fixture.VERSION} is installed, but' if installed else
                                   f'Stopped before VOCO {fixture.VERSION} was completely installed.', output)
@@ -133,6 +140,7 @@ printf 'SETUP GOES ON\\n'
         # too, where another of its rules, such as its group's, wants one.
         sudo = r'''sudo() {
   case "$*" in
+    --version) echo "$IS" ;;
     "-n -v") [[ -n "$ASKED" ]] ;;
     -v) ASKED=yes; echo ASKS ;;
     "-n -l -- "*) [[ "$FREE$ASKED" ]] ;;
@@ -145,14 +153,17 @@ printf 'SETUP GOES ON\\n'
 ASKED=""
 '''
         for free in ('all', 'only APT and DNF', ''):
-            with self.subTest(free=free), tempfile.TemporaryDirectory() as folder:
-                run = subprocess.run(['bash', '-c', PREFIX + sudo + 'voco_run_dnf install /package'],
-                                     env=fixture.art_env(folder, FREE=free), stdin=subprocess.DEVNULL,
-                                     capture_output=True, text=True, timeout=10)
-                self.assertEqual(run.returncode, 0, run.stderr)
-                direct = free == 'only APT and DNF'
-                said = [line for line in run.stdout.splitlines() if line in ('ASKS', 'NOTES', 'RUNS')]
-                self.assertEqual(said, ([] if free else ['ASKS']) + ['RUNS' if direct else 'NOTES'], run.stdout)
+            for command in ('voco_run_apt 1 /package', 'voco_run_dnf install /package'):
+                # Where sudo-rs runs APT for a pipe, only APT may hear Ctrl+C.
+                for version in ('Sudo version 1.9.15p5', 'sudo-rs 0.2.13'):
+                    with self.subTest(free=free, command=command, sudo=version), tempfile.TemporaryDirectory() as folder:
+                        env = fixture.art_env(folder, FREE=free, IS=version, VOCO_INSTALL_PLAIN='1')
+                        run = subprocess.run(['bash', '-c', PREFIX + sudo + 'VOCO_DOWNLOAD_DIR="$TMPDIR"\n' + command],
+                                             env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        direct = free == 'only APT and DNF' or version.startswith('sudo-rs')
+                        said = [line for line in run.stdout.splitlines() if line in ('ASKS', 'NOTES', 'RUNS')]
+                        self.assertEqual(said, ([] if free else ['ASKS']) + ['RUNS' if direct else 'NOTES'], run.stdout)
 
     def test_fedora_says_that_it_waits_for_another_program(self):
         # rpm waits for another program's transaction, without a word and without
