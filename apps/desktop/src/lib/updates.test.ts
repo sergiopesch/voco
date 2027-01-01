@@ -151,7 +151,7 @@ describe("checkForUpdates", () => {
       currentVersion: "2026.0.4",
       channel: "stable",
     });
-    const assertion = expect(promise).rejects.toThrow("GitHub release lookup timed out.");
+    const assertion = expect(promise).rejects.toThrow("GitHub took too long to answer.");
 
     await vi.advanceTimersByTimeAsync(15_000);
 
@@ -175,17 +175,24 @@ describe("checkForUpdates", () => {
     await vi.advanceTimersByTimeAsync(14_000);
     expect(outcome).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(outcome).toHaveBeenCalledWith("GitHub release lookup timed out.");
+    expect(outcome).toHaveBeenCalledWith(expect.stringMatching(/^GitHub took too long to answer\./));
   });
 
-  it("reports an answer that isn't a release list as its own error, with no timer left", async () => {
+  it("says in plain words why a check failed and what to do, never the engine's", async () => {
     vi.useFakeTimers();
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>")));
-    await expect(checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" })).rejects.toThrow(SyntaxError);
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 403 })));
-    await expect(checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" }))
-      .rejects.toThrow("GitHub release lookup failed with status 403.");
-    expect(vi.getTimerCount()).toBe(0);
+    const reason = async (fetched: () => Promise<unknown>) => {
+      vi.stubGlobal("fetch", fetched);
+      return checkForUpdates({ currentVersion: "2026.0.4", channel: "stable" }).then(() => "", (error: Error) => error.message);
+    };
+    const connection = "Check your internet connection, and sign in if your Wi-Fi asks you to. Then check again.";
+    // WebKit's words without a connection, and for a sign-in page or an empty or cut answer.
+    expect(await reason(() => Promise.reject(new TypeError("Load failed")))).toBe(`VOCO couldn't reach GitHub. ${connection}`);
+    expect(await reason(async () => ({ ok: true, json: () => Promise.reject(new SyntaxError("The string did not match the expected pattern.")) })))
+      .toBe(`The answer VOCO got wasn't GitHub's list of releases. ${connection}`);
+    expect(await reason(async () => new Response("", { status: 403 })))
+      .toBe("GitHub refused the check (status 403), as it does when one network asks too often. Check again in an hour.");
+    expect(await reason(async () => new Response("", { status: 503 }))).toBe("GitHub couldn't answer (status 503). Check again later.");
+    expect(vi.getTimerCount()).toBe(0); // A check that failed leaves no time limit behind.
   });
 });
 

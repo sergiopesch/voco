@@ -32,6 +32,11 @@ try {
     await page.addInitScript(() => {
         window.config = { ...window.config, ...JSON.parse(new URLSearchParams(location.search).get('config') || '{}') };
         window.saves = [];
+        // Rust refuses a file with a shortcut VOCO can't use, but not to change another setting.
+        window.nativeHandlers.getConfig = ([toChange]) => {
+            if (window.config.hotkey === 'Banana' && !toChange) throw new Error('"Banana" isn\'t a shortcut VOCO can use.');
+            return { revision: 1, config: window.config };
+        };
         window.nativeHandlers.saveConfigPatch = ([patch]) => {
             if (window.failNextSave) {
                 window.failNextSave = false;
@@ -152,8 +157,12 @@ try {
     await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub'], myWordsHeard: [] });
     const siobhan = page.getByRole('list', { name: 'My words' }).getByRole('listitem').filter({ hasText: 'Siobhán' });
     await page.evaluate(() => { window.heardNext = 'Shivon.'; });
+    const meters = page.getByRole('meter', { name: 'Microphone signal' });
+    assert.equal(await meters.count(), 0, 'A screen reader finds no meter while nothing records');
     await page.getByRole('button', { name: 'Say it: Siobhán' }).click();
     await page.waitForFunction(() => window.store.getState().status === 'recording');
+    await siobhan.getByRole('meter', { name: 'Microphone signal' }).waitFor();
+    assert.equal(await meters.count(), 1, 'Only the word being said has one');
     assert.equal(await page.getByRole('button', { name: 'Say it: GitHub' }).isDisabled(), true, 'One check at a time');
     // The list the check started with stays as it is until the check ends.
     for (const name of ['Remove Siobhán', 'Remove GitHub', 'Add']) {
@@ -260,6 +269,35 @@ try {
     }
     assert.deepEqual(await entries(), ['Github', 'C++']);
     results.push({ case: 'a-list-written-by-hand', passed: true });
+
+    // The list can change in the file while the page shows it, as by hand. Each
+    // change made here goes into the list as it is then: what the file gained
+    // stays, and what it lost doesn't come back.
+    const inFile = (myWords, myWordsHeard = []) => page.evaluate(lists => { window.config = { ...window.config, ...lists }; }, { myWords, myWordsHeard });
+    const saved = () => page.evaluate(() => [window.config.myWords, window.config.myWordsHeard]);
+    const version = (heard, writes) => ({ heard, writes });
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Siobhán', 'GitHub', 'Málaga'], myWordsHeard: [version('Shivon', 'Siobhán')] });
+    await inFile(['Siobhán', 'Zoë', 'GitHub'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë')]);
+    await add('Kubernetes');
+    await page.waitForFunction(() => window.saves.length === 1);
+    assert.deepEqual(await saved(), [['Siobhán', 'Zoë', 'GitHub', 'Kubernetes'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë')]]);
+    assert.deepEqual(await entries(), ['Siobhán', 'Zoë', 'GitHub', 'Kubernetes'], 'The page shows what the file gained');
+    await inFile(['Siobhán', 'Zoë', 'GitHub', 'Kubernetes', 'Adaeze'], [version('Shivon', 'Siobhán'), version('Zoey', 'Zoë'), version('Shiv on', 'Siobhán')]);
+    await page.getByRole('button', { name: 'Forget “Zoey”' }).click();
+    await page.waitForFunction(() => window.saves.length === 2);
+    assert.deepEqual(await saved(), [['Siobhán', 'Zoë', 'GitHub', 'Kubernetes', 'Adaeze'], [version('Shivon', 'Siobhán'), version('Shiv on', 'Siobhán')]]);
+    // An entry takes the versions written for it meanwhile along.
+    await inFile(['Siobhán', 'GitHub', 'Kubernetes', 'Adaeze', 'Ezinne'], [version('Shivon', 'Siobhán'), version('Shiv on', 'Siobhán'), version('Shiv own', 'Siobhán')]);
+    await page.getByRole('button', { name: 'Remove Siobhán', exact: true }).click();
+    await page.waitForFunction(() => window.saves.length === 3);
+    assert.deepEqual(await saved(), [['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne'], []]);
+    // A shortcut VOCO can't use, written into the same file, stops no word.
+    await page.evaluate(() => { window.config = { ...window.config, hotkey: 'Banana' }; });
+    await inFile(['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne', 'Ifeoma']);
+    await add('Yam');
+    await page.waitForFunction(() => window.saves.length === 4, null, { timeout: 5000 });
+    assert.deepEqual(await saved(), [['GitHub', 'Kubernetes', 'Adaeze', 'Ezinne', 'Ifeoma', 'Yam'], []]);
+    results.push({ case: 'the-file-changes-while-the-page-shows-it', passed: true });
 
     // However long such a list is, the page shows no more than dictation can
     // use, and says so. Removing an entry brings the next one in.

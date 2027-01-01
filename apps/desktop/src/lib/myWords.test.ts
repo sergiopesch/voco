@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MY_WORDS_MAX_HEARD, MY_WORDS_MAX_TERMS, entryOf, heardVersion, judgeCheck, keptVersions, myWordProblem, myWordsKey,
-  termWords, tidyMyWord, versionsOf, withoutEntry,
+  termWords, tidyMyWord, versionsOf, withChange, withoutEntry,
 } from "@/lib/myWords";
 import type { HeardVersion } from "@/types";
 import cases from "../../../../tests/fixtures/mywords/entries.json";
@@ -232,5 +232,33 @@ describe("Taught versions", () => {
     expect(heardVersion("St. Ives")).toBeNull();
     expect(heardVersion("x".repeat(41))).toBeNull();
     expect(heardVersion("...")).toBeNull();
+  });
+});
+
+describe("a list that changed in the file while a page showed it", () => {
+  const siobhan = { heard: "Shivon", writes: "Siobhán" }, zoe = { heard: "Zoey", writes: "Zoë" };
+  const shown = { words: ["Siobhán", "GitHub"], heard: [siobhan] };
+
+  it("saves exactly what the page asks for when the file is as it was shown", () => {
+    const renamed = { words: ["Siobhán Kelly", "GitHub"], heard: [siobhan] };
+    expect(withChange(shown, renamed, shown)).toEqual(renamed);
+  });
+
+  it("keeps what the file gained, and brings nothing back that it lost", () => {
+    const saved = { words: ["Zoë", "Siobhán"], heard: [zoe, siobhan] };
+    expect(withChange(shown, { ...shown, words: [...shown.words, "Málaga"] }, saved))
+      .toEqual({ words: ["Zoë", "Siobhán", "Málaga"], heard: [zoe, siobhan] });
+    expect(withChange(shown, { ...shown, heard: [siobhan, { heard: "get hub", writes: "GitHub" }] }, saved).words).toEqual(["Zoë", "Siobhán"]);
+    expect(withChange(shown, { ...shown, heard: [] }, saved)).toEqual({ words: ["Zoë", "Siobhán"], heard: [zoe] });
+    // Saving what the page shows again changes nothing in the file.
+    expect(withChange(shown, shown, saved)).toEqual(saved);
+  });
+
+  it("takes an entry away with the versions the file gained for it, and only once", () => {
+    const saved = { words: ["Siobhán", "Siobhán", "Zoë"], heard: [siobhan, zoe, { heard: "Shiv on", writes: "Siobhán" }] };
+    const once = withChange(shown, { words: ["GitHub"], heard: [] }, saved);
+    expect(once.words).toEqual(["Siobhán", "Zoë"]);
+    expect(withChange(shown, { words: ["GitHub"], heard: [] }, { ...saved, words: ["Siobhán", "Zoë"] }))
+      .toEqual({ words: ["Zoë"], heard: [zoe] });
   });
 });
