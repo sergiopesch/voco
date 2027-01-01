@@ -319,6 +319,15 @@ try {
       results.push({engine:name,check:'shortcut cancel, focus restoration, capture and apply; Help disclosures and Updates',passed:true});
 
       await page.setViewportSize({width:420,height:380});
+      // Where the desktop shows no notifications, the popover says what one would have. Its picture makes room:
+      // Help and the microphone stay in the window.
+      const notice = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
+      await load('surface=popover&notice=' + encodeURIComponent(notice));
+      await page.getByText(notice, { exact: true }).waitFor();
+      await capture('popover-notice');
+      const reached = await page.getByRole('button', { name: 'Help', exact: true }).boundingBox();
+      assert.ok(reached.y + reached.height <= 380, `The popover's notice pushes Help out of the window: ${JSON.stringify(reached)}`);
+      results.push({ engine: name, check: 'a notice in the popover leaves Help in the window', passed: true });
       await load('surface=popover');
       await capture('popover-ready');
       assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight),true);
