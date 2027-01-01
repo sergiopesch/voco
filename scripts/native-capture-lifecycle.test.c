@@ -1,14 +1,15 @@
-/* Actual production callback bodies; Pulse transport and monotonic clock doubled. */
+/* Actual production callback bodies; Pulse transport and clocks doubled. */
 #define _POSIX_C_SOURCE 200809L
 #include <pulse/pulseaudio.h>
 #include <assert.h>
 #include <stdio.h>
 #include <time.h>
-static uint64_t fake_ms;
+static uint64_t fake_ms, fake_slept_ms=70000;
 static int test_clock_gettime(clockid_t id, struct timespec *t) {
-    assert(id == CLOCK_MONOTONIC);
-    t->tv_sec = (time_t)(fake_ms / 1000);
-    t->tv_nsec = (long)(fake_ms % 1000) * 1000000;
+    assert(id == CLOCK_MONOTONIC || id == CLOCK_BOOTTIME);
+    uint64_t ms = fake_ms + (id == CLOCK_BOOTTIME ? fake_slept_ms : 0);
+    t->tv_sec = (time_t)(ms / 1000);
+    t->tv_nsec = (long)(ms % 1000) * 1000000;
     return 0;
 }
 #define clock_gettime test_clock_gettime
@@ -156,7 +157,7 @@ static vc_pulse *fresh(void) {
     iterate_calls=iterate_ready=iterate_clock_step=0;iterate_error=false;
     context.state=PA_CONTEXT_READY;
     vc_pulse *p=calloc(1,sizeof *p); assert(p);
-    p->stream=&stream; p->context=&context; p->active=true; p->status.ready=1; p->ready_ms=fake_ms; p->selected.index=62; p->cookie=42;
+    p->stream=&stream; p->context=&context; p->active=true; p->status.ready=1; p->ready_ms=fake_ms; p->slept_ms=fake_slept_ms; p->selected.index=62; p->cookie=42;
     return p;
 }
 static void deliver(vc_pulse *p,unsigned value) {
@@ -439,6 +440,12 @@ static void duration_integrity(void) {
     assert(!strcmp(p->status.error,"capture-duration-deficit"));free(p);
     puts("{\"case\":\"duration-integrity\",\"cases\":10,\"materialLossGuard\":true,\"clockDriftAllowancePercent\":1}");
 }
+/* A computer that slept has as much audio missing as a busy one. */
+static void sleep_case(void) {
+    vc_pulse *p=fresh();p->status.ready=0;p->slept_ms=0;uncork_cb(&stream,1,p);deliver(p,1);
+    fake_slept_ms+=15000;check_duration_integrity(p,fake_ms);assert(!p->status.error[0]);
+    fake_ms+=2000;check_duration_integrity(p,fake_ms);assert(!strcmp(p->status.error,"computer-slept"));free(p);
+}
 static void bounded_pump(void) {
     vc_pulse*p=fresh();vc_tick(p);assert(iterate_calls==1);free(p);
     p=fresh();iterate_ready=7;vc_tick(p);assert(iterate_calls==8&&!iterate_ready);free(p);
@@ -543,10 +550,11 @@ int main(void) {
     for(unsigned d=0;d<4;d++)for(unsigned pattern=0;pattern<4;pattern++)for(unsigned publication=0;publication<3;publication++)profile(durations[d],pattern,publication);
     split_edge();capacity_edge();highwater_edge();wrap_edge();reuse_edge();ceiling_edge();terminal_tail_edge();occupancy_profile(56);occupancy_profile(63);
     duration_integrity();
+    sleep_case();
     bounded_pump();
     worker_wait();
     default_lookup_cases();
     record_targets();
     rejected_streams();
-    puts("{\"passed\":true,\"cases\":107,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
+    puts("{\"passed\":true,\"cases\":108,\"actualProductionCallbacks\":true,\"pulseTransportMocked\":true,\"deviceConnections\":0}");return 0;
 }

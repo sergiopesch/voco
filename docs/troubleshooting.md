@@ -329,6 +329,7 @@ it can't trust the rest of the recording:
 | The microphone disconnected or stopped sending audio | Check the connection and your sound settings. |
 | Your system paused the microphone, or muted it where VOCO's window records | Check your sound settings, then start again. |
 | Some of the microphone's audio was lost | Start again. If it happens again, close busy programs. |
+| Your computer went to sleep without locking its screen | Start again. |
 | VOCO can't reach your system's sound server, which stopped or restarted | Start again in a moment. If that doesn't help, sign out and back in. |
 | Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or in the snap, one can still slow it too much. |
 | Recognition revised words it had already given | Start again. |

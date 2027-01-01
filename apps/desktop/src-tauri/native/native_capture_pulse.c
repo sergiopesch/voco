@@ -26,17 +26,24 @@ struct vc_pulse  {
     struct vc_slot slots[VC_SLOTS];
     uint64_t produced, consumed, exposed_through;
     uint64_t started_ms, stop_ms;
-    uint64_t ready_ms, first_pcm_ms, first_pcm_frames, source_fragment_ms;
+    uint64_t ready_ms, slept_ms, first_pcm_ms, first_pcm_frames, source_fragment_ms;
     uint32_t cookie;
     bool context_ready, subscribed, listing, list_done, server_done, selected_verified;
     bool pipewire;
     bool starting, stopping, active, recheck, server_recheck;
     bool first_pcm_received;
 };
-static uint64_t now_ms(void)  {
+static uint64_t clock_ms(clockid_t clock)  {
     struct timespec t;
-    if (clock_gettime(CLOCK_MONOTONIC,&t)) return 0;
+    if (clock_gettime(clock,&t)) return 0;
     return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;
+}
+static uint64_t now_ms(void)  {
+    return clock_ms(CLOCK_MONOTONIC);
+}
+/* Only CLOCK_BOOTTIME runs on while the computer sleeps. */
+static uint64_t slept_ms(void)  {
+    return clock_ms(CLOCK_BOOTTIME)-now_ms();
 }
 static bool copy_text(char *dst,size_t cap,const char *src)  {
     if(!src || strlen(src)>=cap)return false;
@@ -53,7 +60,8 @@ static void reset_duration_integrity(vc_pulse *p) {
 /* Pulse recording overflow has no client callback and its queue indices omit
  * discarded input. This catches material loss, not individual missing samples:
  * allow one second of scheduling jitter, one negotiated fragment, and 1% clock
- * drift. Anchor once at first PCM, excluding initial source wake-up latency. */
+ * drift. Anchor once at first PCM, excluding initial source wake-up latency.
+ * A sleep stops the sources before the clock, and they start again after it. */
 static void check_duration_integrity(vc_pulse *p,uint64_t current_ms) {
     if(!p->active||!p->status.ready||p->status.error[0]||p->status.limit_reached)return;
     uint64_t end_ms=p->stopping&&p->stop_ms<current_ms?p->stop_ms:current_ms;
@@ -65,7 +73,8 @@ static void check_duration_integrity(vc_pulse *p,uint64_t current_ms) {
     uint64_t elapsed_ms=end_ms-p->first_pcm_ms;
     uint64_t received_ms=(p->status.frames-p->first_pcm_frames)*1000/44100;
     uint64_t allowance_ms=1000+p->source_fragment_ms+elapsed_ms/100;
-    if(elapsed_ms>received_ms&&elapsed_ms-received_ms>allowance_ms)fail(p,"capture-duration-deficit");
+    if(elapsed_ms>received_ms&&elapsed_ms-received_ms>allowance_ms)
+        fail(p,slept_ms()>p->slept_ms+500?"computer-slept":"capture-duration-deficit");
 }
 /* References are retained until completion or explicit cancellation. Pulse's
  * operation.h guarantees cancellation suppresses future client callbacks. */
@@ -232,6 +241,7 @@ static void uncork_cb(pa_stream*s,int success,void*data) {
     }
     p->status.ready=1;
     p->ready_ms=now_ms();
+    p->slept_ms=slept_ms();
     p->starting=false;
 }
 static bool matches(vc_pulse*p,const pa_source_info*i) {
