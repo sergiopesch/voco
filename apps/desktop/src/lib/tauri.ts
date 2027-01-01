@@ -243,6 +243,12 @@ export async function traceHotkeyEvent(
   return invoke("trace_frontend_hotkey_event", { event, fields });
 }
 
+/** Puts a failure in VOCO's log in the words the recorder, the speech worker or
+ * the browser engine has for it. Never pass it dictated text. */
+export async function logDictationFailure(reason: string): Promise<void> {
+  return invoke("log_dictation_failure", { reason });
+}
+
 /** Which opt-in logs are recording. Rust drops dictation traces and quality
  * records unless one is, so the renderer need not send them. */
 export async function getDiagnosticLogging(): Promise<{ trace: boolean; performance: boolean }> {

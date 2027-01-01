@@ -26,7 +26,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `paste_keymap.rs` — Which Shift key makes Shift+Insert in a keymap, if either does, asked of libxkbcommon, and which lock keys are on, from the keyboards' lights.
 - `kwin_keystate.rs` — The modifiers KWin says are held, from one object of `org_kde_kwin_keystate` and a thread that keeps its last state.
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.
-- `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the held modifiers, once more just before Insert.
+- `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the XTEST keyboard's keymap, for a Shift key that only holds Shift, and the held modifiers, once more just before Insert. The server keeps XTEST keys down after their program ends, so VOCO's exits let a paste finish, and its start releases what a killed VOCO left down.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
 - `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. Hidden and still mapped there, the window gives the keyboard back each time it gets it, after a dictation if one runs: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone.
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
@@ -166,7 +166,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `browserStreamDelivery.test.ts` — Browser delivery and Stop.
 - `crashRecovery.ts` — `CrashJournal` and the Review commands.
 - `crashRecovery.test.ts` — Journal updates and failures.
-- `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit, error text helpers and the sentence for each failure of native capture.
+- `plainFailure.ts` — What the person reads for each failure of the microphone or of recognition that has only an internal name.
+- `plainFailure.test.ts` — Every failure the C shim names has plain words.
+- `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit and error text helpers.
 - `dictationRecovery.test.ts` — Recovery helpers.
 - `dictationSession.ts` — Session state machine, with a queued Stop and a queued next start.
 - `dictationSession.test.ts` — Session state machine.

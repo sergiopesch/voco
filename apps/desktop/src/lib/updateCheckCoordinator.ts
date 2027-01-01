@@ -187,7 +187,8 @@ export class UpdateCheckCoordinator {
       if (!this.isCurrent(request)) {
         return false;
       }
-      await this.dependencies.writeCachedState(request.channel, state);
+      // GitHub's answer stands even when it can't be kept, as on a full disk.
+      await this.dependencies.writeCachedState(request.channel, state).catch(() => {});
       return true;
     });
     this.cacheWriteQueue = write.then(

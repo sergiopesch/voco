@@ -254,8 +254,9 @@ a load restores them from that copy, unless a Reset by any version renamed the
 config after the copy was saved (a backup's name carries the time of its reset);
 that copy is then deleted.
 Restored taught versions that clash with the list are dropped, and only their
-count is logged. VOCO never overwrites a config it cannot read, nor repairs one
-from the copy: Settings shows a recovery panel, and only Reset renames the file
+count is logged. VOCO never overwrites a config it cannot read, nor a link in
+its place, even one that leads nowhere, nor repairs one from the copy: Settings
+shows a recovery panel, and only Reset renames the file
 to a `config.recovery-backup-*` copy before writing defaults. Reset also deletes
 `config.json.last` and the backups of earlier resets. The snap keeps its portal
 restore token beside the config, owner-only; Reset deletes it and removes
@@ -318,11 +319,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   before it says the microphone didn't start, and one whose answer comes too
   late as soon as it comes. One nobody drained for its 5 s lease gives way to
   the next start.
-- Native capture names its failures by codes, for the log. The person reads the
-  sentence `nativeCaptureProblem` (`dictationRecovery.ts`) has for each, which
-  says what happened and what to do: give a new code its sentence there.
 - Audio from the unverified ScriptProcessor fallback never enters automatic
   delivery.
+- The recorder's and the speech worker's codes and internal messages never
+  reach the person: the log keeps them, and `plainFailure.ts` says in plain
+  words what happened and what to do, as `told` in `speech_stream.rs` does for
+  the worker. A message that ends as a sentence does counts as written for a
+  person and is shown as it is, so end no code that way.
+  `plainFailure.test.ts` fails for a code of the C shim without words.
 - VOCO never recognizes audio a second time. A failed recording notifies and
   returns to idle; the voice test's "Test again" records anew. A desktop or
   browser dictation ends the moment recognition fails, without waiting for a
@@ -654,12 +658,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   other compositors still lose the paste a modifier lands in.
 - On X11 the keys go through the XTEST extension on VOCO's own connection to
   the X server (`x11_keyboard.rs`): one connection per process, opened by its
-  first use and dropped after an error. The server tells it unasked of each
-  change of the keyboard in use, so each use ends by dropping what came, which
-  the connection would keep for good. Never a helper program, which costs a
+  first use and dropped after an error. It uses XKB, or the server would tell it
+  unasked of each change of the keyboard in use, and the connection would keep
+  every such event for good. Never a helper program, which costs a
   program start for each paste and can read nothing between its keys. Each
   paste sends Shift, Insert and their releases, each answered by the server,
-  12 ms apart, never another key. It reads the server's modifiers once more
+  12 ms apart, never another key. The XTEST keyboard's keymap says which keys
+  those are, at each paste and check: the first that holds Shift and nothing
+  else under the locks that are on, since a layout option can make a Shift key
+  switch layouts or turn Caps Lock off, and one that types Insert under Shift.
+  Never ask the core keyboard for it: that one has the keymap of the keyboard
+  last typed on until VOCO's own Shift gives it the XTEST keyboard's, and an
+  option can be on the physical ones alone. With no such Shift key the check
+  refuses with the words the virtual keyboard uses on Cinnamon, and no key goes
+  out. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
   down under its Shift would make the paste another chord, so Shift comes back
   up alone and the paste is `no-mutation`, its text pending. A modifier that
@@ -667,10 +679,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
   nothing: `no-mutation`, and the paste check, which sends no key, refuses
   Start there. A key that fails after Shift went out is uncertain, and VOCO
-  then releases Shift and drops the connection. The server keeps a key down
-  after the client that pressed it has gone, so every exit first lets a
-  gesture in flight end, waiting at most 250 ms, and none begin after it
-  (`x11_keyboard::end`). A crash or a SIGKILL can still leave Shift down.
+  then releases Shift and drops the connection.
+- The X server keeps an XTEST key down after the program that pressed it ends:
+  VOCO's Shift would hold back every later paste, and its Insert would paste over
+  and over. So every exit, the app's and the signal thread's, calls
+  `x11_keyboard::end`, which lets a paste end, for 500 ms at most, and none begin
+  after it. Each paste notes its keycodes in the root window's
+  `_VOCO_PASTE_KEYS_DOWN` property, and the app, as it starts on X11, releases
+  those a killed VOCO left there. Only the app does that, since
+  `voco --check-desktop-input` may run beside a paste.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with
@@ -937,11 +954,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   remote-access icon has its own. A Stop that ends in a notification refuses it,
   and the notification says so (`refuseQueuedStart`): words copied to the
   clipboard, which the next dictation would replace, words kept in Review, which
-  can't open while VOCO dictates, and an interruption. Each asks the person to
-  see to their words first, and VOCO listening again would belie it. A Stop that
-  took more than 10 s refuses it as well (`QUEUED_START_LIMIT_MS`): behind speech
-  that waited for the speech model it can take about a minute, and the
-  microphone would open long after the press. The
+  can't open while VOCO dictates, an interruption, and a microphone that sent
+  only silence. Each asks the person to see to their words or their microphone
+  first, and VOCO listening again would belie it. A Stop that took more than 10 s
+  refuses it as well (`QUEUED_START_LIMIT_MS`): behind speech that waited for the
+  speech model it can take about a minute, and the microphone would open long
+  after the press. The
   Chromium extension's `Alt+Shift+V` takes no part: pressed while VOCO finishes,
   it only repeats its Stop, because a start there claims the field as its press
   finds it.
@@ -1017,24 +1035,44 @@ and the update check. [The snap](#the-snap) lists its rules.
   has that call and toggles once GTK's thread runs, so with the launch too one
   press toggled twice. A start, in GNOME's X11 session too, gives a shortcut
   that still has a command from an earlier VOCO (`earlier_commands`) this one,
-  and touches nothing else of it. GNOME runs the command for the press and again for each repeat while the
-  chord is held, about every 30 ms after the keyboard's repeat delay, and
-  reports no release of either key. A `Toggle` call is therefore told from a
-  press by GNOME's repeat timing: after a press, a call within 100 ms of one
-  repeat delay later is its first repeat
-  and one at once is the same press, which leaves that first repeat due from
-  the press itself, and so is each call that follows the last as closely: a
-  repeat that came outside its window reads as a press and toggles, and the
-  train behind it never toggles again; after a repeat, a call sooner than a
-  first repeat could come is the next. Any other is a press, and VOCO answers
-  the call whatever it did, so a repeat never falls back. That timing alone
-  can't tell a second press that comes about one repeat delay after the first.
+  and touches nothing else of it. GNOME runs the command for the press and again
+  for each repeat while the chord is held, about every 30 ms after the
+  keyboard's repeat delay, and reports no release of either key. A
+  `Toggle` call is therefore told from a press by GNOME's repeat timing: after a
+  press, one from 150 ms before to 250 ms after one repeat delay later is a
+  second press or a held chord's first repeat, and VOCO leaves it open. A chord
+  still held repeats again an interval later, so the call is a repeat when
+  another follows it, and otherwise a press, which toggles the repeat interval
+  plus 250 ms after it came, 280 ms by default, and sooner where a short repeat
+  delay would bring that press's own first repeat. A call at once after a press
+  is the same press, which leaves the first repeat due from the press itself,
+  and so is each call that follows the last as closely: a repeat that came
+  outside its window reads as a press and toggles, and the train behind it never
+  toggles again; after a repeat, a call sooner than a first repeat could come is
+  the next. Any other is a press, and VOCO answers the call whatever it did, so
+  a repeat never falls back. A press 0.4 to 0.6 s after the last once read as
+  its repeat and did nothing, so a microphone stayed open or a dictation didn't
+  start. With a repeat delay under 400 ms a call within 100 ms of that delay
+  after a press is its repeat at once, never left open: an ordinary press lasts
+  that long, and one let go right after its first repeat read as two, so it
+  stopped the dictation it had started. A second press that soon is rare, and
+  lost there. Three other errors remain, each rarer or milder than the one that
+  would replace it. With a longer delay, a chord let go within one interval of
+  its first repeat, held for 500 to 530 ms by default, reads as two presses. A
+  press that comes while the one before it is still open reads as a repeat, with
+  that one, and so does a press within 400 ms of a held chord's last repeat. And
+  on a computer so busy that a call comes later than all this allows, a held
+  chord can still toggle again.
   While a dictation's typing session is open, GNOME's keyboard connection says
   from GNOME 50 whether every modifier was up since the last call, and one
   that was makes the call a press whatever its timing: a dictation stopped
-  half a second after it started still stops. Where the keyboard doesn't
-  repeat, every call is a press: no repeat can come, and this route reports no
-  release that would end a held one. In the snap a `voco --toggle` within the
+  half a second after it started still stops. One that wasn't makes a call
+  within 100 ms of the first repeat's time that repeat, whatever the delay: a
+  press to stop held just past it starts no other dictation. Where the keyboard
+  doesn't repeat, every call is a press: no repeat can come, and this route
+  reports no release that would end a held one. The times are named in
+  `gnome_shortcut.rs`, with what they were measured from. In the snap a
+  `voco --toggle` within the
   keyboard's repeat delay plus 400 ms of the last one is a repeat and toggles
   nothing: each is a snap launch, so repeats arrive late and unevenly. VOCO
   reads GNOME's repeat setting at startup and follows its changes: a repeat
@@ -1089,10 +1127,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   nothing there: the popover shows no keys, and Help, the notice after Hide to
   tray and setup's last screen say to press the key they bind to `voco --toggle`
   (`keys` and `BOUND_KEY` in `shortcutPresentation.ts`, never the config's
-  hotkey). Sway and Hyprland have no keyboard settings, so wherever VOCO asks
-  for that binding there, it gives the lines
-  for the compositor's configuration, for each of the two files Hyprland reads
-  (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
+  hotkey). In an X11 session VOCO can grab any chord that is free, so Settings
+  always offers **Change shortcut** there, and until such a binding has reached
+  VOCO it says that something may hold the saved one. Sway and Hyprland have no
+  keyboard settings, so wherever VOCO asks for that binding there, it gives the
+  lines for the compositor's configuration, for each of the two files Hyprland
+  reads (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
   `shortcutPresentation.ts`, the lines of `docs/install.md`). Every such text
   gives all of a file's lines, the one with Shift included: a person who adds
   only the first can't stop a dictation with a press that lands while VOCO
@@ -1116,25 +1156,39 @@ and the update check. [The snap](#the-snap) lists its rules.
   are ignored, and unregistering removes them all. The full-app `super-key`
   case covers it with a stand-in that keeps Super the same way.
 - That grab names a key by its number, so on X11 the shortcut follows the
-  keyboard: it is the key that types its letter without Shift in the layout in
-  use, else in any of the keyboard's layouts, and the actor moves it there each
-  time the layout changes or another of its layouts comes into use
-  (`follow_keyboard` in the vendored global-hotkey). Found once, when VOCO
-  started, it stayed on the key that typed the letter then: with Dvorak set
-  afterwards, as a desktop's settings daemon does at login, the shortcut's own
-  key did nothing and typed its letter into the app, and the key marked with
-  the old letter toggled. Never look a letter up by its capital: a Turkish
-  keyboard has I on its ı key, not its i key, and Mongolian has X on its minus
-  key too. Settings refuses ı, whose capital the parser would read as the i
-  key; with Shift it types I, and no key event tells it from the i key of a US
-  keyboard. Where no layout has the letter or digit, as with Russian alone, it
-  is that letter's key on a US keyboard (`us_position`), which Settings records
-  by that name: refused there, no letter could be a shortcut. Never move it by
-  the core keyboard mapping's events alone: a client that uses XKB gets none
-  for a new keyboard. Flush the moved grabs before the actor waits again: left
-  in its buffer, the windows kept the key of the layout before while the root
-  had the new one, and in GNOME, which delivers through the windows, neither
-  key worked. The full-app `layout-change` case covers it.
+  keyboard: it is the key that types its letter or symbol in the layout in use
+  (`layout.rs` in the vendored global-hotkey), and of two such keys the one that
+  needs fewer modifiers: British types [ with AltGr+8 too. Where the layout in
+  use has no such key, as Russian has no X, it is the key of the keymap's first
+  layout that has one, and where none has, as with Russian alone, the letter's
+  or digit's place on a US keyboard, which is also the name Settings' recorder
+  gives it. Never look a letter up by its capital: a letter is the key that
+  types it without Shift, since a Turkish keyboard has I on its ı key, not its i
+  key, and Mongolian has X on its minus key too. A digit that takes AltGr
+  doesn't count either. Settings refuses ı, whose capital the parser would read
+  as the i key; with Shift it types I, and no key event tells it from the i key
+  of a US keyboard. Never take the first key that has the symbol anywhere in the
+  keymap: with US and French that was Q for Super+A.
+- The actor moves the shortcut at each change of layout or keymap
+  (`follow_layout`), which it hears of through XKB alone: the server sends no
+  MappingNotify to a client that uses XKB. Found once, when VOCO started, the
+  shortcut stayed on the key that typed the letter then: with Dvorak set
+  afterwards, as a desktop's settings daemon does at login, its own key did
+  nothing and typed its letter into the app. The actor takes the new key before
+  it gives up the old one: where another program holds the new one, for good or
+  until it has followed the change too, the shortcut stays on the old key, a
+  line in the log says so, and VOCO asks again after 250 ms and then twice as
+  long each time, up to a minute. Only then does the actor wake without an
+  event. Flush the moved grabs before it waits again: left in its buffer, the
+  windows kept the key of the layout before while the root had the new one, and
+  in GNOME, which delivers through the windows, neither key worked. The layout
+  is that of the keyboard the person last typed on (`typed_on`), never of the
+  XTEST keyboard, where VOCO's own paste keys come from: where the physical
+  keyboards alone had the layout, each paste moved the shortcut to its US key,
+  and a press to stop that landed in one was lost. A shortcut given up is given
+  up on the key it is on, never on the one that types it by then: that left the
+  key held, so it reached no app until VOCO quit. The X11 delivery suite's
+  layout case and the full-app `layout-change` case cover it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
@@ -1511,7 +1565,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictation and closes any portal session when it reads the origin locked or
   no longer active. Until `login-session-observe` is
   connected, both checks reject (`no-mutation`), on X11 as on Wayland, and
-  Start is refused with the `snap connect` remedy.
+  Start is refused with the `snap connect` remedy. AppArmor logs each read it
+  refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
+  every ten seconds, and at each check, whether the plug is back.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left

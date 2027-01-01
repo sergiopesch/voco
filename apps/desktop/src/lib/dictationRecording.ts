@@ -1,6 +1,7 @@
 import { CrashJournal, CrashJournalCleanupError } from "@/lib/crashRecovery";
 import {
   collectAudioSamplesRange,
+  holdsOnlySilence,
   type AudioCaptureBuffer,
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
@@ -13,7 +14,7 @@ import {
   type CaptureSelection,
 } from "@/lib/captureDescriptor";
 import { monitorCaptureHealth } from "@/lib/captureHealth";
-import { errorMessage,nativeCaptureProblem,sentence } from "@/lib/dictationRecovery";
+import { errorMessage,MAX_RECORDING_SECONDS,sentence } from "@/lib/dictationRecovery";
 import {
   consumeQueuedStop,
   dropQueuedStart,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/dictationSession";
 import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
+import { microphoneFailure,recognitionFailure,windowMicrophoneFailure } from "@/lib/plainFailure";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
 import type { useStore as appStore } from "@/store/useStore";
 import type { CursorDeliveryState,DesktopPasteStatus,DictationStatus } from "@/types";
@@ -40,6 +42,12 @@ const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your
  * speech model. One longer than this starts nothing: VOCO would open the
  * microphone long after the press, when the person no longer expects it. */
 const QUEUED_START_LIMIT_MS = 10_000;
+
+const STOPPED_AT_LIMIT = `VOCO listens for at most ${MAX_RECORDING_SECONDS / 60} minutes at a time. Start again to carry on.`;
+
+const HEARD_ONLY_SILENCE = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
+
+const BROWSER_FIELD_REFUSED = "VOCO couldn't use the text field in your browser. Click in the field, then start again.";
 
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
 
@@ -86,6 +94,7 @@ export interface DictationRecordingEnv {
   beginDesktopTyping?: () => Promise<void>;
   traceDictationEvent: (event: string, fields?: HotkeyTraceFields | null) => Promise<void>;
   showNotification: (title: string, body: string) => Promise<void>;
+  logDictationFailure: (reason: string) => Promise<void>;
   setStatus: (status: DictationStatus) => void;
   setTranscript: (text: string) => void;
   setError: (error: string | null) => void;
@@ -146,6 +155,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     beginDesktopTyping,
     traceDictationEvent,
     showNotification,
+    logDictationFailure,
     setStatus,
     setTranscript,
     setError,
@@ -200,6 +210,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     return true;
   }
 
+  /** What the person reads for a failure. The log gets the failure's own words
+   * where these are others, or nobody could say later which one it was. */
+  function told(error: unknown, words: (error: unknown) => string, own = errorMessage(error)): string {
+    const message = words(error);
+    if (message !== own) void logDictationFailure(own).catch(() => {});
+    return message;
+  }
+
   function isCurrentSession(sessionId: number): boolean {
     return !disposedRef.current && sessionRef.current.sessionId === sessionId;
   }
@@ -226,10 +244,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   }
 
   /** Refuses the start that waits for this Stop. A Stop that ends in a notice
-   * asks the person to see to their words first, which VOCO listening again
-   * would belie, and one that took long gets to the press too late
-   * (QUEUED_START_LIMIT_MS). Returns what the notice adds, so that the press is
-   * answered. */
+   * asks the person to see to their words or their microphone first, which VOCO
+   * listening again would belie, and one that took long gets to the press too
+   * late (QUEUED_START_LIMIT_MS). Returns what the notice adds, so that the
+   * press is answered. */
   function refuseQueuedStart(next = ": press the shortcut again when you're ready.") {
     if (sessionRef.current.queuedAction !== "start") return "";
     sessionRef.current = dropQueuedStart(sessionRef.current);
@@ -426,13 +444,16 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       const generation = captureGeneration;
       let audioContext: AudioContext | null = null;
       debugNativeCaptureEnabledRef.current = false;
-      // Field admission must not start capture or revoke an approved microphone.
+      // Field admission must not start capture or revoke an approved microphone,
+      // and a field that can't be used is no fault of the microphone.
       if (isBrowserTrigger(triggerId)) {
+        startFailureTitle = "Dictation could not start";
         const delivery = new BrowserStreamDelivery(() => isCurrentSession(startingSessionId) && !cancelledRef.current);
         browserDeliveryRef.current = delivery;
-        await delivery.start(startingSessionId, triggerId);
+        await delivery.start(startingSessionId, triggerId).catch((error: unknown) => { throw new Error(told(error, () => BROWSER_FIELD_REFUSED)); });
         assertOutputAllowed(startingSessionId);
         setCursorDelivery("owned");
+        startFailureTitle = "Microphone could not start";
       }
       if (!localTest) {
         const owned = new CrashJournal(crypto.randomUUID());
@@ -463,11 +484,11 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           onInterrupted: (reason) => {
             invalidateNativeSelection();
             if (isCurrentSession(startingSessionId) && captureGeneration === generation) {
-              void cancelRecording(nativeCaptureProblem(reason));
+              void cancelRecording(told(reason, microphoneFailure));
             }
           },
-          onLimit: () => { if (isCurrentSession(startingSessionId)) void endRecording(); },
-        }).catch((error: unknown) => { throw new Error(nativeCaptureProblem(error)); });
+          onLimit: () => { if (isCurrentSession(startingSessionId)) void stopAtLimit(); },
+        }).catch((error: unknown) => { throw new Error(told(error, microphoneFailure)); });
         if (!isCurrentSession(startingSessionId) || cancelledRef.current) {
           await native.cancel().catch(() => {});
           assertOutputAllowed(startingSessionId);
@@ -553,7 +574,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
             traceDictationEvent("dictation_capture_health_interrupted").catch(() => {});
             void cancelRecording(reason);
           },
-          onDurationLimit: () => { void endRecording(); },
+          onDurationLimit: () => { void stopAtLimit(); },
         });
       } else {
         setMicrophoneReadyState(true);
@@ -595,8 +616,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           traceDictationEvent("dictation_desktop_stream_failed").catch(() => {});
           // The reason may say what to do itself, and setup's own line and button
           // say to finish the test and test again.
-          if (onboardingTest) setError(`Voice test paused: ${sentence(error.message)}`);
-          else if (localTest) setError(`VOCO couldn't check that: ${sentence(error.message)}`);
+          if (onboardingTest) setError(`Voice test paused: ${told(error, recognitionFailure)}`);
+          else if (localTest) setError(`VOCO couldn't check that: ${told(error, recognitionFailure)}`);
           else if (sessionRef.current.phase === "recording") {
             if (kind === "delivery") {
               // A delivery failure stops typing; healthy recognition runs through Stop.
@@ -681,27 +702,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       }
       setStatus("error");
       sessionRef.current = failSession(sessionRef.current);
+      // An error with a name of its own is the browser engine's, whose message
+      // says neither what happened nor what to do. Not all are DOMExceptions.
+      const name = String((err as { name?: unknown } | null)?.name ?? "Error");
+      const message = name === "Error" ? errorMessage(err)
+        : told(err, () => windowMicrophoneFailure(name), `${name}: ${errorMessage(err)}`);
+      setError(message);
       // A Say it check says why where it was asked.
-      if (!localTest || onboardingTest) {
-        showNotification(
-          startFailureTitle,
-          errorMessage(err),
-        ).catch(() => {});
-      }
-
-      if (err instanceof DOMException) {
-        if (err.name === "NotAllowedError") {
-          setError(
-            "Microphone access denied. Check system permissions, then try recording again.",
-          );
-        } else if (err.name === "NotFoundError") {
-          setError("No microphone found. Connect a microphone, then try recording again.");
-        } else {
-          setError(`Microphone error: ${err.message}`);
-        }
-      } else {
-        setError(errorMessage(err));
-      }
+      if (!localTest || onboardingTest) void showNotification(startFailureTitle, message).catch(() => {});
     }
   }
 
@@ -809,7 +817,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // before it are typed or copied; one kept in Review returned above.
       if (failure) {
         queue.cancel();
-        throw failure;
+        throw new Error(told(failure, recognitionFailure));
       }
       // A desktop dictation that typed all of a finished sentence gets one space
       // after it, pasted on its own as the address bar keeps it, so the next
@@ -824,11 +832,19 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // The dictation completed, so a missed checkpoint no longer matters;
       // checkpoint text that could not be deleted still takes the recovery path.
       await finishJournal().catch(failure => { if (failure instanceof CrashJournalCleanupError) throw failure; });
-      if (stopRequestedAtMs !== null && performance.now() - stopRequestedAtMs > QUEUED_START_LIMIT_MS) {
-        const notStarted = refuseQueuedStart();
-        if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
-      }
+      // Silence is valid audio, so a muted microphone interrupts nothing. After
+      // a second or more of it alone, the person would wait for words in vain.
+      // Say it has its own answer to a check that heard nothing.
+      const { dictationPurpose, transcript } = useStore.getState();
+      const heardOnlySilence = dictationPurpose !== "words" && !transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && holdsOnlySilence(audioBufferRef.current);
+      const tellsSilence = heardOnlySilence && dictationPurpose === "cursor";
+      const tookLong = stopRequestedAtMs !== null && performance.now() - stopRequestedAtMs > QUEUED_START_LIMIT_MS;
+      const notStarted = tellsSilence || tookLong ? refuseQueuedStart() : "";
       finalizeIdleState();
+      if (heardOnlySilence) setError(HEARD_ONLY_SILENCE);
+      // One notice, however many reasons refuse the press.
+      if (tellsSilence) void showNotification("VOCO heard nothing", HEARD_ONLY_SILENCE + notStarted).catch(() => {});
+      else if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
     } catch (error) {
       if (!isCurrentSession(stoppingSessionId)) return;
       dictationStreamRef.current?.cancel();
@@ -841,6 +857,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         ? `Voice test stopped: ${sentence(errorMessage(error))}`
         : sentence(errorMessage(error))));
     }
+  }
+
+  /** A capture at its limit ends the dictation. Nobody pressed Stop, and the
+   * person may still be talking, so VOCO says why. */
+  async function stopAtLimit() {
+    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor") {
+      void showNotification("Dictation stopped", STOPPED_AT_LIMIT).catch(() => {});
+    }
+    await endRecording();
   }
 
   async function cancelRecording(reason: string) {
@@ -898,7 +923,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   return {
     startRecording,
     stopRecording,
-    endRecording,
+    stopAtLimit,
     cancelRecording,
     finalizeIdleState,
     isCurrentSession,

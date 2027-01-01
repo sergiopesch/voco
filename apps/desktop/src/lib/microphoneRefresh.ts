@@ -31,8 +31,8 @@ export function microphoneAccessFailure(error: unknown): { denied: boolean; mess
   if (name === "NotAllowedError" || name === "PermissionDeniedError") {
     return { denied: true, message: `Microphone access is blocked. ${detail}` };
   }
-  const prefix = name === "NotFoundError" ? "No microphone found." :
-    name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError" ? "Microphone constraints could not be satisfied." :
+  // WebKitGTK's answer with no microphone connected is an OverconstrainedError.
+  const prefix = ["NotFoundError", "OverconstrainedError", "ConstraintNotSatisfiedError"].includes(name) ? "No microphone found." :
     name === "NotReadableError" || name === "TrackStartError" ? "Microphone could not be read; it may be busy." : "Microphone access failed.";
   return { denied: false, message: `${prefix} ${detail}` };
 }
