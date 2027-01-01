@@ -244,6 +244,13 @@ scale of the monitor it was last on, while GTK names the monitor at the
 layout's origin for it. With a 100% monitor there and VOCO on a 200% one, the
 popover opened at half its size and Settings at its minimum; the other way
 round both could open at twice their size.
+In an X11 session that monitor is the one the pointer is on
+(`shownWorkArea`), where the person clicked. The hidden window waits beyond the
+layout's top left corner, so GTK always names the monitor there for it: VOCO
+opened on that one whichever the person used, also where it was a television
+that was off. Wayland says nothing of the pointer and places windows itself.
+Only a session known to be Wayland skips the pointer: while its settings file is
+damaged, VOCO doesn't learn which session it is in.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain

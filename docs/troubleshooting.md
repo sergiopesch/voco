@@ -216,6 +216,16 @@ dictation. If the right Alt key is AltGr in your layout, AltGr+D starts dictatio
 too when the shortcut is `Alt+D`. Use the GNOME panel, or choose a shortcut in
 VOCO other than those three and bind it to `voco --toggle`.
 
+On Ubuntu 24.04 with GNOME on Wayland, `Super+X` types a letter instead of
+starting VOCO while a layout without Latin letters is on, such as Russian or
+Greek, with the GNOME panel and in the snap alike. Ubuntu 24.04's input method
+takes Super with a letter before GNOME looks for a shortcut, so other shortcuts
+of that kind stop too. In the snap, choose a shortcut with Ctrl, such as
+`Ctrl+Super+X`, on the **Shortcut** page. With the `.deb`,
+[bind a key such as F8](install.md#wayland-compositor-shortcuts) to
+`voco --toggle`. `Alt+D` and `Alt+Shift+D` also start VOCO there, but with them
+[words go missing in some apps](#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
+
 ## Words don't appear
 
 - Click in the field before you start. VOCO pastes into the window that has
@@ -269,6 +279,11 @@ keyboard. Press Esc to close the menu, then set `Super+X` on the **Shortcut**
 page of VOCO's Settings, or choose **Change shortcut** → **Super+X** in the
 tray menu. `Super+X` is the default for new setups, but VOCO keeps a shortcut
 you saved. See [Shortcut](everyday-use.md#shortcut).
+
+On Ubuntu 24.04 with GNOME on Wayland, don't go back to `Super+X` if you use a
+[layout without Latin letters](#the-shortcut-also-reaches-your-app-or-does-nothing)
+or the [VOCO Dictation input source](install.md#ibus-input-source): it has other
+faults there. The links say what to use instead.
 
 ## A word on My words comes out wrong
 
@@ -441,7 +456,7 @@ The Chromium extension comes with the `.deb` and RPM, not the snap.
 
 | Toolbar button tooltip | What to do |
 | --- | --- |
-| **Start VOCO, then click again** | VOCO isn't running, or the browser can't reach it. Open VOCO, then click the button again. |
+| **Start VOCO, then click again** | VOCO isn't running, or the browser can't reach it. Open VOCO, then click the button again. If VOCO is running, another browser or browser profile may be connected, and VOCO serves one at a time: quit that one first. |
 | **VOCO cannot access this page** | Browser pages and some sites block extensions. Use a normal web page. |
 | **Enable VOCO in this tab** | The extension is off in this tab. It turns off when the tab loads a page, the page crashes or VOCO quits. Click it to turn it on. |
 
@@ -497,7 +512,7 @@ downloaded. The message says which step stopped:
 | `Your system didn't allow the update` | If a password prompt appeared, the password wasn't accepted, or it wasn't an administrator's. Choose **Try again** and enter an administrator's password. If none appeared, for example because the session isn't local and active, trying again there won't help: run the installer. The [log](#debug-log) has the system's reason. |
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The package manager couldn't install the update: …` on Fedora, from VOCO 2026.0.82 or earlier | These versions can't install updates on Fedora: they pass DNF an argument it refuses, and an update runs the installed VOCO's helper, so trying again fails the same way. Upgrade once with the installer command from the release page; later versions update normally. |
-| `The package manager couldn't install the update: …` anywhere else | If the message names a lock, another program is installing software. Wait for it to finish, then choose **Try again**. Otherwise fix what the message names first. If it gives only an exit status, as on Fedora and from VOCO 2026.0.82 or earlier, or too little to go on, run the installer, which shows the package manager's own words. Later versions also write them to the [log](#debug-log). |
+| `The package manager couldn't install the update: …` anywhere else | If the message names a lock, another program is installing software. Wait for it to finish, then choose **Try again**. If you put VOCO on hold with APT, run `sudo apt-mark unhold voco` first. Otherwise fix what the message names. If it gives only an exit status, as on Fedora and from VOCO 2026.0.82 or earlier, or too little to go on, run the installer, which shows the package manager's own words. Later versions also write them to the [log](#debug-log). |
 | `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, then open VOCO again. |
 
 ## The VOCO snap

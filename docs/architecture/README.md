@@ -695,13 +695,16 @@ Settings always offers **Change shortcut** there, and until that note exists a
 refused grab has no route and is said to be held by something else.
 
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
-Alt+Shift+D, in the tray's order. The companion and GNOME's keyboard shortcuts
-consume only the letter of a chord, so the focused app still sees its modifier
-pressed and released alone. For Alt that opens the menu bar in Firefox,
-Thunderbird, LibreOffice and Electron editors, and the menu takes the
+Alt+Shift+D, in the tray's order. The companion, GNOME's keyboard shortcuts and
+the IBus engine consume only the letter of a chord, so the focused app still
+sees its modifier pressed and released alone. For Alt that opens the menu bar in
+Firefox, Thunderbird, LibreOffice and Electron editors, and the menu takes the
 Shift+Insert pastes that follow; a lone Super opens nothing, and mutter doesn't
-open the overview once it has seen the X. A saved shortcut is never migrated,
-and an invalid one resets to `config::DEFAULT_HOTKEY`.
+open the overview once it has seen the X. GNOME 46 shows each key to the input
+method first, so on Wayland the IBus engine takes the X before mutter and the
+companion see it, and Super+X there does open the overview (measured on GNOME
+Shell 46.0). A saved shortcut is never migrated, and an invalid one resets to
+`config::DEFAULT_HOTKEY`.
 Shortcut status text comes from `shortcut_readiness.rs`, and what to do to
 start a dictation from `shortcutPresentation.ts`, which names the tray's menu
 only where `trayStart` says that menu can be opened: no companion stands in for

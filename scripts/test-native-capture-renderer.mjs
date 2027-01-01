@@ -480,6 +480,32 @@ try {
       const surfaceTrace=await page.evaluate(()=>window.calls.filter(c=>c[0]==='traceHotkeyEvent'&&/^(popover_focus|interactive_surface)_/.test(c[1])).map(c=>c[1]));
       assert.deepEqual(surfaceTrace,['interactive_surface_shown','popover_focus_gained','popover_focus_lost','popover_focus_loss_ignored','popover_focus_lost','interactive_surface_dismissed']);
       results.push({case:'an-x11-focus-loss-closes-the-popover-and-says-so',passed:true});
+      // The hidden window waits beyond the top left corner, so the monitor it is nearest to is the
+      // one there: on X11 every window opened on that one, whichever monitor the person used.
+      const openedAt=async(surface,pointer)=>{
+        await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+        await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+        await page.evaluate(({surface,pointer})=>{
+          const monitor=x=>({scaleFactor:1,position:{x,y:0},size:{width:1920,height:1080},workArea:{position:{x,y:0},size:{width:1920,height:1080}}});
+          window.monitors=[monitor(0),monitor(1920)];window.monitor=window.monitors[0];window.pointer=pointer;window.placedAt=null;
+          window.store.getState().setSurface(surface);
+        },{surface,pointer});
+        await page.waitForFunction(()=>window.placedAt,null,{timeout:5000});
+        return page.evaluate(()=>window.placedAt.x);
+      };
+      for (const surface of ['popover','settings']) {
+        assert.ok(await openedAt(surface,{x:2900,y:700})>=1920,`On X11 ${surface} opened on another monitor than the pointer's`);
+        assert.ok(await openedAt(surface,{x:400,y:300})<1920,`On X11 ${surface} opened on another monitor than the pointer's`);
+      }
+      // VOCO never learns the session while it can't read its settings file.
+      await page.goto(origin + '/app-microphone-check?scenario=config-error&session=x11');
+      await page.getByRole('heading',{name:'VOCO settings need attention',exact:true}).waitFor();
+      assert.ok(await openedAt('settings',{x:2900,y:700})>=1920,'On X11 the settings recovery opened on another monitor than the pointer\'s');
+      // A Wayland session tells nobody where the pointer is: the window's own monitor stands.
+      await page.goto(origin + '/app-microphone-check?scenario=enabled&onboarded=1');
+      await page.waitForFunction(()=>window.calls?.some(c=>c[0]==='getRuntimeDiagnostics'));
+      assert.ok(await openedAt('popover',{x:2900,y:700})<1920,'On Wayland the popover was placed by a pointer nobody knows');
+      results.push({case:'an-x11-window-opens-on-the-pointer-s-monitor',passed:true});
       await page.setViewportSize({width:1100,height:800});
       await loadTest();
       await page.evaluate(()=>window.silentFixture=true);
@@ -540,6 +566,33 @@ try {
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
       await noOutput();
       results.push({case:'alt-d-stops-test-and-keeps-setup-open',passed:true});
+      // VOCO's own recorder looks for the microphone before a dictation counts as one. A dictation from
+      // setup's last screen that finds none leaves a way to Done, once the microphone is back too.
+      await loadTest();
+      const passVoiceTest=async()=>{
+        await page.getByRole('button',{name:/^(Start test|Test again)$/}).click();
+        await page.getByRole('region',{name:'Test transcript'}).getByText('This is my voice test',{exact:true}).waitFor();
+        await page.getByRole('button',{name:'Finish test',exact:true}).click();
+      };
+      await passVoiceTest();
+      await page.getByRole('button',{name:'Continue',exact:true}).click();
+      await page.getByRole('button',{name:'Skip for now',exact:true}).click();
+      await page.getByRole('heading',{name:'Your voice, ready.'}).waitFor();
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(()=>window.store.getState().surface==='hidden');
+      await page.evaluate(()=>{
+        window.catalogBefore=window.catalog;window.catalog={revision:'unplugged',sources:[],defaultSelectionToken:null};
+        window.listeners['voco:toggle-dictation']({payload:null});
+      });
+      await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='Microphone setup required'));
+      await page.evaluate(()=>{window.catalog=window.catalogBefore;window.activationPending=true;window.listeners['voco:activate']({payload:null});});
+      await page.getByRole('alert').filter({hasText:'No default microphone is available.'}).waitFor();
+      await passVoiceTest();
+      await page.getByRole('heading',{name:'Your voice, ready.'}).waitFor();
+      await page.getByRole('button',{name:'Done',exact:true}).click();
+      await assertOnboardingHidden();
+      await noOutput();
+      results.push({case:'a-dictation-that-found-no-microphone-leaves-setup-a-way-to-done',passed:true});
       // The test shows "starting" and its microphone isn't open yet. The person's
       // shortcut there finishes the test once it is; the screen lock opens none.
       for (const [trigger, begins] of [[null, 1], ['session:locked', 0]]) {
