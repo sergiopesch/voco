@@ -1324,6 +1324,26 @@ try {
       } else await opensReview(name);
       expected.push('review-opens-from-voco-s-window-'+name);record(expected.at(-1));
     }
+    // A typed shortcut that isn't saved yet keeps the window open, and the
+    // question about it only offers to hide VOCO, so Review waits for its answer.
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>window.store&&window.listeners['voco:activate']&&window.listeners['voco:open-review']);
+    await page.evaluate(()=>{window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];});
+    await launch();
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('button',{name:'Shortcut',exact:true}).click();
+    await page.getByRole('button',{name:'Change shortcut',exact:true}).click();
+    const typedShortcut=page.getByLabel('Start and stop dictation',{exact:true});
+    await typedShortcut.press('Escape');
+    await typedShortcut.fill('Ctrl+Alt+K');
+    assert.equal(await reviewButton.isDisabled(),true,'Review asks about hiding VOCO instead of opening');
+    await page.getByRole('button',{name:'Help',exact:true}).click();
+    await page.getByText('My words are not appearing',{exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Open Review',exact:true}).isDisabled(),true);
+    await page.getByRole('button',{name:'Shortcut',exact:true}).click();
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await opensReview('settings after an unsaved shortcut');
+    expected.push('review-waits-for-an-unsaved-shortcut');record(expected.at(-1));
     // The list can arrive between a render and that render's effect, which then
     // took the focus meant for a transcript still to come. React leaves the gap
     // where a render takes 5 ms, so the clock jumps with each one, and the list
