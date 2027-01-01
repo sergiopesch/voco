@@ -851,7 +851,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   the keys, VOCO clears its note on the root window twice, 12 ms apart, which the
   server tells every program that watches that window, as Chromium does
   (`x11_keyboard::wake_apps`). It does so again after a late read and, while it
-  waits for one, every 50 ms. The XTEST keyboard's keymap says which keys
+  waits for one, every 50 ms. A Chromium that runs through XWayland needs the
+  same, so on Wayland every paste ends so too while an app is connected there.
+  VOCO connects for that alone, and looks in the kernel's list of sockets first
+  (`has_apps`), since Sway and KWin start XWayland for the first who connects.
+  The XTEST keyboard's keymap says which keys
   those are, at each paste and check: the first that holds Shift and nothing
   else under the locks that are on, since a layout option can make a Shift key
   switch layouts or turn Caps Lock off, and one that types Insert under Shift.

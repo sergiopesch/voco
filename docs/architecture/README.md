@@ -389,7 +389,7 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    the server didn't count as one, the paste is uncertain. Chromium can
    leave the text it asked for unread until the X server sends it something more,
    so VOCO then changes a property of the root window twice, which wakes it
-   (`wake_apps`). Hyprland and Sway send under Shift alone, so
+   (`wake_apps`), on Wayland too while an app runs through XWayland. Hyprland and Sway send under Shift alone, so
    they read none. Toolkits paste CLIPBOARD and terminals paste PRIMARY. If
    somebody else copied something since step 4, no keys go out and VOCO copies
    its text again, once: an xclip helper exits when it loses its selection, the

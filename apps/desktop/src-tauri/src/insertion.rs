@@ -45,8 +45,8 @@ const COPIES: u32 = 2;
 // The longest an X11 paste waits before its keys for the X server to have both
 // selections' new owners, which it says itself.
 const X11_OWNER_WAIT: Duration = Duration::from_millis(500);
-// How long after its keys VOCO waits for the app's read on X11 before it wakes the
-// app to take the text (wake_reader). A busy app is woken later (hold).
+// How long after its keys VOCO waits for the app's read on X11 or XWayland before it
+// wakes the app to take the text (wake_reader). A busy app is woken later (hold).
 const WAKE_WAIT: Duration = Duration::from_millis(60);
 const HELPER_TIMEOUT: Duration = Duration::from_secs(5);
 const MODIFIER_RELEASE_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -468,7 +468,7 @@ fn late_read_settle(after: Duration) -> Duration {
     }
 }
 
-/// On X11, once an app has read a paste: makes sure it sees the text
+/// Once an app on X11 or XWayland has read a paste: makes sure it sees the text
 /// (x11_keyboard::wake_apps), twice, as the answer can still be on its way.
 fn wake_reader() {
     #[cfg(target_os = "linux")]
@@ -1492,7 +1492,7 @@ fn send_paste_keys(
             InsertionError::no_mutation(message)
         }
     };
-    match keys {
+    let sent = match keys {
         #[cfg(target_os = "linux")]
         PasteKeys::Companion => crate::panel::companion_paste()
             .map(Some)
@@ -1553,13 +1553,7 @@ fn send_paste_keys(
         // just before Insert.
         PasteKeys::Xtest => {
             crate::x11_keyboard::paste(|| any_held(Some(taken()), x11_shortcut_held()))
-                .map(|sent| {
-                    if let Some(copied) = copied {
-                        copied.read_after(sent, WAKE_WAIT);
-                    }
-                    wake_reader();
-                    Some(sent)
-                })
+                .map(Some)
                 .map_err(|failure| match failure {
                     crate::x11_keyboard::PasteError::NoMutation(message) => {
                         InsertionError::no_mutation(message)
@@ -1577,7 +1571,17 @@ fn send_paste_keys(
         | PasteKeys::Sway
         | PasteKeys::Portal
         | PasteKeys::Xtest => Err(InsertionError::no_mutation("Paste keys need Linux.")),
+    }?;
+    // On Wayland the app may run through XWayland.
+    #[cfg(target_os = "linux")]
+    if let Some(sent) = sent.filter(|_| keys == PasteKeys::Xtest || crate::x11_keyboard::has_apps())
+    {
+        if let Some(copied) = copied {
+            copied.read_after(sent, WAKE_WAIT);
+        }
+        wake_reader();
     }
+    Ok(sent)
 }
 
 fn build_support(
