@@ -32,12 +32,16 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 use crate::key_filters::KeyFilters;
-use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP, LOCKED, NO_SHIFT};
+use crate::virtual_keyboard::{
+    gesture, PasteError as GestureError, COMPOSE_INSERT, KEY_GAP, LOCKED, NO_SHIFT,
+};
 
 /// The keysyms of the keys of a paste.
 const SHIFT_L: u32 = 0xffe1;
 const SHIFT_R: u32 = 0xffe2;
 const INSERT: u32 = 0xff63;
+/// The Compose key's.
+const MULTI_KEY: u32 = 0xff20;
 
 /// How the server names the keyboard whose keys XTEST's are, after its master's
 /// name.
@@ -183,17 +187,23 @@ impl Keymap {
     /// The key that types Insert with `locked` on, under Shift as without it, or
     /// why there is none: the one that is Insert by itself goes first, since a
     /// letter key can type it too, as Neo's V does with Num Lock on. Where a key
-    /// is Insert only under Shift, as with the option that makes it Compose, most
+    /// is Insert only under Shift, as with the option that makes it Compose, many
     /// apps take Shift for used up by that and paste nothing.
     fn insert(&self, locked: ModMask) -> Result<u8, &'static str> {
-        let types_it = |key, mods| matches!(self.press(key, mods), Some((INSERT, _)));
-        let under_shift = |key| types_it(key, locked | ModMask::SHIFT);
-        let pastes = |key| under_shift(key) && types_it(key, locked);
-        self.first_key(|key| pastes(key) && types_it(key, ModMask::default()))
+        let types = |key, mods, symbol| matches!(self.press(key, mods), Some((typed, _)) if typed == symbol);
+        let under_shift = |key| types(key, locked | ModMask::SHIFT, INSERT);
+        let pastes = |key| under_shift(key) && types(key, locked, INSERT);
+        let composes = |key| under_shift(key) && types(key, locked, MULTI_KEY);
+        self.first_key(|key| pastes(key) && types(key, ModMask::default(), INSERT))
             .or_else(|| self.first_key(pastes))
-            .ok_or_else(|| match self.first_key(under_shift) {
-                Some(_) => NO_SHIFT,
-                None => NO_XTEST,
+            .ok_or_else(|| {
+                if self.first_key(composes).is_some() {
+                    COMPOSE_INSERT
+                } else if self.first_key(under_shift).is_some() {
+                    NO_SHIFT
+                } else {
+                    NO_XTEST
+                }
             })
     }
 
@@ -899,9 +909,9 @@ mod tests {
                 Err(LOCKED),
             ),
             ("us -option shift:breaks_caps", 0, caps, Ok(LEFT)),
-            // Insert only with Shift down: sent like that, GTK 4 alone pasted,
-            // and xterm, GTK 3, Chromium and WebKitGTK didn't.
-            ("us -option compose:ins", 0, none, Err(NO_SHIFT)),
+            // Insert only with Shift down: sent like that, Chromium, GTK 3,
+            // xterm and KWrite pasted nothing.
+            ("us -option compose:ins", 0, none, Err(COMPOSE_INSERT)),
             // A V that types Insert too.
             ("de -variant neo", 0, num, Ok(LEFT)),
         ] {

@@ -763,7 +763,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   Never ask the core keyboard for these keys: that one has the keymap of the
   keyboard last typed on until VOCO's own Shift gives it the XTEST keyboard's, and
   an option can be on the physical ones alone. Without such a pair the check
-  refuses with the words the virtual keyboard uses on Cinnamon, and no key goes
+  refuses, with the words the virtual keyboard uses on Cinnamon or, for
+  `compose:ins`, by naming the Compose key, and no key goes
   out. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
   down under its Shift would make the paste another chord, so Shift comes back
