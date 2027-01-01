@@ -39,6 +39,9 @@ const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your
 // A busy app still has the keys to come, so a paste there would type the words
 // twice: only where nothing took the keys does the person paste them.
 const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
+// It doesn't offer to stop: with a menu or dialog open, neither the shortcut nor
+// a click on the panel does.
+const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words.";
 const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
@@ -730,14 +733,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
               : "VOCO keeps what you say and types it once the model has loaded. Stay in your text field.").catch(() => {});
           }
           if (localTest) return;
-          if (event === "unread" && !waitNotified && sessionRef.current.phase === "recording") {
-            // The app is busy, or nothing that takes text has the keyboard.
-            // Stop says itself where the words went.
+          if ((event === "unread" || event === "shell") && !waitNotified && sessionRef.current.phase === "recording") {
+            // The app is busy, nothing that takes text has the keyboard, or GNOME
+            // itself has it. Stop says itself where the words went.
             waitNotified = true;
-            void showNotification("VOCO is waiting to type", `${UNREAD_COPY} VOCO then types the rest, or copies it all if you stop.`).catch(() => {});
+            void showNotification("VOCO is waiting to type", event === "shell" ? SHELL_HAS_KEYBOARD
+              : `${UNREAD_COPY} VOCO then types the rest, or copies it all if you stop.`).catch(() => {});
           }
           const name = event === "appended" ? "dictation_desktop_live_prefix_dispatched"
-            : event === "deferred" || event === "unread" ? "dictation_desktop_paste_deferred"
+            : event === "deferred" || event === "unread" || event === "shell" ? "dictation_desktop_paste_deferred"
             : event === "loading" ? "dictation_speech_model_loading"
             : `dictation_desktop_snapshot_${event}`;
           traceDictationEvent(name, durationMs === undefined ? null : { durationMs }).catch(() => {});

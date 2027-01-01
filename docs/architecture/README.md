@@ -324,6 +324,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    stops between the two still loses that phrase. While nobody has read a paste of
    this dictation, a busy app may still paste it, so the next one [is held
    back](#a-busy-app-or-none).
+   With the GNOME companion attached, VOCO then waits up to 3 seconds
+   (`SHELL_WAIT`) while GNOME Shell has the keyboard itself, as it has with a
+   menu, a dialog or the overview open. Then it holds the words back too.
 4. Just before the copy it waits for held modifiers (step 5) and checks that
    the screen isn't locked and the session is still active, and does both again
    just before the keys. It copies the text to
@@ -441,6 +444,13 @@ nobody having read it. No app can then take it any more, so VOCO holds the next
 words back until Stop, which copies all of them. A copy made less than 300 ms
 after the keys (`READ_TIMEOUT`) is different: an app that wasn't busy pasted that
 copy instead, those words are lost, and the next ones go out.
+
+While GNOME Shell has the keyboard itself, a paste's keys reach no app at all, so
+VOCO sends none (`wait_for_shell`). After its 3 seconds the words stay pending,
+the same notice says to close the menu, dialog or overview, and each new result
+and quiet stretch asks again. Only the companion can tell, and only from version
+26. Without it those keys are lost, and the words after them wait as above,
+where the helpers tell.
 
 VOCO can't tell whether an app has read a paste when a clipboard manager reads
 the copy after the keys or takes over each copy, as wl-clip-persist does, or
@@ -603,15 +613,15 @@ the paste thread hands it work through that thread's main context, and takes
 back work no call has taken there, so withdrawn work can never still be typed.
 
 The companion types with one Clutter virtual keyboard per enable, inside the
-Shell, so there's no device to settle. It refuses while a modifier is held or
-another paste is in flight, and says why with `PasteRefused`. Otherwise it sends
-Shift, Insert and their releases, 12 ms apart, and reports the Insert press's
-monotonic time with `PasteDone`, which VOCO reads as the press for step 7. The
-right Shift stands in while GNOME's `xkb-options` setting makes the left one
-switch layouts, since the Shell shows an extension no keymap. Just
-before Insert it reads the modifiers again: with one down under its Shift it
-sends no Insert, releases Shift and refuses, and VOCO keeps the words for the
-next paste. VOCO
+Shell, so there's no device to settle. It refuses while a modifier is held,
+another paste is in flight or the Shell has the keyboard itself, and says why
+with `PasteRefused`. Otherwise it sends Shift, Insert and their releases, 12 ms
+apart, and reports the Insert press's monotonic time with `PasteDone`, which
+VOCO reads as the press for step 7. The right Shift stands in while GNOME's
+`xkb-options` setting makes the left one switch layouts, since the Shell shows an
+extension no keymap. Just before Insert it looks again: with a modifier down
+under its Shift, or a menu opened, it sends no Insert, releases Shift and
+refuses, and VOCO keeps the words for the next paste. VOCO
 accepts a report only from the attached Shell and only for its open request, and
 waits up to 1 second for it. GNOME disables the companion at the lock screen,
 and disabling it mid-gesture releases any key it holds and reports the paste
@@ -622,7 +632,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held, or went down just before the keys or under VOCO's Shift, no app had read the paste before, the companion, GNOME's portal, the compositor or the X server refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held, or went down just before the keys or under VOCO's Shift, no app had read the paste before, GNOME Shell had the keyboard itself, the companion, GNOME's portal, the compositor or the X server refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, a modifier went down with the keys on X11, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
@@ -681,7 +691,11 @@ only silence again. A Stop that took more than 10 seconds and ends in none of
 these refuses it too, with a notification of its own: behind speech that waited
 for the speech model it can take about a minute, and the microphone would open
 long after the press. When VOCO ends a recording by itself, at its limit or for a
-failure, a press that comes meanwhile was meant to stop it, so it starts nothing.
+failure, the first press that comes meanwhile, or within 1.5 seconds after that,
+was meant to stop it: the person may not have seen yet that it stopped. It starts
+nothing, and VOCO answers it with "Dictation had already stopped". The same goes
+for a dictation that ended because VOCO's window crashed while it listened
+(`takes_late_stop` in `lib.rs`).
 
 ## Shortcuts
 

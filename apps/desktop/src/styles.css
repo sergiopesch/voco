@@ -902,7 +902,7 @@ input[type="checkbox"]:disabled { opacity: 0.5; }
 .voco-setup__actions { display: flex; gap: 12px; flex-wrap: wrap; }
 /* The panel step: its line, then its buttons spaced as setup's own. */
 .voco-panel-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.voco-panel-setup > p { flex-basis: 100%; margin: 0; }
+.voco-panel-setup > p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; user-select: text; }
 .voco-portal-setup { display: grid; gap: 14px; }
 .voco-setup__handoff .voco-portal-setup { margin-bottom: 14px; }
 .voco-portal-setup p { font-size: 15px; }

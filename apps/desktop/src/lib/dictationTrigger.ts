@@ -54,3 +54,11 @@ export const STOPPED_AT_LOCK = "VOCO stopped listening when the screen locked.";
  *  a close is what ended the dictation; a close without one is the Stop of
  *  GNOME's orange icon. */
 export const LOCK_AFTER_CLOSE_MS = 5_000;
+
+/** What VOCO says to a press that came as, or just after, a dictation ended by itself
+ * (`consumeLateStop`). lib.rs says the same when VOCO's window took the
+ * dictation with it. */
+export const ALREADY_STOPPED = {
+  title: "Dictation had already stopped",
+  body: "VOCO took your press as the stop, so it isn't listening. Press the shortcut again to start.",
+};

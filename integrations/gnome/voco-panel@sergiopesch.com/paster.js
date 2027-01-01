@@ -1,6 +1,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {SHELL_MAJOR} from './version.js';
 
 // A paste sends only these, evdev codes as VOCO's uinput keyboard declares
@@ -25,6 +26,30 @@ export function modifiersClear(modifiers = MODIFIERS) {
     return (global.get_pointer()[2] & modifiers) === 0;
 }
 
+// Whether the keys typed now go to the Shell and not to an app. A Shell actor
+// with the key focus takes them, as in an open menu or dialog or a panel used
+// from the keyboard; only a text field of the Shell, such as the overview's
+// search, takes a paste as an app does. With no actor focused the overview takes
+// them, a window being moved, or a drag, whose grab of the stage has the button
+// down. That grab alone doesn't tell: an app's own popup has one too, and its
+// text field gets the keys.
+export function shellHasKeyboard() {
+    // With no actor focused GNOME 46 answers with the stage, later ones with null.
+    const focus = global.stage.get_key_focus();
+    if (focus && focus !== global.stage)
+        return !(focus instanceof Clutter.Text && focus.editable);
+    return Main.modalCount > 0 || global.display.is_grabbed() ||
+        (global.stage.get_grab_actor() !== null &&
+            (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK) !== 0);
+}
+
+// Why a paste can't go out now, as PasteRefused tells VOCO, or null.
+function refusal(modifiers = MODIFIERS) {
+    if (!modifiersClear(modifiers))
+        return 'ModifiersHeld';
+    return shellHasKeyboard() ? 'ShellHasKeyboard' : null;
+}
+
 // Types VOCO's paste through one Clutter virtual keyboard inside the Shell: no
 // device to settle, portal dialog or screen-sharing indicator. GNOME disables
 // the extension at the lock screen, so it can't type there.
@@ -47,8 +72,9 @@ export class Paster {
             this._report('PasteRefused', new GLib.Variant('(us)', [id, 'Busy']));
             return;
         }
-        if (!modifiersClear()) {
-            this._report('PasteRefused', new GLib.Variant('(us)', [id, 'ModifiersHeld']));
+        const refused = refusal();
+        if (refused) {
+            this._report('PasteRefused', new GLib.Variant('(us)', [id, refused]));
             return;
         }
         // GNOME 48 and later reach the seat through the stage's context; GNOME 51
@@ -73,10 +99,12 @@ export class Paster {
             () => {
                 // A modifier that went down under this Shift, as the shortcut's
                 // does when it is pressed to stop just as words go out, would
-                // make the paste another chord, which types nothing.
-                if (!modifiersClear(MODIFIERS_UNDER_SHIFT)) {
+                // make the paste another chord, which types nothing. A menu that
+                // opened meanwhile would take the Insert.
+                const refusedNow = refusal(MODIFIERS_UNDER_SHIFT);
+                if (refusedNow) {
                     key(shift, false);
-                    return 'ModifiersHeld';
+                    return refusedNow;
                 }
                 key(KEY_INSERT, true);
                 paste.insertUs = GLib.get_monotonic_time();
@@ -88,10 +116,10 @@ export class Paster {
         let next = 0;
         const run = () => {
             paste.sourceId = 0;
-            const refusal = steps[next++]();
-            if (refusal) {
+            const refusedNow = steps[next++]();
+            if (refusedNow) {
                 this._paste = null;
-                this._report('PasteRefused', new GLib.Variant('(us)', [id, refusal]));
+                this._report('PasteRefused', new GLib.Variant('(us)', [id, refusedNow]));
                 return GLib.SOURCE_REMOVE;
             }
             if (next < steps.length) {

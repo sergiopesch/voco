@@ -137,11 +137,14 @@ has sixteen cases:
   `delivery`.
 - **`web-process`:** WebKit's web process dies while a dictation runs. VOCO must
   load its window again and say once that the dictation was interrupted. The
-  web process then dies again, and the shortcut is pressed while the window
-  loads: that press must wait for the new renderer and start a dictation, which
-  delivers as in `delivery`. It then dies at rest, and once more during a
-  dictation of nothing in which the hidden window got the keyboard: VOCO must
-  put the window away for good, which gives the keyboard back.
+  shortcut pressed just then must start nothing, and VOCO must say so. The web
+  process then dies again, and the shortcut is pressed while the window loads:
+  that press must wait for the new renderer and start a dictation. That one is
+  stopped and the web process dies while its last words go out: the next press
+  must start a dictation, which delivers as in `delivery`. The web process then
+  dies once more, during a dictation of nothing in which the hidden window got
+  the keyboard: VOCO must put the window away for good, which gives the keyboard
+  back.
 - **`modifier-hold`:** Alt is held from the start of speech until VOCO has
   requested a paste, and 0.3 s more. That paste must wait for the release, then
   deliver as in `delivery`.
@@ -201,7 +204,8 @@ has sixteen cases:
   size, stand in the middle of its work area, and accept its minimum size again
   a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
-  must stay in the tray.
+  must stay in the tray, and VOCO's window must ask for no keyboard from the
+  first time it is mapped.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; the two launch cases don't dictate.
@@ -263,7 +267,9 @@ the [uinput bridge](#the-uinput-bridge) replays, so it needs
 the repository's GNOME companion instead. Each paste serves VOCO's panel bridge
 until the companion attaches and asks for work, then the companion types. The null device stands
 in for `/dev/uinput`, which the paste check opens, so a paste that reached for
-VOCO's own keyboard couldn't create it, and no bridge runs. CI runs
+VOCO's own keyboard couldn't create it, and no bridge runs. There a paste also
+begins with GNOME's calendar open: it must wait and land once that closes, or
+type nothing when it stays open. CI runs
 `gnome-wayland` only with production paste, through both keyboards, with a
 release build of the test executable. `VOCO_DELIVERY_EVIDENCE_DIR` receives `results.json`,
 the bridge's `uinput-bridge.jsonl` and failure screenshots.

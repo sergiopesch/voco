@@ -4,8 +4,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
-/** "unread" is a deferral because no app has read the paste before. */
-export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "loading";
+/** "unread" is a deferral because no app has read the paste before, "shell" one
+ * because GNOME Shell itself has the keyboard, for a menu or the like. */
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -173,8 +174,9 @@ export class DictationStream {
   private qualityDropped = 0;
   private quietSamples = 0;
   private released = false;
-  // No app has read the last paste, so the words after it wait.
-  private unread = false;
+  // Why the words wait for an app: none has read the last paste, or GNOME Shell
+  // itself has the keyboard.
+  private waitsFor: "unread" | "shell" | null = null;
   // After a recognition failure, finish() types what was recognized and not
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
@@ -407,7 +409,7 @@ export class DictationStream {
           this.committedSeq = hypothesisSeq;
           this.committedHypothesisCount = hypothesisCount;
           this.committed = target;
-          this.unread = false;
+          this.waitsFor = null;
           this.quality("delivery_dispatched", () => ({
             delivery_seq: deliverySeq, hypothesis_seq: hypothesisSeq,
             duration_ms: performance.now() - started,
@@ -419,7 +421,8 @@ export class DictationStream {
       } catch (error) {
         const outcome = insertionOutcome(error);
         this.quality("delivery_failed", { delivery_seq: this.activeDeliverySeq, outcome });
-        this.unread = outcome === "no-mutation" && (error as Partial<InsertionError>).heldBack === "unread";
+        const heldBack = outcome === "no-mutation" ? (error as Partial<InsertionError>).heldBack : undefined;
+        this.waitsFor = heldBack === "unread" || heldBack === "shell" ? heldBack : null;
         if (outcome === "no-mutation") {
           // Nothing was typed, so the whole suffix stays pending for the next
           // hypothesis or Stop. Text that may have been typed is never replayed.
@@ -428,7 +431,7 @@ export class DictationStream {
           // Nor may it wait for more words: another quiet stretch tries again.
           this.quietSamples = 0;
           this.released = false;
-          this.onPreview(this.unread ? "unread" : "deferred");
+          this.onPreview(this.waitsFor ?? "deferred");
         } else {
           this.deliveryUncertain = outcome === "uncertain";
           this.failedDeliverySeq = this.activeDeliverySeq;
@@ -532,11 +535,10 @@ export class DictationStream {
   }
 
   /** For a dictation that ends without finish(): the words that waited for an
-   * app to take the last paste, once a paste in flight is over. None where
-   * recognition revised them. */
+   * app, once a paste in flight is over. None where recognition revised them. */
   async waiting(): Promise<string> {
     await this.delivery;
-    return this.unread && !this.revised ? this.latest.slice(this.committed.length) : "";
+    return this.waitsFor && !this.revised ? this.latest.slice(this.committed.length) : "";
   }
 
   /** Rejects only for recognition failures, with a RecognitionFailure.

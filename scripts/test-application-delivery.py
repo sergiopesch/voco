@@ -255,6 +255,30 @@ def modifier_before_keys():
     wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.', 'document': ''}, 'The words after the modifier came up')
 
 
+def gnome_menu_open():
+    """While GNOME's own menu has the keyboard, VOCO types nothing. It types the words once the menu closes, or gives up."""
+    fixture = launch('gtk3', ['/usr/bin/python3', str(fixtures/'delivery-native.py'), 'gtk3'], stdout=subprocess.PIPE)
+    def ask():
+        fixture.stdin.write(b'read\n')
+        assert select.select([fixture.stdout], [], [], 5)[0], 'Fixture did not answer'
+        return json.loads(fixture.stdout.readline())['entry']
+    focus_window(fixture)
+    wait_for(ask, '', 'Entry')
+    def menu():
+        key('super+v'); time.sleep(.5)  # The calendar and notifications, as its clock opens them.
+    def start(text):
+        return subprocess.Popen(['/usr/bin/python3', str(fixtures/'focused-paste.py'), text], stderr=subprocess.PIPE, text=True)
+    menu(); pasting = start('Typed after the menu.'); time.sleep(1.5)
+    assert ask() == '' and pasting.poll() is None, 'A paste must wait while the menu is open'
+    key('Escape')
+    assert pasting.wait(timeout=20) == 0, pasting.stderr.read()
+    wait_for(ask, 'Typed after the menu.', 'The words after the menu closed')
+    menu(); _, error = start('Never typed.').communicate(timeout=20)
+    key('Escape'); time.sleep(.5)
+    assert 'held_back: Some(Shell)' in error, error
+    assert ask() == 'Typed after the menu.', 'A paste that was held back must type nothing'
+
+
 def text_editor():
     document = home/'text-editor.txt'; document.write_text('')
     editor = launch('text-editor', ['gnome-text-editor', '--standalone', str(document)])
@@ -391,6 +415,8 @@ try:
         for name, (test, words) in LANDS_ONCE.items():
             trial(name, lambda test=test, words=words: lands_once(test, words), 'VOCO_FIXTURE_PASTE_BINARY')
         trial("A program on VOCO's display", lambda: x11_test(DISPLAY_TEST, 'locker_processes'), 'VOCO_FIXTURE_PASTE_BINARY')
+    if companion:
+        trial("GNOME's own menu is open", gnome_menu_open)
     trial('GNOME Text Editor', text_editor)
     trial('GNOME Terminal / Bash', lambda: bash('VOCO-bash-fixture', gnome_terminal('VOCO-bash-fixture')))
     trial('GNOME Terminal / nano', lambda: nano('VOCO-nano-fixture', gnome_terminal('VOCO-nano-fixture')))
