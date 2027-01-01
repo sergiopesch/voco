@@ -200,7 +200,9 @@ has fifteen cases:
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; the two launch cases don't dictate.
 `--browser-application` runs a short recording and, with
-`VOCO_BROWSER_LONG_CAPTURE=1`, a long one.
+`VOCO_BROWSER_LONG_CAPTURE=1`, a long one. Its first tab is turned on after VOCO
+has rested, and so is the one that follows a lost native host: each must take
+the press that comes at once.
 
 ### Delivery suites
 

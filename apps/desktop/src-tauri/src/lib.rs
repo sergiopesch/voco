@@ -1784,6 +1784,32 @@ impl HeartbeatAsks {
     }
 }
 
+/// How long a Chromium start waits for a page that rested. Its field stays open
+/// for 2 s, and the page still has to claim it.
+const START_HEARTBEAT_WAIT_MS: i64 = 1_000;
+
+/// Whether the page is there to take a start from Chromium. The first press can
+/// come right after the tab is turned on, before the listener has seen that tab
+/// and asked a page that rests. So a start asks by itself and waits for the
+/// answer, and still never goes out on an old word. A page that is gone isn't
+/// asked.
+fn page_takes_start(
+    last: impl Fn() -> i64,
+    now: impl Fn() -> i64,
+    ask: impl FnOnce(),
+    wait: impl Fn(),
+) -> bool {
+    let current = || shortcut_heartbeat_is_current(last(), now());
+    if !current() && last() >= 0 {
+        ask();
+        let asked = now();
+        while !current() && last() >= 0 && now() - asked < START_HEARTBEAT_WAIT_MS {
+            wait();
+        }
+    }
+    current()
+}
+
 /// Whether a Chromium tab, or a Stop from one, may need the page's word.
 fn browser_needs_heartbeat(app: &tauri::AppHandle) -> bool {
     BROWSER_EVENT_DELIVERY.stop_waits()
@@ -3395,13 +3421,20 @@ pub fn run() -> Result<(), String> {
         .setup(|app| {
             let browser_app = app.handle().clone();
             let browser = browser_broker::BrowserBroker::bind(move |trigger| {
+                // A Stop never waits for the page.
+                let page_current = trigger.action == "start"
+                    && page_takes_start(
+                        || SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
+                        shortcut_monotonic_ms,
+                        || {
+                            let _ = browser_app.emit_to("main", SHORTCUT_HEARTBEAT_EVENT, ());
+                        },
+                        || std::thread::sleep(std::time::Duration::from_millis(5)),
+                    );
                 BROWSER_EVENT_DELIVERY.dispatch(
                     trigger,
                     FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst),
-                    shortcut_heartbeat_is_current(
-                        SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
-                        shortcut_monotonic_ms(),
-                    ),
+                    page_current,
                     || {
                         #[cfg(target_os = "linux")]
                         {
@@ -3883,6 +3916,38 @@ mod tests {
         assert!(!asks.due(true, 20_560, 20_560 + HEARTBEAT_MS + 100));
         assert!(asks.due(true, 20_560, 20_560 + HEARTBEAT_MS * 2));
         assert!(!shortcut_heartbeat_is_current(0, HEARTBEAT_AT_REST_MS / 2));
+    }
+
+    /// The first press in a Chromium tab, `answer` ms after which the page's
+    /// heartbeat comes: whether it starts, how often the page was asked, and
+    /// how long the press waited.
+    fn chromium_start(last: i64, answer: Option<(i64, i64)>) -> (bool, u32, i64) {
+        use std::cell::Cell;
+        let pressed = 20_000;
+        let (now, asks) = (Cell::new(pressed), Cell::new(0));
+        let heartbeat = || match answer {
+            Some((after, at)) if asks.get() > 0 && now.get() >= pressed + after => at,
+            _ => last,
+        };
+        let taken = page_takes_start(
+            heartbeat,
+            || now.get(),
+            || asks.set(asks.get() + 1),
+            || now.set(now.get() + 5),
+        );
+        (taken, asks.get(), now.get() - pressed)
+    }
+
+    #[test]
+    fn a_chromium_start_asks_a_page_that_rests_and_waits_for_it() {
+        let answers = Some((15, 20_015));
+        assert_eq!(chromium_start(19_500, answers), (true, 0, 0), "no rest");
+        assert_eq!(chromium_start(0, answers), (true, 1, 15), "rested");
+        // One that hangs is given up, and nothing starts on its old word.
+        assert_eq!(chromium_start(0, None), (false, 1, START_HEARTBEAT_WAIT_MS));
+        // One that is gone isn't asked, and one that goes isn't waited for.
+        assert_eq!(chromium_start(-1, answers), (false, 0, 0));
+        assert_eq!(chromium_start(0, Some((15, -1))), (false, 1, 15));
     }
 
     #[test]
