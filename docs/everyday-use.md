@@ -292,11 +292,12 @@ turn the extension off for the tab, click its toolbar button again.
 Review keeps text that didn't reach your app: a dictation that was running when
 VOCO closed unexpectedly, or one VOCO could neither paste nor copy. To open it,
 choose **Review** in the tray menu or the GNOME panel menu. On every desktop,
-you can also open VOCO from your app menu: its popover shows **Review** while
-there is something in it, and **Help** always has **Open Review**, under
-**My words are not appearing**. Each **Interrupted dictation** has
-**Copy transcript** and **Discard**, and some of its words may already be in
-your app. VOCO keeps the five most recent entries until you discard them.
+you can also open VOCO from your app menu: its popover, or setup until you
+finish it, shows **Review** while there is something in it. **Help** always has
+**Open Review**, under **My words are not appearing**. Each
+**Interrupted dictation** has **Copy transcript** and **Discard**, and some of
+its words may already be in your app. VOCO keeps the five most recent entries
+until you discard them.
 
 ## What VOCO keeps
 

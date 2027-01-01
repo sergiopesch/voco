@@ -168,7 +168,8 @@ saying so and its fix come before the shortcut. When desktop input needs work,
 shows Done. When a dictation fails before Done, the voice test comes back with
 the reason, Test again and Change microphone. When Done can't save, the reason
 stands above it. Four short marks beside Setup show the step, the current
-one longest. Each later phase moves keyboard focus to its main action.
+one longest. Hide to tray sits at the top right, with Review beside it while
+Review holds something. Each later phase moves keyboard focus to its main action.
 
 ## Status
 

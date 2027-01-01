@@ -31,6 +31,7 @@ try {
       await page.addInitScript(() => {
         window.__fixtureViolations = [];
         window.__reviewEntries = [{id:'crash-one',createdAt:1790630000000,text:('A public fixture sentence for crash recovery.\n').repeat(500)+'Final visible sentence.'}, {id:'crash-two',createdAt:1790631000000,text:'Second interrupted dictation.'}];
+        // Setup and the popover show Review only while it holds something.
         if (new URLSearchParams(location.search).get('review') === 'empty') window.__reviewEntries = [];
         // Review copies through the desktop command and uses the browser clipboard only as a fallback.
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {writeText: async text => {
@@ -79,7 +80,7 @@ try {
       };
       await page.setViewportSize({width:850,height:680});
       // Setup asks which English to write first; arrow keys choose between native radios.
-      await load('surface=onboarding&spelling=ask');
+      await load('surface=onboarding&spelling=ask&review=empty');
       const spelling = page.getByRole('radiogroup', { name: 'Which English do you write?' });
       assert.equal(await spelling.getByRole('radio', { name: 'British English' }).isChecked(), true);
       assert.equal(await page.getByRole('button', { name: 'Start test', exact: true }).count(), 0);
@@ -100,7 +101,7 @@ try {
       assert.equal(await page.getByRole('button', { name: 'Start test', exact: true }).evaluate(el => el === document.activeElement), true);
       await page.getByText('Try saying “My favorite color is blue.”', { exact: true }).waitFor();
       results.push({ engine: name, check: 'spelling question, keyboard choice and its voice test sentence', passed: true });
-      await load('surface=onboarding');
+      await load('surface=onboarding&review=empty');
       await capture('onboarding-idle');
       assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Start test', exact: true }).click();
@@ -173,11 +174,11 @@ try {
 
 
       for (const [state, label] of [['starting', 'Preparing…'], ['processing', 'Finishing…']]) {
-        await load(`surface=onboarding&state=${state}`);
+        await load(`surface=onboarding&state=${state}&review=empty`);
         assert.equal(await page.getByRole('button', { name: label, exact: true }).isDisabled(), true);
         await capture(`onboarding-${state}`);
       }
-      await load('surface=onboarding');
+      await load('surface=onboarding&review=empty');
       await page.getByRole('button', { name: 'Change microphone', exact: true }).click();
       assert.equal(await page.getByRole('button', { name: 'Back to test', exact: true }).getAttribute('aria-expanded'), 'true');
       await capture('onboarding-microphone');
@@ -351,7 +352,16 @@ try {
       await kept.focus();
       await page.keyboard.press('Enter');
       assert.equal(await page.locator('html').getAttribute('data-review'), 'true');
-      results.push({ engine: name, check: 'popover offers Review beside Help while it holds something, inside its window', passed: true });
+      // Until setup is finished it opens instead of the popover, so its header offers Review too.
+      await page.setViewportSize({width:760,height:560});
+      await load('surface=onboarding');
+      await kept.waitFor();
+      await capture('onboarding-review');
+      const header = await page.locator('.voco-panel__hero-actions').evaluate(el => ({ fits: el.parentElement.scrollWidth <= el.parentElement.clientWidth,
+        buttons: [...el.querySelectorAll('button')].map(button => { const { left, right, top } = button.getBoundingClientRect(); return { label: button.textContent, left, right, top }; }) }));
+      assert.deepEqual(header.buttons.map(button => button.label), ['Review', 'Hide to tray']);
+      assert.ok(header.fits && header.buttons[0].right < header.buttons[1].left && header.buttons[0].top === header.buttons[1].top && header.buttons[1].right <= 760, JSON.stringify(header));
+      results.push({ engine: name, check: 'popover and unfinished setup offer Review while it holds something, inside their windows', passed: true });
 
       await page.goto(`${origin}tests/brand-motion.html?surface=review`);
       const recovered = page.getByRole('textbox', {name:'Recovered transcript'});
@@ -424,11 +434,11 @@ try {
       results.push({engine:name,check:'crash review long text, compact geometry, focus and Escape, desktop copy with browser fallback, discard confirmation/failure/success, empty state and explicit navigation',passed:true});
 
       await page.setViewportSize({ width: 760, height: 620 });
-      await load('surface=onboarding&state=error');
+      await load('surface=onboarding&state=error&review=empty');
       await capture('onboarding-error-minimum');
       assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 0);
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await load('surface=onboarding&state=starting');
+      await load('surface=onboarding&state=starting&review=empty');
       assert.equal(await page.locator('.voco-status-mark__ring').evaluate(el => getComputedStyle(el).animationName), 'none');
       await capture('reduced-motion');
       await page.emulateMedia({ forcedColors: 'active' });

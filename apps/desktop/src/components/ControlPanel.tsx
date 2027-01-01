@@ -302,15 +302,16 @@ export function ControlPanel({
   const hideToTrayRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!isPopover) setSpellingAnswer(null); }, [isPopover]);
   const spellingNotice = isPopover && config.onboardingCompleted && (config.englishSpelling === null || spellingAnswer !== null);
-  // Where no menu of VOCO's shows, the popover is what a person opens to look for
-  // words VOCO couldn't deliver. An empty Review stays out of it.
+  // Where no menu of VOCO's shows, a person who looks for words VOCO couldn't
+  // deliver opens the popover, or setup until it is finished. An empty Review
+  // stays out of both; Settings has Help's Open Review.
   const [reviewHolds, setReviewHolds] = useState(false);
   useEffect(() => {
-    if (!isPopover) return;
+    if (surface === "settings") return;
     let current = true;
     void listCrashRecovery().then(entries => { if (current) setReviewHolds(entries.length > 0); }).catch(() => {});
     return () => { current = false; };
-  }, [isPopover]);
+  }, [surface]);
   const hotkeyDirty = hotkeyDraft !== config.hotkey;
   const dictationBusy = isDictationActive(dictationStatus);
   // The live level goes straight to the meter; a state update per animation
@@ -862,13 +863,16 @@ export function ControlPanel({
           <div className="voco-panel__hero-actions">
             {isPopover ? <Tooltip text="Open settings" align="end"><button className="voco-glass voco-icon-button" aria-label="Settings" onClick={() => void onOpenSettings()}>
               <img src="/icons/settings.svg" className="voco-ui-icon" alt="" />
-            </button></Tooltip> : <button
-              className="voco-button voco-button--ghost voco-button--compact"
-              onClick={requestHide}
-              disabled={isOnboarding && (dictationBusy || testPreparing)}
-            >
-              Hide to tray
-            </button>}
+            </button></Tooltip> : <>
+              {reviewHolds ? <button className="voco-button voco-button--ghost voco-button--compact" disabled={dictationBusy || testPreparing} onClick={onOpenReview}>Review</button> : null}
+              <button
+                className="voco-button voco-button--ghost voco-button--compact"
+                onClick={requestHide}
+                disabled={isOnboarding && (dictationBusy || testPreparing)}
+              >
+                Hide to tray
+              </button>
+            </>}
           </div>
         </header> : null}
 
