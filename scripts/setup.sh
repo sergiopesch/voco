@@ -13,7 +13,7 @@ cd "${ROOT_DIR}"
 BOLD='\033[1m'
 DIM='\033[2m'
 GRAPHITE='\033[38;2;122;128;138m'
-GRAPHITE_SOFT='\033[38;2;199;204;212m'
+GRAPHITE_SOFT='\033[39m' # the terminal's own, which shows on a white one too
 GREEN='\033[32m'
 YELLOW='\033[33m'
 RED='\033[31m'

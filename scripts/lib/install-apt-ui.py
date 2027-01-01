@@ -15,7 +15,7 @@ import sys
 import time
 
 # BEGIN GENERATED INSTALLER BRAND
-BRAND_COLORS = {'silver': '\x1b[38;2;199;204;212m', 'muted': '\x1b[38;2;122;128;138m', 'complete': '\x1b[38;2;165;217;178m', 'active': '\x1b[38;2;239;206;131m'}
+BRAND_COLORS = {'muted': '\x1b[38;2;122;128;138m', 'complete': '\x1b[38;2;58;148;92m', 'active': '\x1b[38;2;178;118;20m'}
 # END GENERATED INSTALLER BRAND
 
 ROUTINE = re.compile(
@@ -127,7 +127,7 @@ def main():
             write(b'\n' * canvas_lines)
             canvas_open = True
         stages = BRAND_COLORS['complete'] + '✓ Check   ✓ Download   ✓ Verify   ' + BRAND_COLORS['active'] + '› Install' + reset
-        progress = ['', BRAND_COLORS['silver'] + mark + reset,
+        progress = ['', mark,
                     'Setting up VOCO.', detail[:width], '',
                     '────────────────────────────────────────────────────────'[:width],
                     stages, '']
@@ -142,7 +142,7 @@ def main():
                 lines = dict(enumerate(card_rows(card, shine, shine_ms)))
                 card_drawn = shine_ms < 0
         else:
-            lines = {0: BRAND_COLORS['silver'] + 'V O C O' + reset + '  v' + version,
+            lines = {0: 'V O C O  v' + version,
                      1: 'The voice layer for Linux. Today: private dictation.'}
         lines.update(enumerate(progress, canvas_lines - len(progress)))
         text, redrawn = '', False

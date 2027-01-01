@@ -224,9 +224,13 @@ something to stop, Stop dictation.
 `scripts/lib/install-brand.json` holds the installer's look: the card's graphite
 `17,19,24`; the microphone; the four-glyph, five-row wordmark with its ten-step
 satin gradient from `244,246,249` to `143,150,161`; the shine, sweep and text
-colours; the progress palette (silver `199,204,212`, muted `122,128,138`,
-complete `165,217,178` and active `239,206,131`); and the easing as 21 steps of
+colours; the progress palette (muted `122,128,138`, complete `58,148,92` and
+active `178,118,20`); and the easing as 21 steps of
 `cubic-bezier(.2, .8, .2, 1)`.
+
+The progress lines are on the terminal's own background, which may be white as
+well as black, so each of their colours has at least 3:1 on both, and everything
+else there has the terminal's own colour.
 
 `scripts/generate-installer-art.py` draws the microphone from
 `assets/voco-symbol.png`, once for each way a terminal can show it. ffmpeg
