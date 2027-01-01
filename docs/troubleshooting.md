@@ -170,7 +170,8 @@ On Wayland without the GNOME panel, the `.deb` and RPM watch for `Super+X`,
 act on `Super+X`. On `Alt+D`, browsers jump to the address bar, so your words
 land there, and terminals delete a word. VOCO warns once per launch with
 **Your shortcut also reached the app**. If VOCO can't read any keyboard either, the shortcut does nothing, and shortly after VOCO starts
-it says **Your shortcut can't reach VOCO yet**. The snap can't read keyboards,
+it says **Your shortcut can't reach VOCO yet**. The first time, setup's last
+screen says it instead. The snap can't read keyboards,
 so on Wayland its shortcut works only once GNOME holds it. Fix either one of
 these ways:
 
@@ -359,7 +360,8 @@ bar, and shortly after it starts VOCO says **VOCO has no icon in the top bar**,
 with what the panel still needs. After a fresh install that's signing out and
 back in, since the installer has turned the panel on. Where the shortcut waits
 for the same panel, one notice, **Your shortcut can't reach VOCO yet**, says
-both. Open VOCO from your app menu in the meantime.
+both. While setup is open neither notice comes: its last screen says it. Open
+VOCO from your app menu in the meantime.
 
 While you dictate, GNOME's microphone privacy indicator appears and moves the
 VOCO panel to the left. This is expected.

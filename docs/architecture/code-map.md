@@ -29,6 +29,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the held modifiers, once more just before Insert.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
 - `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. Hidden and still mapped there, the window gives the keyboard back each time it gets it, after a dictation if one runs: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone.
+- `graphics.rs` — Turns off WebKit's OpenGL before GTK starts on a computer without a graphics card, where the first picture of each window came seconds late.
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
 - `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store; the plug checks through `snapctl`; and the clean exit that ends this run's xclip helpers.
@@ -42,6 +43,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `tray_icons.rs` — Writes the state icons and 64 meter frames once, to paths that stay valid for the process lifetime, after removing the ones an earlier VOCO left behind.
 - `panel.rs` — GNOME companion bridge on D-Bus (`com.sergiopesch.voco.Panel1`), its shortcut lease and the work it hands the companion through `NextRequest`.
 - `panel_setup.rs` — Bounded companion check and setup; a check is reused for 20 seconds, or 2 seconds after a failure.
+- `setup_window.rs` — Whether setup is in front of the person, which the notices about the shortcut and the top bar wait for after a start.
 - `portal.rs` — The thread and main context that hold every GNOME portal request, session and signal for the snap.
 - `portal_keys.rs` — The snap's paste keys through GNOME's RemoteDesktop portal: the saved permission, a session per desktop dictation and Shift+Insert.
 - `portal_eis.rs` — That session's keyboard connection to GNOME (libei's protocol): the paste keys, and the modifiers GNOME reports down.

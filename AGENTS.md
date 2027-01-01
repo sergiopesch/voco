@@ -68,9 +68,12 @@ setup and pull requests.
   now and then started VOCO in the tray. A start from a terminal or a login autostart stays in
   the tray, and so does a click in a menu that gives VOCO neither sign, such as
   Xfce's: a second click opens the popover. On X11 the popover closes when it loses focus, as when the person
-  clicks elsewhere, but not within 600 ms of being shown: X11 can report focus
-  gained and lost again while a just-shown window settles, which closed a
-  launcher start's popover about 70 ms after it opened. On X11 VOCO presents
+  clicks elsewhere, unless the focus is back within 150 ms: X11 can report focus
+  gained, lost and gained again while a just-shown window settles, which closed a
+  launcher start's popover about 70 ms after it opened. Never tell the two apart by
+  the time since VOCO asked for the window: a busy computer took more than a second
+  to show it, and a click elsewhere just after it showed is the only loss X11
+  reports. On X11 VOCO presents
   a window with the X server's current time (`window_focus.rs`): the click
   that asked for it, on the launcher or a menu, never reaches VOCO as an X
   event, and GTK left to itself sends the time of the last click in a VOCO
@@ -219,6 +222,15 @@ scale of the monitor it was last on, while GTK names the monitor at the
 layout's origin for it. With a 100% monitor there and VOCO on a 200% one, the
 popover opened at half its size and Settings at its minimum; the other way
 round both could open at twice their size.
+
+Without a graphics card, as in most virtual machines, WebKit's OpenGL runs on
+the processor, and the first picture of each window came seconds late, at the
+size the window had before. VOCO turns WebKit's OpenGL off there
+(`graphics.rs`), with `WEBKIT_DISABLE_COMPOSITING_MODE` before GTK starts:
+changing WebKit's setting on the running view crashed its web process. To see
+VOCO in a virtual machine as a graphics card draws it, start it with that
+variable set to 0. The blur behind the glass needs OpenGL; nothing else on a
+page may.
 
 Development and CI use Node 24 LTS (`.nvmrc`) and the Rust toolchain named by
 `rust-version` in `Cargo.toml`; `scripts/check-devops.sh` fails if CI's toolchain
@@ -1191,8 +1203,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   `shortcut_readiness.rs`) and `shortcutPresentation.ts` alone words it; no
   shortcut detail from Rust names the tray. Without a tray the texts give the
   `voco --toggle` binding, or first the sign-in the shortcut waits for, and
-  Hide to tray says nothing while the shortcut still waits: the notice that it
-  can't reach VOCO yet says what for.
+  Hide to tray says nothing while the shortcut still waits: setup's last screen
+  or, for someone who hasn't seen it since the start, the notice that it can't
+  reach VOCO yet says what for.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns
@@ -1216,6 +1229,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
   stays silent: two notices at the same moment asked for one sign-in.
+- Both notices of a start wait while setup is open (`setup_window.rs`): they
+  came down over its voice test and said what its last screen says in place.
+  Setup finished since the start, the shortcut's is dropped and the top bar's
+  comes only where that screen left it unsaid. Setup put away unfinished, both
+  come then.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
   AppIndicator reports no clicks); Settings and Review are explicit menu

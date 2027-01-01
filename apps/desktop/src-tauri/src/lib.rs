@@ -18,6 +18,8 @@ mod desktop_notifications;
 mod desktop_session;
 mod digest_hex;
 #[cfg(target_os = "linux")]
+mod graphics;
+#[cfg(target_os = "linux")]
 mod hotkey_state;
 mod hotkey_trace;
 #[cfg(target_os = "linux")]
@@ -42,6 +44,8 @@ mod problem_report;
 mod process_runner;
 mod processor;
 mod selection_owner;
+#[cfg(target_os = "linux")]
+mod setup_window;
 mod shortcut_arbitration;
 mod shortcut_readiness;
 mod single_instance;
@@ -635,6 +639,8 @@ fn config_writer() -> Result<std::sync::MutexGuard<'static, ()>, String> {
 /// login start entry in step with that config.
 fn publish_config(app: &tauri::AppHandle, config: AppConfig, kind: &str) -> ConfigSnapshot {
     keep_login_start_in_step(&config);
+    #[cfg(target_os = "linux")]
+    setup_window::settings(config.onboarding_completed);
     let snapshot = ConfigSnapshot {
         revision: CONFIG_REVISION.fetch_add(1, Ordering::SeqCst) + 1,
         config,
@@ -1384,6 +1390,8 @@ fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), 
 
 #[tauri::command]
 fn hide_status_overlay(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    setup_window::hidden();
     let window = main_window(&app)?;
     hide_overlay_window(&window)
 }
@@ -1402,6 +1410,8 @@ fn set_window_click_through(app: tauri::AppHandle, click_through: bool) -> Resul
 /// click in VOCO's own window (`window_focus.rs`).
 #[tauri::command]
 fn present_window(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    setup_window::shown();
     let window = main_window(&app)?;
     #[cfg(target_os = "linux")]
     return window_focus::present(&window);
@@ -2794,10 +2804,13 @@ fn ensure_evdev_hotkey_listener(app_handle: &tauri::AppHandle) {
     spawn_evdev_device_watcher(app_handle.clone());
     // Without a readable keyboard, the panel or IBus, the chord does nothing at
     // all. Give the panel its usual time to attach, then say how to fix it.
+    // Setup's last screen says it too (setup_window.rs).
     let app = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        notify_unreachable_shortcut(&app);
+        if !setup_window::wait() {
+            notify_unreachable_shortcut(&app);
+        }
     });
 }
 
@@ -2891,23 +2904,21 @@ fn tray_starts_dictation() -> bool {
 
 /// Without the companion or a StatusNotifier host, which stock Debian and
 /// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
-/// usual attach time, say so once and how to add one.
+/// usual attach time, say so once and how to add one, unless setup's last
+/// screen has just said it.
 #[cfg(target_os = "linux")]
 fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
+        let seen_last_screen = setup_window::wait();
         if !top_bar_is_empty() {
             return;
         }
         let status = panel_setup::cached_check();
-        // The shortcut's notice, due at the same moment, says this too where
-        // both wait for the same panel: two notices asked for one sign-in.
-        let said_with_the_shortcut = evdev_preset().is_some_and(|preset| {
-            shortcut_unreachable(&app, preset)
-                && panel_setup::unreachable_shortcut_and_top_bar_detail(preset.label(), &status)
-                    .is_some()
-        });
-        if said_with_the_shortcut {
+        let unreachable = evdev_preset()
+            .filter(|preset| shortcut_unreachable(&app, *preset))
+            .map(Preset::label);
+        if panel_setup::top_bar_said(seen_last_screen, unreachable, &status) {
             return;
         }
         let detail = panel_setup::missing_top_bar_detail(status);
@@ -2992,6 +3003,8 @@ pub fn run() -> Result<(), String> {
         .init();
     // Before GTK starts: it removes DESKTOP_AUTOSTART_ID from the environment.
     activation::note_launch();
+    #[cfg(target_os = "linux")]
+    graphics::draw_without_opengl_where_no_card_helps();
 
     #[cfg(target_os = "linux")]
     if is_wayland_session() {
@@ -3171,6 +3184,11 @@ pub fn run() -> Result<(), String> {
             keep_login_start_in_step_at_startup();
             let hotkey = configured_hotkey.hotkey;
             let app_handle = app.handle().clone();
+            // Settings VOCO can't read open their own repair, not setup.
+            #[cfg(target_os = "linux")]
+            setup_window::settings(
+                AppConfig::load().map_or(true, |config| config.onboarding_completed),
+            );
             #[cfg(target_os = "linux")]
             portal_keys::setup(app.handle());
             EVDEV_PRESET.store(Preset::encode(Preset::of(&hotkey)), Ordering::SeqCst);
