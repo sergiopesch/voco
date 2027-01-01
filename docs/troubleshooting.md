@@ -246,21 +246,13 @@ dictation. If the right Alt key is AltGr in your layout, AltGr+D starts dictatio
 too when the shortcut is `Alt+D`. Use the GNOME panel, or choose a shortcut in
 VOCO other than those three and bind it to `voco --toggle`.
 
-On Ubuntu 24.04 with GNOME on Wayland, `Super+X` types a letter instead of
-starting VOCO while a layout without Latin letters is on, such as Russian or
-Greek, with the GNOME panel and in the snap alike. Ubuntu 24.04's input method
-takes Super with a letter before GNOME looks for a shortcut, so other shortcuts
-of that kind stop too. In the snap, choose a shortcut with Ctrl, such as
-`Ctrl+Super+X`, on the **Shortcut** page. With the `.deb`,
-[bind a key such as F8](install.md#wayland-compositor-shortcuts) to
-`voco --toggle`. `Alt+D` and `Alt+Shift+D` also start VOCO there, but with them
-[words go missing in some apps](#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
-
 On Ubuntu 24.04 under Wayland, with a layout that has no Latin letters, such as
 Russian or Greek, `Super+X` can type its letter into the field you're in and
 start nothing. GNOME 46 does that to every Super shortcut with a letter. The
-[VOCO panel](install.md#gnome-panel) keeps `Super+X` working there. The snap has
-no panel: choose `Alt+D` on VOCO's **Shortcut** page instead.
+[VOCO panel](install.md#gnome-panel) keeps `Super+X` working there. In the snap
+without the panel, choose a shortcut with Ctrl, such as `Ctrl+Super+X`, on
+VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
+[words go missing in some apps](#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
 
 ## Words don't appear
 

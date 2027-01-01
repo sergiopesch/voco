@@ -258,9 +258,10 @@ bar and it takes the pastes that follow. A lone Super opens nothing in an app.
 GNOME 46 shows each key to the input method before its own shortcuts. Under a
 layout without Latin letters, such as Russian or Greek, that types Super+X into
 the focused field instead of running GNOME's shortcut. The companion shows the
-input method a Latin X there, which it leaves alone. Without it, as in the snap on Ubuntu
-24.04, a Super shortcut with a letter does nothing while a field has the keyboard
-in such a layout; Alt+D does. GNOME 48 and later have no such fault.
+input method a Latin X there, which it leaves alone. Without it, as in the snap
+on Ubuntu 24.04, a Super shortcut with a letter does nothing while a field has
+the keyboard in such a layout; one with Ctrl as well, such as Ctrl+Super+X, and
+Alt+D do. GNOME 48 and later have no such fault.
 
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |
