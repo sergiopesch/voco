@@ -1040,6 +1040,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   the microphone also goes as another login or a text console comes to the
   front, and keys sent then could land there. What came before is recognized to
   its end and copied, or kept in Review, and only then is the failure reported.
+  Where that isn't done half a second after the failure, as while the speech
+  model loads, VOCO reports it first, and says that the words follow: nobody may
+  go on talking to a microphone that is gone. Silence alone is not waited for.
   logind takes the sound card in the same moment as the screen, and VOCO hears
   of the two in either order, so where the lock came first, or within half a
   second after (`lostWithScreen`), the lock ended the dictation and VOCO says

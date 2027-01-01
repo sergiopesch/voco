@@ -44,6 +44,7 @@ const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, w
 const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words.";
 // Once the microphone is gone VOCO types nothing more (`endCapture`).
 const NOT_TYPED_COPY = "VOCO didn't type your last words. Press Shift+Insert or Ctrl+V to paste them.";
+const STILL_RECOGNIZING = "VOCO is still working on what you said before that, and copies any words it hasn't typed to the clipboard.";
 const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
@@ -301,6 +302,16 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   /** Whether the microphone that ended this dictation went with the screen. */
   function lostWithScreen(): boolean {
     return captureFailure !== null && screenLockedAtMs < captureFailure.atMs + LOCK_AFTER_FAILURE_MS;
+  }
+
+  /** Waits until the screen locks, or that would come too late to be why the
+   * microphone failed. */
+  function lockMayStillCome(failedAtMs: number) {
+    return new Promise<void>(resolve => {
+      if (lostWithScreen()) { resolve(); return; }
+      onScreenLock = resolve;
+      setTimeout(resolve, failedAtMs + LOCK_AFTER_FAILURE_MS - performance.now());
+    });
   }
 
   /** Notes the screen lock, and returns whether the microphone had just ended a
@@ -734,7 +745,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           }
         }, (event, durationMs) => {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
-          if (event === "loading") {
+          // Once the microphone has failed, VOCO neither hears nor types more.
+          if (event === "loading" && !captureFailure) {
             // Listening with no words coming would look broken, and a dictation's
             // words go to whatever has the keyboard once they do.
             void showNotification("Speech model is loading", localTest
@@ -881,16 +893,32 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         return;
       }
       const started = performance.now();
-      enqueueDesktopPhrase(audioBufferRef.current.sampleCount);
+      // Silence that the microphone's failure ended has no words to wait for.
+      if (captureFailure && heldOnlySilence(audioBufferRef.current)) queue.cancel();
+      else enqueueDesktopPhrase(audioBufferRef.current.sampleCount);
       // A recognition failure ends the dictation like a Stop: what was
       // recognized before it and isn't typed is copied or kept below, and only
       // then is the interruption reported.
-      const { undelivered, uncertain, complete, text, failure } = await queue.finish().then(
+      const finishing = queue.finish().then(
         (result) => ({ ...result, failure: null as RecognitionFailure | null }),
         (error: unknown) => {
           if (!(error instanceof RecognitionFailure)) throw error;
           return { undelivered: error.undelivered, uncertain: error.uncertain, complete: false, text: "", failure: error as RecognitionFailure | null };
         });
+      // The worker can take a minute, as while the speech model loads, and the
+      // person would go on talking to a microphone that has failed.
+      let toldFailure = false;
+      if (captureFailure) {
+        const finished = await Promise.race([finishing.then(() => true), lockMayStillCome(captureFailure.atMs).then(() => false)]);
+        assertOutputAllowed(stoppingSessionId);
+        if (!finished && !lostWithScreen()) {
+          toldFailure = true;
+          setError(captureFailure.reason);
+          traceDictationEvent("dictation_interrupted").catch(() => {});
+          void showNotification("Dictation interrupted", `${sentence(captureFailure.reason)} ${STILL_RECOGNIZING}`).catch(() => {});
+        }
+      }
+      const { undelivered, uncertain, complete, text, failure } = await finishing;
       assertOutputAllowed(stoppingSessionId);
       const browser = browserDeliveryRef.current;
       browserDeliveryRef.current = null;
@@ -947,12 +975,11 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // So is a microphone that failed, unless it went with the screen: then the
       // lock ended the dictation, and VOCO says so.
       if (captureFailure) {
-        const { reason, atMs } = captureFailure;
-        if (!lostWithScreen()) {
-          await new Promise<void>(resolve => { onScreenLock = resolve; setTimeout(resolve, atMs + LOCK_AFTER_FAILURE_MS - performance.now()); });
+        if (!toldFailure) {
+          await lockMayStillCome(captureFailure.atMs);
           assertOutputAllowed(stoppingSessionId);
+          if (!lostWithScreen()) throw new Error(captureFailure.reason);
         }
-        if (!lostWithScreen()) throw new Error(reason);
         useStore.getState().setCaptureNotice(null);
       }
       // A desktop dictation that typed all of a finished sentence gets one space

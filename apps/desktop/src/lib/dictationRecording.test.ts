@@ -1272,6 +1272,7 @@ const lastWords = ["Dictation copied to clipboard", "VOCO didn't type your last 
 // A native recording whose words, as it ends, are these, and what its recorder reports to.
 async function unfinishedRecording(h: ReturnType<typeof harness>, undelivered: string) {
   const capture = await nativeRecording(h);
+  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([0.125]));
   h.state.transcript = "The first words and the rest";
   const queue = h.queue.current!, released = h.env.nativeCaptureRef.current!.cancel;
   vi.mocked(queue.finish).mockResolvedValue({ undelivered });
@@ -1342,6 +1343,60 @@ it("ends a dictation whose microphone went with the screen as one that the scree
     expect(h.copy.mock.calls).toEqual([[" and the rest", "stream"]]);
     expect(h.notify.mock.calls).toEqual(told);
     expect(h.noteScreenLock()).toBe(false);
+  }
+});
+
+it("says that the microphone failed while the speech model still loads, and copies what it heard once that has loaded", async () => {
+  const reason = "The microphone was disconnected or stopped working. Check its connection, then try again.";
+  const told = ["Dictation interrupted", `${reason} VOCO is still working on what you said before that, and copies any words it hasn't typed to the clipboard.`];
+  for (const { heard = 0.125, lockedAfterMs, text, loads = true, notices } of [
+    { text: "Kept.", notices: [told, lastWords] },
+    // The screen lock is the reason, and says so itself.
+    { lockedAfterMs: 200, text: "Kept.", notices: [lastWords] },
+    // A press asked for the next dictation meanwhile, which would start long after it.
+    { text: "", notices: [told, ["Dictation finished", `It took longer than usual.${NOT_STARTED}`]] },
+    // Silence has no words to wait for.
+    { heard: 0, text: "", notices: [["Dictation interrupted", `Nothing was typed. ${reason}`]] },
+    { text: "", loads: false, notices: [told, ["Dictation interrupted", `Nothing was typed. The speech model is still loading. Wait a minute, then start again.${NOT_STARTED}`]] },
+  ]) {
+    vi.useFakeTimers();
+    try {
+      const h = harness(), loaded = deferred();
+      ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+        if (command === "get_crash_journal_epoch") return 1;
+        if (args?.request?.op === "start") await loaded.promise;
+        return { ...args?.request, mode: "append-only", text: args?.request?.op === "finish" ? text : null };
+      });
+      h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+      vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+        descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+      } as unknown as NativeCaptureSession);
+      vi.mocked(h.env.enqueueDesktopPhrase).mockImplementation(() => h.env.dictationStreamRef.current!.enqueue!());
+      await h.startRecording();
+      appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([heard]));
+      await vi.advanceTimersByTimeAsync(1000);
+      vi.mocked(h.env.beginNativeCapture).mock.lastCall![0].onInterrupted("stream-failed");
+      if (lockedAfterMs !== undefined) {
+        await vi.advanceTimersByTimeAsync(lockedAfterMs);
+        expect(h.noteScreenLock()).toBe(true);
+      }
+      await vi.advanceTimersByTimeAsync(3000);
+      // Nothing is typed once the model has loaded, so nothing says that it is.
+      expect(h.notify.mock.calls).toEqual(lockedAfterMs === undefined ? notices.slice(0, 1) : []);
+      expect(h.current.current.phase).toBe(heard ? "ending" : "idle");
+      if (!heard) continue;
+      for (let press = 0; press < 2 && !text; press++) h.current.current = session.requestToggle(h.current.current).state;
+      if (loads) { await vi.advanceTimersByTimeAsync(36_000); loaded.resolve(); }
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(h.current.current.phase).toBe("idle");
+      expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
+      expect(h.copy.mock.calls.map(([words]) => words)).toEqual(text ? [text] : []);
+      expect(h.notify.mock.calls).toEqual(notices);
+      expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
+      if (loads && lockedAfterMs === undefined) expect(h.setError).toHaveBeenLastCalledWith(reason);
+    } finally {
+      vi.useRealTimers();
+    }
   }
 });
 
