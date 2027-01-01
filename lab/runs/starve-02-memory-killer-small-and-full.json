@@ -1,5 +1,5 @@
 {
- "about": "Scarce memory, disk and files, second round: in which unit GNOME and KDE start VOCO, whether VOCO goes when the kernel's memory killer takes only one of its processes, and whether OOMPolicy=continue for that unit cures it; a small computer down to one processor and 2 GB; full and slow disks with the first round's mistakes corrected, a file copied while dictating, a disk filled to the last block; VOCO's window and VOCO itself frozen or held back; limits on files, tasks and memory; the published 2026.0.82 beside this branch.",
+ "about": "Scarce memory, disk and files, second round: in which unit GNOME and KDE start VOCO, whether VOCO goes when the kernel's memory killer takes only one of its processes, and whether OOMPolicy=continue for that unit cures it; a small computer down to one processor and 2 GB; full and slow disks with the first round's mistakes corrected, a file copied while dictating, a disk filled to the last block; VOCO's window and VOCO itself frozen or held back; limits on files, tasks and memory; the published 2026.0.82 beside this branch. Again on the combined fixes of two stress runs (9a257c64).",
  "defaults": {"session": "wayland", "minutes": 100},
  "vms": [
   {"name": "Ubuntu 26.04 GNOME Wayland, a small computer", "distro": "ubuntu2604", "cpus": 2, "ram": "4G",
