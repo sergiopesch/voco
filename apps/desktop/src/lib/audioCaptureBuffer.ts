@@ -1,7 +1,9 @@
 export interface AudioCaptureBuffer {
   chunks: Float32Array[];
   chunkStartSamples: number[];
+  /** Every sample of the recording, kept or released. */
   sampleCount: number;
+  onlySilence: boolean;
 }
 
 export function createAudioCaptureBuffer(): AudioCaptureBuffer {
@@ -9,6 +11,7 @@ export function createAudioCaptureBuffer(): AudioCaptureBuffer {
     chunks: [],
     chunkStartSamples: [],
     sampleCount: 0,
+    onlySilence: true,
   };
 }
 
@@ -16,12 +19,21 @@ export function clearAudioCaptureBuffer(buffer: AudioCaptureBuffer): void {
   buffer.chunks = [];
   buffer.chunkStartSamples = [];
   buffer.sampleCount = 0;
+  buffer.onlySilence = true;
 }
 
-/** Whether every sample is exactly zero, as a muted microphone's are. One that
+/** Whether every sample was exactly zero, as a muted microphone's are. One that
  * hears a room, however quiet, never keeps to zero. */
-export function holdsOnlySilence(buffer: AudioCaptureBuffer): boolean {
-  return buffer.chunks.every((chunk) => chunk.every((sample) => sample === 0));
+export function heldOnlySilence(buffer: AudioCaptureBuffer): boolean {
+  return buffer.onlySilence;
+}
+
+/** Lets go of the samples before this one, a whole chunk at a time. */
+export function releaseAudioSamplesBefore(buffer: AudioCaptureBuffer, sample: number): void {
+  const released = findFirstChunkEndingAfter(buffer, sample);
+  if (released === 0) return;
+  buffer.chunks.splice(0, released);
+  buffer.chunkStartSamples.splice(0, released);
 }
 
 export function appendAudioSamples(
@@ -35,6 +47,7 @@ export function appendAudioSamples(
   buffer.chunkStartSamples.push(buffer.sampleCount);
   buffer.chunks.push(samples);
   buffer.sampleCount += samples.length;
+  buffer.onlySilence &&= samples.every((sample) => sample === 0);
 }
 
 export function appendAudioSamplesUpTo(

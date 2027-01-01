@@ -1172,6 +1172,7 @@ try:
         # Sent or refused, each notification is traced; the harness runs no notification service.
         notifications = lambda: sum(n for event, n in counts().items() if event.startswith('desktop_notification_'))
         notified = notifications()
+        pump(.2) # VOCO drops a press within 120 ms of the last
         # Not SIGABRT: an aborting process lives on while its core is dumped, which
         # took 20 s here, and WebKit sees it gone only then. It reports both as a crash.
         os.kill(crashed[0], signal.SIGKILL)

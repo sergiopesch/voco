@@ -10,7 +10,7 @@ import {
   type DesktopCaptureTailEnv,
 } from "@/lib/desktopCaptureTail";
 
-function harness(rate = 16000, limitSeconds = 600) {
+function harness(rate = 16000, limitSeconds = 600, keepsWholeRecording = false) {
   const buffer = buffers.createAudioCaptureBuffer();
   const phase = { current: "recording" };
   const sent = { current: 0 };
@@ -31,7 +31,7 @@ function harness(rate = 16000, limitSeconds = 600) {
     nativeCaptureRef: native, cancelledRef: { current: null },
     persistNativeRetainedSource: vi.fn(),
     flushCaptureSamples: flush, disconnectAudioGraph: disconnect,
-    collectAudioSamplesRange: collect,
+    collectAudioSamplesRange: collect, keepsWholeRecording: () => keepsWholeRecording,
   } as unknown as DesktopCaptureTailEnv);
   const stop = async () => {
     phase.current = "stopping";
@@ -95,6 +95,24 @@ describe("NVIDIA capture drain and Stop-tail accounting", () => {
     await h.stop();
     expect(received()).toEqual([...prefix,...live,...tail]);
     expect(h.collect).toHaveBeenCalledExactlyOnceWith(h.buffer,330,11);
+  });
+  it("keeps no audio in memory that the queue already has, unless an audit reads it at the end", async () => {
+    for (const audited of [false, true]) {
+      transport.mockClear();
+      const h = harness(16000, 600, audited);
+      const prefix = fixture(43), live = fixture(16000, 43), tail = fixture(53, 16043);
+      buffers.appendAudioSamples(h.buffer, prefix);
+      h.queue.pushAudio(prefix, h.rate); h.sent.current = prefix.length;
+      const kept = () => h.buffer.chunks.reduce((total, chunk) => total + chunk.length, 0);
+      for (let offset = 0; offset < live.length; offset += 800) {
+        h.appendRecordingSamples(live.subarray(offset, offset + 800));
+        expect(kept()).toBe(audited ? prefix.length + offset + 800 : 0);
+      }
+      h.flush.mockImplementation(async () => { h.appendRecordingSamples(tail); expect(kept()).toBe(audited ? 16096 : 53); });
+      await h.stop();
+      expect(received()).toEqual([...prefix, ...live, ...tail]);
+      expect(h.buffer.sampleCount).toBe(16096);
+    }
   });
   it("finishes empty recordings explicitly", async () => {
     const h=harness(); await h.stop();
@@ -226,8 +244,9 @@ describe("Stop while the recognizer is behind capture", () => {
     expect(packets()).toHaveLength(1);
     expect(transport.mock.calls.some(([command, { request }]) =>
       command === "speech_stream" && request.op === "finish")).toBe(false);
-    const source = buffers.collectAudioSamplesRange(h.buffer, 0, h.buffer.sampleCount);
-    expect(Array.from(source)).toEqual([...live, ...tail]);
+    // The queue had everything but the tail, so only that was kept for it.
+    expect(h.collect).toHaveBeenCalledExactlyOnceWith(h.buffer, live.length, tail.length);
+    expect(Array.from(h.collect.mock.results[0]!.value as Float32Array)).toEqual(Array.from(tail));
   });
 
   it.each([16000, 44100])("keeps what was said while the worker was still starting, through Stop, at %i Hz", async rate => {

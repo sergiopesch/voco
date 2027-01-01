@@ -87,8 +87,16 @@ The capture worker's own connection
 lasts, and PipeWire can leave such a connection with the default of before a
 change: its Pulse server answers each connection from that connection's own
 copy, and a change reaches no connection that exists while another client is
-connecting. Rust pumps the stream every
-5 ms while recording. Capture ends with "Renderer drain lease expired" if the
+connecting. The capture worker waits, in one
+poll, for the sound server and for a command, so at rest it doesn't wake at
+all, and it reads audio as it comes. While recording it also looks every
+100 ms for what nothing tells, such as audio that stays out. The renderer asks
+for audio once at a time. The worker answers when another 50 ms of the
+recording are there, after 100 ms if they don't come, and at once when the
+capture stops or fails or another command comes, so Stop waits for no batch.
+Each question also carries the level that the last batch moved the meter to, for
+the tray and the companion.
+Capture ends with "Renderer drain lease expired" if the
 renderer stops draining for 5 seconds, and the next start or microphone list
 then takes its place; only VOCO's main page may call it. Rust records from its
 answer to a start on, so the renderer cancels a capture whose answer it
@@ -126,8 +134,9 @@ For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
 recording if the track ends, stays muted by the system for 3 seconds, or
 delivers no samples for 5 seconds. Both capture paths stop normally after 600
 seconds, and VOCO notifies "Dictation stopped" with the reason, since nobody
-pressed Stop (`stopAtLimit`). The renderer keeps the recording's samples in
-memory only to forward the Stop tail, and clears them when the recording ends.
+pressed Stop (`stopAtLimit`). The renderer lets go of each sample once the
+speech queue has it, and keeps the rest only to forward it at Stop. The opt-in
+capture audit keeps them all to compare at the end.
 
 Silence is valid audio: VOCO's own recorder gets zeros from a muted
 microphone and goes on. A recording of a second or more that brought no words
@@ -682,6 +691,18 @@ chord again. A request the engine doesn't answer closes the channel too, and
 the listener then brings the X11 grab back. On Wayland, except for the snap's entry in GNOME's keyboard
 shortcuts, a shortcut other than the three presets needs a desktop binding
 that runs `voco --toggle`.
+
+The window says that it takes the shortcut (`refresh_shortcut_heartbeat`), and
+VOCO arms the IBus engine, and lets a Chromium tab start a dictation, only
+within 3 seconds of that. It says so once a second while an engine or a
+Chromium tab is there or a Stop from one waits for it, and otherwise every 30
+seconds: VOCO's answer names the pause. When that changes, VOCO asks the window
+within half a second, and every half second until it answers. A dictation that a
+tab asks for sooner than that asks the window too, and waits up to a second for
+the answer, so the first press counts as soon as the tab is on. VOCO looks for
+an engine twice a second and asks an armed one for the shortcut 20 times a
+second. The snap has neither engine nor Chromium host and looks for none, so
+there the window always keeps the long pause.
 
 Where VOCO reads no keyboard and neither the companion nor the IBus engine
 takes the chord, pressing it does nothing. `shortcut_unreachable` in `lib.rs`

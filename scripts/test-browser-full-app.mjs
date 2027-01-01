@@ -19,8 +19,13 @@ async function disconnectStagedNativeHost() {
   await until(() => worker.evaluate(() => native === null && ready === false),
     'native host loss reaches the production disconnect handler');
 }
+// VOCO's page rests while no tab is on, and its last heartbeat is then older than
+// one that lets a start in. The first press in a tab turned on then must count,
+// though VOCO itself looks for a tab only every half second.
+const pageRests = () => delay(5500);
 try {
   await launch();
+  await pageRests();
   await shortCase(enable, false);
   if (longCapture) {
     await page.reload(); await page.bringToFront();
@@ -98,6 +103,7 @@ try {
     results.push({case: `${departure}-stops-active-capture`, passed: true, captureStop,
       pulseCapture: {baselineSources, recordingSources, activeAfterStop: afterSources},
       events: stopped.map(row => row.event)});
+    if (departure === 'native-disconnect') await pageRests();
     // A fresh successful recording proves the pending Stop receipt was retired.
     await shortCase(enable, false, true);
   }

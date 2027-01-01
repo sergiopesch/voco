@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { useStore } from "@/store/useStore";
+const transport=vi.hoisted(()=>vi.fn());
+vi.mock("@tauri-apps/api/core",()=>({invoke:transport}));
 import { beginNativeCapture, nativeStereoToMono, parseNativeBatch, type NativeCaptureApi, type NativeCaptureIdentity, type NativeCaptureReceipt } from "./nativeCapture";
 const identity: NativeCaptureIdentity = {captureId:"capture-1",sessionId:1,generation:0};
 const source = {selectionToken:"chosen",name:"source",label:"Microphone",index:4,objectSerial:"99",isMonitor:false};
@@ -42,7 +45,7 @@ describe("native capture protocol and ownership",()=>{
     expect(opts.onSamples).toHaveBeenCalledTimes(1);
     expect([...opts.onSamples.mock.calls[0]![0]]).toEqual([.25,-1]);
     expect(done.acknowledgedSequence).toBe(1);
-    expect(api.drain).toHaveBeenNthCalledWith(2,{...identity,ackThroughSequence:1});
+    expect(api.drain).toHaveBeenNthCalledWith(2,{...identity,ackThroughSequence:1},true);
     expect(await session.stopAndDrain()).toBe(done);expect(api.cancel).not.toHaveBeenCalled();
   });
   it("accepts exact replay without appending twice and rejects changed replay",async()=>{
@@ -122,13 +125,48 @@ describe("native capture protocol and ownership",()=>{
       expect(slow.stop).toHaveBeenCalledTimes(3);expect(waits()).toBe(1);
     }finally{vi.mocked(setTimeout).mockRestore();}
   });
-  it("serializes Stop behind an in-flight batch before final ACK",async()=>{
+  it("sends the meter's level with the read after the audio that moved it, and only then",async()=>{
+    const answers=[packet(),packet(1,false),new Promise(()=>{})];
+    transport.mockImplementation(async(name)=>name==="native_capture_begin"?descriptor:name==="native_capture_drain"?answers.shift():undefined);
+    const session=await beginNativeCapture({...callbacks(mockApi()),api:undefined,
+      onSamples:samples=>{useStore.getState().setAudioLevel(.4);return samples.length;}});
+    session.startDelivery();
+    const levels=()=>transport.mock.calls.filter(([name])=>name==="native_capture_drain").map(([,args])=>args.level);
+    await vi.waitFor(()=>expect(levels()).toHaveLength(3));
+    expect(levels()).toEqual([null,.4,null]);await session.cancel();
+  });
+  it("sends Stop past a batch in flight, and keeps that batch before final ACK",async()=>{
     let resolve!: (value:unknown)=>void; const api=mockApi(); let first=true;
     api.drain=vi.fn(request=>{if(first){first=false;return new Promise(r=>{resolve=r;});}return Promise.resolve(packet(request.ackThroughSequence,false));});
     const opts=callbacks(api),session=await beginNativeCapture(opts);session.startDelivery();
     await new Promise(r=>setTimeout(r,5));const stopping=session.stopAndDrain();
-    expect(api.stop).not.toHaveBeenCalled();resolve(packet());
+    // Rust holds a poll for its batch, and Stop is what ends that wait.
+    expect(api.stop).toHaveBeenCalledOnce();await new Promise(r=>setTimeout(r,5));
+    expect(api.drain).toHaveBeenCalledOnce();resolve(packet());
     await stopping;expect(opts.onSamples).toHaveBeenCalledTimes(1);expect(api.drain).toHaveBeenCalledTimes(2);
+    expect(api.drain).toHaveBeenLastCalledWith({...identity,ackThroughSequence:1},true);
+    // A Stop that fails while that batch is in flight is told once, after it.
+    const failing=mockApi();let late!: (value:unknown)=>void;
+    failing.drain=vi.fn(()=>new Promise(r=>{late=r;}));failing.stop=vi.fn(async()=>{throw new Error("stop refused");});
+    const failingOptions=callbacks(failing),refused=await beginNativeCapture(failingOptions);refused.startDelivery();
+    await new Promise(r=>setTimeout(r,5));const outcome=expect(refused.stopAndDrain()).rejects.toThrow("stop refused");
+    await new Promise(r=>setTimeout(r,5));expect(failingOptions.onInterrupted).not.toHaveBeenCalled();late(packet());await outcome;
+    expect(failingOptions.onSamples).toHaveBeenCalledOnce();expect(failingOptions.onInterrupted).toHaveBeenCalledOnce();
+  });
+  it("polls again at once after audio, and waits only after a poll that brought none",async()=>{
+    // 37 ms is the wait between polls here and no other timer's length.
+    const waits=(ms:number)=>vi.mocked(setTimeout).mock.calls.filter(call=>call[1]===ms).length;
+    vi.spyOn(globalThis,"setTimeout");
+    try{
+      const api=mockApi();let hold!: (value:unknown)=>void;
+      const answers=[packet(),packet(1,false),new Promise(r=>{hold=r;}),packet(1,false)];
+      api.drain=vi.fn(async()=>answers.shift());
+      const opts={...callbacks(api),pollMs:37},session=await beginNativeCapture(opts);session.startDelivery();
+      await new Promise(r=>setTimeout(r,90));expect(api.drain).toHaveBeenCalledTimes(3);
+      // At once after activation and after the audio, then once after the empty poll.
+      expect(waits(0)).toBe(2);expect(waits(37)).toBe(1);
+      expect(opts.onSamples).toHaveBeenCalledOnce();const done=session.stopAndDrain();hold(packet(1,false));await done;
+    }finally{vi.mocked(setTimeout).mockRestore();}
   });
   it("fails bounded missing drain and missing tail acknowledgement",async()=>{
     const stalled=mockApi();stalled.drain=vi.fn(()=>new Promise(()=>{}));

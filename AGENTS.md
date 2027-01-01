@@ -338,9 +338,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   three seconds further behind. After Stop, what waited has as long as it took to
   say, so VOCO never types on for minutes.
 - Native Pulse ticks drain ready transport events within bounded work and time.
+  Between ticks the capture worker waits in Pulse's own poll, which a command
+  ends through an eventfd written after the command is sent; don't give it a
+  timer back. A live session's wait is at most 100 ms, and ends with its lease.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;
   healthy local ACKs alone don't prove source continuity.
+- The renderer's poll waits in the capture worker for its 50 ms of audio, since
+  each answer wakes the page, its processes and the main thread. Half of a
+  speech packet, counted from the recording's start: a packet is then complete
+  the moment its last poll is answered. What ends, fails or repeats is answered
+  at once, every other command ends the wait, and the lease runs from when the
+  renderer asked.
 - Rust records from its answer to Begin on, and only the identity in that
   answer cancels the capture. The renderer cancels one whose answer it refuses
   before it says the microphone didn't start, and one whose answer comes too
@@ -1326,6 +1335,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   otherwise once a second, and the main-thread closure re-checks its inputs. It
   logs a failure once until it changes (`FallbackFailure`): another program that
   holds the shortcut on X11 fails every pass alike.
+- The page's shortcut heartbeat costs some 30 wake-ups, in both of WebKit's
+  processes and VOCO's. Once a second at rest it was most of what VOCO woke the
+  processor for, so `heartbeat_pace` names 30 s while nothing acts on it. Only
+  arming the IBus engine and admitting a Chromium start do, and both keep their
+  3 s. Whatever else comes to act on it belongs in the listener's `needed`, or it
+  sees a heartbeat half a minute old. The listener looks only twice a second, and
+  a tab's first press can come before it has: a start asks the page itself
+  (`page_takes_start`).
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll
