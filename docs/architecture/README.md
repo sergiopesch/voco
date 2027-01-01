@@ -351,7 +351,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    such as Super+X, into Super+Shift+X. In the same 1.5 seconds it waits until
    no other program has the X server's keyboard to itself, as the window manager
    has for a moment after Alt+Tab. A program that keeps it longer, such as a
-   remote desktop viewer, gets the keys, and later pastes don't wait for it.
+   remote desktop viewer, gets the keys, and later pastes don't wait for it. An
+   [open menu](#a-busy-app-or-none) gets one paste at most.
    Where Hyprland or Sway sends the keys (step 6), no modifier held on a
    keyboard can join them, so VOCO waits only for one it reads on a keyboard.
 6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
@@ -402,6 +403,20 @@ and quiet stretch asks again. A press of the shortcut still stops VOCO then, and
 Stop copies them. Only the companion can tell, and only from version
 26. Without it those keys are lost, and the words after them wait as above,
 where the helpers tell.
+
+On X11, a menu of an app, a panel or the window manager has the keyboard while
+it is open too, and most menus do nothing with a paste. Its words were lost
+wherever a clipboard manager had read them, as Xfce's reads each copy. VOCO
+takes the keyboard to be a menu's when another program keeps it through step 5
+and a window is on the screen that no window manager manages and that calls
+itself a pop-up menu, a drop-down menu or a combo box's list
+(`x11_keyboard::menu_shows`). The first paste still goes out, since a start
+menu can have a search field. When nobody reads it within 300 ms after its keys,
+its words stay pending, and no later paste goes out until the keyboard has been
+free. About 3 seconds after the menu took the keyboard, the notice says to
+close it. VOCO can't tell the menus of GTK 4 from its popovers, which can hold
+a text field, and sees none of Cinnamon's or GNOME's, which draw theirs without a
+window. A paste into one of those goes as before.
 
 VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
 Sway and Hyprland), with Fedora's xclip, or when a clipboard manager reads the

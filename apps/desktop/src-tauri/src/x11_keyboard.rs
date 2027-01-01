@@ -24,8 +24,8 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, GrabMode, GrabStatus, KeyButMask, ModMask,
-    PropMode, Window, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, GrabMode, GrabStatus, KeyButMask,
+    MapState, ModMask, PropMode, Window, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -60,6 +60,15 @@ pub enum PasteError {
 
 /// The root window's note of the keycodes a paste has down.
 const KEYS_DOWN: &[u8] = b"_VOCO_PASTE_KEYS_DOWN";
+/// How a window says what it is, and the types that GTK 3 and Qt give menus.
+/// GTK 4 gives every popover `_NET_WM_WINDOW_TYPE_MENU`, one with a text field
+/// for a new name too, so that type says nothing.
+const WINDOW_TYPE: &[u8] = b"_NET_WM_WINDOW_TYPE";
+const MENU_TYPES: &[&[u8]] = &[
+    b"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
+    b"_NET_WM_WINDOW_TYPE_POPUP_MENU",
+    b"_NET_WM_WINDOW_TYPE_COMBO",
+];
 /// The longest VOCO's exit waits for the keys of a paste, which take about
 /// 40 ms: an X server that no longer answers must not keep VOCO from quitting.
 const EXIT_WAIT: Duration = Duration::from_millis(500);
@@ -228,6 +237,34 @@ impl Server {
         Some(reply.status == GrabStatus::ALREADY_GRABBED)
     }
 
+    /// Whether a menu is on the screen: a window that no window manager manages,
+    /// of a type that toolkits give a menu or a combo box's list.
+    fn menu_shows(&self) -> Option<bool> {
+        let server = &self.connection;
+        let atom = |name: &[u8]| Some(server.intern_atom(false, name).ok()?.reply().ok()?.atom);
+        let kind = atom(WINDOW_TYPE)?;
+        let menus: Option<Vec<Atom>> = MENU_TYPES.iter().map(|name| atom(name)).collect();
+        let menus = menus?;
+        let is_menu = |window| {
+            let kinds = server.get_property(false, window, kind, AtomEnum::ATOM, 0, 8);
+            let menu = kinds
+                .ok()?
+                .reply()
+                .ok()?
+                .value32()?
+                .any(|one| menus.contains(&one));
+            let window = server.get_window_attributes(window).ok()?.reply().ok()?;
+            Some(menu && window.override_redirect && window.map_state == MapState::VIEWABLE)
+        };
+        let windows = server.query_tree(self.root).ok()?.reply().ok()?.children;
+        // A window can go at any time, and is then no menu.
+        Some(
+            windows
+                .into_iter()
+                .any(|window| is_menu(window) == Some(true)),
+        )
+    }
+
     fn has_xtest(&self) -> bool {
         self.connection
             .xtest_get_version(2, 2)
@@ -361,6 +398,13 @@ pub fn keyboard_taken() -> Option<bool> {
         *server = None;
     }
     taken
+}
+
+/// Whether an open menu is to be seen, which is what has the keyboard then.
+/// Cinnamon and GNOME draw theirs without a window, and nothing tells of them
+/// here. Unknown as above.
+pub fn menu_shows() -> Option<bool> {
+    slot().as_ref()?.menu_shows()
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection

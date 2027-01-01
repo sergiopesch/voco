@@ -73,6 +73,29 @@ gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk
 Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), 0, 0, 1280, 900).savev(sys.argv[1], 'png', [], [])
 """
+# Reads each new copy once by itself, as Xfce's clipboard manager does.
+CLIPBOARD_MANAGER = """import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gdk, Gtk
+clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+clipboard.connect('owner-change', lambda *_: clipboard.request_text(lambda *_: None))
+Gtk.main()
+"""
+# A start menu with a search field, as Brisk Menu is: it keeps the keyboard and
+# calls itself a menu, but it takes words. Prints them when it goes.
+SEARCH_MENU = """import signal
+import gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gdk, GLib, Gtk
+menu = Gtk.Window(type=Gtk.WindowType.POPUP, type_hint=Gdk.WindowTypeHint.POPUP_MENU)
+search = Gtk.Entry(); menu.add(search); menu.show_all(); search.grab_focus()
+def grab(*_):
+    taken = menu.get_display().get_default_seat().grab(menu.get_window(), Gdk.SeatCapabilities.ALL, True, None, None, None)
+    return taken != Gdk.GrabStatus.SUCCESS
+GLib.timeout_add(50, grab)
+GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
+Gtk.main(); print(search.get_text())
+"""
 
 
 def paste(text):
@@ -249,8 +272,8 @@ def modifier_under_shift():
     wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.', 'document': ''}, 'The words after the modifier came up')
 
 
-def gnome_menu_open():
-    """While GNOME's own menu has the keyboard, VOCO types nothing. It types the words once the menu closes, or gives up."""
+def menu_open(shortcut, held_back, look):
+    """While a menu has the keyboard, VOCO types nothing. It types the words once the menu closes, or gives up."""
     fixture = launch('gtk3', ['/usr/bin/python3', str(fixtures/'delivery-native.py'), 'gtk3'], stdout=subprocess.PIPE)
     def ask():
         fixture.stdin.write(b'read\n')
@@ -259,18 +282,28 @@ def gnome_menu_open():
     focus_window(fixture)
     wait_for(ask, '', 'Entry')
     def menu():
-        key('super+v'); time.sleep(.5)  # The calendar and notifications, as its clock opens them.
+        key(shortcut); time.sleep(.5)
     def start(text):
         return subprocess.Popen(['/usr/bin/python3', str(fixtures/'focused-paste.py'), text], stderr=subprocess.PIPE, text=True)
-    menu(); pasting = start('Typed after the menu.'); time.sleep(1.5)
+    menu(); pasting = start('Typed after the menu.'); time.sleep(look)
     assert ask() == '' and pasting.poll() is None, 'A paste must wait while the menu is open'
     key('Escape')
     assert pasting.wait(timeout=20) == 0, pasting.stderr.read()
     wait_for(ask, 'Typed after the menu.', 'The words after the menu closed')
     menu(); _, error = start('Never typed.').communicate(timeout=20)
     key('Escape'); time.sleep(.5)
-    assert 'held_back: Some(Shell)' in error, error
+    assert f'held_back: Some({held_back})' in error, f'The paste must say that it waits: {error}'
     assert ask() == 'Typed after the menu.', 'A paste that was held back must type nothing'
+
+
+def app_menu_open():
+    """An app's own menu, with a clipboard manager that reads each copy and so looks like an app that took it."""
+    launch('clipboard-manager', ['/usr/bin/python3', '-c', CLIPBOARD_MANAGER])
+    menu_open('shift+F10', 'Menu', 1)
+    menu = launch('search-menu', ['/usr/bin/python3', '-c', SEARCH_MENU], stdout=subprocess.PIPE); time.sleep(1)
+    paste('Typed in the menu.')
+    menu.terminate()
+    assert menu.communicate(timeout=5)[0].decode() == 'Typed in the menu.\n'
 
 
 def text_editor():
@@ -404,8 +437,10 @@ try:
         trial('Keyboard layouts', keyboard_layouts, 'VOCO_FIXTURE_PASTE_BINARY')
         for name, (test, words) in LANDS_ONCE.items():
             trial(name, lambda test=test, words=words: lands_once(test, words), 'VOCO_FIXTURE_PASTE_BINARY')
+        trial("An app's menu is open", app_menu_open, 'VOCO_FIXTURE_PASTE_BINARY')
     if companion:
-        trial("GNOME's own menu is open", gnome_menu_open)
+        # The calendar and notifications, as the clock opens them.
+        trial("GNOME's own menu is open", lambda: menu_open('super+v', 'Shell', 1.5))
     trial('GNOME Text Editor', text_editor)
     trial('GNOME Terminal / Bash', lambda: bash('VOCO-bash-fixture', gnome_terminal('VOCO-bash-fixture')))
     trial('GNOME Terminal / nano', lambda: nano('VOCO-nano-fixture', gnome_terminal('VOCO-nano-fixture')))

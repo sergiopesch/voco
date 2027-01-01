@@ -13,6 +13,7 @@ static DELIVERY: Mutex<Delivery> = Mutex::new(Delivery {
     app_reads: AppReads::Unseen,
     shell_kept: false,
     keyboard_kept: false,
+    menu_kept: false,
 });
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
 // How long a GNOME paste waits after its keys for the app to read the
@@ -163,6 +164,8 @@ pub enum HeldBack {
     Unread,
     /// GNOME Shell has the keyboard itself, for a menu, a dialog or the overview.
     Shell,
+    /// On X11 an open menu of an app, a panel or the window manager has it.
+    Menu,
 }
 
 impl InsertionError {
@@ -352,6 +355,8 @@ struct Delivery {
     shell_kept: bool,
     /// On X11, a program kept the keyboard for as long as VOCO waits for it.
     keyboard_kept: bool,
+    /// And it is an open menu that did nothing with a paste.
+    menu_kept: bool,
 }
 
 /// Whether the app a dictation goes to reads its pastes besides a program that
@@ -620,7 +625,8 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         x11_keys_held
     };
     let mut modifier_wait_ms = 0;
-    let keyboard_kept = &mut delivery.keyboard_kept;
+    let mut menu = false;
+    let (keyboard_kept, menu_kept) = (&mut delivery.keyboard_kept, &mut delivery.menu_kept);
     let keys_free = || {
         let left = |waited| MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
         let mut went_down = false;
@@ -630,6 +636,17 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         if !wayland {
             modifier_wait_ms +=
                 wait_for_keyboard(left(modifier_wait_ms), x11_keyboard_taken, keyboard_kept);
+            menu = *keyboard_kept && x11_menu_shows() == Some(true);
+            if menu {
+                if *menu_kept {
+                    return Err(menu_has_keyboard(true));
+                }
+                // A clipboard manager reads each copy by itself: by now it has,
+                // and a read after the keys is a text field's.
+                std::thread::sleep(PASTE_SETTLE);
+            } else {
+                *menu_kept = false;
+            }
         }
         // Behind a locked screen keys would reach the lock screen, not the app,
         // and on Wayland they reach whichever login owns the seat. Checked
@@ -666,6 +683,20 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
             return Err(error);
         }
     };
+    let read_it = |held: &Held| held.read_since_keys(READ_TIMEOUT).is_some();
+    if menu && !held.as_ref().is_some_and(read_it) {
+        delivery.last = None;
+        // A look into a menu needs no notice.
+        let (more, kept) = (
+            SHELL_WAIT - MODIFIER_RELEASE_TIMEOUT,
+            &mut delivery.menu_kept,
+        );
+        wait_for_keyboard(more, x11_keyboard_taken, kept);
+        return Err(InsertionError {
+            clipboard_changed: true,
+            ..menu_has_keyboard(*kept)
+        });
+    }
     if matches!(read, PasteRead::Read(read) if read.earlier > COMPOSITOR_READS)
         && delivery.app_reads == AppReads::Unseen
     {
@@ -961,6 +992,18 @@ fn wait_for_keyboard(
     elapsed_ms(started)
 }
 
+/// On X11 an open menu keeps the keyboard too, and most do nothing with a paste:
+/// its words were lost, without a word where a clipboard manager had read them.
+/// Some have a text field, as a start menu's search, so the first paste goes
+/// out. Where nobody reads it, its words stay pending, and so do the next ones
+/// until the keyboard has been free: `told` is whether VOCO says that it waits.
+fn menu_has_keyboard(told: bool) -> InsertionError {
+    InsertionError {
+        held_back: told.then_some(HeldBack::Menu),
+        ..InsertionError::no_mutation("An open menu has the keyboard, and it takes no words.")
+    }
+}
+
 /// While a menu, a dialog or the overview of GNOME is open, the Shell takes
 /// every key itself: a paste's keys reach no app, and its words were lost. So a
 /// paste waits, before its copy, until the Shell gives the keyboard back. After
@@ -1002,6 +1045,16 @@ fn x11_keyboard_taken() -> Option<bool> {
 
 #[cfg(not(target_os = "linux"))]
 fn x11_keyboard_taken() -> Option<bool> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn x11_menu_shows() -> Option<bool> {
+    crate::x11_keyboard::menu_shows()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_menu_shows() -> Option<bool> {
     None
 }
 
@@ -3036,6 +3089,7 @@ mod tests {
             app_reads,
             shell_kept: false,
             keyboard_kept: false,
+            menu_kept: false,
         }
     }
 
@@ -3382,6 +3436,9 @@ mod tests {
                 serde_json::json!("shell")
             );
         }
+        let menu = |told| serde_json::to_value(menu_has_keyboard(told)).unwrap();
+        assert_eq!(menu(true)["heldBack"], "menu");
+        assert!(menu(false)["heldBack"].is_null(), "VOCO says nothing yet");
         // Once the menu has closed, the words go out, and another one is waited for.
         wait_for_shell(SHELL_WAIT, states(vec![Some(false)]), &mut kept).unwrap();
         assert!(!kept);

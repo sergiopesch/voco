@@ -159,8 +159,9 @@ export interface InsertionError {
   message: string;
   clipboardChanged: boolean;
   /** Why VOCO sent no keys though it could have; "unread" while no app has
-   * read the paste before, "shell" while GNOME Shell has the keyboard. */
-  heldBack?: "keyboard" | "replaced" | "unread" | "shell";
+   * read the paste before, "shell" while GNOME Shell has the keyboard,
+   * "menu" while another open menu has it. */
+  heldBack?: "keyboard" | "replaced" | "unread" | "shell" | "menu";
 }
 
 export interface DesktopPasteMetrics {

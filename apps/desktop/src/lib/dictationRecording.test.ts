@@ -1209,15 +1209,20 @@ it("says once for each wait that it waits to type while no app takes the last wo
   for (const twice of [2, 2]) { await speak(unread); waits(twice); }
   // Here the words wait for a menu to close, and no app is asked for anything.
   await speak(async () => ({ outcome: "dispatched" }));
-  const shell = () => Promise.reject({ outcome: "no-mutation", message: "A menu is open.", clipboardChanged: false, heldBack: "shell" });
-  for (let n = 0; n < 2; n++) {
-    await speak(shell);
-    expect(h.notify.mock.calls.slice(2)).toEqual([["VOCO is waiting to type",
-      "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words, or copies them if you stop."]]);
+  for (const [heldBack, notice] of [
+    ["shell", "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words, or copies them if you stop."],
+    ["menu", "An open menu has the keyboard. Close it and VOCO types your words, or copies them if you stop."],
+  ]) {
+    const said = h.notify.mock.calls.length;
+    for (let n = 0; n < 2; n++) {
+      await speak(() => Promise.reject({ outcome: "no-mutation", message: "A menu is open.", clipboardChanged: false, heldBack }));
+      expect(h.notify.mock.calls.slice(said)).toEqual([["VOCO is waiting to type", notice]]);
+    }
+    await speak(async () => ({ outcome: "dispatched" }));
   }
 });
 
-it.each(["unread", "shell"])("says only that it copied the words where they first wait at Stop: %s", async (heldBack) => {
+it.each(["unread", "shell", "menu"])("says only that it copied the words where they first wait at Stop: %s", async (heldBack) => {
   const h = harness();
   h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
   vi.mocked(h.env.beginNativeCapture).mockResolvedValue({

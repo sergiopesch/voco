@@ -312,7 +312,7 @@ describe('append-only dictation stream',()=>{
   expect(quality().filter(e=>e.event==='delivery_failed')).toEqual([expect.objectContaining({delivery_seq:1,outcome:'no-mutation'})]);
   expect(quality().filter(e=>e.event==='terminal').pop()).toMatchObject({outcome:'finished',accepted_equals_dispatched:true,failed_delivery_seq:null});
  });
- it.each([['no app has read the paste before','unread'],['GNOME Shell has the keyboard','shell']])('says when %s, apart from other deferrals',async(_why,heldBack)=>{
+ it.each([['no app has read the paste before','unread'],['GNOME Shell has the keyboard','shell'],['an open menu has it','menu']])('says when %s, apart from other deferrals',async(_why,heldBack)=>{
   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'Hello':null}));
   const paste=vi.fn(async()=>{throw {outcome:'no-mutation',message:'Nobody read it.',clipboardChanged:false,heldBack};});
   const preview=vi.fn(),failure=vi.fn();

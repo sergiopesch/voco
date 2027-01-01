@@ -270,7 +270,8 @@ three and bind it to `voco --toggle`.
   the app hangs, wait: they appear once it responds. If you weren't in a text
   field, click in one and press Shift+Insert or Ctrl+V; VOCO then types the rest.
   If it says that GNOME has the keyboard, close the open menu, dialog or overview,
-  or press your shortcut to stop: VOCO then copies the words.
+  or press your shortcut to stop: VOCO then copies the words. If it says that an
+  open menu has it, close that menu.
   See [If a paste fails](everyday-use.md#if-a-paste-fails).
 - Apps that remap Shift+Insert, remote desktops and virtual machines may ignore
   the paste. VOCO can't always tell when they do.
