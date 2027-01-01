@@ -6,7 +6,7 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="ShowOverview"/><method name="Search"/><method name="SearchText"><arg type="s" direction="out"/></method><method name="DesktopIcons"><arg type="b" direction="in"/></method><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method></interface></node>';
+const xml = '<node><interface name="org.voco.PanelProbe"><method name="Inspect"><arg type="s" direction="out"/></method><method name="Stop"/><method name="Menu"/><method name="MenuAction"><arg type="s" direction="in"/></method><method name="Overview"/><method name="ShowOverview"/><method name="Search"/><method name="SearchText"><arg type="s" direction="out"/></method><method name="DesktopIcons"><arg type="b" direction="in"/></method><method name="Unfocus"/><method name="StrayModal"><arg type="b" direction="in"/></method><method name="NativeState"><arg type="s" direction="out"/></method><method name="Crowd"><arg type="b" direction="in"/></method><method name="SlowDown"><arg type="d" direction="in"/></method><method name="Focus"><arg type="b" direction="in"/></method><method name="Pointer"><arg type="ad" direction="out"/></method><method name="Screenshot"><arg type="s" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/><arg type="i" direction="in"/></method><method name="PushSessionMode"><arg type="s" direction="in"/></method><method name="PopSessionMode"><arg type="s" direction="in"/></method><method name="CompanionState"><arg type="i" direction="out"/></method><method name="Modifiers"><arg type="u" direction="out"/></method><method name="DisableCompanionAfter"><arg type="u" direction="in"/></method><method name="ActivateWindow"><arg type="s" direction="in"/><arg type="b" direction="out"/></method><method name="FocusedWindow"><arg type="s" direction="out"/></method></interface></node>';
 function bounds(actor) {
     const [x, y] = actor.get_transformed_position();
     const [width, height] = actor.get_transformed_size();
@@ -105,6 +105,18 @@ export default class Probe extends Extension {
         const window = global.display.focus_window;
         if (window.set_type) window.set_type(enabled ? Meta.WindowType.DESKTOP : Meta.WindowType.NORMAL);
         else window.customJS_ding = enabled ? {keepAtBottom: true} : null;
+    }
+    // No window has the focus, as where it follows the mouse and the pointer left.
+    Unfocus() { global.display.unset_input_focus(global.get_current_time()); }
+    // A dialog whose extension let go of the grab and never told the Shell,
+    // which then counts a modal although every window gets its keys.
+    StrayModal(enabled) {
+        if (!enabled) { Main.popModal(this.stray); this.strayActor.destroy(); return; }
+        this.strayActor = new St.Widget();
+        Main.uiGroup.add_child(this.strayActor);
+        this.stray = Main.pushModal(this.strayActor);
+        this.stray.dismiss();
+        global.stage.set_key_focus(null);
     }
     // What ScreenShield.activate() and its deactivation do to the session mode,
     // without a display manager; this probe's metadata keeps it through both.

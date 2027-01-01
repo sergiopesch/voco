@@ -950,6 +950,27 @@ try:
     assert outcome and outcome[0] == 'PasteDone' and wait_for(lambda: call('SearchText').unpack()[0] == 'searchfield', 2), \
         (outcome, 'the overview\'s search field must take a paste', call('SearchText').unpack()[0])
     call('Overview'); pump(.6); lands('overviewclosed')
+    def tap(*codes):
+        for code in codes: mutter_keys.key(code, True)
+        for code in reversed(codes): mutter_keys.key(code, False)
+        pump(.3)
+    F5_KEY, F7_KEY, ESCAPE_KEY = 63, 65, 1
+    # Alt+F7 moves the window with the keyboard, which takes every key.
+    tap(ALT_KEY, F7_KEY); no_one_to_type_into('a window being moved')
+    tap(ESCAPE_KEY); lands('moveended')
+    # Never where an app would take it: with a dialog that is gone and that the
+    # Shell still counts, and under an app's popup, which has the keyboard even
+    # while no window has the focus. Mutter lets one grab only for a key still down.
+    call('StrayModal', GLib.Variant('(b)', (True,))); pump(.3); lands('straymodal')
+    call('StrayModal', GLib.Variant('(b)', (False,))); pump(.3)
+    opened = time.monotonic(); mutter_keys.key(F5_KEY, True)
+    assert wait_for(lambda: field.seen('menu', opened), 2), 'the menu did not open'
+    mutter_keys.key(F5_KEY, False); pump(.3); call('Unfocus')
+    assert wait_for(lambda: not call('FocusedWindow').unpack()[0], 2), 'a window still has the focus'
+    request_id, started = hand_out('paste'); outcome = report_on(request_id)
+    assert outcome and outcome[0] == 'PasteDone' and wait_for(lambda: field.seen('insert', started), 2), \
+        (outcome, 'an app\'s popup must take a paste')
+    tap(ESCAPE_KEY); field.focus(); lands('popupclosed')
     field.close()
     report['shortcutProtection']={'realCompositorKeys':True,'idleConsumed':True,'heldChordTogglesOnce':True,'heldModifierWait':True,
         'everyStatusConsumed':True,'renewalGaps':renewal_gaps,'changedChordRegrabbed':True,'staleRepliesIsolated':True,

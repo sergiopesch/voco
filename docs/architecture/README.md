@@ -475,9 +475,10 @@ back work no call has taken there, so withdrawn work can never still be typed.
 The companion types with one Clutter virtual keyboard per enable, inside the
 Shell, so there's no device to settle. It refuses while a modifier is held,
 while another paste is in flight, and where no window and no text field would get
-the keys: with no window open, at Ubuntu's desktop icons, or under a menu or a
-dialog of the Shell or the overview, whose own text fields do get a paste
-(`someoneTakesText` in `paster.js`). It says why with `PasteRefused`.
+the keys: with no window open, at Ubuntu's desktop icons, while a window is being
+moved or resized, or under a menu or a dialog of the Shell or the overview, whose
+own text fields do get a paste (`someoneTakesText` in `paster.js`). It says why
+with `PasteRefused`.
 Otherwise it sends Shift, Insert and their releases, 12 ms apart, and reports the Insert press's
 monotonic time with `PasteDone`, which VOCO reads as the press for step 7. Just
 before Insert it reads the modifiers again: with one down under its Shift it

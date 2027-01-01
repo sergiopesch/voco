@@ -25,18 +25,27 @@ export function modifiersClear(modifiers = MODIFIERS) {
 // Whether anything would take the text of a paste. In doubt yes: an app must
 // always get its words.
 function someoneTakesText() {
+    // A window being moved or resized gets no key, and a key can end the move.
+    if (global.display.is_grabbed())
+        return false;
     // Under a menu or a dialog of the Shell, or the overview, no window gets a
     // key: only a text field of the Shell's own does, as the overview's search.
+    // An app's open popup grabs the stage too, but is no modal of the Shell's;
+    // and the count of those alone can be stale, as after an extension's dialog.
+    const grabbed = global.stage.is_grabbed;
     const actor = global.stage.key_focus;
-    if (Main.modalCount > 0 || actor)
+    if (grabbed ? Main.modalCount > 0 : actor)
         return actor instanceof Clutter.Text;
     const window = global.display.focus_window;
     // Ubuntu's desktop icons are a window too, focused while no app's is. It has
-    // the desktop's type from GNOME 50, and only this mark before. The box for a
-    // file's new name there is known to GNOME's input method only on GNOME 51.
+    // the desktop's type from GNOME 50, and only this mark before. Its box for a
+    // file's new name is a text field to GNOME's input method, but before GNOME
+    // 51 not yet the first time it opens.
     if (window?.get_window_type() === Meta.WindowType.DESKTOP || window?.customJS_ding?.keepAtBottom)
         return !!Main.inputMethod.currentFocus;
-    return !!window;
+    // An app's popup has the keyboard even while no window has the focus, as
+    // where the focus follows the mouse.
+    return grabbed || !!window;
 }
 
 // Types VOCO's paste through one Clutter virtual keyboard inside the Shell: no
