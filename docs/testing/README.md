@@ -228,8 +228,12 @@ holds the new one, stay where the person types it as VOCO's own keys go out, and
 leave no key held once it is given up. A paste must be Shift+Insert under each
 option that gives a Shift key another job, or send nothing and say why, and an
 option that only the person's keyboard has must change nothing about it. Another
-case ends VOCO in the middle of a paste, by a signal it handles and by one it
-can't: no key may stay down once it has ended, or once the next VOCO has started.
+case turns on the server's Bounce Keys, under which a paste close behind another,
+behind the person's own Shift or behind a first try that another program's copy
+ended must be Shift+Insert, and its Slow Keys, under which VOCO must copy nothing
+and name the setting. One ends VOCO in the middle of a paste, by a signal it
+handles and by one it can't: no key may stay down once it has ended, or once the
+next VOCO has started.
 A last one starts a program on that Xvfb and one beside it, and VOCO, which tells
 by this whose slock it sees, must name only the first as its own display's.
 
@@ -268,7 +272,7 @@ them to its focused window. Keyboards come and go with each VOCO process. Only
 Shift+Insert is accepted. Any other key, a dropped
 event, or a keyboard that leaves before its grab or in the middle of a paste is
 rejected; the bridge then replays nothing more and the suite fails. So is a
-keyboard that declares any key but Shift and Insert: the bridge reads each
+keyboard that declares any key but the two Shifts and Insert: the bridge reads each
 device's key bitmap (`EVIOCGBIT`) as it grabs it, so an extra key fails the suite
 even if VOCO never sends it.
 

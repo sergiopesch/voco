@@ -510,14 +510,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   lost their selection add no wait here. A read is not proof of insertion,
   and never changes its paste's outcome. All of that is xclip 0.13 as released,
   which Ubuntu and Debian ship. Fedora builds xclip from later source, which
-  never says it waits for request number 1, the line 0.13 prints before any
-  request arrives, and counts TARGETS queries as answered requests. So a
-  helper owns its selection once it says it waits for selection requests, as
-  both do, and only one that then names request 1 tells of reads. Another's
-  answers still prove the X server has the new owner, but none is taken for
-  a read: each of its pastes is followed by the 150 ms wait alone, on GNOME
-  Wayland and on X11. Waiting for request 1 from an xclip that never names it
-  timed out every copy after 5 s, and nothing was typed on Fedora.
+  with `-verbose` never says it waits for request number 1, the line 0.13
+  prints before any request arrives, and counts TARGETS queries as answered
+  requests. But it has `-debug`, which names what each request asks for, so VOCO
+  counts the requests for the text alone and the same rules hold on Fedora. It
+  asks each xclip once for its help, which needs no X server, and starts one
+  that lists the option with it (`report_option`): never tell an xclip by the
+  distribution's name, and 0.13 takes `-debug` for a file to copy. Those lines
+  also name the window that asked by its title, so never log what a helper
+  reports. A helper owns its selection once it says it waits for selection
+  requests, as all do, and only one that names request 1 or what it is asked for
+  tells of reads. Another's answers still prove the X server has the new owner,
+  but none is taken for a read: each of its pastes is followed by the 150 ms wait
+  alone. Waiting for request 1 from an xclip that never names it timed out every
+  copy after 5 s, and nothing was typed on Fedora.
 - Keep at most one paste of a dictation unread (`Delivery::hold`). A busy app
   pastes whatever the clipboard holds when it gets to the keys, so copying on
   lost one paste's words and typed the next one's twice; with nothing that takes
@@ -542,7 +548,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   VOCO waits only if an earlier paste of the dictation was read both before its
   keys and after them, which shows the app beside the manager, and only once, so
   no manager stalls every paste. After a manager's read since the keys, and with
-  `wl-copy` or Fedora's xclip, nothing tells, and the next paste goes out as
+  `wl-copy`, nothing tells, and the next paste goes out as
   above: a busy app can still lose words there, as can one that stops between
   asking for the text and taking it. With nothing that takes text focused, a
   whole dictation is still lost there without a word, and beside a manager too,
@@ -611,7 +617,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   It refuses while a modifier is held or another paste is in flight. Otherwise
   it sends Shift, Insert and their releases, 12 ms apart and never another key,
   then reports the Insert press's monotonic time with `PasteDone`; a refusal
-  reports its reason with `PasteRefused`. From version 25 it reads the
+  reports its reason with `PasteRefused`. The Shell tells an extension nothing of
+  its keymap, so from version 26 it goes by GNOME's own setting: the right Shift
+  while `xkb-options` has `grp:lshift_toggle`, which makes the left one switch
+  layouts, else the left one. From version 25 it reads the
   modifiers once more just before Insert, as the portal's keyboard does: one
   that went down under its Shift would make the paste another chord that types
   nothing while VOCO counted the words as typed. Shift then comes back up
@@ -643,14 +652,15 @@ and the update check. [The snap](#the-snap) lists its rules.
   for again by that process: the session, opened again if it had connected,
   sends its keys with the portal's `NotifyKeyboardKeycode`, as on GNOME 46.
   Either way each paste sends Shift, Insert and their releases, 12 ms apart,
-  never another key. Through the keyboard connection it reads the modifiers
+  never another key, with the Shift key that the seat's keymap says pastes, as
+  VOCO's own keyboard chooses it (below). Through the keyboard connection it reads the modifiers
   once more just before Insert: one that went down under its Shift, as the
   shortcut's does when it is pressed to stop just as words go out, would make
   the paste another chord that types nothing while VOCO counted the words as
-  typed. Shift then comes back up alone, and the paste is `no-mutation`
-  though the clipboard changed, its text pending like any other. A
-  paste before the session has started, a session that failed to start, or one
-  GNOME closed, typed nothing: `no-mutation`. A key that fails after Shift went
+  typed. Shift then comes back up alone, and the paste is `no-mutation`, its
+  text pending like any other. A paste before the session has started, a
+  session that failed to start, or one GNOME closed, typed nothing:
+  `no-mutation`. A key that fails after Shift went
   out is uncertain, and VOCO then releases Shift. Only setup's and Settings'
   explicit button starts a session without a restore token, which shows GNOME's
   dialog; dictation without a token is refused with that remedy. Each Start's new
@@ -660,11 +670,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   keyboard" (`virtual_keyboard.rs`). Keep one device per
   process, created at startup and reused for the process lifetime, never one per
   paste: the compositor adds a new device late and could lose its first keys, so
-  a device younger than 500 ms waits before its first key. It declares only Shift
-  and Insert and sends each event in its own report, 12 ms apart. On Cinnamon it
-  declares the right Shift too, and VOCO reads the seat's keymap before each
-  copy and again before the keys, and asks libxkbcommon, which GTK already
-  loads, what each key of the paste would do (`paste_keymap.rs`). Never judge a
+  a device younger than 500 ms waits before its first key. It declares only
+  Insert and the two Shift keys and sends each event in its own report, 12 ms
+  apart. VOCO reads the seat's keymap before the keys, and on Cinnamon before
+  each copy too, and asks libxkbcommon, which GTK already loads, what each key
+  of the paste would do (`paste_keymap.rs`). Never judge a
   Shift key by its name: a layout can name a key Shift_R that holds Control. The
   left Shift is used wherever Shift and nothing else goes down with it, Insert
   is Insert under it and nothing stays held, locked or switched afterwards, in
@@ -674,17 +684,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   present one is used: the option that makes Shift cancel Caps Lock takes Shift
   away only while Caps Lock is on. The keyboards' lights in `/sys/class/leds`
   say which locks are on, since Muffin tells only the focused app; a lock
-  without a light counts as off. Where neither key passes, VOCO copies and sends
-  nothing, `no-mutation`, and says when it is a lock's doing. A keymap that
-  can't be read keeps the left one.
-  There Shift comes up only once the app has read the paste, 60 ms after Insert
-  at the earliest and 1 s at the latest: from 6.8 Muffin passes each key through
-  IBus, then sends the app the key with the modifiers held once IBus answers, so
+  without a light counts as off, and so does every lock in the snap, which may
+  not read the lights and would fill the system log trying at each paste. Where
+  neither key passes on Cinnamon, VOCO copies and sends nothing, `no-mutation`,
+  and says when it is a lock's doing.
+  Elsewhere the left one is used then: another compositor can give the keymap
+  of a keyboard used last that isn't VOCO's, so it takes no paste away. A
+  keymap that can't be read keeps the left one.
+  On Cinnamon Shift comes up only once the app has read the paste, 60 ms after
+  Insert at the earliest and 1 s at the latest: from 6.8 Muffin passes each key
+  through IBus, then sends the app the key with the modifiers held once IBus answers, so
   with a slow input method or on a busy computer an earlier release made it a
   plain Insert, `^[[2~` in a terminal, that VOCO counted as typed. The 60 ms are
   for a read that is another program's, such as a clipboard history's, before
-  the app has the keys, and for a copy that can't tell of reads, as with
-  Fedora's xclip. Never hold Shift longer than that needs: a shortcut pressed
+  the app has the keys, and for a copy that can't tell of reads. Never hold Shift longer than that needs: a shortcut pressed
   under it is another chord, which
   toggles nothing and can type its letter into the app.
   It reads the
@@ -703,9 +716,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shift is down, sends Insert and tells it no modifier is down. A Hyprland
   configured in Lua reads a dispatch as Lua and refuses the words, and the
   other way round, so VOCO asks in the form that worked last, the words first;
-  one refused in both typed nothing, `no-mutation` though the clipboard
-  changed, and that process pastes through uinput from then on, the pending
-  text first. Without an answer the paste is uncertain. In Sway VOCO makes a
+  one refused in both typed nothing, `no-mutation`, and that process pastes
+  through uinput from then on, the pending text first. Without an answer the
+  paste is uncertain. In Sway VOCO makes a
   `zwp_virtual_keyboard_v1` keyboard on the seat (`wayland_keyboard.rs`), which
   Sway never groups with another keyboard, so the window is told that
   keyboard's modifiers alone. It takes the seat's keymap only where Shift and
@@ -744,10 +757,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   12 ms apart, never another key. The XTEST keyboard's keymap says which keys
   those are, at each paste and check: the first that holds Shift and nothing
   else under the locks that are on, since a layout option can make a Shift key
-  switch layouts or turn Caps Lock off, and one that types Insert under Shift.
-  Never ask the core keyboard for it: that one has the keymap of the keyboard
-  last typed on until VOCO's own Shift gives it the XTEST keyboard's, and an
-  option can be on the physical ones alone. With no such Shift key the check
+  switch layouts or turn Caps Lock off, and one that types Insert, under Shift as
+  without it. A key that is Insert only under Shift, as `compose:ins` leaves it,
+  doesn't count: toolkits take that Shift for used up, and the paste landed in
+  GTK 4 but not in xterm, GTK 3, Chromium or WebKitGTK.
+  Never ask the core keyboard for these keys: that one has the keymap of the
+  keyboard last typed on until VOCO's own Shift gives it the XTEST keyboard's, and
+  an option can be on the physical ones alone. Without such a pair the check
   refuses with the words the virtual keyboard uses on Cinnamon, and no key goes
   out. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
@@ -766,6 +782,20 @@ and the update check. [The snap](#the-snap) lists its rules.
   `_VOCO_PASTE_KEYS_DOWN` property, and the app, as it starts on X11, releases
   those a killed VOCO left there. Only the app does that, since
   `voco --check-desktop-input` may run beside a paste.
+- Slow Keys and Bounce Keys make a desktop ignore key presses, VOCO's too, on
+  every route, while each key counts as sent. The paste check reads them where it
+  can (`key_filters.rs`): the XTEST keyboard's own controls on X11, and
+  `org.gnome.desktop.a11y.keyboard` on GNOME Wayland. With Slow Keys on, no key
+  as short as VOCO's reaches the app, so the check refuses Start, and each paste
+  before its copy, and names the setting; never hold the keys longer for it. With
+  Bounce Keys on, a Shift pressed within the delay after the last one came up is
+  ignored, and the app gets a plain Insert. VOCO can't tell when the person's own
+  came up, as for a capital letter, so each paste waits out that delay between its
+  copy and its keys, also when it copies again, and a modifier that goes down
+  meanwhile makes it `no-mutation`, its text pending. A delay above 1 s is refused
+  as Slow Keys is, since Stop waits for several pastes. With both settings off
+  nothing waits. Ask the server nothing more between VOCO's Shift and Insert for
+  this.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with
@@ -986,7 +1016,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   `VOCO_DESKTOP_STREAM=0` is set.
 - Only a `no-mutation` failure, which typed nothing, keeps its text pending for the
   next chunk, a quiet release, tried again after each quiet stretch, or Stop's
-  bounded retries (three, 250 ms apart). A rejected or
+  bounded retries (three, 250 ms apart). On every route a keyboard that says it
+  sent no Insert gives one, though the clipboard changed. A rejected or
   uncertain paste stops automatic delivery; recognition keeps running until Stop.
   A paste rejection keeps microphone readiness; only a capture failure clears it.
 - Stop copies the undelivered remainder, what waited included, with

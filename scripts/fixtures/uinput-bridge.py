@@ -10,7 +10,7 @@ sent them at, as XTest on the private Xvfb socket it is given. A nested Shell on
 that Xvfb passes them to its focused client. Devices come and go with VOCO
 processes. Only the paste gesture, Shift+Insert, is accepted; anything else is
 rejected loudly and nothing more is replayed. A keyboard that declares any key
-but Shift and Insert fails the run too, even if it never sends one.
+but the two Shift keys and Insert fails the run too, even if it never sends one.
 
 Evidence is JSONL with CLOCK_MONOTONIC times. With --input-state, each gesture
 also records the private Shell's input state before its first key ("dispatch")
@@ -38,6 +38,9 @@ DEVICE_NAME = 'VOCO virtual keyboard'
 EV_SYN, EV_KEY, SYN_DROPPED = 0, 1, 3
 # Kernel key codes and the X keysyms they replay as.
 KEYS = {42: ('Shift_L', 0xffe1), 110: ('Insert', 0xff63)}
+# What VOCO's keyboard declares: those and the right Shift, which it presses only
+# in a layout whose left one isn't Shift, as none here is.
+DECLARED = {42, 54, 110}
 PASTE = ((42, 1), (110, 1), (110, 0), (42, 0))
 # The only gesture VOCO's keyboard sends: Shift+Insert. Any other key is an error.
 GESTURES = {(42, 1): (PASTE, ['shift+Insert'])}
@@ -255,10 +258,10 @@ class Bridge:
         self.keyboards.append(Keyboard(name, node, fd))
         self.counts['devices'] += 1
         self.log('grabbed', device=name, node=node, id=identity, keys=sorted(declared), after=time.monotonic() - first)
-        if declared != set(KEYS):
+        if declared != DECLARED:
             # Still grabbed, so whatever it sends reaches nothing.
             self.error(f'VOCO keyboard {name} declares keys {sorted(declared)}; it may declare only '
-                       'Shift (42) and Insert (110)', device=name)
+                       'Shift (42 and 54) and Insert (110)', device=name)
 
     def lost(self, name):
         """A VOCO keyboard that left before its grab may have typed into the console."""

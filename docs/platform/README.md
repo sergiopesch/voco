@@ -118,8 +118,13 @@ On Wayland, VOCO sends the keys through its
 [virtual keyboard](#wayland-paste-keys), except where the GNOME companion,
 Hyprland or Sway sends them for it. On X11 it sends them through the
 X server's XTEST extension, on its own connection, and reads the held
-modifiers once more just before Insert. Where your layout gives the left Shift
-another job, such as switching layouts, it uses the right one.
+modifiers once more just before Insert.
+
+Where your layout gives the left Shift another job, such as switching layouts,
+VOCO uses the right one. The GNOME companion does so from version 26, for GNOME's
+own option that makes the left Shift switch layouts. Where neither Shift key
+pastes, VOCO types nothing and says so on X11, and on Cinnamon under Wayland. The
+option that makes Shift cancel Caps Lock does that only while Caps Lock is on.
 
 On GNOME and Cinnamon under Wayland with `DISPLAY` set, the clipboard goes
 through `xclip` and XWayland, because they lack the data-control protocol and
@@ -143,8 +148,10 @@ message under **My words are not appearing**.
 | Desktop input helpers are ready. VOCO pastes into whichever app has keyboard focus. | Everything VOCO can check is in place. |
 | VOCO can't open /dev/uinput, so it can't send the paste keys. … | VOCO can't open `/dev/uinput` for reading and writing, usually because your session doesn't have [access](#access-to-devuinput) yet. |
 | Pasting on … requires: … | A helper program is missing. Install its package. |
-| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. |
+| Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | On X11, and on Cinnamon under Wayland, neither Shift key makes Shift+Insert in your layout. On X11 also where a layout option makes Insert the Compose key. |
 | With Caps Lock or Num Lock on, your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. … | The same, but only while that lock is on. |
+| With Slow Keys on, your desktop ignores key presses as short as VOCO's, so VOCO can't paste. … | On GNOME, or in an X11 session, Slow Keys is on in the accessibility settings. |
+| Your desktop's Bounce Keys ignores a key for more than a second after it comes up, so VOCO can't paste. … | On GNOME, or in an X11 session, Bounce Keys is on with a delay above 1 second. |
 | Desktop paste is not enabled. | `VOCO_DESKTOP_PASTE=0` is set in VOCO's environment. |
 
 <!-- VOCO 2026.0.59 and earlier link here by this anchor. -->
@@ -154,8 +161,8 @@ message under **My words are not appearing**.
 
 On Wayland, VOCO presses the paste keys through its own virtual keyboard, a
 device named "VOCO virtual keyboard" that it creates on `/dev/uinput`, the
-kernel's interface for virtual input devices. The keyboard has two keys, Shift
-and Insert, and on Cinnamon the right Shift too. VOCO creates it when it starts
+kernel's interface for virtual input devices. The keyboard has three keys, the
+two Shift keys and Insert. VOCO creates it when it starts
 in a Wayland session, so the compositor has added it long before the first paste,
 and keeps it until VOCO quits; the kernel then removes it and releases any key it
 still held. If VOCO can't create it at startup, it tries again before each paste.
@@ -171,12 +178,9 @@ screen, so it can't type there. VOCO still needs access to `/dev/uinput`, which
 setup checks, because its own keyboard types whenever the companion isn't
 attached.
 
-Each paste is Shift+Insert, sent as separate key events 12 ms apart; in Cinnamon
-on Wayland, Shift stays down until the app has read the paste, for 1 s at most,
-and VOCO uses the right Shift where your layout gives the left one another job,
-such as switching layouts. Where your layout leaves neither Shift key to paste
-with, VOCO types nothing and says so. The option that makes Shift cancel Caps
-Lock does that only while Caps Lock is on. Spaces
+Each paste is Shift+Insert, sent as separate key events 12 ms apart. In Cinnamon
+on Wayland, Shift stays down until the app has read the paste, for 1 s at most.
+Spaces
 travel inside the pasted text, never at a paste's edge, because Chromium's
 address bar strips the spaces around pasted text and its rich-text fields turn
 a space pasted alone into a no-break space. So while you speak, each

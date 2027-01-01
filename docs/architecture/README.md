@@ -296,7 +296,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 
 1. VOCO checks the clipboard helper, plus an X server that takes XTEST keys on
    X11 or, on Wayland, access to `/dev/uinput` (in the snap, the companion or
-   GNOME's permission to type). It then picks the keyboard (`PasteKeys`): XTEST
+   GNOME's permission to type). On X11 and GNOME Wayland it also checks that
+   Slow Keys is off, since the desktop would ignore its short key presses, and
+   that Bounce Keys asks for no more than a second between two
+   (`key_filters.rs`). It then picks the keyboard (`PasteKeys`): XTEST
    on X11; on Wayland the GNOME companion's while it's attached and its loaded
    copy asks VOCO for work, otherwise in the snap GNOME's RemoteDesktop portal,
    otherwise Hyprland's own keys or VOCO's keyboard in Sway, otherwise its own
@@ -311,7 +314,7 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    later than 150 ms would otherwise paste this copy's text. No compositor
    reads each new CLIPBOARD once on X11, so a clipboard manager's read can't be
    told from the app's, and a read only lengthens the wait. Where xclip can't
-   tell a read at all, as on Fedora (step 4), the 150 ms are the whole wait.
+   tell a read at all (step 4), the 150 ms are the whole wait.
    An app may ask for one paste twice, first for its own format, as GTK 3 does.
    So when the first request came later than 150 ms after the keys, on X11 or
    GNOME, the wait lasts 150 ms from then. While nobody has read a paste of
@@ -334,8 +337,10 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    names the request it waits for from the start and doesn't count a query for
    the formats on offer, so each request it counts is a read. Fedora's xclip,
    built from later source, names no request until it has answered one and
-   counts those queries too: its answers show that CLIPBOARD has switched, and
-   VOCO takes none of them for an app's read.
+   counts those queries too, but with `-debug` it also names what each request
+   asked for. VOCO looks for that option in the xclip's own help, once, and
+   counts only the requests for the text. From an xclip with neither, an answer
+   shows that CLIPBOARD has switched, and VOCO takes none for an app's read.
 5. It waits up to 1.5 seconds in all, before and after the copy, for the
    shortcut's modifier keys to be released.
    On Wayland it reads evdev, or asks the GNOME companion with a `modifiers`
@@ -353,6 +358,11 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    remote desktop viewer, gets the keys, and later pastes don't wait for it.
    Where Hyprland or Sway sends the keys (step 6), no modifier held on a
    keyboard can join them, so VOCO waits only for one it reads on a keyboard.
+   With Bounce Keys on, on X11 and GNOME Wayland, the desktop ignores a Shift
+   pressed too soon after the last one came up, VOCO's or the person's, and the
+   app would get a plain Insert. VOCO can't tell when that was, so after the copy
+   it also waits out that setting's delay, and a modifier that goes down
+   meanwhile keeps the text pending.
 6. It sends Shift+Insert: through the companion, GNOME's portal in the snap,
    Hyprland, VOCO's keyboard in Sway or the virtual keyboard on Wayland, and
    through the XTEST extension on its own connection to the X server on X11
@@ -395,13 +405,13 @@ after the keys (`READ_TIMEOUT`) is different: an app that wasn't busy pasted tha
 copy instead, those words are lost, and the next ones go out.
 
 VOCO can't tell whether an app has read a paste with `wl-copy` (KDE Plasma,
-Sway and Hyprland), with Fedora's xclip, or when a clipboard manager reads the
-copy after the keys. There the next paste goes out as in step 3. An app that
-stays busy for longer than that can lose words and get others twice, and a
-dictation with no text field focused is lost without a word, all but the last
-paste, which stays on the clipboard. When a manager reads a copy before
-the keys, VOCO waits the 3 seconds only if an earlier paste of the dictation was
-read again after its keys, by the app then, and only once.
+Sway and Hyprland), or when a clipboard manager reads the copy after the keys.
+There the next paste goes out as in step 3. An app that stays busy for longer
+than that can lose words and get others twice, and a dictation with no text
+field focused is lost without a word, all but the last paste, which stays on
+the clipboard. When a manager reads a copy before the keys, VOCO waits the 3
+seconds only if an earlier paste of the dictation was read again after its keys,
+by the app then, and only once.
 
 Spaces travel inside pastes, never at their edge, and VOCO never types them as
 keys: Chromium's address bar strips the spaces around pasted text, and its
@@ -484,8 +494,8 @@ where it stands, before its typing session and its microphone open. The voice
 test and Say it end the same way.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
-keyboard", with only Shift and Insert. VOCO creates it at startup in a Wayland
-session: the compositor sees a new device only after udev and libinput add it,
+keyboard", with only Insert and the two Shift keys. VOCO creates it at startup in
+a Wayland session: the compositor sees a new device only after udev and libinput add it,
 so a device made for each paste could lose its first keys. A keyboard created
 later waits until it is 500 ms old before its first key. Each key event goes out
 in its own report, 12 ms after the one before. On Cinnamon Shift instead
@@ -494,12 +504,14 @@ comes up once the app has read the paste, 60 ms after Insert at the earliest and
 Both fixed times are there because xclip can't say whether the app or some
 clipboard history read. From 6.8 its compositor, Muffin, hands each key to IBus and gives it to
 the app when IBus answers, with the modifiers held at that moment, so Shift must
-outlast the answer. There VOCO also reads the session's keymap first and asks
-libxkbcommon what its paste keys would do in it. Where the left Shift does
-something else, such as switch layouts, it uses the right one, which its keyboard
-declares only on Cinnamon; where neither makes Shift+Insert, it copies and sends
-nothing and says so. A layout option can take Shift away only while Caps Lock is
-on, so VOCO also looks at the keyboards' lock lights. Just before Insert VOCO reads
+outlast the answer. On every desktop VOCO reads the session's keymap before its
+keys and asks libxkbcommon what they would do in it. Where the left Shift does
+something else, such as switch layouts, it uses the right one. On Cinnamon it
+reads the keymap before the copy too, and where neither makes Shift+Insert, it
+copies and sends nothing and says so; elsewhere the keymap can be another
+keyboard's, so VOCO presses the left one then. A layout option can take Shift
+away only while Caps Lock is on, so VOCO also looks at the keyboards' lock
+lights, except in the snap, which may not read them. Just before Insert VOCO reads
 the physical keyboards' modifiers again: with one down, as when the shortcut is
 pressed to stop just as words go out, it sends no Insert, lets Shift up and
 keeps the words for the next paste. If the device stops accepting keys, VOCO
@@ -551,7 +563,9 @@ The companion types with one Clutter virtual keyboard per enable, inside the
 Shell, so there's no device to settle. It refuses while a modifier is held or
 another paste is in flight, and says why with `PasteRefused`. Otherwise it sends
 Shift, Insert and their releases, 12 ms apart, and reports the Insert press's
-monotonic time with `PasteDone`, which VOCO reads as the press for step 7. Just
+monotonic time with `PasteDone`, which VOCO reads as the press for step 7. The
+right Shift stands in while GNOME's `xkb-options` setting makes the left one
+switch layouts, since the Shell shows an extension no keymap. Just
 before Insert it reads the modifiers again: with one down under its Shift it
 sends no Insert, releases Shift and refuses, and VOCO keeps the words for the
 next paste. VOCO
@@ -565,7 +579,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held or went down under VOCO's Shift, no app had read the paste before, the companion, Hyprland or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held or went down under VOCO's Shift, no app had read the paste before, the companion, GNOME's portal, the compositor or the X server refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
@@ -977,9 +991,9 @@ protocol: it connects as a sender, binds the seat's keyboard and waits for
 GNOME to resume the device, about 10 ms. The paste keys then go out on that
 socket, each with its frame, between `start_emulating` and `stop_emulating`.
 Before Insert it reads the reported modifiers again, and when one other than
-its own Shift is down it releases Shift and returns `HeldBack`:
-`paste_transaction` keeps that `no-mutation`, where any other failure at the
-keys is uncertain, so the text stays pending.
+its own Shift is down it releases Shift and returns `HeldBack`. That paste, and
+one GNOME refuses before Shift, stays `no-mutation` in `paste_transaction`, so
+the text stays pending; any later failure at the keys is uncertain.
 From GNOME 50 the same socket carries `ei_keyboard.modifiers` whenever the
 seat's modifier state changes, from any keyboard, so `modifiers_held` knows
 whether Shift, Control, Alt, Super or AltGr is down, and the paste's modifier
