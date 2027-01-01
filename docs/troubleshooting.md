@@ -115,7 +115,7 @@ it, before DNF started. After a manual install, the checks in
 | **Microphone access is blocked** | Allow microphone access in your desktop's privacy settings, then choose **Retry microphone access** on the **Settings** page. |
 | **Choose a microphone in Microphone settings.** | Choose a microphone on the **Settings** page. |
 | **Streaming dictation is disabled in the desktop environment.** | VOCO started with `VOCO_DESKTOP_STREAM=0`. Quit VOCO and start it without that variable. |
-| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it, and its tray icon or GNOME panel reads **Quit and reopen VOCO**. Quit VOCO from its menu, or run `pkill -x voco` if there's no tray icon or panel, then open it again. If you were dictating, what VOCO heard is then in [Review](everyday-use.md#review). If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
+| **VOCO stopped working**: its window keeps closing | VOCO's window crashed again after VOCO had loaded it three times in five minutes, so VOCO stopped loading it, and its tray icon or GNOME panel reads **Quit and reopen VOCO**. Quit VOCO from its menu, or run `pkill -x voco` if there's no tray icon or panel, then open it again. If the notice names Review, choose [Review](everyday-use.md#review) then to copy what VOCO heard. If it happens again, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 
 ## The tray says Speech model needs attention
 

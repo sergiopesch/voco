@@ -1326,8 +1326,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   window loads. After a refused reload, which no full-app case reaches, no
   renderer comes: the tray's status is `WindowClosed`, whose label and status line
   say to quit VOCO and open it again, and the shortcut and a second start repeat
-  the notification. Each time it names Review if that crash left words there: the
-  next VOCO doesn't announce them again.
+  the notification. Each time it names Review if words wait there, also from an
+  earlier crash than the last: the next VOCO doesn't announce them again.
 - The journal is owner-only, bounded, local and text only, never audio. Keep
   earlier entries until the user discards them: at most five, the oldest evicted
   by a sixth. Without a checkpoint dictation continues and notifies. The state
