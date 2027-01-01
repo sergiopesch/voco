@@ -278,7 +278,15 @@ under VOCO's Shift, and two more events must follow the keys, because Chromium
 may read its answer only with them. A paste must wait while another program has
 the keyboard, as a window manager has for a moment after Alt+Tab, and VOCO must
 copy nothing while Control is down, so that a copy made then never lands in the
-words' place. An xclip that is late to take a selection must hold the keys back.
+words' place. With a field's own menu open and a clipboard manager running, a
+paste must wait and land once the menu closes, or type nothing and say so, and
+one into a start menu's search field, a busy one too, must land there and count
+as typed. Both run again with an xclip that can't tell a read from a question for
+the formats. Nor may a paste go into a menu that GNOME opens after the copy, or
+the shortcut miss a press while another program has the keyboard. On `x11` the
+`browser` suite also pastes with Chromium's own menu open, which must type
+nothing and say so. An xclip that is late to take a selection must hold the keys
+back.
 A paste whose Shift the server doesn't count, because another program left its
 own down, must never count as typed. VOCO must tell a window under the pointer
 from an empty screen that has the keyboard, and say that the tray is there while
@@ -486,7 +494,7 @@ requests into it, on Ubuntu 24.04 unless the table says otherwise. Evidence arti
 | RustSec Audit | `cargo audit` with cargo-audit 0.23.0 | None |
 | Frontend Checks | `verify:devops`, `verify:security`, `check`, `lint` and `npm test`; the installer suites again in a German locale, where Bash writes times with a decimal comma; the spelling table against the pinned VarCon file and the everyday words against the pinned 12dicts files; the renderer suites, the panel model and the exact-field suite; the GNOME companion; both delivery suites on `x11`; the IBus engine, native desktop and native Wayland suites; the frontend build, and desktop entry and AppStream validation | `native-desktop-evidence` |
 | Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, the vendored shortcut actor's unit tests, VOCO's keyboard and copies in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
-| Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites on `gnome-wayland` through the release build's production paste and the uinput bridge, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
+| Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites through the release build's production paste, on `x11` and, with the uinput bridge, on `gnome-wayland`, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
 | GNOME 50 Companion | On `ubuntu-26.04`, the companion regression headless on GNOME Shell 50 | `gnome50-panel-evidence` |
 | GNOME 51 Companion | The same regression on GNOME Shell 51, built from a digest-pinned Fedora 45 image and run in rootless Podman | `gnome51-panel-evidence` |
 | GNOME 50 Portals | On `ubuntu-26.04`, the lib test binary, then the [portal suite](#the-portal-suite) headless on GNOME Shell 50 | `gnome50-portal-evidence` |

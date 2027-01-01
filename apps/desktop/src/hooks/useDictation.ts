@@ -604,6 +604,10 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     return useStore.getState().status === "idle" && useStore.getState().onboardingTestPassed;
   }, []);
 
+  /** Says something about this dictation that the popover keeps where the
+   * desktop shows no notifications. */
+  const say = useCallback((title: string, body: string) => recordingRef.current?.say(title, body), []);
+
   const onHotkeyPressed = useCallback(() => {
     if (initialHotkeyPressLoggedRef.current) {
       return;
@@ -625,6 +629,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     discardRecovery,
     finishOnboardingTest,
     toggle,
+    say,
     onHotkeyPressed,
   };
 }

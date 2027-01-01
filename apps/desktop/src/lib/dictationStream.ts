@@ -5,9 +5,11 @@ import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
 /** "unread" is a deferral because no app has read the paste before, "shell" one
- * because GNOME Shell itself has the keyboard, for a menu or the like, and
- * "no-app" one because no app has it on X11. */
-export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "no-app" | "loading";
+ * because GNOME Shell itself has the keyboard, for a menu or the like, and on X11
+ * "no-app" one because no app has it, and "menu" one because another open menu
+ * has it. */
+type Waits = "unread" | "shell" | "no-app" | "menu";
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | Waits | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -176,8 +178,8 @@ export class DictationStream {
   private quietSamples = 0;
   private released = false;
   // Why the words wait for an app: none has read the last paste, GNOME Shell
-  // itself has the keyboard, or no app has it.
-  private waitsFor: "unread" | "shell" | "no-app" | null = null;
+  // itself or an open menu has the keyboard, or no app has it.
+  private waitsFor: Waits | null = null;
   // After a recognition failure, finish() types what was recognized and not
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
@@ -423,7 +425,7 @@ export class DictationStream {
         const outcome = insertionOutcome(error);
         this.quality("delivery_failed", { delivery_seq: this.activeDeliverySeq, outcome });
         const heldBack = outcome === "no-mutation" ? (error as Partial<InsertionError>).heldBack : undefined;
-        this.waitsFor = heldBack === "unread" || heldBack === "shell" || heldBack === "no-app" ? heldBack : null;
+        this.waitsFor = heldBack === "unread" || heldBack === "shell" || heldBack === "no-app" || heldBack === "menu" ? heldBack : null;
         if (outcome === "no-mutation") {
           // Nothing was typed, so the whole suffix stays pending for the next
           // hypothesis or Stop. Text that may have been typed is never replayed.
