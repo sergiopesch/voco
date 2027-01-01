@@ -195,7 +195,8 @@ has sixteen cases:
   telling the X server its own size and no other. Settings, opened from that
   popover while the harness sends such answers with the popover's size, must
   keep its own size, stand in the middle of its work area, and accept its
-  minimum size again a second later.
+  minimum size again a second later. Settings is then maximized and closed, and
+  the hidden window must not say that it's maximized still.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray, with one pixel of the hidden window on the screen.
 
