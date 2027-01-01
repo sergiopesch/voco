@@ -2452,7 +2452,7 @@ mod tests {
         assert_eq!(diagnostics.session_type, "no-desktop");
     }
 
-    use crate::selection_owner::tests::{fake_xclip, later_xclip, signal};
+    use crate::selection_owner::tests::{fake_xclip, fedoras_xclip, later_xclip, signal};
 
     fn served_once(program: &Path) {
         // Stands in for Mutter's clipboard manager, which reads each new CLIPBOARD once.
@@ -2591,7 +2591,7 @@ mod tests {
 
     #[test]
     fn a_gnome_paste_through_an_xclip_that_counts_format_queries_keeps_the_settle() {
-        // Fedora's xclip: it never names request 1 and counts TARGETS queries.
+        // It never names request 1, and has no option to tell the two apart.
         let program = later_xclip("later-xclip-paste");
         let _folder = Folder::of(&program);
         let started = Instant::now();
@@ -2623,6 +2623,39 @@ mod tests {
         let started = Instant::now();
         settle(settle_from(Some(read), None, false).as_ref());
         assert!(started.elapsed() >= PASTE_SETTLE - Duration::from_millis(5));
+        release(&program);
+    }
+
+    #[test]
+    fn a_gnome_paste_through_fedoras_xclip_ends_when_the_app_reads_it() {
+        let program = fedoras_xclip("fedora-paste");
+        let _folder = Folder::of(&program);
+        let (_, _, read, _) = observed_transaction(
+            program.to_str().unwrap(),
+            "Synthetic phrase.",
+            || {
+                // Mutter asks for the formats, then reads.
+                signal(&program, Selection::Clipboard, "query");
+                served_once(&program);
+                Ok(())
+            },
+            |_| {
+                let inserted = Instant::now();
+                let app = program.clone();
+                std::thread::spawn(move || {
+                    signal(&app, Selection::Clipboard, "query");
+                    std::thread::sleep(Duration::from_millis(40));
+                    signal(&app, Selection::Clipboard, "serve");
+                });
+                Ok(Some(inserted))
+            },
+        )
+        .unwrap();
+        let PasteRead::Read(read) = read else {
+            panic!("expected the app's read, got {read:?}")
+        };
+        // Its query for the formats, 40 ms earlier, wasn't taken for the read.
+        assert!(read.after >= Duration::from_millis(40), "{read:?}");
         release(&program);
     }
 
@@ -3017,6 +3050,22 @@ mod tests {
         served_once(&program);
         assert_eq!(held_back(delivery.hold(Some("this"), TEST_WAIT)), None);
         assert_eq!(delivery.unread(Some("this")), None);
+        release(&program);
+    }
+
+    #[test]
+    fn fedoras_xclip_holds_the_next_words_back_until_an_app_reads_the_last_ones() {
+        let program = fedoras_xclip("held-fedora");
+        let _folder = Folder::of(&program);
+        // The app asks for the formats and then hangs.
+        let paste = x11_paste(&program, || signal(&program, Selection::Clipboard, "query"));
+        let mut delivery = after(paste, AppReads::Unseen);
+        assert_eq!(
+            held_back(delivery.hold(Some("this"), TEST_WAIT)),
+            Some(HeldBack::Unread)
+        );
+        served_once(&program);
+        assert_eq!(held_back(delivery.hold(Some("this"), TEST_WAIT)), None);
         release(&program);
     }
 
