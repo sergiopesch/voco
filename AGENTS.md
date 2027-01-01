@@ -218,22 +218,24 @@ each hand-back is remembered for two seconds, one after another, and with three
 remembered the window is left alone (`step`). Four windows closed one right
 after another, as by an app that quits, look the same, and the keyboard would
 stay with the hidden window, so a window left alone looks once more two and a
-half seconds later, and only once until every hand-back is forgotten. As long
-as the hidden window has the keyboard, for whichever reason, every paste is
-`no-mutation`, checked with the lock before the copy and again just before the
-keys (`check_own_window`): the text would go into VOCO's own window and count as
-typed. The same holds while no app's window has the keyboard, as before the
-first one opens or once the only one has closed, whether or not VOCO's had it in
-between: hidden on another workspace, it never does. Mutter then keeps the
-keyboard in a window of its own off the screen, where a desktop shows icons
-the window manager gives it to their window, which has EWMH's desktop type, and
-dwm, bspwm and others leave it at the screen itself, whose keys go to the
-window under the pointer or to none (`Keyboard::Nobody`). The text would be
-lost in all three. It waits for the next
-window that gets the keyboard, and Stop copies what still waits. A text box on
-the desktop, as a note's or a file's new name, looks the same to the X server,
-so its words wait too: Stop's copy keeps them, and a paste among the icons would
-lose them. So do words for a launcher that only grabs the keys, as rofi and
+half seconds later, and only once until every hand-back is forgotten. As long as
+the hidden window has the keyboard, for whichever reason, no paste goes out: the
+text would go into VOCO's own window and count as typed. VOCO waits up to 3 s
+before the copy (`wait_for_app`). Then the paste is `no-mutation` with
+`heldBack` `no-app`, VOCO notifies that it waits, and every later try looks
+once. It looks again with the lock, before the copy and just before the keys
+(`check_app`). The same holds while no app's window has the keyboard, as before
+the first one opens or once the only one has closed, whether or not VOCO's had
+it in between: hidden on another workspace, it never does. Mutter then keeps the
+keyboard in a window of its own off the screen, where a desktop shows icons the
+window manager gives it to their window, which has EWMH's desktop type, and dwm,
+bspwm and others leave it at the screen itself, whose keys go to the window
+under the pointer or to none (`Keyboard::Nobody`). The text would be lost in all
+three. It waits for the next window that gets the keyboard, and Stop copies what
+still waits, as does a failed microphone. A text box on the desktop, as a note's
+or a file's new name, looks the same to the X server, so its words wait too:
+Stop's copy keeps them, and a paste among the icons would lose them. So do words
+for a launcher that only grabs the keys, as rofi and
 dmenu do, while no window is open. Whether someone holds a grab can't decide
 it: GNOME's overview holds one too, and before anything is typed there a paste
 is lost. Once mapped again, the window asks again to be left out of the
@@ -498,7 +500,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   destination token, focus probe, terminal detection or per-app route. A paste
   waits because of where the keyboard is only while no text field can have it:
   on X11 at VOCO's own hidden window or at no app's window, the desktop's icons
-  included (`check_own_window`), and with GNOME Shell itself (below).
+  included (`wait_for_app`), and with GNOME Shell itself (below).
   Desktop setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
   and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
@@ -1138,9 +1140,9 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A failed microphone ends the dictation without a Stop, and the words it hadn't
   typed are dropped, as a rule the last letter. But words that wait for an app
   (`DictationStream.waiting`), to take the last paste, to get the keyboard back
-  from GNOME Shell or, on X11, to have a window with the keyboard at all, can be
-  the whole dictation, and a Stop would copy them, so they are copied, or kept in
-  Review, as at Stop.
+  from GNOME Shell or, on X11, to have it at all, can be the whole dictation, and
+  VOCO said that a Stop copies them, so they are copied, or kept in Review, as at
+  Stop.
 - When a desktop dictation's whole final text went out, with no cancel or
   failed or uncertain paste, and it ends a sentence (`endsSentence`: . ? ! or …,
   perhaps before closing quotes or brackets), Stop pastes one space on its own
@@ -1602,7 +1604,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   (`tray_starts` and `tray_shown` in `shortcut_readiness.rs`) and
   `shortcutPresentation.ts` alone words it; no shortcut detail from Rust names
   the tray, and the panel's line in Help (`other_desktop` in `panel_setup.rs`)
-  goes by the same answer. Without a tray the texts give the `voco --toggle`
+  names no key and no menu. Without a tray the texts give the `voco --toggle`
   binding, or first the sign-in the shortcut waits for, and Hide to tray says
   nothing while the shortcut still waits: setup's last screen or, for someone
   who hasn't seen it since the start, the notice that it can't reach VOCO yet
@@ -1635,12 +1637,19 @@ and the update check. [The snap](#the-snap) lists its rules.
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
   stays silent: two notices at the same moment asked for one sign-in.
-- Both notices of a start wait while setup is open (`setup_window.rs`): they
+- Where the companion is attached but GNOME still runs the one from before an
+  upgrade, VOCO says at the same moment that its update waits for a sign-in
+  (`PANEL_UPDATE_WAITS`): only the panel's check told them apart, so after
+  Install update or an upgrade by hand nobody learned it. Once for each release:
+  a note in the runtime folder holds it, and `voco --setup-panel`, which the
+  guided installer runs before it opens VOCO, writes the note too.
+- The notices of a start wait while setup is open (`setup_window.rs`): they
   came down over its voice test and said what its last screen says in place.
-  Setup finished since the start, the shortcut's is dropped and the top bar's
-  comes only where that screen left it unsaid. Setup put away unfinished, both
-  come then. Neither comes once VOCO has given up on its window, where nobody
-  could do what they say.
+  Setup finished since the start, the shortcut's is dropped, the panel's update
+  counts as said, and the top bar's comes only where that screen left it unsaid.
+  Setup put away unfinished, they come then. None comes once VOCO has given up on
+  its window, where nobody could do what they say: the next start says it, so the
+  panel's update isn't noted as said then.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
   AppIndicator reports no clicks); Settings and Review are explicit
@@ -1816,16 +1825,42 @@ and the update check. [The snap](#the-snap) lists its rules.
   the installer first says that it waits, and for which program. APT and dpkg
   write English there (`LC_ALL=C.UTF-8`): the display knows their routine lines
   by that text, and any other line ends it.
-  The person may go back to an earlier release (`--allow-downgrades`), and the
-  installer says so before the download.
+  On Fedora rpm waits for another program's transaction without a word and without
+  end wherever its stdin is a terminal, `rpm -q` too, and fails at once anywhere
+  else. DNF's own lock covers only another DNF. So the installer waits for rpm's
+  lock itself before DNF starts, for two minutes and saying so in the same words,
+  and gives no `rpm` it runs the terminal. Then it starts DNF whatever holds the
+  lock, which goes on waiting at a terminal: a long update never costs the
+  verified download, and `/proc/locks` can't tell two btrfs subvolumes' files
+  apart. The update helper waits as long, and once more where DNF failed because
+  another program took the lock just before its transaction.
+  The person may go back to an earlier release (`--allow-downgrades`; DNF needs
+  no option), and the installer says so before the download.
+  An error of the package manager doesn't say that VOCO isn't installed: APT also
+  fails for another package that was left half configured, after it installed
+  VOCO. Ask the package database whether this run installed exactly this release,
+  and where it did, go on and say that something else failed.
+  Ctrl+C ends the installer with 130 there too, as its page says, and it says
+  whether VOCO is installed. APT and DNF end then as at any error, or finish as if
+  nothing had happened, and sudo can keep the press from the installer, so a fixed
+  root wrapper notes it in every run, with the progress display or without. Where
+  sudo-rs runs APT for a pipe, as behind the display, only APT itself gets the
+  press, so it stays without the wrapper, and the installer hears the press itself.
+  A sudo policy that permits only APT or DNF keeps the plain command.
+  Ask for a password (`sudo -v`) only where sudo wants one for what runs next: `-v`
+  asks an account that one of its rules lets in without, as a cloud image's has,
+  if another of its rules wants one.
   Over the same release the package is installed again, which repairs it:
   `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
   reinstall a release that is unpacked but not configured, as after a package's
   script failed, and `dnf reinstall` installs nothing where that release isn't
-  installed. Decide again before APT's second run under sudo-rs.
+  installed. Where rpm lists this release beside an earlier one, as after a DNF
+  that was stopped at its very end, only `dnf reinstall` leaves one. Decide again
+  before APT's second run under sudo-rs.
 - What would make an installation pointless stops the installer before the
-  download: a system VOCO can't run on, an account that isn't allowed to use
-  `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
+  download: a tool the installer needs (it names every one that is missing, and
+  the command that installs them), a system VOCO can't run on, an account that
+  isn't allowed to use `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
   text console) it ends after the installation, with status 0. It never ends a
   VOCO that still runs from the replaced program: each of its endings says to
   quit it. Run by `sh`, it continues in bash.
@@ -1838,10 +1873,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   and the terminal's shell would end together.
 - **Install update** follows the installer's verification, in VOCO's own code:
   download the release's `voco_checksums.txt`, its signature and the one
-  package for this system (the `.deb` where `apt-get` and `dpkg-query` exist,
-  the RPM where `dnf` and `rpm` do; with all four, the RPM only when rpm's
-  database lists `voco` and dpkg's doesn't, which VOCO and its helper ask with
-  the same `package_kind`), only from that release's GitHub assets, into an
+  package for this system, by the installer's rule above
+  (`PackageKind::of_this_system`), only from that release's GitHub assets, into an
   owner-only folder; check the signature with `gpgv` against the release key
   VOCO carries and its fingerprint, then the package's SHA-256 and its name,
   version and architecture. A failure installs nothing, deletes the download
@@ -1855,8 +1888,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   installed one, or while another update runs (a lock its package manager keeps
   too), and runs exactly `apt-get install` or `dnf install` on that copy, with
   no other argument from VOCO. An install that has begun outlives a VOCO that was
-  quit: what the helper starts ignores SIGPIPE, which ends DNF. The package
-  manager must then report exactly that release. Cancel counts until the
+  quit: the package manager and every script and hook it starts write to a pipe
+  of the helper's own, never to VOCO's, where a hook of APT's ended at its next
+  line and APT stopped before dpkg. The package
+  manager must then report exactly that release, and where it does, its error
+  over another package fails nothing. Cancel counts until the
   password prompt, the checks after the download and a wait for dictation
   included, and is refused from then on. After an install that succeeded, this
   VOCO starts no recognition and no other install, even when its restart

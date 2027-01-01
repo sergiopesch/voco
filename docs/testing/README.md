@@ -195,7 +195,8 @@ has sixteen cases:
   words must wait there, and reach the field once it has the keyboard. So must
   those of a dictation that starts while that window has it, and of one during
   which a window of the desktop's type gets it, as the one with the icons does.
-  Last, the microphone goes away while the words wait, and VOCO must copy them.
+  Last, the microphone goes away while the words wait. VOCO must have said that
+  they wait, and must copy them.
 - **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it

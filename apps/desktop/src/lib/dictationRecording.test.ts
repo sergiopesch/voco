@@ -1224,9 +1224,17 @@ it("says once for each wait that it waits to type while no app takes the last wo
     expect(h.notify.mock.calls.slice(2)).toEqual([["VOCO is waiting to type",
       "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words."]]);
   }
+  // The last window closed: nothing was copied that the person could paste.
+  await speak(async () => ({ outcome: "dispatched" }));
+  const noApp = () => Promise.reject({ outcome: "no-mutation", message: "No window is open.", clipboardChanged: false, heldBack: "no-app" });
+  for (let n = 0; n < 2; n++) {
+    await speak(noApp);
+    expect(h.notify.mock.calls.slice(3)).toEqual([["VOCO is waiting to type",
+      "Your words wait, because no app has the keyboard. Open an app or click in a text field and VOCO types them, or copies them if you stop."]]);
+  }
 });
 
-it.each(["unread", "shell"])("says only that it copied the words where they first wait at Stop: %s", async (heldBack) => {
+it.each(["unread", "shell", "no-app"])("says only that it copied the words where they first wait at Stop: %s", async (heldBack) => {
   const h = harness();
   h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
   vi.mocked(h.env.beginNativeCapture).mockResolvedValue({

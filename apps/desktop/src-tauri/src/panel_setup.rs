@@ -2,6 +2,7 @@
 use crate::command_binding::{bind_sentence, bind_step};
 use crate::login_start::ByHand;
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -180,6 +181,41 @@ pub fn top_bar_said(
     }
     unreachable
         .is_some_and(|hotkey| unreachable_shortcut_and_top_bar_detail(hotkey, status).is_some())
+}
+
+/// The notice where an upgrade replaced the panel on the disk and GNOME still
+/// runs the earlier one, attached and working: only the panel's check said that
+/// what the update brings waits for a sign-in, so nobody who hadn't used the
+/// guided installer learned it.
+pub const PANEL_UPDATE_WAITS: (&str, &str) = (
+    "VOCO's panel was updated",
+    "GNOME loads it the next time you sign in. Save your work, then sign out and back in.",
+);
+
+/// Whether a panel's update waits for a sign-in and that hasn't been said for
+/// this release yet, neither by this notice nor by the guided installer.
+#[cfg(target_os = "linux")]
+pub fn panel_update_is_news(status: &Result<PanelSetupStatus, String>) -> bool {
+    let waits = matches!(status, Ok(panel) if panel.status == "restart");
+    waits
+        && match crate::single_instance::runtime_directory() {
+            Ok(folder) => first_said(&folder.join("panel-update"), env!("CARGO_PKG_VERSION")),
+            Err(_) => true,
+        }
+}
+
+/// Whether `release` is new to `note`, which then holds it. The note lies with
+/// VOCO's tray icons, in the folder that goes with the login the earlier panel
+/// runs in. One that can't be written is no reason to say nothing.
+#[cfg(target_os = "linux")]
+fn first_said(note: &Path, release: &str) -> bool {
+    if std::fs::read(note).is_ok_and(|said| said == release.as_bytes()) {
+        return false;
+    }
+    if let Err(error) = std::fs::write(note, release) {
+        log::warn!("Could not note the panel's update: {error}");
+    }
+    true
 }
 
 const TOP_BAR_UNKNOWN: &str = "Open VOCO from the app menu and check the VOCO panel in Help.";
@@ -605,6 +641,25 @@ mod tests {
             assert!(!top_bar_said(false, None, &panel), "{status}");
         }
         assert!(!top_bar_said(false, Some("Super+X"), &panel("missing")));
+    }
+
+    #[test]
+    fn an_updated_panel_is_said_to_wait_once_for_each_release() {
+        let folder = std::env::temp_dir().join(format!("voco-panel-update-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let note = folder.join("panel-update");
+        let said: Vec<_> = ["2026.0.83", "2026.0.83", "2026.0.84", "2026.0.84"]
+            .map(|release| first_said(&note, release))
+            .into();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(said, [true, false, true, false]);
+        // No folder, no note: said again at the next start, never kept back.
+        assert!(first_said(&note, "2026.0.84"));
+        // Nothing waits for a sign-in.
+        for status in ["active", "disabled", "missing", "blocked", "other-desktop"] {
+            assert!(!panel_update_is_news(&panel(status)), "{status}");
+        }
+        assert!(!panel_update_is_news(&Err("bus".into())));
     }
 
     #[test]

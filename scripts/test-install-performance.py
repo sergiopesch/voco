@@ -585,7 +585,7 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
             env.pop('NO_COLOR',None)
             said='Waiting for another program to finish installing software'
             for holder in ('printf unattended-upgr','true','false'):
-                body=f'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_dpkg_lock_holder() {{ {holder}; }}\nvoco_run_apt 2 /synthetic.deb\n'
+                body=f'\nVOCO_DOWNLOAD_DIR=$(mktemp -d)\nvoco_lock_holder() {{ {holder}; }}\nvoco_run_apt 2 /synthetic.deb\n'
                 code,output=terminal(['bash','-c',PREFIX+body],env)
                 self.assertEqual(code,0,output.decode(errors='replace'))
                 expected={'printf unattended-upgr':said+': unattended-upgr.','true':said+'.'}.get(holder)
@@ -593,7 +593,7 @@ printf '%s\n' "$*" >> "$FIXTURE_CALLS"
             # The lock is root's, but any account can see which program holds it.
             lock=root/'lock-frontend'
             def holder():
-                run=subprocess.run(['bash','-c',PREFIX+'\nvoco_dpkg_lock_holder "$1"\n','fixture',str(lock)],
+                run=subprocess.run(['bash','-c',PREFIX+'\nvoco_lock_holder "$1"\n','fixture',str(lock)],
                                    env=env,capture_output=True,text=True,timeout=5)
                 self.assertEqual(run.stderr,'')
                 return run.stdout if run.returncode==0 else None
@@ -1097,9 +1097,9 @@ voco_ui_close
     def test_the_probe_gives_up_quickly_without_an_answer(self):
         for name, answer in (('silent', None), ('endless', b'x' * 4000)):
             with self.subTest(terminal=name):
-                result, _ = self.probe(answer)
+                # Echo stays off for a late answer until the installer ends.
+                result, _ = self.probe(answer, 'voco_ui_close\n[[ "$(stty -g < /dev/tty)" == "$before" ]]\n')
                 self.assertEqual((result['mode'], result['graphics']), ('quadrant', 'none'))
-                self.assertEqual(result['terminal'], 'same')
                 self.assertGreaterEqual(result['ms'], 150 if name == 'silent' else 0)
                 self.assertLess(result['ms'], 700)
 
