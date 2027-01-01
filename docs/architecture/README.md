@@ -406,13 +406,12 @@ Stop copies them. Only the companion can tell, and only from version
 26. Without it those keys are lost, and the words after them wait as above,
 where the helpers tell.
 
-On X11, a menu of an app, a panel or the window manager has the keyboard while
-it is open too, and most menus do nothing with a paste. Its words were lost
+On X11, a menu of an app, a panel or the window manager gets the keys while it
+is open too, and most menus do nothing with a paste. Its words were lost
 wherever a clipboard manager had read them, as Xfce's reads each copy. VOCO
-takes the keyboard to be a menu's when another program keeps it through step 5
-and a window is on the screen that no window manager manages and that calls
-itself a pop-up menu, a drop-down menu or a combo box's list
-(`x11_keyboard::menu_shows`). The first paste still goes out, since a
+takes a menu to be open while a window is on the screen that no window manager
+manages and that calls itself a menu, a pop-up menu, a drop-down menu or a combo
+box's list (`x11_keyboard::menu_shows`). The first paste still goes out, since a
 start menu can have a search field. VOCO then waits until somebody asks for it,
 the menu closes or about 3 seconds have passed. If nobody has asked, its words
 stay pending, no later paste goes out until the menu has closed, and after the
@@ -420,9 +419,12 @@ stay pending, no later paste goes out until the menu has closed, and after the
 formats too, since those words go out again, so this works with Fedora's xclip as
 well.
 
-VOCO can't tell the menus of GTK 4 from its popovers, which can hold a text
-field, and sees none of Cinnamon's or GNOME's, which draw theirs without a
-window. A paste into one of those goes as before, and so does one
+Chromium and Electron hand their menus the keys without taking the X server's
+keyboard, and call them plain menus. GTK 4 calls each of its popovers that, and
+one can hold a text field that is slow to read a paste. Since those take the
+keyboard, a plain menu counts only while nobody has it. So VOCO can't tell the
+menus of GTK 4, and it sees none of Cinnamon's or GNOME's, which draw theirs
+without a window. A paste into one of those goes as before, and so does one
 beside a clipboard manager that takes over each copy or reads it only after the
 keys.
 

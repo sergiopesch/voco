@@ -164,7 +164,7 @@ pub enum HeldBack {
     Unread,
     /// GNOME Shell has the keyboard itself, for a menu, a dialog or the overview.
     Shell,
-    /// On X11 an open menu of an app, a panel or the window manager has it.
+    /// On X11 an open menu of an app, a panel or the window manager gets the keys.
     Menu,
 }
 
@@ -650,7 +650,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
                 // A menu of GNOME's can have opened since the look before the copy.
                 wait_for_shell(Duration::ZERO, shell_has_keyboard, shell_kept)?;
             }
-            menu = *keyboard_kept && x11_menu_shows() == Some(true);
+            menu = x11_menu_shows(*keyboard_kept) == Some(true);
             if !menu {
                 *menu_kept = false;
             } else if *menu_kept {
@@ -698,7 +698,8 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
     };
     if let (true, Some(held)) = (menu, &held) {
         let wait = SHELL_WAIT.saturating_sub(Duration::from_millis(modifier_wait_ms));
-        if !taken_from_menu(held, wait, x11_menu_shows, &mut delivery.menu_kept) {
+        let (taken, kept) = (delivery.keyboard_kept, &mut delivery.menu_kept);
+        if !taken_from_menu(held, wait, || x11_menu_shows(taken), kept) {
             delivery.last = None;
             return Err(InsertionError {
                 clipboard_changed: true,
@@ -1001,9 +1002,9 @@ fn wait_for_keyboard(
     elapsed_ms(started)
 }
 
-/// On X11 an open menu keeps the keyboard too, and most do nothing with a paste:
-/// its words were lost, without a word where a clipboard manager had read them.
-/// Some have a text field, as a start menu's search, so the first paste goes out.
+/// On X11 an open menu gets the keys too, and most do nothing with a paste: its
+/// words were lost, without a word where a clipboard manager had read them. Some
+/// have a text field, as a start menu's search, so the first paste goes out.
 /// Where nobody takes it, its words stay pending, and so do the next ones until
 /// the menu has closed: `told` is whether VOCO says that it waits.
 fn menu_has_keyboard(told: bool) -> InsertionError {
@@ -1083,12 +1084,12 @@ fn x11_keyboard_taken() -> Option<bool> {
 }
 
 #[cfg(target_os = "linux")]
-fn x11_menu_shows() -> Option<bool> {
-    crate::x11_keyboard::menu_shows()
+fn x11_menu_shows(taken: bool) -> Option<bool> {
+    crate::x11_keyboard::menu_shows(taken)
 }
 
 #[cfg(not(target_os = "linux"))]
-fn x11_menu_shows() -> Option<bool> {
+fn x11_menu_shows(_taken: bool) -> Option<bool> {
     None
 }
 

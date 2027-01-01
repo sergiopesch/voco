@@ -120,11 +120,12 @@ On Wayland you can start with a menu open too, but not in a dialog, which may as
 for a password. Without the panel, words said then can be lost, so close the menu
 before you go on.
 
-In an X11 session of another desktop, such as Xfce or MATE, an open menu of an
-app, a panel or a window takes the keyboard too. Your words wait for it in the
-same way, and your shortcut still stops VOCO, but it starts nothing until the menu
-is closed. VOCO can't see Cinnamon's own menus, nor those of apps built with GTK
-4: close them before you go on, or the words you say can be lost.
+In an X11 session, such as Xfce's or MATE's, an open menu of an app, a panel or a
+window gets what VOCO types too. Your words wait for it in the same way, and your
+shortcut still stops VOCO, but with most menus it starts nothing until you close
+them. VOCO can't see Cinnamon's own menus, those of apps built with GTK 4, or a
+menu that an app draws inside its window: close them before you go on, or the
+words you say can be lost.
 
 On KDE Plasma, Sway, Hyprland and Fedora, and beside some clipboard managers,
 VOCO can't tell whether an app took a phrase, so it goes on typing and shows

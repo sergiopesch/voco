@@ -599,7 +599,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   asks for a window it never shows, so the server never grants it. A program that
   keeps the keyboard for longer, as a remote desktop viewer does while it has the
   focus, is where the keys belong, so they then go out, and no later paste waits
-  until the keyboard has been free. An open menu keeps the keyboard too, and its
+  until the keyboard has been free. An open menu gets the keys too, and its
   paste was lost where a clipboard manager had read the copy. So with a menu on
   the screen (`menu_shows`) only the first paste goes out, for a start menu's
   search field. Once the menu has closed, or after about 3 s, a paste nobody can
@@ -607,9 +607,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   is each later one until the menu has closed. It goes out again, so doubt counts
   as taken (`Held::maybe_taken`): a question for the formats does, as Fedora's
   xclip can't tell it from a read, and so does a selection that another program
-  took before an app that isn't busy had read it. Never count
-  `_NET_WM_WINDOW_TYPE_MENU` as a menu: GTK 4 gives it to every popover, and a
-  paste into a slow one's text field would go out twice.
+  took before an app that isn't busy had read it. Count
+  `_NET_WM_WINDOW_TYPE_MENU` as a menu only while nobody has the keyboard to
+  itself: Chromium and Electron hand their menus the keys without that, while GTK
+  4 gives the type to every popover, and a paste into a slow one's text field
+  would go out twice.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a
   version that asks VOCO for work, the companion types the paste keys. VOCO never
   calls the Shell, because a confined VOCO can't: snapd's `dbus` slot lets a snap

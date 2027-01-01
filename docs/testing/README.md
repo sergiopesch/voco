@@ -252,7 +252,8 @@ paste must wait and land once the menu closes, or type nothing and say so, and
 one into a start menu's search field, a busy one too, must land there and count
 as typed. Both run again with an xclip that reports as Fedora's does. Nor may a
 paste go into a menu that GNOME opens after the copy, or the shortcut miss a
-press while another program has the keyboard. An
+press while another program has the keyboard. On `x11` the `browser` suite also
+pastes with Chromium's own menu open, which must type nothing and say so. An
 application stopped in the middle of a dictation must end up with every word once:
 the words after the paste it hasn't read wait for it, or go to the clipboard with
 that paste at Stop, whatever was copied meanwhile.
@@ -455,7 +456,7 @@ requests into it, on Ubuntu 24.04 unless the table says otherwise. Evidence arti
 | RustSec Audit | `cargo audit` with cargo-audit 0.23.0 | None |
 | Frontend Checks | `verify:devops`, `verify:security`, `check`, `lint` and `npm test`; the installer suites again in a German locale, where Bash writes times with a decimal comma; the spelling table against the pinned VarCon file and the everyday words against the pinned 12dicts files; the renderer suites, the panel model and the exact-field suite; the GNOME companion; both delivery suites on `x11`; the IBus engine, native desktop and native Wayland suites; the frontend build, and desktop entry and AppStream validation | `native-desktop-evidence` |
 | Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, VOCO's keyboard typing in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
-| Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites on `gnome-wayland` through the release build's production paste and the uinput bridge, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
+| Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites through the release build's production paste, on `x11` and, with the uinput bridge, on `gnome-wayland`, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
 | GNOME 50 Companion | On `ubuntu-26.04`, the companion regression headless on GNOME Shell 50 | `gnome50-panel-evidence` |
 | GNOME 51 Companion | The same regression on GNOME Shell 51, built from a digest-pinned Fedora 45 image and run in rootless Podman | `gnome51-panel-evidence` |
 | GNOME 50 Portals | On `ubuntu-26.04`, the lib test binary, then the [portal suite](#the-portal-suite) headless on GNOME Shell 50 | `gnome50-portal-evidence` |

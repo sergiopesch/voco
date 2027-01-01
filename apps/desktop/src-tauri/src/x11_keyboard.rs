@@ -60,11 +60,14 @@ pub enum PasteError {
 
 /// The root window's note of the keycodes a paste has down.
 const KEYS_DOWN: &[u8] = b"_VOCO_PASTE_KEYS_DOWN";
-/// How a window says what it is, and the types that GTK 3 and Qt give menus.
-/// GTK 4 gives every popover `_NET_WM_WINDOW_TYPE_MENU`, one with a text field
-/// for a new name too, so that type says nothing.
+/// How a window says what it is, and the types that menus have: Chromium's has
+/// the first, those of GTK 3 and Qt the others. GTK 4 gives the first to every
+/// popover, one with a text field for a new name too. Such a popover takes the
+/// keyboard for itself and a menu of Chromium's doesn't, so the first says
+/// something only while nobody has the keyboard.
 const WINDOW_TYPE: &[u8] = b"_NET_WM_WINDOW_TYPE";
 const MENU_TYPES: &[&[u8]] = &[
+    b"_NET_WM_WINDOW_TYPE_MENU",
     b"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
     b"_NET_WM_WINDOW_TYPE_POPUP_MENU",
     b"_NET_WM_WINDOW_TYPE_COMBO",
@@ -238,31 +241,37 @@ impl Server {
     }
 
     /// Whether a menu is on the screen: a window that no window manager manages,
-    /// of a type that toolkits give a menu or a combo box's list.
-    fn menu_shows(&self) -> Option<bool> {
+    /// of a type that toolkits give a menu or a combo box's list. `taken` is
+    /// whether another program has the keyboard (MENU_TYPES).
+    fn menu_shows(&self, taken: bool) -> Option<bool> {
         let server = &self.connection;
         let atom = |name: &[u8]| Some(server.intern_atom(false, name).ok()?.reply().ok()?.atom);
+        let windows = server.query_tree(self.root).ok()?.reply().ok()?.children;
+        // All asked at once, as each paste asks. A window can go at any time,
+        // and is then no menu.
+        let asked: Vec<_> = windows
+            .into_iter()
+            .filter_map(|window| Some((window, server.get_window_attributes(window).ok()?)))
+            .collect();
+        let unmanaged: Vec<Window> = asked
+            .into_iter()
+            .filter_map(|(window, asked)| Some((window, asked.reply().ok()?)))
+            .filter(|(_, is)| is.override_redirect && is.map_state == MapState::VIEWABLE)
+            .map(|(window, _)| window)
+            .collect();
+        if unmanaged.is_empty() {
+            return Some(false);
+        }
         let kind = atom(WINDOW_TYPE)?;
-        let menus: Option<Vec<Atom>> = MENU_TYPES.iter().map(|name| atom(name)).collect();
-        let menus = menus?;
+        let menus = MENU_TYPES.iter().skip(usize::from(taken));
+        let menus: Vec<Atom> = menus.map(|name| atom(name)).collect::<Option<_>>()?;
         let is_menu = |window| {
             let kinds = server.get_property(false, window, kind, AtomEnum::ATOM, 0, 8);
-            let menu = kinds
-                .ok()?
-                .reply()
-                .ok()?
-                .value32()?
-                .any(|one| menus.contains(&one));
-            let window = server.get_window_attributes(window).ok()?.reply().ok()?;
-            Some(menu && window.override_redirect && window.map_state == MapState::VIEWABLE)
+            let kinds = kinds.ok()?.reply().ok()?;
+            let is_one = kinds.value32()?.any(|kind| menus.contains(&kind));
+            Some(is_one)
         };
-        let windows = server.query_tree(self.root).ok()?.reply().ok()?.children;
-        // A window can go at any time, and is then no menu.
-        Some(
-            windows
-                .into_iter()
-                .any(|window| is_menu(window) == Some(true)),
-        )
+        Some(unmanaged.into_iter().any(|one| is_menu(one) == Some(true)))
     }
 
     fn has_xtest(&self) -> bool {
@@ -400,11 +409,12 @@ pub fn keyboard_taken() -> Option<bool> {
     taken
 }
 
-/// Whether an open menu is to be seen, which is what has the keyboard then.
-/// Cinnamon and GNOME draw theirs without a window, and nothing tells of them
-/// here. Unknown as above.
-pub fn menu_shows() -> Option<bool> {
-    slot().as_ref()?.menu_shows()
+/// Whether an open menu is to be seen, which is what gets the keys then. It has
+/// the keyboard to itself (`taken`), or the app whose window has the focus hands
+/// it the keys, as Chromium does. Cinnamon and GNOME draw theirs
+/// without a window, and nothing tells of them here. Unknown as above.
+pub fn menu_shows(taken: bool) -> Option<bool> {
+    slot().as_ref()?.menu_shows(taken)
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
