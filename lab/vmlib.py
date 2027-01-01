@@ -253,6 +253,7 @@ chown -R tester: /home/tester; systemctl disable gdm3 lightdm sddm 2>/dev/null; 
 systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer packagekit dnf-makecache.timer 2>/dev/null
 rm -f /etc/xdg/autostart/{{update-notifier,org.gnome.Software,gnome-initial-setup-first-login,gnome-initial-setup-copy-worker,ubuntu-advantage-notification,org.gnome.DejaDup.Monitor}}*.desktop
 mkdir -p /etc/systemd/coredump.conf.d; printf '[Coredump]\\nProcessSizeMax=8G\\nExternalSizeMax=8G\\n' > /etc/systemd/coredump.conf.d/lab.conf
+find /usr -xdev -type f -name gnome-initial-setup -exec chmod a-x {{}} + 2>/dev/null   # Ubuntu 26.04 opens its welcome window at each sign-in whatever the files above say, and it takes the keyboard
 systemctl disable --now apport 2>/dev/null; true""", timeout=200)
     sh("""mkdir -p ~/.config; echo yes > ~/.config/gnome-initial-setup-done
 g() { dbus-run-session gsettings set "$@"; }
@@ -381,12 +382,17 @@ def suite(label, targets, toggle=toggle, clips=(SHORT, LONGER, ["1919-142785-000
 
 # ── VOCO ────────────────────────────────────────────────────────────────
 def voco_pid(): return me("pgrep -x voco | head -1")[1].strip()
+def voco_unit(rest):
+    """systemd-run under the name lab-voco. While a helper of the VOCO before (xclip, a WebKit process) is still there, systemd keeps that
+    unit and refuses a second of its name, and nothing would start at all: then the unit gets a name of its own."""
+    run = "systemd-run --user --collect -q --unit=lab-voco"
+    return f"{run} {rest} || {{ echo 'the unit lab-voco is still taken, so another name is used'; {run}-$(date +%s%N) {rest}; }}"
 def quit_voco(): me("pkill -x voco"); return wait("VOCO to quit", lambda: not voco_pid(), 15)
 def launch(entry=None, seconds=30):
     """Opens VOCO as a click on its launcher does."""
     # gio exits at once; without KillMode=process systemd would then end VOCO with it.
     me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
-    out = me(f"systemd-run --user --collect -q --unit=lab-voco -p KillMode=process -- gio launch {entry or ENTRY}")[1]
+    out = me(voco_unit(f"-p KillMode=process -- gio launch {entry or ENTRY}"))[1]
     if not wait("VOCO", voco_pid, seconds): log("launch", out); me("journalctl --user -u lab-voco --no-pager | tail -20; journalctl --user -b --no-pager | grep -i voco | tail -20", quiet=False)
     return voco_pid()
 def worker_ready(): return me("pgrep -f stream_worker.py")[0] == 0
@@ -532,7 +538,7 @@ def start_voco():
     me("systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null")
     exe = "snap run voco" if SNAP else "voco"
     # KillMode=process: VOCO's clipboard helpers outlive it and block SIGTERM, so the unit would take 90 s to stop and the next start would fail.
-    return me(f"systemd-run --user --collect -q --unit=lab-voco -p KillMode=process -E VOCO_PERFORMANCE_LOG=1 -- {exe}")
+    return me(voco_unit(f"-p KillMode=process -E VOCO_PERFORMANCE_LOG=1 -- {exe}"))
 
 
 def procs():

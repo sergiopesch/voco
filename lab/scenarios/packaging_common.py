@@ -44,6 +44,7 @@ if pid == 0:
 ESC = re.compile(rb"\x1b_[^\x1b]*\x1b\\|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[78=>]")
 out = open(spec["raw"], "wb"); plain = ""; answered_at = 0; events = []; closed = False; timed = False; status = None; gone = None
 answers = [dict(a, n=0) for a in spec.get("answers", [])]
+late = spec.get("replies"); asked = None     # a terminal that answers what it is, and how big, only after so many seconds
 acts = [dict(a, armed=None, done=False) for a in spec.get("acts", [])]
 while True:
     now = time.monotonic() - t0
@@ -61,8 +62,11 @@ while True:
             time.sleep(.05)
     else: time.sleep(.05)
     if chunk:
+        if late is not None and b"\x1b[c" in chunk and asked is None: asked = now
         out.write(chunk); out.flush(); plain += ESC.sub(b"", chunk).decode("utf-8", "replace")
         if len(plain) > 400000: cut = len(plain) - 200000; plain = plain[cut:]; answered_at = max(0, answered_at - cut)
+    if asked is not None and asked >= 0 and now >= asked + late:
+        os.write(fd, b"\x1b[6;16;8t\x1b[4;480;720t\x1b[?61;1;21;22;28c"); asked = -1; events.append([round(now, 1), "the terminal answered"])
     for a in answers:
         if a["n"] < a.get("times", 1) and re.search(a["re"], plain[max(answered_at, len(plain) - 600):]):
             time.sleep(a.get("wait", .4)); os.write(fd, a["send"].encode()); a["n"] += 1; answered_at = len(plain); events.append([round(now, 1), "answered " + a["re"][:30]]); break
@@ -97,11 +101,21 @@ def clean(raw):
     return "\n".join(lines)
 
 
+def own(raw):
+    """What of a terminal's bytes may be the installer's own: without the marks sudo and systemd put around a command
+    (OSC 3008), and without DNF's transaction, which is bold and coloured wherever DNF thinks it may."""
+    raw = re.sub(r"\x1b\][^\x07\x1b]*(\x07|\x1b\\)", "", raw)
+    return raw if APT else re.sub(r"(?s)(Updating and loading repositories|Repositories loaded|Package +Arch).*(Complete!|Nothing to do\.?|cancelled[^\n]*|aborted[^\n]*)", "", raw)
+def codes(run):
+    """The escape codes that are the installer's own, and where the first of them stands."""
+    n = run.own.count("\x1b"); at = run.own.find("\x1b"); return n, f"{n} escape codes of its own, e.g. {run.own[max(0, at - 40):at + 60]!r}" if n else "none"
+
+
 class Run:
     def __init__(s, label, result, raw):
         s.label, s.raw = label, raw; s.status = result.get("status"); s.seconds = result.get("seconds"); s.timed_out = result.get("timed_out")
-        s.events, s.leftover = result.get("events", []), result.get("leftover", []); s.text = clean(raw); s.escapes = raw.count("\x1b")
-    def has(s, pattern): return re.search(pattern, s.text) is not None
+        s.events, s.leftover = result.get("events", []), result.get("leftover", []); s.text = clean(raw); s.escapes = raw.count("\x1b"); s.own = own(raw)
+    def has(s, pattern): return re.search(pattern, s.text) is not None or re.search(pattern, " ".join(s.text.split())) is not None   # also where the installer broke the line
     def tail(s, n=1400): return s.text[-n:]
 
 
@@ -115,16 +129,17 @@ def setup():
     L.put(L.REPO / SOURCE, INSTALLER); L.sh(f"chmod 644 {INSTALLER}; echo '{SOURCE}'; sha256sum {INSTALLER}", quiet=False)
 
 
-def drive(label, argv, how="session", env=None, unset=(), cols=100, rows=30, timeout=900, answers=(), acts=(), pipe=False, quiet=False):
+def drive(label, argv, how="session", env=None, unset=(), cols=100, rows=30, timeout=900, answers=(), acts=(), pipe=False, quiet=False, replies=.02):
     """Runs argv on a terminal and returns a Run. how: 'session' is a terminal in the person's desktop session, 'ssh' the
-    person's own SSH login (nothing of the desktop in its environment), 'root' root's SSH login."""
+    person's own SSH login (nothing of the desktop in its environment), 'root' root's SSH login. replies: after how many seconds
+    the terminal answers what it is and how big (real ones take a few milliseconds)."""
     COUNT[0] += 1; base = f"{BOX}/run-{COUNT[0]}"
     if L.sh(f"test -s {BOX}/drive.py && test -s {INSTALLER}")[0] != 0: setup()   # a restart empties the memory disk
     env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", **(env or {})}
     env = {k: v for k, v in env.items() if v is not None}
     if how == "session": unset = (*unset, "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")
     spec = {"argv": argv, "env": env, "unset": list(unset), "cols": cols, "rows": rows, "timeout": timeout, "answers": list(answers), "acts": list(acts),
-            "pipe": pipe, "raw": base + ".raw", "result": base + ".result", "cwd": "/root" if how == "root" else "/home/tester"}
+            "pipe": pipe, "replies": replies, "raw": base + ".raw", "result": base + ".result", "cwd": "/root" if how == "root" else "/home/tester"}
     L.sh(f"cat > {base}.spec; chmod 644 {base}.spec; rm -f {base}.raw {base}.result", stdin=json.dumps(spec))
     command = f"python3 {BOX}/drive.py {base}.spec"
     if how == "session": rc, out = L.me(f"systemd-run --user --collect -q --wait -p KillMode=process --unit=pkgdrive-{COUNT[0]} -- {command}", timeout + 90)
@@ -250,10 +265,11 @@ def fill(folder, leave_mb):
         SHRUNK.setdefault(where, size); L.sh(f"mount -o remount,size={used + leave_mb}M {where}")
     else:
         n = free_mb(folder) - leave_mb
-        if n > 0: L.sh(f"fallocate -l {n}M {folder}/lab-fill.bin || dd if=/dev/zero of={folder}/lab-fill.bin bs=1M count={n} status=none", timeout=900)
+        # In pieces, without copy on write or compression: one piece of 24 GB was refused on Fedora's btrfs, and zeros shrink to nothing there.
+        if n > 0: L.sh(f"mkdir -p {folder}/lab-fill.d; chattr +C {folder}/lab-fill.d 2>/dev/null; cd {folder}/lab-fill.d; left={n}; i=0; while [ $left -gt 0 ]; do i=$((i+1)); m=$((left < 1024 ? left : 1024)); fallocate -l ${{m}}M $i || break; left=$((left-m)); done; sync", timeout=900)
     L.sh(f"df -h {folder} | tail -1", quiet=False); return free_mb(folder)
 def unfill(folder):
-    L.sh(f"rm -f {folder}/lab-fill.bin")
+    L.sh(f"rm -rf {folder}/lab-fill.d {folder}/lab-fill.bin")
     for where, size in list(SHRUNK.items()): L.sh(f"mount -o remount,size={size}M {where}"); del SHRUNK[where]
 def tmp_is_tmpfs(): return fstype("/tmp") == "tmpfs"
 
@@ -263,6 +279,13 @@ def hold_locks(*paths):
     """Another program holds the package manager's locks, as an automatic update does."""
     L.sh(f"cat > {BOX}/hold.py; systemctl stop lab-hold 2>/dev/null; systemctl reset-failed lab-hold 2>/dev/null; systemd-run -q --unit=lab-hold python3 {BOX}/hold.py {' '.join(paths)}; sleep 1; systemctl is-active lab-hold", stdin=HOLD, quiet=False)
 def release_locks(): L.sh("systemctl stop lab-hold 2>/dev/null; true")
+
+
+def unit(pid=None):
+    """The systemd unit VOCO runs in, and that unit's rule for when memory runs out ('' outside the person's own systemd)."""
+    pid = pid or L.voco_pid()
+    out = L.me(f"g=$(cut -d: -f3 /proc/{pid}/cgroup); u=$(basename \"$g\"); case $g in */user@*) echo \"$u|$(systemctl --user show \"$u\" -p OOMPolicy --value)\";; *) echo \"$u|\";; esac")[1].strip() if pid else "|"
+    return tuple(next((l for l in out.splitlines() if "|" in l), "|").rsplit("|", 1))
 
 
 def sudo_rule(kind):
@@ -288,6 +311,7 @@ def mend():
     """Undoes every fault this file can set, so one scenario's failure doesn't become the next one's."""
     net_clear(); release_locks(); show("wget", "gpgv", "sudo"); sudo_rule("free")
     for d in ("/", "/tmp", "/var/tmp"): unfill(d)
+    L.sh("systemctl stop lab-free lab-cut 2>/dev/null; true")
     L.sh("tc qdisc del dev $(ip -o route get 1.1.1.1 | sed 's/.* dev \\([^ ]*\\).*/\\1/') ingress 2>/dev/null; rm -f /var/lib/dpkg/updates/0001; true")
 
 
