@@ -6,7 +6,7 @@ import {
 } from "@/lib/audioCaptureBuffer";
 import { AudioCaptureFlushError } from "@/lib/audioCaptureFlush";
 import { stopMicrophoneStream } from "@/lib/audioInput";
-import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
+import { visualAudioLevels } from "@/lib/audioLevel";
 import { DictationStream, RecognitionFailure, endsSentence } from "@/lib/dictationStream";
 import {
   createCaptureDescriptor,
@@ -101,7 +101,7 @@ export interface DictationRecordingEnv {
   setMicrophoneReadyState: (ready: boolean) => void;
   clearTranscript: () => void;
   resetAudioLevel: () => void;
-  updateAudioLevel: (level: number) => void;
+  updateAudioLevel: (...levels: number[]) => void;
   clearCapturedAudio: () => void;
   setCursorDelivery: (state: CursorDeliveryState) => void;
   recordingSampleRate: () => number;
@@ -478,7 +478,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           onSamples: (samples) => {
             if (!isCurrentSession(startingSessionId) || captureDescriptorRef.current?.generation !== generation) return 0;
             const accepted = appendRecordingSamples(samples);
-            updateAudioLevel(calculateVisualAudioLevelFromSamples(samples));
+            updateAudioLevel(...visualAudioLevels(samples));
             return accepted;
           },
           onInterrupted: (reason) => {

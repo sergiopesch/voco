@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   createPanelLevelSender,
+  visualAudioLevels,
   calculateCenteredRms,
   calculateVisualAudioLevelFromSamples,
   calculateVisualAudioLevel,
 } from "@/lib/audioLevel";
+
+describe("visualAudioLevels", () => {
+  it("gives a batch one level for about every 25 ms, whatever its length", () => {
+    const tone = (frames: number, gain: number) =>
+      Float32Array.from({ length: frames }, (_, i) => gain * Math.sin(i * 0.1));
+    const quiet = tone(1103, 0.01), loud = tone(1102, 0.2);
+    const batch = new Float32Array(2205); batch.set(quiet); batch.set(loud, 1103);
+    const [first, second] = visualAudioLevels(batch);
+    expect(first).toBeCloseTo(calculateVisualAudioLevelFromSamples(quiet), 3);
+    expect(second).toBeCloseTo(calculateVisualAudioLevelFromSamples(loud), 3);
+    expect([0, 441, 882, 1323, 2205, 2646, 8820].map((frames) => visualAudioLevels(tone(frames, 0.1)).length))
+      .toEqual([1, 1, 1, 1, 2, 2, 8]);
+  });
+});
 
 describe("createPanelLevelSender", () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

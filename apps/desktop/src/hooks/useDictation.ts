@@ -200,16 +200,16 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
   }, [openTracedMicrophoneStream, setMicrophoneReadyState]);
 
   const updateAudioLevel = useCallback(
-    (rawLevel: number) => {
-      const clamped = Math.min(1, Math.max(0, rawLevel));
-      const previous = smoothedAudioLevelRef.current;
-      const blend =
-        clamped >= previous ? AUDIO_LEVEL_ATTACK : AUDIO_LEVEL_RELEASE;
-      const next = previous + (clamped - previous) * blend;
-      const finalLevel = next < AUDIO_LEVEL_FLOOR ? 0 : next;
-
-      smoothedAudioLevelRef.current = finalLevel;
-      setAudioLevel(finalLevel);
+    (...rawLevels: number[]) => {
+      for (const rawLevel of rawLevels) {
+        const clamped = Math.min(1, Math.max(0, rawLevel));
+        const previous = smoothedAudioLevelRef.current;
+        const blend =
+          clamped >= previous ? AUDIO_LEVEL_ATTACK : AUDIO_LEVEL_RELEASE;
+        const next = previous + (clamped - previous) * blend;
+        smoothedAudioLevelRef.current = next < AUDIO_LEVEL_FLOOR ? 0 : next;
+      }
+      setAudioLevel(smoothedAudioLevelRef.current);
     },
     [setAudioLevel],
   );

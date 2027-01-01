@@ -317,6 +317,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   Pulse's playback overflow callback doesn't report recording drops, so keep the
   bounded duration-deficit guard and the complete-reference waveform tests;
   healthy local ACKs alone don't prove source continuity.
+- The renderer's poll waits in the capture worker for its 50 ms of audio, since
+  each answer wakes the page, its processes and the main thread. Half of a
+  speech packet, counted from the recording's start: a packet is then complete
+  the moment its last poll is answered. What ends, fails or repeats is answered
+  at once, every other command ends the wait, and the lease runs from when the
+  renderer asked.
 - Rust records from its answer to Begin on, and only the identity in that
   answer cancels the capture. The renderer cancels one whose answer it refuses
   before it says the microphone didn't start, and one whose answer comes too

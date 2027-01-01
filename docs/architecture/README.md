@@ -90,7 +90,10 @@ copy, and a change reaches no connection that exists while another client is
 connecting. The capture worker waits, in one
 poll, for the sound server and for a command, so at rest it doesn't wake at
 all, and it reads audio as it comes. While recording it also looks every
-100 ms for what nothing tells, such as audio that stays out.
+100 ms for what nothing tells, such as audio that stays out. The renderer asks
+for audio once at a time. The worker answers when another 50 ms of the
+recording are there, after 100 ms if they don't come, and at once when the
+capture stops or fails or another command comes, so Stop waits for no batch.
 Capture ends with "Renderer drain lease expired" if the
 renderer stops draining for 5 seconds, and the next start or microphone list
 then takes its place; only VOCO's main page may call it. Rust records from its

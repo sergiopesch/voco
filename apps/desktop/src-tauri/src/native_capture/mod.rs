@@ -42,6 +42,12 @@ const LEASE: Duration = Duration::from_secs(5);
 /// once; what nothing tells, such as audio that stays out, is looked for at
 /// this pace.
 const LIVE_CHECK: Duration = Duration::from_millis(100);
+/// The batch a drain waits for, in frames: 50 ms, two to a packet for the
+/// speech worker, which groups 100 ms. Each answer costs the page, its
+/// processes and the main thread a round trip.
+const BATCH_FRAMES: u64 = 2205;
+/// The longest a drain waits for its batch, as when a microphone gives nothing.
+const BATCH_WAIT: Duration = Duration::from_millis(100);
 const CALL_TIMEOUT: Duration = Duration::from_secs(8);
 type Reply = SyncSender<Result<Response, String>>;
 enum Request {
@@ -67,6 +73,11 @@ struct Envelope {
     deadline: Instant,
     request: Request,
     reply: Reply,
+}
+/// A drain that waits for its batch.
+struct Held {
+    envelope: Envelope,
+    asked: Instant,
 }
 /// Lives in a static and is never dropped; `shutdown()` is the joined teardown.
 /// The worker owns every resource, and a disconnected channel also shuts it down.
@@ -269,6 +280,7 @@ struct Worker<B: CaptureBackend> {
     epoch: u64,
     approved: Option<String>,
     session: Option<Session>,
+    held: Option<Held>,
     next_capture: u64,
     request_deadline: Option<Instant>,
     audit_attempted: bool,
@@ -282,6 +294,7 @@ impl<B: CaptureBackend> Worker<B> {
             epoch: 0,
             approved: None,
             session: None,
+            held: None,
             next_capture: 0,
             request_deadline: None,
             audit_attempted: false,
@@ -340,7 +353,10 @@ impl<B: CaptureBackend> Worker<B> {
         } else {
             LIVE_CHECK
         };
-        Some(lease.min(LIVE_CHECK))
+        let batch = self.held.as_ref().map_or(LIVE_CHECK, |held| {
+            BATCH_WAIT.saturating_sub(held.asked.elapsed())
+        });
+        Some(lease.min(batch).min(LIVE_CHECK))
     }
     fn next_command(
         &mut self,
@@ -364,6 +380,80 @@ impl<B: CaptureBackend> Worker<B> {
                 } else {
                     incoming.recv_timeout(LIVE_CHECK)
                 }
+            }
+        }
+    }
+    /// Whether a request is a drain that should wait for its batch. What ends,
+    /// fails or repeats is answered at once, and so is every other request.
+    fn waits_for_batch(&self, request: &Request) -> bool {
+        let (Request::Drain(request), Some(session), Some(pulse)) =
+            (request, self.session.as_ref(), self.pulse.as_ref())
+        else {
+            return false;
+        };
+        let status = pulse.status();
+        session.check(&request.identity()).is_ok()
+            && session.failure.is_none()
+            && status.error.is_none()
+            && !status.stopped
+            && !status.limit_reached
+            && session.delivery.settled_by(request.ack_through_sequence)
+            && status.frames / BATCH_FRAMES == session.delivery.issued_frames() / BATCH_FRAMES
+    }
+    /// The page was there when it asked, and its lease runs from then.
+    fn renew_lease(&mut self, asked: Instant) {
+        if let Some(session) = self.session.as_mut() {
+            session.lease = asked;
+        }
+    }
+    fn answer_held(&mut self) {
+        if let Some(Held { envelope, asked }) = self.held.take() {
+            self.answer(envelope);
+            self.renew_lease(asked);
+        }
+    }
+    fn answer(&mut self, envelope: Envelope) {
+        let result = self.dispatch(envelope.request, envelope.deadline);
+        // Only a successful, undeliverable Begin can create an orphan.
+        // A stale rejected request must never cancel a newer owner.
+        let begun = match &result {
+            Ok(Response::Descriptor(value)) => Some(value.identity.clone()),
+            _ => None,
+        };
+        if envelope.reply.send(result).is_err() {
+            if let Some(identity) = begun {
+                self.abandon_begin(&identity);
+            }
+        }
+    }
+    /// Takes the sound server's news, then a command or a wait for either.
+    /// False once the worker is to end.
+    fn step(&mut self, incoming: &Receiver<Envelope>, wake: &File) -> bool {
+        self.tick();
+        if self.held.as_ref().is_some_and(|held| {
+            held.asked.elapsed() >= BATCH_WAIT || !self.waits_for_batch(&held.envelope.request)
+        }) {
+            self.answer_held();
+        }
+        match self.next_command(incoming, wake) {
+            Ok(envelope) => {
+                // Stop, or any other command, keeps its place behind the drain
+                // and doesn't wait for a batch.
+                self.answer_held();
+                if self.waits_for_batch(&envelope.request) {
+                    let asked = Instant::now();
+                    self.renew_lease(asked);
+                    self.held = Some(Held { envelope, asked });
+                    return true;
+                }
+                let shutdown = matches!(envelope.request, Request::Shutdown);
+                self.answer(envelope);
+                !shutdown
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => true,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                let _ = self.handle(Request::Shutdown);
+                false
             }
         }
     }
@@ -722,32 +812,5 @@ impl<B: CaptureBackend> Worker<B> {
 }
 fn worker(incoming: Receiver<Envelope>, wake: &File) {
     let mut state = Worker::<Pulse>::new();
-    loop {
-        state.tick();
-        match state.next_command(&incoming, wake) {
-            Ok(envelope) => {
-                let shutdown = matches!(envelope.request, Request::Shutdown);
-                let result = state.dispatch(envelope.request, envelope.deadline);
-                // Only a successful, undeliverable Begin can create an orphan.
-                // A stale rejected request must never cancel a newer owner.
-                let begun = match &result {
-                    Ok(Response::Descriptor(value)) => Some(value.identity.clone()),
-                    _ => None,
-                };
-                if envelope.reply.send(result).is_err() {
-                    if let Some(identity) = begun {
-                        state.abandon_begin(&identity);
-                    }
-                }
-                if shutdown {
-                    break;
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = state.handle(Request::Shutdown);
-                break;
-            }
-        }
-    }
+    while state.step(&incoming, wake) {}
 }

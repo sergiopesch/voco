@@ -206,26 +206,34 @@ export async function beginNativeCapture(options: {
     active = drain(budgetMs).finally(() => { active = null; });
     return active;
   }
-  function schedule() {
+  // Rust holds a poll until it has 50 ms of audio for it, so a poll that
+  // brought audio is followed by the next at once. One that brought none
+  // waited its time there, and waits here too.
+  function schedule(delay: number) {
     if (phase !== "delivering" || failure) return;
     timer = setTimeout(() => {
       timer = null;
-      void nextDrain().catch(interrupt).finally(schedule);
-    }, pollMs);
+      const before = sequence;
+      void nextDrain().catch(interrupt).finally(() => schedule(sequence === before ? pollMs : 0));
+    }, delay);
   }
   return {
     descriptor, identity,
-    startDelivery() { if (phase === "begun") { phase = "delivering"; schedule(); } },
+    startDelivery() { if (phase === "begun") { phase = "delivering"; schedule(0); } },
     stopAndDrain() {
       if (stopPromise) return stopPromise;
       if (cancelled()) return stopPromise = Promise.reject(new Error("Native capture cancelled"));
       phase = "stopping"; if (timer !== null) clearTimeout(timer); timer = null;
       stopPromise = (async () => {
         const deadline = performance.now() + timeoutMs;
-        if (active) await active.catch(interrupt);
         while (!cancelled() && performance.now() < deadline) {
           const before = sequence;
-          const terminal = parseNativeReceipt(await bounded(api.stop(identity), Math.max(1, deadline - performance.now())));
+          const stopping = bounded(api.stop(identity), Math.max(1, deadline - performance.now()));
+          // Stop follows a poll in flight rather than waiting for it: Rust
+          // answers the poll it holds first, and its audio is kept before
+          // Stop's answer is read.
+          if (active) { stopping.catch(() => {}); await active.catch(interrupt); }
+          const terminal = parseNativeReceipt(await stopping);
           if (!terminal.health.healthy) interrupt(terminal.health.reason ?? "Native microphone capture interrupted");
           const received = await nextDrain(Math.max(1, deadline - performance.now()));
           if (terminal.state === "stopped" && received.state === "stopped" &&
