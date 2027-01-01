@@ -1089,7 +1089,7 @@ voco_ui_close() {
     VOCO_UI_PROBE_TTY=''
   fi
   # An APT display stopped mid-write can leave an escape sequence open: ST ends it.
-  [[ "$VOCO_UI_APT_DRAWING" != true ]] || printf '\033\\'
+  [[ "$VOCO_UI_APT_DRAWING" != true ]] || printf '\033\\' 2>/dev/null || true
   if [[ -n "$VOCO_UI_TIMER_FD" ]]; then exec {VOCO_UI_TIMER_FD}>&-; VOCO_UI_TIMER_FD=""; fi
 }
 
@@ -1715,7 +1715,12 @@ voco_install_cleanup() {
   # A background child can receive TERM before resetting its inherited traps.
   # Only the original installer owns these paths and tracked process IDs.
   [[ "$BASHPID" == "$VOCO_INSTALL_OWNER_BASHPID" ]] || return 0
-  voco_ui_close
+  # A closed terminal hangs up twice, the second time when its first program
+  # ends, and every write to it fails. Either ended this cleanup halfway and left
+  # the 670 MB download in /tmp. So nothing stops it, no step that fails stops the
+  # next, and the files go before anything is written.
+  trap '' HUP INT TERM
+  set +e
   if [[ -n "$CHECKSUM_DOWNLOAD_PID" ]]; then
     kill "$CHECKSUM_DOWNLOAD_PID" 2>/dev/null || true
     wait "$CHECKSUM_DOWNLOAD_PID" 2>/dev/null || true
@@ -1730,6 +1735,7 @@ voco_install_cleanup() {
   fi
   if [[ -n "${VOCO_DOWNLOAD_DIR:-}" ]]; then rm -rf -- "${VOCO_DOWNLOAD_DIR}"; fi
   if [[ -n "$VOCO_INSTALL_LOG" && "$VOCO_KEEP_LOG" != true ]]; then rm -f -- "$VOCO_INSTALL_LOG"; fi
+  voco_ui_close
 }
 VOCO_INSTALL_OWNER_BASHPID=$BASHPID
 trap voco_install_cleanup EXIT

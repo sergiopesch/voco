@@ -815,7 +815,7 @@ voco_ui_close() {
     VOCO_UI_PROBE_TTY=''
   fi
   # An APT display stopped mid-write can leave an escape sequence open: ST ends it.
-  [[ "$VOCO_UI_APT_DRAWING" != true ]] || printf '\033\\'
+  [[ "$VOCO_UI_APT_DRAWING" != true ]] || printf '\033\\' 2>/dev/null || true
   if [[ -n "$VOCO_UI_TIMER_FD" ]]; then exec {VOCO_UI_TIMER_FD}>&-; VOCO_UI_TIMER_FD=""; fi
 }
 
