@@ -64,7 +64,7 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | --- | --- |
 | `npm run test:dictation-renderer` | Recording into native and browser fields, progressive paste, Stop, cancellation and paste failures, including five minutes of simulated audio in 100 ms packets with a paste failure at two minutes |
 | `npm run test:microphone-renderer` | Microphone permission, device discovery, retries and the level preview |
-| `npm run test:native-capture-renderer` | Native source selection and capture-failure recovery; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
+| `npm run test:native-capture-renderer` | Native source selection, capture-failure recovery, and Review from the menus, Help, the popover and setup; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
 | `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |

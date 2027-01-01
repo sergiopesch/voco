@@ -412,7 +412,8 @@ the [Snap Store](#snap-store) updates, or in a source build.
 
 To upgrade by hand instead:
 
-1. Finish any dictation, and copy anything you need from **Review**.
+1. Finish any dictation, and copy anything you need from
+   [Review](everyday-use.md#review).
 2. Quit VOCO. Choose **Quit VOCO** in the tray or panel menu. If your panel
    has no **Quit VOCO**, or there's no tray icon, run `pkill -x voco`.
 3. Run the installer for the new release, or repeat the manual install.

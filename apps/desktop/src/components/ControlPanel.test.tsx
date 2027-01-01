@@ -74,6 +74,7 @@ function renderPanel(
       onOpenReleasePage={asyncNoop}
       onRefreshRuntimeDiagnostics={asyncNoop}
       onOpenSettings={asyncNoop}
+      onOpenReview={vi.fn()}
       {...overrides}
     />,
   );
@@ -270,7 +271,9 @@ describe("ControlPanel", () => {
     });
     expect(settingsMarkup).toContain("VOCO pastes into whichever app has keyboard focus, including terminals and browsers.");
     expect(settingsMarkup).toContain("copies the rest of your words to the clipboard when you stop");
-    expect(settingsMarkup).toContain("If the copy fails too, or VOCO exits unexpectedly, choose Review in VOCO’s menu to get your words back.");
+    // Not every desktop shows a menu of VOCO's, so Help opens Review itself.
+    expect(settingsMarkup).toContain("If the copy fails too, or VOCO exits unexpectedly, Review keeps your words.");
+    expect(settingsMarkup).toContain(">Open Review</button>");
     expect(settingsMarkup).toContain("IBus shortcut (optional)");
 
     const onboardingMarkup = renderPanel({ surface: "onboarding" });

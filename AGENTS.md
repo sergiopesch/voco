@@ -1257,9 +1257,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   and Hide to tray says nothing, which leaves its one notice for when VOCO
   knows. A text that can't go by that answer, as when the panel check itself
   fails, names what works everywhere: the shortcut that starts a dictation also
-  stops it, VOCO opens from the app menu, and `pkill -x voco` quits it. Review
-  opens only from the tray's menu and the panel's, so no text promises it
-  elsewhere.
+  stops it, VOCO opens from the app menu, and `pkill -x voco` quits it. The
+  notice of a dictation saved in Review names the app menu too: the popover, or
+  setup until it is finished, opens there and shows Review while it holds
+  something. Other texts don't promise it, since an empty Review stays out of
+  both.
 - The companion never changes its menu's items while the menu is closed: it
   makes new ones each time the menu opens and changes them only while it is
   open. GNOME's menu moves the Shell's keyboard focus on when an item turns
@@ -1358,7 +1360,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   active checkpoint; they never expose a saved transcript.
 - Only an earlier unexpected exit, a replaced renderer, or a Stop or a
   recognition failure that could neither paste nor copy its remainder, puts
-  text into Review. Review never opens, pastes or retries by itself.
+  text into Review. Review never opens, pastes or retries by itself. The tray's
+  menu, the panel's and Help always offer it. A desktop can show neither menu,
+  so the popover offers it too, and setup until it is finished, both only while
+  it holds something. All of them open it through `openReview` in `App.tsx`,
+  never while a dictation runs.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
   in five minutes. `renderer_replaced` runs on every main page load and on a
   refused reload: toggles wait for the next renderer, the active entry moves to

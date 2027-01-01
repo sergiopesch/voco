@@ -75,6 +75,10 @@
 .voco-panel .voco-device-select span { text-transform: none; letter-spacing: normal; color: inherit; font-size: inherit; font-weight: inherit; }
 .voco-popover__footer > .voco-tooltip { position: absolute; left: 0; top: 8px; width: calc(100% - 80px); max-width: none; }
 .voco-popover__footer > .voco-tooltip > .voco-device-picker { position: relative; top: auto; max-width: 100%; }
+/* Review joins Help at the right only while it holds something; the microphone gives it the room. */
+.voco-popover__footer[data-review] { display: flex; justify-content: flex-end; gap: 8px; }
+.voco-popover__footer[data-review] > .voco-popover__help { margin-left: 0; }
+.voco-popover__footer[data-review] > .voco-tooltip { width: calc(100% - 180px); }
 
 .voco-opening { display: grid; place-content: center; justify-items: center; gap: 12px; min-height: 100%; }
 .voco-opening > img { width: 72px; height: 72px; object-fit: contain; }
