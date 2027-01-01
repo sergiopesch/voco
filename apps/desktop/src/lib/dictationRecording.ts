@@ -681,8 +681,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         return;
       }
       if (cancelledRef.current) {
+        // A test says why where it was started. A Say it check needs the error
+        // status for that: it can miss a start this short.
+        if (localTest && !onboardingTest) {
+          interruptRecording(cancelledRef.current);
+          return;
+        }
         finalizeIdleState();
-        useStore.getState().setCaptureNotice(cancelledRef.current);
+        if (onboardingTest) setError(cancelledRef.current);
+        else useStore.getState().setCaptureNotice(cancelledRef.current);
         return;
       }
       if (destinationSetupFailure) {

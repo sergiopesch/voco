@@ -97,7 +97,7 @@ function harness() {
     traceDictationEvent: trace,
     showNotification: notify,
     logDictationFailure: log,
-    setStatus: noop,
+    setStatus: vi.fn(),
     setTranscript: noop,
     setError,
     setMicrophoneReadyState: vi.fn(),
@@ -459,6 +459,27 @@ it("runs a Stop queued during startup once the recording is live", async () => {
   expect(h.trace).toHaveBeenCalledWith("dictation_recording_stopped");
   expect(h.env.teardownAudioGraph).toHaveBeenCalledOnce();
   expect(h.queue.current).toBeNull();
+});
+
+it.each([
+  { trigger: undefined, said: "notice", status: "idle" },
+  { trigger: "onboarding:test", said: "error", status: "idle" },
+  // Say it can miss so short a start, and then only the error status tells it.
+  { trigger: "words:check", said: "error", status: "error" },
+])("says why a start was cancelled where it was asked ($trigger)", async ({ trigger, said, status }) => {
+  const h = harness(), beginning = deferred<NativeCaptureSession>();
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockReturnValue(beginning.promise);
+  const starting = h.startRecording(trigger);
+  await vi.waitFor(() => expect(h.env.beginNativeCapture).toHaveBeenCalledOnce());
+  await h.cancelRecording("The screen locked.");
+  beginning.resolve({ descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn() } as unknown as NativeCaptureSession);
+  await starting;
+  const reasons = (calls: unknown[][]) => calls.map(([reason]) => reason).filter(Boolean);
+  expect(reasons(vi.mocked(h.state.setCaptureNotice).mock.calls)).toEqual(said === "notice" ? ["The screen locked."] : []);
+  expect(reasons(h.setError.mock.calls)).toEqual(said === "error" ? ["The screen locked."] : []);
+  expect(h.env.setStatus).toHaveBeenLastCalledWith(status);
+  expect(h.notify).not.toHaveBeenCalled();
 });
 
 it("says some words may be missing only when words were recognized", async () => {
