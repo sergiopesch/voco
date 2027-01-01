@@ -135,6 +135,8 @@ snap.** A screen reader finds the snap's window but nothing in it, neither
 setup nor Settings: confinement refuses the part of WebKit that draws the window
 its name on the desktop's accessibility bus, and no permission allows it. The
 Debian package isn't confined, and there a screen reader finds every control.
+The snap's typing doesn't reach your apps beside Orca either, on Ubuntu 26.04
+and other systems with GNOME 48 or later.
 
 The snap also leaves out the IBus input source and the Chromium extension. Its
 settings live in `~/snap/voco`, apart from the packages', so moving between the

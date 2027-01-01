@@ -42,7 +42,7 @@ use std::time::Instant;
 use evdev::KeyCode;
 
 use crate::paste_keymap::{paste_shift, Locks, PasteShift};
-use crate::virtual_keyboard::{self, gesture, KEY_GAP};
+use crate::virtual_keyboard::{self, gesture, FirstInsert, KEY_GAP};
 use crate::wayland_wire::{invalid, Arg, Wire, FIRST_OBJECT};
 
 /// `wl_keyboard`'s only keymap format, xkb's text.
@@ -343,6 +343,7 @@ pub fn paste() -> Result<Instant, PasteError> {
     let made = *made;
     let result = gesture(
         KeyCode::KEY_LEFTSHIFT,
+        FirstInsert::Typed,
         |code, value| {
             key(wire, code, value, made.elapsed().as_millis() as u32)
                 .map_err(|error| error.to_string())
@@ -524,6 +525,7 @@ mod tests {
         assert_eq!(make_keyboard(&mut wire).unwrap(), Offer::Made);
         let inserted = gesture(
             KeyCode::KEY_LEFTSHIFT,
+            FirstInsert::Typed,
             |code, value| key(&mut wire, code, value, 1).map_err(|error| error.to_string()),
             || None,
             |_| {},
@@ -610,6 +612,7 @@ mod tests {
         for _ in 0..3 {
             gesture(
                 KeyCode::KEY_LEFTSHIFT,
+                FirstInsert::Typed,
                 |code, value| key(&mut wire, code, value, 1).map_err(|error| error.to_string()),
                 || None,
                 |_| std::thread::sleep(KEY_GAP),

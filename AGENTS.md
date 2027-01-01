@@ -717,6 +717,24 @@ and the update check. [The snap](#the-snap) lists its rules.
   keeps the keyboard for longer, as a remote desktop viewer does while it has the
   focus, is where the keys belong, so they then go out, and no later paste waits
   until the keyboard has been free.
+- Beside the Orca screen reader, on Wayland in GNOME 48, Plasma 6.4 and later,
+  a single Insert types nothing: Orca has the compositor keep its own modifier
+  keys for it through `org.freedesktop.a11y.KeyboardMonitor`, Insert and the
+  keypad's Insert with its desktop keys, whatever Shift does. An app gets only
+  one pressed again within the keyboard's repeat delay. So while
+  `org.gnome.Orca.KeyboardMonitor` has an owner a paste presses Insert twice.
+  Where nobody keeps Insert, as with Orca's laptop keys, an app would take both
+  and the words twice. The companion therefore has the Shell hold Shift+Insert as
+  a shortcut for the first press, which then no app gets in either layout. VOCO's
+  own keyboard can't, so it asks Orca which keys it has (`screen_reader.rs`),
+  which Orca 50 and later answer; an older one counts as having its default,
+  the desktop keys. Two Inserts in a row under one Shift would have Orca type a
+  third through the X server, which asks the user's permission in a dialog. So
+  on GNOME Shift comes up before the second Insert does. KWin would keep that
+  Insert's release, and the app would repeat the key: there the first Insert goes
+  before Shift, which GNOME wouldn't count as the same key pressed again. The
+  snap's portal route presses it once: a screen reader can't read the snap
+  anyway. Check each of these with a real Orca before changing it.
 - On GNOME Wayland, while the companion is attached and GNOME has loaded a
   version that asks VOCO for work, the companion types the paste keys. VOCO never
   calls the Shell, because a confined VOCO can't: snapd's `dbus` slot lets a snap

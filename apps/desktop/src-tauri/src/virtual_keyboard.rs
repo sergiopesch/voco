@@ -115,15 +115,60 @@ pub fn check_access() -> Result<(), String> {
         .map_err(|_| ACCESS_HELP.to_string())
 }
 
+/// Who has the compositor keep the first of two Inserts from the app, if
+/// anybody (screen_reader.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FirstInsert {
+    /// Nobody: an app gets every Insert.
+    Typed,
+    /// A screen reader on Plasma.
+    KeptByKwin,
+    /// A screen reader on GNOME.
+    KeptByMutter,
+}
+
+impl FirstInsert {
+    fn in_this_session() -> Self {
+        if !crate::screen_reader::keeps_insert() {
+            Self::Typed
+        } else if crate::is_plasma_desktop(&crate::current_desktop()) {
+            Self::KeptByKwin
+        } else {
+            Self::KeptByMutter
+        }
+    }
+}
+
 /// The ordered key steps of one paste: Shift+Insert, with the Shift key that
 /// `shift` names. Every space travels inside the pasted text, never as a key.
-const fn paste_steps(shift: KeyCode) -> [(KeyCode, i32); 4] {
-    [
-        (shift, 1),
-        (KeyCode::KEY_INSERT, 1),
-        (KeyCode::KEY_INSERT, 0),
-        (shift, 0),
-    ]
+///
+/// Beside a screen reader that keeps Insert, the app gets only the second of two.
+/// Orca answers two in a row with one it types itself, through the X server,
+/// which asks the user's permission for that in a dialog. So another key always
+/// comes before the second one's press, or on GNOME, where the two presses must
+/// follow each other, before its release. KWin would then keep that release, and
+/// the app would repeat the key.
+fn paste_steps(shift: KeyCode, first: FirstInsert) -> Vec<(KeyCode, i32)> {
+    const INSERT: KeyCode = KeyCode::KEY_INSERT;
+    match first {
+        FirstInsert::Typed => vec![(shift, 1), (INSERT, 1), (INSERT, 0), (shift, 0)],
+        FirstInsert::KeptByKwin => vec![
+            (INSERT, 1),
+            (INSERT, 0),
+            (shift, 1),
+            (INSERT, 1),
+            (INSERT, 0),
+            (shift, 0),
+        ],
+        FirstInsert::KeptByMutter => vec![
+            (shift, 1),
+            (INSERT, 1),
+            (INSERT, 0),
+            (INSERT, 1),
+            (shift, 0),
+            (INSERT, 0),
+        ],
+    }
 }
 
 /// Takes the pause before `step`, any but the first, given when Insert was
@@ -211,20 +256,22 @@ pub fn check_layout() -> Result<(), String> {
 
 /// The gesture's keys through `emit`, Shift being the key `shift`, with `gap`
 /// before each but the first, told which key comes next. `modifier_held` is
-/// read once more where it decides, just before Insert: a modifier that went
+/// read once more where it decides, just before each Insert: a modifier that went
 /// down since the caller's wait, as the shortcut's does when it is pressed to
 /// stop just as words go out, would make Shift+Insert another chord, which
 /// types nothing while VOCO counts the words as typed. Unknown state doesn't
-/// hold a paste back. The X11 keyboard sends the same keys at once
+/// hold a paste back. Returns when the Insert that pastes went out, the last one
+/// pressed. The X11 keyboard sends the same keys at once
 /// (x11_keyboard.rs).
 pub(crate) fn gesture(
     shift: KeyCode,
+    first: FirstInsert,
     mut emit: impl FnMut(KeyCode, i32) -> Result<(), String>,
     modifier_held: impl Fn() -> Option<bool>,
     gap: impl Fn((KeyCode, i32)),
 ) -> Result<Instant, PasteError> {
     let mut inserted = None;
-    for (index, (key, value)) in paste_steps(shift).into_iter().enumerate() {
+    for (index, (key, value)) in paste_steps(shift, first).into_iter().enumerate() {
         if index > 0 {
             gap((key, value));
         }
@@ -277,12 +324,14 @@ pub fn paste(
     }
     let cinnamon = on_cinnamon();
     let shift = shift_for(cinnamon, session_paste_shift)?;
+    let first = FirstInsert::in_this_session();
     // Checked again after the copy and the modifier wait: the session may
     // have switched since the caller's check.
     require_active_session().map_err(PasteError::NoMutation)?;
     let inserted = Cell::new(None);
     let result = gesture(
         shift,
+        first,
         |key, value| {
             device
                 .emit(&[InputEvent::new(EventType::KEY.0, key.0, value)])
@@ -318,7 +367,7 @@ mod tests {
     fn paste_is_shift_insert_and_nothing_else() {
         for shift in [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_RIGHTSHIFT] {
             assert_eq!(
-                paste_steps(shift),
+                paste_steps(shift, FirstInsert::Typed),
                 [
                     (shift, 1),
                     (KeyCode::KEY_INSERT, 1),
@@ -329,7 +378,7 @@ mod tests {
         }
         // The kernel drops a key the device doesn't declare.
         let declares = |shift| {
-            paste_steps(shift)
+            paste_steps(shift, FirstInsert::Typed)
                 .iter()
                 .all(|(key, _)| DECLARED.contains(key))
         };
@@ -365,6 +414,122 @@ mod tests {
         result: Result<(), PasteError>,
     }
 
+    /// What a compositor and Orca make of one paste's keys, each by its own rule.
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Beside {
+        /// The Inserts the app gets, each with whether Shift was down.
+        app: Vec<bool>,
+        /// Whether the app still has Insert down after the last key.
+        stuck: bool,
+        /// Inserts Orca answers with one of its own.
+        answered: usize,
+    }
+
+    /// Mutter's rule (meta-seat-impl.c) where `mutter`, or KWin's
+    /// (a11ykeyboardmonitor.cpp), while Orca keeps Insert; and Orca's
+    /// (input_event_manager.py): a press straight after the same key's release is
+    /// a second one, and so is the release straight after that press.
+    fn beside_orca(mutter: bool, steps: &[(KeyCode, i32)]) -> Beside {
+        const INSERT: KeyCode = KeyCode::KEY_INSERT;
+        let mut seen = Beside::default();
+        let (mut shift, mut pressed_for_app, mut inserts_before) = (false, false, 0);
+        let (mut before, mut orca_count): (Option<(KeyCode, i32)>, usize) = (None, 1);
+        for &(key, value) in steps {
+            let same = before.is_some_and(|(last, _)| last == key);
+            orca_count = match before {
+                Some((_, 0)) if same && value == 1 => orca_count + 1,
+                _ if same => orca_count,
+                _ => 1,
+            };
+            if key == INSERT && value == 0 && orca_count == 2 {
+                seen.answered += 1;
+            }
+            // KWin gives the app the next release of any key after it gave it the
+            // second press. Mutter remembers which key it was.
+            if value == 0 && pressed_for_app && (key == INSERT || !mutter) {
+                pressed_for_app = false;
+                seen.stuck &= key != INSERT;
+            } else if key == INSERT && value == 1 {
+                let second = if mutter { same } else { true } && inserts_before > 0;
+                if second {
+                    seen.app.push(shift);
+                    (pressed_for_app, seen.stuck) = (true, true);
+                }
+                inserts_before += 1;
+            }
+            if key != INSERT {
+                shift = value == 1;
+            }
+            before = Some((key, value));
+        }
+        seen
+    }
+
+    #[test]
+    fn beside_a_screen_reader_the_app_gets_one_insert_and_orca_types_none() {
+        const SHIFT: KeyCode = KeyCode::KEY_RIGHTSHIFT;
+        let once = Beside {
+            app: vec![true],
+            stuck: false,
+            answered: 0,
+        };
+        let steps = |first| paste_steps(SHIFT, first);
+        let (kwin, mutter) = (
+            steps(FirstInsert::KeptByKwin),
+            steps(FirstInsert::KeptByMutter),
+        );
+        assert_eq!(beside_orca(false, &kwin), once);
+        assert_eq!(beside_orca(true, &mutter), once);
+        // Neither order does for the other one, and a single Insert for none.
+        assert!(beside_orca(true, &kwin).app.is_empty());
+        assert!(beside_orca(false, &mutter).stuck);
+        for is_mutter in [true, false] {
+            assert!(beside_orca(is_mutter, &steps(FirstInsert::Typed))
+                .app
+                .is_empty());
+        }
+        // Two in a row under one Shift would have Orca type the next.
+        let plain = [
+            (SHIFT, 1),
+            (KeyCode::KEY_INSERT, 1),
+            (KeyCode::KEY_INSERT, 0),
+        ];
+        let twice = [&plain[..], &plain[1..], &[(SHIFT, 0)]].concat();
+        assert_eq!(beside_orca(true, &twice).answered, 1);
+        assert_eq!(beside_orca(false, &twice).answered, 1);
+    }
+
+    #[test]
+    fn beside_a_screen_reader_the_modifiers_are_read_before_each_insert() {
+        for (first, before_second) in [(FirstInsert::KeptByKwin, 3), (FirstInsert::KeptByMutter, 3)]
+        {
+            let steps = paste_steps(KeyCode::KEY_LEFTSHIFT, first);
+            for held_at in [0, 1] {
+                let (sent, reads) = (std::cell::RefCell::new(Vec::new()), Cell::new(0));
+                let result = gesture(
+                    KeyCode::KEY_LEFTSHIFT,
+                    first,
+                    |key, value| {
+                        sent.borrow_mut().push((key, value));
+                        Ok(())
+                    },
+                    || {
+                        reads.set(reads.get() + 1);
+                        Some(reads.get() > held_at)
+                    },
+                    |_| (),
+                );
+                assert_eq!(result, Err(PasteError::HeldBack(WENT_DOWN.into())));
+                let sent = sent.into_inner();
+                let (last, typed) = sent.split_last().unwrap();
+                assert_eq!(*last, (KeyCode::KEY_LEFTSHIFT, 0));
+                let first_insert = steps.iter().position(|step| step.0 == KeyCode::KEY_INSERT);
+                let until = [first_insert.unwrap(), before_second][held_at];
+                assert_eq!(typed, &steps[..until]);
+            }
+        }
+    }
+
     /// The gesture with `held` as the modifiers' answer and `failing` as the
     /// index of an emit that fails.
     fn run(held: Option<bool>, failing: Option<usize>) -> Run {
@@ -376,6 +541,7 @@ mod tests {
         let (reads, gaps) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
         let result = gesture(
             shift,
+            FirstInsert::Typed,
             |key, value| {
                 if failing == Some(sent.borrow().len()) {
                     sent.borrow_mut().push((KeyCode::KEY_RESERVED, -1));
@@ -417,7 +583,10 @@ mod tests {
         // gap before each key but the first.
         for answer in [Some(false), None] {
             let clear = run(answer, None);
-            assert_eq!(clear.sent, paste_steps(KeyCode::KEY_LEFTSHIFT));
+            assert_eq!(
+                clear.sent,
+                paste_steps(KeyCode::KEY_LEFTSHIFT, FirstInsert::Typed)
+            );
             assert_eq!((clear.reads, clear.gaps), (1, 3));
             assert_eq!(clear.result, Ok(()));
         }
@@ -495,7 +664,10 @@ xkb_symbols "voco" {
         assert_eq!(held.result, Err(PasteError::HeldBack(WENT_DOWN.into())));
         let failed = run_with(shift, Some(false), Some(1));
         assert_eq!(failed.sent.last(), Some(&(shift, 0)));
-        assert_eq!(run_with(shift, None, None).sent, paste_steps(shift));
+        assert_eq!(
+            run_with(shift, None, None).sent,
+            paste_steps(shift, FirstInsert::Typed)
+        );
     }
 
     /// The sleeps of one gesture's pauses, where each wait for the app's read
@@ -505,6 +677,7 @@ xkb_symbols "voco" {
         let inserted = Instant::now();
         gesture(
             shift,
+            FirstInsert::Typed,
             |_, _| Ok(()),
             || None,
             |next| {
@@ -614,7 +787,7 @@ xkb_symbols "voco" {
             let elapsed = sent.elapsed();
             // Insert is pressed one gap after Shift, and the paste goes on after it.
             assert!(inserted >= sent + KEY_GAP && inserted - sent < elapsed);
-            let expected = paste_steps(shift).to_vec();
+            let expected = paste_steps(shift, FirstInsert::Typed);
             let mut received = Vec::new();
             while received.len() < expected.len() {
                 for event in reader.fetch_events().unwrap() {

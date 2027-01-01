@@ -410,6 +410,16 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   ```
 
   Locking then stops a dictation there as it does on GNOME.
+- Beside the Orca screen reader on Wayland, in GNOME 48, KDE Plasma 6.4 and later,
+  the desktop gives Orca its own keys, Insert among them, and an app gets Insert
+  only when it is pressed twice in a row. VOCO does that for each paste. On KDE
+  Plasma that needs key repeat, which **System Settings** has under
+  **Keyboard**: with it off no second press counts, and VOCO can't type. The snap
+  can't type beside Orca there. Where VOCO types with its own keyboard, so on KDE
+  Plasma or without the VOCO panel, it asks Orca for its keyboard layout, which
+  an Orca before 50 doesn't tell: with one of those in its laptop layout your
+  words come twice. Your microphone also hears what Orca says through speakers,
+  so use headphones.
 - A screen reader finds the snap's window but nothing in it. WebKit's web
   process joins the accessibility tree through a name it owns on the
   accessibility bus, and strict confinement refuses it that name: snapd has no

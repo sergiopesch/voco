@@ -164,6 +164,13 @@ with `idle` after 20 seconds:
     nothing. It then sends no Insert, releases its Shift and calls
     `PasteRefused(id, "ModifiersHeld")`. VOCO keeps a refused paste's words and
     types them once the modifier is up.
+  - From version 27 it presses Insert twice while a screen reader has GNOME
+    keep keys for it: `org.gnome.Orca.KeyboardMonitor` has an owner then, from
+    GNOME 48 on Wayland. Orca keeps Insert, with its desktop keys, and the app
+    gets only a second press. With its laptop keys the app would get both, so for
+    the first one the companion has the Shell hold Shift+Insert as a shortcut.
+    Shift comes up before the second Insert does: Orca answers two whole presses
+    in a row with one of its own. `PasteDone` names the second press.
   - From version 26 it looks, at the same two moments, whether the Shell has the
     keyboard itself: an open menu, a dialog or the overview, or a window or
     text being dragged. An app would get no key, so it sends none and calls
@@ -241,6 +248,8 @@ writes a reproducible archive of these ten files, attached to each release.
     under; each says so, and a paste lands once it is over;
   - the overview's search and Alt+F2 take a paste, and the companion still types
     with the app's own menu open;
+  - beside a stand-in for Orca that has GNOME 48 or later keep Insert, or Caps
+    Lock, each of 24 pastes lands once, and none has Orca type an Insert;
   - Super+X pressed just after a paste's Insert, 32 times over 8 ms, toggles
     each time and costs at most two of the pastes;
   - a modifier request reports the compositor's held modifiers;

@@ -21,7 +21,7 @@ and [Security](../security/README.md) covers trust boundaries and data handling.
 | Native runtime | `runtime/native/` | Pinned, patched build of NeMo-Speech.cpp and ggml for x86-64 with AVX2, FMA and F16C. |
 | Virtual keyboard | `apps/desktop/src-tauri/src/virtual_keyboard.rs`, `packaging/udev/` | VOCO's own uinput keyboard sends the Wayland paste keys when neither the GNOME companion nor the compositor does. The package's udev rule gives the user of the active local session access to `/dev/uinput`. |
 | Wayland copies | `apps/desktop/src-tauri/src/wayland_selection.rs`, `wayland_wire.rs` | On KDE Plasma, Sway and Hyprland VOCO holds each copy it pastes itself, so it sees when an app has read it. |
-| Compositor keys | `apps/desktop/src-tauri/src/hyprland_keys.rs`, `wayland_keyboard.rs`, `kwin_keystate.rs`, `wayland_wire.rs` | Hyprland sends the paste keys when asked over its command socket; in Sway VOCO types with a keyboard of the compositor's own protocol; KWin says which modifiers are held. |
+| Compositor keys | `apps/desktop/src-tauri/src/hyprland_keys.rs`, `wayland_keyboard.rs`, `kwin_keystate.rs`, `screen_reader.rs`, `wayland_wire.rs` | Hyprland sends the paste keys when asked over its command socket; in Sway VOCO types with a keyboard of the compositor's own protocol; KWin says which modifiers are held, and Orca whether Insert is one of its keys. |
 | GNOME companion | `integrations/gnome/` | Optional extension for GNOME 46, 48, 50 and 51: panel pill, live meter, Stop, a shortcut grab and the paste keys on Wayland. |
 | IBus engine | `apps/desktop/src-tauri/resources/`, `packaging/ibus/` | Optional input source that consumes the shortcut in IBus-aware fields. It never edits text. |
 | Chromium extension | `integrations/chromium/` | Optional delivery into one plain text field of an enabled tab, through `voco-browser-host`. |
@@ -627,6 +627,14 @@ desktop entry asks for it and names its path, which the packages'
 `VOCO.desktop` does. These two and `wayland_selection.rs` speak the
 Wayland wire protocol through `wayland_wire.rs`, VOCO's own client, with no
 library.
+
+The Orca screen reader has GNOME 48, Plasma 6.4 and later keep its modifier keys
+for it on Wayland, Insert among them with its desktop keys, and an app gets an
+Insert only when it is pressed a second time at once. `paster.js` in the
+companion and `virtual_keyboard.rs` then press it twice. The first press must
+reach no app where Orca doesn't keep Insert, or the words come twice: the
+companion has GNOME Shell take it as a shortcut, and VOCO's own keyboard asks
+Orca first (`screen_reader.rs`).
 
 On GNOME with the companion attached, the companion types the keys instead.
 VOCO never calls the Shell, because a confined VOCO can't: snapd's `dbus` slot

@@ -271,6 +271,10 @@ VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
   GNOME without the VOCO panel, KDE Plasma before 6.3, and compositors other
   than Hyprland and Sway. Let go sooner, or bind a key without a modifier, such
   as F8.
+- With the Orca screen reader on, use the `.deb` or the RPM, not the snap. VOCO
+  hears what Orca says through speakers and may type it, so use headphones. If
+  nothing is typed on KDE Plasma, turn key repeat on in **System Settings**,
+  under **Keyboard**.
 - On Hyprland, a key you press right after VOCO types, while still holding
   Ctrl, Alt or Super from before, reaches the app without that modifier:
   Hyprland sends VOCO's paste keys itself and then tells the app no modifier is
@@ -588,8 +592,8 @@ off, turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or with
 | `GNOME's Stop ended VOCO's typing, so it sent no paste keys.` | You chose **Stop** on GNOME's orange icon. VOCO stopped and copied the rest of your words; paste them with Shift+Insert or Ctrl+V. The next dictation connects again by itself. |
 | `The VOCO snap types only on GNOME and in X11 sessions. …` | The snap can't type on other Wayland desktops. Install the `.deb` or RPM from VOCO's [GitHub releases](https://github.com/sergiopesch/voco/releases) instead. |
 
-A screen reader reads nothing in the snap's window, and no permission changes
-that. Install the `.deb` instead, as in
+A screen reader reads nothing in the snap's window, and VOCO's words don't reach
+your apps beside Orca on GNOME 48 or later. No permission changes either. Install the `.deb` instead, as in
 [Snap Store](install.md#snap-store).
 
 The Snap Store updates the snap. While VOCO runs, snapd holds an update back and

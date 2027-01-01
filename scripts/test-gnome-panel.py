@@ -963,6 +963,56 @@ try:
     layout_options('[]')
     assert wait_for(left_shift, 5), 'GNOME kept the layout option'
     report['paste']['leftShiftSwitchesLayouts'] = {'pastes': len(switches), 'leftShiftGone': True}
+    # Orca keeps Insert for itself through GNOME 48's keyboard monitor, as here,
+    # and then no single Insert reaches an app, VOCO's or anybody's. With its
+    # laptop keys it keeps Caps Lock instead, and a second Insert would paste
+    # twice. Each paste lands once in both, however soon after the last one.
+    if int(shell_version.split('.')[0]) >= 48:
+        reader = Gio.bus_own_name_on_connection(bus, 'org.gnome.Orca.KeyboardMonitor', Gio.BusNameOwnerFlags.NONE, None, None)
+        def monitor(method, arguments=None):
+            try: bus.call_sync('org.freedesktop.a11y.Manager', '/org/freedesktop/a11y/Manager', 'org.freedesktop.a11y.KeyboardMonitor',
+                method, arguments, None, Gio.DBusCallFlags.NONE, 1500, None); return True
+            except GLib.Error: return False
+        def reader_keeps(*keys):
+            # Mutter learns of the name's owner in its own time.
+            assert wait_for(lambda: monitor('SetKeyGrabs', GLib.Variant('(aua(uu))', (keys, []))), 5), 'GNOME did not take the screen reader\'s keys'
+            pump(.1)
+        reader_keys = []
+        heard = bus.signal_subscribe(None, 'org.freedesktop.a11y.KeyboardMonitor', 'KeyEvent', '/org/freedesktop/a11y/Manager', None,
+            Gio.DBusSignalFlags.NONE, lambda *args: reader_keys.append((time.monotonic(), args[5][0], args[5][2])))
+        def answered_presses():
+            # As Orca counts: a second Insert right after the first, whose release
+            # comes before any other key, has Orca type an Insert of its own.
+            answered, before, count = 0, None, 1
+            for at, released, key in reader_keys:
+                same = before is not None and before[0] == key and at - before[2] <= .5
+                count = 1 if not same or (not released and before[1] and count == 2) else count + (not released and before[1])
+                answered += released and count == 2 and key == INSERT
+                before = (key, released, at)
+            reader_keys.clear()
+            return answered
+        INSERT, KP_INSERT, CAPS_LOCK = 0xff63, 0xff9e, 0xffe5
+        assert wait_for(lambda: monitor('WatchKeyboard'), 5), 'GNOME does not let a screen reader hear the keys'
+        beside_reader = {}
+        for name, kept in (('desktop', (INSERT, KP_INSERT)), ('laptop', (CAPS_LOCK,))):
+            reader_keeps(*kept)
+            single = measure(field, via_mutter, f'single{name}'); reader_keys.clear()
+            assert single['landed'] == (name == 'laptop'), f'{name}: a single Insert is the control: {single}'
+            runs = []
+            for number in range(24):
+                pump((0, .04, .1, .2, .35, .6)[number % 6])
+                runs.append(measure(field, via_companion, f'reader{name}{number}x')); pump(.1)
+                runs[-1]['text'] = field.text()
+            wrong = [run for number, run in enumerate(runs) if not run['landed'] or run['inserts'] != 1 or not run['shift'] or run['text'] != f'reader{name}{number}x']
+            assert not wrong, f'{name}: {len(wrong)} of {len(runs)} pastes beside a screen reader went wrong: {wrong[:3]}'
+            if name == 'desktop':
+                assert wait_for(lambda: len(reader_keys) >= 6 * len(runs), 3), f'the screen reader heard {len(reader_keys)} keys'
+                answered = answered_presses()
+                assert not answered, f'the screen reader answers {answered} of {len(runs)} pastes with an Insert of its own'
+            beside_reader[name] = {'pastes': len(runs), 'requestToInsertMedianMs': round(statistics.median(run['ms'] for run in runs), 2)}
+        reader_keeps(); monitor('UnwatchKeyboard'); bus.signal_unsubscribe(heard); Gio.bus_unown_name(reader); pump(.3)
+        assert measure(field, via_companion, 'afterreaderx')['inserts'] == 1, 'a paste after the screen reader must land once'
+        report['paste']['besideScreenReader'] = beside_reader
     # Where the Shell has the keyboard itself, as for an open menu, a dialog with
     # buttons or the overview, no app would get a paste's keys and the words were
     # lost. The companion sends none there and says why, when VOCO asks before
