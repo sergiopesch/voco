@@ -1129,9 +1129,10 @@ any microphone opens and names `snap connect voco:audio-record`. A `snapctl` tha
 can't answer, as while snapd is stopped, refuses nothing, since snapd may be back
 by then. Ubuntu's sound server shows the snap no microphone meanwhile, so the
 answer still carries a reason, which the person reads where VOCO finds no default
-microphone or a chosen one fails, rather than to connect one. Native capture asks
-the same before it connects to PipeWire, which settles what a snap may record
-when it connects:
+microphone or a chosen one fails, rather than to connect one. A chosen one that
+failed is given up, as after any failed capture, since native capture takes its
+grant back. It asks the same before it connects to PipeWire, which settles what a
+snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
 connected, then connects, and the next recording works without a restart.

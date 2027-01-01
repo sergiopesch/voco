@@ -268,10 +268,17 @@ it("names the snap service that isn't answering where the microphone it hides ca
   vi.mocked(h.env.recordingAccess).mockResolvedValue({ allowed: true, detail: silent });
   h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
   vi.mocked(h.env.beginNativeCapture).mockRejectedValue("Source not in catalog");
+  const loseNativeCaptureSource = vi.fn();
+  Object.assign(h.env.useStore.getState(), {
+    captureBackendMode: "native", nativeCaptureSource: { selectionToken: "fixture-source" }, loseNativeCaptureSource,
+  });
   await h.startRecording();
   expect(h.notify.mock.calls).toEqual([["Microphone could not start", silent]]);
   // The log still gets the capture's own words.
   expect(h.log.mock.calls).toEqual([["Source not in catalog"]]);
+  // The recorder took its grant back with the failure. Kept, the choice would
+  // fail the next dictation too, with snapd back.
+  expect(loseNativeCaptureSource).toHaveBeenCalledOnce();
 });
 
 it("ends the dictation at a live recognition failure and notifies once", async () => {
