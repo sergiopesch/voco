@@ -303,7 +303,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    too that VOCO's own hidden window, which stays mapped there, doesn't have
    the keyboard, and that some app's window does: with none open, a window
    manager keeps it in a window of its own that nobody sees, or gives it to the
-   desktop's with the icons. The text would be lost and count as typed. It
+   desktop's with the icons. The text would be lost and count as typed. On
+   GNOME Wayland the companion looks for a window itself, just before its keys
+   (step 6); no other Wayland route can tell. VOCO
    copies the text to CLIPBOARD, then PRIMARY. PRIMARY is best effort; a failure
    there only logs a warning. On GNOME Wayland and on X11 the helpers are xclip
    in the foreground (`selection_owner.rs`), which report each request they
@@ -471,9 +473,13 @@ the paste thread hands it work through that thread's main context, and takes
 back work no call has taken there, so withdrawn work can never still be typed.
 
 The companion types with one Clutter virtual keyboard per enable, inside the
-Shell, so there's no device to settle. It refuses while a modifier is held or
-another paste is in flight, and says why with `PasteRefused`. Otherwise it sends
-Shift, Insert and their releases, 12 ms apart, and reports the Insert press's
+Shell, so there's no device to settle. It refuses while a modifier is held,
+while another paste is in flight, and where no window and no text field would get
+the keys: with no window open, at Ubuntu's desktop icons, while a window is being
+moved or resized, or under a menu or a dialog of the Shell or the overview, whose
+own text fields do get a paste (`someoneTakesText` in `paster.js`). It says why
+with `PasteRefused`.
+Otherwise it sends Shift, Insert and their releases, 12 ms apart, and reports the Insert press's
 monotonic time with `PasteDone`, which VOCO reads as the press for step 7. Just
 before Insert it reads the modifiers again: with one down under its Shift it
 sends no Insert, releases Shift and refuses, and VOCO keeps the words for the
@@ -488,7 +494,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window or no app's window had the keyboard on X11, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, that Shift was none on X11, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window had the keyboard on X11, or no app's window on X11 or on GNOME with the companion, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, that Shift was none on X11, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 

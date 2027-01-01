@@ -692,6 +692,8 @@ try:
                 env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
             threading.Thread(target=self.read, daemon=True).start()
             assert wait_for(lambda: self.seen('ready'), 20), 'the paste field did not start'
+            self.focus()
+        def focus(self):
             # A new window may not take focus by itself; a paste needs it focused.
             def focused():
                 if call('FocusedWindow').unpack()[0] == 'VOCO paste fixture': return True
@@ -899,12 +901,28 @@ try:
     report['paste'].update(refusals=['held modifier', 'modifier under Shift', 'busy', 'unlock-dialog', 'disabled'], modifierRequests=True,
                            refusedUnderShiftMs=under_shift,
                            cutGestureReleasedShift=True)
+    # Where no window and no text field would get the keys, the words would be
+    # lost: the companion refuses the paste, sends no key, and VOCO keeps them.
+    # A text field of the Shell takes a paste like an app's.
+    def no_one_to_type_into(where):
+        request_id, started = hand_out('paste')
+        while time.monotonic() < started + .1:
+            assert not call('Modifiers').unpack()[0] & 1, f'{where}: a refused paste pressed Shift'
+        outcome = report_on(request_id)
+        assert outcome == ('PasteRefused', (request_id, 'NoWindow')), (where, outcome)
+        report['paste']['refusals'].append(where)
+    def lands(text): assert measure(field, via_companion, text)['landed'], f'{text}: the next paste must land'
     # The same, under XWayland: X11 apps get the paste too.
     displays = re.findall(r'Using public X11 display (:\d+)', (evidence / 'shell.log').read_text())
     authorities = sorted(Path(os.environ['XDG_RUNTIME_DIR']).glob('.mutter-Xwaylandauth.*'), key=lambda path: path.stat().st_mtime)
     assert displays and authorities, 'the Shell offers no XWayland'
     field = PasteField({**os.environ, 'GDK_BACKEND': 'x11', 'DISPLAY': displays[-1], 'XAUTHORITY': str(authorities[-1])})
     x11_runs = [measure(field, via_companion, f'xwayland{number}') for number in range(20)]
+    # Ubuntu's desktop icons are a window in which GNOME's input method knows no
+    # text field, as it knows none under XWayland. Mutter can pass the focus on
+    # when a window's type changes, so the field takes it back.
+    call('DesktopIcons', GLib.Variant('(b)', (True,))); pump(.3); field.focus(); no_one_to_type_into('desktop icons')
+    call('DesktopIcons', GLib.Variant('(b)', (False,))); pump(.3); field.focus(); lands('anappinstead')
     field.close()
     assert all(r['landed'] and r['inserts'] == 1 and r['shift'] for r in x11_runs), x11_runs[:3]
     report['paste']['xwayland'] = {'pastes': len(x11_runs), 'requestToInsertMedianMs': round(statistics.median(r['ms'] for r in x11_runs), 2)}
@@ -918,6 +936,42 @@ try:
     window.destroy();pump(.2)
     owner=Gio.bus_own_name_on_connection(bus,'com.sergiopesch.voco.Panel',Gio.BusNameOwnerFlags.NONE,None,None)
     state.pop('shortcutAccelerator',None);pump(.4)
+    # No window at all, as after the last one closes, then the Shell's own places.
+    assert wait_for(lambda: not call('FocusedWindow').unpack()[0], 3), 'a window still has the keyboard'
+    no_one_to_type_into('no window')
+    field = PasteField({**os.environ, 'GDK_BACKEND': 'wayland'})
+    lands('windowopened')
+    call('Menu'); pump(.4); no_one_to_type_into('a menu of the Shell')
+    call('Menu'); pump(.4); lands('menuclosed')
+    field.command('copy searchfield', 'copied')
+    call('ShowOverview'); pump(.6); no_one_to_type_into('the overview')
+    call('Search'); pump(.5)
+    request_id, _ = hand_out('paste'); outcome = report_on(request_id)
+    assert outcome and outcome[0] == 'PasteDone' and wait_for(lambda: call('SearchText').unpack()[0] == 'searchfield', 2), \
+        (outcome, 'the overview\'s search field must take a paste', call('SearchText').unpack()[0])
+    call('Overview'); pump(.6); lands('overviewclosed')
+    def tap(*codes):
+        for code in codes: mutter_keys.key(code, True)
+        for code in reversed(codes): mutter_keys.key(code, False)
+        pump(.3)
+    F5_KEY, F7_KEY, ESCAPE_KEY = 63, 65, 1
+    # Alt+F7 moves the window with the keyboard, which takes every key.
+    tap(ALT_KEY, F7_KEY); no_one_to_type_into('a window being moved')
+    tap(ESCAPE_KEY); lands('moveended')
+    # Never where an app would take it: with a dialog that is gone and that the
+    # Shell still counts, and under an app's popup, which has the keyboard even
+    # while no window has the focus. Mutter lets one grab only for a key still down.
+    call('StrayModal', GLib.Variant('(b)', (True,))); pump(.3); lands('straymodal')
+    call('StrayModal', GLib.Variant('(b)', (False,))); pump(.3)
+    opened = time.monotonic(); mutter_keys.key(F5_KEY, True)
+    assert wait_for(lambda: field.seen('menu', opened), 2), 'the menu did not open'
+    mutter_keys.key(F5_KEY, False); pump(.3); call('Unfocus')
+    assert wait_for(lambda: not call('FocusedWindow').unpack()[0], 2), 'a window still has the focus'
+    request_id, started = hand_out('paste'); outcome = report_on(request_id)
+    assert outcome and outcome[0] == 'PasteDone' and wait_for(lambda: field.seen('insert', started), 2), \
+        (outcome, 'an app\'s popup must take a paste')
+    tap(ESCAPE_KEY); field.focus(); lands('popupclosed')
+    field.close()
     report['shortcutProtection']={'realCompositorKeys':True,'idleConsumed':True,'heldChordTogglesOnce':True,'heldModifierWait':True,
         'everyStatusConsumed':True,'renewalGaps':renewal_gaps,'changedChordRegrabbed':True,'staleRepliesIsolated':True,
         'rejectedRenewalReleased':True,'unresponsiveAppReleasedAfter':unresponsive_released,'failedRenewalReattached':True,

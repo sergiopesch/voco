@@ -434,10 +434,13 @@ and the update check. [The snap](#the-snap) lists its rules.
 ### Delivery
 
 - Each chunk pastes into whatever has keyboard focus when it is ready. There is no
-  destination token, focus probe, terminal detection or per-app route. Only on
-  X11 does a paste wait because of where the keyboard is: at VOCO's own hidden
-  window, or at no app's window, the desktop's icons included
-  (`check_own_window`).
+  destination token, focus probe, terminal detection or per-app route. Two
+  routes make a paste wait because of where the keyboard is: X11, at VOCO's own
+  hidden window or at no app's window, the desktop's icons included
+  (`check_own_window`), and the GNOME companion, where no window and no text
+  field of the Shell would get the keys (`someoneTakesText` in `paster.js`). No
+  other Wayland route can tell, VOCO's own keyboard and GNOME's portal on GNOME
+  included: words said while no app has the keyboard are lost there.
   Desktop setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
   and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
@@ -546,8 +549,28 @@ and the update check. [The snap](#the-snap) lists its rules.
   change of its state, in order, or with nothing after 20 s. For a paste the
   companion types from inside the Shell with one Clutter virtual keyboard per
   enable: no device to settle, no portal dialog and no screen-sharing indicator.
-  It refuses while a modifier is held or another paste is in flight. Otherwise
-  it sends Shift, Insert and their releases, 12 ms apart and never another key,
+  It refuses while a modifier is held or another paste is in flight, and where no
+  window and no text field would get the keys (`NoWindow`), since the words
+  would be lost and count as typed. In doubt it types. Under a menu or a dialog
+  of the Shell, or the overview, Mutter gives no window a key, so a paste goes
+  out only to a text field of the Shell's own (`Clutter.Text`), such as the
+  overview's search or Alt+F2. The stage also counts as grabbed under an app's
+  own popup, which keeps the keyboard even while no window has the focus, as
+  where the focus follows the mouse: `Main.modalCount` tells the two apart. That
+  count alone says nothing, since an extension that let go of its dialog without
+  `popModal` leaves it up for good. A window being moved or resized gets no key
+  either, and a key can end the move (`global.display.is_grabbed()`).
+  `Main.inputMethod.currentFocus` doesn't tell there: GNOME 51's overview sets
+  it with no text field. Ubuntu's desktop icons are a window too, which gets the
+  keyboard whenever no app has it and loses a paste: Desktop Icons NG gives it
+  the desktop's type on GNOME 50 and 51, and before that only
+  `customJS_ding.keepAtBottom` tells it from an app's. Its box for a file's new
+  name is a text field to GNOME's input method and gets its words. Before GNOME
+  51 that starts only when an app has had the keyboard since the box first
+  opened: until then nothing tells it from the icons, so they wait, as on X11.
+  VOCO's own hidden window needs no check: on Wayland it is unmapped and never
+  has the keyboard.
+  Otherwise it sends Shift, Insert and their releases, 12 ms apart and never another key,
   then reports the Insert press's monotonic time with `PasteDone`; a refusal
   reports its reason with `PasteRefused`. From version 25 it reads the
   modifiers once more just before Insert, as the portal's keyboard does: one
@@ -714,7 +737,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   every paste of every measurement must land, and one measurement within the
   bound passes. A paste answered with a modifier held, while another is in flight,
   in the `unlock-dialog` session mode or after the companion is disabled sends
-  no key. A modifier pressed under the companion's Shift gets no Insert and a
+  no key. Nor does one with no window open, under a menu of the Shell, in its
+  overview, at the desktop's icons or while a window is moved, and the next one
+  lands in the window that opens or comes back. One under an app's popup with no
+  window focused, or with a modal the Shell only still counts, is typed. A
+  modifier pressed under the companion's Shift gets no Insert and a
   refusal, never a paste reported done that typed nothing. A paste lands after the menu was opened, an item chosen and VOCO's
   state changed, with the Shell's keyboard focus left on the stage. The application job's GNOME Wayland delivery runs through the
   companion as well as through uinput. CI's snap probe proves the confinement
