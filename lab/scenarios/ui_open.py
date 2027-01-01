@@ -17,7 +17,7 @@ WIRE = "/tmp/voco-wayland.log"
 def start_told():
     """Starts VOCO with what it and the compositor say to each other written to a file."""
     L.quit_voco(); time.sleep(1); L.me(f"rm -f {WIRE}; systemctl --user reset-failed lab-voco 2>/dev/null; systemctl --user stop lab-voco 2>/dev/null; "
-        + L.voco_unit(f"-p KillMode=process -p StandardOutput=append:{WIRE} -p StandardError=append:{WIRE} -E WAYLAND_DEBUG=1 -E VOCO_PERFORMANCE_LOG=1 -- voco"), quiet=False)
+        + f"systemd-run --user --collect -q --unit={L.free_unit('lab-voco')} " + (f"-p KillMode=process -p StandardOutput=append:{WIRE} -p StandardError=append:{WIRE} -E WAYLAND_DEBUG=1 -E VOCO_PERFORMANCE_LOG=1 -- voco"), quiet=False)
     L.ready(90); time.sleep(6)
 
 
