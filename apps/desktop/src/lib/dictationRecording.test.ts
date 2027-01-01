@@ -1386,7 +1386,7 @@ it("takes a screen lock that is reported twice as one", async () => {
 
 it("says that the microphone failed while the speech model still loads, and copies what it heard once that has loaded", async () => {
   const reason = "The microphone was disconnected or stopped working. Check its connection, then try again.";
-  const told = ["Dictation interrupted", `${reason} VOCO is still working on what you said before that, and copies any words it hasn't typed to the clipboard.`];
+  const told = ["Dictation interrupted", `${reason} VOCO is still working on what you had said, and copies any words it hasn't typed to the clipboard.`];
   for (const { heard = 0.125, lockedAfterMs, text, loads = true, notices } of [
     { text: "Kept.", notices: [told, lastWords] },
     // The screen lock is the reason, and says so itself.

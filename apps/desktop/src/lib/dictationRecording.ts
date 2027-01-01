@@ -44,7 +44,7 @@ const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, w
 const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words.";
 // Once the microphone is gone VOCO types nothing more (`endCapture`).
 const NOT_TYPED_COPY = "VOCO didn't type your last words. Press Shift+Insert or Ctrl+V to paste them.";
-const STILL_RECOGNIZING = "VOCO is still working on what you said before that, and copies any words it hasn't typed to the clipboard.";
+const STILL_RECOGNIZING = "VOCO is still working on what you had said, and copies any words it hasn't typed to the clipboard.";
 const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
