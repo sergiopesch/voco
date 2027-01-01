@@ -209,7 +209,7 @@ fn microphone_access_for(
 
 /// Shown when nothing could tell VOCO that the screen locked, which must end
 /// whatever records. A dictation's paste check says it of the paste keys first;
-/// the voice test and Say it paste nothing and ask only here.
+/// the voice test, Say it and the microphone test paste nothing and ask only here.
 const UNSEEN_LOCK_DETAIL: &str = "The VOCO snap can't see whether the screen is locked, so it opens no microphone. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
 
 /// Whether a recording may start: the microphone may be opened, and in the

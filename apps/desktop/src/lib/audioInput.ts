@@ -1,4 +1,4 @@
-import { defaultMicrophoneLabel, microphoneAccess } from "@/lib/tauri";
+import { defaultMicrophoneLabel, recordingAccess } from "@/lib/tauri";
 
 const LABEL_PREFIX = "label:";
 
@@ -192,9 +192,10 @@ function isConstraintFailure(error: unknown): boolean {
 }
 
 /** For the microphone test and the access retry. The snap opens no microphone
- * it can't use and says what to do instead; dictation checks the same itself. */
+ * it can't use, or that no lock could close, and says what to do instead;
+ * dictation checks the same itself. */
 export async function openMicrophoneStream(deviceId: string | null): Promise<MediaStream> {
-  const access = await microphoneAccess().catch(() => null);
+  const access = await recordingAccess().catch(() => null);
   if (access?.allowed === false) throw new Error(access.detail ?? "Microphone access is blocked.");
   return openMicrophoneStreamWithDiagnostics(deviceId).then((result) => result.stream);
 }

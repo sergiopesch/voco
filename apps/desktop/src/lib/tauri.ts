@@ -57,7 +57,7 @@ export async function microphoneAccess(): Promise<MicrophoneAccess> {
 }
 
 /** As `microphoneAccess`, and refused in the snap while it can't see the screen
- *  lock, which ends every recording. */
+ *  lock, which closes every microphone it opens. */
 export async function recordingAccess(): Promise<MicrophoneAccess> {
   return invoke<MicrophoneAccess>("recording_access");
 }

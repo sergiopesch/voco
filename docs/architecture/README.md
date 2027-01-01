@@ -839,8 +839,8 @@ of logind answering (`wait_for_logind`), whichever check asked, and not only whe
 its wait of up to 30 s is over.
 
 Until the store auto-connects `login-session-observe` and `audio-record`, a user
-connects them. The voice test and Say it paste nothing, so no paste check
-refuses them: `recording_access`, which every recording asks as it starts,
+connects them. The voice test, Say it and the microphone test paste nothing, so
+no paste check refuses them: `recording_access`, which each asks as it starts,
 refuses one while logind refuses the snap, since no lock could stop it. Before
 that it asks `snapctl is-connected audio-record` (`microphone_access`): while the plug
 isn't connected, the recording fails before any microphone opens and names
@@ -858,8 +858,9 @@ server nothing and leaves the recording to its window. WebKit lists its
 microphones once, through its own PipeWire connection, so there a plug
 connected after VOCO started needs a restart. Its remedy says to quit and reopen VOCO after `snap connect`, and a
 plug connected since startup is refused with "Quit VOCO and open it again" until
-VOCO restarts. The microphone test and the access retry ask the same before
-they open a microphone.
+VOCO restarts. The microphone test and the access retry, which Settings offers
+where the window records, ask `recording_access` before they open a microphone,
+and in the snap a lock also closes the one the test holds open for its level.
 
 snapd can update the snap under a running VOCO. The snap's AppArmor profile
 allows changes only in the folder of the revision it was loaded for, so the old
