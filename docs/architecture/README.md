@@ -628,7 +628,8 @@ within half a second, and every half second until it answers. A dictation that a
 tab asks for sooner than that asks the window too, and waits up to a second for
 the answer, so the first press counts as soon as the tab is on. VOCO looks for
 an engine twice a second and asks an armed one for the shortcut 20 times a
-second.
+second. The snap has neither engine nor Chromium host and looks for none, so
+there the window always keeps the long pause.
 
 Where VOCO reads no keyboard and neither the companion nor the IBus engine
 takes the chord, pressing it does nothing. `shortcut_unreachable` in `lib.rs`

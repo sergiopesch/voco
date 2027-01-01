@@ -134,7 +134,9 @@ static IBUS_SHORTCUT_LEASE: shortcut_arbitration::ConsumingLease =
 static SHORTCUT_RENDERER_HEARTBEAT_MS: AtomicI64 = AtomicI64::new(-1);
 /// When the page's next heartbeat is overdue.
 static SHORTCUT_HEARTBEAT_DUE_MS: AtomicI64 = AtomicI64::new(-1);
-static SHORTCUT_HEARTBEAT_NEEDED: AtomicBool = AtomicBool::new(true);
+/// Whether something acts on the page's heartbeat. Only the IBus listener raises
+/// it: the snap runs none, and ships neither the engine nor the Chromium host.
+static SHORTCUT_HEARTBEAT_NEEDED: AtomicBool = AtomicBool::new(false);
 static HOTKEY_BINDING_VERSION: AtomicU64 = AtomicU64::new(0);
 static FRONTEND_HOTKEY_HANDLER_READY: AtomicBool = AtomicBool::new(false);
 static BROWSER_EVENT_DELIVERY: LazyLock<browser_event_delivery::BrowserEventDelivery> =
@@ -3901,6 +3903,8 @@ mod tests {
         assert_eq!(heartbeat_pace(false, false), HEARTBEAT_AT_REST_MS);
         assert_eq!(heartbeat_pace(false, true), HEARTBEAT_MS);
         assert_eq!(heartbeat_pace(true, false), HEARTBEAT_MS, "just loaded");
+        // No listener runs here, as in the snap, so nothing has asked for more.
+        assert!(!SHORTCUT_HEARTBEAT_NEEDED.load(Ordering::SeqCst));
         let mut asks = HeartbeatAsks::default();
         // A page that rests is left alone, and one that is gone isn't asked.
         assert!(!asks.due(false, 0, 20_000));
