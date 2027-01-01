@@ -2045,6 +2045,11 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             std::thread::sleep(std::mem::replace(&mut pass, armed_pass));
             let state = app_handle.state::<ibus_shortcut::IbusShortcutService>();
             let engine = state.may_reach_engine();
+            // Also while there is no page to arm it for, as in a VOCO whose
+            // window closed for good.
+            if !engine {
+                pass = absent_pass;
+            }
             let needed = engine || browser_needs_heartbeat(&app_handle);
             SHORTCUT_HEARTBEAT_NEEDED.store(needed, Ordering::SeqCst);
             if heartbeat_asks.due(
@@ -2089,7 +2094,6 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             };
             if !engine {
                 schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
-                pass = absent_pass;
                 continue;
             }
             let observation_started = shortcut_monotonic_ms();
