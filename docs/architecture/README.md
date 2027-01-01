@@ -351,15 +351,20 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    Hyprland, VOCO's keyboard in Sway or the virtual keyboard on Wayland, and
    through the XTEST extension on its own connection to the X server on X11
    (`x11_keyboard.rs`), with the Shift key that its keymap leaves for it.
-   The companion, the portal's keyboard connection, the virtual keyboard and
-   XTEST read the modifiers once more just before Insert and send none with one
-   down, so the text stays pending; Hyprland and Sway send under Shift alone, so
+   The companion, the portal's keyboard connection and the virtual keyboard send
+   the keys 12 ms apart, read the modifiers once more just before Insert and send
+   none with one down, so the text stays pending. On X11 VOCO reads them just
+   before the first key, and the four keys then go out in one write, so nothing
+   the person types comes between them and arrives under VOCO's Shift. Chromium can
+   leave the text it asked for unread until the X server sends it something more,
+   so VOCO then changes a property of the root window twice, which wakes it
+   (`wake_apps`). Hyprland and Sway send under Shift alone, so
    they read none. Toolkits paste CLIPBOARD and terminals paste PRIMARY. If
    somebody else copied something since step 4, no keys go out and VOCO copies
    its text again, once: an xclip helper exits when it loses its selection, the
    compositor says so of a copy VOCO holds itself, and
-   VOCO looks before the keys and, with XTEST and the virtual keyboard, again
-   just before Insert. `wl-copy` tells of no loss, so there VOCO copies again
+   VOCO looks just before the keys, and with the virtual keyboard again just
+   before Insert. `wl-copy` tells of no loss, so there VOCO copies again
    when a modifier was down after the copy.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
    keyboard that sent it reports, for the app to read the paste. Mutter's clipboard
@@ -562,9 +567,9 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held or went down under VOCO's Shift, no app had read the paste before, the companion, Hyprland or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the modifiers stayed held, or went down just before the keys or under VOCO's Shift, no app had read the paste before, the companion, Hyprland or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
-| Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
+| Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, a modifier went down with the keys on X11, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
 When typing stops, VOCO notifies "VOCO stopped typing" and keeps listening.
 Recognition runs through Stop, so the full transcript is still available.

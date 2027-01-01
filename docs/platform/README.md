@@ -118,7 +118,7 @@ On Wayland, VOCO sends the keys through its
 [virtual keyboard](#wayland-paste-keys), except where the GNOME companion,
 Hyprland or Sway sends them for it. On X11 it sends them through the
 X server's XTEST extension, on its own connection, and reads the held
-modifiers once more just before Insert. Where your layout gives the left Shift
+modifiers once more just before them. Where your layout gives the left Shift
 another job, such as switching layouts, it uses the right one.
 
 On GNOME and Cinnamon under Wayland with `DISPLAY` set, the clipboard goes

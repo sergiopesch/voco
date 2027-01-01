@@ -169,7 +169,8 @@ pub enum PasteError {
     Uncertain(String),
 }
 
-const WENT_DOWN: &str = "A modifier key went down as VOCO typed, so it sent no paste keys.";
+pub(crate) const WENT_DOWN: &str =
+    "A modifier key went down as VOCO typed, so it sent no paste keys.";
 
 pub(crate) const NO_SHIFT: &str = "Your keyboard layout gives VOCO's paste keys another job, so VOCO can't paste. Choose another layout or layout option in your desktop's keyboard settings.";
 
@@ -211,8 +212,8 @@ pub fn check_layout() -> Result<(), String> {
 /// down since the caller's wait, as the shortcut's does when it is pressed to
 /// stop just as words go out, would make Shift+Insert another chord, which
 /// types nothing while VOCO counts the words as typed. Unknown state doesn't
-/// hold a paste back. The X11 keyboard sends the same gesture through its own
-/// `emit` (x11_keyboard.rs).
+/// hold a paste back. The X11 keyboard sends the same keys at once
+/// (x11_keyboard.rs).
 pub(crate) fn gesture(
     shift: KeyCode,
     mut emit: impl FnMut(KeyCode, i32) -> Result<(), String>,

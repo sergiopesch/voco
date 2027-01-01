@@ -231,12 +231,15 @@ or once the next VOCO has started.
 
 A replica of VOCO's paste commands runs unless `VOCO_FIXTURE_PASTE_BINARY` names
 the `voco` library test executable, which pastes through the production code.
-With it, `x11` has more cases than those above: a modifier pressed under VOCO's
-Shift must get no Insert, a paste must wait while another program has the
+With it, `x11` has more cases than those above: a modifier pressed just before
+VOCO's keys must hold them back, keys typed during pastes must never arrive under
+VOCO's Shift, and two more events must follow the keys, because Chromium may read
+its answer only with them. A paste must wait while another program has the
 keyboard, as a window manager has for a moment after Alt+Tab, and VOCO must copy
 nothing while Control is down, so that a copy made then never lands in the
-words' place. An xclip that is late to take a selection must hold the keys back. An application stopped in the middle of a dictation must end up
-with every word once: the words after the paste it hasn't read wait for it, or
+words' place. An xclip that is late to take a selection must hold the keys back.
+An application stopped in the middle of a dictation must end up with every word
+once: the words after the paste it hasn't read wait for it, or
 go to the clipboard with that paste at Stop, whatever was copied meanwhile.
 On `gnome-wayland` that code types through VOCO's real virtual keyboard, which
 the [uinput bridge](#the-uinput-bridge) replays, so it needs

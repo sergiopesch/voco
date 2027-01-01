@@ -542,8 +542,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   replaced VOCO's copy, and Shift+Insert then pasted theirs in place of the
   words. So the wait for modifiers (below) comes before the copy too, since a
   Control that is down means a copy on its way, and an xclip helper that lost its
-  selection by the keys, or by the look just before Insert that XTEST and the
-  virtual keyboard take, gets no Insert: VOCO copies again, once (`COPIES`). The
+  selection by the keys, or by the look that XTEST takes just before them and the
+  virtual keyboard just before Insert, gets no Insert: VOCO copies again, once
+  (`COPIES`). The
   second time the keys go out regardless, as some clipboard managers take over
   every copy with the same text. A copy VOCO holds itself tells of its loss in the
   same way. `wl-copy` tells of none, so there VOCO copies
@@ -738,8 +739,21 @@ and the update check. [The snap](#the-snap) lists its rules.
   unasked of each change of the keyboard in use, and the connection would keep
   every such event for good. Never a helper program, which costs a
   program start for each paste and can read nothing between its keys. Each
-  paste sends Shift, Insert and their releases, each answered by the server,
-  12 ms apart, never another key. The XTEST keyboard's keymap says which keys
+  paste sends Shift, Insert and their releases in one write, which the server
+  works through at once, never another key. With each key answered and 12 ms
+  after the last, as it was, two of every five keys the person typed as words
+  went out arrived under VOCO's Shift, and GNOME Shell and Cinnamon froze the
+  keyboard at a Super pressed there with Num Lock or Caps Lock on: the rest of
+  Super+X reached nobody, and Stop was lost. Never wait for an answer between these keys.
+  Chromium needs something after them, though: it can leave a key, or the text it
+  asked the clipboard's owner for, unread on its connection until the server
+  sends it more, and VOCO then replaced the copy under it. The next keys woke it
+  while they came one by one; with all at once one paste in forty stayed empty in
+  Chrome, or came seconds late. So once the app has read the paste, or 60 ms after
+  the keys, VOCO clears its note on the root window twice, 12 ms apart, which the
+  server tells every program that watches that window, as Chromium does
+  (`x11_keyboard::wake_apps`). It does so again after a late read and, while it
+  waits for one, every 50 ms. The XTEST keyboard's keymap says which keys
   those are, at each paste and check: the first that holds Shift and nothing
   else under the locks that are on, since a layout option can make a Shift key
   switch layouts or turn Caps Lock off, and one that types Insert under Shift.
@@ -747,20 +761,22 @@ and the update check. [The snap](#the-snap) lists its rules.
   last typed on until VOCO's own Shift gives it the XTEST keyboard's, and an
   option can be on the physical ones alone. With no such Shift key the check
   refuses with the words the virtual keyboard uses on Cinnamon, and no key goes
-  out. It reads the server's modifiers once more
-  just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
-  down under its Shift would make the paste another chord, so Shift comes back
-  up alone and the paste is `no-mutation`, its text pending. A modifier that
-  lands after that read, in the one round trip before Insert, still loses that
-  paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
-  nothing: `no-mutation`, and the paste check, which sends no key, refuses
-  Start there. A key that fails after Shift went out is uncertain, and VOCO
-  then releases Shift and drops the connection.
+  out. It reads the server's modifiers once more just before the keys, with the
+  shortcut's grab: one that is down would make the paste another chord, or come
+  up with VOCO's Shift, so no key goes out and the paste is `no-mutation`, its
+  text pending. Nor does VOCO look between Shift and
+  Insert, as the answer would leave a gap under Shift again. The same write asks
+  for the modifiers under Insert: one that lands after the read, within some
+  hundredths of a millisecond, makes the paste uncertain. A server that doesn't
+  answer, or has no XTEST or no Insert key, typed nothing: `no-mutation`, and the paste check, which sends no key, refuses
+  Start there. Keys the server doesn't confirm are uncertain, and VOCO then drops
+  the connection.
 - The X server keeps an XTEST key down after the program that pressed it ends:
   VOCO's Shift would hold back every later paste, and its Insert would paste over
-  and over. So every exit, the app's and the signal thread's, calls
-  `x11_keyboard::end`, which lets a paste end, for 500 ms at most, and none begin
-  after it. Each paste notes its keycodes in the root window's
+  and over. The server can turn to other work between two keys of one write,
+  though it hardly ever does. So every exit, the app's and the signal thread's,
+  calls `x11_keyboard::end`, which lets a paste end, for 500 ms at most, and
+  none begin after it. Each paste notes its keycodes in the root window's
   `_VOCO_PASTE_KEYS_DOWN` property, and the app, as it starts on X11, releases
   those a killed VOCO left there. Only the app does that, since
   `voco --check-desktop-input` may run beside a paste.

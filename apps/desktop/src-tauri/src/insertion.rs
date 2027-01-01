@@ -41,6 +41,9 @@ const COPIES: u32 = 2;
 // The longest an X11 paste waits before its keys for the X server to have both
 // selections' new owners, which it says itself.
 const X11_OWNER_WAIT: Duration = Duration::from_millis(500);
+// How long after its keys VOCO waits for the app's read on X11 before it wakes the
+// app to take the text (wake_reader). A busy app is woken later (hold).
+const WAKE_WAIT: Duration = Duration::from_millis(60);
 const HELPER_TIMEOUT: Duration = Duration::from_secs(5);
 const MODIFIER_RELEASE_TIMEOUT: Duration = Duration::from_millis(1500);
 const TEXT_MIME: &str = "text/plain;charset=utf-8";
@@ -445,12 +448,26 @@ fn late_read_settle(after: Duration) -> Duration {
     }
 }
 
+/// On X11, once an app has read a paste: makes sure it sees the text
+/// (x11_keyboard::wake_apps), twice, as the answer can still be on its way.
+fn wake_reader() {
+    #[cfg(target_os = "linux")]
+    for _ in 0..2 {
+        std::thread::sleep(crate::virtual_keyboard::KEY_GAP);
+        crate::x11_keyboard::wake_apps();
+    }
+}
+
 impl Held {
     /// The first read of the text by `timeout` after its keys, once a late
     /// reader has had time for all of it.
     fn read_since_keys(&self, timeout: Duration) -> Option<SelectionRead> {
         let read = self.owners.read_after(self.keys, timeout)?;
-        std::thread::sleep(late_read_settle(read.after).saturating_sub(self.keys.elapsed()));
+        let settle = late_read_settle(read.after);
+        if self.keys.elapsed() < settle {
+            wake_reader();
+        }
+        std::thread::sleep(settle.saturating_sub(self.keys.elapsed()));
         Some(read)
     }
 
@@ -460,6 +477,8 @@ impl Held {
         // In steps, since a lost selection alone doesn't end read_after's wait.
         const STEP: Duration = Duration::from_millis(50);
         loop {
+            #[cfg(target_os = "linux")]
+            crate::x11_keyboard::wake_apps();
             let until = (self.keys.elapsed() + STEP).min(timeout);
             if let Some(read) = self.read_since_keys(until) {
                 let again = read.earlier > self.own_reads;
@@ -1464,7 +1483,13 @@ fn send_paste_keys(
         // just before Insert.
         PasteKeys::Xtest => {
             crate::x11_keyboard::paste(|| any_held(Some(taken()), x11_shortcut_held()))
-                .map(Some)
+                .map(|sent| {
+                    if let Some(copied) = copied {
+                        copied.read_after(sent, WAKE_WAIT);
+                    }
+                    wake_reader();
+                    Some(sent)
+                })
                 .map_err(|failure| match failure {
                     crate::x11_keyboard::PasteError::NoMutation(message) => {
                         InsertionError::no_mutation(message)

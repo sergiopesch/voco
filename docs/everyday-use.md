@@ -50,9 +50,9 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
   goes to the new window.
 - In a spreadsheet, open the cell for editing first, with F2 or a double-click.
   In a cell that is only selected, each phrase replaces the one before it.
-- You can use the keyboard while VOCO types, but a letter you type just as a
-  phrase arrives can come out as a capital, because VOCO holds Shift for that
-  moment.
+- You can use the keyboard while VOCO types, but on Wayland a letter you type
+  just as a phrase arrives can come out as a capital, because VOCO holds Shift
+  for that moment.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep
