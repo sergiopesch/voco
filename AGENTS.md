@@ -987,7 +987,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   have X and D too. On Dvorak and BÉPO that is another letter's key, and the
   docs send those people to the panel, or to a shortcut of their own bound to
   `voco --toggle`. The compositor's keymap wouldn't settle it: it lists every
-  layout of the keyboard, and only the focused app is told which is in use.
+  layout of the keyboard, and only the focused app is told which is in use. So
+  evdev also takes either Alt key as Alt, where the right one is AltGr too.
 - Every route that VOCO itself holds also takes the shortcut with Shift while a
   dictation is under way: the X11 grab (`sync_shifted_shortcut`), the companion's
   grab, the IBus engine and, in the snap on GNOME Wayland, a second custom
