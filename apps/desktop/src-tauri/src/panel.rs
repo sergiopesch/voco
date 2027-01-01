@@ -39,6 +39,8 @@ const SHORTCUT_LEASE: Duration = Duration::from_millis(2500);
 /// How long the indicator stays the companion's without a GetState from it.
 const PANEL_LEASE: Duration = Duration::from_secs(5);
 static OWNER: Mutex<Option<String>> = Mutex::new(None);
+// Counts each Attach and each end of an attachment.
+static ATTACHMENT: AtomicU32 = AtomicU32::new(0);
 static LEVEL: Mutex<Option<(u64, f64, Instant)>> = Mutex::new(None);
 // The attached Shell's latest proven grab: a ReserveShortcut accelerator.
 static SHORTCUT_UNTIL: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -118,10 +120,17 @@ pub fn is_attached() -> bool {
     OWNER.lock().is_ok_and(|owner| owner.is_some())
 }
 
+/// 0 until a companion has attached, and a new number each time one attaches
+/// or is gone.
+pub(crate) fn attachment() -> u32 {
+    ATTACHMENT.load(Ordering::SeqCst)
+}
+
 fn set_owner(sender: Option<String>) {
     if let Ok(mut owner) = OWNER.lock() {
         *owner = sender;
     }
+    ATTACHMENT.fetch_add(1, Ordering::SeqCst);
     if let Ok(mut asking) = ASKING.lock() {
         *asking = None;
     }
@@ -576,6 +585,8 @@ trait Host {
     fn toggle(&self);
     fn action(&self, action: &str, token: &str) -> bool;
     fn show_tray(&self, visible: bool);
+    /// The companion that was attached is gone.
+    fn companion_gone(&self) {}
 }
 
 impl Host for tauri::AppHandle {
@@ -609,6 +620,10 @@ impl Host for tauri::AppHandle {
     fn show_tray(&self, visible: bool) {
         crate::tray::panel_visibility(self, visible);
     }
+
+    fn companion_gone(&self) {
+        crate::watch_for_lost_shortcut(self);
+    }
 }
 
 /// Forget the Shell connection: nothing stays reserved and the native tray returns.
@@ -620,6 +635,7 @@ fn release(host: &impl Host, lease: &mut Lease) {
     clear_shortcut();
     set_owner(None);
     host.show_tray(true);
+    host.companion_gone();
 }
 
 type Reply = Result<Option<glib::Variant>, (&'static str, &'static str)>;
@@ -1001,6 +1017,7 @@ mod tests {
         toggles: Cell<usize>,
         actions: RefCell<Vec<(String, String)>>,
         tray: Cell<Option<bool>>,
+        gone: Cell<usize>,
     }
 
     impl Host for FakeHost {
@@ -1025,6 +1042,10 @@ mod tests {
 
         fn show_tray(&self, visible: bool) {
             self.tray.set(Some(visible));
+        }
+
+        fn companion_gone(&self) {
+            self.gone.set(self.gone.get() + 1);
         }
     }
 
@@ -1311,6 +1332,24 @@ mod tests {
         assert_eq!(lease.look(&host), None);
         assert!(!lease.watched && !lease.admits(":1.5"));
         assert_eq!(host.tray.get(), Some(true));
+    }
+
+    #[test]
+    fn a_companion_that_goes_is_noticed_however_it_went() {
+        let _serial = serial();
+        let host = fake(idle(None));
+        let mut lease = attach(":1.5");
+        let attached = attachment();
+        assert_ne!(attached, 0);
+        let detach = ().to_variant();
+        assert_eq!(call(&host, &mut lease, ":1.5", "Detach", detach), Ok(false));
+        assert_eq!(host.gone.get(), 1);
+        assert_ne!(attachment(), attached);
+        // Or Shell just stops asking.
+        let mut lease = attach(":1.5");
+        lease.seen = Some(Instant::now() - PANEL_LEASE);
+        lease.look(&host);
+        assert_eq!(host.gone.get(), 2);
     }
 
     #[test]

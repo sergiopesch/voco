@@ -225,7 +225,9 @@ act on `Super+X`. On `Alt+D`, browsers jump to the address bar, so your words
 land there, and terminals delete a word. VOCO warns once per launch with
 **Your shortcut also reached the app**. If VOCO can't read any keyboard either, the shortcut does nothing, and shortly after VOCO starts
 it says **Your shortcut can't reach VOCO yet**. The first time, setup's last
-screen says it instead. The snap can't read keyboards,
+screen says it instead. If the GNOME panel stops later, VOCO says **Your shortcut
+no longer reaches VOCO**, or during a dictation **VOCO is still listening**, with
+how to stop it. The snap can't read keyboards,
 so on Wayland its shortcut works only once GNOME holds it. Fix either one of
 these ways:
 

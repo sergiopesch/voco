@@ -2012,11 +2012,14 @@ fn refresh_shortcut_config(
 }
 
 /// The global-shortcut plugin grabs keys through X11, where XWayland would see
-/// them only over X11 apps. So it registers only outside Wayland, and only while
-/// no IBus engine consumes the chord; a Wayland chord other than the evdev
-/// presets needs a desktop shortcut for `voco --toggle`.
-fn should_register_shortcut_fallback(session_is_wayland: bool, consuming_context: bool) -> bool {
-    !session_is_wayland && !consuming_context
+/// them only over X11 apps. So it registers only outside Wayland; a Wayland
+/// chord other than the evdev presets needs a desktop shortcut for
+/// `voco --toggle`. It stays registered beside an armed IBus engine: X11 gives
+/// a grabbed chord to VOCO alone, so no press reaches both. With the grab gone,
+/// GNOME's own grab of Super took the focus from the field, which disarms the
+/// engine, and a quick Super+X reached neither and typed an x.
+fn should_register_shortcut_fallback(session_is_wayland: bool) -> bool {
+    !session_is_wayland
 }
 
 /// The failure of a try to register the fallback, at a start, after Retry or
@@ -2042,11 +2045,7 @@ fn schedule_shortcut_arbitration(
     snapshot: &ConfigSnapshot,
     posts: &mut shortcut_arbitration::ArbitrationPosts,
 ) {
-    let fallback = should_register_shortcut_fallback(
-        is_wayland_session(),
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
-    if !posts.should_post(snapshot.revision, fallback, shortcut_monotonic_ms()) {
+    if !posts.should_post(snapshot.revision, shortcut_monotonic_ms()) {
         return;
     }
     let handle = app.clone();
@@ -2061,10 +2060,7 @@ fn schedule_shortcut_arbitration(
         if CONFIG_REVISION.load(Ordering::SeqCst) != revision {
             return;
         }
-        let enable_plugin = should_register_shortcut_fallback(
-            is_wayland_session(),
-            IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-        );
+        let enable_plugin = should_register_shortcut_fallback(is_wayland_session());
         let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
         if let Some(error) = new_fallback_failure(&handle, result) {
             warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
@@ -2072,37 +2068,13 @@ fn schedule_shortcut_arbitration(
     });
 }
 
-/// Closes VOCO's channel to the IBus engine, on the main thread. The engine
-/// disarms the shortcut at once, so the lease ends with the channel and the
-/// fallback follows before anything else runs: with the lease left to run
-/// out, a press while the window loaded again reached only the focused app,
-/// for up to a second. On X11 the grab that comes back takes the chord ahead
-/// of the engine, and the toggle waits for the next renderer like any other.
+/// Closes VOCO's channel to the IBus engine, which disarms the shortcut at
+/// once, so the lease ends with the channel and evdev takes the chord again:
+/// with the lease left to run out, a press while the window loaded again
+/// reached only the focused app, for up to a second.
 fn close_ibus_channel(app: &tauri::AppHandle) {
-    let mut lease_ended = false;
     app.state::<ibus_shortcut::IbusShortcutService>()
-        .shutdown(|| lease_ended = IBUS_SHORTCUT_LEASE.channel_closed(shortcut_monotonic_ms()));
-    // Without a lease the fallback is already where arbitration put it, as at
-    // the first page load, before the tray holds a shortcut to read.
-    if !lease_ended {
-        return;
-    }
-    // As in schedule_shortcut_arbitration: never wait here for a writer. The
-    // listener's next pass, at most 50 ms away, covers a skipped one.
-    let Ok(_guard) = CONFIG_WRITE_LOCK.try_lock() else {
-        return;
-    };
-    let Ok(hotkey) = tray::current_hotkey(app) else {
-        return;
-    };
-    let enable_plugin = should_register_shortcut_fallback(
-        is_wayland_session(),
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
-    let result = sync_global_shortcut_binding(app, &hotkey, enable_plugin);
-    if let Some(error) = new_fallback_failure(app, result) {
-        warn!("Could not bring back the global shortcut after closing the IBus channel: {error}");
-    }
+        .shutdown(|| IBUS_SHORTCUT_LEASE.channel_closed());
 }
 
 /// What makes the passes that bring back a shortcut another program let go of,
@@ -2766,10 +2738,7 @@ fn apply_hotkey_runtime_state(app: &tauri::AppHandle, new_hotkey: &str) -> Resul
         ensure_evdev_hotkey_listener(app);
     }
 
-    let enable_plugin = should_register_shortcut_fallback(
-        session_is_wayland,
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
+    let enable_plugin = should_register_shortcut_fallback(session_is_wayland);
     sync_global_shortcut_binding(app, new_hotkey, enable_plugin)?;
 
     USE_EVDEV_HOTKEY.store(use_evdev_hotkey, Ordering::SeqCst);
@@ -3274,10 +3243,53 @@ fn ensure_evdev_hotkey_listener(app_handle: &tauri::AppHandle) {
     let app = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        if !setup_window::wait() && !tray::window_is_closed(&app) {
-            notify_unreachable_shortcut(&app);
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
+        // A panel that attached and went has a watch of its own.
+        if !setup_window::wait() && !tray::window_is_closed(&app) && panel::attachment() == 0 {
+            notify_unreachable_shortcut(&app, false);
         }
     });
+}
+
+/// How long the panel may be away before VOCO says what went with it. One that
+/// only lost a call, or that GNOME turns on again as the person comes back to
+/// the screen, is there sooner.
+#[cfg(target_os = "linux")]
+const PANEL_BACK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The panel that took the shortcut is gone: the person or GNOME turned it off,
+/// it failed, or an update took it away. Where nothing else takes the chord it
+/// just stopped working, long after the notice of a start was due. Says so
+/// once, unless the panel comes back.
+#[cfg(target_os = "linux")]
+pub(crate) fn watch_for_lost_shortcut(app: &tauri::AppHandle) {
+    let (app, attachment) = (app.clone(), panel::attachment());
+    std::thread::spawn(move || {
+        std::thread::sleep(PANEL_BACK);
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
+        // Attached again, or gone once more, which has a watch of its own.
+        if panel::attachment() == attachment && !tray::window_is_closed(&app) {
+            notify_unreachable_shortcut(&app, true);
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn screen_is_covered() -> bool {
+    desktop_session::gnome_shield_is_up() || desktop_session::is_locked()
+}
+
+/// Waits while the screen is locked or blank, and then until the panel has had
+/// its time to come back. GNOME turns extensions off behind its lock screen:
+/// what is missing there isn't missing for the person who returns.
+#[cfg(target_os = "linux")]
+fn wait_for_open_screen(covered: impl Fn() -> bool, wait: impl Fn(std::time::Duration)) {
+    while covered() {
+        wait(std::time::Duration::from_secs(30));
+        if !covered() {
+            wait(PANEL_BACK);
+        }
+    }
 }
 
 /// Whether nothing takes the Wayland chord: no readable keyboard, no attached
@@ -3321,8 +3333,9 @@ fn shortcut_unreachable(_app: &tauri::AppHandle, _preset: Preset) -> bool {
     false
 }
 
+/// `lost` tells that VOCO's panel took the chord until a moment ago.
 #[cfg(target_os = "linux")]
-fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
+fn notify_unreachable_shortcut(app: &tauri::AppHandle, lost: bool) {
     let Some(preset) = evdev_preset() else {
         return;
     };
@@ -3330,6 +3343,13 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
         return;
     }
     let status = panel_setup::cached_check();
+    if lost {
+        let stop_in_tray = tray::recording(app).then(|| tray_shown() == Some(true));
+        let (title, detail) =
+            panel_setup::lost_shortcut_notice(preset.label(), status, stop_in_tray);
+        send_notification(title, &detail);
+        return;
+    }
     // Where the same missing panel leaves the top bar empty, one notice says
     // both, and the top bar's own stays silent.
     let detail = top_bar_is_empty()
@@ -3417,6 +3437,7 @@ fn tray_starts_dictation() -> bool {
 fn notify_top_bar_needs(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
         let seen_last_screen = setup_window::wait();
         // "VOCO stopped working" has said all that helps: this names what to do
         // in a window that no longer opens, and comes with the next start. So
@@ -3831,11 +3852,10 @@ pub fn run() -> Result<(), String> {
                 let _ = hide_overlay_window(&window);
             }
 
-            // No IBus engine has answered yet, so only the session decides.
             let registered = sync_global_shortcut_binding(
                 &app_handle,
                 &hotkey,
-                should_register_shortcut_fallback(wayland_session, false),
+                should_register_shortcut_fallback(wayland_session),
             );
             let failure = match registered {
                 // While VOCO can't use the settings it asks for its default
@@ -3909,10 +3929,7 @@ pub fn run() -> Result<(), String> {
                 }
                 performance::shutdown();
                 native_capture_commands::shutdown();
-                app.state::<ibus_shortcut::IbusShortcutService>()
-                    .shutdown(|| {
-                        IBUS_SHORTCUT_LEASE.channel_closed(shortcut_monotonic_ms());
-                    });
+                close_ibus_channel(app);
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
                 {
@@ -4355,21 +4372,13 @@ mod tests {
     }
 
     #[test]
-    fn consuming_context_releases_global_grab_and_unavailable_context_restores_it() {
-        assert!(should_register_shortcut_fallback(false, false));
-        assert!(!should_register_shortcut_fallback(false, true));
-        assert!(!should_register_shortcut_fallback(true, true));
-        assert!(!should_register_shortcut_fallback(true, false));
-    }
-
-    #[test]
     fn a_shortcut_another_program_let_go_of_comes_back_wherever_voco_grabs_it() {
         for (snap, wayland) in [(false, false), (false, true), (true, false), (true, true)] {
             let passes = shortcut_passes(snap, wayland);
             // Outside the snap the passes also follow the IBus engine.
             assert_eq!(
                 passes.is_some(),
-                !snap || should_register_shortcut_fallback(wayland, false),
+                !snap || should_register_shortcut_fallback(wayland),
                 "snap {snap}, Wayland {wayland}"
             );
         }
@@ -4772,12 +4781,36 @@ mod tests {
         assert_eq!(wayland_preset(false, "Alt+Shift+D"), None);
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_missing_panel_is_looked_for_once_the_screen_has_been_open_for_a_while() {
+        // The screen at each moment, and the seconds waited until the look.
+        let waited = |covered: &[bool]| {
+            let (looks, waits) = (std::cell::Cell::new(0), std::cell::RefCell::new(vec![]));
+            wait_for_open_screen(
+                || {
+                    looks.set(looks.get() + 1);
+                    covered[looks.get() - 1]
+                },
+                |time| waits.borrow_mut().push(time.as_secs()),
+            );
+            assert_eq!(looks.get(), covered.len());
+            waits.into_inner()
+        };
+        assert!(waited(&[false]).is_empty());
+        // Never behind the lock screen, nor as the person returns from it, when
+        // GNOME still turns the panel on again.
+        assert_eq!(waited(&[true, true, true, false, false]), [30, 30, 5]);
+        // Locked again before the panel had its time.
+        assert_eq!(waited(&[true, false, true, false, false]), [30, 5, 30, 5]);
+    }
+
     #[test]
     fn the_x11_grab_registers_only_outside_wayland() {
         let backends = |wayland, hotkey| {
             (
                 wayland_preset(wayland, hotkey).is_some(),
-                should_register_shortcut_fallback(wayland, false),
+                should_register_shortcut_fallback(wayland),
             )
         };
         assert_eq!(backends(true, "Alt+D"), (true, false));

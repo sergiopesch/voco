@@ -1406,8 +1406,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   1 only with Shift and VOCO's Shift makes a German 2 a ", unless the key types
   another digit, a letter or one of `[ ] = /`, as one-handed Dvorak's do. While
   VOCO dictates, the key that started the dictation also stops it under Shift,
-  whatever it types there. An armed engine keeps evdev and the X11 grab away, so
-  a key it doesn't know reaches only the app. Evdev gives keys and no layout, so
+  whatever it types there. An armed engine keeps evdev away, so a key it
+  doesn't know reaches only the app. Evdev gives keys and no layout, so
   it always takes the letter's key on a QWERTY keyboard, where AZERTY and QWERTZ
   have X and D too. On Dvorak and BÉPO that is another letter's key, and the
   docs send those people to the panel, or to a shortcut of their own bound to
@@ -1545,7 +1545,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   nor IBus takes the chord, it does nothing at all: 20 s after the listener
   starts, VOCO notifies once with the same remedy, and setup's last screen and
   Settings say the shortcut doesn't reach VOCO yet, never that it also reaches
-  the app. After a fresh package install on GNOME that lasts until the next
+  the app. An attached panel that goes and isn't back 5 s later gets a notice of
+  its own (`watch_for_lost_shortcut`), once for each time it goes: turning it off
+  left a shortcut that did nothing and nobody was told. In a dictation it says
+  first how to stop: in the tray's menu, or by locking the screen where no tray
+  shows, as opening VOCO opens nothing then. GNOME turns extensions off
+  behind its lock screen, locked or only blank, so these looks wait for an open
+  screen, and then 5 s for the panel to come back (`wait_for_open_screen`).
+  After a fresh package install on GNOME that lasts until the next
   sign-in loads the panel, so setup's last screen puts Done before the sign-in
   and names the shortcut for afterwards. Where no panel can load, on another
   desktop or an unsupported GNOME, only the desktop's own binding of
@@ -1580,6 +1587,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   fresh, passive evdev ignores the chord and the action toggles through the
   `gnome_panel` backend; otherwise the action is refused and evdev toggles. Release the grab on rejection, disconnect or
   disable; late replies about an earlier grab never act on a newer one.
+  After a failed call the companion attaches again at once, and its `Attach`
+  waits up to 30 s while it holds no key: a VOCO that stood still for over 1.5 s
+  then has its shortcut the moment it goes on. Waiting 2 s first let the
+  letter of every press in between into the app.
   End the lease only with the attachment or when the saved keys change, never
   because VOCO's window loads: the Shell keeps its grab then and renews the
   lease up to a second later, and until it did a press at a start, after a
@@ -1660,10 +1671,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   key held, so it reached no app until VOCO quit. The X11 delivery suite's
   layout case and the full-app `layout-change` case cover it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
-  go through the debounce; passive evdev keeps its duplicate guard. The listener
-  posts fallback arbitration only when the config revision or the decision changes,
+  go through the debounce; passive evdev keeps its duplicate guard. VOCO's X11
+  grab stays registered whatever the engine says: X gives a grabbed chord to
+  VOCO alone, so no press reaches both. Given up for an armed engine, it lost
+  a quick Super+X on GNOME, whose own grab of Super takes the focus from the
+  field and so disarms the engine: the press reached neither and typed an x. The
+  listener posts fallback arbitration only when the config revision changes,
   otherwise once a second, and the main-thread closure re-checks its inputs. The
-  snap ships no engine to listen to, so on X11 it makes these passes alone
   (`shortcut_passes`). X11 refuses the grab while something else holds the keys:
   each pass asks again, and the log gets a failure once, until it changes
   (`FallbackFailure`). When keys found held, at a start or later, still are 20 s
@@ -1682,13 +1696,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   (`page_takes_start`).
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
-  with it and, on X11, registers VOCO's grab again before it returns; a poll
-  that went out before the close renews nothing. VOCO closes the channel when
-  it sees the web process gone and at each page load, so a press while the
-  window loads waits for the next renderer. It also closes it when a request to
-  the engine fails or gets no answer in time, as when IBus restarts, and the
-  lease ends there too. Left to run out, the lease kept the grab and evdev away
-  for up to a second in which the engine took no chord either.
+  with it; a poll that went out before the close renews nothing. VOCO closes
+  the channel when it sees the web process gone and at each page load, so a
+  press while the window loads waits for the next renderer. It also closes it
+  when a request to the engine fails or gets no answer in time, as when IBus
+  restarts, and the lease ends there too. Left to run out, the lease kept evdev
+  away for up to a second in which the engine took no chord either.
 - IBus protocol 6 is shortcut-only; older helpers must reconnect after an upgrade. Never
   restore text mutation there.
 - `voco --toggle` connects once to the owner-only socket. Don't add retries or
@@ -1833,7 +1846,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   Install update or an upgrade by hand nobody learned it. Once for each release:
   a note in the runtime folder holds it, and `voco --setup-panel`, which the
   guided installer runs before it opens VOCO, writes the note too.
-- The notices of a start wait while setup is open (`setup_window.rs`): they
+- The notices of a start wait while the screen is locked or blank, where GNOME
+  has the companion turned off, and while setup is open (`setup_window.rs`): they
   came down over its voice test and said what its last screen says in place.
   Setup finished since the start, the shortcut's is dropped, the panel's update
   counts as said, and the top bar's comes only where that screen left it unsaid.

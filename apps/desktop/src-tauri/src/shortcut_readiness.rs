@@ -137,6 +137,14 @@ impl Observations {
                 "The shortcut handler is not currently confirmed.",
             );
         }
+        // VOCO's X11 grab takes the chord ahead of an armed IBus engine.
+        if !snapshot.use_evdev && snapshot.plugin_hotkey == Some(snapshot.hotkey) {
+            return status(
+                Some("global-shortcut"),
+                "available",
+                "The configured shortcut has an active global registration.",
+            );
+        }
         let Ok(poll) = self.poll.lock() else {
             return status(None, "unknown", "Shortcut observations are unavailable.");
         };
@@ -176,13 +184,6 @@ impl Observations {
                 Some("gnome-shortcut"),
                 "available",
                 "GNOME holds this shortcut for VOCO.",
-            );
-        }
-        if !snapshot.use_evdev && snapshot.plugin_hotkey == Some(snapshot.hotkey) {
-            return status(
-                Some("global-shortcut"),
-                "available",
-                "The configured shortcut has an active global registration.",
             );
         }
         if snapshot.use_evdev
@@ -524,6 +525,13 @@ mod tests {
         let mut s = snapshot();
         s.use_evdev = false;
         s.plugin_hotkey = Some("Alt+D");
+        assert_eq!(o.status(s).route, Some("global-shortcut"));
+        // The X11 grab takes the chord whatever the IBus engine says.
+        o.poll(o.ticket(), 1, "Alt+D", 100, PollOutcome::Armed);
+        let mut s = snapshot();
+        s.use_evdev = false;
+        s.plugin_hotkey = Some("Alt+D");
+        s.consuming_lease = true;
         assert_eq!(o.status(s).route, Some("global-shortcut"));
     }
     #[test]

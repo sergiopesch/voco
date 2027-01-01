@@ -415,6 +415,7 @@ IBus is the input method framework that GNOME and many other desktops use. The
 optional **VOCO Dictation** input source reserves your shortcut in text fields
 while it is selected, so the key press doesn't also reach the app. It never
 types; VOCO still pastes as usual. It ignores password, PIN and terminal fields.
+In an X11 session you don't need it: VOCO's shortcut never reaches the app there.
 
 On Ubuntu 24.04 with GNOME on Wayland, use the [GNOME panel](#gnome-panel)
 instead of this source: it keeps `Super+X` from your app as well. With this

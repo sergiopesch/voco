@@ -25,6 +25,8 @@ actions = []; attached = []; detached = []; fail_next = []; stalled = []; stall_
 # The companion's pending NextRequest calls, and what it reports back (AGENTS.md, Delivery).
 requests = []; reports = []; queued = []; unknown = []
 reservations = []; held = []; hold_reservation = []; fail_reservation = []
+# The calls of a VOCO that stands still, as on a busy computer, until it goes on.
+standing_still = []; waiting = []
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 # The synthetic service serves the app's own interface, so it can't drift from panel.rs.
 panel_rs = (Path(__file__).resolve().parents[1] / 'apps/desktop/src-tauri/src/panel.rs').read_text()
@@ -43,8 +45,13 @@ def give(kind, request_id=0):
 def changed():
     # VOCO tells the companion of a change through its pending call (AGENTS.md).
     give('changed')
+def go_on():
+    standing_still.clear()
+    while waiting: method(*waiting.pop(0))
 def method(connection, sender, path, interface, name, params, invocation):
-    if name == 'Attach':
+    if standing_still:
+        waiting.append((connection, sender, path, interface, name, params, invocation))
+    elif name == 'Attach':
         attached.append(sender); invocation.return_value(GLib.Variant('(b)', (True,)))
     elif name == 'GetState':
         if stall_state:
@@ -518,12 +525,11 @@ try:
     subprocess.run(['gsettings','reset','org.gnome.desktop.interface','color-scheme'],check=True); pump(.5)
     subprocess.run(['gsettings','set','org.gnome.desktop.interface','gtk-theme','HighContrast'],check=True)
     pump(.5); screenshot('high-contrast')
+    before_attach = len(attached)
     fail_next.append(True)
     changed()
-    pump(.2)
-    assert not inspect()['indicator']['visible']
-    pump(2.5)
-    assert inspect()['indicator']['visible']
+    pump(.5)
+    assert len(attached) == before_attach + 1 and inspect()['indicator']['visible']
     report['transientFailureRecovered'] = True
     Gio.bus_unown_name(owner); owner=None; pump(.3)
     assert not inspect()['indicator']['visible']
@@ -593,7 +599,7 @@ try:
     report['legacyModifiersClearGone'] = True
     # This fixture answers the companion only while it pumps. Loading GTK can
     # outlast the companion's 1.5-second call timeout; the companion then
-    # detaches and attaches again 2 seconds later, as it would from a stalled app.
+    # detaches and attaches again, as it would from a stalled app.
     # A call from an attachment that is gone takes the work and reports nothing.
     deadline = time.monotonic() + 5
     while True:
@@ -697,24 +703,20 @@ try:
     stalled.clear();pump(.3)
     assert press('alt+shift+d') == consumed, 'the next state read must regrab'
     # A hung app times out its single in-flight renewal; Shell detaches and releases
-    # within one heartbeat plus the call timeout, then attaches again.
-    hold_reservation.append(True);started=time.monotonic()
-    before_detach=len(detached);before_attach=len(attached)
-    assert wait_for(lambda: len(detached) > before_detach, 3.2), 'an unresponsive app kept the shortcut swallowed'
+    # within one heartbeat plus the call timeout. One call then waits for the app,
+    # which has its shortcut again the moment it goes on.
+    standing_still.append(True);started=time.monotonic()
+    assert wait_for(lambda: any(call[4] == 'Detach' for call in waiting), 3.2), 'an unresponsive app kept the shortcut swallowed'
     unresponsive_released=round(time.monotonic()-started,3)
     assert unresponsive_released < 3.0, unresponsive_released
     assert press('alt+shift+d') == released, 'an unresponsive app must not leave the shortcut swallowed'
-    hold_reservation.clear()
-    for pending in held: pending.return_dbus_error('org.voco.TestExpired', 'Synthetic expired request')
-    held.clear()
-    assert wait_for(lambda: len(attached) > before_attach, 3), 'companion did not attach again'
-    pump(.4)
-    assert press('alt+shift+d') == consumed, 'an attached companion must regrab'
+    pump(1)
+    assert [call[4] for call in waiting].count('Attach') == 1, [call[4] for call in waiting]
+    go_on();pump(.1)
+    assert press('alt+shift+d') == consumed, 'an app that goes on must have its shortcut at once'
     fail_reservation.append(True);before_detach=len(detached);before_attach=len(attached)
-    assert wait_for(lambda: len(detached) > before_detach, 1.5), 'a failed renewal must detach'
-    assert press('alt+shift+d') == released, 'a failed renewal must release the shortcut'
-    assert wait_for(lambda: len(attached) > before_attach, 3), 'companion did not attach again'
-    pump(.4)
+    assert wait_for(lambda: len(detached) > before_detach and len(attached) > before_attach, 1.5), 'a failed renewal must detach and attach again'
+    pump(.1)
     assert press('alt+shift+d') == consumed, 'an attached companion must regrab'
     Gio.bus_unown_name(owner);owner=None;pump(.2)
     assert press('alt+shift+d') == released, 'disconnect must release the compositor shortcut'
