@@ -805,6 +805,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   however VOCO found it: it has no desktop any more. A followed login that VOCO
   isn't bound to and that leaves logind takes its lock with it, and with the
   last one gone VOCO looks again: nothing would ever say that it is unlocked.
+  The snap's read each second sees that too: no signal tells a snap whose
+  `login-session-observe` is disconnected as the login ends.
 - logind's `Lock` signal for the origin, which `loginctl lock-session` sends
   and idle tools such as swayidle, hypridle and xss-lock answer with a locker,
   stops a running dictation and cancels one still starting, once, as an event

@@ -973,7 +973,10 @@ passes only the manager's, and `GetSessionByPID` is out of its reach, so
 neither VOCO's process nor its display's names a session there. So the
 snap binds the session it started in by `XDG_SESSION_ID`, or as the user's one
 graphical login, and reads `LockedHint` and `Active` once a second instead of
-following them. It never hears logind's request to lock. It follows no desktop
+following them. It never hears logind's request to lock. Where it follows a
+session its window only could be in, one that logind no longer knows at a read
+has ended too: logind's own word of that is lost while `login-session-observe`
+is disconnected. It follows no desktop
 screensaver and looks for no locker's process: confinement lets it neither
 call a screensaver on the session bus nor receive its signals, nor read
 another program's process.
