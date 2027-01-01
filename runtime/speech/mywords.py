@@ -3,8 +3,9 @@
 The recognizer leans toward the listed phrases, and restore() writes each
 occurrence of a listed term in its listed spelling. It compares words without
 case or accents and joins words the recognizer split, so "git hub" becomes
-GitHub, "G T K" GTK and "zoe" Zoë. A sentence start keeps its capital, and a
-possessive 's stays.
+GitHub, "G T K" GTK and "zoe" Zoë. Words that hold a sentence together, such as
+"is" and "a", are not such a split: "is a" stays, though its letters spell Isa.
+A sentence start keeps its capital, and a possessive 's stays.
 
 A taught version is what the recognizer wrote when the user said an entry,
 taught in Settings or setup. The worker writes the entry, or the one word of
@@ -54,6 +55,19 @@ JOINABLE = re.compile(r'[ \t-]+')
 # A full stop between words joins them only into a term listed with one.
 DOTTED = re.compile(r'\.[ \t]*')
 SENTENCE_START = re.compile(r'(?:^|[.?!…]\s+)$')
+# The words that hold an English sentence together: heard as part of a listed
+# name, one is the sentence's own, as in "is a" for Isa and "we work" for WeWork.
+SENTENCE_WORDS = frozenset("""
+    a an the this that these those he him his her it its me she their them they us
+    we you am are be been did do does had has have is was were and but if nor or
+    than
+""".split())
+# Names are made with these too, and the recognizer splits them there: "proton up"
+# for ProtonUp, "my chart" for MyChart. They are the sentence's own only among
+# themselves, as in "in to".
+NAME_WORDS = frozenset("""
+    as at by for from i in into my no not of off on our out over so to up with your
+""".split())
 
 
 def plain(text):
@@ -65,6 +79,10 @@ def plain(text):
 
 def key(term):
     return ''.join(plain(word) for word in SPELLED.findall(term))
+
+
+def own_words(term):
+    return {plain(word) for word in SPELLED.findall(term)}
 
 
 def stops(term):
@@ -93,7 +111,7 @@ def accepted(terms):
 
 
 def taught(versions, terms):
-    """The usable taught versions of the accepted terms, in order: (key, spelling, term).
+    """The usable taught versions of the accepted terms, in order: (version, spelling, term).
 
     Settings checks the same rules when saving; a version that slips past them
     is skipped. It must write a term, or one word of a term, that it doesn't
@@ -125,7 +143,7 @@ def taught(versions, terms):
             continue
         taken.add(heard_key)
         counts[term] = counts.get(term, 0) + 1
-        usable.append((heard_key, spelling, term))
+        usable.append((heard, spelling, term))
     return usable
 
 
@@ -154,19 +172,24 @@ class Words:
         # Where, in each term's key, a full stop joins two of its words; none
         # joins a taught version's.
         self.stops = {k: stops(term) for k, term in self.spellings.items()}
-        versions = taught(list(heard) if isinstance(heard, tuple) else heard, self.terms)
-        for heard_key, spelling, _ in versions:
+        # The words each key was listed or taught with.
+        self.words = {k: own_words(term) for k, term in self.spellings.items()}
+        versions = [(key(version), version, spelling) for version, spelling, _ in
+                    taught(list(heard) if isinstance(heard, tuple) else heard, self.terms)]
+        for heard_key, version, spelling in versions:
             self.spellings[heard_key] = spelling
             self.stops[heard_key] = set()
+            self.words[heard_key] = own_words(version)
         # A version of a word also stands for that word in each entry with it,
         # unless an entry or a version already matches that way.
-        for heard_key, spelling, _ in versions:
+        for heard_key, version, spelling in versions:
             for term in self.terms:
                 if term != spelling and spelling in SPELLED.findall(term):
                     whole, places = within(term, spelling, heard_key)
                     if whole not in self.spellings:
                         self.spellings[whole] = term
                         self.stops[whole] = places
+                        self.words[whole] = own_words(term) | own_words(version)
         self.dotted = any('.' in term for term in self.terms)
         self.prefixes = {k[:end] for k in self.spellings for end in range(1, len(k) + 1)}
         self.longest = max(map(len, self.spellings), default=0)
@@ -229,15 +252,34 @@ class Words:
             folded = plain(word)
             # A possessive 's after a listed term stays as it was heard.
             possessed = joined + folded[:-2]
-            if re.search(r"['’]s$", word) and possessed in self.spellings and heard <= self.stops[possessed]:
+            if (re.search(r"['’]s$", word) and possessed in self.spellings and heard <= self.stops[possessed]
+                    and not self.sentence_has(text, [*spans[index:at], (spans[at][0], spans[at][1] - 2)], possessed)):
                 best = (self.spellings[possessed], at - index + 1, spans[at][1] - 2, word[-2:])
             joined += folded
             # A full stop heard between words must be one the term is listed with.
-            if joined in self.spellings and heard <= self.stops[joined]:
+            if (joined in self.spellings and heard <= self.stops[joined]
+                    and not self.sentence_has(text, spans[index:at + 1], joined)):
                 best = (self.spellings[joined], at - index + 1, spans[at][1], '')
             if joined not in self.prefixes:
                 break
         return best
+
+    def sentence_has(self, text, spans, matched):
+        """Whether the words heard for the matched key are the sentence's own: one of
+        SENTENCE_WORDS is among them, or all are of NAME_WORDS.
+
+        A word the key was listed or taught with isn't, nor letters spelled out, nor a
+        word with a capital its place in the sentence doesn't give it: "the U S A",
+        "the US office", "a desk at We work".
+        """
+        if all(end - start == 1 for start, end in spans):
+            return False
+        own = []
+        for start, end in spans:
+            word = text[start:end]
+            plainly = word.islower() or word == 'I' or (word.istitle() and SENTENCE_START.search(text[:start]))
+            own.append(plain(word) if plainly and plain(word) not in self.words[matched] else None)
+        return any(word in SENTENCE_WORDS for word in own) or all(word in NAME_WORDS for word in own)
 
     def open_from(self, text, spans, index):
         """Whether the words from index to the end could still become a listed term."""

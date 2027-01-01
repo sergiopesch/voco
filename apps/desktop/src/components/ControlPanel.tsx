@@ -20,7 +20,8 @@ import { isDictationActive } from "@/lib/activityMode";
 import { calculateVisualAudioLevelFromSamples } from "@/lib/audioLevel";
 import { openMicrophoneStream, stopMicrophoneStream } from "@/lib/audioInput";
 import { createAnimationFrameLease } from "@/lib/animationFrameLease";
-import { BIND_BY_HAND, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
+import { BIND_BY_HAND, BOUND_KEY, DEFAULT_HOTKEY, DIAGNOSTICS_TIMEOUT_MS, microphoneLabel, shortcutPresentation, withTimeout } from "@/lib/shortcutPresentation";
+import { listCrashRecovery } from "@/lib/crashRecovery";
 import { getDesktopInputStatus, openProblemReport, traceHotkeyEvent, type LoginStartByHand } from "@/lib/tauri";
 import { StartByHand } from "@/components/StartByHand";
 import { Onboarding } from "@/components/Onboarding";
@@ -82,6 +83,7 @@ interface ControlPanelProps {
   onOpenReleasePage: (url: string) => Promise<void>;
   onRefreshRuntimeDiagnostics: () => Promise<void>;
   onOpenSettings: (section?: PanelSection) => Promise<void>;
+  onOpenReview: () => void;
 }
 
 const DESKTOP_SETUP_GUIDE = "https://github.com/sergiopesch/voco/blob/master/docs/platform/README.md#wayland-paste-keys";
@@ -126,14 +128,21 @@ const US_SHIFTED_CODES: Record<string, string> = {
  * accept or reject: another layout's symbol position could bind a different key. */
 function shortcutKey(event: ShortcutKeyEvent): string {
   const { key, code } = event;
+  // A number pad key types what a main key does, or with Num Lock off has its
+  // name, but the desktop tells the two apart: 7 there is Numpad7.
+  if (code.startsWith("Numpad")) return code;
   if (key === " ") return "Space";
   if (key.length !== 1) return key;
   if (PARSER_CHARACTERS.test(key)) return key.toUpperCase();
+  // A layout with é or Turkish ı has its own Latin letters, so the code's can be
+  // on another key: BÉPO types é on KeyW and w elsewhere. Rust refuses these
+  // letters and says so. A digit is on the key of its code, as 2 is on the
+  // French é, except in Hungarian, which types ö on Digit0 and 0 elsewhere.
+  if (/^\p{Script=Latin}$/u.test(key) && (!code.startsWith("Digit") || /ö/i.test(key))) return key;
   // AltGr chose the character; the physical key alone is a different chord.
   // Call it on the event: React's getModifierState reads the event through `this`.
   if (!event.getModifierState("AltGraph")) {
     if (/^(?:Key[A-Z]|Digit[0-9])$/.test(code)) return code.slice(-1);
-    if (code.startsWith("Numpad")) return code;
     // US layouts type these only with Shift. Unshifted, another layout typed it,
     // and the key's name can bind a different key there: Croatian types "+" on
     // Equal, but X11 looks Equal up by "=", which Croatian puts on 0.
@@ -203,6 +212,7 @@ export function ControlPanel({
   onOpenReleasePage,
   onRefreshRuntimeDiagnostics,
   onOpenSettings,
+  onOpenReview,
 }: ControlPanelProps) {
   async function handleHeaderPointerDown(event: PointerEvent<HTMLElement>) {
     if (event.button !== 0) {
@@ -229,6 +239,7 @@ export function ControlPanel({
   );
   const [savingCount, setSavingCount] = useState(0);
   const [finishingTest, setFinishingTest] = useState(false);
+  const [finishError, setFinishError] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [saveOutcome, setSaveOutcome] = useState<"idle" | "success" | "attention">("idle");
   const [confirmHide, setConfirmHide] = useState(false);
@@ -293,6 +304,16 @@ export function ControlPanel({
   const hideToTrayRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!isPopover) setSpellingAnswer(null); }, [isPopover]);
   const spellingNotice = isPopover && config.onboardingCompleted && (config.englishSpelling === null || spellingAnswer !== null);
+  // Where no menu of VOCO's shows, a person who looks for words VOCO couldn't
+  // deliver opens the popover, or setup until it is finished. An empty Review
+  // stays out of both; Settings has Help's Open Review.
+  const [reviewHolds, setReviewHolds] = useState(false);
+  useEffect(() => {
+    if (surface === "settings") return;
+    let current = true;
+    void listCrashRecovery().then(entries => { if (current) setReviewHolds(entries.length > 0); }).catch(() => {});
+    return () => { current = false; };
+  }, [surface]);
   const hotkeyDirty = hotkeyDraft !== config.hotkey;
   const dictationBusy = isDictationActive(dictationStatus);
   // The live level goes straight to the meter; a state update per animation
@@ -761,6 +782,7 @@ export function ControlPanel({
     if (saving || finishingTest || testPreparing || checkingInput) return;
     if (dictationBusy && (dictationStatus !== "recording" || !onFinishTest)) return;
     setFinishingTest(true);
+    setFinishError(null);
     void traceHotkeyEvent("onboarding_handoff_requested").catch(() => {});
     try {
       const passed = onFinishTest ? await onFinishTest() : testPassed;
@@ -771,7 +793,7 @@ export function ControlPanel({
         useStore.getState().setDictationPurpose("cursor");
         onDraftStateChange?.(false);
         onSurfaceChange("hidden");
-      }
+      } else setFinishError(result.message);
     } finally { setFinishingTest(false); }
   }
 
@@ -843,13 +865,16 @@ export function ControlPanel({
           <div className="voco-panel__hero-actions">
             {isPopover ? <Tooltip text="Open settings" align="end"><button className="voco-glass voco-icon-button" aria-label="Settings" onClick={() => void onOpenSettings()}>
               <img src="/icons/settings.svg" className="voco-ui-icon" alt="" />
-            </button></Tooltip> : <button
-              className="voco-button voco-button--ghost voco-button--compact"
-              onClick={requestHide}
-              disabled={isOnboarding && (dictationBusy || testPreparing)}
-            >
-              Hide to tray
-            </button>}
+            </button></Tooltip> : <>
+              {reviewHolds ? <button className="voco-button voco-button--ghost voco-button--compact" disabled={dictationBusy || testPreparing} onClick={onOpenReview}>Review</button> : null}
+              <button
+                className="voco-button voco-button--ghost voco-button--compact"
+                onClick={requestHide}
+                disabled={isOnboarding && (dictationBusy || testPreparing)}
+              >
+                Hide to tray
+              </button>
+            </>}
           </div>
         </header> : null}
 
@@ -888,10 +913,11 @@ export function ControlPanel({
               <button {...glassPointer} ref={hideToTrayRef} className="voco-button voco-glass voco-glass--primary" disabled={saving}
                 onClick={prepareDictation}>Hide to tray</button>
             </div>
-            <div className="voco-popover__footer">
+            <div className="voco-popover__footer" data-review={reviewHolds || undefined}>
               <Tooltip text="Open microphone settings"><button className="voco-device-picker" aria-label={`Microphone: ${selectedDeviceLabel}`} onClick={() => void onOpenSettings("Audio")}>
                 <span>{selectedDeviceLabel}</span><img src="/icons/chevron-right.svg" className="voco-ui-icon" alt="" />
               </button></Tooltip>
+              {reviewHolds ? <button className="voco-button voco-button--ghost voco-popover__help" onClick={onOpenReview}>Review</button> : null}
               <button className="voco-button voco-button--ghost voco-popover__help" onClick={() => void onOpenSettings("Advanced")}>Help</button>
             </div>
             {microphoneSaveError ? <p className="voco-inline-note voco-inline-note--error" role="alert">{microphoneSaveError}</p> : null}
@@ -941,9 +967,11 @@ export function ControlPanel({
                 <button className="voco-button voco-button--ghost" disabled={saving || dictationBusy || testPreparing} onClick={() => void onRefreshDevices()}>Refresh devices</button>
                 {microphoneSaveError ? <p role="alert">{microphoneSaveError}</p> : null}</div>}
             hotkey={config.hotkey}
+            keys={shortcut.keys}
             onStart={() => onStartTest?.()}
             onStop={() => onStopTest?.()}
             onFinish={prepareFirstDictation}
+            finishError={finishError}
           />
         ) : (
           <section className="voco-settings voco-preferences">
@@ -1053,7 +1081,7 @@ export function ControlPanel({
                           replacing it would take the keyboard from a recording and hide a shortcut not yet saved.
                           A recording covers the typed shortcut, so Apply waits for it to end. A press on a disabled
                           button would end it first and then apply what nobody saw. */}
-                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{shortcut.byHand ? `The key you bound in ${BIND_BY_HAND[shortcut.byHand].where}` : "The key you chose in your desktop's keyboard settings"}</span></div>
+                      {!shortcut.keys && !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><span>{`The key you bind in ${shortcut.byHand ? BIND_BY_HAND[shortcut.byHand].where : "your desktop's keyboard settings"}`}</span></div>
                         : !editingShortcut ? <div className="voco-preferences__shortcut-summary"><span>Start and stop dictation</span><kbd className="voco-glass voco-shortcut">{shortcut.keys}</kbd><button className="voco-button voco-button--secondary" ref={shortcutEditButtonRef} onClick={openShortcutEditor}>Change shortcut</button></div> : <div className="voco-preferences__shortcut-editor">
                         <label className="voco-field"><span>Start and stop dictation</span><input disabled={saving} value={recordingShortcut ? "Press your shortcut…" : hotkeyDraft} aria-invalid={Boolean(hotkeyError) && !recordingShortcut} aria-describedby="voco-hotkey-feedback"
                           onBlur={() => { if (recordingShortcut) endShortcutCapture(); }} onChange={(event) => { setHotkeyDraft(event.target.value); setHotkeyError(null); }}
@@ -1136,10 +1164,10 @@ export function ControlPanel({
                   <div className="voco-preferences__heading"><h2 tabIndex={-1}>Help</h2></div>
                   {updatesByStore ? <PortalSetup hotkey={config.hotkey} disabled={saving || dictationBusy} /> : null}
                   <PanelSetup disabled={saving || dictationBusy} />
-                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>How to dictate</summary><p>Click where you want your words and press <kbd>{config.hotkey}</kbd>. VOCO’s bars move once it is listening. Press again to finish.</p><p>VOCO pastes into whichever app has keyboard focus, including terminals and browsers. It replaces clipboard text and never presses Enter.</p><p>In a terminal, don’t dictate while a program waits for an answer, such as a permission prompt: it may read your words as typed keys.</p>{updatesByStore ? null : <p>In an enabled Chromium tab, use <kbd>Alt+Shift+V</kbd> for direct delivery to a plain text field.</p>}</details>
+                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>How to dictate</summary><p>Click where you want your words and press {shortcut.keys ? <kbd>{shortcut.keys}</kbd> : BOUND_KEY}. VOCO’s bars move once it is listening. Press again to finish.</p><p>VOCO pastes into whichever app has keyboard focus, including terminals and browsers. It replaces clipboard text and never presses Enter.</p><p>In a terminal, don’t dictate while a program waits for an answer, such as a permission prompt: it may read your words as typed keys.</p>{updatesByStore ? null : <p>In an enabled Chromium tab, use <kbd>Alt+Shift+V</kbd> for direct delivery to a plain text field.</p>}</details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My microphone is not working</summary><p>Check the selected microphone and allow access for this session.</p><button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Audio")}>Microphone settings</button></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>My shortcut is not working</summary><p>{shortcut.detail}</p>{shortcut.setup ? <p>{shortcut.setup}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => setActiveSection("Hotkeys")}>Shortcut settings</button></details>
-                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO exits unexpectedly, choose Review in VOCO’s menu to get your words back.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<button className="voco-button voco-button--secondary" onClick={() => void onOpenReleasePage(setupGuide)}>Open setup instructions</button></details>
+                  <details className="voco-preferences__card voco-preferences__disclosure"><summary>My words are not appearing</summary><p>Keep the app you’re dictating into focused. If VOCO can’t paste there, it copies the rest of your words to the clipboard when you stop; check the field, then paste with Shift+Insert or Ctrl+V. If the copy fails too, or VOCO exits unexpectedly, Review keeps your words.</p>{desktopSetupError ? <p role="status">{desktopSetupError}</p> : null}<div className="voco-preferences__actions"><button className="voco-button voco-button--secondary" disabled={dictationBusy} onClick={onOpenReview}>Open Review</button><button className="voco-button voco-button--secondary" onClick={() => void onOpenReleasePage(setupGuide)}>Open setup instructions</button></div></details>
                   <details className="voco-preferences__card voco-preferences__disclosure"><summary>Technical details</summary>
                   <div className="voco-preferences__group"><h3 className="voco-preferences__group-title">Runtime checks</h3>
                     <div className="voco-preferences__card">

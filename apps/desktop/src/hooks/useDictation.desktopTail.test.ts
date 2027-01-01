@@ -229,4 +229,35 @@ describe("Stop while the recognizer is behind capture", () => {
     const source = buffers.collectAudioSamplesRange(h.buffer, 0, h.buffer.sampleCount);
     expect(Array.from(source)).toEqual([...live, ...tail]);
   });
+
+  it.each([16000, 44100])("keeps what was said while the worker was still starting, through Stop, at %i Hz", async rate => {
+    let begin!: () => void;
+    const started = new Promise<void>(resolve => { begin = resolve; });
+    transport.mockImplementation(async (_command, { request }) => {
+      if (request.op === "start") await started;
+      return { ...request, mode: "append-only", text: request.op === "finish" ? "Said while starting." : null };
+    });
+    const h = harness(rate), packetSize = Math.round(rate * .1);
+    // Four seconds of capture callbacks and then Stop, all before start is answered.
+    const live = fixture(packetSize * 40 + 19), tail = fixture(53, live.length);
+    for (let offset = 0; offset < live.length; offset += packetSize) {
+      h.appendRecordingSamples(live.subarray(offset, offset + packetSize));
+      await Promise.resolve();
+    }
+    h.flush.mockImplementation(async () => { h.appendRecordingSamples(tail); });
+    let settled = false;
+    const stopped = h.stop().then(() => { settled = true; });
+    await vi.waitFor(() => expect(h.collect).toHaveBeenCalledOnce());
+    // Stop waits for the worker: nothing is recognized yet, and nothing is lost.
+    expect(h.failure).not.toHaveBeenCalled();
+    expect(settled).toBe(false);
+    expect(packets()).toHaveLength(0);
+    begin();
+    await stopped;
+    expect(h.failure).not.toHaveBeenCalled();
+    expect(received()).toEqual([...live, ...tail]);
+    expect(packets().map(request => request.seq)).toEqual(packets().map((_, index) => index + 1));
+    expect(transport.mock.calls.filter(([, { request }]) => request.op === "finish")).toHaveLength(1);
+    expect(h.paste).toHaveBeenCalledExactlyOnceWith("Said while starting.", expect.any(Object));
+  });
 });

@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import type { DictationStatus, EnglishSpelling } from "@/types";
 import { useStore } from "@/store/useStore";
 import { ENGLISH_VARIETIES } from "@/lib/englishSpelling";
-import { superKeyHint } from "@/lib/shortcutPresentation";
+import { BOUND_KEY, superKeyHint } from "@/lib/shortcutPresentation";
 
 interface OnboardingProps {
   microphone: string;
@@ -35,11 +35,15 @@ interface OnboardingProps {
   saving: boolean;
   blocked: boolean;
   hotkey: string;
+  /** The keys the last screen says to press; null where VOCO can't know them. */
+  keys?: string | null;
   microphoneControls?: (onSelected: () => void) => ReactNode;
   desktopReady?: boolean;
   onStart: () => void;
   onStop: () => void;
   onFinish: () => Promise<void>;
+  /** Why Done couldn't save; choosing it again saves again. */
+  finishError?: string | null;
   /** The test's suggested sentence shows this spelling. */
   spelling?: EnglishSpelling;
   /** After the spelling question, focus moves straight to Start test. */
@@ -63,9 +67,9 @@ interface OnboardingProps {
   startByHand?: LoginStartByHand | null;
 }
 
-export function Onboarding({ microphone, status, passed,
-  failed, preparing, saving, blocked, hotkey, microphoneControls, desktopReady = false,
-  onStart, onStop, onFinish, attempted, setupError, onRetrySetup, desktopSetupError, desktopSetupArea = null,
+export function Onboarding({ microphone, status, passed: testPassed,
+  failed, preparing, saving, blocked, hotkey, keys = hotkey, microphoneControls, desktopReady = false,
+  onStart, onStop, onFinish, finishError = null, attempted, setupError, onRetrySetup, desktopSetupError, desktopSetupArea = null,
   shortcutArea = null, storeSetup = false,
   checkingDesktopSetup, onCheckDesktopSetup, onOpenDesktopSetupGuide, spelling = "british", focusPrimary = false,
   wordsDone = true, wordsChecked = true, onContinue, shortcutNote = null, shortcutWaitsFor = null, startsAtLogin = false, startByHand = null }: OnboardingProps) {
@@ -80,7 +84,11 @@ export function Onboarding({ microphone, status, passed,
   const previousPhase = useRef("");
   const recording = status === "recording";
   const busy = Boolean(checkingDesktopSetup || preparing || status === "starting" || status === "processing" || saving);
-  const tested = passed && !failed && !setupError && !recording && !busy;
+  const problem = setupError || (failed || status === "error" ? "The voice test couldn't finish. Try again." : null);
+  // After a recording that failed since, as one from the shortcut, the voice
+  // test runs again before setup goes on.
+  const passed = testPassed && !problem;
+  const tested = passed && !recording && !busy;
   const ready = tested && desktopReady;
   // A passed test moves on to the words step whatever desktop setup needs; the
   // last screen checks it before Done hands off.
@@ -94,7 +102,10 @@ export function Onboarding({ microphone, status, passed,
     || Boolean(gnome?.applies && gnome.shortcutAvailable && !shortcutReady(gnome)));
   // The test's own words and controls, until the words step is behind.
   const testing = !wordsDone || !passed;
-  const choosing = changingMicrophone && !ready && !toWords;
+  // The microphone's own step opens and closes from its row, so it is never
+  // left open where setup has moved on and the row is gone.
+  const microphoneRow = testing && !toWords;
+  const choosing = changingMicrophone && microphoneRow;
   const phase = choosing ? "microphone" : handoff ? "ready" : toWords ? "passed" : busy ? "working" : recording ? "listening" : desktopSetupError ? "desktop" : "test";
   useEffect(() => {
     if (previousPhase.current && previousPhase.current !== phase && !busy) primaryRef.current?.focus();
@@ -103,7 +114,6 @@ export function Onboarding({ microphone, status, passed,
   const initialFocus = useRef(focusPrimary);
   useEffect(() => { if (initialFocus.current) primaryRef.current?.focus(); }, []);
   const suggestion = spelling === "as-recognised" ? "This is my voice, typed." : ENGLISH_VARIETIES[spelling].prompt;
-  const problem = setupError || (failed || status === "error" ? "The voice test couldn't finish. Try again." : null);
   const statusText = checkingDesktopSetup ? "Checking desktop setup…"
     : preparing || status === "starting" ? "Getting ready…"
     : recording ? problem ? "Finish the test, then try again." : "Listening…"
@@ -118,7 +128,7 @@ export function Onboarding({ microphone, status, passed,
   return <section className="voco-panel__content voco-setup" aria-label="Voice setup" data-phase={phase}>
     <div className="voco-setup__intro"><h2>{choosing ? "Choose your microphone." : handoff ? "Your voice, ready." : toWords ? "VOCO heard you."
       : wordsDone && passed ? "One more step." : "Say something. See it here."}</h2></div>
-    {!ready && !toWords && !wordsDone ? <div className="voco-setup__devices">
+    {microphoneRow ? <div className="voco-setup__devices">
       <div><span className="voco-setup__device-label">Microphone</span><strong>{microphone}</strong></div>
       {microphoneControls ? <button className="voco-button voco-button--ghost" disabled={recording || busy}
         aria-expanded={changingMicrophone} aria-controls="voco-setup-microphone"
@@ -153,7 +163,7 @@ export function Onboarding({ microphone, status, passed,
           ? <p>Choose Done first. After you sign back in, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>
           // Which keys will reach VOCO is the desktop's to say, so none is named.
           : <p>Choose Done first. Once a shortcut reaches VOCO, click where you want the text and press it. Press again to finish.</p>
-        : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press <kbd className="voco-glass voco-shortcut">{hotkey}</kbd>. Press again to finish.{superKeyHint(hotkey) ? ` ${superKeyHint(hotkey)}` : null}</p>}
+        : <p>{shortcutNote && shortcutArea !== "portal" ? "Then choose" : "Choose"} Done, click where you want the text and press {keys ? <kbd className="voco-glass voco-shortcut">{keys}</kbd> : BOUND_KEY}. Press again to finish.{keys && superKeyHint(keys) ? ` ${superKeyHint(keys)}` : null}</p>}
       {/* Never "starts by itself" where the session runs no startup apps. */}
       <p>{startByHand ? <>VOCO is running now. <StartByHand compositor={startByHand} /></>
         : startsAtLogin ? "VOCO is running now, and starts by itself each time you sign in. You can turn that off in Settings."
@@ -161,16 +171,17 @@ export function Onboarding({ microphone, status, passed,
       {shortcutNote || storeSetup ? null : <PanelSetup disabled={busy || blocked} />}
       {!wordsChecked ? <p className="voco-setup__later">You can always come back and personalise VOCO in Settings, under My words.</p> : null}
     </div> : testing ? <p className="voco-setup__privacy">{!passed && !recording && !busy ? "Start test turns on your microphone. " : ""}Speech stays on this computer; this test only displays words here.</p> : null}
+    {handoff && finishError ? <p className="voco-inline-note voco-inline-note--error" role="alert">{finishError}</p> : null}
     <div className="voco-setup__actions">
       {/* GNOME's permission step carries its own button; checking again
           without it would only repeat the step. */}
       {passed && !recording && desktopSetupError && desktopSetupArea === "portal" && !handoff && !toWords ? null
       : passed && !recording ? <>
-        <button ref={primaryRef} className="voco-button voco-button--primary" disabled={busy || blocked || failed || Boolean(setupError) || awaitingShortcut}
+        <button ref={primaryRef} className="voco-button voco-button--primary" disabled={busy || blocked || awaitingShortcut}
           onClick={handoff ? () => void onFinish() : toWords ? onContinue : onCheckDesktopSetup}>
           {saving ? "Saving…" : checkingDesktopSetup ? "Checking setup…" : handoff ? "Done" : toWords ? "Continue" : "Check desktop setup"}</button>
         {!wordsDone ? <button className="voco-button voco-button--ghost" disabled={busy || blocked} onClick={onStart}>Test again</button> : null}
-        {awaitingShortcut && shortcutRefused ? <button className="voco-button voco-button--ghost" disabled={busy || blocked || failed || Boolean(setupError)}
+        {awaitingShortcut && shortcutRefused ? <button className="voco-button voco-button--ghost" disabled={busy || blocked}
           onClick={() => void onFinish()}>Finish without a shortcut</button> : null}
       </> : <div className="voco-voice-control" data-recording={recording}>
         <button ref={primaryRef} className="voco-button voco-button--primary voco-voice-pill" disabled={recording ? busy : busy || blocked}

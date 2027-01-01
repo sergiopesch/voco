@@ -10,7 +10,9 @@ your computer. To set VOCO up, see [Install VOCO](install.md).
    with the Windows or logo symbol.
 3. Speak. Your words appear a phrase at a time, with punctuation and capital
    letters.
-4. Press `Super+X` again to finish.
+4. Press `Super+X` again to finish. VOCO types the last words, which takes up
+   to a second. A press in that moment does nothing, so wait for the last
+   words before you start again.
 
 You can also start and stop from the tray menu. The GNOME panel replaces the
 tray icon and can stop a dictation, but you start with the shortcut. If a VOCO
@@ -40,6 +42,19 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
 
 - Text follows focus. If you switch windows while you speak, the next phrase
   goes to the new window.
+- In an X11 session, and on GNOME with the
+  [GNOME panel](../integrations/gnome/README.md), your words wait while no app
+  has the keyboard, as before the first window opens or after the last one
+  closes. They go to the next window that gets it, with your next words or when
+  you stop, and Stop copies them if there is none. The desktop counts as no app,
+  and a text box on it, such as a note or a file's new name, may get no words:
+  stop, then press Shift+Insert or Ctrl+V there. Elsewhere on Wayland VOCO can't
+  tell, and words said while no app has the keyboard are lost.
+- With the GNOME panel your words also wait while you move or resize a window, and
+  while GNOME's overview, a menu of the top bar or a dialog of GNOME's own is
+  open. Its text fields do get them: click in the overview's search, or press
+  Alt+F2, and speak. In an X11 session with no window open, a launcher such as
+  rofi or dmenu may get no words.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep
@@ -78,7 +93,7 @@ VOCO saves the text in [Review](#review) and shows **Dictation saved in Review**
 | Tray menu | Open the tray icon's menu for **Open VOCO**, **Start dictation** or **Stop dictation**, **Settings**, **Review**, **Change shortcut** and **Quit VOCO**. |
 | GNOME panel | Seven bars move with your voice. Click to stop while you dictate, or to open Settings. |
 | GNOME panel menu | Right-click or middle-click the panel, or press Menu or Shift+F10 on it, for **Settings**, **Review**, **Stop dictation** and **Quit VOCO**. |
-| Popover | Shows VOCO's status, your shortcut and your microphone, with **Help** and **Hide to tray**. |
+| Popover | Shows VOCO's status, your shortcut and your microphone, with **Help** and **Hide to tray**, and **Review** while there is something in it. |
 
 On GNOME the tray icon needs an AppIndicator extension. Ubuntu includes one;
 Debian 13 and Fedora 44 don't turn one on, so there the GNOME panel is VOCO's
@@ -90,7 +105,8 @@ Settings has five pages: **Settings** for your microphone, spelling and
 VOCO from your app menu shows the popover, even when VOCO wasn't running, except
 while you dictate. Started from a terminal or by your desktop's startup apps,
 VOCO stays in the tray. To quit, choose **Quit VOCO** in the tray or panel
-menu; the panel offers it only while you aren't dictating.
+menu; the panel offers it only while you aren't dictating. Where your desktop
+shows neither, run `pkill -x voco`.
 
 ## Microphone
 
@@ -178,6 +194,11 @@ one, after the voice test; you can change it, add more, or skip it.
   whether it hears "git hub", "Github" or "GitHub". It joins letters you spell
   out, so "G T K" becomes GTK, and it writes the accents you typed, so "Zoe"
   becomes Zoë.
+- The small words every sentence uses stay as you said them. With Isa on your
+  list, "this is a test" keeps its "is a", and with WeWork, "we work from home"
+  stays too. Other everyday words that spell an entry are written as listed,
+  even when you mean the words: with OneNote on your list, "one note" becomes
+  OneNote, and with MyChart, "my chart" becomes MyChart.
 - Type an ordinary word in lower case, like "router", so it keeps its usual
   capitals. VOCO still capitalises it at the start of a sentence.
 - A word that sounds exactly like another, such as Stephen and Steven, can still
@@ -204,6 +225,8 @@ is typed or copied, and your spelling choice doesn't apply.
 - If what VOCO heard is made only of everyday words, such as "tiger" for Tadhg,
   VOCO asks you to say it again first: teaching it would change those words every
   time you say them. **Teach anyway** teaches it.
+- If VOCO heard your word as small words every sentence uses, such as "we work"
+  for WeWork, it leaves them as they are, and there is nothing to teach.
 - VOCO keeps up to five versions of each word, under **Heard as**. Choose ×
   beside one to forget it. Removing a word removes its versions.
 - VOCO can't learn a version that is one of your other words, or another
@@ -220,8 +243,14 @@ To type a shortcut instead, press Esc, type it and choose **Apply shortcut**;
 **Record keys** records again.
 Recording names the key you press rather than the symbol it types, so
 Ctrl+Shift+1 records as `Ctrl+Shift+1`, and a letter on a non-Latin layout as
-its Latin key. Keys your desktop already uses for something else, such as
-Super+L, don't reach VOCO, so they can't be recorded.
+its Latin key. Accented letters such as Ü, and the Turkish ı and İ, can't be
+part of a shortcut, but one on a number key, such as the French é, records as
+the number. Some symbols record as the letter a US keyboard has on their key:
+French Ctrl+Shift+? becomes `Ctrl+Shift+M`, which is then your own M key, so
+choose another key instead. A number pad key records as itself, such as
+`Ctrl+Numpad7`, with Num Lock on or off; the snap on GNOME Wayland can't use one,
+and says so. Keys your desktop already uses for something else, such as Super+L,
+don't reach VOCO, so they can't be recorded.
 If your saved shortcut isn't valid, VOCO sets it back to `Super+X` and shows
 **Shortcut reset**. VOCO never changes a valid shortcut you saved.
 
@@ -229,10 +258,15 @@ In the snap on GNOME, GNOME's keyboard shortcuts keep the shortcut for VOCO:
 setup adds an entry named VOCO, and a change in VOCO moves it at once, with
 nothing to confirm. You can see it in GNOME's **Settings** → **Keyboard** →
 **View and Customize Shortcuts** → **Custom Shortcuts**, and a change you make
-there shows in VOCO too. When another of GNOME's shortcuts already uses the
-keys, VOCO says which and keeps your earlier shortcut. If you remove VOCO's
-entry there, the **Shortcut** page says so and offers **Add** with your
-shortcut.
+there shows in VOCO too. If you change the shortcut in an X11 session, where
+VOCO holds it by itself, the entry goes, and comes back with the new keys the
+next time VOCO starts in a Wayland session. When another of GNOME's shortcuts
+already uses the keys, VOCO says which and keeps your earlier shortcut. If you
+remove VOCO's entry there, the **Shortcut** page says so and offers **Add** with
+your shortcut. On GNOME 46 and 48, as in Ubuntu 24.04 and Debian 13, and on
+any GNOME once you add the VOCO panel, a second press about half a second after
+the first does nothing, because VOCO can't tell it from keys held down: press
+again.
 
 `Super+X` is the default because a shortcut made of Alt and a letter can lose
 words: when GNOME keeps the letter from your app, the app sees Alt pressed and
@@ -243,7 +277,7 @@ their menu bar, which takes the pastes that follow. If you chose `Alt+D` or
 
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |
-| X11 | VOCO registers the shortcut with the desktop. |
+| X11 | VOCO registers the shortcut with the desktop. With more than one keyboard layout, the shortcut is the key that types its letter in the layout you are using, and it moves when you switch. If none of your layouts has the letter, it is that letter's key on a US keyboard. On a Turkish keyboard, `Ctrl+Alt+I` is the i key, and `Ctrl+Shift+I` the ı key, which types I with Shift. |
 | GNOME 46, 48, 50 or 51 on Wayland | The [VOCO panel](install.md#gnome-panel) handles a `Super+X`, `Alt+D` or `Alt+Shift+D` shortcut and keeps it from the app you are typing in. |
 | Other Wayland desktops | Bind a key to `voco --toggle`, as described in [Wayland compositor shortcuts](install.md#wayland-compositor-shortcuts). |
 
@@ -276,8 +310,11 @@ turn the extension off for the tab, click its toolbar button again.
 ## Review
 
 Review keeps text that didn't reach your app: a dictation that was running when
-VOCO closed unexpectedly, or one VOCO could neither paste nor copy. Choose
-**Review** in the tray menu or the GNOME panel menu. Each
+VOCO closed unexpectedly, or one VOCO could neither paste nor copy. To open it,
+choose **Review** in the tray menu or the GNOME panel menu. On every desktop,
+you can also open VOCO from your app menu: its popover, or setup until you
+finish it, shows **Review** while there is something in it. **Help** always has
+**Open Review**, under **My words are not appearing**. Each
 **Interrupted dictation** has **Copy transcript** and **Discard**, and some of
 its words may already be in your app. VOCO keeps the five most recent entries
 until you discard them.
@@ -345,6 +382,9 @@ rm -f ~/.config/autostart/voco-login.desktop
   already given, VOCO types the words it had already recognised, stops
   listening and shows **Dictation interrupted**. What you say after that isn't
   heard, so start again.
+- Just after VOCO starts, while it still loads the speech model, the words of
+  a dictation appear once the model is ready. If that takes more than 30
+  seconds, VOCO stops listening and shows **Dictation interrupted**.
 - On Wayland, typing needs access to `/dev/uinput`, which the package gives only
   the user of the active local session. Outside GNOME 46, 48, 50 and 51, the
   shortcut also needs a desktop binding. The snap types on Wayland only on

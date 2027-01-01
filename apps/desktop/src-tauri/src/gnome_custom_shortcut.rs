@@ -20,8 +20,17 @@ const NAME: &str = "VOCO";
 const SHIFTED_NAME: &str = "VOCO, as it types";
 const UNREACHABLE: &str = "VOCO can't reach GNOME's keyboard shortcuts.";
 
+/// The schema with every key VOCO uses of it, or none: a package reads the
+/// desktop's own, and GLib ends a program that asks for a key it doesn't have.
 fn schema(id: &str) -> Option<gio::SettingsSchema> {
-    gio::SettingsSchemaSource::default()?.lookup(id, true)
+    let keys: &[&str] = match id {
+        MEDIA_KEYS => &[LIST],
+        CUSTOM => &["name", "command", "binding"],
+        _ => &[],
+    };
+    gio::SettingsSchemaSource::default()?
+        .lookup(id, true)
+        .filter(|schema| keys.iter().all(|key| schema.has_key(key)))
 }
 
 fn settings(id: &str, path: Option<&str>) -> Option<gio::Settings> {
@@ -38,30 +47,48 @@ pub fn available() -> bool {
     schema(MEDIA_KEYS).is_some() && schema(CUSTOM).is_some()
 }
 
-/// What VOCO's shortcut ran before it called VOCO over D-Bus: this snap's
-/// `voco --toggle`, a snap launch of about 150 ms for each press and repeat.
+/// This snap's `voco --toggle`, a launch of about 150 ms for each press and
+/// repeat.
 fn launch_command() -> String {
     let instance = std::env::var("SNAP_INSTANCE_NAME").unwrap_or_else(|_| "voco".into());
     format!("/snap/bin/{instance} --toggle")
 }
 
-/// The command GNOME runs for each press, and each repeat while the chord is
-/// held: a call of the running VOCO's Toggle (panel.rs), which arrives in a
-/// few milliseconds, and where that fails, `voco --toggle` as before: no
-/// `dbus-send` on this system, or a VOCO from before Toggle after a revert.
-/// GNOME splits the command as a shell would but runs no shell, hence `sh`.
-fn command() -> String {
+/// A call of the running VOCO's Toggle (panel.rs), which arrives in a few
+/// milliseconds and waits for the answer.
+fn call() -> String {
     format!(
-        "sh -c 'dbus-send --session --print-reply --reply-timeout=2000 --dest={name} {path} {interface}.Toggle >/dev/null 2>&1 || {launch}'",
-        name = crate::panel::NAME,
-        path = crate::panel::PATH,
-        interface = crate::panel::INTERFACE,
-        launch = launch_command(),
+        "dbus-send --session --print-reply --reply-timeout=2000 --dest={} {} {}.Toggle",
+        crate::panel::NAME,
+        crate::panel::PATH,
+        crate::panel::INTERFACE,
     )
 }
 
-/// VOCO's own shortcut, added by a VOCO that launched `voco --toggle`, takes
-/// the current command. Its keys, and every other shortcut, stay as they are.
+/// The command GNOME runs for each press, and each repeat while the chord is
+/// held: the call, and `voco --toggle` where it reached no VOCO that knows it:
+/// no `dbus-send` on this system, or a VOCO from before Toggle after a revert.
+/// Never where only the answer is late: VOCO holds that call and toggles once
+/// GTK's thread runs, and a launch beside it made one press toggle twice.
+/// GNOME splits the command as a shell would but runs no shell, hence `sh`.
+fn command() -> String {
+    format!(
+        "sh -c 'e=$({} 2>&1 >/dev/null) && exit; case $e in *NoReply*) exit ;; esac; {}'",
+        call(),
+        launch_command(),
+    )
+}
+
+/// The commands earlier VOCOs gave the shortcut: the launch alone, then the
+/// call with the launch after any failure, a late answer's included.
+fn earlier_commands() -> [String; 2] {
+    let launch = launch_command();
+    let either = format!("sh -c '{} >/dev/null 2>&1 || {launch}'", call());
+    [launch, either]
+}
+
+/// VOCO's own shortcut, added by an earlier VOCO, takes the current command.
+/// Its keys, and every other shortcut, stay as they are.
 pub fn update_command() {
     let Some(media_keys) = settings(MEDIA_KEYS, None) else {
         return;
@@ -75,7 +102,7 @@ pub fn update_command() {
     let Some(voco) = settings(CUSTOM, Some(VOCO_PATH)) else {
         return;
     };
-    if voco.string("command") == launch_command() {
+    if earlier_commands().contains(&voco.string("command").into()) {
         if let Err(error) = voco.set_string("command", &command()) {
             log::warn!("Could not update the command of VOCO's GNOME shortcut: {error}");
         }
@@ -186,6 +213,22 @@ pub(crate) fn command_of_voco() -> Option<String> {
         .flatten()
 }
 
+/// Gives VOCO's custom shortcut `command`, as another VOCO or a person would.
+#[cfg(test)]
+pub(crate) fn set_command_for_test(command: &str) {
+    let voco = settings(CUSTOM, Some(VOCO_PATH)).expect("GNOME's shortcuts");
+    voco.set_string("command", command).unwrap();
+    gio::Settings::sync();
+}
+
+/// The custom shortcuts GNOME lists beside VOCO's own.
+#[cfg(test)]
+pub(crate) fn other_paths_for_test() -> String {
+    let mut paths = settings(MEDIA_KEYS, None).map_or(Vec::new(), |keys| custom_paths(&keys));
+    paths.retain(|path| path != VOCO_PATH);
+    paths.join(" ")
+}
+
 /// Calls `changed` with the keys of VOCO's custom shortcut whenever they
 /// change while GNOME lists it, as GNOME Settings does under Keyboard. The
 /// signal arrives on the calling thread's main context for as long as the
@@ -284,6 +327,24 @@ pub fn remove() {
     }
 }
 
+/// For a package once the snap is gone, which couldn't take its shortcut out
+/// of GNOME's: GNOME gives keys to one shortcut only, so this one, whose
+/// command has nothing left to run, keeps them from the companion. One whose
+/// command the person wrote is theirs.
+pub fn remove_left_by_snap() {
+    if !listed() {
+        return;
+    }
+    let Some(voco) = settings(CUSTOM, Some(VOCO_PATH)) else {
+        return;
+    };
+    let left = String::from(voco.string("command"));
+    if left == command() || earlier_commands().contains(&left) {
+        log::info!("Removing the shortcut VOCO's snap left in GNOME's keyboard shortcuts");
+        remove();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,10 +366,61 @@ mod tests {
         // Waits for VOCO's answer, so a failed call runs the launch instead.
         assert!(
             command.contains("--print-reply")
-                && command.contains(&format!("|| {}", launch_command())),
+                && command.ends_with(&format!("; {}'", launch_command())),
             "{command}"
         );
         assert!(launch_command().ends_with(" --toggle"));
+    }
+
+    /// Runs VOCO's command as GNOME does, with a `dbus-send` that ends with
+    /// `error`, or without one on this system for None, and says whether it
+    /// launched VOCO.
+    fn launches_after(dbus_send: Option<&str>) -> bool {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let folder =
+            std::env::temp_dir().join(format!("voco-gnome-command-{}-{run}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let script = |name: &str, body: &str| {
+            let path = folder.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            path
+        };
+        symlink("/bin/sh", folder.join("sh")).unwrap();
+        let launched = folder.join("launched");
+        let voco = script("voco", &format!(": > {}", launched.display()));
+        if let Some(answer) = dbus_send {
+            script("dbus-send", answer);
+        }
+        let line = command().replace(&launch_command(), &voco.display().to_string());
+        let line = glib::shell_parse_argv(line).expect("GNOME can split the command");
+        std::process::Command::new(&line[0])
+            .args(&line[1..])
+            .env("PATH", &folder)
+            .status()
+            .unwrap();
+        let launches = launched.exists();
+        std::fs::remove_dir_all(&folder).unwrap();
+        launches
+    }
+
+    #[test]
+    fn a_call_voco_holds_never_launches_it_too() {
+        let failed = |error: &str| {
+            format!("echo 'Error org.freedesktop.DBus.Error.{error}: Synthetic.' >&2; exit 1")
+        };
+        // VOCO answered, or has the call and toggles once GTK's thread runs.
+        assert!(!launches_after(Some("echo 'method return time=1'")));
+        assert!(
+            !launches_after(Some(&failed("NoReply"))),
+            "one press would toggle twice"
+        );
+        // The call reached no VOCO that knows it.
+        assert!(launches_after(Some(&failed("ServiceUnknown"))));
+        assert!(launches_after(Some(&failed("UnknownMethod"))));
+        assert!(launches_after(None), "no dbus-send on this system");
     }
 
     #[test]

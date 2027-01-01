@@ -48,7 +48,12 @@ which the guided installer runs, or with **Enable live panel** on VOCO's Help
 page or last onboarding step. Setup turns on only this extension, asks the
 running Shell first, and never restarts Shell or changes GNOME's switch that
 turns off all extensions. It also moves an enabled copy under the companion's
-earlier UUID, `voco-panel@voco.local`, to this one.
+earlier UUID, `voco-panel@voco.local`, to this one, and takes this extension,
+and only it, off `disabled-extensions`: Shell loads nothing on that list,
+whatever `enabled-extensions` says, and `gnome-extensions disable` and the
+Extensions app put the companion there. A companion on it reads as `disabled`,
+never as `restart`. Where a policy locks the list with the companion on it,
+setup changes nothing and reports `blocked`.
 
 A Shell that started before the files arrived finds them at the next login, so
 after installing, save your work and sign out and back in. After an upgrade
@@ -60,7 +65,7 @@ date; setup then turns the new one on if needed and reports `restart`.
 | Status | Meaning | Exit status |
 | --- | --- | --- |
 | `active` | Loaded and current. | 0 |
-| `other-desktop`, `unsupported` | Not GNOME, or a GNOME other than 46, 48, 50 or 51. VOCO uses its tray. | 0 |
+| `other-desktop`, `unsupported` | Not GNOME, or a GNOME other than 46, 48, 50 or 51. VOCO uses its tray where the desktop shows one. | 0 |
 | `disabled`, `restart` | Off, or turned on or upgraded but not loaded yet. | 2 |
 | `missing`, `blocked`, `error`, `pending`, `unavailable` | Files missing, extensions off or forbidden, a load failure, activation in progress, or no answer. The message says which. | 2 |
 
@@ -76,6 +81,16 @@ works in windows, full screen included, and the overview, but not in Shell menus
 or dialogs. From version 26, while VOCO is starting, recording or processing,
 the companion grabs the same shortcut with Shift too: a press that lands during
 a paste finds the paste's Shift down, and was lost before.
+
+GNOME 46 shows each key to the input method before its own shortcuts. Under a
+layout without Latin letters, such as Russian or Greek, IBus types Super with a
+letter's key into the text field, so no such shortcut works while a field has the
+keyboard. From version 27, while the companion holds Super+X there, IBus is told
+of a Latin X when Super is down and that key goes down, through the Shell's
+`InjectionManager`, and leaves the key alone. The press still takes its turn in
+IBus: past it, it would overtake the Insert of a paste that IBus still holds, and
+the app would paste nothing. Every other key, and GNOME's own Super shortcuts,
+stay as GNOME has them. GNOME 48 and later need none of it.
 
 VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
@@ -130,6 +145,14 @@ with `idle` after 20 seconds:
   - While a modifier is held it sends no key and calls
     `PasteRefused(id, "ModifiersHeld")`; while another paste is in flight,
     `PasteRefused(id, "Busy")`.
+  - From version 27, where nothing would take the text it sends no key either
+    and calls `PasteRefused(id, "NoWindow")`: no window has the keyboard, as
+    before the first one opens or after the last one closes, or only the window
+    of Ubuntu's desktop icons has it, or a menu or a dialog of the Shell, the
+    overview or a window being moved or resized keeps every key from the
+    windows. The Shell's own text fields, such as the overview's search and
+    Alt+F2, do get a paste, and so does an app's open popup. VOCO keeps the
+    words for the next window, and Stop copies what still waits.
   - Otherwise it sends Shift, Insert and their releases, 12 ms apart, and then
     calls `PasteDone(id, t)` with the Insert press's monotonic time in
     microseconds. VOCO waits up to 1 second for it.
@@ -177,16 +200,18 @@ writes a reproducible archive of these ten files, attached to each release.
 - `node --test scripts/test-panel-model.mjs` checks state validation, meter
   bounds and accelerator filtering.
 - `python3 scripts/test-panel-setup.py`, part of `npm test`, checks the setup
-  statuses and that the two version numbers match.
+  statuses, that the two version numbers match and, against a stand-in for
+  Shell and its two lists, what setup changes.
 - `scripts/test-gnome-panel.sh` runs the installed GNOME Shell on Wayland in
   bubblewrap, with its own D-Bus, XDG directories and display, against a
-  synthetic VOCO service. GNOME 46 and 48 run nested in a private Xvfb, driven
-  with `xdotool`. GNOME 50 and 51, which have no nested mode, run headless on a
-  virtual monitor of the same 800×600 size, driven through Mutter's RemoteDesktop API
-  and captured with GNOME's own screenshot API; its panel also shows GNOME's
-  screen-sharing indicator. Its Shell runs XWayland from the start, and its
-  paste checks type into a GTK 3 field in its own process
-  (`scripts/fixtures/paste-field.py`), on Wayland and under XWayland:
+  synthetic VOCO service. The Shell runs headless on a virtual monitor of
+  800×600, driven through Mutter's RemoteDesktop API and captured with GNOME's
+  own screenshot API; its panel also shows GNOME's screen-sharing indicator.
+  A nested Shell would not do: GNOME 46 leaves the input method out of the keys
+  it reads there, so a shortcut the input method swallows would still pass.
+  The Shell runs XWayland from the start, and the paste checks type into a
+  GTK 3 field in its own process (`scripts/fixtures/paste-field.py`), on Wayland
+  and under XWayland:
   - every paste lands exactly;
   - each paste reports its Insert press with `PasteDone`;
   - over 200 rounds taking turns with Mutter's RemoteDesktop API, the
@@ -195,15 +220,24 @@ writes a reproducible archive of these ten files, attached to each release.
   - no key arrives from a paste answered with a modifier held, while another
     is in flight, in the `unlock-dialog` session mode or after disabling, and
     each refusal reports why;
+  - with no window open, under a menu of the Shell, in the overview, while a
+    window is moved and at a window made what Ubuntu's desktop icons are, a paste
+    is refused as `NoWindow` and sends no key; the next one lands in the window
+    that opens or comes back, and one for the overview's search field lands there;
+  - an app's open popup gets a paste even while no window has the focus, and a
+    window gets one while the Shell still counts a dialog that is gone;
   - with Alt pressed at a spread of moments after VOCO's answer, every paste
     reported done has typed its text, and one refused under the companion's
     Shift sent no Insert and left no key down;
+  - Super+X pressed just after a paste's Insert, 32 times over 8 ms, toggles
+    each time and costs at most two of the pastes;
   - a modifier request reports the compositor's held modifiers;
   - after the menu was opened with the pointer, an item chosen and VOCO's state
-    changed, the Shell's keyboard focus is on the stage and a paste lands.
+    changed, the Shell's keyboard focus is on the stage and a paste lands;
+  - Super+X, Shift+Super+X and Alt+D still toggle where the focused field's
+    layout is Russian, and type nothing.
 
-  Set `VOCO_PANEL_EVIDENCE_DIR` to a new directory
-  and, for the nested mode, `VOCO_NATIVE_DEPS` to a root with `bin/Xvfb`.
+  Set `VOCO_PANEL_EVIDENCE_DIR` to a new directory.
   `VOCO_PANEL_APP_BINARY` adds a real `voco`, and `VOCO_PANEL_PACKAGE_ROOT`, an
   extracted package, adds setup and an upgrade; with either,
   `VOCO_PANEL_SUITE=bridge` skips the synthetic cases. CI runs it with the
@@ -220,5 +254,5 @@ writes a reproducible archive of these ten files, attached to each release.
   Firefox, Thunderbird, LibreOffice and VS Code open their menu bar, which takes
   VOCO's pastes. That is why Super+X is the default. Apps that inhibit system
   shortcuts, such as virtual machines and remote desktops, receive the chord.
-- The tests use a synthetic VOCO service in a nested or headless session, not
+- The tests use a synthetic VOCO service in a headless session, not
   other themes, other panel extensions or physical displays.

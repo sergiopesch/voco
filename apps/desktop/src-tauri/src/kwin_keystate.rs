@@ -19,8 +19,8 @@
 //! of its own reads what KWin sends from then on and keeps the last state.
 //! A paste reads that, and asks KWin nothing. A connection nobody read
 //! would fill, and KWin would close it. A compositor that doesn't offer the
-//! interface is asked no more by this process; a connection that ended is
-//! opened again, at most every few seconds.
+//! interface is asked no more by this process; a connection that failed or
+//! ended is opened again, at most every few seconds.
 
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -33,7 +33,7 @@ const INTERFACE: &str = "org_kde_kwin_keystate";
 const MODIFIERS_VERSION: u32 = 5;
 /// VOCO's one object of the interface.
 const KEYSTATE: u32 = FIRST_OBJECT;
-/// How long after a connection ended VOCO opens the next.
+/// How long after a connection failed or ended VOCO opens the next.
 const RETRY_AFTER: Duration = Duration::from_secs(5);
 
 // The protocol's keys, after Caps Lock, Num Lock and Scroll Lock.
@@ -95,7 +95,7 @@ enum Source {
     /// No compositor to ask, or one that doesn't offer the interface.
     Absent,
     Listening(Said),
-    /// The connection ended, as VOCO saw at this time.
+    /// The connection failed or ended, as VOCO saw at this time.
     Ended(Instant),
 }
 
@@ -155,7 +155,20 @@ fn listen(mut wire: Wire, name: u32) -> io::Result<Said> {
 }
 
 fn read() -> Option<Held> {
-    let mut source = source();
+    // A strict snap types through GNOME alone and asks no other compositor.
+    read_from(&mut source(), || {
+        if crate::confinement::is_snap() {
+            Ok(None)
+        } else {
+            open()
+        }
+    })
+}
+
+fn read_from(
+    source: &mut Source,
+    open: impl FnOnce() -> io::Result<Option<(Wire, u32)>>,
+) -> Option<Held> {
     if let Source::Listening(said) = &*source {
         if let Some(modifiers) = *lock(said) {
             return modifiers.held();
@@ -167,17 +180,15 @@ fn read() -> Option<Held> {
         Source::Ended(at) if at.elapsed() >= RETRY_AFTER => {}
         _ => return None,
     }
-    // A strict snap types through GNOME alone and asks no other compositor.
-    let opened = if crate::confinement::is_snap() {
-        Ok(None)
-    } else {
-        open()
+    let listening = match open() {
+        Ok(Some((wire, name))) => listen(wire, name),
+        Ok(None) => {
+            *source = Source::Absent;
+            return None;
+        }
+        Err(error) => Err(error),
     };
-    let Ok(Some((wire, name))) = opened else {
-        *source = Source::Absent;
-        return None;
-    };
-    match listen(wire, name) {
+    match listening {
         Ok(said) => {
             log::info!("KWin tells VOCO which modifiers are held");
             let held = lock(&said).and_then(|modifiers| modifiers.held());
@@ -185,12 +196,13 @@ fn read() -> Option<Held> {
             held
         }
         Err(error) => {
-            log::warn!("KWin didn't say which modifiers are held: {error}");
-            // A refusal is final; a connection that failed is opened again.
-            *source = if error.kind() == io::ErrorKind::PermissionDenied {
-                Source::Absent
-            } else {
-                Source::Ended(Instant::now())
+            // Any compositor that didn't answer, or no display to ask, not only KWin.
+            log::warn!("The compositor didn't say which modifiers are held: {error}");
+            // A refusal is final, and so is no compositor to ask; a
+            // connection that failed is opened again.
+            *source = match error.kind() {
+                io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound => Source::Absent,
+                _ => Source::Ended(Instant::now()),
             };
             None
         }
@@ -341,6 +353,45 @@ mod tests {
         assert_eq!(offered(&wire), None);
         drop(wire);
         served.join().unwrap();
+    }
+
+    #[test]
+    fn a_kwin_that_did_not_answer_is_asked_again_and_one_without_the_interface_never() {
+        let failed = |kind| move || Err(io::Error::new(kind, "no answer"));
+        let never = || -> io::Result<Option<(Wire, u32)>> { panic!("asked again") };
+        let long_ago = Instant::now().checked_sub(RETRY_AFTER).unwrap();
+        // KWin was busy for longer than VOCO waits, at the first paste.
+        let mut source = Source::Unasked;
+        assert_eq!(
+            read_from(&mut source, failed(io::ErrorKind::TimedOut)),
+            None
+        );
+        // The next pastes don't wait for it again at once.
+        assert_eq!(read_from(&mut source, never), None);
+        assert!(matches!(source, Source::Ended(_)), "KWin is given up");
+        // Later it is asked again, and heard.
+        source = Source::Ended(long_ago);
+        let (mut wire, change, served) = kwin(states(&[(META, PRESSED)]));
+        wire.list_globals().unwrap();
+        let name = offered(&wire).unwrap();
+        let held = read_from(&mut source, || Ok(Some((wire, name))));
+        assert!(held.is_some_and(|held| held.other));
+        drop(change);
+        served.join().unwrap();
+        // No interface, no compositor to ask, or a refusal: that is final.
+        for refusal in [
+            None,
+            Some(io::ErrorKind::NotFound),
+            Some(io::ErrorKind::PermissionDenied),
+        ] {
+            let mut source = Source::Ended(long_ago);
+            let opened = || refusal.map_or(Ok(None), |kind| Err(io::Error::new(kind, "no")));
+            assert_eq!(read_from(&mut source, opened), None);
+            assert!(
+                matches!(source, Source::Absent),
+                "{refusal:?} is asked again"
+            );
+        }
     }
 
     #[test]

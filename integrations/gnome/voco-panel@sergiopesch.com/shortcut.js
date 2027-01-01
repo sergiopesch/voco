@@ -1,7 +1,14 @@
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
+import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {SHELL_MAJOR} from './version.js';
+
+// The key marked X on a US keyboard, where Mutter looks for X under a layout
+// without Latin letters.
+const X_KEYCODE = 53;
 
 // Holds VOCO's dictation chord, so the focused app never also acts on it, for
 // as long as VOCO keeps confirming the reservation.
@@ -20,6 +27,37 @@ export class Shortcut {
             if (this._grab && (action === this._grab.action || action === this._grab.shiftedAction))
                 this._onPressed();
         });
+        // GNOME 46 shows each key to the input method before its own shortcuts,
+        // and under a layout without Latin letters IBus types Super with a
+        // letter's key into the field: Super+X was a Cyrillic letter there, and
+        // nothing toggled. IBus is told of a Latin X instead, which it leaves
+        // alone. The press must not skip IBus: it would overtake the Insert of
+        // a paste that IBus still holds, and the app would paste nothing.
+        if (SHELL_MAJOR < 48) {
+            const shortcut = this;
+            this._injections = new InjectionManager();
+            this._injections.overrideMethod(Object.getPrototypeOf(Main.inputMethod),
+                'vfunc_filter_key_event', original => function (event) {
+                    const context = this._context;
+                    if (!context || !shortcut._isForeignSuperX(event))
+                        return original.call(this, event);
+                    const ask = context.process_key_event_async;
+                    context.process_key_event_async = (_key, ...rest) =>
+                        ask.call(context, Clutter.KEY_x, ...rest);
+                    try {
+                        return original.call(this, event);
+                    } finally {
+                        delete context.process_key_event_async;
+                    }
+                });
+        }
+    }
+
+    _isForeignSuperX(event) {
+        return event.type() === Clutter.EventType.KEY_PRESS &&
+            event.get_key_code() === X_KEYCODE && event.get_key_symbol() > 0x7f &&
+            (event.get_state() & Clutter.ModifierType.MOD4_MASK) !== 0 &&
+            !!this._grab?.accelerator.includes('<Super>');
     }
 
     // Grabs accelerator, or releases the grab for null. While VOCO dictates it
@@ -111,6 +149,7 @@ export class Shortcut {
 
     destroy() {
         this.release();
+        this._injections?.clear();
         global.display.disconnect(this._activatedId);
     }
 }

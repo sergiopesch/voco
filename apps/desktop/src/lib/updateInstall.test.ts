@@ -52,9 +52,18 @@ describe("Install update's state", () => {
     expect(canCancel(state)).toBe(false);
   });
 
-  it("says a cancelled download installed nothing", () => {
+  it("waits for dictation before the password prompt, and can still be cancelled", () => {
+    const state = run([download(3, 700, 700), { stage: "verifying", version: "2026.0.66" }, { stage: "waiting", version: "2026.0.66" }]);
+    expect(stageHeadline(state)).toBe("VOCO 2026.0.66 is ready. VOCO installs it when dictation ends.");
+    expect(stepStatuses(state)).toEqual(["done", "done", "active", "waiting"]);
+    expect(installBusy(state)).toBe(true);
+    expect(canCancel(state)).toBe(true);
+    expect(canCancel(run([{ stage: "authorizing", version: "2026.0.66" }], state))).toBe(false);
+  });
+
+  it("says a cancelled update installed nothing", () => {
     const state = run([download(3, 10, 700), { stage: "cancelled", version: "2026.0.66" }]);
-    expect(state.message).toBe("The download was cancelled. Nothing was installed.");
+    expect(state.message).toBe("The update was cancelled. Nothing was installed.");
     expect(stepStatuses(state)).toEqual(["waiting", "waiting", "waiting", "waiting"]);
   });
 

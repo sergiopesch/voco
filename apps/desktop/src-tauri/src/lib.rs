@@ -62,7 +62,11 @@ mod window_focus;
 #[cfg(target_os = "linux")]
 mod window_size;
 #[cfg(target_os = "linux")]
+mod worker_priority;
+#[cfg(target_os = "linux")]
 mod worker_sandbox;
+#[cfg(target_os = "linux")]
+mod worker_threads;
 #[cfg(target_os = "linux")]
 mod x11_keyboard;
 
@@ -591,18 +595,34 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
+    // The Turkish letters: the parser would take ı, whose capital is I, for
+    // the i key, and refuse İ without a reason.
+    let key = hotkey.rsplit('+').next().unwrap_or_default().trim();
+    if matches!(key, "ı" | "İ") {
+        return Err(format!(
+            "VOCO can't tell {key} from I in a shortcut. Choose another key."
+        ));
+    }
+    // Nor can any other character no US keyboard types be a key, nor the second
+    // decimal key of a Brazilian number pad. The parser's own message sends the
+    // person to its developers.
+    if key.chars().count() == 1 && !key.is_ascii() || key == "NumpadComma" {
+        return Err(format!(
+            "VOCO can't use {key} in a shortcut. Choose another key."
+        ));
+    }
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
-        .map_err(|error| format!("Invalid hotkey '{hotkey}': {error}"))?;
+        .map_err(|error| {
+            warn!("The parser refused a shortcut: {error}");
+            format!("VOCO doesn't know the shortcut {hotkey}. Write one like Ctrl+Alt+D.")
+        })?;
     let required_modifiers = tauri_plugin_global_shortcut::Modifiers::ALT
         | tauri_plugin_global_shortcut::Modifiers::CONTROL
         | tauri_plugin_global_shortcut::Modifiers::SUPER
         | tauri_plugin_global_shortcut::Modifiers::META;
     if !shortcut.mods.intersects(required_modifiers) {
-        return Err(
-            "Dictation hotkey must include Alt, Control, or Super in addition to the main key"
-                .to_string(),
-        );
+        return Err("A shortcut needs Alt, Ctrl or Super plus another key.".to_string());
     }
 
     Ok(())
@@ -668,7 +688,11 @@ fn restore_hotkey(
 ) -> String {
     match rebind(previous) {
         Ok(()) => error,
-        Err(rollback) => format!("{error}; restoring {previous} also failed: {rollback}"),
+        Err(rollback) => {
+            warn!("Could not go back to the shortcut {previous}: {rollback}");
+            let stop = if error.ends_with('.') { "" } else { "." };
+            format!("{error}{stop} VOCO can't use {previous} again either.")
+        }
     }
 }
 
@@ -698,6 +722,7 @@ fn reload_config_from_disk(app: tauri::AppHandle) -> Result<ConfigSnapshot, Stri
             apply_hotkey_runtime_state(&app, hotkey)
         })
     })?;
+    drop_toggle_from_the_pause(&PENDING_TOGGLE_BACKEND);
     Ok(publish_config(&app, config, "reloaded"))
 }
 
@@ -719,6 +744,7 @@ fn reset_config_to_defaults(app: tauri::AppHandle) -> Result<ConfigSnapshot, Str
         gnome_shortcut::forget();
         command_binding::forget();
     }
+    drop_toggle_from_the_pause(&PENDING_TOGGLE_BACKEND);
     Ok(publish_config(&app, config, "recovered"))
 }
 
@@ -809,6 +835,10 @@ fn persist_config_patch(
         }
         return Err(restore_after(error.to_string()));
     }
+    #[cfg(target_os = "linux")]
+    if hotkey_changed {
+        gnome_shortcut::drop_outdated(&config.hotkey);
+    }
 
     let snapshot = publish_config(app, config, "authoritative");
     if hotkey_changed && notify_hotkey_change {
@@ -897,8 +927,9 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 /// Help's Report a problem: VOCO's bug form in the person's browser, with the
 /// version, the package and the desktop filled in (problem_report.rs). The
-/// address is built here, never taken from the window.
-#[tauri::command]
+/// address is built here, never taken from the window. Off the GTK main thread,
+/// as naming the package can ask two package databases.
+#[tauri::command(async)]
 fn open_problem_report() -> Result<(), String> {
     let url = problem_report::url_for_this_installation(&current_desktop(), trace_session_label());
     process_runner::spawn_desktop_launcher(process_runner::command("xdg-open").arg(&url))
@@ -1140,7 +1171,6 @@ async fn paste_desktop_text(
         outcome: insertion::DeliveryOutcome::Uncertain,
         message: "Input task interrupted; review retained text before retrying.".into(),
         clipboard_changed: true,
-        held_back: false,
     })?
 }
 
@@ -1153,7 +1183,6 @@ async fn copy_desktop_text(text: String) -> Result<(), insertion::InsertionError
             outcome: insertion::DeliveryOutcome::Uncertain,
             message: "Copy task interrupted; check the clipboard before pasting.".into(),
             clipboard_changed: true,
-            held_back: false,
         })?
 }
 
@@ -1216,15 +1245,18 @@ fn shortcut_runtime_status(
     bridge_available: bool,
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
+    // Before the config lock, both: a companion check that isn't cached asks
+    // GNOME, and whether tray icons show is asked over the session bus and in X.
+    let desktop_binding = desktop_binding();
+    let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
         hotkey: String::new(),
         route: None,
         state: "unknown",
-        detail: "Shortcut configuration is unavailable. Start dictation from the tray.",
+        detail: "Shortcut configuration is unavailable.",
         by_hand: login_start::compositor(),
+        tray_start,
     };
-    // Before the config lock: a companion check that isn't cached asks GNOME.
-    let desktop_binding = desktop_binding();
     // Match the writer's lock order and keep config/runtime observations within
     // one committed generation. This read never registers or arms a shortcut.
     let Ok(_guard) = CONFIG_WRITE_LOCK.lock() else {
@@ -1261,6 +1293,7 @@ fn shortcut_runtime_status(
         gnome_bound: gnome_shortcut_holds(&config.hotkey),
         desktop_binding,
         compositor: login_start::compositor(),
+        tray_start,
     })
 }
 
@@ -1477,6 +1510,7 @@ fn grant_webview_permissions(app: &tauri::App) {
 // stop after a few.
 const WEB_PROCESS_RELOADS: usize = 3;
 const WEB_PROCESS_RELOAD_WINDOW: std::time::Duration = std::time::Duration::from_secs(300);
+const WINDOW_GONE: &str = "Its window keeps closing. Choose Quit VOCO in its tray or panel menu, or run pkill -x voco, then open VOCO again.";
 
 /// Whether the window may load again now, given when it last did.
 fn web_process_reload_allowed(
@@ -1541,10 +1575,7 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         if let Err(error) = tray::begin_runtime_status_session(&handle) {
                             warn!("{error}");
                         }
-                        send_notification(
-                            "VOCO stopped working",
-                            "Its window keeps closing. Quit VOCO from its menu and open it again.",
-                        );
+                        send_notification("VOCO stopped working", WINDOW_GONE);
                     }
                 });
             })
@@ -1594,14 +1625,18 @@ fn prepare_model_at_startup(app: &tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
     info!("Preparing bundled Nemotron streaming model at startup");
-    speech_stream::warmup()?;
+    speech_stream::warmup(app)?;
     info!("Bundled Nemotron streaming model ready");
-    tray::update_model_download_status(app, tray::ModelDownloadStatus::Ready);
     Ok(())
 }
 
 fn shortcut_monotonic_ms() -> i64 {
-    i64::try_from(TRACE_START.elapsed().as_millis()).unwrap_or(i64::MAX)
+    shortcut_monotonic_ms_at(Instant::now())
+}
+
+fn shortcut_monotonic_ms_at(at: Instant) -> i64 {
+    let elapsed = at.saturating_duration_since(*TRACE_START);
+    i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn shortcut_heartbeat_is_current(last: i64, now: i64) -> bool {
@@ -1681,6 +1716,19 @@ fn should_register_shortcut_fallback(session_is_wayland: bool, consuming_context
     !session_is_wayland && !consuming_context
 }
 
+/// Logs a warning that would come again at every try only when its words
+/// change; None, for a try that worked, starts anew.
+fn warn_of_change(last: &Mutex<String>, warning: Option<String>) {
+    let warning = warning.unwrap_or_default();
+    let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *last != warning {
+        if !warning.is_empty() {
+            warn!("{warning}");
+        }
+        *last = warning;
+    }
+}
+
 fn schedule_shortcut_arbitration(
     app: &tauri::AppHandle,
     snapshot: &ConfigSnapshot,
@@ -1709,13 +1757,14 @@ fn schedule_shortcut_arbitration(
             is_wayland_session(),
             IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
         );
-        let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
-        match result {
-            Ok(()) => {}
-            Err(error) => {
-                warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
-            }
-        }
+        // Tried again each second, for keys another program has let go of.
+        static REFUSED: Mutex<String> = Mutex::new(String::new());
+        let refused = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin)
+            .err()
+            .map(|error| {
+                format!("Could not arbitrate consuming shortcut and global fallback: {error}")
+            });
+        warn_of_change(&REFUSED, refused);
     });
 }
 
@@ -1917,6 +1966,15 @@ fn take_pending_toggle(pending: &Mutex<Option<String>>, locked: bool) -> Option<
     Some(backend_used)
 }
 
+/// Settings VOCO couldn't read paused dictation, and are read again or reset
+/// now. The page loads again next, and would start a dictation for a press
+/// made during the pause, however long ago.
+fn drop_toggle_from_the_pause(pending: &Mutex<Option<String>>) {
+    if let Some(backend_used) = take_pending_toggle(pending, false) {
+        trace_hotkey_event("pending_toggle_dropped_paused", Some(&backend_used));
+    }
+}
+
 fn replay_pending_toggle(app_handle: &tauri::AppHandle) {
     #[cfg(target_os = "linux")]
     let locked = desktop_session::is_locked();
@@ -1937,6 +1995,11 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 }
 
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
+    eval_press_with_backend(app_handle, backend_used, Instant::now());
+}
+
+/// A toggle whose press reached VOCO at `pressed`, which the debounce goes by.
+fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pressed: Instant) {
     trace_hotkey_event("eval_toggle_entered", Some(backend_used));
 
     // A passive listener still hears the chord on the lock screen; never start
@@ -1952,7 +2015,7 @@ fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     }
     if !shortcut_arbitration::admit_toggle(
         &LAST_TOGGLE_MS,
-        shortcut_monotonic_ms(),
+        shortcut_monotonic_ms_at(pressed),
         TOGGLE_DEBOUNCE_MS,
     ) {
         trace_hotkey_event("eval_toggle_debounced", Some(backend_used));
@@ -2062,7 +2125,8 @@ fn listen_for_plugin_shortcut(
     // held. Toggle on release so the following paste keys reach the focused app.
     let complete_on_release = cfg!(target_os = "linux");
 
-    app.global_shortcut()
+    let refused = app
+        .global_shortcut()
         .on_shortcut(shortcut, move |_app, _shortcut, event| {
             let current_version = HOTKEY_BINDING_VERSION.load(Ordering::SeqCst);
             let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
@@ -2085,8 +2149,26 @@ fn listen_for_plugin_shortcut(
             );
             eval_toggle_with_backend(&handle, "global_shortcut");
         })
-        .map_err(|e| format!("Failed to register global shortcut {chord}: {e}"))?;
-    Ok(())
+        .err()
+        .map(|error| error.to_string());
+    static REFUSED: Mutex<String> = Mutex::new(String::new());
+    let warning = refused
+        .as_ref()
+        .map(|error| format!("Could not register the global shortcut {chord}: {error}"));
+    warn_of_change(&REFUSED, warning);
+    refused.map_or(Ok(()), |error| Err(shortcut_refusal(chord, &error)))
+}
+
+/// What the person reads where the X server didn't give VOCO `chord`. The
+/// plugin passes on only its library's text, which names the key by a struct.
+fn shortcut_refusal(chord: &str, error: &str) -> String {
+    if error.starts_with("HotKey already registered") {
+        format!("Another program already uses {chord}. Choose other keys.")
+    } else if error.contains("Unable to find keycode") {
+        format!("Your keyboard layout has no key for {chord}. Choose other keys.")
+    } else {
+        format!("VOCO can't use {chord}. Choose other keys.")
+    }
 }
 
 fn sync_global_shortcut_binding(
@@ -2285,6 +2367,7 @@ fn install_socket_cleanup_signal_handler() {
                 continue;
             }
 
+            x11_keyboard::end();
             native_capture_commands::shutdown();
             crash_recovery::clean_exit();
             cleanup_socket_files();
@@ -2312,7 +2395,8 @@ pub(crate) fn command_modifier_held() -> Option<bool> {
 /// A `voco --toggle` outside the snap, from a desktop shortcut that runs it
 /// for the press and for each repeat while its key is held. Only a press
 /// toggles. One that could still be a held key's first repeat waits
-/// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs).
+/// `COMMAND_TRAIN` for the repeat that would follow it (shortcut_arbitration.rs),
+/// and still counts from when it came: evdev may have read the same press.
 fn command_toggle(app_handle: &tauri::AppHandle) {
     use shortcut_arbitration::{CommandCall, CommandCalls, COMMAND_TRAIN};
     static CALLS: Mutex<CommandCalls> = Mutex::new(CommandCalls::new());
@@ -2326,18 +2410,19 @@ fn command_toggle(app_handle: &tauri::AppHandle) {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(now);
     let (earlier, call) = calls().note(now);
-    if earlier {
-        eval_toggle_with_backend(app_handle, "socket");
+    if let Some(pressed) = earlier {
+        eval_press_with_backend(app_handle, "socket", pressed);
     }
     match call {
-        CommandCall::Press => eval_toggle_with_backend(app_handle, "socket"),
+        CommandCall::Press => eval_press_with_backend(app_handle, "socket", now),
         CommandCall::Repeat => trace_hotkey_event("socket_toggle_repeat_ignored", Some("socket")),
         CommandCall::Unsettled(serial) => {
             let app = app_handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(COMMAND_TRAIN);
-                if calls().settle(serial) {
-                    eval_toggle_with_backend(&app, "socket");
+                let settled = calls().settle(serial);
+                if let Some(pressed) = settled {
+                    eval_press_with_backend(&app, "socket", pressed);
                 }
             });
         }
@@ -2811,12 +2896,32 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
-    !panel::is_attached() && status_notifier_host_present() == Some(false)
+    !panel::is_attached() && tray_shown() == Some(false)
 }
 
-/// Without the companion or a StatusNotifier host, which stock Debian and
-/// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
-/// usual attach time, say so once and how to add one.
+#[cfg(target_os = "linux")]
+fn tray_starts_dictation() -> bool {
+    shortcut_readiness::tray_starts(panel::is_attached(), login_start::compositor(), tray_shown)
+}
+
+/// Whether the desktop shows tray icons; None when unknown.
+#[cfg(target_os = "linux")]
+fn tray_shown() -> Option<bool> {
+    shortcut_readiness::tray_shown(
+        status_notifier_host_present(),
+        is_wayland_session(),
+        x11_keyboard::shows_tray_icons,
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_starts_dictation() -> bool {
+    true
+}
+
+/// Without the companion or anything that shows tray icons, which stock Debian
+/// and Fedora GNOME both lack, VOCO has nothing in the top bar. After the
+/// panel's usual attach time, say so once and how to add one.
 #[cfg(target_os = "linux")]
 fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -2841,6 +2946,9 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
 }
 
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
+/// A watcher can own it while nothing draws its icons, and its property
+/// `IsStatusNotifierHostRegistered` doesn't tell: KDE's watcher and Ubuntu's
+/// AppIndicator extension always answer yes.
 #[cfg(target_os = "linux")]
 fn status_notifier_host_present() -> Option<bool> {
     use glib::variant::ToVariant;
@@ -2945,6 +3053,7 @@ pub fn run() -> Result<(), String> {
     if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
         warn!("Crash recovery is unavailable: {error}");
     }
+    update_install::clear_interrupted_install();
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
     confinement::note_startup();
@@ -3068,6 +3177,10 @@ pub fn run() -> Result<(), String> {
             }
             trace_hotkey_event("app_start", Some("internal"));
             #[cfg(target_os = "linux")]
+            if !is_wayland_session() {
+                std::thread::spawn(x11_keyboard::let_go_of_left_keys);
+            }
+            #[cfg(target_os = "linux")]
             {
                 let lock_app = app.handle().clone();
                 // A stop-only request: the renderer admits it for a running
@@ -3182,10 +3295,6 @@ pub fn run() -> Result<(), String> {
             let model_handle = app.handle().clone();
             std::thread::spawn(move || {
                 if let Err(error) = prepare_model_at_startup(&model_handle) {
-                    tray::update_model_download_status(
-                        &model_handle,
-                        tray::ModelDownloadStatus::Failed,
-                    );
                     error!("Selected speech model startup failed: {error}");
                 }
             });
@@ -3197,7 +3306,10 @@ pub fn run() -> Result<(), String> {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 #[cfg(target_os = "linux")]
-                portal_keys::end();
+                {
+                    x11_keyboard::end();
+                    portal_keys::end();
+                }
                 crash_recovery::clean_exit();
                 performance::shutdown();
                 native_capture_commands::shutdown();
@@ -3250,6 +3362,60 @@ mod tests {
             Some("evdev")
         );
         assert_eq!(take_pending_toggle(&pending, false), None);
+    }
+
+    #[test]
+    fn a_repair_of_the_settings_drops_the_toggle_made_while_dictation_was_paused() {
+        let pending = Mutex::new(Some("socket".to_string()));
+        drop_toggle_from_the_pause(&pending);
+        assert_eq!(take_pending_toggle(&pending, false), None);
+        // A press while the page then loads waits for it as at any start.
+        *pending.lock().unwrap() = Some("socket".to_string());
+        assert_eq!(
+            take_pending_toggle(&pending, false).as_deref(),
+            Some("socket")
+        );
+    }
+
+    /// The tray of a bar that shows X11 icons only, such as i3's: it owns the
+    /// screen's tray selection as long as this connection lasts.
+    #[cfg(target_os = "linux")]
+    fn x11_tray() -> x11rb::rust_connection::RustConnection {
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        let (bar, screen) = x11rb::connect(None).expect("the private X server");
+        let window = bar.setup().roots[screen].root;
+        let name = bar.intern_atom(false, b"_NET_SYSTEM_TRAY_S0").unwrap();
+        let selection = name.reply().unwrap().atom;
+        bar.set_selection_owner(window, selection, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        bar
+    }
+
+    /// The real server, and a session bus without a StatusNotifier host. Run
+    /// by the X11 application delivery suite.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "Needs a private X server and session bus without a tray"]
+    fn on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons() {
+        assert_eq!(status_notifier_host_present(), Some(false));
+        assert!(!tray_starts_dictation(), "no icon has a menu to open");
+        assert!(top_bar_is_empty(), "nothing shows VOCO's icon");
+        let _bar = x11_tray();
+        assert!(tray_starts_dictation(), "the X11 icon has the menu");
+        assert!(!top_bar_is_empty(), "the X11 icon is there");
+    }
+
+    #[test]
+    fn a_voco_that_must_be_quit_names_a_way_without_a_menu() {
+        // GNOME on Debian 13 and Fedora 44 shows no tray icons.
+        for text in [WINDOW_GONE, activation::UNANSWERED] {
+            assert!(
+                text.contains("or run pkill -x voco, then open VOCO again"),
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -3568,10 +3734,59 @@ mod tests {
             assert!(
                 validate_dictation_hotkey(hotkey)
                     .unwrap_err()
-                    .contains("must include Alt, Control, or Super"),
+                    .contains("needs Alt, Ctrl or Super"),
                 "unsafe hotkey was not rejected: {hotkey}"
             );
         }
+    }
+
+    #[test]
+    fn a_refused_shortcut_says_what_to_do_without_the_library_s_words() {
+        for hotkey in ["Ctrl+Foo", "Ctrl+Alt+", "D+Ctrl+X"] {
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!("VOCO doesn't know the shortcut {hotkey}. Write one like Ctrl+Alt+D.")
+            );
+        }
+        // The texts of vendor/global-hotkey.
+        for (library, said) in [
+            (
+                "HotKey already registered: HotKey { mods: Modifiers(SUPER), key: KeyX, id: 1 }",
+                "Another program already uses Super+X. Choose other keys.",
+            ),
+            (
+                "Unable to register hotkey: Unable to find keycode for key: KeyX",
+                "Your keyboard layout has no key for Super+X. Choose other keys.",
+            ),
+            (
+                "Unable to register hotkey: connection closed",
+                "VOCO can't use Super+X. Choose other keys.",
+            ),
+        ] {
+            assert_eq!(shortcut_refusal("Super+X", library), said);
+        }
+    }
+
+    #[test]
+    fn a_letter_no_us_keyboard_types_is_refused_as_the_key_alone() {
+        for hotkey in ["Ctrl+Alt+ı", "ctrl + alt + ı ", "Ctrl+Shift+İ"] {
+            assert!(
+                validate_dictation_hotkey(hotkey)
+                    .unwrap_err()
+                    .contains("from I in a shortcut"),
+                "{hotkey}"
+            );
+        }
+        for hotkey in ["Ctrl+Alt+é", "Ctrl+Alt+ß", "Ctrl+Alt+Ч", "Ctrl+NumpadComma"] {
+            let key = hotkey.rsplit('+').next().unwrap();
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!("VOCO can't use {key} in a shortcut. Choose another key.")
+            );
+        }
+        // Typed on a Turkish keyboard, a modifier's name may have ı too.
+        assert!(validate_dictation_hotkey("Alt+Shıft+D").is_ok());
+        assert!(validate_dictation_hotkey("Ctrl+Alt+I").is_ok());
     }
 
     #[test]
@@ -3630,7 +3845,7 @@ mod tests {
         };
         assert!(validate_loaded_config(&invalid)
             .unwrap_err()
-            .contains("must include Alt, Control, or Super"));
+            .contains("needs Alt, Ctrl or Super"));
 
         let valid = AppConfig {
             hotkey: "Alt+D".to_string(),
@@ -3651,10 +3866,7 @@ mod tests {
             rebound.push(hotkey.to_string());
             Err("grab refused".into())
         });
-        assert_eq!(
-            failed,
-            "save failed; restoring Alt+D also failed: grab refused"
-        );
+        assert_eq!(failed, "save failed. VOCO can't use Alt+D again either.");
         assert_eq!(rebound, ["Alt+D", "Alt+D"]);
     }
 

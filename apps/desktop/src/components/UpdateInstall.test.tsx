@@ -30,6 +30,13 @@ describe("Install update's window", () => {
     expect(markup).toContain(">Cancel<");
   });
 
+  it("says it waits for dictation, with a Cancel", () => {
+    const markup = render({ ...startingInstall("2026.0.66"), stage: "waiting", reached: "install" }, { dictating: true });
+    expect(markup).toContain("VOCO installs it when dictation ends.");
+    expect(markup).toContain(">Cancel<");
+    expect(markup).not.toContain("Keep VOCO open");
+  });
+
   it("offers no Cancel once the password prompt is up", () => {
     const markup = render({ ...startingInstall("2026.0.66"), stage: "authorizing", reached: "install" });
     expect(markup).not.toContain(">Cancel<");

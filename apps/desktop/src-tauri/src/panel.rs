@@ -402,6 +402,9 @@ fn refusal(reason: &str) -> CompanionPasteError {
         "Busy" => CompanionPasteError::NoMutation(
             "Another paste is in flight; no paste keys were sent.".into(),
         ),
+        "NoWindow" => CompanionPasteError::NoMutation(
+            "No app you can see has the keyboard, so the GNOME panel sent no paste keys.".into(),
+        ),
         _ => CompanionPasteError::NoMutation(
             "The GNOME panel refused the paste; no paste keys were sent.".into(),
         ),
@@ -573,8 +576,8 @@ fn handle(
         return Ok(Some((companion_asks_for_work(),).to_variant()));
     }
     if method == "Toggle" && toggle_admitted() {
-        // Answered whatever the press did, a repeat included: the shortcut's
-        // command falls back to `voco --toggle` only when this call fails.
+        // Answered whatever the press did, a repeat included: after any error
+        // the shortcut's command runs `voco --toggle`.
         host.shortcut_press();
         return Ok(None);
     }
@@ -1269,6 +1272,11 @@ mod tests {
                 "{reason}"
             );
         }
+        // Said as on X11, not as a reason this VOCO doesn't know.
+        assert!(matches!(
+            refusal("NoWindow"),
+            CompanionPasteError::NoMutation(message) if message.contains("No app you can see")
+        ));
         assert!(matches!(
             refusal("Disabled"),
             CompanionPasteError::Uncertain(_)

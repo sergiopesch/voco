@@ -3,9 +3,10 @@
 Every case pastes with the one production chord through fixtures/focused-paste.py
 and reads the result back from the application itself. On x11 with
 VOCO_FIXTURE_PASTE_BINARY the keys are VOCO's own, through XTEST on the private
-Xvfb, and one more case presses a modifier under VOCO's Shift. On gnome-wayland the
-applications are clients of a nested GNOME Shell, whose private probe reports
-their windows. Never run this on the owner desktop.
+Xvfb, one more case presses a modifier under VOCO's Shift, then quits VOCO
+under it, and another gives that Xvfb a tray and asks VOCO for it. On
+gnome-wayland the applications are clients of a nested GNOME Shell,
+whose private probe reports their windows. Never run this on the owner desktop.
 """
 import contextlib
 import json
@@ -38,6 +39,12 @@ assert not companion or os.path.samefile('/dev/uinput', '/dev/null')
 fixtures = Path(__file__).with_name('fixtures')
 results = []; processes = []; windows = []
 HELD_BACK_TEST = 'x11_keyboard::tests::a_modifier_pressed_under_shift_gets_no_insert_from_a_real_server'
+CAPS_LOCK_TEST = 'x11_keyboard::tests::a_shift_that_cancels_caps_lock_gets_no_insert_from_a_real_server'
+UNREAD_TEST = 'x11_keyboard::tests::what_a_real_server_tells_unasked_does_not_pile_up'
+SCREEN_TEST = 'x11_keyboard::tests::only_a_window_under_the_pointer_gets_the_screens_keys_from_a_real_server'
+QUIT_TEST = 'x11_keyboard::tests::an_exit_during_a_paste_leaves_no_key_down_on_a_real_server'
+KILL_TEST = 'x11_keyboard::tests::a_kill_during_a_paste_leaves_no_key_down_on_a_real_server'
+TRAY_TEST = 'tests::on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons'
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -53,6 +60,12 @@ def paste(text):
 def key(*keys):
     """Test-only keys that read the result back; delivery never sends these."""
     subprocess.run(['xdotool', 'key', '--clearmodifiers', *keys], env=keyboard, check=True, timeout=5)
+
+
+def keyboard_option(option):
+    """The US layout of the private Xvfb, with this option of setxkbmap's or none."""
+    subprocess.run(['/usr/bin/python3', str(fixtures/'x11-keyboard-layout.py'), 'set', 'us', '', option], env=keyboard, check=True, timeout=5,
+                   stderr=subprocess.DEVNULL)
 
 
 def wait_for(read, expected, what, timeout=10):
@@ -160,8 +173,18 @@ def toolkit(kind):
     wait_for(ask, {'focus': 'document', 'entry': 'Hello Linux.', 'document': 'Another field.'}, 'Second field')
 
 
+def real_server(test):
+    """Runs one of the library's tests on the private Xvfb."""
+    ran = subprocess.run([os.environ['VOCO_FIXTURE_PASTE_BINARY'], '--ignored', '--exact', test],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+    # libtest also exits 0 when its filter matches nothing.
+    assert ran.returncode == 0 and 'test result: ok. 1 passed' in ran.stdout, ran.stdout + ran.stderr
+
+
 def modifier_under_shift():
-    """A modifier that goes down under VOCO's Shift gets no Insert, and the words land once it is up."""
+    """A modifier that goes down under VOCO's Shift gets no Insert, and the words land once it is up.
+    So does a Shift that is none, as the keyboard option makes it while Caps Lock is on. A VOCO that
+    quits with its Shift down ends that paste first, and one that is killed repeats none."""
     fixture = launch('gtk3', ['/usr/bin/python3', str(fixtures/'delivery-native.py'), 'gtk3'], stdout=subprocess.PIPE)
     def ask(command='read'):
         fixture.stdin.write(command.encode() + b'\n')
@@ -174,14 +197,23 @@ def modifier_under_shift():
     for selection in ('clipboard', 'primary'):
         subprocess.run(['xclip', '-selection', selection, '-in'], input=b'never typed', stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, check=True, timeout=5)
-    held = subprocess.run([os.environ['VOCO_FIXTURE_PASTE_BINARY'], '--ignored', '--exact', HELD_BACK_TEST],
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
-    # libtest also exits 0 when its filter matches nothing.
-    assert held.returncode == 0 and 'test result: ok. 1 passed' in held.stdout, held.stdout + held.stderr
+    real_server(HELD_BACK_TEST)
+    real_server(UNREAD_TEST)
+    real_server(SCREEN_TEST)
     time.sleep(.3)
     assert ask() == empty, 'A key reached the field though VOCO held its paste back'
     paste('Typed once.')
     wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.', 'document': ''}, 'The words after the modifier came up')
+    keyboard_option('shift:both_capslock_cancel')
+    real_server(CAPS_LOCK_TEST)
+    wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.' * 2, 'document': ''}, 'The paste after Shift canceled Caps Lock')
+    keyboard_option('')
+    real_server(QUIT_TEST)
+    wait_for(ask, {'focus': 'entry', 'entry': 'Typed once.' * 3, 'document': ''}, 'The paste VOCO quit in')
+    real_server(KILL_TEST)
+    time.sleep(.6)  # Longer than the keyboard's repeat delay.
+    killed = {'focus': 'entry', 'entry': 'Typed once.' * 5, 'document': ''}
+    assert ask() == killed, 'A VOCO killed during its paste, two of three times after Insert, repeated or lost it'
 
 
 def text_editor():
@@ -311,6 +343,7 @@ try:
         trial(f'{kind} native fields', lambda kind=kind: toolkit(kind))
     if not wayland:
         trial("A modifier pressed under VOCO's Shift", modifier_under_shift, 'VOCO_FIXTURE_PASTE_BINARY')
+        trial('A tray of X11 icons', lambda: real_server(TRAY_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
     trial('GNOME Text Editor', text_editor)
     trial('GNOME Terminal / Bash', lambda: bash('VOCO-bash-fixture', gnome_terminal('VOCO-bash-fixture')))
     trial('GNOME Terminal / nano', lambda: nano('VOCO-nano-fixture', gnome_terminal('VOCO-nano-fixture')))

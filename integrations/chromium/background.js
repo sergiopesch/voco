@@ -10,6 +10,8 @@ function disconnect() {
   for (const tabId of new Set([...tabs.keys(), ...pendingTabs.keys()])) {
     chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
     clearBadge(tabId);
+    // The host exits at once when VOCO isn't running, so an attempt to turn a tab on ends here.
+    if (pendingTabs.has(tabId)) chrome.action.setTitle({tabId, title: 'Start VOCO, then click again'}).catch(() => {});
   }
   tabs.clear(); routes.clear(); pendingTabs.clear();
 }
@@ -73,7 +75,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (!ready || !native || sender.frameId !== 0 || sender.tab?.incognito || !sender.documentId || tabs.get(sender.tab?.id) !== message.documentId || message.protocol !== 1) return;
   if (!/^[a-f0-9]{48}$/.test(message.token || '') || !/^[a-f0-9]{48}$/.test(message.documentId || '')) return;
   if (message.type === 'trigger') {
-    for (const [token, route] of routes) if (Date.now() - route.created > 660_000) routes.delete(token);
+    // Longer than a field session can last after its trigger.
+    for (const [token, route] of routes) if (Date.now() - route.created > 720_000) routes.delete(token);
     if (routes.size >= 1000) return;
     routes.set(message.token, {created: Date.now(), tabId: sender.tab.id, browserDocumentId: sender.documentId, documentId: message.documentId});
     native.postMessage({protocol: 1, type: 'trigger', token: message.token, documentId: message.documentId, mode: 'dictation'});
@@ -98,9 +101,19 @@ function invalidateTab(tabId) {
   }
 }
 chrome.tabs.onRemoved.addListener(invalidateTab);
-chrome.tabs.onUpdated.addListener((tabId, change) => {
-  if ((tabs.has(tabId) || pendingTabs.has(tabId)) && (change.status === 'loading' || typeof change.url === 'string')) {
-    chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
-    invalidateTab(tabId);
-  }
+chrome.tabs.onUpdated.addListener(async (tabId, change) => {
+  if (change.status !== 'loading' && typeof change.url !== 'string') return;
+  const armed = tabs.get(tabId);
+  if (armed) {
+    // Chromium reports a new history entry, a new hash and a navigating frame just as it reports
+    // a page that was left, so ask the page. One restored by Back keeps its ID but is not armed.
+    const page = await Promise.race([
+      chrome.tabs.sendMessage(tabId, {type: 'ping'}, {frameId: 0}).catch(() => null),
+      new Promise(resolve => setTimeout(resolve, 1000)),
+    ]);
+    // A late answer must not clear a newer authorization.
+    if (tabs.get(tabId) !== armed || (page?.documentId === armed && page.armed)) return;
+  } else if (!pendingTabs.has(tabId)) return;
+  chrome.tabs.sendMessage(tabId, {type: 'disarm'}).catch(() => {});
+  invalidateTab(tabId);
 });

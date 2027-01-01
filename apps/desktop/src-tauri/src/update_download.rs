@@ -160,6 +160,20 @@ pub fn clear(folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Remove what an install left behind when Quit, a crash or the end of the
+/// session interrupted it. Makes no folder where none is, and follows no link
+/// in its place.
+pub fn clear_interrupted(state_home: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let folder = state_home.join("voco").join("update");
+    match std::fs::symlink_metadata(&folder) {
+        // SAFETY: getuid has no preconditions.
+        Ok(info) if info.is_dir() && info.uid() == unsafe { libc::getuid() } => clear(&folder),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// Download `url` into `target`, which must not exist, at most `limit` bytes.
 /// `progress` hears about the bytes received, about ten times a second.
 pub fn fetch(
@@ -593,5 +607,26 @@ mod tests {
             std::fs::metadata(&folder).unwrap().permissions().mode() & 0o777,
             0o700
         );
+    }
+
+    #[test]
+    fn an_interrupted_installs_download_is_removed_at_the_next_start() {
+        let dir = Dir::new();
+        // Install update never ran here: nothing to clear, and no folder made.
+        clear_interrupted(&dir.0).unwrap();
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0);
+        let folder = folder(&dir.0).unwrap();
+        std::fs::write(folder.join("voco_checksums.txt"), b"x").unwrap();
+        std::fs::write(folder.join("voco_2026.0.66_amd64.deb"), b"partial").unwrap();
+        clear_interrupted(&dir.0).unwrap();
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        // A link in the folder's place is not VOCO's: what it leads to stays.
+        let elsewhere = dir.0.join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("mine"), b"x").unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        clear_interrupted(&dir.0).unwrap();
+        assert!(elsewhere.join("mine").exists());
     }
 }

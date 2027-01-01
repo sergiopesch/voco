@@ -65,7 +65,7 @@ system and GNOME version it ran on.
 | --- | --- | --- |
 | Source and package checks | Unit tests; the package scripts' tests; the installer's APT and DNF steps against stand-in package managers; the package verifiers | Hosted CI on Ubuntu 24.04, for every change. For each release, both verifiers run on the signing computer, the RPM's against the Debian package. |
 | Dependencies and speech runtime | VOCO's package dependencies, installed by the system's own package names, then the speech runtime, IBus and worker protocol tests and the Nemotron accuracy baseline on that system's Python | Hosted CI, in Debian 13 and Fedora 44 containers, for every change. No package is built or installed there. |
-| Isolated desktop sessions | The app, the GNOME companion and real apps in private Xvfb, headless Weston and GNOME Shell sessions, with synthetic audio | Hosted CI, for every change: nested GNOME 46 on Ubuntu 24.04, the companion on headless GNOME 50 on Ubuntu 26.04 and GNOME 51 in a Fedora 45 container, and the snap's portal code on GNOME 50. The companion's harness also runs GNOME 48 nested on a computer that has it. |
+| Isolated desktop sessions | The app, the GNOME companion and real apps in private Xvfb, headless Weston and GNOME Shell sessions, with synthetic audio | Hosted CI, for every change: the desktop suites on nested GNOME 46 on Ubuntu 24.04, the companion on headless GNOME 46, on GNOME 50 on Ubuntu 26.04 and on GNOME 51 in a Fedora 45 container, and the snap's portal code on GNOME 50. The companion's harness also runs GNOME 48 on a computer that has it. |
 | Native installation | Installing the package with APT or DNF, then `voco --check-desktop-input`. On Fedora 44 also the speech worker and removal, with SELinux enforcing; none of these steps raises a denial. | For each release, the Debian package on the signing computer and the RPM on Fedora 44 |
 | Physical audio and real sessions | The [manual acceptance](../testing/README.md#manual-acceptance) check: a physical microphone, dictation into real apps, the tray or the panel | A Linux desktop, before each release |
 
@@ -164,7 +164,9 @@ companion presses the paste keys instead, from a keyboard of its own inside GNOM
 Shell. From version 17 it asks VOCO for its work, so a confined VOCO, which can
 answer GNOME Shell but not call it, can use it too; with an older companion, VOCO
 keeps using its own keyboard. The companion sends the same Shift+Insert, takes
-work only from VOCO and sends nothing while a modifier is held. GNOME turns it off at the lock
+work only from VOCO and sends nothing while a modifier is held, or while no app
+and no text field of GNOME's own would get the keys; VOCO then keeps the words
+for the next window. GNOME turns it off at the lock
 screen, so it can't type there. VOCO still needs access to `/dev/uinput`, which
 setup checks, because its own keyboard types whenever the companion isn't
 attached.
@@ -246,6 +248,13 @@ and GNOME's keyboard shortcuts do, leaves the focused app seeing Alt pressed and
 released alone, so Firefox, Thunderbird, LibreOffice and VS Code open their menu
 bar and it takes the pastes that follow. A lone Super opens nothing in an app.
 
+GNOME 46 shows each key to the input method before its own shortcuts. Under a
+layout without Latin letters, such as Russian or Greek, that types Super+X into
+the focused field instead of running GNOME's shortcut. The companion shows the
+input method a Latin X there, which it leaves alone. Without it, as in the snap on Ubuntu
+24.04, a Super shortcut with a letter does nothing while a field has the keyboard
+in such a layout; Alt+D does. GNOME 48 and later have no such fault.
+
 | Desktop | How the shortcut reaches VOCO |
 | --- | --- |
 | GNOME 46, 48, 50 or 51 on Wayland, [companion](../../integrations/gnome/README.md) attached | Shell grabs Super+X, Alt+D or Alt+Shift+D, so the focused app never sees it. |
@@ -261,9 +270,9 @@ When VOCO can read no keyboard and no companion or input source takes the
 chord, the shortcut does nothing: shortly after VOCO starts it notifies "Your
 shortcut can't reach VOCO yet" once, with the same fix. Outside GNOME that
 stops once a key you bound to `voco --toggle` has toggled VOCO. VOCO can't
-see which key you bound, so its popover and Settings then show no keys for
-the shortcut. Sway and Hyprland have no keyboard settings, so there setup,
-the notice and Settings give the
+see which key you bound, so it shows no keys for the shortcut and says to
+press the key you bind to `voco --toggle`. Sway and Hyprland have no keyboard
+settings, so there setup, the notice and Settings give the
 [lines to add to the compositor's configuration](../install.md#wayland-compositor-shortcuts)
 instead.
 
@@ -272,7 +281,9 @@ instead.
 VOCO, doesn't report whether recording started, and exits 1 with "Could not
 reach VOCO's private control socket" when VOCO isn't running. A desktop runs
 the command again for each repeat while the key is held; VOCO takes those
-for what they are, so one press toggles once however long you hold it. A press
+for what they are, so one press toggles once however long you hold it, unless
+your keyboard is set to repeat fewer than ten times a second or to wait 2
+seconds or more before it does. A press
 within 2 seconds of the last takes effect 150 ms later, the time VOCO needs to
 tell it from a repeat. Where VOCO can read neither the keyboards nor the GNOME
 panel, a paste waits until 400 ms after the last run of the command, so a
@@ -303,6 +314,12 @@ Passive evdev reads keyboards under `/dev/input`, which usually takes the
 passwords included, so prefer the GNOME companion, a `voco --toggle` binding or
 the IBus input source. VOCO finds keyboards as they appear, through inotify or
 polling, and keeps watching when none is readable at startup.
+
+These are keys, not letters: VOCO watches the ones that type X and D on a QWERTY
+keyboard, the same on AZERTY and QWERTZ. On Dvorak and BÉPO both letters are on
+other keys, and on Colemak and Workman D is. There use the companion, or save a
+shortcut other than the three presets, which VOCO doesn't watch, and bind it to
+`voco --toggle`.
 
 ## Known limits
 

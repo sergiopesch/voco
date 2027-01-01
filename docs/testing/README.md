@@ -44,9 +44,14 @@ A release build fails to compile without the `custom-protocol` feature, which CI
 and `scripts/build-desktop.sh` turn on. `python3 scripts/verify-glib-backport.py`
 checks that `vendor/glib` is the upstream release plus one upstream fix and that
 the app resolves only that copy; `scripts/test-glib-variant.py --output NEW-DIR`
-tests it with release optimization. Both work offline, from crates Cargo has
-fetched. `npm run test:native-capture-callbacks` compiles VOCO's C capture code
-against libpulse, with `CC` or `cc`, and runs its callbacks with no audio server.
+tests it with release optimization. `cargo test` runs no test of the vendored
+crates, so `python3 scripts/test-shortcut-actor.py` runs those of
+`vendor/global-hotkey`: the X11 shortcut actor and how it finds a shortcut's key
+in a keyboard layout. It leaves out the crate's examples with their windowing
+libraries, takes only versions the app's `Cargo.lock` has and needs no display.
+All three work offline, from crates Cargo has fetched.
+`npm run test:native-capture-callbacks` compiles VOCO's C capture code against
+libpulse, with `CC` or `cc`, and runs its callbacks with no audio server.
 
 ## Renderer suites
 
@@ -59,10 +64,10 @@ microphone, clipboard and native call mocked; none opens a microphone.
 | --- | --- |
 | `npm run test:dictation-renderer` | Recording into native and browser fields, progressive paste, Stop, cancellation and paste failures, including five minutes of simulated audio in 100 ms packets with a paste failure at two minutes |
 | `npm run test:microphone-renderer` | Microphone permission, device discovery, retries and the level preview |
-| `npm run test:native-capture-renderer` | Native source selection and capture-failure recovery; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
+| `npm run test:native-capture-renderer` | Native source selection, capture-failure recovery, and Review from the menus, Help, the popover and setup; with `VOCO_RENDERER_SUITE=onboarding`, the setup voice test |
 | `npm run test:english-spelling-renderer` | The English spelling choice in setup and Settings, and the voice test's sentence |
 | `npm run test:my-words-renderer` | My words in Settings: entries, the rules checked before saving, a full list, and Say it with its taught versions |
-| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping |
+| `npm run test:setup-words-renderer` | Setup's My words step: the account's name, Say it, everyday words and skipping; and its last screen, with Done after a dictation, a microphone that failed and a save that failed |
 | `npm run test:update-checks-renderer` | The startup update check's switch, Check for updates and Install update; the Shortcut page, with the snap's shortcut and what **Record keys** keeps while the desktop check changes; the start at login switch; and Report a problem |
 | `npm run test:brand-motion` | The setup, popover, settings and Review surfaces with synthetic state, as [Branding](../branding.md#check-the-presentation) describes |
 | `npm run test:chromium-exact-field` | The extension's scripts against a mock `chrome` API, then the extension in Chromium with a local page; the [Chromium extension](../../integrations/chromium/README.md#files-and-tests) README covers `--native`, which adds the real host |
@@ -108,7 +113,7 @@ against `MODEL-IDENTITY.json` and `NATIVE-BUILD.json`. `--full-application`
 runs in a private X11 session with a PulseAudio fixture. The fixture's source
 carries a PipeWire serial, as every source of PipeWire's PulseAudio service
 does, so VOCO's own recorder captures, and each case fails if another did. It
-has fifteen cases:
+has sixteen cases:
 - **`delivery`:** one field keeps focus and gets the words exactly once.
 - **`focus-switch`:** focus moves mid-recording, and each field keeps only what
   was pasted while it had focus.
@@ -116,7 +121,10 @@ has fifteen cases:
 - **`lock`:** a fake logind on a private system bus (`fixtures/fake-logind.py`)
   serves the session, locked when VOCO starts. The shortcut starts nothing until
   it unlocks. A lock then stops a running dictation, the clip reaches no field,
-  and after unlocking a dictation delivers as in `delivery`.
+  and after unlocking a dictation delivers as in `delivery`. On the same bus a
+  stand-in for RealtimeKit (`fixtures/fake-realtimekit.py`) must be asked for a
+  higher priority for each of the speech worker's threads that recognize, and
+  for no other.
 - **`screensaver`:** a stand-in for xfce4-screensaver
   (`fixtures/fake-screensaver.py`), which locks Xfce without telling logind,
   takes its name on the session bus after VOCO started, already active. The
@@ -147,16 +155,23 @@ has fifteen cases:
   a stand-in (`fixtures/x11-modifier-grab.py`) keeps the Super key as GNOME's
   window manager does on X11, replaying the keys pressed under it. Super+X
   must still start and stop the dictation through VOCO's own grab, and no `x`
-  may reach the field. The press that stops it comes with Shift down, as one
-  that lands during a paste does; otherwise it delivers as in `delivery`.
+  may reach the field. The window in front closes while the press that starts
+  it is down, as VOCO's popover does. The press that stops it comes with Shift
+  down, as one that lands during a paste does; otherwise it delivers as in
+  `delivery`.
 - **`default-microphone`:** no source carries a PipeWire serial, as with
   PulseAudio itself, so VOCO must leave the recording to its window. The sound
   server lists a silent microphone before the clip's, the clip's is the system
   default, and no microphone is chosen in VOCO. The window's capture must
   record from the system default, found by its
   label, and the stream VOCO opened first, so that WebKit names its
-  microphones, must be gone: one stream is left. Otherwise it delivers as in
-  `delivery`.
+  microphones, must be gone: one stream is left. The clip plays twice, the
+  first time with the keyboard at VOCO's hidden window, as when the window in
+  front closes. That window must stay mapped while it records, nothing may be
+  pasted into it, and its words must reach the field with the second
+  playback's, each once. In a last dictation, of nothing, the hidden window
+  must give the keyboard back once the dictation ends. Otherwise it delivers
+  as in `delivery`.
 - **`recognition-failure`:** the speech worker stops answering once the first
   words are in the field, and recognition falls three seconds behind. VOCO
   must type the rest of what it had recognized, end the dictation by itself
@@ -167,21 +182,42 @@ has fifteen cases:
   desktop shortcut runs it for a key held a second and a half, at GNOME's
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
-  apart must start and stop a dictation.
+  apart must start and stop a dictation. In the next dictation the harness gives
+  VOCO's hidden window the keyboard: the window must give it back while the
+  dictation goes on. The harness then keeps the keyboard in a window off the
+  screen, as a window manager does with no window to give it to: the clip's
+  words must wait there, and reach the field once it has the keyboard. So must
+  those of a dictation that starts while that window has it, and of one during
+  which a window of the desktop's type gets it, as the one with the icons does.
+- **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
+  Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
+  second layout, switched to and back, then Dvorak and Russian after it
+  (`fixtures/x11-keyboard-layout.py`, which also presses the keys by their
+  numbers, in the layout in use). The shortcut must be the key that types `d`
+  in the layout in use and no other, and under Russian, which has no `d`, the
+  key marked D on a US keyboard. Before each press, every top-level window must
+  have the grab on that key too, since GNOME delivers the shortcut through those
+  alone. Last, a stand-in for a desktop's own shortcut leaves that key half a
+  second after the layout changed, and VOCO's must still move there. It dictates
+  nothing.
 - **`launcher`:** VOCO starts as GIO launches its desktop entry, which names
   `VOCO.desktop` and the process it started. VOCO must open the Ready popover by
-  itself once it's ready, with no second launch. The harness then tells the
-  popover it has the hidden window's size, as a window manager's answer to
-  VOCO's move does, and the popover must go on telling the X server its own
-  size and no other. Settings, opened from that popover while the harness
-  sends such answers with the popover's size, must keep its own size, stand in
-  the middle of its work area, and accept its minimum size again a second
-  later.
+  itself once it's ready, with no second launch. Escape must hide it, and the
+  hidden window must give the keyboard back then and each time the harness
+  gives it the keyboard again, until the harness insists, and once more a
+  little later. Mapped again, it must ask to be left out of the taskbar and the
+  pager. After a second launch the harness tells the popover it has the hidden
+  window's size, as a window manager's answer to VOCO's move does, and the
+  popover must go on telling the X server its own size and no other. Settings,
+  opened from that popover while the harness sends such answers with the
+  popover's size, must keep its own size, stand in the middle of its work area,
+  and accept its minimum size again a second later.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
-fails every dictation case; the two launch cases don't dictate.
+fails every dictation case; `layout-change` and the two launch cases don't
+dictate.
 `--browser-application` runs a short recording and, with
 `VOCO_BROWSER_LONG_CAPTURE=1`, a long one.
 
@@ -276,7 +312,9 @@ order: dictation without GNOME's permission opens no session and types
 nothing; Allow typing shows GNOME's dialog once; each dictation restores the
 permission without a dialog and closes its session when it ends; the
 remote-access icon's Stop stops the dictation, and the next paste sends no
-key; a session no dictation reports needing closes by itself; VOCO's shortcut
+key; a session no dictation reports needing closes by itself; the portal takes
+VOCO's request for a higher priority and can only miss RealtimeKit or the snap's
+process, which the suite doesn't have: the grant itself needs a real snap; VOCO's shortcut
 joins GNOME's keyboard shortcuts with no dialog, as GNOME's own schema reads
 it, Super+X then toggles and never reaches the field, and a paste while the
 chord is down goes out within 250 ms of Super coming up, by GNOME's keyboard
@@ -396,7 +434,7 @@ requests into it, on Ubuntu 24.04 unless the table says otherwise. Evidence arti
 | Code Guide | The [Inside VOCO](../guide/README.md) guide's server, catalog and lesson tests | None |
 | RustSec Audit | `cargo audit` with cargo-audit 0.23.0 | None |
 | Frontend Checks | `verify:devops`, `verify:security`, `check`, `lint` and `npm test`; the installer suites again in a German locale, where Bash writes times with a decimal comma; the spelling table against the pinned VarCon file and the everyday words against the pinned 12dicts files; the renderer suites, the panel model and the exact-field suite; the GNOME companion; both delivery suites on `x11`; the IBus engine, native desktop and native Wayland suites; the frontend build, and desktop entry and AppStream validation | `native-desktop-evidence` |
-| Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, VOCO's keyboard typing in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
+| Rust Check & Test | The TLA+ models with TLC, `cargo fmt`, Clippy, the glib checks, `cargo test`, the vendored shortcut actor's unit tests, VOCO's keyboard typing in a real Sway (`scripts/test-sway-keyboard.sh`), the C callbacks and native capture latency; then it provisions the runtime and runs the speech baseline and the worker protocol | `speech-regression-evidence` |
 | Application | The release build of `voco` and `voco-browser-host` with the runtime, then the tray bridge on GNOME, `--full-application`, both delivery suites on `gnome-wayland` through the release build's production paste and the uinput bridge, the applications suite through the GNOME companion, the Wayland lifecycle, `--browser-application` and `--browser-toolbar` | `application-evidence` |
 | GNOME 50 Companion | On `ubuntu-26.04`, the companion regression headless on GNOME Shell 50 | `gnome50-panel-evidence` |
 | GNOME 51 Companion | The same regression on GNOME Shell 51, built from a digest-pinned Fedora 45 image and run in rootless Podman | `gnome51-panel-evidence` |

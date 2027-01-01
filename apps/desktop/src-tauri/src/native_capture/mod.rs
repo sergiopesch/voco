@@ -346,6 +346,13 @@ impl<B: CaptureBackend> Worker<B> {
                 .ok_or("Native worker state missing")?
                 .status();
             if !status.stopped || session.delivery.acknowledged() != status.blocks {
+                // Nobody drained this one for a whole lease, so nobody will
+                // acknowledge the rest: kept, it would refuse every later one.
+                if status.stopped && session.failure.is_some() {
+                    let abandoned = session.identity.clone();
+                    self.handle(Request::Cancel(abandoned))?;
+                    return Ok(());
+                }
                 return Err("Previous native capture is not fully stopped and acknowledged".into());
             }
             if !session.receipt(&status).health.healthy {

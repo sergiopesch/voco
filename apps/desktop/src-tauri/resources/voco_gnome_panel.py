@@ -11,7 +11,7 @@ OLD_UUID = 'voco-panel@voco.local'
 # The companion's version-name, which extensions.gnome.org keeps; it replaces
 # version with its own upload number. Bump both with behavior changes that
 # require reloading the running Shell companion.
-COMPANION_VERSION = 26
+COMPANION_VERSION = 27
 PACKAGE = Path('/usr/share/gnome-shell/extensions') / UUID
 # Every runtime file of the companion, as packaged; scripts/test-panel-setup.py
 # compares it with the source directory and the Debian file map.
@@ -84,6 +84,18 @@ def enabled_with_companion(enabled):
     return kept if UUID in kept else [*kept, UUID]
 
 
+def disabled_without_companion(disabled):
+    """GNOME's disabled extensions without this companion: every other entry, in its order."""
+    return [uuid for uuid in disabled if uuid != UUID]
+
+
+# A policy that locks GNOME's disabled list with the companion on it. Shell's
+# EnableExtension, which the Extensions app's switch calls too, answers true
+# there and changes nothing, so no setup loads the panel.
+KEPT_OFF = ('Your desktop policy keeps the VOCO panel turned off, so neither VOCO nor the '
+            'Extensions app can turn it on. Contact your administrator.')
+
+
 def check(enable=False):
     # Query the running shell, not a potentially different installed shell version.
     import gi
@@ -104,13 +116,19 @@ def check(enable=False):
     info = {key: value.unpack() if isinstance(value, GLib.Variant) else value for key, value in info.items()}
     settings = Gio.Settings.new('org.gnome.shell')
     enabled = list(settings.get_strv('enabled-extensions'))
+    # Shell loads no UUID on this list, whatever the enabled one says, and
+    # `gnome-extensions disable` and the Extensions app's switch put it there.
+    # Reported as enabled, a companion on it would await a sign-in forever.
+    disabled = list(settings.get_strv('disabled-extensions'))
     installed = all((PACKAGE / name).is_file() for name in FILES)
-    status = classify(version, installed, info, UUID in enabled,
+    status = classify(version, installed, info, UUID in enabled and UUID not in disabled,
                       settings.get_boolean('disable-user-extensions'),
                       other_user_copy(GLib.get_user_data_dir()))
     if enable and status['canEnable']:
         if not settings.is_writable('enabled-extensions'):
             return result('blocked', 'Your desktop policy prevents enabling extensions. Contact your administrator.')
+        if UUID in disabled and not settings.is_writable('disabled-extensions'):
+            return result('blocked', KEPT_OFF)
         if info:
             if not call('org.gnome.Shell.Extensions', 'EnableExtension', GLib.Variant('(s)', (UUID,))):
                 return result('error', 'GNOME could not enable the panel. Check VOCO in Extensions.')
@@ -128,8 +146,12 @@ def check(enable=False):
                 if current['status'] in ('active', 'error', 'blocked', 'restart'):
                     return current
             return result('pending', 'Panel activation requested. Check again in a moment.')
-        # Only this extension is added. A newly installed system extension is
+        # Only this extension is added, and only it leaves the disabled list,
+        # which Shell's EnableExtension clears for a UUID it has found and
+        # refuses for one it hasn't. A newly installed system extension is
         # discovered at next login; never restart Shell or change the global switch.
+        if UUID in disabled and not settings.set_strv('disabled-extensions', disabled_without_companion(disabled)):
+            return result('error', 'GNOME could not save panel activation. Check again in Extensions.')
         if not settings.set_strv('enabled-extensions', enabled_with_companion(enabled)):
             return result('error', 'GNOME could not save panel activation. Check again in Extensions.')
         Gio.Settings.sync()
@@ -141,7 +163,7 @@ def main():
     try:
         status = check('--enable' in sys.argv[1:])
     except Exception:
-        status = result('unavailable', 'Panel status is unavailable. Open Extensions to check VOCO, or use the tray menu.')
+        status = result('unavailable', 'Panel status is unavailable. Open Extensions to check VOCO. The shortcut that starts a dictation also stops it, and VOCO opens from the app menu.')
     print(json.dumps(status))
 
 

@@ -488,6 +488,80 @@ class SessionControlHotkeyTests(unittest.TestCase):
             coordinator.poll_trigger(*poll)
             self.assertFalse(coordinator.consume_shortcut(engine, capital, shifted))
 
+    @staticmethod
+    def keyboard(coordinator):
+        """Sends keys as IBus does: the keysym, the evdev code and the state."""
+        engine = FakeEngine()
+        engine.coordinator = coordinator
+        coordinator.activate_engine(engine)
+        return lambda *event: VocoEngine.do_process_key_event(engine, *event)
+
+    def test_a_non_latin_layout_takes_the_shortcut_on_its_latin_key(self) -> None:
+        mod4 = int(IBus.ModifierType.MOD4_MASK)
+        shifted = mod4 | int(IBus.ModifierType.SHIFT_MASK)
+        devanagari_anusvara = 0x1000902
+        # What the X key, evdev code 45, types on each of these layouts.
+        for name in ("Cyrillic_che", "Greek_chi", "hebrew_samech", "Arabic_hamza", devanagari_anusvara):
+            with self.subTest(types=name):
+                coordinator = VocoCoordinator()
+                send = self.keyboard(coordinator)
+                key = name if isinstance(name, int) else IBus.keyval_from_name(name)
+                self.assertTrue(coordinator.poll_trigger("Super+X")["armed"])
+                # Another modifier, another key, or a client that names no key.
+                for keycode, state in ((45, shifted), (45, 0), (44, mod4), (0, mod4)):
+                    self.assertFalse(send(key, keycode, state))
+                # The press, its repeat and its release: one trigger.
+                for state in (mod4, mod4, mod4 | int(IBus.ModifierType.RELEASE_MASK)):
+                    self.assertTrue(send(key, 45, state))
+                self.assertIsNotNone(coordinator.poll_trigger("Super+X")["trigger"])
+                self.assertIsNone(coordinator.poll_trigger("Super+X")["trigger"])
+        # Under VOCO's own Shift while it dictates.
+        coordinator = VocoCoordinator()
+        send = self.keyboard(coordinator)
+        coordinator.poll_trigger("Super+X", True)
+        self.assertTrue(send(IBus.keyval_from_name("Cyrillic_CHE"), 45, shifted))
+
+    def test_a_latin_layout_names_the_shortcuts_key_itself(self) -> None:
+        coordinator = VocoCoordinator()
+        send = self.keyboard(coordinator)
+        coordinator.poll_trigger("Super+X")
+        mod4 = int(IBus.ModifierType.MOD4_MASK)
+        # The key a US keyboard has X on, on Dvorak and Turkish F, and keys
+        # that type no letter.
+        for name in ("q", "odiaeresis", "semicolon", "dead_acute", "F8"):
+            with self.subTest(types=name):
+                self.assertFalse(send(IBus.keyval_from_name(name), 45, mod4))
+        # Dvorak types its x where a US keyboard has B.
+        self.assertTrue(send(IBus.keyval_from_name("x"), 48, mod4))
+
+    def test_a_number_pad_key_is_the_shortcuts_key_whatever_it_types(self) -> None:
+        control = int(IBus.ModifierType.CONTROL_MASK)
+        # Num Lock on, off, and what other layouts have there.
+        for name, keycode, types in (
+            ("Numpad7", 71, ("KP_7", "KP_Home", "Arabic_7")),
+            ("NumpadDecimal", 83, ("KP_Decimal", "KP_Delete", "KP_Separator")),
+            ("NumpadEnter", 96, ("KP_Enter",)),
+            ("NumpadDivide", 98, ("KP_Divide",)),
+        ):
+            for key in types:
+                with self.subTest(shortcut=name, types=key):
+                    coordinator = VocoCoordinator()
+                    send = self.keyboard(coordinator)
+                    coordinator.poll_trigger(f"Ctrl+{name}")
+                    self.assertTrue(send(IBus.keyval_from_name(key), keycode, control))
+        coordinator = VocoCoordinator()
+        send = self.keyboard(coordinator)
+        coordinator.poll_trigger("Ctrl+Numpad7", True)
+        # Another key of the pad, and the main 7.
+        self.assertFalse(send(IBus.keyval_from_name("KP_8"), 72, control))
+        self.assertFalse(send(IBus.keyval_from_name("7"), 8, control))
+        # Under VOCO's own Shift, and repeated once that is up: one press.
+        shifted = control | int(IBus.ModifierType.SHIFT_MASK)
+        self.assertTrue(send(IBus.keyval_from_name("KP_Home"), 71, shifted))
+        self.assertIsNotNone(coordinator.poll_trigger("Ctrl+Numpad7", True)["trigger"])
+        self.assertTrue(send(IBus.keyval_from_name("KP_7"), 71, control))
+        self.assertIsNone(coordinator.poll_trigger("Ctrl+Numpad7", True)["trigger"])
+
     def test_supported_non_shift_modifier_aliases_are_preserved(self) -> None:
         controls = {
             name: session_control_hotkey_specs(f"{name}+D")[0][0]

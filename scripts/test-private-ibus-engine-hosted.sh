@@ -9,7 +9,6 @@ case "${1:-}" in
   --application-delivery) TEST_SCRIPT="test-application-delivery.sh"; export VOCO_DELIVERY_SUITE=applications ;;
   --browser-delivery) TEST_SCRIPT="test-application-delivery.sh"; export VOCO_DELIVERY_SUITE=browser ;;
   --gnome-panel)
-    : "${VOCO_NATIVE_DEPS:?Set the installed or extracted Xvfb root/usr}"
     : "${VOCO_PANEL_EVIDENCE_DIR:?Set a fresh directory for GNOME evidence}"
     TEST_SCRIPT="test-gnome-panel.sh"
     ;;
@@ -105,7 +104,7 @@ elif [[ "${1:-}" == --native-pulse-latency ]]; then
     "${VOCO_NATIVE_PULSE_EVIDENCE_DIR}/starved/result.json"
 elif [[ "${1:-}" == --full-application ]]; then
   application_evidence="${VOCO_NATIVE_EVIDENCE_DIR}"
-  for app_case in delivery focus-switch spelling lock screensaver lockers web-process modifier-hold slow-reader super-key default-microphone recognition-failure held-command launcher autostart; do
+  for app_case in delivery focus-switch spelling lock screensaver lockers web-process modifier-hold slow-reader super-key default-microphone recognition-failure held-command layout-change launcher autostart; do
     # The web-process case sometimes loses the Alt+D after the reload (#153):
     # its IBus engine traces each shortcut decision into callbacks.log.
     trace=0
