@@ -556,21 +556,28 @@ it("says why a dictation ended when it reaches the time limit, once", async () =
   expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
 });
 
-it("says so where the window records too", async () => {
+it.each([
+  { verified: true, notices: [stoppedAtLimit] },
+  // Nobody made the Stop that the first notice asks for, so the limit still says that the recording ended.
+  { verified: false, notices: [["Dictation won't be typed", expect.any(String)], stoppedAtLimit] },
+])("says so where the window records too, verified or not: $verified", async ({ verified, notices }) => {
   vi.useFakeTimers();
   try {
     const h = harness();
+    vi.mocked(h.env.connectWorklet).mockResolvedValue(verified);
     h.env.captureSelectionRef.current = () => ({ backend: "webkit" });
     vi.mocked(h.env.ensureAudioContext).mockResolvedValue({ sampleRate: 16000, createMediaStreamSource: () => ({}) } as unknown as AudioContext);
     const track = Object.assign(new EventTarget(), { readyState: "live", muted: false, stop: vi.fn() });
     vi.mocked(h.env.openTracedMicrophoneStream).mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream);
     await h.startRecording();
     expect(h.current.current.phase).toBe("recording");
+    if (!verified) appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([0.125, -0.25]));
     for (let second = 0; second < 601; second++) {
       (h.env.captureHealthRef.current as { samplesReceived?(): void } | null)?.samplesReceived?.();
       await vi.advanceTimersByTimeAsync(1000);
     }
-    expect(h.notify.mock.calls).toEqual([stoppedAtLimit]);
+    expect(h.current.current.phase).toBe("idle");
+    expect(h.notify.mock.calls).toEqual(notices);
   } finally {
     vi.useRealTimers();
   }
