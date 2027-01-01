@@ -1575,7 +1575,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   (`tray_starts` and `tray_shown` in `shortcut_readiness.rs`) and
   `shortcutPresentation.ts` alone words it; no shortcut detail from Rust names
   the tray, and the panel's line in Help (`other_desktop` in `panel_setup.rs`)
-  goes by the same answer. Without a tray the texts give the `voco --toggle`
+  names no key and no menu. Without a tray the texts give the `voco --toggle`
   binding, or first the sign-in the shortcut waits for, and Hide to tray says
   nothing while the shortcut still waits: setup's last screen or, for someone
   who hasn't seen it since the start, the notice that it can't reach VOCO yet
