@@ -342,7 +342,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    back](#a-busy-app-or-none).
    With the GNOME companion attached, VOCO then waits up to 3 seconds
    (`SHELL_WAIT`) while GNOME Shell has the keyboard itself, as it has with a
-   menu, a dialog or the overview open. Then it holds the words back too. In an
+   menu, a dialog or the overview open, and as long again on Wayland while no
+   window has it. Then it holds the words back too. In an
    X11 session it asks once more after step 5, when another program has kept the
    keyboard.
 4. Just before the copy it waits for held modifiers (step 5) and checks that
@@ -494,9 +495,11 @@ Stop copies them. Only the companion can tell, and only from version
 26. Without it those keys are lost, and the words after them wait as above,
 where the helpers tell.
 
-On X11 the same happens while no app has the keyboard, as with no window open
+The same happens while no app has the keyboard, as with no window open
 (`wait_for_app`): a paste waits up to 3 seconds for one, then its words stay
-pending and the notice says so.
+pending and the notice says so. On X11 the X server tells, and on GNOME Wayland
+the companion from version 27. Elsewhere on Wayland nothing does: the first paste
+goes out, and the words after it wait as above, where the helpers tell.
 
 On X11, a menu of an app, a panel or the window manager gets the keys while it
 is open too, and most menus do nothing with a paste. Its words were lost
@@ -692,7 +695,8 @@ back work no call has taken there, so withdrawn work can never still be typed.
 
 The companion types with one Clutter virtual keyboard per enable, inside the
 Shell, so there's no device to settle. It refuses while a modifier is held
-or the Shell has the keyboard itself, and says why
+or no app has the keyboard: the Shell itself does, or nobody, as with no window
+open or at Ubuntu's desktop icons (`keyboardElsewhere` in `paster.js`). It says why
 with `PasteRefused`; VOCO keeps the words for the next paste. Otherwise it sends
 Shift, Insert and their releases at once, in one turn of the Shell's main loop,
 and reports the Insert press's monotonic time with `PasteDone`, which VOCO reads
@@ -710,7 +714,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent, or an open menu on X11 had them and no app read the text. The screen was locked or the session inactive, VOCO's own hidden window or no app's window had the keyboard on X11, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held, or went down just before the keys or under VOCO's Shift, no app had read the paste before, GNOME Shell had the keyboard itself, the companion, GNOME's portal, the compositor or the X server refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent, or an open menu on X11 had them and no app read the text. The screen was locked or the session inactive, VOCO's own hidden window had the keyboard on X11, or no app's window on X11 or on GNOME with the companion, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held, or went down just before the keys or under VOCO's Shift, no app had read the paste before, GNOME Shell had the keyboard itself, the companion, GNOME's portal, the compositor or the X server refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, a modifier went down with the keys on X11 or through the companion, their Shift was none on X11, or the companion didn't answer within 1 second or was disabled between its keys, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 

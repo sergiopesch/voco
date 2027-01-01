@@ -187,6 +187,11 @@ with `idle` after 20 seconds:
     `PasteRefused(id, "ShellHasKeyboard")`. A text field of the Shell's, such as
     the overview's search, Alt+F2 or a password prompt, takes the paste as an
     app's does.
+  - From version 27 it sends none either where nobody would get the keys, and
+    calls `PasteRefused(id, "NoWindow")`: no window has the keyboard, as before the
+    first one opens or after the last one closes, or only the window of Ubuntu's
+    desktop icons has it. An app's open popup gets its paste even then. VOCO keeps
+    the words for the next window, and Stop copies what still waits.
   - From version 27 it presses Insert twice while a screen reader has GNOME
     keep keys for it: `org.gnome.Orca.KeyboardMonitor` has an owner then, from
     GNOME 48 on Wayland. Orca keeps Insert, with its desktop keys, and the app
@@ -209,9 +214,11 @@ with `idle` after 20 seconds:
 - `modifiers`: it calls `ModifiersState(id, b)`, true when the compositor
   reports no modifier held. VOCO asks before a Wayland paste when it can't read
   the keyboards, with a 150 ms limit. From version 26 it calls
-  `ShellHasKeyboard(id)` instead while the Shell has the keyboard. VOCO asks
+  `ShellHasKeyboard(id)` instead while the Shell has the keyboard, and from version
+  27 `NoWindow(id)` while nobody has. VOCO asks
   before each paste's copy, in X11 sessions too, and waits up to 3 seconds for an
-  app to have it again. A VOCO without that method answers with an error, and
+  app to have it again; in an X11 session it asks the X server whether nobody has.
+  A VOCO without that method answers with an error, and
   the companion then reports a modifier held, for which it waits too.
 - `changed`: it polls `GetState` at once.
 
@@ -266,6 +273,11 @@ writes a reproducible archive of these ten files, attached to each release.
     each refusal reports why;
   - a letter typed at 40 moments up to 39 ms after VOCO's answer never comes out
     as a capital;
+  - with no window open, and at a window made what Ubuntu's desktop icons are, a
+    paste is refused as `NoWindow` and sends no key, and the next one lands in the
+    window that opens or comes back;
+  - an app's open popup gets a paste even while no window has the focus, and a
+    window gets one while the Shell still counts a dialog that is gone;
   - with Alt pressed at a spread of moments after VOCO's answer, every paste
     reported done has typed its text, and a refused one sent no key, but for
     `ModifierWentDown`;

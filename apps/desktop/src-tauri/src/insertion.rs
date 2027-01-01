@@ -745,12 +745,21 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
     settle(delivery.last.as_ref());
     delivery.hold(dictation, UNREAD_WAIT)?;
     let settle_ms = elapsed_ms(settled);
-    let shell_wait_ms = wait_for_shell(SHELL_WAIT, shell_has_keyboard, &mut delivery.shell_kept)?
-        + wait_for_app(
-            SHELL_WAIT,
-            || no_app_has_keyboard(wayland),
-            &mut delivery.no_app_kept,
-        )?;
+    let mut told = None;
+    let shell_keeps = || {
+        told = gnome_keyboard();
+        told.map(|who| who == GnomeKeyboard::Shell)
+    };
+    let mut shell_wait_ms = wait_for_shell(SHELL_WAIT, shell_keeps, &mut delivery.shell_kept)?;
+    let nobody = || {
+        if !wayland {
+            return no_app_has_keyboard(wayland);
+        }
+        // GNOME's first answer is the one that ended the wait for the Shell.
+        let who = told.take().or_else(gnome_keyboard)?;
+        Some(who == GnomeKeyboard::Nobody)
+    };
+    shell_wait_ms += wait_for_app(SHELL_WAIT, nobody, &mut delivery.no_app_kept)?;
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
     // until the shortcut is released, and VOCO's Shift would turn a shortcut
@@ -1348,7 +1357,8 @@ fn wait_for_shell(
 /// The same while no app has the keyboard on X11: at VOCO's own hidden window,
 /// which stays mapped there and gets it from a window manager, as from Mutter
 /// when the window in front closes, or at no app's window, with none open
-/// (window_focus.rs). The paste would be lost and count as typed.
+/// (window_focus.rs). On GNOME's Wayland its companion tells of the last. The
+/// paste would be lost and count as typed.
 fn wait_for_app(
     timeout: Duration,
     nobody: impl FnMut() -> Option<bool>,
@@ -1374,14 +1384,28 @@ fn hold_back_until(
     Ok(waited)
 }
 
+/// Who gets the keys in GNOME's session, as its companion tells. On X11 the X
+/// server knows better whether an app does: GNOME doesn't count the window of a
+/// launcher that takes the keyboard for itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GnomeKeyboard {
+    Shell,
+    Nobody,
+    App,
+}
+
 #[cfg(target_os = "linux")]
-fn shell_has_keyboard() -> Option<bool> {
-    crate::panel::shell_has_keyboard()
+fn gnome_keyboard() -> Option<GnomeKeyboard> {
+    crate::panel::keyboard()
 }
 
 #[cfg(not(target_os = "linux"))]
-fn shell_has_keyboard() -> Option<bool> {
+fn gnome_keyboard() -> Option<GnomeKeyboard> {
     None
+}
+
+fn shell_has_keyboard() -> Option<bool> {
+    gnome_keyboard().map(|who| who == GnomeKeyboard::Shell)
 }
 
 #[cfg(target_os = "linux")]

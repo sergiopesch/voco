@@ -67,13 +67,15 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
   you type just as a phrase arrives can come out as a capital, because VOCO holds
   Shift for that moment, and Super+L may
   [not lock the screen](troubleshooting.md#superl-doesnt-lock-the-screen-while-voco-types).
-- In an X11 session your words wait while no app has the keyboard, as before the
-  first window opens or after the last one closes. After about 3 seconds VOCO
+- In an X11 session, and on GNOME with the VOCO panel, your words wait while no
+  app has the keyboard, as before the first window opens or after the last one
+  closes. After about 3 seconds VOCO
   shows **VOCO is waiting to type**. The words go to the next window that gets the
   keyboard. If you stop first, or your microphone fails, VOCO copies what still
-  waits. The desktop counts as no app, also a text box on it, such as a note or a
-  file's new name: stop, then press Shift+Insert or Ctrl+V there. With no window
-  open, a launcher such as rofi or dmenu gets no words either.
+  waits. The desktop counts as no app, and a text box on it, such as a note or a
+  file's new name, may get no words: stop, then press Shift+Insert or Ctrl+V
+  there. In an X11 session with no window open, a launcher such as rofi or dmenu
+  may get no words either.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep

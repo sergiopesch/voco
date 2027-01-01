@@ -177,7 +177,9 @@ companion presses the paste keys instead, from a keyboard of its own inside GNOM
 Shell. From version 17 it asks VOCO for its work, so a confined VOCO, which can
 answer GNOME Shell but not call it, can use it too; with an older companion, VOCO
 keeps using its own keyboard. The companion sends the same Shift+Insert, takes
-work only from VOCO and sends nothing while a modifier is held. GNOME turns it off at the lock
+work only from VOCO and sends nothing while a modifier is held, or while no app
+and no text field of GNOME's own would get the keys; VOCO then keeps the words
+for the next window. GNOME turns it off at the lock
 screen, so it can't type there. VOCO still needs access to `/dev/uinput`, which
 setup checks, because its own keyboard types whenever the companion isn't
 attached.

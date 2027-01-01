@@ -104,7 +104,9 @@ On GNOME with the companion attached, the companion presses VOCO's paste keys
 instead, from inside GNOME Shell. It asks the application attached as
 `com.sergiopesch.voco.Panel` for its work (`NextRequest`) and takes it from no
 one else, sends only Shift+Insert, never while a modifier is held, and GNOME
-disables it at the lock screen. A program of yours that owns
+disables it at the lock screen. Before the keys it looks whether a window or a
+text field would get them, and tells VOCO only when none would.
+A program of yours that owns
 `com.sergiopesch.voco.Panel` while VOCO isn't running, before it started or
 after you quit or removed it, could hand the companion a Shift+Insert. Where
 the package's udev rule is installed, your access to `/dev/uinput` already lets

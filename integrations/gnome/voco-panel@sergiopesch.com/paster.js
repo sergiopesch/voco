@@ -38,30 +38,40 @@ export function modifiersClear(modifiers = MODIFIERS) {
     return (global.get_pointer()[2] & modifiers) === 0;
 }
 
-// Whether the keys typed now go to the Shell and not to an app. A Shell actor
-// with the key focus takes them, as in an open menu or dialog or a panel used
-// from the keyboard; only a text field of the Shell, such as the overview's
-// search, takes a paste as an app does. With no actor focused the overview takes
-// them, a window being moved, or a drag, whose grab of the stage has the button
-// down. That grab alone doesn't tell: an app's own popup has one too, and its
-// text field gets the keys.
-export function shellHasKeyboard() {
-    // With no actor focused GNOME 46 answers with the stage, later ones with null.
+// Who takes the keys typed now where no app would: the Shell, or nobody. Named as
+// VOCO's methods for it and as PasteRefused's reasons, or null where an app or a
+// text field of the Shell, such as the overview's search, takes a paste.
+export function keyboardElsewhere() {
+    // A Shell actor with the key focus takes them, as in an open menu or dialog or
+    // a panel used from the keyboard. With none focused GNOME 46 answers with the
+    // stage, later ones with null.
     const focus = global.stage.get_key_focus();
     if (focus && focus !== global.stage)
-        return !(focus instanceof Clutter.Text && focus.editable);
-    return Main.modalCount > 0 || global.display.is_grabbed() ||
-        (global.stage.get_grab_actor() !== null &&
-            (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK) !== 0);
+        return focus instanceof Clutter.Text && focus.editable ? null : 'ShellHasKeyboard';
+    // Then the overview takes them, a window being moved, or a drag, whose grab of
+    // the stage has the button down. That grab alone doesn't tell: an app's own
+    // popup has one too, and its text field gets the keys, even while no window has
+    // the focus, as where that follows the mouse. Nor does the Shell's count of its
+    // modals alone: it can be stale, as after an extension's dialog.
+    const grabbed = global.stage.is_grabbed;
+    const dragging = (global.get_pointer()[2] & Clutter.ModifierType.BUTTON1_MASK) !== 0;
+    if (global.display.is_grabbed() || (grabbed && (Main.modalCount > 0 || dragging)))
+        return 'ShellHasKeyboard';
+    // Ubuntu's desktop icons are a window too, focused while no app's is. It has
+    // the desktop's type from GNOME 50, and only this mark before. Its box for a
+    // file's new name is a text field to GNOME's input method, but before GNOME 51
+    // not yet the first time it opens.
+    const window = global.display.focus_window;
+    if (window?.get_window_type() === Meta.WindowType.DESKTOP || window?.customJS_ding?.keepAtBottom)
+        return Main.inputMethod.currentFocus ? null : 'NoWindow';
+    return window || grabbed ? null : 'NoWindow';
 }
 
 // Why a paste can't go out now, as PasteRefused tells VOCO, or null. The
 // modifiers are read last, right before the keys: one would make the paste
 // another chord, which types nothing.
 function refusal(modifiers = MODIFIERS) {
-    if (shellHasKeyboard())
-        return 'ShellHasKeyboard';
-    return modifiersClear(modifiers) ? null : 'ModifiersHeld';
+    return keyboardElsewhere() ?? (modifiersClear(modifiers) ? null : 'ModifiersHeld');
 }
 
 // A press of Insert that nothing acts on, for a paste beside a screen reader.

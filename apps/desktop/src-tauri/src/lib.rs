@@ -681,7 +681,8 @@ fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
     // The parser's own errors ask people to report the key to its project.
     let shortcut = hotkey
         .parse::<tauri_plugin_global_shortcut::Shortcut>()
-        .map_err(|_| {
+        .map_err(|error| {
+            warn!("The parser refused a shortcut: {error}");
             format!(
                 "\"{hotkey}\" isn't a shortcut VOCO can use. A shortcut is Alt, Ctrl or Super \
                  plus one other key, such as {DEFAULT_HOTKEY}."
@@ -692,10 +693,7 @@ fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
         | tauri_plugin_global_shortcut::Modifiers::SUPER
         | tauri_plugin_global_shortcut::Modifiers::META;
     if !shortcut.mods.intersects(required_modifiers) {
-        return Err(
-            "Dictation hotkey must include Alt, Control, or Super in addition to the main key"
-                .to_string(),
-        );
+        return Err("A shortcut needs Alt, Ctrl or Super plus another key.".to_string());
     }
 
     Ok(())
@@ -764,8 +762,9 @@ fn restore_hotkey(
     match rebind(previous) {
         Ok(()) => error,
         Err(rollback) => {
-            let error = error.trim_end_matches('.');
-            format!("{error}. Restoring {previous} also failed: {rollback}")
+            warn!("Could not go back to the shortcut {previous}: {rollback}");
+            let stop = if error.ends_with('.') { "" } else { "." };
+            format!("{error}{stop} VOCO can't use {previous} again either.")
         }
     }
 }
@@ -2141,6 +2140,19 @@ fn fallback_failure() -> std::sync::MutexGuard<'static, shortcut_arbitration::Fa
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Logs a warning that would come again at every try only when its words
+/// change; None, for a try that worked, starts anew.
+fn warn_of_change(last: &Mutex<String>, warning: Option<String>) {
+    let warning = warning.unwrap_or_default();
+    let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *last != warning {
+        if !warning.is_empty() {
+            warn!("{warning}");
+        }
+        *last = warning;
+    }
+}
+
 fn schedule_shortcut_arbitration(
     app: &tauri::AppHandle,
     snapshot: &ConfigSnapshot,
@@ -2670,7 +2682,8 @@ fn listen_for_plugin_shortcut(
     // held. Toggle on release so the following paste keys reach the focused app.
     let complete_on_release = cfg!(target_os = "linux");
 
-    app.global_shortcut()
+    let refused = app
+        .global_shortcut()
         .on_shortcut(shortcut, move |_app, _shortcut, event| {
             let current_version = HOTKEY_BINDING_VERSION.load(Ordering::SeqCst);
             let pressed = event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed;
@@ -2693,24 +2706,34 @@ fn listen_for_plugin_shortcut(
             );
             eval_toggle_with_backend(&handle, "global_shortcut");
         })
-        .map_err(|error| refused_shortcut(chord, &error))?;
-    Ok(())
+        .err()
+        .map(|error| error.to_string());
+    // Its Shift chord is only a help, and asked for in each dictation.
+    if chord == binding.hotkey {
+        static REFUSED: Mutex<String> = Mutex::new(String::new());
+        let warning = refused
+            .as_ref()
+            .map(|error| format!("Could not register the global shortcut {chord}: {error}"));
+        warn_of_change(&REFUSED, warning);
+    }
+    refused.map_or(Ok(()), |error| Err(refused_shortcut(chord, &error)))
 }
 
 /// How the refusal of a chord that something else holds begins. A key that the
 /// keyboard doesn't have is refused as well, and nothing holds that one.
 const SHORTCUT_HELD: &str = "Your desktop or another program already uses";
 
-/// Why `chord` can't be grabbed, for the Shortcut page. For a chord the desktop
-/// or another program holds, the library prints its own record of the shortcut.
-fn refused_shortcut(chord: &str, error: &tauri_plugin_global_shortcut::Error) -> String {
-    let error = error.to_string();
-    // The plugin hands on only the library's text.
-    if error.starts_with("HotKey already registered") {
-        format!("{SHORTCUT_HELD} {chord}. Choose another shortcut.")
+/// Why `chord` can't be grabbed, for the Shortcut page. The plugin passes on only
+/// its library's text, `error`, which names the key by a struct.
+fn refused_shortcut(chord: &str, error: &str) -> String {
+    let why = if error.starts_with("HotKey already registered") {
+        format!("{SHORTCUT_HELD} {chord}.")
+    } else if error.contains("Unable to find keycode") {
+        format!("Your keyboard layout has no key for {chord}.")
     } else {
-        format!("Failed to register global shortcut {chord}: {error}")
-    }
+        format!("VOCO can't use {chord}.")
+    };
+    format!("{why} Choose another shortcut.")
 }
 
 fn sync_global_shortcut_binding(
@@ -4720,7 +4743,7 @@ mod tests {
             assert!(
                 validate_dictation_hotkey(hotkey)
                     .unwrap_err()
-                    .contains("must include Alt, Control, or Super"),
+                    .contains("needs Alt, Ctrl or Super"),
                 "unsafe hotkey was not rejected: {hotkey}"
             );
         }
@@ -4811,29 +4834,33 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_shortcut_another_program_holds_is_explained_in_plain_words() {
+    fn a_refused_shortcut_is_explained_in_plain_words() {
+        use global_hotkey::Error::{AlreadyRegistered, FailedToRegister};
         let chord = "Ctrl+Alt+K";
-        let refusal = |error: global_hotkey::Error| refused_shortcut(chord, &error.into());
+        let refusal = |error: global_hotkey::Error| {
+            let error: tauri_plugin_global_shortcut::Error = error.into();
+            refused_shortcut(chord, &error.to_string())
+        };
+        let held = refusal(AlreadyRegistered(chord.parse().unwrap()));
         assert_eq!(
-            refusal(global_hotkey::Error::AlreadyRegistered(
-                chord.parse().unwrap()
-            )),
+            held,
             "Your desktop or another program already uses Ctrl+Alt+K. Choose another shortcut."
         );
+        // The person hears only of keys that something else holds, and a
+        // keyboard without the key is refused as well.
+        assert!(held.starts_with(SHORTCUT_HELD));
+        let no_key = refusal(FailedToRegister(
+            "Unable to find keycode for key: KeyK".into(),
+        ));
         assert_eq!(
-            refusal(global_hotkey::Error::FailedToRegister("no server".into())),
-            "Failed to register global shortcut Ctrl+Alt+K: Unable to register hotkey: no server"
+            no_key,
+            "Your keyboard layout has no key for Ctrl+Alt+K. Choose another shortcut."
         );
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_person_hears_only_of_keys_that_something_else_holds() {
-        let held = global_hotkey::Error::AlreadyRegistered("Super+X".parse().unwrap());
-        assert!(refused_shortcut("Super+X", &held.into()).starts_with(SHORTCUT_HELD));
-        // A keyboard without the key is refused as well.
-        let no_key = global_hotkey::Error::FailedToRegister("no keycode for F20".into());
-        assert!(!refused_shortcut("Super+F20", &no_key.into()).starts_with(SHORTCUT_HELD));
+        assert!(!no_key.starts_with(SHORTCUT_HELD));
+        assert_eq!(
+            refusal(FailedToRegister("no server".into())),
+            "VOCO can't use Ctrl+Alt+K. Choose another shortcut."
+        );
     }
 
     #[test]
@@ -4844,7 +4871,7 @@ mod tests {
         };
         assert!(validate_loaded_config(&invalid)
             .unwrap_err()
-            .contains("must include Alt, Control, or Super"));
+            .contains("needs Alt, Ctrl or Super"));
 
         let valid = AppConfig {
             hotkey: "Alt+D".to_string(),
@@ -4885,16 +4912,13 @@ mod tests {
             rebound.push(hotkey.to_string());
             Err("grab refused".into())
         });
-        assert_eq!(
-            failed,
-            "save failed. Restoring Alt+D also failed: grab refused"
-        );
+        assert_eq!(failed, "save failed. VOCO can't use Alt+D again either.");
         // An error that is a sentence keeps its one full stop.
         assert_eq!(
             restore_hotkey("Alt+D", "Choose another shortcut.".into(), |_| Err(
                 "grab refused".into()
             )),
-            "Choose another shortcut. Restoring Alt+D also failed: grab refused"
+            "Choose another shortcut. VOCO can't use Alt+D again either."
         );
         assert_eq!(rebound, ["Alt+D", "Alt+D"]);
     }

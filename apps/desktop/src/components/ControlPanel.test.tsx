@@ -459,7 +459,7 @@ describe("shortcut recording", () => {
 
 describe("settings save errors", () => {
   it("show the reason the native save gave, which Tauri passes as a string", () => {
-    const reason = "Dictation hotkey must include Alt, Control, or Super in addition to the main key";
+    const reason = "A shortcut needs Alt, Ctrl or Super plus another key.";
     expect(saveErrorMessage(reason)).toBe(reason);
     expect(saveErrorMessage(new Error("Disk full"))).toBe("Disk full");
     for (const unknown of ["", undefined, { outcome: "uncertain" }]) {

@@ -255,9 +255,10 @@ VOCO other than those three and bind it to `voco --toggle`.
 On Ubuntu 24.04 under Wayland, with a layout that has no Latin letters, such as
 Russian or Greek, `Super+X` can type its letter into the field you're in and
 start nothing. GNOME 46 does that to every Super shortcut with a letter. The
-[VOCO panel](install.md#gnome-panel) keeps `Super+X` working there. In the snap
-without the panel, choose a shortcut with Ctrl, such as `Ctrl+Super+X`, on
-VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
+[VOCO panel](install.md#gnome-panel) keeps `Super+X` working there. With the
+snap, GNOME's own keyboard shortcuts usually hold the keys, even if you added the
+panel: choose a shortcut with Ctrl, such as `Ctrl+Super+X`, on VOCO's **Shortcut**
+page. `Alt+D` starts VOCO there too, but with it
 [words go missing in some apps](#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
 
 ## Super+L doesn't lock the screen while VOCO types

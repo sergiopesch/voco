@@ -141,26 +141,26 @@ setup and pull requests.
 The production path is `runtime/speech/` → Rust `speech_stream.rs` →
 `dictationStream.ts` → `insertion.rs`. The recognizer is NVIDIA Nemotron English 0.6B Q8 on the CPU.
 The default worker count is at most four threads and leaves one CPU of the process
-affinity free for the desktop (minimum one); keep explicit research overrides and
-record the actual count. The native threads spin while they wait for one another,
-so beside programs that hold the processors more threads are far slower and one
-keeps up: `worker_threads.rs` looks at the free processors when a session starts
-or a worker is missing, starts one with a single thread when they are taken, and
-gives the usual count back between sessions once three looks in a row, ten
-seconds apart, find them free. Every worker's
-recognizing threads also get RealtimeKit's nice level -11
-(`worker_priority.rs`): beside other apps of the session all of them keep up
-then, also when an app gets busy during a dictation. A nice level counts for
-nothing against a cgroup with a processor share of its own, as the system's
-services have, so keep both. Where the apps of the session have such shares, as on
-Fedora with GNOME or KDE Plasma, the worker asks the user's systemd for a unit of
-its own, `voco-speech-<pid>.scope`, with ten times an app's; never where apps have
-none, since that one unit would give each of them one. Ask RealtimeKit only for
+affinity free for the desktop (minimum one); keep explicit research overrides
+and record the actual count. The native threads spin while they wait for one
+another, so beside programs that hold the processors more threads are far slower
+and one keeps up: `worker_threads.rs` looks at the free processors when a
+session starts or a worker is missing, starts one with a single thread when they
+are taken, and gives the usual count back between sessions once three looks in a
+row, ten seconds apart, find them free. Every worker's recognizing threads also
+get RealtimeKit's nice level -11 (`worker_priority.rs`): beside other apps of
+the session all of them keep up then, also when an app gets busy during a
+dictation. A nice level counts for nothing against a cgroup with a processor
+share of its own, as the system's services have, so keep both. Where the apps of
+the session have such shares, as on Fedora with GNOME or KDE Plasma, VOCO asks
+the user's systemd to move the worker into a unit of its own,
+`voco-speech-<pid>.scope`, with ten times an app's; never where apps have none,
+since that one unit would give each of them one. Ask RealtimeKit only for
 threads that have run, once the model is warm: RealtimeKit grants a user 25
 requests in 20 seconds, PipeWire's included. The strict snap can't reach it and
-asks the desktop portal, which passes a snap's request on from xdg-desktop-portal
-1.20, so not on Ubuntu 24.04. The `lock` case covers the packages' requests and the
-portal suite the snap's.
+asks the desktop portal, which passes a snap's request on from
+xdg-desktop-portal 1.20, so not on Ubuntu 24.04. The `lock` case covers the
+packages' requests and the portal suite the snap's.
 Desktop and Chromium exact-field dictation share this
 recognizer; browser field ownership is a delivery concern.
 
@@ -259,12 +259,19 @@ Mutter then keeps the keyboard in a window of its own off the screen, where a
 desktop shows icons the window manager gives it to their window, which has
 EWMH's desktop type, and dwm, bspwm and others leave it at the screen itself,
 whose keys go to the window under the pointer or to none (`Keyboard::Nobody`).
-The text would be lost in all three. It waits for the next window that gets the
-keyboard, and Stop copies what still waits, as does a failed microphone. A text
+Blackbox keeps it in a window of one pixel, spectrwm in one that covers the
+screen, shows nothing and whose keys nobody reads; Deskflow reads its own of that
+kind, so that one counts as an app's (`is_a_stand_in`). Under the pointer a bar,
+the desktop, a notification or a menu is no app's either (`is_an_app`): after a
+click on an empty workspace's tag the pointer rests on dwm's bar. A bar that has
+the keyboard itself counts as an app's, since it can hold a command line. Where no
+app has the keyboard the text would be lost. It waits for the next window that
+gets the keyboard, and Stop copies what still waits, as does a failed microphone. A text
 box on the desktop, as a note's or a file's new name, looks the same to the X
 server, so its words wait too: Stop's copy keeps them, and a paste among the
 icons would lose them. So do words for a launcher that only grabs the keys, as
-rofi and dmenu do, while no window is open. Whether someone holds a grab can't
+rofi and dmenu do, while no window is open; only where the keys go to the window
+under the pointer does one there get them. Whether someone holds a grab can't
 decide it: GNOME's overview holds one too, and before anything is typed there a
 paste is lost. Once mapped again, the window asks again to be left out of the
 taskbar and the pager: Mutter clears the state of a window that is unmapped, and
@@ -548,8 +555,10 @@ and the update check. [The snap](#the-snap) lists its rules.
 - Each chunk pastes into whatever has keyboard focus when it is ready. There is no
   destination token, focus probe, terminal detection or per-app route. A paste
   waits because of where the keyboard is only while no text field can have it:
-  on X11 at VOCO's own hidden window or at no app's window, the desktop's icons
-  included (`wait_for_app`), and with GNOME Shell itself (below).
+  on X11 at VOCO's own hidden window, and there and with the GNOME companion at no
+  app's window, the desktop's icons included (`wait_for_app`), and with GNOME
+  Shell itself (below). No other Wayland route can tell: there the first paste
+  goes out, and once nobody has read it the words wait (`hold`).
   Desktop setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
   and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
@@ -841,21 +850,37 @@ and the update check. [The snap](#the-snap) lists its rules.
   modifiers are read last of all before the keys, and once more after them: one
   that landed in between, within some hundredths of a millisecond, makes the
   paste `ModifierWentDown`, which is uncertain. From version 26 the companion also
-  refuses while the Shell has the keyboard itself (`shellHasKeyboard`): with a
+  refuses while the Shell has the keyboard itself (`keyboardElsewhere`): with a
   menu, a dialog or the overview open, or a window or text being dragged, no app
   got the keys and the words were lost. Ask who takes the keys, as Mutter does:
   an actor with the key focus, or with none a modal grab or a drag. Neither
   `Main.modalCount` nor the stage's grab tells alone: a top bar used from the
-  keyboard isn't modal, and an app's own popup has such a grab and gets the keys.
+  keyboard isn't modal, an app's own popup has such a grab and gets the keys, and
+  the count stays up for good after an extension that let go of its dialog without
+  `popModal`.
   The Shell's own text fields, its search, Alt+F2 and the password prompts, take a
-  paste as an app's do. VOCO asks before the copy, in X11 sessions too, where the
+  paste as an app's do. From version 27 it refuses with `NoWindow` where nobody
+  would get the keys: the words were lost there and counted as typed. An app's
+  popup keeps the keyboard even while no window has the focus, as where that
+  follows the mouse, so there it types. Ubuntu's desktop icons are a window too,
+  which gets the keyboard whenever no app has it and loses a paste: Desktop Icons
+  NG gives it the desktop's type on GNOME 50 and 51, and before that only
+  `customJS_ding.keepAtBottom` tells it from an app's. Its box for a file's new
+  name is a text field to GNOME's input method (`Main.inputMethod.currentFocus`)
+  and gets its words, though before GNOME 51 only if an app has had the keyboard
+  since the box first opened: until then the words wait, as on X11. Ask that only
+  of the icons, since GNOME 51's overview sets it with no text field. In doubt the
+  companion types. VOCO asks before the copy, in X11 sessions too, where the
   Shell's grab took XTEST's keys, and waits up to 3 s (`wait_for_shell`). There it
   asks again just before the keys when another program has kept the keyboard: the
   companion types no paste on X11, so nobody else looks at that moment. Then the
   paste is `no-mutation` with `heldBack` `shell`, the notice says to close what is
-  open, and every later try looks once until the words can go out. The
-  companion answers `modifiers` with `ShellHasKeyboard` then, or, to a VOCO
-  without that method, with a held modifier. VOCO accepts a report only from the
+  open, and every later try looks once until the words can go out. Nobody's
+  keyboard gets the same wait and the notice X11 has for it (`wait_for_app`); in an
+  X11 session the X server answers that, since GNOME doesn't count the window of a
+  launcher that takes the keyboard for itself. The
+  companion answers `modifiers` with `ShellHasKeyboard` or `NoWindow` then, or, to a
+  VOCO without that method, with a held modifier. VOCO accepts a report only from the
   attached Shell and only for its open request. Any refusal but
   `ModifierWentDown`, a companion that isn't
   attached, or one without a pending request, sent no Insert: `no-mutation`
@@ -1085,7 +1110,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   done that typed nothing. No key comes from a paste with
   VOCO's menu, the calendar, quick settings or the overview open, the top bar
   focused or the app's text being dragged, and it lands once that is over; the
-  search, Alt+F2 and an app with its own menu open still get one. The shortcut
+  search, Alt+F2 and an app with its own menu open still get one. None comes with
+  no window open either, or at a window made what Ubuntu's desktop icons are, and
+  the next one lands in the window that opens or comes back. One under an app's
+  popup with no window focused, or with a modal the Shell only still counts, is
+  typed. The shortcut
   toggles in the Shell's menus, only stops in its dialogs and does nothing on the
   lock screen. A paste lands after the menu was opened, an item chosen and VOCO's
   state changed, with the Shell's keyboard focus left on the stage. The application job's GNOME Wayland delivery runs through the

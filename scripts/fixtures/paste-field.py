@@ -5,7 +5,8 @@ One focused entry, on Wayland or, with GDK_BACKEND=x11, under XWayland. Each
 line on stdout is JSON with CLOCK_MONOTONIC seconds: every Insert and Shift
 press the entry receives, every change of its text, and the replies below. It reads one
 command per line on stdin: `copy TEXT` puts TEXT on its own CLIPBOARD, which
-Shift+Insert pastes, and `clear` empties the entry. Synthetic text only."""
+Shift+Insert pastes, and `clear` empties the entry. F5 opens a menu, a popup that
+takes the keyboard from the entry and reports the same keys. Synthetic text only."""
 import json
 import sys
 import time
@@ -24,6 +25,9 @@ entry = Gtk.Entry()
 window.add(entry)
 window.set_default_size(600, 80)
 clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+menu = Gtk.Menu()
+menu.append(Gtk.MenuItem(label='Synthetic item'))
+menu.show_all()
 
 
 def on_key(_widget, event):
@@ -31,10 +35,14 @@ def on_key(_widget, event):
         say(what='insert', shift=bool(event.state & Gdk.ModifierType.SHIFT_MASK))
     elif event.keyval in (Gdk.KEY_Shift_L, Gdk.KEY_Shift_R):
         say(what='shift')
+    elif event.keyval == Gdk.KEY_F5:
+        menu.popup_at_widget(entry, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, event)
     return False
 
 
 entry.connect('key-press-event', on_key)
+menu.connect('key-press-event', on_key)
+menu.connect('map', lambda _menu: say(what='menu'))
 entry.connect('changed', lambda field: say(what='text', text=field.get_text()))
 
 

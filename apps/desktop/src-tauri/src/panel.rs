@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 use webkit2gtk::gio;
 
+use crate::insertion::GnomeKeyboard;
+
 // Under the maintainer's own domain, as the Snap Store requires of the snap's
 // dbus slot. A companion from before this name speaks only org.voco.Panel and
 // never attaches here (AGENTS.md).
@@ -26,6 +28,7 @@ const XML: &str = r#"<node><interface name="com.sergiopesch.voco.Panel1">
 <method name="PasteRefused"><arg type="u" direction="in"/><arg type="s" direction="in"/></method>
 <method name="ModifiersState"><arg type="u" direction="in"/><arg type="b" direction="in"/></method>
 <method name="ShellHasKeyboard"><arg type="u" direction="in"/></method>
+<method name="NoWindow"><arg type="u" direction="in"/></method>
 <method name="CompanionAsking"><arg type="b" direction="out"/></method>
 <method name="Toggle"/>
 </interface></node>"#;
@@ -153,17 +156,18 @@ pub(crate) fn paste_modifiers_clear() -> Result<bool, String> {
     }
 }
 
-/// Whether GNOME Shell itself has the keyboard, as it has with a menu, a dialog
-/// or the overview open, so that no app would get a paste's keys. A companion
-/// from before version 26 can't tell, and answers only about the modifiers.
-pub(crate) fn shell_has_keyboard() -> Option<bool> {
+/// Who would get a paste's keys. A companion from before version 27 can't tell
+/// that nobody would, nor one from before 26 that the Shell would, and it answers
+/// only about the modifiers.
+pub(crate) fn keyboard() -> Option<GnomeKeyboard> {
     if !companion_asks_for_work() {
         return None;
     }
     let id = next_request_id();
     match ask(Request::Modifiers(id), id, MODIFIERS_TIMEOUT) {
-        Ok(Report::ShellHasKeyboard) => Some(true),
-        Ok(Report::Modifiers(_)) => Some(false),
+        Ok(Report::ShellHasKeyboard) => Some(GnomeKeyboard::Shell),
+        Ok(Report::NoWindow) => Some(GnomeKeyboard::Nobody),
+        Ok(Report::Modifiers(_)) => Some(GnomeKeyboard::App),
         _ => None,
     }
 }
@@ -233,8 +237,10 @@ enum Report {
     Pasted(u64),
     Refused(String),
     Modifiers(bool),
-    /// In place of the modifiers: the Shell would take the keys itself.
+    /// In place of the modifiers: the Shell would take the keys itself, or
+    /// nobody would.
     ShellHasKeyboard,
+    NoWindow,
 }
 
 /// The one request VOCO waits on, and where its report goes: pastes are
@@ -410,9 +416,10 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
     match reply {
         Ok(Report::Pasted(insert_us)) => Ok(instant_at(insert_us, now, now_us)),
         Ok(Report::Refused(reason)) => Err(refusal(&reason)),
-        Ok(Report::Modifiers(_) | Report::ShellHasKeyboard) | Err(Unanswered::NoReport) => Err(
-            CompanionPasteError::Uncertain("The GNOME panel's paste may not have finished.".into()),
-        ),
+        Ok(Report::Modifiers(_) | Report::ShellHasKeyboard | Report::NoWindow)
+        | Err(Unanswered::NoReport) => Err(CompanionPasteError::Uncertain(
+            "The GNOME panel's paste may not have finished.".into(),
+        )),
         Err(Unanswered::NeverTaken) => Err(CompanionPasteError::NoMutation(
             "The GNOME panel didn't take the paste; no paste keys were sent.".into(),
         )),
@@ -441,6 +448,9 @@ fn refusal(reason: &str) -> CompanionPasteError {
         ),
         "Busy" => CompanionPasteError::NoMutation(
             "Another paste is in flight; no paste keys were sent.".into(),
+        ),
+        "NoWindow" => CompanionPasteError::NoMutation(
+            "No app you can see has the keyboard, so the GNOME panel sent no paste keys.".into(),
         ),
         _ => CompanionPasteError::NoMutation(
             "The GNOME panel refused the paste; no paste keys were sent.".into(),
@@ -736,6 +746,10 @@ fn handle(
         "ShellHasKeyboard" => {
             let (id,) = parameters.get::<(u32,)>().unwrap_or_default();
             return report_for(id, Report::ShellHasKeyboard);
+        }
+        "NoWindow" => {
+            let (id,) = parameters.get::<(u32,)>().unwrap_or_default();
+            return report_for(id, Report::NoWindow);
         }
         _ => return Err((UNKNOWN_METHOD, "Unknown panel method")),
     };
@@ -1441,6 +1455,11 @@ mod tests {
                 "{reason}"
             );
         }
+        // Said as on X11, not as a reason this VOCO doesn't know.
+        assert!(matches!(
+            refusal("NoWindow"),
+            CompanionPasteError::NoMutation(message) if message.contains("No app you can see")
+        ));
         for reason in ["Disabled", "ModifierWentDown"] {
             assert!(
                 matches!(refusal(reason), CompanionPasteError::Uncertain(_)),
@@ -1450,15 +1469,15 @@ mod tests {
     }
 
     #[test]
-    fn the_companion_says_when_the_shell_has_the_keyboard() {
+    fn the_companion_says_when_no_app_has_the_keyboard() {
         let _serial = serial();
         let mut lease = attach(":1.5");
         // No companion that asks for work, so nobody can tell.
-        assert_eq!(shell_has_keyboard(), None);
+        assert_eq!(keyboard(), None);
         *ASKING.lock().unwrap() = Some(":1.5".into());
         let mut answered = |method: &str, clear: Option<bool>| {
             std::thread::scope(|threads| {
-                let asked = threads.spawn(shell_has_keyboard);
+                let asked = threads.spawn(keyboard);
                 let id = loop {
                     if let Some(open) = OPEN.lock().unwrap().as_ref() {
                         break open.id;
@@ -1474,14 +1493,19 @@ mod tests {
                 asked.join().unwrap()
             })
         };
-        assert_eq!(answered("ShellHasKeyboard", None), Some(true));
+        let shell = Some(GnomeKeyboard::Shell);
+        assert_eq!(answered("ShellHasKeyboard", None), shell);
+        assert_eq!(answered("NoWindow", None), Some(GnomeKeyboard::Nobody));
         // An app has it, and a modifier is another matter.
-        assert_eq!(answered("ModifiersState", Some(true)), Some(false));
-        assert_eq!(answered("ModifiersState", Some(false)), Some(false));
+        let app = Some(GnomeKeyboard::App);
+        assert_eq!(answered("ModifiersState", Some(true)), app);
+        assert_eq!(answered("ModifiersState", Some(false)), app);
         set_owner(None);
         let info = gio::DBusNodeInfo::for_xml(XML).unwrap();
         let interface = info.lookup_interface(INTERFACE).unwrap();
-        assert!(interface.lookup_method("ShellHasKeyboard").is_some());
+        for method in ["ShellHasKeyboard", "NoWindow"] {
+            assert!(interface.lookup_method(method).is_some(), "{method}");
+        }
     }
 
     /// GNOME's X11 session, where the Shell opens a menu between VOCO's look
