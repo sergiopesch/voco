@@ -209,6 +209,16 @@ and D, the shortcut does nothing, and the key in the letter's QWERTY place start
 dictation. Use the GNOME panel, or choose a shortcut in VOCO other than those
 three and bind it to `voco --toggle`.
 
+On Ubuntu 24.04 with GNOME on Wayland, `Super+X` types a letter instead of
+starting VOCO while a layout without Latin letters is on, such as Russian or
+Greek, with the GNOME panel and in the snap alike. Ubuntu 24.04's input method
+takes Super with a letter before GNOME looks for a shortcut, so other shortcuts
+of that kind stop too. In the snap, choose a shortcut with Ctrl, such as
+`Ctrl+Super+X`, on the **Shortcut** page. With the `.deb`,
+[bind a key such as F8](install.md#wayland-compositor-shortcuts) to
+`voco --toggle`. `Alt+D` and `Alt+Shift+D` also start VOCO there, but with them
+[words go missing in some apps](#words-go-missing-in-firefox-thunderbird-libreoffice-or-vs-code).
+
 ## Words don't appear
 
 - Click in the field before you start. VOCO pastes into the window that has
