@@ -107,8 +107,9 @@ WebKitGTK supports it, a backdrop blur of 18 px on the settings sidebar and 14 p
 elsewhere. The blur samples VOCO's own window, not the desktop behind it, and
 isn't drawn on a computer without a graphics card (`graphics.rs`). Behind
 the glass, `apps/desktop/public/textures/settings-studio.webp` (1040 × 760) fills
-Settings and `microphone-mesh.webp` the other windows. Their sources and prompts
-are in `assets/brand-sources/`.
+Settings, and a larger window goes on in the colour of its dark edges;
+`microphone-mesh.webp` fills the other windows. Their sources and prompts are in
+`assets/brand-sources/`.
 
 ## Motion and accessibility
 

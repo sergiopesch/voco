@@ -417,6 +417,21 @@ try {
         assert.deepEqual(await opening(), {scrolled:0,hideCut:false,focus:'H2 ' + name}, `${name} opens at its top`);
     }
     results.push({case:'every-settings-page-opens-at-its-top',passed:true});
+    // A maximized Settings is larger than its background picture, whose right and lower edge showed as lines.
+    await page.setViewportSize({width:1400,height:900});
+    await page.addStyleTag({content:'.voco-preferences { visibility: hidden; }'});
+    const shown = await page.screenshot({path:path.join(out,'settings-background-1400x900.png')});
+    const steps = await page.evaluate(async encoded => {
+        const picture = new Image();
+        picture.src = 'data:image/png;base64,' + encoded;
+        await picture.decode();
+        const context = Object.assign(document.createElement('canvas'), {width:picture.width,height:picture.height}).getContext('2d');
+        context.drawImage(picture, 0, 0);
+        const mean = (...box) => context.getImageData(...box).data.reduce((sum, value) => sum + value, 0) / (box[2] * box[3] * 4);
+        return { right: Math.abs(mean(1030,100,10,600) - mean(1040,100,10,600)), lower: Math.abs(mean(100,750,900,10) - mean(100,760,900,10)) };
+    }, shown.toString('base64'));
+    assert.ok(steps.right < 1 && steps.lower < 1, `The background picture's edges show: ${JSON.stringify(steps)}`);
+    results.push({case:'settings-background-has-no-edge-in-a-larger-window',passed:true,steps});
     assert.deepEqual(errors, []);
     await save('RESULTS.json', {
         passed: true,
