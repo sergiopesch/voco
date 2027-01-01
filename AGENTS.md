@@ -1269,7 +1269,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   save no setting, checkpoint or typing permission. It knows by the `current`
   link beside its revision (`confinement::replaced`), starts nothing any more
   and says `VOCO was updated. Quit VOCO and open it again.` A dictation under way
-  goes on and ends as usual, with that said in a notification.
+  isn't stopped for it and ends with that said in a notification. Promise
+  nothing about its last words: in a VM the end of one was lost, and why isn't
+  known.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left
   holding the selections (`confinement::end_clipboard_helpers`). snapd counts
   every process in the app's cgroup as the app still running and holds a
