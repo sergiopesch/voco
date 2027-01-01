@@ -331,6 +331,37 @@ try {
     assert.deepEqual(await keysSaved(), ['Alt+F4', 'Ctrl+F8', 'Alt+F4', 'Alt+D']);
     results.push({ case: 'a-recording-never-applies-the-draft-it-covers', passed: true });
 
+    // A refused shortcut that the person gives up leaves nothing saying that
+    // it couldn't be saved: not on this page, on another or in the popover.
+    const saveError = page.locator('.voco-panel__error');
+    const refused = saveError.filter({ hasText: 'Failed to save settings: Alt+F4 closes windows.' });
+    await button('Change shortcut').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('Cancel').click();
+    await button('Change shortcut').waitFor();
+    assert.equal(await saveError.count(), 0, 'Cancel gives the refused shortcut up');
+    assert.equal(await page.locator('.voco-preferences__feedback').count(), 0);
+    await button('Change shortcut').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('My words').click();
+    await page.getByRole('heading', { name: 'My words', exact: true }).waitFor();
+    assert.equal(await saveError.count(), 0, 'Another page has its own errors');
+    // The refused keys are still in the field, with their reason under it.
+    await button('Shortcut').click();
+    await page.locator('#voco-hotkey-feedback').filter({ hasText: 'Alt+F4 closes windows.' }).waitFor();
+    await button('Record keys').click();
+    await page.keyboard.press('Alt+F4');
+    await refused.waitFor();
+    await button('Hide to tray').click();
+    await button('Discard and hide').click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await page.evaluate(() => window.store.getState().setSurface('popover'));
+    await button('Help').waitFor();
+    assert.equal(await saveError.count(), 0, 'The popover opens without it');
+    results.push({ case: 'a-refused-save-goes-with-what-was-given-up', passed: true });
+
     // Where only the desktop's own binding reaches VOCO, the saved Super+X does
     // nothing: Help, the notice after Hide to tray and setup's last screen say
     // to press the key the person binds, as Settings and the popover do.
@@ -535,6 +566,28 @@ try {
     await page.getByText('After you sign in, open VOCO from your app launcher before you dictate.').waitFor();
     assert.equal(await page.getByRole('alert').filter({ hasText: refusal }).count(), 0, 'A saved choice clears the reason');
     results.push({ case: 'login-start-refused-save-keeps-the-setting', passed: true });
+
+    // Why a choice here wasn't saved doesn't come back with the page, nor show
+    // in the popover, which the tray opens over Settings.
+    const notSaved = page.getByText('No space left on device', { exact: false });
+    const chooseUnsaved = async () => {
+        await page.evaluate(() => { window.refuseSave = new Error('No space left on device (os error 28)'); });
+        await page.getByRole('combobox', { name: 'Input device', exact: true }).click();
+        await page.getByRole('option', { name: 'Mic A' }).click();
+        await page.getByText('American English', { exact: true }).click();
+        await loginSwitch.click();
+        await page.waitForFunction(() => document.querySelectorAll('[role="alert"]').length === 3);
+    };
+    await chooseUnsaved();
+    await button('Shortcut').click();
+    await button('Settings').click();
+    await loginSwitch.waitFor();
+    assert.equal(await notSaved.count(), 0, 'Settings comes back without the old errors');
+    await chooseUnsaved();
+    await page.evaluate(() => window.store.getState().setSurface('popover'));
+    await button('Hide to tray').waitFor();
+    assert.equal(await notSaved.count(), 0, 'The popover opens without them');
+    results.push({ case: 'a-choice-not-saved-says-so-only-where-it-was-made', passed: true });
 
     // Install update: offered only for a newer release where Rust says it can
     // run, started only by its button, and its window follows Rust's stages.

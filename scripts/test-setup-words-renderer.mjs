@@ -192,7 +192,7 @@ try {
     results.push({ case: 'a-failed-start-is-reported-in-place', passed: true });
 
     // The screen locks after the check shows "starting" and before its
-    // microphone opens: none opens behind the lock, and the check just ends.
+    // microphone opens: none opens behind the lock, and the check says why it ended.
     const streams = () => page.evaluate(() => window.streamRequests || 0);
     const before = await streams();
     await page.evaluate(() => {
@@ -208,7 +208,7 @@ try {
     await page.evaluate(() => { window.releaseMicrophoneAccess(); delete window.nativeHandlers.microphoneAccess; });
     await page.waitForFunction(() => window.store.getState().status === 'idle');
     assert.equal(await streams(), before, 'A lock as the check starts opened the microphone');
-    await result().getByText('VOCO didn’t hear anything.').waitFor();
+    await result().getByText('VOCO stopped listening when the screen locked.').waitFor();
     results.push({ case: 'a-lock-as-a-check-starts-opens-no-microphone', passed: true });
 
     // Anything else is theirs to type, and checks the same way.
@@ -279,12 +279,39 @@ try {
     await sayName('Shivon Kelly.');
     await page.evaluate(() => { window.failNextSave = true; });
     await result().getByRole('button', { name: 'Teach VOCO', exact: true }).click();
-    await result().getByRole('alert').filter({ hasText: 'No space left on device' }).waitFor();
+    await result().getByRole('alert').filter({ hasText: 'Failed to save settings: No space left on device' }).waitFor();
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).isEnabled(), true);
     assert.equal(await page.getByText('No space left on device', { exact: false }).count(), 0);
     results.push({ case: 'a-failed-save-never-blocks-done', passed: true });
+
+    // A microphone choice that couldn't be saved says so where it was made and
+    // never stands in the way of a voice test that passes.
+    await page.goto(origin + '/app-microphone-check?' + new URLSearchParams({ config: JSON.stringify({ onboardingCompleted: false, englishSpelling: 'british', myWords: [] }) }));
+    await page.waitForFunction(() => window.store?.getState().availableDevices.length === 1);
+    await page.getByRole('button', { name: 'Change microphone', exact: true }).click();
+    await page.evaluate(() => { window.failNextSave = true; });
+    await page.getByRole('combobox', { name: 'Microphone', exact: true }).click();
+    await page.getByRole('option', { name: 'Mic A' }).click();
+    await page.getByRole('alert').filter({ hasText: 'Failed to save settings: No space left on device' }).waitFor();
+    await page.getByRole('button', { name: 'Back to test', exact: true }).click();
+    await page.getByRole('button', { name: 'Start test', exact: true }).waitFor();
+    const toAnError = () => page.getByText('Review the error', { exact: false }).count();
+    assert.equal(await toAnError(), 0, 'The test shows no error to review');
+    await page.evaluate(() => {
+        window.store.getState().setDictationPurpose('onboarding');
+        window.store.getState().setOnboardingTestPassed(true);
+    });
+    await page.getByRole('heading', { name: 'VOCO heard you.' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Continue', exact: true }).isEnabled(), true);
+    // Nor does any later screen send the person to an error it doesn't show.
+    assert.equal(await toAnError(), 0, 'The passed test shows no error to review');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    assert.equal(await toAnError(), 0, 'The last screen shows no error to review');
+    results.push({ case: 'a-failed-microphone-save-never-blocks-the-test', passed: true });
 
     // Skip saves nothing, and the last screen says where My words is for later.
     await load();
@@ -379,7 +406,7 @@ try {
     await lastScreen();
     await page.evaluate(() => { window.failNextSave = true; });
     await page.getByRole('button', { name: 'Done', exact: true }).click();
-    await page.getByRole('alert').filter({ hasText: 'No space left on device' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: 'Failed to save settings: No space left on device' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 1, 'A save that failed once took Done away');
     await shot('setup-done-not-saved');
     await page.getByRole('button', { name: 'Done', exact: true }).click();

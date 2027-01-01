@@ -405,7 +405,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   connecting. The worker's connection then named the earlier default until
   the default changed again, and every dictation recorded that microphone.
   Its answer stands only where no other connection opens. A
-  microphone the person chose stays until VOCO quits or it disappears. Where the window captures, a shortcut pressed while VOCO launches
+  microphone the person chose stays until VOCO quits or it disappears, also
+  when a new page replaces the one it was chosen in: Rust remembers which it
+  was (`chosen` in `native_capture/mod.rs`), which grants nothing, and the new
+  page selects it again after its first list. Gone by then, it is a lost
+  choice like any other: the next start takes the default and says so. Where
+  the window captures, a shortcut pressed while VOCO launches
   opens the microphone stream ahead of its start: a start that fails before
   its capture closes that stream, and one that no start took within 5 s is
   closed (`primedStream.ts`). There the default is
@@ -1208,14 +1213,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   its own, never as a modifier of the keys pressed with it, so the recorder
   counts Super as held from that key's press to its release. A key that needs a
   modifier says so and records nothing; while it records, the editor says that
-  rather than an earlier refusal. A save the
-  shortcut's route refuses says why and keeps the editor open. Only the person
-  closes the editor: a runtime check that finds, with it open, that only the
+  rather than an earlier refusal. A save the shortcut's route refuses says why
+  and keeps the editor open. Cancel takes the message away, and another page or
+  closing the window takes away any failed save's. Only the person closes the
+  editor: a runtime check that finds, with it open, that only the
   desktop's own binding reaches VOCO takes nothing away, neither the keys being
   recorded nor a shortcut typed and not saved, which Settings' unsaved-changes
   question still offers to save. Leaving the shortcut page ends the recording
-  and keeps the draft. A recording covers a typed shortcut, so Apply does
-  nothing until it ends: never save what the field doesn't show.
+  and keeps the draft, still with the reason it was refused. A recording covers
+  a typed shortcut, so Apply does nothing until it ends: never save what the
+  field doesn't show.
 - The GNOME Wayland companion is recommended, not required. Without it the focused
   app also receives the chord (on Alt+D browsers focus the address bar and
   terminals delete a word; few apps act on Super+X), and an evdev toggle while
@@ -1305,9 +1312,16 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
   go through the debounce; passive evdev keeps its duplicate guard. The listener
   posts fallback arbitration only when the config revision or the decision changes,
-  otherwise once a second, and the main-thread closure re-checks its inputs. It
-  logs a failure once until it changes (`FallbackFailure`): another program that
-  holds the shortcut on X11 fails every pass alike.
+  otherwise once a second, and the main-thread closure re-checks its inputs.
+  X11 refuses the grab while something else holds the keys: each of those tries
+  asks again, and the log gets a failure once, until it changes
+  (`FallbackFailure`). When keys found held, at a start or later, still are 20 s
+  on, VOCO notifies once per launch (`notify_held_shortcut`), unless they may
+  already work: the command has toggled VOCO, or the snap's entry in GNOME's
+  keyboard shortcuts has them. The snap doesn't ask again, so its notice also
+  says to open VOCO again. A key the keyboard doesn't have is refused too, and
+  only logged, like the default keys VOCO asks for while it can't use the
+  settings: the person's may be others.
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll
@@ -1500,8 +1514,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   or focusing a Ready window.
 - No screen of setup is left without a way on. A microphone that fails after the
   test passed, as at a start from the shortcut, brings back the test and the
-  choice of microphone, and a test that passes returns to where setup was. When
-  Done's own save fails, setup says why and Done saves again.
+  choice of microphone, and a test that passes returns to where setup was. A
+  save that fails says why on its own step and nowhere after it, and never holds
+  back the voice test. Done stays when its own save fails, and saves again.
 
 ### Review and the crash journal
 

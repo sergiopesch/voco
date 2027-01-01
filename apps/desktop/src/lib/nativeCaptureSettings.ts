@@ -16,6 +16,9 @@ export interface NativeCaptureSourceList {
   revision: string;
   sources: NativeCaptureSource[];
   defaultSelectionToken: string | null;
+  /** The microphone the person chose, which Rust remembers for a page that
+   * replaces another. No source has the token once that microphone is gone. */
+  chosenSelectionToken?: string | null;
 }
 
 /** The system default microphone, if it is one VOCO can record from. */
@@ -70,7 +73,8 @@ export async function listNativeCaptureSources(): Promise<NativeCaptureSourceLis
   const result = await invoke<NativeCaptureSourceList>("native_capture_list_sources").catch(plainly);
   if (!result || typeof result.revision !== "string" || !Array.isArray(result.sources) ||
       result.sources.length > 256 ||
-      (result.defaultSelectionToken !== null && typeof result.defaultSelectionToken !== "string")) {
+      (result.defaultSelectionToken !== null && typeof result.defaultSelectionToken !== "string") ||
+      (result.chosenSelectionToken != null && typeof result.chosenSelectionToken !== "string")) {
     throw new Error("Invalid native microphone list.");
   }
   const sources = result.sources.map(checkedSource);
@@ -82,10 +86,12 @@ export async function listNativeCaptureSources(): Promise<NativeCaptureSourceLis
   return { ...result, sources };
 }
 
-export async function selectNativeCaptureSource(selectionToken: string): Promise<NativeCaptureSource> {
+/** `chosen` says whether the person picked it, or a start took the default. */
+export async function selectNativeCaptureSource(selectionToken: string, chosen: boolean): Promise<NativeCaptureSource> {
   const source = checkedSource(await invoke<unknown>("native_capture_select_source", {
     selectionToken,
     acknowledged: true,
+    chosen,
   }).catch(plainly));
   if (source.selectionToken !== selectionToken) throw new Error("Native microphone selection changed.");
   return source;

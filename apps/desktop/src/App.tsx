@@ -278,6 +278,7 @@ export function App() {
   const [runtimeDiagnosticsFailed, setRuntimeDiagnosticsFailed] = useState(false);
   const [runtimeStatusEpoch, setRuntimeStatusEpoch] = useState<number | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const clearSettingsError = useCallback(() => setSettingsError(null), []);
   const [startupConfigError, setStartupConfigError] = useState<string | null>(null);
   const [settingsRequest, setSettingsRequest] = useState<{
     section: PanelSection;
@@ -1346,6 +1347,7 @@ export function App() {
         // Each of setup's saves says where it was made why it failed; only a
         // recording's failure stands in the way of its voice test.
         errorMessage={surface === "onboarding" ? error : error ?? settingsError}
+        onClearSaveError={clearSettingsError}
         statusLabel={statusLabel}
         updateState={updateState}
         runtimeDiagnostics={runtimeDiagnostics}

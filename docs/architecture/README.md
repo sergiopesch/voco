@@ -692,7 +692,13 @@ no keys there, since the saved shortcut isn't the key the desktop bound:
 wherever it says what to press, `shortcutPresentation.ts` gives it "the key you
 bind to voco --toggle". In an X11 session another shortcut helps too, so
 Settings always offers **Change shortcut** there, and until that note exists a
-refused grab has no route and is said to be held by something else.
+refused grab has no route and is said to be held by something else. VOCO asks
+for the keys again once a second, except in the snap, and logs each refusal
+once. Keys that something still holds 20 seconds after VOCO found them held
+bring one notice per launch, unless that note exists, the snap's entry in
+GNOME's keyboard shortcuts has them, or they are the default that stands in for
+settings VOCO can't use. In the snap the notice also says to quit VOCO and open
+it again.
 
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion, GNOME's keyboard shortcuts and
@@ -768,7 +774,8 @@ WebKit runs the window in a separate web process. If that process crashes,
 VOCO loads the window again. Like any new page, the new renderer gets a new
 epoch, the unfinished entry moves to Review, native capture is cancelled, the
 Chromium exact-field session ends, and shortcuts wait until the renderer says it
-is ready. VOCO closes its channel to the IBus engine as soon as it sees the
+is ready. For VOCO's own recorder, Rust remembers the microphone you chose,
+and the new renderer selects it again. VOCO closes its channel to the IBus engine as soon as it sees the
 crash, so a press while the window loads is taken by VOCO's own grab or evdev
 and waits too, instead of reaching only the focused app. If a dictation was
 running, VOCO notifies you, and names Review when it had heard words. If the
@@ -805,10 +812,12 @@ files carry are ignored and dropped at the next save, while a settings update
 that names an unknown field is refused. The directory is 0700 and the file
 0600, written atomically. Each save writes the same settings to
 `config.json.last`, keeping any that a later VOCO left there, and a start
-rewrites it when it is missing or older than `config.json`. An earlier VOCO rewrites `config.json` without the fields
-it doesn't know, so a load takes them back from that copy, unless a Reset, by
-this VOCO or an earlier one, renamed the file after the copy was saved; that copy
-is then deleted. Restored
+rewrites it when it is missing or older than `config.json`. The settings load
+every second while a window is open, so after a load couldn't write one of the
+two, loads try again only a minute later. An earlier VOCO rewrites `config.json`
+without the fields it doesn't know, so a load takes them back from that copy,
+unless a Reset, by this VOCO or an earlier one, renamed the file after the copy
+was saved; that copy is then deleted. Restored
 taught versions that clash with the list are dropped. If the file doesn't
 exist, VOCO copies `$XDG_CONFIG_HOME/voice/config.json` when present, whole or
 not at all. When the file can't be read, the recovery panel offers Retry, Open and Reset, and the

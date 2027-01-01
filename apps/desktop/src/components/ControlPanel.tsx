@@ -56,6 +56,8 @@ interface ControlPanelProps {
   surface: "onboarding" | "settings" | "popover";
   config: AppConfig;
   errorMessage: string | null;
+  /** The person left, or gave up, what a failed save was about. */
+  onClearSaveError?: () => void;
   statusLabel: string;
   updateState: UpdateCheckState;
   /** The snap: the Snap Store updates VOCO, so Settings has no update controls. */
@@ -184,6 +186,7 @@ export function ControlPanel({
   surface,
   config,
   errorMessage,
+  onClearSaveError,
   statusLabel,
   updateState,
   updatesByStore = false,
@@ -435,7 +438,16 @@ export function ControlPanel({
 
   useEffect(() => () => onShortcutCaptureChange?.(false), [onShortcutCaptureChange]);
 
-  useEffect(() => { setSaveFeedback(null); setNotOpened(null); }, [activeSection, surface]);
+  // Before the next page is painted, so it never shows with the last one's error.
+  useLayoutEffect(() => {
+    setSaveFeedback(null);
+    setNotOpened(null);
+    setMicrophoneSaveError(null);
+    setSpellingSaveError(null);
+    setLoginStartError(null);
+    setFinishError(null);
+    onClearSaveError?.();
+  }, [activeSection, surface, onClearSaveError]);
 
   useEffect(() => {
     headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
@@ -600,7 +612,10 @@ export function ControlPanel({
       setSaveFeedback("Changes could not be saved. Review the error and try again.");
       setSaveOutcome("attention");
       setNotOpened(null);
-      return { ok: false, message: saveErrorMessage(error) };
+      const message = saveErrorMessage(error);
+      // Settings and the popover say above the page that a save failed; setup
+      // has only the step's own reason.
+      return { ok: false, message: isOnboarding ? `Failed to save settings: ${message}` : message };
     } finally {
       setSavingCount((count) => Math.max(0, count - 1));
     }
@@ -1093,7 +1108,7 @@ export function ControlPanel({
                         <Tooltip text="Press a modifier and key; Escape cancels."><button className="voco-button voco-button--secondary" disabled={saving} onClick={beginShortcutCapture}>Record keys</button></Tooltip>
                         {hotkeyDirty || hotkeyError ? <button className="voco-button voco-button--primary" disabled={saving} aria-disabled={recordingShortcut || undefined}
                           onMouseDown={(event) => { if (recordingShortcut) event.preventDefault(); }} onClick={() => { if (!recordingShortcut) void saveHotkey(); }}>Apply shortcut</button> : null}
-                        <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setEditingShortcut(false); }}>Cancel</button>
+                        <button className="voco-button voco-button--ghost" disabled={saving} onClick={() => { endShortcutCapture(); setHotkeyDraft(config.hotkey); setHotkeyError(null); setSaveFeedback(null); onClearSaveError?.(); setEditingShortcut(false); }}>Cancel</button>
                       </div>}
                       <p className="voco-preferences__helper" id="voco-hotkey-feedback" role="status">{recordingShortcut ? needsModifier ? "Hold Ctrl, Alt or Super and press that key. Escape cancels." : "Press a modifier and key. Escape cancels."
                         : hotkeyError ?? (!gnomeHoldsShortcut ? shortcut.instruction
@@ -1200,7 +1215,9 @@ export function ControlPanel({
           </section>
         )}
 
-        {isOnboarding && (notOpened || saving || saveFeedback) ? (
+        {/* Each step of setup gives the reason its save failed, so nothing here
+            still points at it once the person has moved on. */}
+        {isOnboarding && (notOpened || saving || (saveFeedback && saveOutcome !== "attention")) ? (
           <footer className="voco-panel__footer">
             <span className="voco-save-status" role="status">{notOpened ? notOpened.message : saving ? "Saving…" : hotkeyDirty ? "Unsaved shortcut — apply or cancel it." : saveFeedback}</span>
           </footer>

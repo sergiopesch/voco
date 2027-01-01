@@ -152,6 +152,11 @@ impl FallbackFailure {
         self.0.clone_from(&failure);
         failure
     }
+
+    /// What the last try failed with, if it did.
+    pub fn last(&self) -> Option<String> {
+        self.0.clone()
+    }
 }
 
 /// Fallback arbitration on the main thread is idempotent and re-checks its own
