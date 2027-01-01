@@ -407,6 +407,15 @@ done
 if sudo_rights 'Sorry, user fixture may not run sudo on fixture.' dnf; then fail "Fedora's account was accepted"; fi
 [[ "${VOCO_SUDO_ERROR}" == *"usermod -aG wheel $(id -un)."* ]] || fail "Fedora's group for administrators is wheel"
 
+# setup.sh asks for a password only where APT needs one: "sudo -v" asks an account
+# with a rule that needs none too, if another of its rules wants one.
+SETUP_ASKS="$(sed -n '/^    if ! sudo -n -v/,/^    fi$/p' "${ROOT_DIR}/scripts/setup.sh")"
+[[ "${SETUP_ASKS}" == *'sudo -v ||'* ]] || fail "setup.sh's password question was not found"
+for free in true false; do
+  asked="$(dim() { :; }; sudo() { case "$*" in -v) echo asks ;; '-n -v') false ;; *) "${free}" ;; esac; }; eval "${SETUP_ASKS}")"
+  case "${free} ${asked}" in "true " | "false asks") ;; *) fail "setup.sh asked '${asked}' where APT runs without a password: ${free}" ;; esac
+done
+
 # VOCO's snap, where snapd keeps it on Ubuntu and on Fedora.
 SNAP_ROOT="${TEST_ROOT}/snap-root"
 mkdir -p "${SNAP_ROOT}/snap/other/current" "${SNAP_ROOT}/snap/voco"
