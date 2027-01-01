@@ -87,6 +87,17 @@ fn x11_window(gtk_window: &gtk::ApplicationWindow) -> Option<gdkx11::X11Window> 
         .and_then(|surface| surface.downcast::<gdkx11::X11Window>().ok())
 }
 
+/// VOCO begins to show the window: whoever gives it the keyboard from here on,
+/// it keeps it. It takes its size and its place before it is presented, and a
+/// window manager whose focus follows the pointer can give it the keyboard as
+/// it gets there. Taken for the hidden window still, a popover was unmapped and
+/// mapped again, up to three times, while it opened.
+pub(crate) fn showing() {
+    if let Ok(mut surface) = SURFACE.lock() {
+        *surface = Surface::Shown;
+    }
+}
+
 /// Main thread only, like every GTK call.
 pub(crate) fn present(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), String> {
     let gtk_window = window
@@ -94,9 +105,7 @@ pub(crate) fn present(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), S
         .map_err(|e| format!("Failed to reach VOCO's window: {e}"))?;
     match x11_window(&gtk_window) {
         Some(x11_window) => {
-            if let Ok(mut surface) = SURFACE.lock() {
-                *surface = Surface::Shown;
-            }
+            showing();
             gtk_window.present_with_time(gdkx11::functions::x11_get_server_time(&x11_window));
             Ok(())
         }

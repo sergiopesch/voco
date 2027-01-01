@@ -476,10 +476,11 @@ screensaver that starts after VOCO. One that leaves the bus reads as not
 active. The lockers that tell nobody, such as swaylock and i3lock, run only
 while they lock, so the `.deb` and RPM know them by their process:
 `locker_processes.rs` reads `/proc` for a process of this login with one of
-their names, once a second while a dictation runs or starts, for each shortcut
-and before a paste's copy and keys, where a look younger than 100 ms answers
-again. slock drops to nobody, so on X11, where no login is recorded for it or
-for VOCO, VOCO asks its own X server whether slock is connected to it, and
+their names, once a second while a dictation runs or starts or Settings'
+microphone test is open (`soundCheckOpen` in the renderer's status), for each
+shortcut and before a paste's copy and keys, where a look younger than 100 ms
+answers again. slock drops to nobody, so on X11, where no login is recorded for
+it or for VOCO, VOCO asks its own X server whether slock is connected to it, and
 waits at most 300 ms for the answer. The screen counts as locked while any of
 these says so, and
 only the change from none of them to one stops a dictation. logind's request
@@ -491,7 +492,10 @@ every route, and neither a shortcut nor the Chromium extension starts dictation.
 stops it and notifies "Dictation stopped"; words it couldn't type go to the
 clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open. The voice
-test and Say it end the same way.
+test and Say it end the same way, with a notification only where the stop brings
+a reason of its own (`stop_detail`), since no locked screen explains that one.
+The microphone test in Settings closes its microphone at the same event, and its
+page shows **Test microphone** again.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
 keyboard", with only Insert and the two Shift keys. VOCO creates it at startup in
@@ -780,8 +784,12 @@ Review, which keeps up to five entries and evicts the oldest. An orderly exit
 interruption that causes can't delete the entry, and deletes an entry only when
 it has no words or its dictation is over. The start that moves an entry
 notifies "Dictation saved in Review", once the desktop has a notification
-service. Review opens only from VOCO's menu, in the tray or the GNOME panel. It
-lets you copy or discard each transcript, and never pastes or retries by itself.
+service. Review opens only when you ask for it. The tray menu and the GNOME panel
+have it, and since a desktop may show neither, so does every page VOCO's own
+window opens on (the popover, setup, Settings and the panel for unreadable
+settings), while text waits there. The window learns only that some waits
+(`has_crash_recovery`); the text leaves Rust when Review opens. It lets you copy
+or discard each transcript, and never pastes or retries by itself.
 If the journal can't be created, dictation continues and VOCO notifies you.
 
 WebKit runs the window in a separate web process. If that process crashes,
@@ -793,10 +801,18 @@ and the new renderer selects it again. VOCO closes its channel to the IBus engin
 crash, so a press while the window loads is taken by VOCO's own grab or evdev
 and waits too, instead of reaching only the focused app. If a dictation was
 running, VOCO notifies you, and names Review when it had heard words. If the
-window crashes again after three reloads in five minutes, VOCO leaves it closed,
-ends all of that itself, and asks you to quit and open VOCO again. The tray and
+window crashes again after three reloads in five minutes, VOCO puts it away for
+good, ends all of that itself, and asks you to quit and open VOCO again. The tray and
 the GNOME panel say so too (`WindowClosed` in `tray.rs`), and VOCO repeats the
-notification when you press the shortcut or open VOCO again.
+notification when you press the shortcut or open VOCO again. It names Review
+while text waits there, whichever crash left it.
+
+Each save of the journal reaches the disk before the next, which can take
+seconds on a disk that is slow or busy, so nothing you see waits for it. The
+microphone opens while the journal is still opening, and the journal keeps the
+latest text until it can save it. After Stop, VOCO waits at most half a second
+for the entry to be deleted. The rest goes on by itself, the next dictation's
+entry comes after it, and VOCO notifies you if the entry can't be deleted.
 
 ## Configuration
 
@@ -978,8 +994,11 @@ from the token in the background (8–90 ms on GNOME 50), and
 after Stop's last paste and space; the lock watch, a replaced renderer and exit
 close it too. GNOME
 shows its orange remote-access icon while a session exists. Its Stop closes the
-session: the `Closed` signal clears it and sends the tray's stop request, so the
-dictation ends as Stop does and copies the rest. A paste sends Shift, Insert
+session, and so does GNOME's lock screen: the `Closed` signal clears it and asks
+the renderer to stop, so the dictation ends as Stop does and copies the rest.
+GNOME tells logind of the lock only after that, so the snap reads the lock when
+its dictation has already ended. The renderer then says that the screen locked
+if the session was closed under a recording less than five seconds before. A paste sends Shift, Insert
 and their releases; one before the session has started waits up to 400 ms, then
 typed nothing.
 
@@ -1083,15 +1102,29 @@ only once it is, so a refusal logs no AppArmor denial at each poll. So
 `voco --check-desktop-input` sees the refusal, and a plug connected a moment
 ago counts at once. The once-a-second read stops at its first refusal for the
 same reason, and goes on once a paste check, or a look at the plug every ten
-seconds, finds logind answering again.
+seconds, finds logind answering again. That first refusal, whichever question
+logind refused, also stops a dictation as a lock does (`Locker::Unseen`): no lock
+could stop it from then on. The one timer that reads every session the snap
+follows says so once, however many there are, and the stop brings its own
+sentence, since no screen locked. It never counts as a lock, so a later press
+reaches the paste check, which names the `snap connect` command. A snap that
+started without the plug has bound no session to read yet: its watch tries again
+within a second of logind answering (`wait_for_logind`), whichever check asked,
+and not only when its wait of up to 30 s is over. A try that logind answered
+without naming a session to follow is repeated no sooner than elsewhere.
 
 Until the store auto-connects `login-session-observe` and `audio-record`, a user
-connects them. So before each recording, the voice test and Say it included, the snap
-asks `snapctl is-connected audio-record` (`microphone_access`): while the plug
-isn't connected, the recording fails before any microphone opens and names
-`snap connect voco:audio-record`. A `snapctl` that can't answer leaves the
-capture to report its own failure. Native capture asks the same before it
-connects to PipeWire, which settles what a snap may record when it connects:
+connects them. The voice test, Say it and the microphone test paste nothing, so
+no paste check refuses them: `recording_access`, which each asks as it starts,
+refuses one while logind refuses the snap, since no lock could stop it. In every
+package it also refuses one while another login that may be VOCO's is locked, and
+says so: the set of lockers isn't empty then, and only the first one that joins
+it stops a recording. Before both it asks `snapctl is-connected audio-record`
+(`microphone_access`): while the plug isn't connected, the recording fails before
+any microphone opens and names `snap connect voco:audio-record`. A `snapctl` that
+can't answer, as while snapd is stopped, leaves the capture to report its own
+failure. Native capture asks the same before it connects to PipeWire, which
+settles what a snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
 connected, then connects, and the next recording works without a restart.
@@ -1103,8 +1136,25 @@ server nothing and leaves the recording to its window. WebKit lists its
 microphones once, through its own PipeWire connection, so there a plug
 connected after VOCO started needs a restart. Its remedy says to quit and reopen VOCO after `snap connect`, and a
 plug connected since startup is refused with "Quit VOCO and open it again" until
-VOCO restarts. The microphone test and the access retry ask the same before
-they open a microphone.
+VOCO restarts. The microphone test and the access retry, which Settings offers
+where the window records, ask `recording_access` before they open a microphone.
+
+snapd can update the snap under a running VOCO. The snap's AppArmor profile
+allows changes only in the folder of the revision it was loaded for, so the old
+process still runs and reads but can save nothing: not a setting, a
+dictation's checkpoint or the restore token GNOME replaces at each session, which
+the new VOCO would then ask for again. `confinement::replaced` compares the
+folder it runs from (`SNAP`) with the `current` link beside it, which is read at
+each question, and takes a missing link, as for a moment during an update, for no
+answer. A replaced VOCO reports desktop input and the microphone as unavailable,
+so each start is refused with `REPLACED_DETAIL`, and a refused save of the
+settings gives it as the reason. A dictation that was running isn't stopped:
+`finish_crash_journal` returns true where the checkpoint had to stay, and the
+renderer says **VOCO was updated** once instead of calling the dictation
+interrupted. It may still lose its last words: in a virtual machine the end of one
+was neither typed nor copied, for a reason not yet known. The checkpoint snapd
+copied for the new revision holds the words up to the update, and the reopened
+VOCO offers them in Review.
 
 The snap can't ask GNOME Shell about extensions, nor enable one, so
 `panel_setup.rs` reports its companion active once it asks for work, and

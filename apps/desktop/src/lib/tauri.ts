@@ -58,6 +58,12 @@ export async function microphoneAccess(): Promise<MicrophoneAccess> {
   return invoke<MicrophoneAccess>("microphone_access");
 }
 
+/** As `microphoneAccess`, and refused in the snap while it can't see the screen
+ *  lock, which closes every microphone it opens. */
+export async function recordingAccess(): Promise<MicrophoneAccess> {
+  return invoke<MicrophoneAccess>("recording_access");
+}
+
 /** Why the speech runtime can't run on this processor, or null when it can. */
 export async function speechProcessorProblem(): Promise<string | null> {
   return invoke<string | null>("speech_processor_problem");

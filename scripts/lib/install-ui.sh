@@ -678,16 +678,21 @@ voco_ui_begin() {
 # background, until both are done. Every foreground frame pauses it first.
 voco_ui_animate() {
   [[ -n "$VOCO_UI_TIMER_FD" ]] && voco_ui_animating || return 0
-  (
-    trap - EXIT
-    trap 'exit 0' TERM INT
-    while voco_ui_animating; do
+  # Stopped before it has set its own traps, the child runs the installer's, and
+  # bash 5.2 then complains on stderr ("wait_for: No record of process"), in the
+  # middle of the canvas. So stderr is closed to it from the fork on.
+  {
+    (
+      trap - EXIT
+      trap 'exit 0' TERM INT
+      while voco_ui_animating; do
+        voco_ui_frame "$1" "$2" "$3"
+        IFS= read -r -t .033 -u "$VOCO_UI_TIMER_FD" _ || true
+      done
       voco_ui_frame "$1" "$2" "$3"
-      IFS= read -r -t .033 -u "$VOCO_UI_TIMER_FD" _ || true
-    done
-    voco_ui_frame "$1" "$2" "$3"
-  ) &
-  VOCO_UI_PID=$!
+    ) &
+    VOCO_UI_PID=$!
+  } 2>/dev/null
 }
 
 # End any intro or shine now, so the next frame shows the card at rest. The last
@@ -841,15 +846,18 @@ voco_dpkg_locked() {
 # run may go back to an earlier release, which -y alone refuses. Behind the
 # display APT and dpkg write English, the text the display knows as routine.
 voco_run_apt() {
-  local result=0 sudo_rs=false
-  local wrapper='exec 3>&1 1>&2; exec env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
+  # The release to install, then its package.
+  local version="$1" result=0 sudo_rs=false
+  shift
+  local wrapper='exec 3>&1 1>&2; exec env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 "$@"'
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
   local -a statuses
+  voco_apt_action "$version"
   # Minimal systems use APT's own presentation until Python is installed. There
   # is never a download/install of a framework just to display progress.
   if [[ "$VOCO_TERMINAL_MOTION" != true || ! -t 0 ]] || ! command -v python3 >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   # sudo-rs, Ubuntu 26.04's sudo, runs a command whose output feeds a pipe in
@@ -861,7 +869,7 @@ voco_run_apt() {
   # the terminal, where it can ask.
   if sudo --version 2>/dev/null | grep -q '^sudo-rs'; then
     sudo_rs=true
-    wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 install -y --allow-downgrades -- "$@"'
+    wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 "$@"'
   fi
   if ! sudo -n -v >/dev/null 2>&1; then
     voco_ui_release
@@ -870,9 +878,9 @@ voco_run_apt() {
   fi
   # Respect sudo policies that permit apt-get but not an exec wrapper. Do not ask
   # owners to broaden permissions just for presentation.
-  if ! sudo -n -l -- sh -c "$wrapper" voco-apt "$@" >/dev/null 2>&1; then
+  if ! sudo -n -l -- sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" --allow-downgrades -- "$@" >/dev/null 2>&1; then
     voco_ui_release
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     return $?
   fi
   voco_ui_release
@@ -888,7 +896,7 @@ voco_run_apt() {
   # 3 AFTER sudo, with a fixed wrapper and separate arguments (never interpolation).
   voco_ui_apt_card
   VOCO_UI_APT_DRAWING=true
-  if sudo sh -c "$wrapper" voco-apt "$@" 2>&"$output_fd" |
+  if sudo sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" --allow-downgrades -- "$@" 2>&"$output_fd" |
       voco_apt_display "$VOCO_INSTALL_LOG" "$VOCO_UI_NO_MOTION" separate "${VERSION:-}" "$VOCO_UI_LINES" \
         "$VOCO_UI_APT_CARD" "$VOCO_UI_APT_SHINE" "${VOCO_UI_PLACE[14]:-}" "$VOCO_UI_UNPLACE" 4<&"$output_fd"; then
     result=0
@@ -902,7 +910,9 @@ voco_run_apt() {
   voco_ui_release
   if (( result != 0 )) && [[ "$sudo_rs" == true ]]; then
     dim 'VOCO · APT runs again here, where it can ask you.'
-    sudo apt-get install -y --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
+    # The first run may have unpacked VOCO, which changes what APT must do.
+    voco_apt_action "$version"
+    sudo apt-get "${VOCO_APT_ACTION[@]}" --allow-downgrades -o DPkg::Lock::Timeout=120 -- "$@"
     result=$?
   fi
   if (( result != 0 )); then
@@ -919,6 +929,7 @@ voco_run_dnf() {
   if ! sudo -n -v >/dev/null 2>&1; then
     dim "VOCO · $(voco_system_name) needs your permission to install."
   fi
-  # Absolute paths only: DNF 5 refuses the "--" that would end the options.
-  sudo dnf install -y "$@"
+  # "install" or "reinstall", then absolute paths only: DNF 5 refuses the "--"
+  # that would end the options.
+  sudo dnf "$1" -y "${@:2}"
 }

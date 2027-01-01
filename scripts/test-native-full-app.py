@@ -41,7 +41,9 @@ while a dictation runs, as one did on CI. VOCO must load its window again: a new
 process starts, a second renderer reports ready, the tray returns to Ready and one
 notification says the dictation was interrupted. The web process then dies again, and
 the shortcut is pressed while the window loads: that toggle must wait for the third
-renderer and start a dictation, which delivers as in delivery.
+renderer and start a dictation, which delivers as in delivery. At last the web process dies
+at rest and again during a dictation of nothing, in which the hidden window got the
+keyboard: VOCO must put the window away for good then, which gives the keyboard back.
 modifier-hold: Alt is held from the start of speech until VOCO has requested a paste, then
 0.3 s more, as when someone starts the shortcut. That paste must wait for the release:
 Shift+Insert sent under a held Alt would turn the shortcut into Alt+Shift+D (#193).
@@ -416,6 +418,16 @@ def keyboard_during_a_dictation(window_records):
     wait_for(lambda: counts()['dictation_stop_to_idle'] > before['dictation_stop_to_idle'], 'the dictation of nothing to end', timeout=35)
     wait_for(lambda: not has_keyboard(), 'the hidden window to give back the keyboard it got during a dictation', timeout=5)
 
+def keyboard_follows_the_pointer():
+    """The X server gives the keyboard to the window under the pointer, as a window manager can."""
+    def run(xlib, display):
+        xlib.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        # PointerRoot, for now and for when a window with the keyboard goes.
+        xlib.XSetInputFocus(display, 1, 1, 0)
+        xlib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        xlib.XSync(display, 0)
+    with_x_display(run)
+
 def popover_shown():
     # An X11 session keeps the hidden window mapped off-screen, where X11 shows it at
     # least 200 px square; the popover is larger, and inside a workarea.
@@ -632,6 +644,10 @@ if case in LAUNCH:
     if case == 'autostart':
         # A login autostart's mark, which GTK removes from the environment once it starts.
         app_env['DESKTOP_AUTOSTART_ID'] = 'voco-private-autostart'
+else:
+    # Most computers draw VOCO's window through OpenGL. On a machine without a graphics card, as a
+    # CI runner is, VOCO turns it off (graphics.rs), so the dictation cases keep it on.
+    app_env['WEBKIT_DISABLE_COMPOSITING_MODE'] = '0'
 app = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=app_env)
 passed, failure, window_id, before_switch = False, None, None, None
 selections, tray_state, popup, popover, diagnostic_errors, confinement = {}, None, None, None, [], None
@@ -644,6 +660,10 @@ try:
     # The launch cases record VOCO's windows from the start: a launcher start presents early.
     wait_for(lambda: (note_windows() if case in LAUNCH else False) or app_ready(), 'frontend and model readiness', timeout=30)
     if case in LAUNCH:
+        # The launch cases leave it to VOCO, and WebKit's process has what VOCO set before GTK started.
+        if not list(Path('/sys/class/drm').glob('renderD*')):
+            assert 'WEBKIT_DISABLE_COMPOSITING_MODE' in environment_names(Path('/proc', str(web_processes()[0]))), \
+                'VOCO kept WebKit\'s OpenGL on a machine without a graphics card'
         requested = [x.get('backend_used') for x in traces() if x.get('event') == 'launcher_activation_requested']
         if case == 'launcher':
             assert requested == ['launch'], 'The launcher start was not taken as a launcher click: %r' % requested
@@ -674,6 +694,18 @@ try:
             asked = states_asked_once_mapped_again(hidden_window, leave_popover)
             assert asked == {'SKIP_TASKBAR', 'SKIP_PAGER'}, \
                 'Mapped again, the hidden window did not ask to be left out of the taskbar and the pager: %r' % (asked,)
+            # Where the keyboard follows the pointer, the popover gets it as it reaches its place under the
+            # pointer, before VOCO presents it. Taken for the hidden window still, it was unmapped and mapped
+            # again while it opened, and each time it lost the keyboard.
+            def open_popover_under_the_pointer():
+                before = counts()['interactive_surface_shown']
+                keyboard_follows_the_pointer()
+                subprocess.run([str(root / 'voco')], stdout=log, stderr=subprocess.STDOUT, env=app_env, timeout=20, check=True)
+                wait_for(lambda: popover_shown() and counts()['interactive_surface_shown'] > before, 'a launcher click to show the popover under the pointer', timeout=10)
+            assert states_asked_once_mapped_again(hidden_window, open_popover_under_the_pointer) is None, \
+                'VOCO unmapped the popover while it opened'
+            assert popover_shown(), 'The popover under the pointer did not stay open'
+            leave_popover()
             # A window manager gives it the keyboard again when the window in front closes. VOCO gave it back
             # only once for each time it hid, and kept it then.
             def give_hidden_window_the_keyboard():
@@ -1259,10 +1291,27 @@ try:
     menus = tray_menus()
     tray_state = dict(status=[label for label in menus if label.startswith('VOCO — ')], openEnabled=menus.get('Open VOCO', {}).get('enabled'))
     assert tray_state['openEnabled'], 'The tray has no enabled Open VOCO item after dictation'
-    if case == 'default-microphone':
-        keyboard_during_a_dictation(window_records=True)
     tray_click('Open VOCO')
     check_ready_popover('a pasted dictation')
+    if case == 'default-microphone':
+        subprocess.run(['xdotool', 'key', 'Escape'], check=True)
+        wait_for(lambda: not popover_shown(), 'Escape to hide the popover', timeout=10)
+        keyboard_during_a_dictation(window_records=True)
+    if case == 'web-process':
+        # The third reload in five minutes is the last. The next crash leaves no page that could hide the
+        # window, so VOCO takes it off the screen itself, also in a dictation (put_window_away in lib.rs).
+        os.kill(web_processes()[0], signal.SIGKILL)
+        wait_for(lambda: counts()['frontend_hotkey_handler_ready'] > 3, 'a new renderer after the third crash', timeout=30)
+        wait_for(lambda: not popover_shown(), 'the reloaded window to hide', timeout=5)
+        hidden_window = max(app_windows('--onlyvisible'), key=lambda w: w['width'] * w['height'])['window']
+        before = counts()
+        subprocess.run([str(root / 'voco'), '--toggle'], check=True, timeout=5)
+        wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'a dictation of nothing to start')
+        os.kill(web_processes()[0], signal.SIGKILL)
+        wait_for(lambda: any(label.startswith('VOCO — Stopped working') for label in tray_menus()), 'VOCO to leave its window closed', timeout=15)
+        # Shown, its last picture would stay on the screen.
+        wait_for(lambda: hidden_window not in [window['window'] for window in app_windows('--onlyvisible')], 'the closed window to leave the screen', timeout=5)
+        assert counts()['web_process_reloaded'] == 3, 'VOCO loaded its window again after three reloads in five minutes'
     passed = True
 except Exception as error:
     failure = '%s: %s' % (type(error).__name__, error)
@@ -1300,7 +1349,7 @@ finally:
                     "VOCO's XTEST Shift+Insert into the focused GTK entry", 'one atomic private-X11 %s Stop gesture' % SHORTCUT['name'],
                     'no IBus text mutation', 'private X11 without a window manager']
         if case == 'web-process':
-            boundary.insert(1, 'a WebKit web process killed mid-dictation and again while idle, loaded again each time, with the shortcut pressed during the second load')
+            boundary.insert(1, 'a WebKit web process killed mid-dictation and again while idle, loaded again each time, with the shortcut pressed during the second load, then twice more, until VOCO left its window closed')
     report = dict(passed=passed, failure=failure, expectedOutcome=LAUNCH.get(case, 'pasted-into-focused-field'), case=case,
                   buildRole=os.environ.get('VOCO_NATIVE_BUILD_ROLE', 'preflight'),
                   callbackTraceInstrumented=os.environ.get('VOCO_NATIVE_TRACE') == '1', expectedWords=[] if case in LAUNCH else expected,

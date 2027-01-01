@@ -39,7 +39,7 @@ const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your
 // A busy app still has the keys to come, so a paste there would type the words
 // twice: only where nothing took the keys does the person paste them.
 const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
-const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Choose Review in VOCO's menu to copy it.";
+const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
  * than a second as a rule, but about a minute when its speech waited for the
@@ -54,6 +54,9 @@ const HEARD_ONLY_SILENCE = "Your microphone sent only silence. Check in your sou
 const BROWSER_FIELD_REFUSED = "VOCO couldn't use the text field in your browser. Click in the field, then start again.";
 
 type CaptureAdmission = "pending" | "automatic" | "manual-review";
+
+/** The longest VOCO waits for a disk to delete a finished dictation's checkpoint. */
+const JOURNAL_FINISH_MS = 500;
 
 /**
  * Owns Start, Stop and Cancel, including delivery hand-off and fail-closed
@@ -126,7 +129,7 @@ export interface DictationRecordingEnv {
   debugNativeCaptureEnabled: () => Promise<boolean>;
   beginNativeCapture: typeof beginNativeCapture;
   releaseBrowserRecording: (triggerId: string) => Promise<void>;
-  microphoneAccess: () => Promise<MicrophoneAccess>;
+  recordingAccess: () => Promise<MicrophoneAccess>;
   speechProcessorProblem: () => Promise<string | null>;
 }
 
@@ -187,7 +190,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     debugNativeCaptureEnabled,
     beginNativeCapture,
     releaseBrowserRecording,
-    microphoneAccess,
+    recordingAccess,
     speechProcessorProblem,
   } = env;
 
@@ -200,18 +203,44 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   let processorProblem: string | null | undefined;
   let journal: CrashJournal | null = null;
   let journalCleanup: Promise<void> = Promise.resolve();
+  /** Whether the latest start opened a checkpoint, which replaces the one before. */
+  let journalOpened: Promise<boolean> = Promise.resolve(false);
+  /** The checkpoint whose failed deletion a notification has named. */
+  let journalTold: CrashJournal | null = null;
   // Start, Stop and the stream callbacks share these across recordings.
   let captureGeneration = 0;
   let recordingStartedAtMs: number | null = null;
   let stopRequestedAtMs: number | null = null;
   let initialHotkeyLatencyLogged = false;
-  async function finishJournal() {
+  /** Deletes the checkpoint. VOCO isn't ready for the next dictation until this
+   * returns, so on a slow disk the rest goes on alone and reports for itself. */
+  async function finishJournal(alone = false) {
     const owned = journal;
-    if (owned) journalCleanup = owned.finish().finally(() => {
+    if (!owned) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finished = owned.finish().finally(() => {
+      clearTimeout(timer);
       if (owned.cleanupComplete && journal === owned) journal = null;
-      journalCleanup = Promise.resolve();
+      if (owned.leftByUpdate && journalTold !== owned) {
+        journalTold = owned;
+        void showNotification("VOCO was updated", "Quit VOCO and open it again.").catch(() => {});
+      }
     });
-    await journalCleanup;
+    const cleanup = finished.catch(() => {});
+    journalCleanup = cleanup;
+    void finished.catch(async failure => {
+      if (!(failure instanceof CrashJournalCleanupError)) return;
+      if (alone) {
+        // A later try answers for this one, and the next checkpoint, once it's
+        // open, has replaced the text.
+        if (journalCleanup !== cleanup || journalTold === owned || (journal !== owned && await journalOpened)) return;
+        void showNotification("Dictation interrupted", failure.message).catch(() => {});
+      }
+      journalTold = owned;
+    });
+    await Promise.race([finished, new Promise<void>(resolve => {
+      timer = setTimeout(() => { alone = true; resolve(); }, JOURNAL_FINISH_MS);
+    })]);
   }
   async function keepJournal() {
     const owned = journal;
@@ -437,9 +466,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     let startFailureTitle = "Dictation could not start";
     try {
       // A previous checkpoint that could not be deleted is retried here but
-      // never blocks a new dictation.
-      await finishJournal().catch(() => { journal = null; });
-      assertOutputAllowed(startingSessionId);
+      // never holds up a new dictation, whose own checkpoint replaces its text.
+      void finishJournal(true).catch(() => {});
+      journal = null;
+      journalOpened = Promise.resolve(false);
       // The speech runtime can't run on such a processor, so nothing records
       // and the reason replaces a recognizer failure. No answer, no refusal.
       if (processorProblem === undefined) processorProblem = await speechProcessorProblem().catch(() => undefined);
@@ -457,7 +487,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           throw new Error("Desktop dictation is unavailable. Complete desktop input setup before recording.");
         }
         if (!paste.available) {
-          startFailureTitle = "Dictation setup incomplete";
+          startFailureTitle = paste.updated ? "Dictation could not start" : "Dictation setup incomplete";
           destinationSetupFailure = true;
           traceDictationEvent("dictation_desktop_paste_unavailable").catch(() => {});
           throw new Error(paste.detail);
@@ -479,9 +509,10 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       clearTranscript();
       setStatus("starting");
       startFailureTitle = "Microphone could not start";
-      // The snap opens no microphone until its audio-record plug is connected.
-      // Any other answer, or none, leaves the capture to report its own failure.
-      const access = await microphoneAccess().catch(() => null);
+      // The snap opens no microphone until its audio-record plug is connected,
+      // nor while no lock could stop the recording. Any other answer, or none,
+      // leaves the capture to report its own failure.
+      const access = await recordingAccess().catch(() => null);
       assertOutputAllowed(startingSessionId);
       if (access?.allowed === false) throw new Error(access.detail ?? "Microphone access is blocked.");
       const captureSelection = captureSelectionRef.current?.() ?? { backend: "webkit" as const };
@@ -512,16 +543,19 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (!localTest) {
         const owned = new CrashJournal(crypto.randomUUID());
         journal = owned;
-        const opened = await owned.begin().then(() => true, () => false);
-        assertOutputAllowed(startingSessionId);
-        if (!opened) {
+        // The disk can take seconds to open it, and the first words are spoken
+        // by then, so the microphone doesn't wait for it.
+        journalOpened = owned.begin(journalCleanup).then(() => true, () => {
           // Crash protection is optional: dictate without a checkpoint.
-          journal = null;
+          if (journal === owned) journal = null;
+          const { phase } = sessionRef.current;
+          if (!isCurrentSession(startingSessionId) || cancelledRef.current || (phase !== "starting" && phase !== "recording")) return false;
           if (!crashRecoveryUnavailableNotified) {
             crashRecoveryUnavailableNotified = true;
             void showNotification("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.").catch(() => {});
           }
-        }
+          return false;
+        });
       }
       if (captureSelection.backend === "native") {
         nativeAttempt = { generation, selectionToken: captureSelection.selectionToken! };

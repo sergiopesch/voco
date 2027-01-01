@@ -241,6 +241,28 @@ try {
     assert.deepEqual((await saves()).at(-1), { myWords: ['Isa'], myWordsHeard: [{ heard: 'Is a', writes: 'Isa' }] });
     results.push({ case: 'a-name-heard-as-sentence-words', passed: true });
 
+    // The snap that can't see the screen lock opens no microphone for Say it
+    // either, and says why under the entry.
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['GitHub'] });
+    const unseen = "The VOCO snap can't see whether the screen is locked, so it opens no microphone.";
+    await page.evaluate(detail => { window.nativeHandlers.recordingAccess = () => ({ allowed: false, detail }); }, unseen);
+    await page.getByRole('button', { name: 'Say it: GitHub' }).click();
+    await github.getByText(unseen, { exact: false }).waitFor();
+    assert.equal(await page.evaluate(() => (window.speechRequests ?? []).filter(request => request.op === 'start').length), 0);
+    results.push({ case: 'say-it-never-records-past-a-lock-it-cannot-see', passed: true });
+
+    // A stop for the lock ends Say it, and only one that brings a reason needs
+    // a notice: no locked screen says why this one ended.
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['GitHub'] });
+    for (const detail of [null, 'VOCO stopped listening because the snap can no longer see whether the screen is locked.']) {
+        await page.getByRole('button', { name: /^Say it( again)?: GitHub$/ }).click();
+        await page.getByRole('button', { name: 'Done saying GitHub' }).waitFor();
+        await page.evaluate(detail => { window.calls = []; window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop', detail } }); }, detail);
+        await page.waitForFunction(() => window.store.getState().status === 'idle');
+        assert.deepEqual(await page.evaluate(() => window.calls.filter(call => call[0] === 'showNotification')), detail ? [['showNotification', 'Dictation stopped', detail]] : []);
+    }
+    results.push({ case: 'say-it-says-why-it-stopped-with-no-screen-locked', passed: true });
+
     // A full list explains why nothing more is added.
     const full = Array.from({ length: 100 }, (_, index) => `term${index}`);
     await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: full });

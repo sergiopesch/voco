@@ -1,3 +1,5 @@
+import { MicrophoneRefused } from "@/lib/audioInput";
+
 /** Orders advisory enumeration independently of explicit access attempts. */
 export class MicrophoneRefresh {
   private refresh = 0;
@@ -26,6 +28,7 @@ export async function queryMicrophonePermission(): Promise<PermissionState | nul
 }
 
 export function microphoneAccessFailure(error: unknown): { denied: boolean; message: string } {
+  if (error instanceof MicrophoneRefused) return { denied: false, message: error.message };
   const name = typeof error === "object" && error !== null && "name" in error ? String(error.name) : "";
   const detail = error instanceof Error ? error.message : String(error);
   if (name === "NotAllowedError" || name === "PermissionDeniedError") {

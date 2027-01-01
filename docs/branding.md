@@ -104,7 +104,8 @@ from `@fontsource`. Every VOCO window and control has rounded corners:
 
 Surfaces are smoked glass: a translucent tint, a thin silver edge and, where
 WebKitGTK supports it, a backdrop blur of 18 px on the settings sidebar and 14 px
-elsewhere. The blur samples VOCO's own window, not the desktop behind it. Behind
+elsewhere. The blur samples VOCO's own window, not the desktop behind it, and
+isn't drawn on a computer without a graphics card (`graphics.rs`). Behind
 the glass, `apps/desktop/public/textures/settings-studio.webp` (1040 × 760) fills
 Settings and `microphone-mesh.webp` the other windows. Their sources and prompts
 are in `assets/brand-sources/`.
@@ -166,6 +167,11 @@ saying so and its fix come before the shortcut. When desktop input needs work,
 "One more step." and Check desktop setup come first, and only verified readiness
 shows Done. Four short marks beside Setup show the step, the current
 one longest. Each later phase moves keyboard focus to its main action.
+
+While text waits in Review, a ghost **Review** button sits at the top right of
+each of these: beside the popover's Settings button, or beside Hide to tray. The
+top stays in view at any text size, when the popover's footer needs scrolling.
+The panel for settings VOCO can't read has it as its last action.
 
 ## Status
 

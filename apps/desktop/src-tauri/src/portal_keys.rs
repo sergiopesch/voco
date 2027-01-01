@@ -382,8 +382,11 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Follows GNOME closing `session`: the remote-access icon's Stop ends the
-/// dictation as Stop does, and no later key goes out. Portal thread only.
+/// Follows GNOME closing `session`, for the remote-access icon's Stop or as
+/// the screen locks: the dictation ends as at Stop, and no later key goes out.
+/// Which of the two it was isn't known yet: GNOME tells logind of a lock only
+/// after this, and the renderer names the lock once it is read. Portal thread
+/// only.
 fn watch_closed(connection: &gio::DBusConnection, session: &str) {
     let watched = session.to_owned();
     let id = connection.signal_subscribe(
@@ -406,7 +409,9 @@ fn watch_closed(connection: &gio::DBusConnection, session: &str) {
             #[cfg(test)]
             STOPS_REQUESTED.fetch_add(1, Ordering::SeqCst);
             if let Some(app) = APP.get() {
-                crate::tray::request_stop(app);
+                use tauri::Emitter;
+                let stop = serde_json::json!({"triggerId": "typing:closed", "action": "stop"});
+                let _ = app.emit_to("main", crate::TOGGLE_DICTATION_EVENT, stop);
             }
         },
     );

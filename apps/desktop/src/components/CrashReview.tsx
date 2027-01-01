@@ -44,11 +44,13 @@ export function CrashReview({ onClose, onOpenSettings }: {
   }, []);
 
   // Moves focus once the control it targets has rendered, so it never falls to the page.
+  // An earlier render's effect can run late, with the list loaded but not rendered yet.
   useEffect(() => {
     const target = focusNext.current;
-    if (!target) return;
+    const control = target === "action" ? actionRef.current : transcriptRef.current ?? emptyRef.current;
+    if (!target || !control) return;
     focusNext.current = null;
-    (target === "action" ? actionRef.current : transcriptRef.current ?? emptyRef.current)?.focus();
+    control.focus();
   });
 
   // Listens on the window so Escape works before anything in Review has focus.

@@ -62,6 +62,7 @@ Both packages install these paths:
 | `/usr/lib/voco/speech/` | The worker (`stream_worker.py` and its modules), the model in `models/`, the native libraries in `lib/`, `libbench_nemo_pool.so`, the two identity receipts and `MANIFEST.json` |
 | `/usr/lib/udev/rules.d/70-voco-uinput.rules` | The [`/dev/uinput` rule](#wayland-paste-keys) for the active local session |
 | `/usr/lib/modules-load.d/voco-uinput.conf` | Loads the `uinput` module at boot |
+| `/usr/lib/systemd/user/app-*.d/voco.conf` | The [memory drop-ins](#when-memory-runs-out), which keep VOCO when Linux ends one of its processes |
 | `/usr/libexec/voco-browser-host` | The native messaging host for the [Chromium extension](../integrations/chromium/README.md) |
 | `/usr/libexec/voco-update-helper` | Install update's root helper, which only `pkexec` runs ([security](security/README.md#install-update)) |
 | `/usr/share/polkit-1/actions/com.sergiopesch.voco.update.policy` | The polkit action that lets `pkexec` run that helper after an administrator's password |
@@ -74,7 +75,8 @@ Both packages install these paths:
 | `/usr/share/icons/hicolor/*/apps/voco.png` | Icons at 32, 128 and 256 pixels |
 | `/usr/share/doc/voco/` | [Documentation and licenses](#documentation-and-licenses) |
 
-Installing either package applies its `/dev/uinput` rule and turns nothing else on.
+Installing either package applies its `/dev/uinput` rule and its memory drop-ins
+and turns nothing else on.
 The GNOME companion stays off until the guided installer or you enable it, and
 the IBus input source and the Chromium extension stay off until you add them.
 
@@ -91,6 +93,38 @@ The entry runs `/usr/bin/voco` by its full path and lists
 tell a program which modifiers are held only when its entry names that
 interface and the program's own path. The snap's entry, which snapcraft writes,
 runs `voco`. `npm run verify:devops` checks these fields.
+
+## When memory runs out
+
+GNOME, KDE Plasma, Cinnamon from 6.8 and Fedora's Sway put each program in a
+systemd unit of its own. When memory runs out, Linux's memory killer ends one process, and
+for a user's units systemd's `OOMPolicy` is `stop` unless the unit says
+otherwise: it then ends every other process of the unit. The speech worker holds
+about 1 GB, so it is a likely choice, and all of VOCO went with it without a
+word, though VOCO replaces a lost worker or window itself.
+
+A running unit's `OOMPolicy` can't be changed, so the packages carry drop-ins
+that say `OOMPolicy=continue` for exactly the units a desktop starts VOCO in.
+systemd finds them by the start of the unit's name, up to its last hyphen, or
+up to its `@`:
+
+| Started by | Unit | Drop-in folder |
+| --- | --- | --- |
+| GNOME's launcher and at login | `app-gnome-VOCO-<pid>.scope`, `app-gnome-voco\x2dlogin-<pid>.scope` | `app-gnome-VOCO-.scope.d`, `app-gnome-voco\x2dlogin-.scope.d` |
+| Cinnamon's, from 6.8 | `app-cinnamon-VOCO-<pid>.scope`, `app-cinnamon-voco-login-<pid>.scope` | `app-cinnamon-VOCO-.scope.d`, `app-cinnamon-voco-login-.scope.d` |
+| KDE Plasma's launchers | `app-VOCO-<id>.scope` or `app-VOCO@<id>.service` | `app-VOCO-.scope.d`, `app-VOCO@.service.d` |
+| systemd's startup entries, as in Plasma at login | `app-voco\x2dlogin@autostart.service` | `app-voco\x2dlogin@.service.d` |
+| Fedora's Sway, whose `sway-systemd` moves a program there at its first window | `app-voco-<pid>.scope` | `app-voco-.scope.d` |
+| The guided installer, from its terminal's unit | `app-VOCO-<pid>.scope` | `app-VOCO-.scope.d` |
+
+`scripts/unit_drop_ins.py` holds the list, `packaging/systemd/` the two files.
+Xfce, MATE, Hyprland and Sway without that helper leave VOCO in the login
+session's own scope, which systemd keeps. A wrapper such as `uwsm app` names its
+units after the desktop too, and those have no drop-in.
+A VOCO you start from a terminal is in the terminal's unit. The drop-ins don't
+reach `systemd-oomd`, which ends every process of a unit whatever its policy
+says, or the snap: snapd names the snap's scope and systemd reads no drop-in
+from a snap, so there VOCO still goes when one of its processes does.
 
 ## Documentation and licenses
 
@@ -161,11 +195,12 @@ no prep, build or install stage, because nothing is compiled or downloaded.
   which applies the `/dev/uinput` rule as the Debian package does (see
   [Package scripts](#package-scripts)). There are no triggers.
 - **Folders.** The RPM owns VOCO's folders: `/usr/lib/voco`, `/usr/share/voco`,
-  `/usr/share/doc/voco` and the companion's folder. It also owns the shared
+  `/usr/share/doc/voco`, the companion's folder and those of the
+  [memory drop-ins](#when-memory-runs-out). It also owns the shared
   folders that no VOCO dependency creates on Fedora 44, the Chrome and Chromium
   host folders under `/etc` and `/usr/share/gnome-shell` with its `extensions`
   folder, so removal leaves no empty folder. It never owns the system folders
-  that `filesystem`, `systemd-udev`, `hicolor-icon-theme` or `ibus` own, and a
+  that `filesystem`, `systemd`, `systemd-udev`, `hicolor-icon-theme` or `ibus` own, and a
   folder that neither list names stops the build.
 - **Signature.** The RPM carries no OpenPGP signature. The release's signed
   checksum lists authenticate it, so DNF warns that it skipped OpenPGP checks
@@ -179,7 +214,7 @@ dependencies, conflicts or obsoletes.
 `scripts/snap_package.py` builds the snap from the staged tree, for the Snap
 Store rather than the GitHub release. It copies the tree into the snap's payload
 without what strict confinement can't use: the `/dev/uinput` rule and module
-file, the IBus engine and its component, the GNOME companion, which the snap
+file, the [memory drop-ins](#when-memory-runs-out), the IBus engine and its component, the GNOME companion, which the snap
 types without through GNOME's portals and can get from extensions.gnome.org, and
 `voco-browser-host` with its manifests and
 the Chromium extension. Each path it leaves out must exist in the staged tree,
@@ -304,12 +339,16 @@ Then it applies the `/dev/uinput` rule. It runs `modprobe uinput`,
 `udevadm control --reload-rules` and
 `udevadm trigger --action=change --subsystem-match=misc --sysname-match=uinput`,
 each with a 10-second limit, and ignores their failures, because containers and
-chroots have no udev to ask. It doesn't touch user files, services, sessions,
+chroots have no udev to ask. Last, with the same limit, it runs
+`deb-systemd-invoke --user daemon-reload`, so that the systemd of everyone
+signed in reads the [memory drop-ins](#when-memory-runs-out) now: they then
+count for a VOCO that runs. It doesn't touch user files, services, sessions,
 input sources or GNOME extensions.
 
 The RPM's `%post`, `packaging/rpm/post.sh`, runs the same three commands with
 the same limit and ignores their failures. It contains no rpm macros, and the
-spec runs nothing else.
+spec runs nothing else. Fedora's systemd reloads the systemd of everyone signed
+in itself, after any package that brings files such as the drop-ins.
 
 ## Upgrade and removal
 
@@ -405,10 +444,10 @@ python3 and readelf. It checks:
   identical to a fresh render;
 - that `libpulse0` is declared when either executable links libpulse;
 - that the notices, the license text in `copyright`, the udev rule, the
-  `modules-load.d` file, the IBus files, the Chromium files and host manifests,
-  the desktop entry, the metainfo and the icons equal their sources byte for
-  byte, and that neither `/usr/libexec/voco/` nor `voco-ydotoold.service` is
-  shipped;
+  `modules-load.d` file, the memory drop-ins (`unit_drop_ins.py`), the IBus
+  files, the Chromium files and host manifests, the desktop entry, the metainfo
+  and the icons equal their sources byte for byte, and that neither
+  `/usr/libexec/voco/` nor `voco-ydotoold.service` is shipped;
 - the speech payload, with `verify-speech-payload.py`, which compares every file
   and link with `MANIFEST.json` and the two identity receipts, and that both
   receipts equal the checkout's, so the package carries the pinned model and
@@ -449,7 +488,9 @@ Release assembly keeps the online checks.
 
 `npm run test:speech-package` includes `scripts/test-rpm-package.py`, which
 tests the file list, the spec, the header policy and both parity checks, and
-builds a small RPM when `rpmbuild` is installed. `npm run verify:devops` keeps
+builds a small RPM when `rpmbuild` is installed, and
+`scripts/test-unit-drop-ins.py`, which finds the drop-ins of each unit a desktop
+starts VOCO in by systemd's rule. `npm run verify:devops` keeps
 the spec in step with the dependency map, and fails unless the spec builds
 nothing, runs only `packaging/rpm/post.sh` and stays x86_64 release 1. It also
 keeps the guided installer's glibc floor equal to both packages'.
