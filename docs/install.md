@@ -250,7 +250,9 @@ only show your words in the VOCO window.
    shows, then choose it again. If the step says `Super+X` doesn't reach VOCO
    yet, or also reaches the app you are dictating into, do what it says before
    you dictate. After a fresh install on GNOME, that's signing out and back in
-   to load the panel: until then the shortcut does nothing.
+   to load the panel: until then the shortcut does nothing. In an X11 session
+   the step can say that your desktop or another program may already use it:
+   choose another one in Settings then.
 
 To dictate, click where you want the text, press `Super+X` and speak. Press
 `Super+X` again to finish. See [Everyday use](everyday-use.md).

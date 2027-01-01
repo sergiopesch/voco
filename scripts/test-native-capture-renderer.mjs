@@ -320,6 +320,32 @@ try {
         await noOutput();
         results.push({case:'onboarding-blocks-'+problem+'-and-finishes-after-repair-without-external-cursor',passed:true});
       }
+      // On X11 another program can hold the shortcut: the last screen says so, and says to press it once it is free.
+      await loadTest();
+      await page.evaluate(()=>{
+        window.shortcutHeld=true;const previous=window.nativeCall;
+        window.nativeCall=async(name,args)=>{
+          const value=await previous(name,args);
+          return name!=='getRuntimeDiagnostics'?value:{...value,sessionType:'x11-or-other',shortcut:{hotkey:window.config.hotkey,
+            ...(window.shortcutHeld?{route:null,state:'unavailable'}:{route:'global-shortcut',state:'available'}),detail:'Fixture shortcut.',byHand:null,trayStart:true}};
+        };
+      });
+      await page.getByRole('button',{name:'Start test',exact:true}).click();
+      await page.getByRole('region',{name:'Test transcript'}).getByText('This is my voice test',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Finish test',exact:true}).click();
+      await page.getByRole('button',{name:'Continue',exact:true}).click();
+      await page.getByRole('button',{name:'Skip for now',exact:true}).click();
+      const handoff=page.locator('.voco-setup__handoff');
+      await handoff.getByText('so it does nothing in VOCO now. Choose Done, then open VOCO again and choose another shortcut in Settings, under Shortcut.').waitFor({timeout:5000});
+      assert.doesNotMatch(await handoff.innerText(),/text and press/);
+      await page.setViewportSize({width:760,height:560});
+      await captureStyledPanel('onboarding-shortcut-held',page.getByRole('button',{name:'Done',exact:true}),{width:760,height:560});
+      await page.setViewportSize({width:1100,height:800});
+      await page.evaluate(()=>{window.shortcutHeld=false;});
+      await handoff.getByText('Choose Done, click where you want the text and press').waitFor({timeout:5000});
+      await page.getByRole('button',{name:'Done',exact:true}).click();
+      await assertOnboardingHidden();
+      results.push({case:'onboarding-names-a-shortcut-something-else-holds',passed:true});
       await loadTest();
       await page.getByRole('button',{name:'Change microphone',exact:true}).click();
       await page.setViewportSize({width:760,height:560});

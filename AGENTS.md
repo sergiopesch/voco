@@ -1380,7 +1380,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   keys, setup says what, offers the same keys again and VOCO's other presets,
   and only then lets the person finish without a shortcut.
 - Setup's last step names the shortcut to press and, for a Super chord, says
-  Super is the key with the Windows or logo symbol. Where VOCO will start at
+  Super is the key with the Windows or logo symbol. On X11, while something else
+  holds the shortcut, it says so instead (`shortcutHeld`). Where VOCO will start at
   login, it says first that VOCO is running now: "starts when you sign in" on
   its own reads as a request to sign in again.
 - Finish must flush capture and recognition successfully. Check the desktop input
