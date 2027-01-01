@@ -199,7 +199,10 @@ the window manager gives it to their window, which has EWMH's desktop type
 window that gets the keyboard, and Stop copies what still waits. A text box on
 the desktop, as a note's or a file's new name, looks the same to the X server,
 so its words wait too: Stop's copy keeps them, and a paste among the icons would
-lose them. Once mapped again, the window asks again to be left out of the
+lose them. So do words for a launcher that only grabs the keys, as rofi and
+dmenu do, while no window is open. Whether someone holds a grab can't decide
+it: GNOME's overview holds one too, and before anything is typed there a paste
+is lost. Once mapped again, the window asks again to be left out of the
 taskbar and the pager: Mutter clears the state of a window that is unmapped, and
 GNOME would announce "VOCO is ready" and list the hidden window in Alt+Tab and
 the overview. It asks on the GDK window, since
