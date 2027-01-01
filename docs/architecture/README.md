@@ -1000,6 +1000,8 @@ connected, then connects, and the next recording works without a restart.
 Where the list has no default microphone, `useNativeCaptureSettings` asks
 `microphone_access` too: a plug taken away while VOCO runs is named as the
 reason, and a chosen microphone stays chosen until the list is back.
+Otherwise a start that takes the default asks again for up to two seconds: a
+sound service that has just restarted names none for a moment.
 In an X11 session, a snap that couldn't record when it started asks the sound
 server nothing and leaves the recording to its window. WebKit lists its
 microphones once, through its own PipeWire connection, so there a plug

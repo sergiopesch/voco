@@ -1093,6 +1093,26 @@ try {
     await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
     assert.equal(await dictateFrom(1),'token-1','A chosen microphone must outlast a change of the system default');
     expected.push('chosen-microphone-outlasts-a-changed-system-default');record(expected.at(-1));
+    // A sound service that has just restarted lists no microphone for a moment,
+    // and says so to everyone who listens. A press just then waits for its default.
+    await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
+    await page.evaluate(()=>{
+      window.allowBegin=true;window.catalogBefore=window.catalog;window.catalog={revision:'restarted',sources:[],defaultSelectionToken:null};
+      window.store.getState().setSurface('hidden');
+    });
+    await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+    await page.evaluate(()=>{
+      const devicesChanged=()=>navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+      window.listeners['voco:toggle-dictation']({payload:null});
+      setTimeout(devicesChanged,300);
+      setTimeout(()=>{window.catalog=window.catalogBefore;devicesChanged();},700);
+    });
+    await page.waitForFunction(()=>window.store.getState().status==='recording'||window.calls.some(x=>x[0]==='showNotification'));
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(x=>x[0]==='showNotification')),[],'A press while the sound service restarts must wait for its default microphone');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').at(-1).args.request.selectionToken,'token-1');
+    await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    expected.push('start-waits-for-a-restarted-sound-service');record(expected.at(-1));
     // A snap whose microphone permission is taken away while VOCO runs lists no
     // microphone, however many are connected. The start and the microphone list
     // name the permission, and a chosen microphone is still chosen once it is back.

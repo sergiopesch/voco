@@ -42,6 +42,25 @@ async function refusedPermission(list: NativeCaptureSourceList): Promise<string 
   return access?.allowed === false ? access.detail ?? null : null;
 }
 
+/** How long a start looks for a default microphone, asking again every
+ * `DEFAULT_GAP_MS`. */
+const DEFAULT_WAIT_MS = 2_000;
+const DEFAULT_GAP_MS = 200;
+
+/** The microphones for a start that takes the system's default one. A sound
+ * service that has just restarted has no default, or no microphone at all, for
+ * a moment, so one that names none is asked again. */
+async function listAwaitingDefault(): Promise<NativeCaptureSourceList> {
+  const waitUntil = performance.now() + DEFAULT_WAIT_MS;
+  let list = await listNativeCaptureSources();
+  if (await refusedPermission(list)) return list;
+  while (!defaultNativeSource(list) && performance.now() < waitUntil) {
+    await new Promise((resolve) => setTimeout(resolve, DEFAULT_GAP_MS));
+    list = await listNativeCaptureSources();
+  }
+  return list;
+}
+
 export function useNativeCaptureSettings(): NativeMicrophoneControls {
   const mode = useStore((state) => state.captureBackendMode);
   const selected = useStore((state) => state.nativeCaptureSource);
@@ -51,6 +70,8 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const request = useRef(0);
+  // How many starts are taking the system's default microphone right now.
+  const takingDefault = useRef(0);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; request.current += 1; };
@@ -59,6 +80,9 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
   const refresh = useCallback(async () => {
     const state = useStore.getState();
     if (state.captureBackendMode !== "native" || ["recording", "processing"].includes(state.status)) return;
+    // That start lists the microphones itself. A list from here, as each time
+    // the devices change, would take over from it and refuse it.
+    if (takingDefault.current > 0) return;
     const id = ++request.current;
     setBusy(true);
     try {
@@ -143,8 +167,9 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       if (!mounted.current || request.current !== id) throw new Error("Microphone selection changed. Please start again.");
     };
     setBusy(true);
+    takingDefault.current += 1;
     try {
-      const next = await listNativeCaptureSources();
+      const next = await listAwaitingDefault();
       assertCurrent();
       setSources(next);
       const held = useStore.getState().nativeCaptureSource;
@@ -170,6 +195,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       }
       setError(null);
     } finally {
+      takingDefault.current -= 1;
       if (mounted.current && request.current === id) setBusy(false);
     }
   }, []);
