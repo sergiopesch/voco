@@ -43,8 +43,8 @@ export function SetupWords({ accountName, words, heard, saving, onSave, onStartC
   // Whether this step saved anything; until it has, the person can skip it.
   const [kept, setKept] = useState(false);
   const [edited, setEdited] = useState(false);
-  // A failed save leaves its error with the window, so the step saves again
-  // before it hands over.
+  // After a failed save the step saves again before it hands over, so setup
+  // goes on only once saving works.
   const failed = useRef(false);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const draftRef = useRef<HTMLInputElement>(null);

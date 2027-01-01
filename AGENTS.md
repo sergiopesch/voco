@@ -1015,14 +1015,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   its own, never as a modifier of the keys pressed with it, so the recorder
   counts Super as held from that key's press to its release. A key that needs a
   modifier says so and records nothing; while it records, the editor says that
-  rather than an earlier refusal. A save the
-  shortcut's route refuses says why and keeps the editor open. Only the person
-  closes the editor: a runtime check that finds, with it open, that only the
+  rather than an earlier refusal. A save the shortcut's route refuses says why
+  and keeps the editor open. Cancel takes the message away, and another page or
+  closing the window takes away any failed save's. Only the person closes the
+  editor: a runtime check that finds, with it open, that only the
   desktop's own binding reaches VOCO takes nothing away, neither the keys being
   recorded nor a shortcut typed and not saved, which Settings' unsaved-changes
   question still offers to save. Leaving the shortcut page ends the recording
-  and keeps the draft. A recording covers a typed shortcut, so Apply does
-  nothing until it ends: never save what the field doesn't show.
+  and keeps the draft, still with the reason it was refused. A recording covers
+  a typed shortcut, so Apply does nothing until it ends: never save what the
+  field doesn't show.
 - The GNOME Wayland companion is recommended, not required. Without it the focused
   app also receives the chord (on Alt+D browsers focus the address bar and
   terminals delete a word; few apps act on Super+X), and an evdev toggle while
@@ -1291,8 +1293,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   or focusing a Ready window.
 - No screen of setup is left without a way on. A microphone that fails after the
   test passed, as at a start from the shortcut, brings back the test and the
-  choice of microphone, and a test that passes returns to where setup was. When
-  Done's own save fails, setup says why and Done saves again.
+  choice of microphone, and a test that passes returns to where setup was. A
+  save that fails says why on its own step and nowhere after it, and never holds
+  back the voice test. Done stays when its own save fails, and saves again.
 
 ### Review and the crash journal
 

@@ -97,7 +97,7 @@ try {
     await page.waitForFunction(() => window.saves.at(-1)?.englishSpelling === 'american');
     await page.evaluate(() => { window.failNextSave = true; });
     await page.locator('.voco-spelling__card').nth(0).click();
-    await page.getByRole('alert').filter({ hasText: 'No space left on device' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: 'Failed to save settings: No space left on device' }).waitFor();
     assert.equal(await page.getByRole('radio', { name: 'American English' }).isChecked(), true);
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByRole('button', { name: 'Start test', exact: true }).waitFor();
