@@ -42,7 +42,7 @@ voco_package_record() {
   # VOCO's entry in the package database, with the time its files last changed: it
   # differs after every run that installed VOCO, over the same release too.
   if [[ "$1" == dnf ]]; then
-    LC_ALL=C rpm -q --queryformat '%{VERSION}-%{RELEASE}\t%{INSTALLTIME}\n' voco 2>/dev/null || true
+    LC_ALL=C rpm -q --queryformat '%{VERSION}-%{RELEASE}\t%{INSTALLTIME}\n' voco 2>/dev/null </dev/null || true
   else
     LC_ALL=C dpkg-query -W -f='${Status}\t${Version}\t${db-fsys:Last-Modified}\n' voco 2>/dev/null || true
   fi
@@ -100,12 +100,14 @@ voco_detect_package_manager() {
   # Ubuntu and Debian install the .deb with APT, Fedora the RPM with DNF. Either
   # can have the other's tools too, but only the database that installed the
   # system lists its own. Where rpm's doesn't, a system with both uses APT.
+  # While another program installs software, rpm waits for it, without a word and
+  # without end, where stdin is a terminal. So it never is for a question.
   VOCO_PACKAGE_MANAGER=""
   if command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
     VOCO_PACKAGE_MANAGER="dnf"
   fi
   if command -v apt-get >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
-    if [[ -z "${VOCO_PACKAGE_MANAGER}" ]] || dpkg-query -W dpkg >/dev/null 2>&1 || ! rpm -q rpm >/dev/null 2>&1; then
+    if [[ -z "${VOCO_PACKAGE_MANAGER}" ]] || dpkg-query -W dpkg >/dev/null 2>&1 || ! rpm -q rpm >/dev/null 2>&1 </dev/null; then
       VOCO_PACKAGE_MANAGER="apt"
     fi
   fi
@@ -171,7 +173,7 @@ voco_verify_installed_rpm() {
 
   VOCO_INSTALL_ERROR=""
   # rpm records only completed installations; expected_version is VERSION-RELEASE.
-  if ! package_record="$(LC_ALL=C rpm -q --queryformat '%{VERSION}-%{RELEASE}\t%{ARCH}\n' voco 2>/dev/null)"; then
+  if ! package_record="$(LC_ALL=C rpm -q --queryformat '%{VERSION}-%{RELEASE}\t%{ARCH}\n' voco 2>/dev/null </dev/null)"; then
     VOCO_INSTALL_ERROR="Package 'voco' is not installed after the package operation."
     return 1
   fi
@@ -210,7 +212,7 @@ voco_install_rpm_package() {
   # mends a run that was stopped at its very end, which leaves the earlier release
   # recorded beside this one: "install" has nothing to do then.
   local action=install installed
-  installed="$(LC_ALL=C rpm -q --queryformat '%{VERSION}-%{RELEASE}\t%{ARCH}\n' voco 2>/dev/null)" || installed=""
+  installed="$(LC_ALL=C rpm -q --queryformat '%{VERSION}-%{RELEASE}\t%{ARCH}\n' voco 2>/dev/null </dev/null)" || installed=""
   case $'\n'"${installed}"$'\n' in
     *$'\n'"${expected_version}"$'\t'"${expected_architecture}"$'\n'*) action=reinstall ;;
   esac

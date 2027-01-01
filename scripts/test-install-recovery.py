@@ -73,13 +73,13 @@ sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
 class PackageStepTests(unittest.TestCase):
     """The installer's own install step, with stand-ins for sudo, APT and DNF."""
 
-    def install_step(self, manager, package_manager, press):
+    def install_step(self, manager, package_manager, press=None, rpm='', before=''):
         source = (ROOT / 'install').read_text()
         step = source[source.index('# ─── Install ──'):source.index('\nrm -rf "$VOCO_DOWNLOAD_DIR"')]
         with tempfile.TemporaryDirectory() as folder:
             tools = {'sudo': SUDO, {'apt': 'apt-get', 'dnf': 'dnf'}[manager]: '#!/bin/bash\n' + package_manager,
                      'dpkg-query': '#!/bin/bash\n[[ -e "$TMPDIR/installed" ]] && printf "install ok installed\\t%s\\tamd64\\n" "$VERSION"\n',
-                     'rpm': '#!/bin/bash\n[[ -e "$TMPDIR/installed" ]] && printf "%s-1\\tx86_64\\n" "$VERSION"\n'}
+                     'rpm': '#!/bin/bash\n' + rpm + '[[ -e "$TMPDIR/installed" ]] && printf "%s-1\\tx86_64\\n" "$VERSION"\n'}
             for name, text in tools.items():
                 (Path(folder) / name).write_text(text)
                 (Path(folder) / name).chmod(0o755)
@@ -91,12 +91,14 @@ mkdir "$VOCO_DOWNLOAD_DIR"
 : > "$PACKAGE_FILE"
 VOCO_TERMINAL_COLUMNS=80 VOCO_TERMINAL_ROWS=24
 voco_ui_init
+{before}
 {step}
 printf 'SETUP GOES ON\\n'
 '''
-            env = fixture.art_env(folder, PATH=folder + ':' + os.environ['PATH'])
+            (Path(folder) / '.rpm.lock').touch()
+            env = fixture.art_env(folder, COLORTERM='', PATH=folder + ':' + os.environ['PATH'])
             code, output = fixture.terminal(['bash', '-c', PREFIX + body], env, reply=press)
-            return code, output.decode(errors='replace')
+            return code, fixture.visible(output.decode(errors='replace'))
 
     def test_ctrl_c_ends_with_130_and_says_whether_voco_is_installed(self):
         for manager in ('apt', 'dnf'):
@@ -111,6 +113,25 @@ printf 'SETUP GOES ON\\n'
                     self.assertNotIn('SETUP GOES ON', output)
                     self.assertIn(f'VOCO {fixture.VERSION} is installed, but' if installed else
                                   f'Stopped before VOCO {fixture.VERSION} was completely installed.', output)
+
+
+    def test_fedora_says_that_it_waits_for_another_program(self):
+        # rpm waits for another program's transaction, without a word and without
+        # end, when its stdin is a terminal. Asked any other way it answers.
+        rpm = '''if [[ "$*" == "--eval %{_dbpath}" ]]; then echo "$TMPDIR"; exit; fi
+[[ "$1" == -q ]] || exit 64
+if [[ -t 0 ]]; then echo "RPM WAITS" >&2; exit 1; fi
+'''
+        for passes in (True, False):
+            with self.subTest(passes=passes):
+                # Two looks later the other program is done, or two minutes are over.
+                locked = ('looks=0\nvoco_dpkg_locked() { [[ "$1" == "$TMPDIR/.rpm.lock" ]] && (( ++looks %s )); }\n'
+                          'sleep() { SECONDS=$((SECONDS + 50)); }\n' % ('< 3' if passes else '> 0'))
+                code, output = self.install_step('dnf', 'touch "$TMPDIR/installed"\n', rpm=rpm, before=locked)
+                self.assertNotIn('RPM WAITS', output)
+                self.assertEqual(output.count('Waiting for another program to finish installing software.'), 1, output)
+                self.assertEqual(code, 0 if passes else 1, output)
+                self.assertIn('SETUP GOES ON' if passes else 'Another program is still installing software.', output)
 
 
 class ClosedTerminalTests(unittest.TestCase):

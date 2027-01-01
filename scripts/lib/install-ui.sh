@@ -833,12 +833,26 @@ voco_system_name() {
   printf '%s' "${name:-Your system}"
 }
 
-# Whether another program holds dpkg's lock. Only root can try the lock itself,
-# but the kernel lists each one held, by its file's inode, for anyone to read.
+# Whether another program holds dpkg's lock, or the one at $1. Only root can try
+# the lock itself, but the kernel lists each one held, by its file's inode, for
+# anyone to read.
 voco_dpkg_locked() {
   local inode
   inode=$(stat -c %i -- "${1:-/var/lib/dpkg/lock-frontend}" 2>/dev/null) || return 1
   grep -q ":${inode} " /proc/locks 2>/dev/null
+}
+
+# DNF waits for another program's transaction without a word and without end, so
+# the installer waits first, as long as APT does, and says so.
+voco_wait_for_rpm() {
+  local lock said=false end=$((SECONDS + 120))
+  lock="${1:-$(rpm --eval '%{_dbpath}' </dev/null 2>/dev/null)/.rpm.lock}"
+  while voco_dpkg_locked "$lock"; do
+    (( SECONDS < end )) || return 1
+    [[ "$said" == true ]] || dim 'Waiting for another program to finish installing software.'
+    said=true
+    sleep 1
+  done
 }
 
 # A script for sudo's shell that runs COMMAND, and ends with 130 if Ctrl+C was

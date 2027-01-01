@@ -59,6 +59,7 @@ you set it, and only your account can read it.
 | `It couldn't be saved in /tmp, which needs about 700 MB free.` | The disk is full, or `/tmp` is kept in memory and too small. Make room there, or save the download in another folder: `TMPDIR=/var/tmp bash voco-install`. |
 | A key, signature, signer or checksum error | Nothing was installed. Run the installer again. If the check fails again, don't install the file another way, and report it as described in [SECURITY.md](../SECURITY.md). |
 | `Installation failed:` | APT or DNF couldn't install the package. Fix the error it shows, then run the installer again. After `Could not get lock`, wait for the program it names to finish first. |
+| `Another program is still installing software. …` | On Fedora, such as an update in another terminal or from Software. Wait until it has finished, then run the installer again. |
 | `VOCO is installed, but APT also reported the error above.` | VOCO itself is complete, and the installer carries on. Usually another package was left unfinished before, and APT tried to finish it too. Run `sudo dpkg --configure -a`. If that names a missing dependency, run `sudo apt --fix-broken install`. |
 | `Packages were downgraded and -y was used without --allow-downgrades.` | The installers of 2026.0.82 and earlier can't replace a newer VOCO. Run `sudo apt remove voco`, which keeps your settings, then run the installer again. |
 

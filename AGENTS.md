@@ -1362,6 +1362,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   APT waits without a word, so the installer first says that it waits, and APT
   and dpkg write English (`LC_ALL=C.UTF-8`): the display knows their routine
   lines by that text, and any other line ends it.
+  On Fedora rpm waits for another program's transaction without a word and without
+  end wherever its stdin is a terminal, `rpm -q` too, and fails at once anywhere
+  else. So the installer waits for rpm's lock itself before DNF starts, for two
+  minutes and saying so, and gives no `rpm` it runs the terminal.
   The person may go back to an earlier release (`--allow-downgrades`), and the
   installer says so before the download.
   An error of the package manager doesn't say that VOCO isn't installed: APT also
