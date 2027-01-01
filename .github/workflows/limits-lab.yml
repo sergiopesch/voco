@@ -1,0 +1,102 @@
+# Temporary: the third independent stress run. Lives on one test branch, never on master.
+# It builds this branch's complete packages (the same steps as assemble-release.sh, unsigned), then
+# installs them in real virtual machines of every supported distribution and pushes VOCO to its limits.
+name: Limits lab
+on:
+  push:
+    branches: [claude/project-thread-h43xvf]
+    paths: ['lab/**', '.github/workflows/limits-lab.yml']
+permissions:
+  contents: read
+concurrency:
+  group: limits-lab-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: '${{ github.sha }}' }
+      - id: p
+        run: echo "matrix=$(python3 -c 'import json;print(json.dumps(json.load(open("lab/matrix.json"))))')" >> "$GITHUB_OUTPUT"
+  # Test the commit that started the run, so that the lab can leave the branch while it runs.
+  pkg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    outputs:
+      sha: ${{ steps.head.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: '${{ github.sha }}' }
+      - id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: out
+        with:
+          path: out
+          key: lab-pkg-v2-${{ hashFiles('apps/**', 'vendor/**', 'runtime/**', 'packaging/**', 'integrations/**', 'scripts/**', 'package-lock.json', 'package.json') }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: steps.out.outputs.cache-hit != 'true'
+        with: { node-version-file: .nvmrc }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        if: steps.out.outputs.cache-hit != 'true'
+        with: { toolchain: 1.100.1 }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        if: steps.out.outputs.cache-hit != 'true'
+        with: { workspaces: apps/desktop/src-tauri, save-if: 'false' }
+      - name: Build this branch's complete packages
+        if: steps.out.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libpulse-dev libxdo-dev rpm desktop-file-utils appstream
+          npm ci
+          bash scripts/provision-ci-speech.sh
+          cargo install tauri-cli --version 2.12.1 --locked
+          bash scripts/build-desktop.sh
+          V=$(node -p "require('./package.json').version")
+          T=$(cargo metadata --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 --no-deps --locked | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+          mkdir -p out
+          python3 scripts/package-nvidia.py "$T"/release/bundle/deb/*_"$V"_amd64.deb "out/voco_${V}_amd64.deb" --rpm "out/voco-${V}-1.x86_64.rpm"
+          echo "$V" > out/version
+          # The strict snap from the same staged tree, built on this computer. A failure here must not cost the packages.
+          sudo snap install snapcraft --classic --channel=9.x/stable || true
+          cp "$T"/release/bundle/deb/*_"$V"_amd64.deb /tmp/base.deb
+          if sudo env "PATH=$PATH" "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" VOCO_SNAP_BUILD=destructive python3 scripts/package-nvidia.py /tmp/base.deb /tmp/again.deb --snap "$PWD/out/voco_${V}_amd64.snap"; then
+            sudo chown -R "$USER" out; echo "SNAP built"
+            bash scripts/verify-snap-package.sh "out/voco_${V}_amd64.snap" "$V" "out/voco_${V}_amd64.deb" && echo "VERIFY snap passed" || echo "VERIFY snap FAILED"
+          else echo "SNAP build FAILED"; sudo chown -R "$USER" out || true; fi
+          bash scripts/verify-deb-package.sh "out/voco_${V}_amd64.deb" "$V" && echo "VERIFY deb passed" || echo "VERIFY deb FAILED"
+          bash scripts/verify-rpm-package.sh "out/voco-${V}-1.x86_64.rpm" "$V" "out/voco_${V}_amd64.deb" && echo "VERIFY rpm passed" || echo "VERIFY rpm FAILED"
+      - run: ls -l out; sha256sum out/*; dpkg-deb -I out/*.deb | head -40
+  vm:
+    needs: [plan, pkg]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.timeout || 120 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, ref: '${{ needs.pkg.outputs.sha }}' }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: out
+          key: lab-pkg-v2-${{ hashFiles('apps/**', 'vendor/**', 'runtime/**', 'packaging/**', 'integrations/**', 'scripts/**', 'package-lock.json', 'package.json') }}
+          fail-on-cache-miss: true
+      - name: Host
+        run: |
+          set -euo pipefail
+          ls -l /dev/kvm; nproc; free -g | head -2; df -h / | tail -1; grep -m1 'model name' /proc/cpuinfo
+          sudo chmod 666 /dev/kvm
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc &
+          sudo apt-get update -q; sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-system-gui qemu-system-modules-opengl qemu-utils cloud-image-utils pulseaudio pulseaudio-utils imagemagick tesseract-ocr sox rpm cpio >/dev/null
+          wait; df -h / | tail -1
+      - name: Run
+        env:
+          LAB: ${{ toJSON(matrix) }}
+        run: python3 -u lab/host.py
