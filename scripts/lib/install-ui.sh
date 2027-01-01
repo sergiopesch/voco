@@ -899,6 +899,22 @@ voco_noting_ctrl_c() {
   printf '%s' 'stopped=; trap "stopped=130" INT; ' "$1" '; result=$?; exit "${stopped:-$result}"'
 }
 
+# Whether sudo runs COMMAND now without a password. "sudo -n -v" says no for an
+# account with a rule of its own that needs none, as a cloud image's has, if
+# another of its rules wants one: then COMMAND runs. With its output in a pipe, as
+# sudo takes the terminal otherwise, and a press of Ctrl+C with it.
+voco_sudo_is_free() {
+  sudo -n -v >/dev/null 2>&1 || sudo -n "$@" 2>&1 | cat >/dev/null
+}
+
+# Ask for the password now, unless sudo runs the command given without one.
+voco_get_permission() {
+  if voco_sudo_is_free "$@"; then return 0; fi
+  voco_ui_release
+  dim "VOCO · $(voco_system_name) needs your permission to install."
+  sudo -v
+}
+
 # Every APT run waits up to two minutes for another program's lock, such as an
 # automatic update's: apt-get, unlike apt, otherwise gives up at once. And every
 # run may go back to an earlier release, which -y alone refuses. Behind the
@@ -932,11 +948,7 @@ voco_run_apt() {
     sudo_rs=true
     wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 "$@"'
   fi
-  if ! sudo -n -v >/dev/null 2>&1; then
-    voco_ui_release
-    dim "VOCO · $(voco_system_name) needs your permission to install."
-    sudo -v || return $?
-  fi
+  voco_get_permission sh -c : || return $?
   # Respect sudo policies that permit apt-get but not an exec wrapper. Do not ask
   # owners to broaden permissions just for presentation.
   if ! sudo -n -l -- sh -c "$wrapper" voco-apt "${VOCO_APT_ACTION[@]}" --allow-downgrades -- "$@" >/dev/null 2>&1; then
@@ -990,13 +1002,11 @@ voco_run_dnf() {
   # DNF keeps its own presentation, prompts included; VOCO only hands it a
   # clear terminal and says who is asking for the password.
   voco_ui_release
-  if ! sudo -n -v >/dev/null 2>&1; then
-    dim "VOCO · $(voco_system_name) needs your permission to install."
-    sudo -v || return $?
-  fi
+  voco_get_permission dnf --version || return $?
   # "install" or "reinstall", then absolute paths only: DNF 5 refuses the "--"
-  # that would end the options. As with APT, a sudo policy may permit only dnf.
-  if sudo -n -l -- sh -c "$wrapper" voco-dnf "$1" -y "${@:2}" >/dev/null 2>&1; then
+  # that would end the options. As with APT, a sudo policy may permit only dnf, or
+  # want a password for anything else.
+  if sudo -n -l -- sh -c "$wrapper" voco-dnf "$1" -y "${@:2}" >/dev/null 2>&1 && voco_sudo_is_free sh -c :; then
     sudo sh -c "$wrapper" voco-dnf "$1" -y "${@:2}"
   else
     sudo dnf "$1" -y "${@:2}"

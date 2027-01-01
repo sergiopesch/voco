@@ -128,6 +128,31 @@ printf 'SETUP GOES ON\\n'
                     self.assertIn(f'VOCO {fixture.VERSION} is installed, but' if installed else
                                   f'Stopped before VOCO {fixture.VERSION} was completely installed.', output)
 
+    def test_sudo_asks_for_a_password_only_where_apt_or_dnf_needs_it(self):
+        # "sudo -v" asks an account with a rule that lets it in without a password
+        # too, where another of its rules, such as its group's, wants one.
+        sudo = r'''sudo() {
+  case "$*" in
+    "-n -v") [[ -n "$ASKED" ]] ;;
+    -v) ASKED=yes; echo ASKS ;;
+    "-n -l -- "*) [[ "$FREE$ASKED" ]] ;;
+    "-n sh "*) [[ "$FREE" == all || -n "$ASKED" ]] ;;
+    -n\ *) [[ "$FREE$ASKED" ]] ;;
+    sh*) echo NOTES ;;
+    *) echo RUNS ;;
+  esac
+}
+ASKED=""
+'''
+        for free in ('all', 'only APT and DNF', ''):
+            with self.subTest(free=free), tempfile.TemporaryDirectory() as folder:
+                run = subprocess.run(['bash', '-c', PREFIX + sudo + 'voco_run_dnf install /package'],
+                                     env=fixture.art_env(folder, FREE=free), stdin=subprocess.DEVNULL,
+                                     capture_output=True, text=True, timeout=10)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                direct = free == 'only APT and DNF'
+                said = [line for line in run.stdout.splitlines() if line in ('ASKS', 'NOTES', 'RUNS')]
+                self.assertEqual(said, ([] if free else ['ASKS']) + ['RUNS' if direct else 'NOTES'], run.stdout)
 
     def test_fedora_says_that_it_waits_for_another_program(self):
         # rpm waits for another program's transaction, without a word and without

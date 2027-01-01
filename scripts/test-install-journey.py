@@ -182,7 +182,7 @@ voco_ui_close
             (root / 'dpkg-query').write_text('#!/bin/bash\n[[ -n "$FIXTURE_INSTALLED" ]] || exit 1\n[[ "$*" != *Status* ]] || printf "install ok installed\\t"\nprintf "%s" "$FIXTURE_INSTALLED"\n')
             (root / 'apt-get').write_text('#!/bin/bash\nprintf called > "$FIXTURE_APT_CALL"\n[[ "$FIXTURE_INSTALL_CASE" == package-failure ]] && exit 42\nif [[ "$FIXTURE_INSTALLED" == 2999.* && " $* " != *" --allow-downgrades "* ]]; then echo "E: Packages were downgraded and -y was used without --allow-downgrades." >&2; exit 100; fi\nprintf "pmstatus:voco:80:Setting up\\n" >&3\nprintf "Setting up voco (fixture) ...\\n"\nsleep .15\n')
             if mode == 'password':
-                (root / 'sudo').write_text('#!/bin/bash\nif [[ "$1" == -n && "$2" == -v ]]; then exit 1; fi\nif [[ "$1" == -v ]]; then printf "Fixture password: "; read -r answer; [[ "$answer" == fixture ]]; exit $?; fi\n[[ "$1" == -n ]] && exit 0\nexec "$@"\n')
+                (root / 'sudo').write_text('#!/bin/bash\nif [[ "$1" == -n && ! -e "$0.permitted" ]]; then exit 1; fi\nif [[ "$1" == -v ]]; then printf "Fixture password: "; read -r answer; [[ "$answer" == fixture ]] && : > "$0.permitted"; exit $?; fi\n[[ "$1" == -n ]] && exit 0\nexec "$@"\n')
             if mode == 'prompt':
                 with (root / 'apt-get').open('a') as script:
                     script.write('printf "Fixture choice [y/N]: "\nread -r answer\n[[ "$answer" == yes ]] || exit 55\nprintf "\\nChoice accepted\\n"\n')

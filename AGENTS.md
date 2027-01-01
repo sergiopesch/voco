@@ -1385,6 +1385,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   keep the press from the installer, so a fixed root wrapper notes it. Under
   sudo-rs's progress display only APT itself gets the press, so it stays without
   the wrapper, and the installer hears the press itself.
+  Ask for a password (`sudo -v`) only where sudo wants one for what runs next: `-v`
+  asks an account that one of its rules lets in without, as a cloud image's has,
+  if another of its rules wants one.
   Over the same release the package is installed again, which repairs it:
   `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
   reinstall a release that is unpacked but not configured, as after a package's
