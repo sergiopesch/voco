@@ -96,6 +96,19 @@ impl CaptureBackend for Fake {
         }
     }
     fn tick(&mut self) {}
+    fn wait(&mut self, wake: &File, limit: Option<Duration>) -> bool {
+        use std::{io::Read, os::fd::AsRawFd};
+        let mut wanted = libc::pollfd {
+            fd: wake.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let limit = limit.map_or(-1, |limit| limit.as_millis() as i32 + 1);
+        if unsafe { libc::poll(&mut wanted, 1, limit) } > 0 {
+            let _ = (&*wake).read(&mut [0; 8]);
+        }
+        true
+    }
     fn stop(&mut self) {
         self.stopped = true;
         self.status.stopped = true;
@@ -146,6 +159,7 @@ fn active() -> Worker<Fake> {
         epoch: 1,
         approved: Some(source().selection_token),
         session: Some(session()),
+        held: None,
         next_capture: 1,
         request_deadline: None,
         audit_attempted: false,
@@ -866,59 +880,259 @@ fn delivered_stop_finishes_the_audit_once_as_complete() {
     assert!(receive.try_recv().is_err());
 }
 
-#[test]
-fn disconnected_backend_waits_for_commands_without_poll_timeouts() {
-    let worker = Worker::<Fake>::new();
-    let (send, incoming) = mpsc::sync_channel(1);
+/// Every look for a command until one sent after a while arrives, the last
+/// being the one that found it.
+fn looks_until_a_command(worker: &mut Worker<Fake>) -> usize {
+    let (commands, incoming) = mpsc::sync_channel(1);
+    let wake = Wake::new().unwrap();
+    let woken = wake.0.clone();
     let sender = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(30));
+        thread::sleep(Duration::from_millis(600));
         let (reply, _) = mpsc::sync_channel(1);
-        send.send(Envelope {
-            deadline: Instant::now() + CALL_TIMEOUT,
-            request: Request::List,
-            reply,
-        })
-        .unwrap();
+        commands
+            .send(Envelope {
+                deadline: Instant::now() + CALL_TIMEOUT,
+                request: Request::List,
+                reply,
+            })
+            .unwrap();
+        wake.wake();
+        thread::sleep(Duration::from_millis(100));
+        // Dropping both is how a service that went away ends its worker.
+        drop((commands, wake));
     });
-    assert!(matches!(
-        worker.next_command(&incoming).unwrap().request,
-        Request::List
-    ));
+    let mut looks = 0;
+    loop {
+        worker.tick();
+        looks += 1;
+        match worker.next_command(&incoming, &woken) {
+            Ok(envelope) => {
+                assert!(matches!(envelope.request, Request::List));
+                break;
+            }
+            Err(error) => assert!(matches!(error, mpsc::RecvTimeoutError::Timeout)),
+        }
+    }
+    loop {
+        worker.tick();
+        match worker.next_command(&incoming, &woken) {
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Ok(_) => panic!("No second command was sent"),
+        }
+    }
     sender.join().unwrap();
-    assert!(matches!(
-        worker.next_command(&incoming),
-        Err(mpsc::RecvTimeoutError::Disconnected)
-    ));
+    looks
 }
 
 #[test]
-fn pump_interval_is_fast_only_while_a_session_captures_or_drains() {
-    assert_eq!(Worker::<Fake>::new().pump_interval(), None);
+fn an_idle_worker_wakes_only_for_a_command() {
+    assert_eq!(looks_until_a_command(&mut Worker::new()), 1, "no backend");
     let mut worker = active();
-    assert_eq!(worker.pump_interval(), Some(LIVE_PUMP), "live capture");
-    worker.handle(drain(0)).unwrap();
-    worker.pulse.as_mut().unwrap().status.stopped = true;
-    assert_eq!(
-        worker.pump_interval(),
-        Some(LIVE_PUMP),
-        "stopped with blocks still to deliver"
-    );
-    worker.handle(drain(2)).unwrap();
-    assert_eq!(
-        worker.pump_interval(),
-        Some(IDLE_PUMP),
-        "stopped and acknowledged"
-    );
     worker.session = None;
-    assert_eq!(worker.pump_interval(), Some(IDLE_PUMP), "no session");
+    assert!(looks_until_a_command(&mut worker) <= 2, "no session");
+    let mut worker = active();
+    worker.handle(Request::Stop(identity())).unwrap();
+    worker.handle(drain(0)).unwrap();
+    worker.handle(drain(2)).unwrap();
+    assert!(looks_until_a_command(&mut worker) <= 2, "stopped and read");
 }
 
 #[test]
-fn connected_backend_keeps_periodic_pump_and_lease_checks() {
-    let worker = active();
-    let (_send, incoming) = mpsc::sync_channel(1);
-    assert!(matches!(
-        worker.next_command(&incoming),
-        Err(mpsc::RecvTimeoutError::Timeout)
-    ));
+fn a_live_session_is_checked_often_and_when_its_lease_ends() {
+    assert_eq!(Worker::<Fake>::new().wait_limit(), None, "no backend");
+    let mut worker = active();
+    assert_eq!(worker.wait_limit(), Some(LIVE_CHECK), "live capture");
+    worker.handle(drain(0)).unwrap();
+    worker.pulse.as_mut().unwrap().stop();
+    assert_eq!(worker.wait_limit(), Some(LIVE_CHECK), "blocks to deliver");
+    worker.session.as_mut().unwrap().lease = Instant::now() - (LEASE - LIVE_CHECK / 2);
+    assert!(
+        worker.wait_limit().unwrap() <= LIVE_CHECK / 2,
+        "the lease ends first"
+    );
+    worker.session.as_mut().unwrap().lease = Instant::now() - LEASE;
+    worker.tick();
+    assert!(worker.session.as_ref().unwrap().failure.is_some());
+    assert_eq!(worker.wait_limit(), None, "abandoned and stopped");
+}
+
+/// A worker and the far end of its channel, whose commands are sent and woken
+/// as the service does.
+struct Asked {
+    worker: Worker<Fake>,
+    commands: SyncSender<Envelope>,
+    incoming: Receiver<Envelope>,
+    wake: Wake,
+}
+impl Asked {
+    /// Recording, with everything before `frames` read.
+    fn recording(frames: u64) -> Self {
+        let (commands, incoming) = mpsc::sync_channel(8);
+        let mut asked = Self {
+            worker: active(),
+            commands,
+            incoming,
+            wake: Wake::new().unwrap(),
+        };
+        let pulse = asked.worker.pulse.as_mut().unwrap();
+        pulse.blocks.clear();
+        pulse.status.blocks = 0;
+        pulse.status.frames = 0;
+        asked.hears(frames);
+        asked
+    }
+    fn hears(&mut self, frames: u64) {
+        let pulse = self.worker.pulse.as_mut().unwrap();
+        pulse.status.blocks += 1;
+        pulse.blocks.push(Block {
+            sequence: pulse.status.blocks,
+            frame_start: pulse.status.frames,
+            bytes: vec![1; frames as usize * 4],
+        });
+        pulse.status.frames += frames;
+        // The sound server's news ends a wait as a command does. A slow
+        // machine doesn't make a held drain's wait pass here.
+        self.wake.wake();
+        if let Some(held) = self.worker.held.as_mut() {
+            held.asked = Instant::now();
+        }
+    }
+    fn ask(&self, request: Request) -> Receiver<Result<Response, String>> {
+        let (reply, answer) = mpsc::sync_channel(1);
+        self.commands
+            .send(Envelope {
+                deadline: Instant::now() + CALL_TIMEOUT,
+                request,
+                reply,
+            })
+            .unwrap();
+        self.wake.wake();
+        answer
+    }
+    fn step(&mut self) {
+        let woken = self.wake.0.clone();
+        assert!(self.worker.step(&self.incoming, &woken));
+    }
+}
+fn blocks_of(packet: &[u8]) -> Vec<u64> {
+    let size = u32::from_le_bytes(packet[..4].try_into().unwrap()) as usize;
+    let header: serde_json::Value = serde_json::from_slice(&packet[4..4 + size]).unwrap();
+    header["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["sequence"].as_u64().unwrap())
+        .collect()
+}
+fn answered(answer: &Receiver<Result<Response, String>>) -> Option<Vec<u64>> {
+    let response = answer.try_recv().ok()?;
+    Some(blocks_of(&bytes(response.unwrap())))
+}
+
+#[test]
+fn a_drain_waits_for_fifty_milliseconds_of_audio() {
+    let mut asked = Asked::recording(441);
+    let first = asked.ask(drain(0));
+    asked.step();
+    assert!(answered(&first).is_none(), "10 ms are not worth an answer");
+    for _ in 0..3 {
+        asked.hears(441);
+        asked.step();
+        assert!(answered(&first).is_none());
+    }
+    asked.hears(441);
+    asked.step();
+    assert_eq!(answered(&first), Some(vec![1, 2, 3, 4, 5]));
+    // Nothing is worth a second one until the next 50 ms end, by the count of
+    // the recording: a late answer doesn't move the ones after it.
+    asked.hears(882);
+    let second = asked.ask(drain(5));
+    asked.step();
+    asked.step();
+    assert!(answered(&second).is_none());
+    asked.hears(1323);
+    asked.step();
+    assert_eq!(answered(&second), Some(vec![6, 7]));
+    // What was read late is answered at once.
+    asked.hears(2205);
+    let third = asked.ask(drain(7));
+    asked.step();
+    assert_eq!(answered(&third), Some(vec![8]));
+}
+
+#[test]
+fn a_held_drain_is_answered_when_the_microphone_gives_nothing() {
+    let mut asked = Asked::recording(441);
+    let answer = asked.ask(drain(0));
+    let started = Instant::now();
+    let mut looks = 0;
+    while answered(&answer).is_none() {
+        asked.step();
+        looks += 1;
+    }
+    assert!(started.elapsed() >= BATCH_WAIT, "{looks} looks");
+    assert!(looks <= 5, "{looks} looks");
+}
+
+#[test]
+fn what_ends_fails_or_repeats_is_told_without_a_wait() {
+    // Stop, as any other command, comes after the drain it found held.
+    let mut asked = Asked::recording(441);
+    let held = asked.ask(drain(0));
+    asked.step();
+    let stop = asked.ask(Request::Stop(identity()));
+    asked.step();
+    assert_eq!(answered(&held), Some(vec![1]));
+    assert!(matches!(stop.try_recv(), Ok(Ok(Response::Receipt(_)))));
+    let rest = asked.ask(drain(1));
+    asked.step();
+    assert_eq!(answered(&rest), Some(vec![]), "a stopped capture");
+    // A failure of the sound server, a lease that ran out and the limit.
+    for end in [0, 1, 2] {
+        let mut asked = Asked::recording(441);
+        let held = asked.ask(drain(0));
+        asked.step();
+        assert!(answered(&held).is_none());
+        let pulse = asked.worker.pulse.as_mut().unwrap();
+        match end {
+            0 => pulse.status.error = Some("source-removed".into()),
+            1 => asked.worker.session.as_mut().unwrap().lease = Instant::now() - LEASE,
+            _ => pulse.status.limit_reached = true,
+        }
+        asked.step();
+        assert_eq!(answered(&held), Some(vec![1]));
+    }
+    // An answer that was lost is repeated.
+    let mut asked = Asked::recording(2205);
+    for _ in 0..2 {
+        let answer = asked.ask(drain(0));
+        asked.step();
+        assert_eq!(answered(&answer), Some(vec![1]));
+    }
+    // A stale identity and an ACK of nothing are refused.
+    let mut stale = match drain(0) {
+        Request::Drain(request) => request,
+        _ => unreachable!(),
+    };
+    stale.generation += 1;
+    for refused in [Request::Drain(stale), drain(9)] {
+        let answer = asked.ask(refused);
+        asked.step();
+        assert!(matches!(answer.try_recv(), Ok(Err(_))));
+    }
+}
+
+#[test]
+fn a_held_drain_keeps_the_lease_from_when_it_was_asked() {
+    let mut asked = Asked::recording(441);
+    asked.worker.session.as_mut().unwrap().lease = Instant::now() - (LEASE - LIVE_CHECK / 4);
+    let held = asked.ask(drain(0));
+    asked.step();
+    let renewed = asked.worker.session.as_ref().unwrap().lease;
+    assert!(renewed.elapsed() < LEASE / 2, "the page is there");
+    thread::sleep(BATCH_WAIT);
+    asked.step();
+    assert!(answered(&held).is_some());
+    assert_eq!(asked.worker.session.as_ref().unwrap().lease, renewed);
 }

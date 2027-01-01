@@ -209,8 +209,9 @@ export async function defaultMicrophoneLabel(): Promise<string | null> {
   return invoke<string | null>("default_microphone_label");
 }
 
-export async function refreshShortcutHeartbeat(ready: boolean): Promise<void> {
-  return invoke<void>("refresh_shortcut_heartbeat", { ready });
+/** Answers how many milliseconds to wait before saying so again. */
+export async function refreshShortcutHeartbeat(ready: boolean): Promise<number> {
+  return invoke<number>("refresh_shortcut_heartbeat", { ready });
 }
 
 export async function startBrowserField(sessionId: number, triggerId: string): Promise<BrowserFieldStatus> {

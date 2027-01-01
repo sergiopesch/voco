@@ -153,6 +153,14 @@ impl BrowserBroker {
             .map(|s| status(&s))
             .unwrap_or_default()
     }
+    /// Whether a browser may ask for a dictation. Never waits for an exchange
+    /// with it, and one under way is a connection.
+    pub fn may_be_connected(&self) -> bool {
+        match self.shared.state.try_lock() {
+            Ok(state) => state.connection.is_some(),
+            Err(_) => true,
+        }
+    }
     #[cfg(test)]
     pub fn session_status(&self, session_id: u64) -> Result<BrowserStatus, String> {
         let state = self

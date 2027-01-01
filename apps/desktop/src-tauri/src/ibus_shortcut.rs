@@ -253,6 +253,15 @@ impl IbusShortcutService {
         }
     }
 
+    /// Whether an engine may be there to arm: VOCO has a channel to it, or it
+    /// has its socket, where connecting says the rest.
+    pub fn may_reach_engine(&self) -> bool {
+        self.bridge
+            .try_lock()
+            .map_or(true, |bridge| bridge.is_some())
+            || runtime_socket_path().is_ok_and(|path| path.exists())
+    }
+
     /// `sending` runs just before the poll-trigger request goes out. Only that
     /// request can arm the engine, so a failed connect or hello never calls it.
     /// `dictating` has the engine take the shortcut with Shift too, which VOCO
