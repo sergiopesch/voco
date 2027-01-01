@@ -396,6 +396,27 @@ try {
         await page.keyboard.press('Escape');
     }
     results.push({case:'microphone-list-rows-all-clickable',passed:true});
+    // On X11 a page renders while its window is still the hidden 200 px square. The heading's focus
+    // scrolled it there, and the grown window kept that: Settings opened with Hide to tray cut off.
+    const opening = () => page.evaluate(() => {
+        const content = document.querySelector('.voco-preferences__content');
+        const hide = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Hide to tray');
+        return { scrolled: content.scrollTop, hideCut: content.contains(hide) && hide.getBoundingClientRect().top < content.getBoundingClientRect().top,
+            focus: document.activeElement?.tagName + ' ' + document.activeElement?.textContent };
+    });
+    await page.setViewportSize({width:200,height:200});
+    await page.evaluate(() => window.store.getState().setSurface('hidden'));
+    await page.evaluate(() => window.store.getState().setSurface('settings'));
+    await page.getByRole('heading', {name:'Settings',exact:true}).waitFor();
+    await page.setViewportSize({width:760,height:560});
+    assert.deepEqual(await opening(), {scrolled:0,hideCut:false,focus:'H2 Settings'}, 'Settings opens at its top');
+    // Every other page starts at its own top too, from wherever the last one was left.
+    for (const name of ['Help','Settings']) {
+        await page.evaluate(() => { document.querySelector('.voco-preferences__content').scrollTop = 9999; });
+        await page.getByRole('navigation').getByRole('button', {name,exact:true}).click();
+        assert.deepEqual(await opening(), {scrolled:0,hideCut:false,focus:'H2 ' + name}, `${name} opens at its top`);
+    }
+    results.push({case:'every-settings-page-opens-at-its-top',passed:true});
     assert.deepEqual(errors, []);
     await save('RESULTS.json', {
         passed: true,

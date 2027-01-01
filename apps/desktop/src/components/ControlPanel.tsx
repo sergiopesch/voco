@@ -428,8 +428,14 @@ export function ControlPanel({
 
   useEffect(() => { setSaveFeedback(null); }, [activeSection, surface]);
 
+  // Every page starts at its top, with its heading focused for a screen reader.
+  // The focus itself must not scroll: on X11 a page renders while its window is
+  // still the small hidden one, and grew with Hide to tray scrolled off it.
   useEffect(() => {
-    headingContainerRef.current?.querySelector<HTMLElement>("h2")?.focus();
+    const panel = headingContainerRef.current;
+    const page = panel?.querySelector(".voco-preferences__content");
+    if (page) page.scrollTop = 0;
+    panel?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
   }, [surface, activeSection]);
 
   useEffect(() => { setMicrophoneChecked(false); }, [selectedDeviceId]);
