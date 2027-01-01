@@ -97,11 +97,14 @@ words until an app takes that phrase. What to do depends on why:
 If you stop first, VOCO copies the phrase and all the words after it to the
 clipboard and shows **Dictation copied to clipboard**. The same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
+Until you paste them they are only on the clipboard, so copying something else
+after you stop, or dictating somewhere else, replaces them.
 
-On KDE Plasma, Sway and Hyprland, and beside some clipboard managers, VOCO
-can't tell whether an app took a phrase, so it goes on typing and shows
-nothing. An app that hangs can miss words there, and so can a dictation with no
-text field in use, so check that your words appear as you speak.
+With a clipboard manager running, and on a few less common Wayland desktops,
+VOCO often can't tell whether an app took a phrase. It may then go on typing and
+show nothing, so an app that hangs can miss words, and so can a dictation with
+no text field in use. Check that your words appear as you speak. Klipper, which
+comes with KDE Plasma, doesn't get in the way.
 
 ## Controls
 

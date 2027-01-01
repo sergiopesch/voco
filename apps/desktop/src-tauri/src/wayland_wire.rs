@@ -1,10 +1,10 @@
 //! VOCO's side of a connection to the Wayland compositor.
 //!
-//! VOCO's window speaks to the compositor through GTK. The two things VOCO
+//! VOCO's window speaks to the compositor through GTK. The three things VOCO
 //! asks a compositor for itself, a keyboard of its own in Sway
-//! (wayland_keyboard.rs) and the modifiers held on KDE Plasma
-//! (kwin_keystate.rs), are a handful of requests each, on connections of
-//! their own. So this speaks the wire protocol directly: an object is a
+//! (wayland_keyboard.rs), the modifiers held on KDE Plasma (kwin_keystate.rs)
+//! and the selections for a paste (wayland_selection.rs), are a handful of
+//! requests each, on connections of their own. So this speaks the wire protocol directly: an object is a
 //! number, a message is its object, its opcode and size, then its arguments
 //! in 32-bit words of the machine's byte order, and a file descriptor
 //! travels beside the bytes. Every exchange ends with `wl_display.sync`,
@@ -151,6 +151,8 @@ pub(crate) struct Wire {
     /// request says why and closes, so the reason is still to be read, and
     /// the next `settle` reports it, or this.
     closed: Option<io::Error>,
+    /// How long `settle` waits for its answer.
+    timeout: Duration,
 }
 
 impl Wire {
@@ -165,15 +167,24 @@ impl Wire {
     }
 
     pub(crate) fn new(stream: UnixStream) -> io::Result<Self> {
-        stream.set_read_timeout(Some(ANSWER_TIMEOUT))?;
-        stream.set_write_timeout(Some(ANSWER_TIMEOUT))?;
-        Ok(Self {
+        let mut wire = Self {
             stream,
             incoming: Vec::new(),
             files: VecDeque::new(),
             globals: Vec::new(),
             closed: None,
-        })
+            timeout: ANSWER_TIMEOUT,
+        };
+        wire.answer_within(ANSWER_TIMEOUT)?;
+        Ok(wire)
+    }
+
+    /// Gives the compositor `timeout` for each answer from now on.
+    pub(crate) fn answer_within(&mut self, timeout: Duration) -> io::Result<()> {
+        self.stream.set_read_timeout(Some(timeout))?;
+        self.stream.set_write_timeout(Some(timeout))?;
+        self.timeout = timeout;
+        Ok(())
     }
 
     /// Keeps a send's failure on a closed connection for the next `settle`.
@@ -298,7 +309,7 @@ impl Wire {
     pub(crate) fn settle(&mut self) -> io::Result<Vec<Event>> {
         // wl_display.sync
         self.send(DISPLAY, 0, &[Arg::Uint(CALLBACK)])?;
-        let deadline = Instant::now() + ANSWER_TIMEOUT;
+        let deadline = Instant::now() + self.timeout;
         let mut events = Vec::new();
         let mut answer = Answer::default();
         loop {
@@ -361,6 +372,15 @@ impl Wire {
             }
         }
         Ok(())
+    }
+
+    /// What arrived for the caller's objects, once the connection is readable:
+    /// a caller that watches it beside other descriptors asks for no answer.
+    pub(crate) fn arrived(&mut self) -> io::Result<Vec<Event>> {
+        self.receive()?;
+        let mut events = Vec::new();
+        self.take_messages(&mut events, &mut Answer::default())?;
+        Ok(events)
     }
 
     /// Reads what the compositor sends for as long as the connection lasts,
@@ -436,6 +456,12 @@ impl Wire {
     }
 }
 
+impl AsRawFd for Wire {
+    fn as_raw_fd(&self) -> RawFd {
+        self.stream.as_raw_fd()
+    }
+}
+
 /// The compositor's side of a connection, for the stand-ins of the tests.
 #[cfg(test)]
 pub(crate) mod stand_in {
@@ -457,6 +483,21 @@ pub(crate) mod stand_in {
         /// How long `next_request` waits for a request before it gives up.
         pub(crate) fn wait_at_most(&mut self, limit: std::time::Duration) {
             self.wire.stream.set_read_timeout(Some(limit)).unwrap();
+        }
+
+        /// Whether the client has closed its end.
+        pub(crate) fn closed(&self) -> bool {
+            let mut byte = 0u8;
+            // SAFETY: `byte` has room for the one byte looked at.
+            let peeked = unsafe {
+                libc::recv(
+                    self.wire.as_raw_fd(),
+                    (&raw mut byte).cast(),
+                    1,
+                    libc::MSG_PEEK | libc::MSG_DONTWAIT,
+                )
+            };
+            peeked == 0
         }
 
         /// The next request that isn't a sync or the registry's, which this

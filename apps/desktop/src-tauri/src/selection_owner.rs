@@ -33,8 +33,9 @@ use std::time::{Duration, Instant};
 use crate::process_runner;
 
 /// Answered requests remembered per helper. Later ones don't matter: a paste
-/// waits for the first read after its keys.
-const TRACKED_REQUESTS: usize = 8;
+/// waits for the first read after its keys. On Wayland each clipboard manager
+/// can read a copy before them, in every format it offers.
+const TRACKED_REQUESTS: usize = 32;
 /// An xclip prints its help within milliseconds; this only bounds a hang.
 const HELP_TIMEOUT: Duration = Duration::from_secs(1);
 
@@ -170,7 +171,8 @@ fn report_option(program: &str) -> &'static str {
 
 struct Helper {
     selection: Selection,
-    pid: libc::pid_t,
+    /// `None` where VOCO holds the selection itself.
+    pid: Option<libc::pid_t>,
 }
 
 struct Shared {
@@ -201,6 +203,28 @@ impl SelectionOwners {
             .progress
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The selections VOCO holds itself (wayland_selection.rs), which tell of
+    /// every read through the notes.
+    pub(crate) fn voco(selections: [Selection; 2]) -> (Self, SelectionNotes) {
+        let mut owners = Self::new();
+        for selection in selections {
+            owners.helpers.push(Helper {
+                selection,
+                pid: None,
+            });
+            owners.progress().push(Progress {
+                owned: true,
+                reads_only: true,
+                ..Progress::default()
+            });
+        }
+        let notes = SelectionNotes {
+            shared: Arc::clone(&owners.shared),
+            selections,
+        };
+        (owners, notes)
     }
 
     /// Starts `program`, an xclip, owning `selection` with `text`, and returns
@@ -239,7 +263,10 @@ impl SelectionOwners {
             progress.len() - 1
         };
         let pid = child.id() as libc::pid_t;
-        self.helpers.push(Helper { selection, pid });
+        self.helpers.push(Helper {
+            selection,
+            pid: Some(pid),
+        });
         let (input, reports) = (child.stdin.take(), Some(std::fs::File::from(reports)));
         let child = Arc::new(Mutex::new(Some(child)));
         let shared = Arc::clone(&self.shared);
@@ -279,10 +306,12 @@ impl SelectionOwners {
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                // Unreaped until `finished` is set, which needs this lock, so
-                // the group can't be another process's.
-                // SAFETY: kill only signals the helper's own process group.
-                unsafe { libc::kill(-self.helpers[index].pid, libc::SIGKILL) };
+                if let Some(pid) = self.helpers[index].pid {
+                    // Unreaped until `finished` is set, which needs this lock,
+                    // so the group can't be another process's.
+                    // SAFETY: kill only signals the helper's own process group.
+                    unsafe { libc::kill(-pid, libc::SIGKILL) };
+                }
                 return Err(OwnerError::Failed(format!(
                     "The input helper didn't own the selection within {} ms.",
                     timeout.as_millis()
@@ -295,6 +324,33 @@ impl SelectionOwners {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
+    }
+
+    /// Waits up to `timeout` until the two copies have been read `reads` times.
+    pub(crate) fn wait_reads(&self, reads: usize, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        let mut progress = self.progress();
+        loop {
+            let read: usize = progress.iter().map(|progress| progress.served.len()).sum();
+            let left = deadline.saturating_duration_since(Instant::now());
+            if read >= reads || left.is_zero() || progress.iter().any(|progress| progress.finished)
+            {
+                return;
+            }
+            progress = self
+                .shared
+                .changed
+                .wait_timeout(progress, left)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    /// How often the two copies had been read by `at`.
+    pub(crate) fn reads_by(&self, at: Instant) -> usize {
+        let progress = self.progress();
+        let reads = progress.iter().flat_map(|progress| &progress.served);
+        reads.filter(|&&read| read <= at).count()
     }
 
     /// Reads of its contents the CLIPBOARD helper had answered by `at`: none
@@ -400,6 +456,11 @@ impl SelectionOwners {
         self.lost().is_some()
     }
 
+    /// Whether the text goes when VOCO does, as VOCO holds it itself.
+    pub(crate) fn end_with_voco(&self) -> bool {
+        self.helpers.iter().any(|helper| helper.pid.is_none())
+    }
+
     /// Whether no helper holds its selection any more, so nobody can still read
     /// the text.
     pub(crate) fn all_gone(&self) -> bool {
@@ -456,6 +517,58 @@ impl SelectionOwners {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
+    }
+}
+
+/// What becomes of selections that VOCO holds itself, as their thread sees it:
+/// the part of a helper's reports, by each selection's place.
+#[derive(Clone)]
+pub(crate) struct SelectionNotes {
+    shared: Arc<Shared>,
+    selections: [Selection; 2],
+}
+
+impl SelectionNotes {
+    fn progress(&self) -> MutexGuard<'_, Vec<Progress>> {
+        self.shared
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A program has all of the text.
+    pub(crate) fn served(&self, index: usize) {
+        let served = &mut self.progress()[index].served;
+        if served.len() < TRACKED_REQUESTS {
+            served.push(Instant::now());
+        }
+        self.shared.changed.notify_all();
+    }
+
+    /// Another program took the selection.
+    pub(crate) fn lost(&self, index: usize) {
+        self.progress()[index].lost.get_or_insert_with(Instant::now);
+        self.shared.changed.notify_all();
+    }
+
+    /// Nobody can read the text from VOCO any more.
+    pub(crate) fn gone(&self, index: usize) {
+        self.progress()[index].finished = true;
+        self.shared.changed.notify_all();
+    }
+
+    /// Whether the selection still has the text.
+    pub(crate) fn holds(&self, index: usize) -> bool {
+        let progress = &self.progress()[index];
+        progress.lost.is_none() && !progress.finished
+    }
+
+    /// The selections that still have it.
+    pub(crate) fn held(&self) -> Vec<Selection> {
+        (0..self.selections.len())
+            .filter(|&index| self.holds(index))
+            .map(|index| self.selections[index])
+            .collect()
     }
 }
 
@@ -705,7 +818,7 @@ done
     fn finish(owners: &SelectionOwners, program: &Path) {
         release(program);
         for helper in &owners.helpers {
-            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid));
+            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid.unwrap()));
             wait_until(|| !proc_path.exists());
         }
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
@@ -839,6 +952,28 @@ done
             assert_eq!(report_option(program.to_str().unwrap()), option);
         }
         assert_eq!(report_option("/nonexistent/voco-test-xclip"), "-verbose");
+    }
+
+    #[test]
+    fn a_copy_voco_holds_waits_for_the_reads_it_expects_and_no_longer() {
+        let (owners, notes) = SelectionOwners::voco([Selection::Clipboard, Selection::Primary]);
+        let long = Duration::from_secs(60);
+        owners.wait_reads(0, long);
+        let started = Instant::now();
+        owners.wait_reads(1, Duration::from_millis(30));
+        assert!(started.elapsed() >= Duration::from_millis(30));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                notes.served(0);
+                std::thread::sleep(Duration::from_millis(30));
+                notes.served(1);
+            });
+            owners.wait_reads(2, long);
+            assert_eq!(owners.reads(), Some(2));
+        });
+        // Nobody can read a copy that is gone.
+        notes.gone(0);
+        owners.wait_reads(3, long);
     }
 
     #[test]
@@ -1055,7 +1190,7 @@ done
         let owners = own_both(&program, b"text");
         std::fs::remove_dir_all(program.parent().unwrap()).unwrap();
         for helper in &owners.helpers {
-            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid));
+            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid.unwrap()));
             wait_until(|| !proc_path.exists());
         }
     }
@@ -1067,11 +1202,13 @@ done
         for helper in &owners.helpers {
             // The helper holds a read end of its own report pipe, so no report
             // can meet a pipe without a reader, and its write end never blocks.
-            let end =
-                |fd: u32| std::fs::read_link(format!("/proc/{}/fd/{fd}", helper.pid)).unwrap();
+            let end = |fd: u32| {
+                std::fs::read_link(format!("/proc/{}/fd/{fd}", helper.pid.unwrap())).unwrap()
+            };
             assert!(end(2).to_string_lossy().starts_with("pipe:"));
             assert_eq!(end(1), end(2), "standard output must be the report pipe");
-            let flags = std::fs::read_to_string(format!("/proc/{}/fdinfo/2", helper.pid)).unwrap();
+            let flags =
+                std::fs::read_to_string(format!("/proc/{}/fdinfo/2", helper.pid.unwrap())).unwrap();
             let flags = flags
                 .lines()
                 .find_map(|line| line.strip_prefix("flags:"))
@@ -1082,11 +1219,12 @@ done
         }
         release(&program);
         for helper in &owners.helpers {
-            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid));
+            let proc_path = PathBuf::from(format!("/proc/{}", helper.pid.unwrap()));
             wait_until(|| !proc_path.exists());
             // SAFETY: waitpid only observes our own child, which the helper's
             // thread must already have reaped.
-            let result = unsafe { libc::waitpid(helper.pid, std::ptr::null_mut(), libc::WNOHANG) };
+            let result =
+                unsafe { libc::waitpid(helper.pid.unwrap(), std::ptr::null_mut(), libc::WNOHANG) };
             assert_eq!(result, -1);
         }
         assert_eq!(

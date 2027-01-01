@@ -453,7 +453,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   Cinnamon a read never lets the next copy go early: it waits until 300 ms
   after the press all the same, or an app that reads later than the history
   would paste the next copy's text and lose this one.
-  Otherwise, and with wl-copy, the next copy waits until 150 ms after the keys.
+  Otherwise, and where nothing tells of a read, as with `wl-copy`, the next copy
+  waits until 150 ms after the keys.
   On X11 the copies run the same foreground xclip, CLIPBOARD first, but nothing
   there reads each new CLIPBOARD once, so a clipboard manager's read can't be
   told from the app's and a read only ever lengthens the wait: the next copy
@@ -480,6 +481,28 @@ and the update check. [The snap](#the-snap) lists its rules.
   but none is taken for a read: each of its pastes is followed by the 150 ms wait
   alone. Waiting for request 1 from an xclip that never names it timed out every
   copy after 5 s, and nothing was typed on Fedora.
+- On Wayland, where the compositor lets a program set the selections without a
+  window (`ext_data_control_v1`, else `zwlr_data_control_v1`: KDE Plasma, Sway,
+  Hyprland), VOCO holds each copy itself (`wayland_selection.rs`), because
+  `wl-copy` tells of no read and a busy app lost words there. Each copy has a
+  connection and a thread of its own, which sees every request for the text and
+  the loss of either selection, and so the rules for X11 above and below hold
+  there. It hands out the text without blocking: a reader that stops halfway
+  holds up no other reader and no paste, and its request counts as a read only
+  once it has all of the text. Programs that read each copy by themselves
+  (Klipper and other clipboard managers) get up to 100 ms before the
+  keys, so their read isn't taken for the app's (`Readers`). Klipper is part of
+  Plasma's panel, so it is looked for by its name on the session bus and its one
+  read isn't a manager's, as Mutter's isn't. The others show in the first 50 ms
+  of a dictation's first copy, all of which VOCO waits, as CopyQ reads each copy
+  three times. The text must outlive VOCO, so every clean exit gives what VOCO
+  still holds to `wl-copy` (`insertion::hand_over_copy`), and so does a paste
+  that turns out unread at Stop. After a crash only a clipboard manager still
+  has it. What the person copies with VOCO goes through `wl-copy` from the
+  start, and so does each paste where the compositor offers neither protocol or
+  refuses VOCO's copy. An answer that comes too late is `uncertain`: the
+  compositor may still take the copy. The snap never holds a copy: it types on
+  Wayland only on GNOME, which has neither protocol.
 - Keep at most one paste of a dictation unread (`Delivery::hold`). A busy app
   pastes whatever the clipboard holds when it gets to the keys, so copying on
   lost one paste's words and typed the next one's twice; with nothing that takes
@@ -503,7 +526,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   clipboard manager, read one before its keys, the app may have it from there:
   VOCO waits only if an earlier paste of the dictation was read both before its
   keys and after them, which shows the app beside the manager, and only once, so
-  no manager stalls every paste. After a manager's read since the keys, and with
+  no manager stalls every paste. After a manager's read since the keys, beside a
+  manager that takes over each copy, as wl-clip-persist does, and with
   `wl-copy`, nothing tells, and the next paste goes out as
   above: a busy app can still lose words there, as can one that stops between
   asking for the text and taking it. With nothing that takes text focused, a
@@ -516,7 +540,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   selection by the keys, or by the look just before Insert that XTEST and the
   virtual keyboard take, gets no Insert: VOCO copies again, once (`COPIES`). The
   second time the keys go out regardless, as some clipboard managers take over
-  every copy with the same text. `wl-copy` tells of no loss, so there VOCO copies
+  every copy with the same text. A copy VOCO holds itself tells of its loss in the
+  same way. `wl-copy` tells of none, so there VOCO copies
   again when a modifier was down after the copy. A copy made after that look,
   before the app reads, still lands in place of the words. With the companion
   the earlier wait costs one more of its answers, about 5 ms a paste.
@@ -679,7 +704,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   pressed under a modifier held across a paste arrives without it until that
   modifier is pressed again: accepted, since no paste is lost to it. Sway has
   no such effect. The Wayland client is VOCO's own (`wayland_wire.rs`), with
-  no crate; CI's Rust job types with it in Ubuntu's Sway
+  no crate; CI's Rust job types and copies with it in Ubuntu's Sway
   (`scripts/test-sway-keyboard.sh`).
 - On KDE Plasma from 6.3, KWin says which modifiers are held, never a key,
   through `org_kde_kwin_keystate` version 5 (`kwin_keystate.rs`). Before 6.6
