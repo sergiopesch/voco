@@ -425,7 +425,15 @@ export function App() {
       return true;
     }
     const currentSurface = currentState.surface;
-    if (currentSurface !== "hidden" && action !== "stop") {
+    if (currentSurface === "popover" && action !== "stop" && !isWaylandSession(runtimeSessionTypeRef.current)) {
+      // On X11 whatever starts a dictation takes the focus from the popover: a
+      // grabbed key, its menu, a click in the browser. That closes it, so it
+      // isn't in the way, though the start comes while the popover still waits
+      // for its focus, or as a short press gives it back. Hidden first, the
+      // window returns the keyboard to the app in front.
+      dismissInteractiveSurface();
+      await hideStatusOverlay().catch(() => {});
+    } else if (currentSurface !== "hidden" && action !== "stop") {
       rejectBrowserStart();
       if (!dismissInteractiveSurface()) return true;
       await hideStatusOverlay().catch(() => {});

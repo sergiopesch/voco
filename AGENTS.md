@@ -73,7 +73,9 @@ setup and pull requests.
   launcher start's popover about 70 ms after it opened. Never tell the two apart by
   the time since VOCO asked for the window: a busy computer took more than a second
   to show it, and a click elsewhere just after it showed is the only loss X11
-  reports. On X11 VOCO presents
+  reports. A start that finds the popover open on X11 closes it and goes on: a
+  short press of the shortcut gives the focus back within those 150 ms, and
+  would otherwise only hide the popover. On X11 VOCO presents
   a window with the X server's current time (`window_focus.rs`): the click
   that asked for it, on the launcher or a menu, never reaches VOCO as an X
   event, and GTK left to itself sends the time of the last click in a VOCO

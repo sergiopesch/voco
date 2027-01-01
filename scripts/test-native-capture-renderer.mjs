@@ -489,6 +489,16 @@ try {
       await page.waitForTimeout(300);
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a second launcher click closed the popover it asked for');
       results.push({case:'an-x11-launcher-click-that-takes-the-popover-s-focus-keeps-it',passed:true});
+      // The shortcut with the popover open starts. Its grab takes the focus and, released soon, gives it
+      // back just before the press arrives: the popover still shows, and isn't in the way.
+      const hides=await page.evaluate(()=>window.calls.filter(c=>c[0]==='hideStatusOverlay').length);
+      await focus(false,true);
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin'),null,{timeout:5000});
+      assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='VOCO hidden')),false,'a press with the popover open only hid it');
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'hidden');
+      assert.ok(await page.evaluate(()=>window.calls.filter(c=>c[0]==='hideStatusOverlay').length)>hides);
+      results.push({case:'an-x11-press-with-the-popover-open-starts',passed:true});
       await page.setViewportSize({width:1100,height:800});
       await loadTest();
       await page.evaluate(()=>window.silentFixture=true);
