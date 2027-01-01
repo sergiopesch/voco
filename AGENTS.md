@@ -599,9 +599,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   read isn't a manager's, as Mutter's isn't. The others show in the first 50 ms
   of a dictation's first copy, all of which VOCO waits, as CopyQ reads each copy
   three times. The text must outlive VOCO, so every clean exit gives what VOCO
-  still holds to `wl-copy` (`insertion::hand_over_copy`), and so does a paste
-  that turns out unread at Stop. After a crash only a clipboard manager still
-  has it. What the person copies with VOCO goes through `wl-copy` from the
+  still holds to `wl-copy` (`insertion::hand_over_copy`). After a crash only a
+  clipboard manager still has it. Never put another copy in the place of an
+  unread one, at Stop either: foot and kitty paste from the copy their keys came
+  with, and nothing once it is gone, so a Stop while one of them hung lost its
+  words. At Stop VOCO's own copy stays and gives out the new text instead
+  (`Held::copy_over`), and `wl-copy` copies only to a selection that somebody else
+  has taken. Klipper's history then has the last paste alone. What the person
+  copies with VOCO goes through `wl-copy` from the
   start, and so does each paste where the compositor offers neither protocol or
   refuses VOCO's copy. An answer that comes too late is `uncertain`: the
   compositor may still take the copy. The snap never holds a copy: it types on
@@ -616,7 +621,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   once somebody has read it. Never send the unread paste again: a busy app would
   paste it twice. Nor tell the person to paste where the app hangs, which does
   the same: the notice says to wait there, and to paste only where no text field
-  had the keyboard. It shows once for each wait, and not after Stop, which says
+  had the keyboard or the app responds without the words. foot and kitty do on
+  KDE Plasma when they lost the focus while they hung, whoever holds the copy.
+  The notice shows once for each wait, and not after Stop, which says
   itself where the words went. A helper counts its reads to the end, so when
   somebody copies something else during the wait, the text is known to be in no
   app and never forgotten: nobody can take it any more, and the next words wait

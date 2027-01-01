@@ -1028,7 +1028,7 @@ it("refuses the next dictation a press asked for while no app has taken the last
     finished.resolve({ undelivered });
     await stopping;
     expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard",
-      "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO hasn't started the next dictation, which would replace these words: press the shortcut again once they are in the app.");
+      "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO hasn't started the next dictation, which would replace these words: press the shortcut again once they are in the app.");
     expect(session.consumeQueuedStart(h.current.current).shouldStart).toBe(false);
   }
 });
@@ -1211,7 +1211,7 @@ it("says once for each wait that it waits to type while no app takes the last wo
   };
   const unread = () => Promise.reject({ outcome: "no-mutation", message: "Nobody read it.", clipboardChanged: false, heldBack: "unread" });
   const waits = (times: number) => expect(h.notify.mock.calls).toEqual(Array(times).fill(["VOCO is waiting to type",
-    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO then types the rest, or copies it all if you stop."]));
+    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO then types the rest, or copies it all if you stop."]));
   for (const once of [1, 1, 1]) { await speak(unread); waits(once); }
   // The app took them, and the rest went out. A later wait is another one.
   await speak(async () => ({ outcome: "dispatched" })); waits(1);
@@ -1275,7 +1275,7 @@ it("copies the words no app has taken with the rest, and says they may still app
   await h.stopRecording();
   expect(h.copy).toHaveBeenCalledExactlyOnceWith(" and the rest.", "stream");
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard",
-    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. Until then, a new dictation replaces them.");
+    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. Until then, a new dictation replaces them.");
   expect(h.unread).not.toHaveBeenCalled();
 });
 
@@ -1289,7 +1289,7 @@ it("says when no app took the last words, and pastes no space over them", async 
   expect(h.copy).not.toHaveBeenCalled();
   expect(h.env.pasteDesktopText).not.toHaveBeenCalled();
   expect(h.notify).toHaveBeenCalledExactlyOnceWith("Dictation copied to clipboard",
-    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. Until then, a new dictation replaces them.");
+    "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. Until then, a new dictation replaces them.");
   expect(h.trace).toHaveBeenCalledWith("dictation_desktop_remainder_copied");
   expect(h.current.current.phase).toBe("idle");
 });

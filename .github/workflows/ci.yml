@@ -310,7 +310,7 @@ jobs:
             libjavascriptcoregtk-4.1-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev libpulse-dev python3-numpy libsentencepiece0 \
             pulseaudio pulseaudio-utils bubblewrap binutils \
-            sway wev libxkbcommon-tools wl-clipboard
+            sway wev foot fonts-dejavu-core libxkbcommon-tools wl-clipboard
           sudo apt-get autoclean
 
       # Only master saves, as in Frontend Checks.
@@ -373,7 +373,8 @@ jobs:
       # The keyboard VOCO makes inside Sway and the copies it holds there,
       # against Ubuntu's own Sway running headless: another keyboard holds Super
       # while VOCO's types, and the client with the keyboard focus must get
-      # Shift+Insert under Shift alone; wl-paste must read VOCO's copy.
+      # Shift+Insert under Shift alone; wl-paste must read VOCO's copy; and a
+      # terminal that hangs past Stop must get every word.
       - name: VOCO's keyboard and copies in a real Sway
         timeout-minutes: 3
         run: bash scripts/test-sway-keyboard.sh
