@@ -841,6 +841,13 @@ voco_dpkg_locked() {
   grep -q ":${inode} " /proc/locks 2>/dev/null
 }
 
+# A script for sudo's shell that runs COMMAND, and ends with 130 if Ctrl+C was
+# pressed meanwhile: APT and DNF end then as at any error, and a sudo that gives
+# them a terminal of their own keeps the press from this shell.
+voco_noting_ctrl_c() {
+  printf '%s' 'stopped=; trap "stopped=130" INT; ' "$1" '; result=$?; exit "${stopped:-$result}"'
+}
+
 # Every APT run waits up to two minutes for another program's lock, such as an
 # automatic update's: apt-get, unlike apt, otherwise gives up at once. And every
 # run may go back to an earlier release, which -y alone refuses. Behind the
@@ -849,7 +856,8 @@ voco_run_apt() {
   # The release to install, then its package.
   local version="$1" result=0 sudo_rs=false
   shift
-  local wrapper='exec 3>&1 1>&2; exec env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 "$@"'
+  local wrapper
+  wrapper="exec 3>&1 1>&2; $(voco_noting_ctrl_c 'env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 "$@"')"
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
   local -a statuses
   voco_apt_action "$version"
@@ -866,7 +874,8 @@ voco_run_apt() {
   # sudo-rs continues only the command it started. So under sudo-rs APT reads
   # nothing from the terminal: stdin is /dev/null, debconf doesn't ask, and dpkg
   # keeps a configuration file someone changed. If APT fails, it runs again on
-  # the terminal, where it can ask.
+  # the terminal, where it can ask. Ctrl+C reaches this shell there, and only the
+  # command sudo-rs started, so that is APT itself.
   if sudo --version 2>/dev/null | grep -q '^sudo-rs'; then
     sudo_rs=true
     wrapper='exec 3>&1 1>&2 </dev/null; exec env LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=120 "$@"'
@@ -908,7 +917,7 @@ voco_run_apt() {
   VOCO_UI_APT_DRAWING=false
   exec {output_fd}>&-
   voco_ui_release
-  if (( result != 0 )) && [[ "$sudo_rs" == true ]]; then
+  if (( result != 0 && result != 130 )) && [[ "$sudo_rs" == true ]]; then
     dim 'VOCO · APT runs again here, where it can ask you.'
     # The first run may have unpacked VOCO, which changes what APT must do.
     voco_apt_action "$version"
@@ -923,13 +932,20 @@ voco_run_apt() {
 }
 
 voco_run_dnf() {
+  local wrapper
+  wrapper=$(voco_noting_ctrl_c 'dnf "$@"')
   # DNF keeps its own presentation, prompts included; VOCO only hands it a
   # clear terminal and says who is asking for the password.
   voco_ui_release
   if ! sudo -n -v >/dev/null 2>&1; then
     dim "VOCO · $(voco_system_name) needs your permission to install."
+    sudo -v || return $?
   fi
   # "install" or "reinstall", then absolute paths only: DNF 5 refuses the "--"
-  # that would end the options.
-  sudo dnf "$1" -y "${@:2}"
+  # that would end the options. As with APT, a sudo policy may permit only dnf.
+  if sudo -n -l -- sh -c "$wrapper" voco-dnf "$1" -y "${@:2}" >/dev/null 2>&1; then
+    sudo sh -c "$wrapper" voco-dnf "$1" -y "${@:2}"
+  else
+    sudo dnf "$1" -y "${@:2}"
+  fi
 }

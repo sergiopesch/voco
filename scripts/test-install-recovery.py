@@ -39,6 +39,80 @@ def close_terminal(command, env, when):
             process.wait()
 
 
+# As most sudo do: the command gets a terminal of its own, Ctrl+C included, and
+# what started sudo never hears of the press.
+SUDO = r'''#!/usr/bin/python3
+import os, pty, select, sys, termios, tty
+if sys.argv[1] in ('-n', '-v', '--version'):
+    sys.exit()
+plain = [not os.isatty(fd) for fd in range(3)]
+kept = [os.dup(fd) for fd in range(3)]
+child, terminal = pty.fork()
+if child == 0:
+    for fd in range(3):
+        if plain[fd]:
+            os.dup2(kept[fd], fd)
+    os.execvp(sys.argv[1], sys.argv[1:])
+before = termios.tcgetattr(0)
+tty.setraw(0)
+try:
+    while True:
+        ready = select.select([0, terminal], [], [])[0]
+        if 0 in ready:
+            os.write(terminal, os.read(0, 1024))
+        if terminal in ready:
+            os.write(1 if not plain[1] else 2, os.read(terminal, 65536))
+except OSError:
+    pass
+finally:
+    termios.tcsetattr(0, termios.TCSADRAIN, before)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]))
+'''
+
+
+class PackageStepTests(unittest.TestCase):
+    """The installer's own install step, with stand-ins for sudo, APT and DNF."""
+
+    def install_step(self, manager, package_manager, press):
+        source = (ROOT / 'install').read_text()
+        step = source[source.index('# ─── Install ──'):source.index('\nrm -rf "$VOCO_DOWNLOAD_DIR"')]
+        with tempfile.TemporaryDirectory() as folder:
+            tools = {'sudo': SUDO, {'apt': 'apt-get', 'dnf': 'dnf'}[manager]: '#!/bin/bash\n' + package_manager,
+                     'dpkg-query': '#!/bin/bash\n[[ -e "$TMPDIR/installed" ]] && printf "install ok installed\\t%s\\tamd64\\n" "$VERSION"\n',
+                     'rpm': '#!/bin/bash\n[[ -e "$TMPDIR/installed" ]] && printf "%s-1\\tx86_64\\n" "$VERSION"\n'}
+            for name, text in tools.items():
+                (Path(folder) / name).write_text(text)
+                (Path(folder) / name).chmod(0o755)
+            body = f'''
+export VERSION
+VOCO_PACKAGE_MANAGER={manager}
+VOCO_DOWNLOAD_DIR="$TMPDIR/download" PACKAGE_FILE="$TMPDIR/download/package"
+mkdir "$VOCO_DOWNLOAD_DIR"
+: > "$PACKAGE_FILE"
+VOCO_TERMINAL_COLUMNS=80 VOCO_TERMINAL_ROWS=24
+voco_ui_init
+{step}
+printf 'SETUP GOES ON\\n'
+'''
+            env = fixture.art_env(folder, PATH=folder + ':' + os.environ['PATH'])
+            code, output = fixture.terminal(['bash', '-c', PREFIX + body], env, reply=press)
+            return code, output.decode(errors='replace')
+
+    def test_ctrl_c_ends_with_130_and_says_whether_voco_is_installed(self):
+        for manager in ('apt', 'dnf'):
+            for installed in (False, True):
+                with self.subTest(manager=manager, installed=installed):
+                    # Stopped by Ctrl+C, APT and DNF end as at any other error.
+                    code, output = self.install_step(
+                        manager, ('touch "$TMPDIR/installed"\n' if installed else '') +
+                        "trap 'exit 1' INT\necho 'INSTALLS NOW' >&2\nsleep 5 & wait\n", (b'INSTALLS NOW', b'\x03'))
+                    self.assertEqual(code, 130, output)
+                    self.assertNotIn('could not install', output)
+                    self.assertNotIn('SETUP GOES ON', output)
+                    self.assertIn(f'VOCO {fixture.VERSION} is installed, but' if installed else
+                                  f'Stopped before VOCO {fixture.VERSION} was completely installed.', output)
+
+
 class ClosedTerminalTests(unittest.TestCase):
     def test_a_terminal_closed_during_apt_leaves_no_download_behind(self):
         # A closed terminal hangs up and refuses every write. A second hangup,

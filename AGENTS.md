@@ -1368,6 +1368,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   fails for another package that was left half configured, after it installed
   VOCO. Ask the package database whether this run installed exactly this release,
   and where it did, go on and say that something else failed.
+  Ctrl+C ends the installer with 130 there too, as its page says, and it says
+  whether VOCO is installed. APT and DNF end then as at any error, and sudo can
+  keep the press from the installer, so a fixed root wrapper notes it. Under
+  sudo-rs's progress display only APT itself gets the press, so it stays without
+  the wrapper, and the installer hears the press itself.
   Over the same release the package is installed again, which repairs it:
   `apt-get install --reinstall` or `dnf reinstall`, and only then. APT can't
   reinstall a release that is unpacked but not configured, as after a package's

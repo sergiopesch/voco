@@ -78,6 +78,10 @@ voco_install_deb_package() {
   if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt "${expected_version}"); fi
   before="$(voco_package_record apt)"
   "${install_command[@]}" "${packages[@]}" || result=$?
+  if (( result == 130 )); then
+    VOCO_INSTALL_ERROR="The installation was stopped. Run the installer again."
+    return 130
+  fi
   if (( result != 0 )); then
     # APT fails too after it installed VOCO, when another package was left half
     # configured: it tries to finish that one in the same run.
@@ -212,6 +216,10 @@ voco_install_rpm_package() {
   if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf "${action}"); fi
   before="$(voco_package_record dnf)"
   "${install_command[@]}" "${rpm_file}" || result=$?
+  if (( result == 130 )); then
+    VOCO_INSTALL_ERROR="The installation was stopped. Run the installer again."
+    return 130
+  fi
   if (( result != 0 )); then
     if [[ "$(voco_package_record dnf)" != "${before}" ]] &&
       voco_verify_installed_rpm "${expected_version}" "${expected_architecture}"; then
