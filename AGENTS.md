@@ -1438,7 +1438,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictating; VOCO quits as from its tray's Quit VOCO. On every supported
   Shell a primary click on the pill stops or opens Settings, and other buttons,
   Menu and Shift+F10 open the menu: from GNOME 50, the panel's click gesture must
-  leave primary presses and touches to the pill.
+  leave primary presses and touches to the pill. An open menu of the top bar
+  takes every click, and one on the pill only closed it: the menu looks at each
+  press it takes and stops VOCO for one on the pill. The pointer opens VOCO's
+  menu on its way from another's, so that is the only menu to ask.
 - Only the tray's menu offers Start dictation, so a text sends the person
   there only where that menu can be opened: not while the companion is
   attached, not without a StatusNotifier host, and never in Sway, whose own

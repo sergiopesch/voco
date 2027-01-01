@@ -1011,7 +1011,13 @@ try:
                          lambda: (escape(), call('PopSessionMode', GLib.Variant('(s)', ('unlock-dialog',)))))
     assert locked == [], locked
     assert wait_for(lambda: len(attached) > before_attach, 5), 'the companion must attach again after the lock screen'
-    report['shortcutWhileShellHasKeyboard'] = {'toggles': list(with_a_menu), 'onlyStops': list(in_a_dialog), 'lockScreen': False}
+    # A click on the pill stops VOCO with a menu open as well: with VOCO's own,
+    # and with another's, in whose place the pointer opens VOCO's on its way.
+    for what in ("VOCO's menu", 'the calendar'):
+        shortcut_state('recording', '<Super>x'); shell_has_it[what][0](); before = len(actions)
+        click_on(inspect()['indicator'])
+        assert actions[before:] == [('stop', state['stopSession'])] and not inspect()['menu']['open'], (what, actions[before:])
+    report['shortcutWhileShellHasKeyboard'] = {'toggles': list(with_a_menu), 'onlyStops': list(in_a_dialog), 'lockScreen': False, 'pillClickStops': True}
     report['paste']['shellHasKeyboard'] = {'refused': [*shell_has_it, "VOCO's menu under Shift"], 'landsAfterwards': True,
                                           'olderVocoSeesModifier': True, 'taken': ['overview search', 'Alt+F2', "the app's own menu"]}
     shortcut_state('idle', None)
