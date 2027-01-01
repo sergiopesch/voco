@@ -1405,8 +1405,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   the exit waits for the keys of an X11 paste (`x11_keyboard::end`) and before
   the microphone stops, and nothing changes the journal after it: stopping the
   microphone interrupts the dictation, and an interruption deletes its entry.
-  An exit asked for while VOCO still starts leaves the journal unopened: only a
-  start that goes on can say that it moved a dictation to Review.
+  An exit asked for while VOCO still starts leaves the journal unopened, and so
+  does a start that can't write its tray icons or make its window's folder: only
+  a start that goes on can say that it moved a dictation to Review.
 - A start that moves a dictation to Review says so once, "Dictation saved in
   Review", without any of its words. Never leave words waiting there unannounced:
   the notice waits for a notification service, which a login can start after

@@ -3212,10 +3212,6 @@ pub fn run() -> Result<(), String> {
         x11_keyboard::release_left_keys();
     }
     performance::initialize();
-    // Recovery is optional: an unusable journal must not block dictation.
-    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
-        warn!("Crash recovery is unavailable: {error}");
-    }
     update_install::clear_interrupted_install();
     // In this order: the choice of recorder reads what the snap could record
     // as it started.
@@ -3234,6 +3230,12 @@ pub fn run() -> Result<(), String> {
         single_instance_guard.directory(),
     )
     .map_err(|error| format!("could not make a folder for its window: {error}"))?;
+    // After all that can end the start: what it moves to Review, only a start
+    // that goes on can say. Recovery is optional: an unusable journal must not
+    // block dictation.
+    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
+        warn!("Crash recovery is unavailable: {error}");
+    }
 
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
