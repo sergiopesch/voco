@@ -194,8 +194,7 @@ mapped again is placed anew. It does so every time the keyboard arrives:
 Mutter puts the hidden window next in line behind the window in front, and
 gives it the keyboard whenever that one closes. Never during a dictation,
 which needs the window mapped: a keyboard that arrived then is given back when
-the dictation ends (`dictation_ended`), since no event says so again, and also
-when the window's crash ends it, which no renderer reports. A window
+the dictation ends (`dictation_ended`), since no event says so again. A window
 manager that focuses every window it maps would give the keyboard straight
 back for ever, so each hand-back is remembered for two seconds, one after
 another, and with three remembered the window is left alone (`step`). Once
@@ -1419,7 +1418,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   came down over its voice test and said what its last screen says in place.
   Setup finished since the start, the shortcut's is dropped and the top bar's
   comes only where that screen left it unsaid. Setup put away unfinished, both
-  come then.
+  come then. Neither comes once VOCO has given up on its window, where nobody
+  could do what they say.
 - Active presentation is the microphone plus waves only. Stop lives in the menus,
   the companion pill's primary click and the shortcut (the fallback tray's
   AppIndicator reports no clicks); Settings and Review are explicit
@@ -1527,7 +1527,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
   window loads. After a refused reload, which that case ends with, no
-  renderer comes: the tray's status is `WindowClosed`, whose label and status line
+  renderer comes, so Rust unmaps the window (`put_window_away`): the last
+  picture of setup, Settings or the popover stayed over the person's apps, and on
+  X11 the hidden window kept the keyboard it got during a dictation. The tray's
+  status is `WindowClosed`, whose label and status line
   say to quit VOCO and open it again, and the shortcut and a second start repeat
   the notification. Each time it names Review if words wait there, also from an
   earlier crash than the last: the next VOCO doesn't announce them again.

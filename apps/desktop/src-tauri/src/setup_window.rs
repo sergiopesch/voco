@@ -34,6 +34,8 @@ enum Event {
     },
     Shown,
     Hidden,
+    /// VOCO gave up on the window, and no page shows setup or hides it.
+    Gone,
 }
 
 fn step(setup: Setup, event: Event) -> Setup {
@@ -43,7 +45,9 @@ fn step(setup: Setup, event: Event) -> Setup {
             Setup::Finished
         }
         (Setup::Opening | Setup::PutAway, Event::Shown) => Setup::Open,
-        (Setup::Open, Event::Hidden) => Setup::PutAway,
+        (Setup::Open, Event::Hidden) | (Setup::Opening | Setup::Open, Event::Gone) => {
+            Setup::PutAway
+        }
         (unchanged, _) => unchanged,
     }
 }
@@ -80,6 +84,11 @@ pub(crate) fn shown() {
 /// The renderer put the window away.
 pub(crate) fn hidden() {
     note(Event::Hidden);
+}
+
+/// VOCO gave up on its window.
+pub(crate) fn gone() {
+    note(Event::Gone);
 }
 
 /// Waits while setup is in front of the person. Returns whether they have
@@ -152,6 +161,19 @@ mod tests {
             after(Setup::Behind, &[&away[..], &[Event::Shown]].concat()),
             None
         );
+    }
+
+    #[test]
+    fn a_window_voco_gave_up_on_ends_the_wait() {
+        // Whether setup was open or still to open: no page comes to end it.
+        let open = [UNFINISHED, Event::Hidden, Event::Shown];
+        for before in [&open[..], &open[..1]] {
+            assert_eq!(after(Setup::Behind, before), None);
+            assert_eq!(
+                after(Setup::Behind, &[before, &[Event::Gone]].concat()),
+                Some(false)
+            );
+        }
     }
 
     #[test]

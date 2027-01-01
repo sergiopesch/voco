@@ -1655,6 +1655,19 @@ fn window_closed_notice() -> &'static str {
     }
 }
 
+/// Puts the window away for good: no page is left to hide it. Shown, its last
+/// picture would stay over the person's apps, with buttons that do nothing.
+/// Hidden but mapped, as on X11, it would keep the keyboard it got during a
+/// dictation. Nothing records in it any more, so it needn't stay mapped.
+#[cfg(target_os = "linux")]
+fn put_window_away(app: &tauri::AppHandle) {
+    setup_window::gone();
+    let hidden = main_window(app).and_then(|window| window.hide().map_err(|e| e.to_string()));
+    if let Err(error) = hidden {
+        warn!("Failed to put VOCO's window away: {error}");
+    }
+}
+
 /// Said when VOCO gives up on its window, and again when the person then asks
 /// for something only the window could do, which would otherwise do nothing.
 pub(crate) fn say_window_closed() {
@@ -1704,6 +1717,7 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         if let Err(error) = tray::window_closed(&handle) {
                             warn!("{error}");
                         }
+                        put_window_away(&handle);
                         say_window_closed();
                     }
                 });
@@ -2995,7 +3009,7 @@ fn ensure_evdev_hotkey_listener(app_handle: &tauri::AppHandle) {
     let app = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        if !setup_window::wait() {
+        if !setup_window::wait() && !tray::window_is_closed(&app) {
             notify_unreachable_shortcut(&app);
         }
     });
@@ -3098,7 +3112,9 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
         let seen_last_screen = setup_window::wait();
-        if !top_bar_is_empty() {
+        // "VOCO stopped working" has said all that helps: this names what to do
+        // in a window that no longer opens, and comes with the next start.
+        if tray::window_is_closed(&app) || !top_bar_is_empty() {
             return;
         }
         let status = panel_setup::cached_check();

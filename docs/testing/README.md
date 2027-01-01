@@ -141,7 +141,7 @@ has sixteen cases:
   loads: that press must wait for the new renderer and start a dictation, which
   delivers as in `delivery`. It then dies at rest, and once more during a
   dictation of nothing in which the hidden window got the keyboard: VOCO must
-  leave the window closed and give the keyboard back.
+  put the window away for good, which gives the keyboard back.
 - **`modifier-hold`:** Alt is held from the start of speech until VOCO has
   requested a paste, and 0.3 s more. That paste must wait for the release, then
   deliver as in `delivery`.

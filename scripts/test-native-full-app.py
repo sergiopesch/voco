@@ -43,7 +43,7 @@ notification says the dictation was interrupted. The web process then dies again
 the shortcut is pressed while the window loads: that toggle must wait for the third
 renderer and start a dictation, which delivers as in delivery. At last the web process dies
 at rest and again during a dictation of nothing, in which the hidden window got the
-keyboard: VOCO leaves the window closed then, and must give the keyboard back.
+keyboard: VOCO must put the window away for good then, which gives the keyboard back.
 modifier-hold: Alt is held from the start of speech until VOCO has requested a paste, then
 0.3 s more, as when someone starts the shortcut. That paste must wait for the release:
 Shift+Insert sent under a held Alt would turn the shortcut into Alt+Shift+D (#193).
@@ -1282,7 +1282,8 @@ try:
     check_ready_popover('a pasted dictation')
     if case == 'web-process':
         # The third reload in five minutes is the last. No renderer reports the end of the dictation
-        # that the next crash ends, and VOCO's window kept the keyboard it got during it (tray.rs).
+        # that the next crash ends, and VOCO's window kept the keyboard it got during it
+        # (put_window_away in lib.rs).
         os.kill(web_processes()[0], signal.SIGKILL)
         wait_for(lambda: counts()['frontend_hotkey_handler_ready'] > 3, 'a new renderer after the third crash', timeout=30)
         wait_for(lambda: not popover_shown(), 'the reloaded window to hide', timeout=5)
@@ -1298,6 +1299,8 @@ try:
         os.kill(web_processes()[0], signal.SIGKILL)
         wait_for(lambda: any(label.startswith('VOCO — Stopped working') for label in tray_menus()), 'VOCO to leave its window closed', timeout=15)
         wait_for(lambda: not hidden_window_has_keyboard(), 'the closed window to give back the keyboard it got during a dictation', timeout=5)
+        # No page is left to hide it: shown, its last picture would stay on the screen.
+        assert hidden_window not in [window['window'] for window in app_windows('--onlyvisible')], 'The closed window is still on the screen'
         assert counts()['web_process_reloaded'] == 3, 'VOCO loaded its window again after three reloads in five minutes'
     passed = True
 except Exception as error:
