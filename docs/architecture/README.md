@@ -486,8 +486,8 @@ where it stands, before its typing session and its microphone open. The voice
 test and Say it end the same way.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
-keyboard", with only Shift and Insert. VOCO creates it at startup in a Wayland
-session: the compositor sees a new device only after udev and libinput add it,
+keyboard", with only Insert and the two Shift keys. VOCO creates it at startup in
+a Wayland session: the compositor sees a new device only after udev and libinput add it,
 so a device made for each paste could lose its first keys. A keyboard created
 later waits until it is 500 ms old before its first key. Each key event goes out
 in its own report, 12 ms after the one before. On Cinnamon Shift instead
@@ -496,12 +496,14 @@ comes up once the app has read the paste, 60 ms after Insert at the earliest and
 Both fixed times are there because xclip can't say whether the app or some
 clipboard history read. From 6.8 its compositor, Muffin, hands each key to IBus and gives it to
 the app when IBus answers, with the modifiers held at that moment, so Shift must
-outlast the answer. There VOCO also reads the session's keymap first and asks
-libxkbcommon what its paste keys would do in it. Where the left Shift does
-something else, such as switch layouts, it uses the right one, which its keyboard
-declares only on Cinnamon; where neither makes Shift+Insert, it copies and sends
-nothing and says so. A layout option can take Shift away only while Caps Lock is
-on, so VOCO also looks at the keyboards' lock lights. Just before Insert VOCO reads
+outlast the answer. On every desktop VOCO reads the session's keymap before its
+keys and asks libxkbcommon what they would do in it. Where the left Shift does
+something else, such as switch layouts, it uses the right one. On Cinnamon it
+reads the keymap before the copy too, and where neither makes Shift+Insert, it
+copies and sends nothing and says so; elsewhere the keymap can be another
+keyboard's, so VOCO presses the left one then. A layout option can take Shift
+away only while Caps Lock is on, so VOCO also looks at the keyboards' lock
+lights, except in the snap, which may not read them. Just before Insert VOCO reads
 the physical keyboards' modifiers again: with one down, as when the shortcut is
 pressed to stop just as words go out, it sends no Insert, lets Shift up and
 keeps the words for the next paste. If the device stops accepting keys, VOCO
@@ -553,7 +555,9 @@ The companion types with one Clutter virtual keyboard per enable, inside the
 Shell, so there's no device to settle. It refuses while a modifier is held or
 another paste is in flight, and says why with `PasteRefused`. Otherwise it sends
 Shift, Insert and their releases, 12 ms apart, and reports the Insert press's
-monotonic time with `PasteDone`, which VOCO reads as the press for step 7. Just
+monotonic time with `PasteDone`, which VOCO reads as the press for step 7. The
+right Shift stands in while GNOME's `xkb-options` setting makes the left one
+switch layouts, since the Shell shows an extension no keymap. Just
 before Insert it reads the modifiers again: with one down under its Shift it
 sends no Insert, releases Shift and refuses, and VOCO keeps the words for the
 next paste. VOCO

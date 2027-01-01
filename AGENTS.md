@@ -605,7 +605,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   It refuses while a modifier is held or another paste is in flight. Otherwise
   it sends Shift, Insert and their releases, 12 ms apart and never another key,
   then reports the Insert press's monotonic time with `PasteDone`; a refusal
-  reports its reason with `PasteRefused`. From version 25 it reads the
+  reports its reason with `PasteRefused`. The Shell tells an extension nothing of
+  its keymap, so from version 26 it goes by GNOME's own setting: the right Shift
+  while `xkb-options` has `grp:lshift_toggle`, which makes the left one switch
+  layouts, else the left one. From version 25 it reads the
   modifiers once more just before Insert, as the portal's keyboard does: one
   that went down under its Shift would make the paste another chord that types
   nothing while VOCO counted the words as typed. Shift then comes back up
@@ -637,7 +640,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   for again by that process: the session, opened again if it had connected,
   sends its keys with the portal's `NotifyKeyboardKeycode`, as on GNOME 46.
   Either way each paste sends Shift, Insert and their releases, 12 ms apart,
-  never another key. Through the keyboard connection it reads the modifiers
+  never another key, with the Shift key that the seat's keymap says pastes, as
+  VOCO's own keyboard chooses it (below). Through the keyboard connection it reads the modifiers
   once more just before Insert: one that went down under its Shift, as the
   shortcut's does when it is pressed to stop just as words go out, would make
   the paste another chord that types nothing while VOCO counted the words as
@@ -654,11 +658,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   keyboard" (`virtual_keyboard.rs`). Keep one device per
   process, created at startup and reused for the process lifetime, never one per
   paste: the compositor adds a new device late and could lose its first keys, so
-  a device younger than 500 ms waits before its first key. It declares only Shift
-  and Insert and sends each event in its own report, 12 ms apart. On Cinnamon it
-  declares the right Shift too, and VOCO reads the seat's keymap before each
-  copy and again before the keys, and asks libxkbcommon, which GTK already
-  loads, what each key of the paste would do (`paste_keymap.rs`). Never judge a
+  a device younger than 500 ms waits before its first key. It declares only
+  Insert and the two Shift keys and sends each event in its own report, 12 ms
+  apart. VOCO reads the seat's keymap before the keys, and on Cinnamon before
+  each copy too, and asks libxkbcommon, which GTK already loads, what each key
+  of the paste would do (`paste_keymap.rs`). Never judge a
   Shift key by its name: a layout can name a key Shift_R that holds Control. The
   left Shift is used wherever Shift and nothing else goes down with it, Insert
   is Insert under it and nothing stays held, locked or switched afterwards, in
@@ -668,12 +672,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   present one is used: the option that makes Shift cancel Caps Lock takes Shift
   away only while Caps Lock is on. The keyboards' lights in `/sys/class/leds`
   say which locks are on, since Muffin tells only the focused app; a lock
-  without a light counts as off. Where neither key passes, VOCO copies and sends
-  nothing, `no-mutation`, and says when it is a lock's doing. A keymap that
-  can't be read keeps the left one.
-  There Shift comes up only once the app has read the paste, 60 ms after Insert
-  at the earliest and 1 s at the latest: from 6.8 Muffin passes each key through
-  IBus, then sends the app the key with the modifiers held once IBus answers, so
+  without a light counts as off, and so does every lock in the snap, which may
+  not read the lights and would fill the system log trying at each paste. Where
+  neither key passes on Cinnamon, VOCO copies and sends nothing, `no-mutation`,
+  and says when it is a lock's doing.
+  Elsewhere the left one is used then: another compositor can give the keymap
+  of a keyboard used last that isn't VOCO's, so it takes no paste away. A
+  keymap that can't be read keeps the left one.
+  On Cinnamon Shift comes up only once the app has read the paste, 60 ms after
+  Insert at the earliest and 1 s at the latest: from 6.8 Muffin passes each key
+  through IBus, then sends the app the key with the modifiers held once IBus answers, so
   with a slow input method or on a busy computer an earlier release made it a
   plain Insert, `^[[2~` in a terminal, that VOCO counted as typed. The 60 ms are
   for a read that is another program's, such as a clipboard history's, before

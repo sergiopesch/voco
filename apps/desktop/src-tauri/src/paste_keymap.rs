@@ -59,8 +59,12 @@ impl Locks {
     ];
 
     /// As the keyboards' lights show them, which the desktop sets. A light
-    /// there is none of counts as off.
+    /// there is none of counts as off. So does each in the snap, which may not
+    /// read them: every paste that tried would leave refusals in the system log.
     pub fn now() -> Self {
+        if crate::confinement::is_snap() {
+            return Self::default();
+        }
         Self::lit(Path::new("/sys/class/leds"))
     }
 
