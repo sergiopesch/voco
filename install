@@ -1215,12 +1215,19 @@ voco_system_name() {
 }
 
 # Whether another program holds dpkg's lock, or the one at $1. Only root can try
-# the lock itself, but the kernel lists each one held, by its file's inode, for
-# anyone to read.
+# the lock itself, but the kernel lists each one held for anyone to read, by its
+# file's inode. Another file system can use the same number, so its device counts
+# too, as findmnt gives it: for btrfs stat gives one that isn't in the list.
 voco_dpkg_locked() {
-  local inode
-  inode=$(stat -c %i -- "${1:-/var/lib/dpkg/lock-frontend}" 2>/dev/null) || return 1
-  grep -q ":${inode} " /proc/locks 2>/dev/null
+  local file="${1:-/var/lib/dpkg/lock-frontend}" inode device
+  inode=$(stat -c %i -- "$file" 2>/dev/null) || return 1
+  device=$(findmnt -rno MAJ:MIN -T "$file" 2>/dev/null) || device=""
+  if [[ "$device" =~ ^([0-9]+):([0-9]+)$ ]]; then
+    printf -v device ' %02x:%02x' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  else
+    device=""
+  fi
+  grep -q "${device}:${inode} " /proc/locks 2>/dev/null
 }
 
 # rpm waits for another program's transaction without a word and without end, and

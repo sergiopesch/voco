@@ -199,6 +199,20 @@ if [[ -t 0 ]]; then echo "RPM WAITS" >&2; exit 1; fi
                 self.assertEqual(code, 0 if passes else 1, output)
                 self.assertIn('SETUP GOES ON' if passes else 'Another program is still installing software.', output)
 
+    def test_a_lock_of_the_same_number_on_another_file_system_is_not_rpms(self):
+        # The kernel lists a lock by its file's inode, and each file system counts
+        # its own. /proc/version stands for a file there with the same number.
+        with tempfile.TemporaryDirectory() as folder, open(folder + '/lock', 'w') as lock:
+            fcntl.lockf(lock, fcntl.LOCK_EX)
+            same = f'stat() {{ echo {os.stat(lock.name).st_ino}; }}\n'
+            for path, before, locked in ((lock.name, '', True), ('/proc/version', same, False),
+                                         # Without findmnt the number has to do.
+                                         (lock.name, 'findmnt() { return 127; }\n', True)):
+                with self.subTest(path=path, before=before):
+                    run = subprocess.run(['bash', '-c', PREFIX + before + 'voco_dpkg_locked "$1"\n', 'test', path],
+                                         env=fixture.art_env(folder), stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+                    self.assertEqual(run.returncode, 0 if locked else 1, run.stderr)
+
 
 class LateAnswerTests(unittest.TestCase):
     def test_a_terminals_late_answers_never_become_input(self):
