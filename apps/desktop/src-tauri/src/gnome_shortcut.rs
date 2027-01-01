@@ -637,7 +637,7 @@ fn add_once(hotkey: &str) {
             }
             Err(error) => {
                 log::warn!("VOCO's shortcut isn't in GNOME's keyboard shortcuts: {error}");
-                crate::send_notification("Your shortcut can't reach VOCO yet", &error);
+                crate::send_notification(crate::SHORTCUT_UNREACHABLE, &error);
             }
         },
     }

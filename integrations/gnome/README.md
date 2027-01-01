@@ -30,7 +30,8 @@ panel only the icon shows. When the Shell's animations are off, through
 them, the meter opens without motion and the bars don't pulse.
 
 A primary click stops dictation while VOCO is starting or recording, and
-otherwise opens Settings when VOCO allows it. Other mouse buttons, the Menu key
+otherwise opens Settings when VOCO allows it. With a menu of the top bar open,
+from version 26, it stops too, and closes the menu. Other mouse buttons, the Menu key
 or Shift+F10 open the menu, where **Settings**, **Review** and **Quit VOCO**
 work only while you aren't dictating and **Stop dictation** shows only while
 VOCO is starting or recording. **Quit VOCO** quits VOCO as its tray menu does.
@@ -83,10 +84,19 @@ again, and says once if that leaves the shortcut reaching nothing.
 In a Wayland session the attached companion grabs VOCO's shortcut at every
 status, idle included, when it is Super+X, the default, Alt+D or Alt+Shift+D.
 Each press, autorepeat ignored, calls `Action('shortcut', '')`, which toggles like any other route. It
-works in windows, full screen included, and the overview, but not in Shell menus
-or dialogs. From version 26, while VOCO is starting, recording or processing,
-the companion grabs the same shortcut with Shift too: a press that lands during
-a paste finds the paste's Shift down, and was lost before.
+works in windows, full screen included, and the overview. From version 26:
+
+- It also works with a menu of the Shell's or its screenshot tool open. The words
+  wait until an app has the keyboard again, and a press that stops VOCO copies
+  them.
+- In a dialog of the Shell's it only stops, while `GetState` says `canStop`. The
+  dialog may ask for a password, and a dictation started there would type into
+  it.
+- While VOCO is starting, recording or processing, the companion grabs the same
+  shortcut with Shift too: a press that lands during a paste finds the paste's
+  Shift down, and was lost before.
+
+It does nothing on the lock screen, or while the Shell switches or moves windows.
 
 GNOME 46 shows each key to the input method before its own shortcuts. Under a
 layout without Latin letters, such as Russian or Greek, IBus types Super with a
@@ -263,6 +273,10 @@ writes a reproducible archive of these ten files, attached to each release.
     method that answers after 40 ms;
   - Super+X pressed just after a paste's Insert, 32 times over 8 ms, toggles
     each time and costs at most two of the pastes;
+  - a press of the shortcut toggles with VOCO's menu, the calendar, quick
+    settings, the overview or the screenshot tool open, only stops in a dialog or
+    Alt+F2, and does nothing on the lock screen, and a click on the pill stops with
+    VOCO's menu or the calendar open;
   - a modifier request reports the compositor's held modifiers;
   - after the menu was opened with the pointer, an item chosen and VOCO's state
     changed, the Shell's keyboard focus is on the stage and a paste lands;

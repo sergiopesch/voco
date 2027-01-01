@@ -95,6 +95,8 @@ struct Progress {
     lost: Option<Instant>,
     /// When VOCO saw each of the first answered requests.
     served: Vec<Instant>,
+    /// And the latest one, however many there were.
+    answered: Option<Instant>,
 }
 
 impl Progress {
@@ -505,6 +507,13 @@ impl SelectionOwners {
         }
     }
 
+    /// Whether a helper has answered any request after `inserted`, one for the
+    /// formats too, which an xclip of later source counts.
+    pub(crate) fn asked_since(&self, inserted: Instant) -> bool {
+        let progress = self.progress();
+        progress.iter().any(|one| one.answered > Some(inserted))
+    }
+
     /// When another program first took a selection these helpers held.
     pub(crate) fn lost(&self) -> Option<Instant> {
         self.progress()
@@ -702,6 +711,7 @@ fn serve(
                     helper.reads_only = true;
                 }
                 Report::WaitsFor(_) => {
+                    helper.answered = Some(now);
                     let what = asked.take();
                     helper.reads_only &= !names_targets || what.is_some();
                     if what != Some(Asked::Formats) && helper.served.len() < TRACKED_REQUESTS {
@@ -974,6 +984,7 @@ done
         let started = Instant::now();
         assert_eq!(owners.read_after(inserted, Duration::from_secs(5)), None);
         assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(owners.asked_since(inserted) && !owners.asked_since(Instant::now()));
         finish(&owners, &program);
     }
 

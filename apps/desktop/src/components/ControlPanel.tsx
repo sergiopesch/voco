@@ -70,6 +70,7 @@ interface ControlPanelProps {
   runtimeDiagnostics: RuntimeDiagnostics | null;
   dictationStatus: DictationStatus;
   captureNotice?: string | null;
+  lateNotices?: string[];
   onPrepareDictation?: () => void;
   onDraftStateChange?: (dirty: boolean) => void;
   onShortcutCaptureChange?: (active: boolean) => void;
@@ -206,6 +207,7 @@ export function ControlPanel({
   runtimeDiagnostics,
   dictationStatus,
   captureNotice,
+  lateNotices,
   onPrepareDictation,
   onDraftStateChange,
   onShortcutCaptureChange,
@@ -954,7 +956,7 @@ export function ControlPanel({
 
         {isPopover ? (
           <section className="voco-popover" data-priority={statusHeading.length > 30 ? "status" : undefined}>
-            {spellingNotice ? <EnglishSpellingNotice answer={spellingAnswer} disabled={saving} onChoose={value => void answerSpellingNotice(value)} /> : captureNotice ? null : <div className="voco-lens">
+            {spellingNotice ? <EnglishSpellingNotice answer={spellingAnswer} disabled={saving} onChoose={value => void answerSpellingNotice(value)} /> : captureNotice || lateNotices?.length ? null : <div className="voco-lens">
               <img src={vocoBrandImage} alt="" />
             </div>}
             {spellingNotice && spellingSaveError ? <p className="voco-inline-note voco-inline-note--error" role="alert">{spellingSaveError}</p> : null}
@@ -966,6 +968,7 @@ export function ControlPanel({
               <p>{desktopSetupError ? "Open Help to finish desktop setup." : shortcut.available ? "Click where you want the text, then use your shortcut." : shortcut.unavailable ? "Check shortcut setup in Help." : "Click where you want the text, then start dictation."}</p>
             </div>
             {captureNotice ? <div className="voco-inline-note" role="status">{captureNotice}</div> : null}
+            {lateNotices?.map(notice => <div key={notice} className="voco-inline-note" role="status">{notice}</div>)}
             <div className="voco-popover__actions">
               <button {...glassPointer} ref={hideToTrayRef} className="voco-button voco-glass voco-glass--primary" disabled={saving}
                 onClick={prepareDictation}>Hide to tray</button>

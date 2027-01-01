@@ -295,7 +295,9 @@ VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
   the app hangs, wait: they appear once it responds. If they don't, or you weren't
   in a text field, click in one and press Shift+Insert or Ctrl+V; VOCO then types
   the rest. If it says that GNOME has the keyboard, close the open menu, dialog or
-  overview. If it says that no app has the keyboard, click in your text field.
+  overview, or press your shortcut to stop: VOCO then copies the words. If it says
+  that an open menu has it, do the same with that menu. If it says that no app has
+  the keyboard, click in your text field.
   See [If a paste fails](everyday-use.md#if-a-paste-fails).
 - If VOCO types into some apps, such as Firefox or LibreOffice, but never into
   others, such as KWrite, Konsole, or some chat apps and browsers, see
@@ -311,10 +313,15 @@ When a paste fails, VOCO shows **VOCO stopped typing** and keeps listening. At
 Stop, it copies the words it didn't type to the clipboard. See
 [If a paste fails](everyday-use.md#if-a-paste-fails).
 
-Sway and Hyprland show VOCO's notifications only while a notification service
-such as mako or dunst runs. Without one, open VOCO after a dictation: it says
-there whether the rest of your words are on the clipboard or in Review. If VOCO
-closed during a dictation, look in [Review](everyday-use.md#review) yourself.
+## VOCO shows no notifications
+
+Sway, Hyprland and i3 show VOCO's notifications only while a notification
+service such as mako or dunst runs. Install one and start it when you sign in.
+Without one, open VOCO from your app menu, or run `voco` in a terminal: it says
+there what you missed, such as whether the rest of your words are on the
+clipboard or in [Review](everyday-use.md#review), why VOCO stopped by itself or
+didn't start again, or that an update is available. What VOCO says while you
+dictate, such as that it waits to type, needs a notification service.
 
 ## Words go missing in Firefox, Thunderbird, LibreOffice or VS Code
 

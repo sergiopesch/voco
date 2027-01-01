@@ -216,6 +216,11 @@ the group grants the same access to everything else you run. The GNOME
 companion, the IBus input source and a `voco --toggle` binding need no such
 access.
 
+In an X11 session the X server tells any program of yours that asks about every
+key, and VOCO asks only while a press of its shortcut would stop a dictation, to
+hear it while a menu has the keyboard. It compares each key with the shortcut and
+keeps none.
+
 ## Package scripts
 
 Each package runs one script as root when it is installed or upgraded: it loads

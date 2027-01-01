@@ -754,7 +754,19 @@ and the update check. [The snap](#the-snap) lists its rules.
   asks for a window it never shows, so the server never grants it. A program that
   keeps the keyboard for longer, as a remote desktop viewer does while it has the
   focus, is where the keys belong, so they then go out, and no later paste waits
-  until the keyboard has been free.
+  until the keyboard has been free. An open menu gets the keys too, and its
+  paste was lost where a clipboard manager had read the copy. So with a menu on
+  the screen (`menu_shows`) only the first paste goes out, for a start menu's
+  search field. Once the menu has closed, or after about 3 s, a paste nobody can
+  have taken is `no-mutation`, in the second case with `heldBack` `menu`, and so
+  is each later one until the menu has closed. It goes out again, so doubt counts
+  as taken (`Held::maybe_taken`): a question for the formats does, as Fedora's
+  xclip can't tell it from a read, and so does a selection that another program
+  took before an app that isn't busy had read it. Count
+  `_NET_WM_WINDOW_TYPE_MENU` as a menu only while nobody has the keyboard to
+  itself: Chromium and Electron hand their menus the keys without that, while GTK
+  4 gives the type to every popover, and a paste into a slow one's text field
+  would go out twice.
 - Beside the Orca screen reader, on Wayland in GNOME 48, Plasma 6.4 and later,
   a single Insert types nothing: Orca has the compositor keep its own modifier
   keys for it through `org.freedesktop.a11y.KeyboardMonitor`, Insert and the
@@ -824,7 +836,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   keyboard isn't modal, and an app's own popup has such a grab and gets the keys.
   The Shell's own text fields, its search, Alt+F2 and the password prompts, take a
   paste as an app's do. VOCO asks before the copy, in X11 sessions too, where the
-  Shell's grab took XTEST's keys, and waits up to 3 s (`wait_for_shell`). Then the
+  Shell's grab took XTEST's keys, and waits up to 3 s (`wait_for_shell`). There it
+  asks again just before the keys when another program has kept the keyboard: the
+  companion types no paste on X11, so nobody else looks at that moment. Then the
   paste is `no-mutation` with `heldBack` `shell`, the notice says to close what is
   open, and every later try looks once until the words can go out. The
   companion answers `modifiers` with `ShellHasKeyboard` then, or, to a VOCO
@@ -1051,7 +1065,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   refusal, never a paste reported done that typed nothing. Nor does a paste with
   VOCO's menu, the calendar, quick settings or the overview open, the top bar
   focused or the app's text being dragged, and it lands once that is over; the
-  search, Alt+F2 and an app with its own menu open still get one. A paste lands after the menu was opened, an item chosen and VOCO's
+  search, Alt+F2 and an app with its own menu open still get one. The shortcut
+  toggles in the Shell's menus, only stops in its dialogs and does nothing on the
+  lock screen. A paste lands after the menu was opened, an item chosen and VOCO's
   state changed, with the Shell's keyboard focus left on the stage. The application job's GNOME Wayland delivery runs through the
   companion as well as through uinput. CI's snap probe proves the confinement
   the protocol relies on: a strict snap with a session `dbus` slot answers an
@@ -1282,8 +1298,18 @@ and the update check. [The snap](#the-snap) lists its rules.
   journal can't keep it does Stop report an interruption. A Chromium exact-field
   session whose field stopped taking text ends the same way. Where the desktop
   shows no notifications, as Sway and Hyprland without a notification service,
-  the popover keeps the notice that the words are copied or in Review, or that
-  the lock stopped the dictation, until the next one starts.
+  the popover keeps a notice until the next dictation starts if it is still
+  true once this one has ended and nothing else says it: `say` in
+  `dictationRecording.ts` sends these, as where the words are, or that the lock
+  or the time limit ended the dictation. What `setError` shows, or what holds
+  only while VOCO listens, when the popover can't open, needs no `say`. What the
+  person needs however many dictations later waits in Rust until the popover has
+  said it once (`UNSHOWN_NOTICES`): what `send_notification` sends, and what the
+  window sends with `lasts`. On X11 the popover can close as soon as it opens, so
+  only one that stayed for 5 s has said it. Say there only what is still so: ask
+  again for a notice whose cause can end before VOCO opens, as `unshown_notices`
+  does for a shortcut that reaches VOCO by then. `send_passing_notification` is
+  for the rest.
 - A recognition failure ends the dictation as a Stop does, and only then is
   reported. What the pushes had returned before it is final, so the part still
   untyped, at least the letter each live paste holds back, goes out first as
@@ -1591,6 +1617,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   waits up to 30 s while it holds no key: a VOCO that stood still for over 1.5 s
   then has its shortcut the moment it goes on. Waiting 2 s first let the
   letter of every press in between into the app.
+  The Shell drops a press in every action mode the grab isn't allowed in, and
+  says nothing, so a dictation that can be started must be stoppable wherever the
+  Shell can give the key: with its menus and the screenshot tool open a press
+  toggles, as it does where VOCO reads the keyboard itself, and the words wait.
+  In the Shell's dialogs it only stops, while `canStop`: a password prompt is
+  one, and its field takes pastes. Never allow the lock screen, the unlock dialog
+  or the greeter. The window switcher and a window being moved have no mode, so
+  no grab gets a key there.
   End the lease only with the attachment or when the saved keys change, never
   because VOCO's window loads: the Shell keeps its grab then and renews the
   lease up to a second later, and until it did a press at a start, after a
@@ -1618,6 +1652,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   came through, and asks for the key itself once that window has gone (`Held`).
   The full-app `super-key` case covers both with a stand-in that keeps Super the
   same way.
+- An open menu, a remote desktop viewer and, in GNOME's X11 session, the calendar
+  and the overview take the whole keyboard, and no grab of VOCO's gets a press
+  then. While a press would stop a dictation, the actor also listens to XInput's
+  raw key events (`hear_through_grabs`), which reach it all the same, so the
+  press stops VOCO there too. Never ask for them at other times: the X server
+  tells VOCO of every key anybody presses meanwhile. A start with a menu open
+  still does nothing on X11, as with any program's shortcut.
 - That grab names a key by its number, so on X11 the shortcut follows the
   keyboard: it is the key that types its letter or symbol in the layout in use
   (`layout.rs` in the vendored global-hotkey). Where the layout in
@@ -1795,7 +1836,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictating; VOCO quits as from its tray's Quit VOCO. On every supported
   Shell a primary click on the pill stops or opens Settings, and other buttons,
   Menu and Shift+F10 open the menu: from GNOME 50, the panel's click gesture must
-  leave primary presses and touches to the pill.
+  leave primary presses and touches to the pill. An open menu of the top bar
+  takes every click, and one on the pill only closed it: the menu looks at each
+  press it takes and stops VOCO for one on the pill. The pointer opens VOCO's
+  menu on its way from another's, so that is the only menu to ask.
 - Only the tray's menu offers Start dictation, so a text sends the person there
   only where that menu can be opened: not while the companion is attached, not
   where nothing shows tray icons, and never in Sway, whose own bar shows the
@@ -1966,7 +2010,7 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A start that moves a dictation to Review says so once, "Dictation saved in
   Review", without any of its words. Never leave words waiting there unannounced:
   the notice waits for a notification service, which a login can start after
-  VOCO. Text that couldn't move there, as on a full disk, moves at the next
+  VOCO, and the popover says it if it opens before one comes. Text that couldn't move there, as on a full disk, moves at the next
   dictation, which says so. While it can't, that dictation has no checkpoint:
   its entry would replace the text. A Stop that keeps words there notifies too. A
   crashed window's words move there at once (`window_died`), and the notice of a

@@ -367,7 +367,9 @@ runs them, so otherwise VOCO doesn't start at sign-in there by itself: setup's
 last screen gives the
 [line to add to their configuration](everyday-use.md#start-when-you-sign-in).
 For VOCO's tray menu, use a bar that shows tray menus, such as waybar; Sway's
-own bar shows VOCO's icon and its meter while you dictate, but no menu.
+own bar shows VOCO's icon and its meter while you dictate, but no menu. For its
+notifications, run a notification service, such as mako or dunst; without one,
+[VOCO's window says what you missed](troubleshooting.md#voco-shows-no-notifications).
 
 Holding the key down toggles once, like a tap: your desktop runs the command
 again for each repeat, and VOCO ignores those. If you slowed your keyboard's

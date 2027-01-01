@@ -25,7 +25,7 @@ import {
   startSession,
   type DictationSessionState,
 } from "@/lib/dictationSession";
-import { isBrowserTrigger, isLocalTrigger, STOPPED_AT_LOCK } from "@/lib/dictationTrigger";
+import { isBrowserTrigger, isLocalTrigger } from "@/lib/dictationTrigger";
 import { beginNativeCapture,type NativeCaptureSession } from "@/lib/nativeCapture";
 import { microphoneFailure,recognitionFailure,windowMicrophoneFailure } from "@/lib/plainFailure";
 import type { HotkeyTraceFields,MicrophoneAccess,pasteDesktopText } from "@/lib/tauri";
@@ -40,9 +40,8 @@ const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your
 // twice: only where nothing took the keys does the person paste them, or where the
 // app responds without them, as foot does on KDE Plasma after it lost the focus.
 const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
-// It doesn't offer to stop: with a menu or dialog open, neither the shortcut nor
-// a click on the panel does.
-const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words.";
+const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words, or copies them if you stop.";
+const MENU_HAS_KEYBOARD = "An open menu has the keyboard. Close it and VOCO types your words, or copies them if you stop.";
 const NO_APP_HAS_KEYBOARD = "Your words wait, because no app has the keyboard. Open an app or click in a text field and VOCO types them, or copies them if you stop.";
 // Once the microphone is gone VOCO types nothing more (`endCapture`).
 const NOT_TYPED_COPY = "VOCO didn't type your last words. Press Shift+Insert or Ctrl+V to paste them.";
@@ -119,7 +118,7 @@ export interface DictationRecordingEnv {
   /** The snap opens its typing session with GNOME (portal_keys.rs). */
   beginDesktopTyping?: () => Promise<void>;
   traceDictationEvent: (event: string, fields?: HotkeyTraceFields | null) => Promise<void>;
-  showNotification: (title: string, body: string) => Promise<void>;
+  showNotification: (title: string, body: string, lasts?: boolean) => Promise<void>;
   logDictationFailure: (reason: string) => Promise<void>;
   setStatus: (status: DictationStatus) => void;
   setTranscript: (text: string) => void;
@@ -213,8 +212,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   // One controller lives for the whole launch, so these limit repeat notifications.
   let crashRecoveryUnavailableNotified = false;
   let interruptionNotifiedSession: number | null = null;
-  // The session whose last notice says where its words are.
-  let wordsNoticeSession: number | null = null;
+  /** What no notification could say about this session. */
+  let unshown: { sessionId: number; text: string } | null = null;
   /** The dictation whose paste failed after the snap was updated under VOCO. */
   let updatedSession: number | null = null;
   // The processor doesn't change while VOCO runs: one answer serves every start.
@@ -248,7 +247,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (owned.cleanupComplete && journal === owned) journal = null;
       if (owned.updated && journalTold !== owned) {
         journalTold = owned;
-        void showNotification("VOCO was updated", stopped + "Quit VOCO and open it again.").catch(() => {});
+        say("VOCO was updated", stopped + "Quit VOCO and open it again.");
       }
     });
     const cleanup = finished.catch(() => {});
@@ -259,7 +258,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         // A later try answers for this one, and the next checkpoint, once it's
         // open, has replaced the text.
         if (journalCleanup !== cleanup || journalTold === owned || (journal !== owned && await journalOpened)) return;
-        void showNotification("Dictation interrupted", failure.message).catch(() => {});
+        say("Dictation interrupted", failure.message);
       }
       journalTold = owned;
     });
@@ -400,11 +399,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       clearCapturedAudio();
       clearTranscript();
       current.setRecovery(null);
-      // What no notification could say outlasts the interruption: where the
-      // words are, or that the lock stopped this dictation.
-      if (wordsNoticeSession !== sessionRef.current.sessionId && (current.captureNotice !== STOPPED_AT_LOCK || reason === STOPPED_AT_LOCK)) {
-        current.setCaptureNotice(null);
-      }
+      // What no notification could say outlasts the interruption.
+      showUnshown();
       current.setSurface("hidden");
       sessionRef.current = finishSessionIdle(sessionRef.current);
       setStatus("idle");
@@ -465,14 +461,22 @@ export function createDictationRecording(env: DictationRecordingEnv) {
 
   /** Notifies, and where the desktop shows no notifications, as Sway and
    * Hyprland without a notification service, leaves the notice in the popover
-   * until the next dictation: nothing else says where the words are. */
-  function sayWhereWordsAre(title: string, body: string) {
+   * until the next dictation. For what stays true once this one has ended and
+   * nothing else says, as where its words are. Why VOCO ended it and where its
+   * words went are two notices, and the popover then keeps both. */
+  function say(title: string, body: string) {
     const { sessionId } = sessionRef.current;
-    wordsNoticeSession = sessionId;
-    useStore.getState().setCaptureNotice(null);
     void showNotification(title, body).catch(() => {
-      if (sessionRef.current.sessionId === sessionId) useStore.getState().setCaptureNotice(`${title}. ${body}`);
+      if (sessionRef.current.sessionId !== sessionId) return;
+      const before = unshown?.sessionId === sessionId ? `${unshown.text} ` : "";
+      unshown = { sessionId, text: `${before}${title}. ${body}` };
+      showUnshown();
     });
+  }
+
+  /** Leaves in the popover only what no notification could say. */
+  function showUnshown() {
+    useStore.getState().setCaptureNotice(unshown?.sessionId === sessionRef.current.sessionId ? unshown.text : null);
   }
 
   async function startRecording(triggerId?: string) {
@@ -604,7 +608,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           if (!isCurrentSession(startingSessionId) || cancelledRef.current || (phase !== "starting" && phase !== "recording")) return false;
           if (!crashRecoveryUnavailableNotified) {
             crashRecoveryUnavailableNotified = true;
-            void showNotification("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.").catch(() => {});
+            void showNotification("Crash recovery unavailable", "Dictation continues, but your words can't be recovered if VOCO closes before you stop.", true).catch(() => {});
           }
           return false;
         });
@@ -791,13 +795,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
             void endRecording();
             return;
           }
-          const waits = event === "unread" || event === "shell" || event === "no-app";
+          const waits = event === "unread" || event === "shell" || event === "menu" || event === "no-app";
           if (waits && !waitNotified && sessionRef.current.phase === "recording") {
             // The app is busy, nothing that takes text has the keyboard, or GNOME
-            // itself has it. Stop says itself where the words went.
+            // itself or an open menu has it. Stop says itself where the words went.
             waitNotified = true;
             void showNotification("VOCO is waiting to type", event === "shell" ? SHELL_HAS_KEYBOARD
               : event === "no-app" ? NO_APP_HAS_KEYBOARD
+              : event === "menu" ? MENU_HAS_KEYBOARD
               : `${UNREAD_COPY} VOCO then types the rest, or copies it all if you stop.`).catch(() => {});
           }
           const name = event === "appended" ? "dictation_desktop_live_prefix_dispatched"
@@ -998,15 +1003,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           if (!kept && !(await keepJournal())) throw new Error("VOCO couldn't paste, copy or save this dictation.");
           assertOutputAllowed(stoppingSessionId);
           traceDictationEvent("dictation_desktop_remainder_kept").catch(() => {});
+          showUnshown();
           if (updated) {
             // No press starts a dictation before the restart, and one notice says
             // why this one ended, whatever else failed.
-            useStore.getState().setCaptureNotice(null);
-            void showNotification("VOCO was updated", KEPT_AT_UPDATE + refuseQueuedStart(".")).catch(() => {});
+            say("VOCO was updated", KEPT_AT_UPDATE + refuseQueuedStart("."));
             finalizeIdleState();
             return;
           }
-          sayWhereWordsAre("Dictation saved in Review", SAVED_IN_REVIEW + refuseQueuedStart());
+          say("Dictation saved in Review", SAVED_IN_REVIEW + refuseQueuedStart());
         }
       } else if (desktopPasteSessionRef.current && !browser && await desktopPasteUnread(queue.session).catch(() => false)) {
         // Every word went out, but nobody took the last ones, which for a short
@@ -1018,6 +1023,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       }
       if (copiedNotice) {
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
+        showUnshown();
         // The next dictation's first paste would replace the copy.
         const unread = copiedNotice === UNREAD_COPY;
         const notStarted = refuseQueuedStart(unread
@@ -1025,7 +1031,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           : ", which would replace these words: paste them, then press the shortcut again.");
         // One the person starts while they wait does so too, as VOCO can't tell
         // a busy app from keys that went nowhere.
-        sayWhereWordsAre("Dictation copied to clipboard",
+        say("Dictation copied to clipboard",
           copiedNotice + (notStarted || (unread ? " Until then, a new dictation replaces them." : "")));
       }
       // A recognition failure is reported only now that the words recognized
@@ -1043,7 +1049,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           assertOutputAllowed(stoppingSessionId);
           if (!lostWithScreen()) throw new Error(captureFailure.reason);
         }
-        if (wordsNoticeSession !== stoppingSessionId) useStore.getState().setCaptureNotice(null);
+        showUnshown();
       }
       // A desktop dictation that typed all of a finished sentence gets one space
       // after it, pasted on its own as the address bar keeps it, so the next
@@ -1071,7 +1077,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (silent) setError(silent);
       // One notice, however many reasons refuse the press.
       if (tellsSilence) void showNotification("VOCO heard nothing", silent + notStarted).catch(() => {});
-      else if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
+      else if (notStarted) say("Dictation finished", "It took longer than usual." + notStarted);
     } catch (error) {
       if (!isCurrentSession(stoppingSessionId)) return;
       dictationStreamRef.current?.cancel();
@@ -1101,7 +1107,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
    * the end itself says so, and to start again would only repeat that. */
   async function stopAtLimit() {
     if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor" && !heardNothing(performance.now())) {
-      void showNotification("Dictation stopped", STOPPED_AT_LIMIT).catch(() => {});
+      say("Dictation stopped", STOPPED_AT_LIMIT);
     }
     await endRecording();
   }
@@ -1169,6 +1175,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     finalizeIdleState,
     isCurrentSession,
     releaseRecordingOrigin,
+    say,
     dispose,
   };
 }

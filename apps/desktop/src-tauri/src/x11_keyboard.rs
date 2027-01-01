@@ -27,7 +27,8 @@ use x11rb::protocol::xinput::{self, ConnectionExt as _};
 use x11rb::protocol::xkb::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, GrabMode, GrabStatus, InputFocus,
-    KeyButMask, ModMask, PropMode, Window, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    KeyButMask, MapState, ModMask, PropMode, Window, WindowClass, KEY_PRESS_EVENT,
+    KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -78,6 +79,18 @@ pub enum Keyboard {
 
 /// The root window's note of the keycodes a paste has down.
 const KEYS_DOWN: &[u8] = b"_VOCO_PASTE_KEYS_DOWN";
+/// How a window says what it is, and the types that menus have: Chromium's has
+/// the first, those of GTK 3 and Qt the others. GTK 4 gives the first to every
+/// popover, one with a text field for a new name too. Such a popover takes the
+/// keyboard for itself and a menu of Chromium's doesn't, so the first says
+/// something only while nobody has the keyboard.
+const WINDOW_TYPE: &[u8] = b"_NET_WM_WINDOW_TYPE";
+const MENU_TYPES: &[&[u8]] = &[
+    b"_NET_WM_WINDOW_TYPE_MENU",
+    b"_NET_WM_WINDOW_TYPE_DROPDOWN_MENU",
+    b"_NET_WM_WINDOW_TYPE_POPUP_MENU",
+    b"_NET_WM_WINDOW_TYPE_COMBO",
+];
 /// The longest VOCO's exit waits for the keys of a paste, which take about a
 /// millisecond: an X server that no longer answers must not keep VOCO from
 /// quitting.
@@ -353,6 +366,40 @@ impl Server {
         Some(owner.reply().ok()?.owner != x11rb::NONE)
     }
 
+    /// Whether a menu is on the screen: a window that no window manager manages,
+    /// of a type that toolkits give a menu or a combo box's list. `taken` is
+    /// whether another program has the keyboard (MENU_TYPES).
+    fn menu_shows(&self, taken: bool) -> Option<bool> {
+        let server = &self.connection;
+        let atom = |name: &[u8]| Some(server.intern_atom(false, name).ok()?.reply().ok()?.atom);
+        let windows = server.query_tree(self.root).ok()?.reply().ok()?.children;
+        // All asked at once, as each paste asks. A window can go at any time,
+        // and is then no menu.
+        let asked: Vec<_> = windows
+            .into_iter()
+            .filter_map(|window| Some((window, server.get_window_attributes(window).ok()?)))
+            .collect();
+        let unmanaged: Vec<Window> = asked
+            .into_iter()
+            .filter_map(|(window, asked)| Some((window, asked.reply().ok()?)))
+            .filter(|(_, is)| is.override_redirect && is.map_state == MapState::VIEWABLE)
+            .map(|(window, _)| window)
+            .collect();
+        if unmanaged.is_empty() {
+            return Some(false);
+        }
+        let kind = atom(WINDOW_TYPE)?;
+        let menus = MENU_TYPES.iter().skip(usize::from(taken));
+        let menus: Vec<Atom> = menus.map(|name| atom(name)).collect::<Option<_>>()?;
+        let is_menu = |window| {
+            let kinds = server.get_property(false, window, kind, AtomEnum::ATOM, 0, 8);
+            let kinds = kinds.ok()?.reply().ok()?;
+            let is_one = kinds.value32()?.any(|kind| menus.contains(&kind));
+            Some(is_one)
+        };
+        Some(unmanaged.into_iter().any(|one| is_menu(one) == Some(true)))
+    }
+
     fn has_xtest(&self) -> bool {
         self.connection
             .xtest_get_version(2, 2)
@@ -575,6 +622,14 @@ pub fn key_filters() -> KeyFilters {
 /// Whether something shows X11 tray icons, such as i3's bar. Unknown as above.
 pub fn shows_tray_icons() -> Option<bool> {
     ask(Server::has_tray)
+}
+
+/// Whether an open menu is to be seen, which is what gets the keys then. It has
+/// the keyboard to itself (`taken`), or the app whose window has the focus hands
+/// it the keys, as Chromium does. Cinnamon and GNOME draw theirs
+/// without a window, and nothing tells of them here. Unknown as above.
+pub fn menu_shows(taken: bool) -> Option<bool> {
+    slot().as_ref()?.menu_shows(taken)
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -1654,6 +1709,74 @@ mod tests {
         assert!(takes(&person, SUPER_X.1, DVORAK_X), "it never moved");
         assert!(!takes(&person, SUPER_X.1, US_X), "it kept the old key too");
         choose_layout(&person, "us", 0);
+    }
+
+    /// An open menu, a window manager's overview or a remote desktop viewer keeps
+    /// every key from VOCO's grab. While a press could stop a dictation it counts
+    /// all the same, and once, also when the window manager keeps Super and hands
+    /// the press on late.
+    #[test]
+    #[ignore = "Needs a private X server; it changes its keyboard layout"]
+    fn the_shortcut_is_heard_while_another_program_has_the_keyboard_of_a_real_server() {
+        use x11rb::protocol::xproto::Allow;
+        let person = private_server();
+        choose_layout(&person, "us", 0);
+        let manager = global_hotkey::GlobalHotKeyManager::new().unwrap();
+        manager.register(SUPER_X.0.parse().unwrap()).unwrap();
+        let pressed = || takes(&person, SUPER_X.1, US_X);
+        let another = private_server();
+        let (root, now, mode) = (another.root, x11rb::CURRENT_TIME, GrabMode::ASYNC);
+        let menu = |open: bool| {
+            let server = &another.connection;
+            if open {
+                let taken = server.grab_keyboard(true, root, now, mode, mode).unwrap();
+                assert_eq!(taken.reply().unwrap().status, GrabStatus::SUCCESS);
+            } else {
+                server.ungrab_keyboard(now).unwrap().check().unwrap();
+            }
+        };
+        let hear = |hear| {
+            global_hotkey::hear_through_grabs(hear);
+            std::thread::sleep(FOLLOWED);
+        };
+        for heard in [false, true, false] {
+            hear(heard);
+            assert!(pressed(), "with no menu, heard {heard}");
+            menu(true);
+            assert_eq!(pressed(), heard, "with a menu, heard {heard}");
+            assert!(!takes(&person, SUPER_X.1, DVORAK_X), "another key");
+            menu(false);
+            assert!(pressed(), "after a menu, heard {heard}");
+        }
+        hear(true);
+        // Mutter's way with Super, slower than the whole press.
+        let keeper = connect().unwrap();
+        let wait = GrabMode::SYNC;
+        let kept = keeper
+            .connection
+            .grab_key(true, root, ModMask::ANY, SUPER_X.1, mode, wait);
+        kept.unwrap().check().unwrap();
+        let hands_on = std::thread::spawn(move || {
+            for allow in [Allow::SYNC_KEYBOARD, Allow::REPLAY_KEYBOARD] {
+                while !matches!(
+                    keeper.connection.wait_for_event().unwrap(),
+                    x11rb::protocol::Event::KeyPress(_)
+                ) {}
+                std::thread::sleep(KEY_GAP * 8);
+                keeper
+                    .connection
+                    .allow_events(allow, now)
+                    .unwrap()
+                    .check()
+                    .unwrap();
+            }
+        });
+        assert!(pressed(), "once, however late it is handed on");
+        hands_on.join().unwrap();
+        std::thread::sleep(FOLLOWED);
+        let events = global_hotkey::GlobalHotKeyEvent::receiver();
+        assert!(events.is_empty(), "the same press came again");
+        hear(false);
     }
 
     /// The XTEST keyboard, VOCO's paste keys among its keys, can have a keymap of
