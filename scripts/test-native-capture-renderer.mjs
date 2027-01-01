@@ -1212,7 +1212,8 @@ try {
     // A muted microphone interrupts nothing, so VOCO says at Stop that it heard only silence.
     await load('enabled');await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
     await page.evaluate(()=>{window.mutedFixture=true;window.onboardingFixture=true;window.silentFixture=true;window.allowBegin=true;window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
-    await page.waitForFunction(()=>window.ack===5);await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    // The fixture's second of audio comes at once, but the clock says how long VOCO listened.
+    await page.waitForFunction(()=>window.ack===5);await page.waitForTimeout(1000);await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
     assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1))),[['VOCO heard nothing',plainWords.silence]]);
     assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);assert.equal((await state()).ready,true);

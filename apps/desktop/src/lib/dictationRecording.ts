@@ -55,6 +55,8 @@ const QUEUED_START_LIMIT_MS = 10_000;
 const STOPPED_AT_LIMIT = `VOCO listens for at most ${MAX_RECORDING_SECONDS / 60} minutes at a time. Start again to carry on.`;
 
 const HEARD_ONLY_SILENCE = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
+// What a recording that VOCO ends for this says too (`plainFailure.ts`).
+const HEARD_NO_SOUND = "The microphone sent no audio. Check its connection and your sound settings, then try again.";
 
 const BROWSER_FIELD_REFUSED = "VOCO couldn't use the text field in your browser. Click in the field, then start again.";
 
@@ -966,18 +968,19 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // The dictation completed, so a missed checkpoint no longer matters;
       // checkpoint text that could not be deleted still takes the recovery path.
       await finishJournal().catch(failure => { if (failure instanceof CrashJournalCleanupError) throw failure; });
-      // Silence is valid audio, so a muted microphone interrupts nothing. After
-      // a second or more of it alone, the person would wait for words in vain.
+      // Silence is valid audio, so a muted microphone interrupts nothing, and
+      // one that sends nothing at all only after five seconds. After a second or
+      // more of either alone, the person would wait for words in vain.
       // Say it has its own answer to a check that heard nothing.
       const { dictationPurpose } = useStore.getState();
-      const silent = dictationPurpose !== "words" && heardOnlySilence();
-      const tellsSilence = silent && dictationPurpose === "cursor";
+      const silent = dictationPurpose === "words" ? null : heardNothing(stopRequestedAtMs);
+      const tellsSilence = silent !== null && dictationPurpose === "cursor";
       const tookLong = stopRequestedAtMs !== null && performance.now() - stopRequestedAtMs > QUEUED_START_LIMIT_MS;
       const notStarted = tellsSilence || tookLong ? refuseQueuedStart() : "";
       finalizeIdleState();
-      if (silent) setError(HEARD_ONLY_SILENCE);
+      if (silent) setError(silent);
       // One notice, however many reasons refuse the press.
-      if (tellsSilence) void showNotification("VOCO heard nothing", HEARD_ONLY_SILENCE + notStarted).catch(() => {});
+      if (tellsSilence) void showNotification("VOCO heard nothing", silent + notStarted).catch(() => {});
       else if (notStarted) void showNotification("Dictation finished", "It took longer than usual." + notStarted).catch(() => {});
     } catch (error) {
       if (!isCurrentSession(stoppingSessionId)) return;
@@ -993,15 +996,21 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     }
   }
 
-  function heardOnlySilence(): boolean {
-    return !useStore.getState().transcript.trim() && audioBufferRef.current.sampleCount >= recordingSampleRate() && heldOnlySilence(audioBufferRef.current);
+  /** Why a recording of a second or more until then brought no words, where its
+   * microphone is the reason. The clock says how long it was: a microphone that
+   * sent nothing has no samples to count. */
+  function heardNothing(untilMs: number | null): string | null {
+    if (recordingStartedAtMs === null || untilMs === null || untilMs - recordingStartedAtMs < 1000) return null;
+    const audio = audioBufferRef.current;
+    if (useStore.getState().transcript.trim() || !heldOnlySilence(audio)) return null;
+    return audio.sampleCount ? HEARD_ONLY_SILENCE : HEARD_NO_SOUND;
   }
 
   /** A capture at its limit ends the dictation. Nobody pressed Stop, and the
    * person may still be talking, so VOCO says why. Where it heard only silence
    * the end itself says so, and to start again would only repeat that. */
   async function stopAtLimit() {
-    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor" && !heardOnlySilence()) {
+    if (sessionRef.current.phase === "recording" && useStore.getState().dictationPurpose === "cursor" && !heardNothing(performance.now())) {
       void showNotification("Dictation stopped", STOPPED_AT_LIMIT).catch(() => {});
     }
     await endRecording();

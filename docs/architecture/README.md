@@ -139,9 +139,10 @@ speech queue has it, and keeps the rest only to forward it at Stop. The opt-in
 capture audit keeps them all to compare at the end.
 
 Silence is valid audio: VOCO's own recorder gets zeros from a muted
-microphone and goes on. A recording of a second or more that brought no words
-and no sample other than zero tells the person at Stop that the microphone
-sent only silence. At the time limit that is the only notice.
+microphone and goes on. A recording of a second or more, by the clock, that
+brought no words and no sample other than zero tells the person at Stop that
+the microphone sent only silence, or no audio where not even zeros came. At the
+time limit that is the only notice.
 
 Native capture names each failure with a code or an internal message, such as
 `source-removed`. `plainFailure.ts` turns it into what the person reads: what

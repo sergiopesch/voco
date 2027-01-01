@@ -1,6 +1,6 @@
 // Execute the production lifecycle factory with deterministic IPC. This proves
 // Start/Stop ordering and cleanup, not physical delivery or microphone capture.
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const ipc = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc }));
 import {
@@ -303,6 +303,7 @@ it("says once that the words wait while the worker loads the speech model, and t
     } as unknown as NativeCaptureSession);
     vi.mocked(h.env.enqueueDesktopPhrase).mockImplementation(() => h.env.dictationStreamRef.current!.enqueue!());
     await h.startRecording();
+    appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([0.125]));
     await vi.advanceTimersByTimeAsync(3500);
     expect(h.notify.mock.calls).toEqual([["Speech model is loading", "VOCO keeps what you say and types it once the model has loaded. Stay in your text field."]]);
     expect(h.current.current.phase).toBe("recording");
@@ -551,6 +552,7 @@ it("says so where the window records too", async () => {
     vi.mocked(h.env.openTracedMicrophoneStream).mockResolvedValue({ getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream);
     await h.startRecording();
     expect(h.current.current.phase).toBe("recording");
+    appendAudioSamples(h.env.audioBufferRef.current, new Float32Array([0.125]));
     for (let second = 0; second < 601; second++) {
       (h.env.captureHealthRef.current as { samplesReceived?(): void } | null)?.samplesReceived?.();
       await vi.advanceTimersByTimeAsync(1000);
@@ -570,10 +572,20 @@ it("a voice test that reaches the limit ends in VOCO's own window, without a not
 
 const heardNothing = "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.";
 
-// A finished recording of this many seconds, all at one sample value.
-async function finishedRecording(h: ReturnType<typeof harness>, seconds: number, sample: number, words = "", trigger?: string) {
+afterEach(() => { vi.restoreAllMocks(); });
+
+// Lets this long pass for a recording, which hears this all the while.
+function listen(h: ReturnType<typeof harness>, seconds: number, samples = new Float32Array(16000 * seconds)) {
+  appendAudioSamples(h.env.audioBufferRef.current, samples);
+  const clock = performance.now.bind(performance);
+  vi.spyOn(performance, "now").mockImplementation(() => clock() + seconds * 1000);
+}
+
+// A finished recording of this many seconds, all at one sample value, or of a
+// microphone that sent none.
+async function finishedRecording(h: ReturnType<typeof harness>, seconds: number, sample: number | null, words = "", trigger?: string) {
   await journaledRecording(h, async () => ({ undelivered: "" }), trigger);
-  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(16000 * seconds).fill(sample));
+  listen(h, seconds, new Float32Array(sample === null ? 0 : 16000 * seconds).fill(sample ?? 0));
   h.state.transcript = words;
   await h.stopRecording();
   expect(h.current.current.phase).toBe("idle");
@@ -586,10 +598,17 @@ it("says that the microphone sent only silence, as a muted one does", async () =
   expect(h.setError).toHaveBeenLastCalledWith(heardNothing);
 });
 
+it("says that the microphone sent nothing at all, as one with a sound server that hangs does", async () => {
+  const h = harness(), words = "The microphone sent no audio. Check its connection and your sound settings, then try again.";
+  await finishedRecording(h, 2, null);
+  expect(h.notify.mock.calls).toEqual([["VOCO heard nothing", words]]);
+  expect(h.setError).toHaveBeenLastCalledWith(words);
+});
+
 it("says only that when a silent microphone reaches the time limit", async () => {
   const h = harness();
   const capture = await nativeRecording(h);
-  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(32000));
+  listen(h, 2);
   capture.onLimit();
   await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
   expect(h.notify.mock.calls).toEqual([["VOCO heard nothing", heardNothing]]);
@@ -598,7 +617,7 @@ it("says only that when a silent microphone reaches the time limit", async () =>
 it("refuses the next dictation a press asked for when this one heard only silence, and says so", async () => {
   const h = harness(), finished = deferred<{ undelivered: string }>();
   await journaledRecording(h, () => finished.promise);
-  appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(32000));
+  listen(h, 2);
   const stopping = h.stopRecording();
   h.current.current = session.requestToggle(h.current.current).state;
   finished.resolve({ undelivered: "" });
@@ -619,12 +638,13 @@ it.each([
   { case: "the quietest sound a microphone gives", seconds: 2, sample: 1 / 32768, words: "" },
   { case: "words", seconds: 2, sample: 0, words: "Typed fixture." },
   { case: "a shortcut pressed twice", seconds: 0.5, sample: 0, words: "" },
+  { case: "a shortcut pressed twice before any sound came", seconds: 0.5, sample: null, words: "" },
   { case: "Say it, which has its own answer", seconds: 2, sample: 0, words: "", trigger: "words:check" },
 ])("says nothing about silence after $case", async ({ seconds, sample, words, trigger }) => {
   const h = harness();
   await finishedRecording(h, seconds, sample, words, trigger);
   expect(h.notify).not.toHaveBeenCalled();
-  expect(h.setError).not.toHaveBeenCalledWith(heardNothing);
+  expect(h.setError).not.toHaveBeenCalledWith(expect.any(String));
 });
 
 it.each([
@@ -1097,7 +1117,7 @@ it("refuses a press once when the Stop took long and the microphone sent only si
   try {
     const h = harness(), finished = deferred<{ undelivered: string }>();
     await journaledRecording(h, () => finished.promise);
-    appendAudioSamples(h.env.audioBufferRef.current, new Float32Array(32000));
+    listen(h, 2);
     const stopping = h.stopRecording();
     h.current.current = session.requestToggle(h.current.current).state;
     await vi.advanceTimersByTimeAsync(11_000);
