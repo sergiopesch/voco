@@ -657,8 +657,12 @@ Review, which keeps up to five entries and evicts the oldest. An orderly exit
 interruption that causes can't delete the entry, and deletes an entry only when
 it has no words or its dictation is over. The start that moves an entry
 notifies "Dictation saved in Review", once the desktop has a notification
-service. Review opens only from VOCO's menu, in the tray or the GNOME panel. It
-lets you copy or discard each transcript, and never pastes or retries by itself.
+service. Review opens only when you ask for it. The tray menu and the GNOME panel
+have it, and since a desktop may show neither, so does every page VOCO's own
+window opens on (the popover, setup, Settings and the panel for unreadable
+settings), while text waits there. The window learns only that some waits
+(`has_crash_recovery`); the text leaves Rust when Review opens. It lets you copy
+or discard each transcript, and never pastes or retries by itself.
 If the journal can't be created, dictation continues and VOCO notifies you.
 
 WebKit runs the window in a separate web process. If that process crashes,

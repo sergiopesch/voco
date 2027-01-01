@@ -906,7 +906,7 @@ fn announce_review() {
     let notify = || {
         send_notification(
             "Dictation saved in Review",
-            "VOCO closed before your last dictation ended. Choose Review in VOCO's menu to copy what it heard.",
+            "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
         );
     };
     #[cfg(target_os = "linux")]
@@ -1540,7 +1540,7 @@ fn web_process_reload_allowed(
 /// given whether that dictation's text is in Review.
 fn window_restarted_notice(heard: bool) -> &'static str {
     if heard {
-        "VOCO's window stopped unexpectedly and has restarted. Choose Review in VOCO's menu to copy what it heard."
+        "VOCO's window stopped unexpectedly and has restarted. Open VOCO and choose Review to copy what it heard."
     } else {
         "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again."
     }
@@ -1550,7 +1550,7 @@ fn window_restarted_notice(heard: bool) -> &'static str {
 /// GNOME without the panel or a tray shows no menu to quit it from.
 fn window_closed_notice(heard: bool) -> &'static str {
     if heard {
-        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again. Choose Review in its menu to copy what it heard."
+        "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again and choose Review to copy what it heard."
     } else {
         "Its window keeps closing. Quit VOCO from its menu, or sign out and back in, then open it again."
     }
@@ -3115,6 +3115,7 @@ pub fn run() -> Result<(), String> {
             update_install::dismiss_update_install,
             confinement::microphone_access,
             processor::speech_processor_problem,
+            crash_recovery::has_crash_recovery,
             crash_recovery::list_crash_recovery,
             crash_recovery::get_crash_journal_epoch,
             crash_recovery::dismiss_crash_recovery,
@@ -3409,11 +3410,11 @@ mod tests {
     #[test]
     fn a_crashed_window_names_review_when_the_dictation_is_there() {
         for notice in [window_restarted_notice, window_closed_notice] {
-            assert!(notice(true).contains("Review in"));
+            assert!(notice(true).contains("choose Review"));
             assert!(!notice(false).contains("Review"));
         }
         // Review opens only in a VOCO whose window loads.
-        assert!(window_closed_notice(true).contains("open it again. Choose Review in its menu"));
+        assert!(window_closed_notice(true).contains("open it again and choose Review"));
     }
 
     #[test]

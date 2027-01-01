@@ -6,6 +6,8 @@ interface ConfigRecoveryPanelProps {
   onRetry: () => Promise<void>;
   onOpenDirectory: () => Promise<void>;
   onReset: () => Promise<void>;
+  /** Only while words wait in Review, which opens without the settings. */
+  onOpenReview?: () => void;
 }
 
 export function ConfigRecoveryPanel({
@@ -13,6 +15,7 @@ export function ConfigRecoveryPanel({
   onRetry,
   onOpenDirectory,
   onReset,
+  onOpenReview,
 }: ConfigRecoveryPanelProps) {
   const [busyAction, setBusyAction] = useState<"retry" | "open" | "reset" | null>(
     null,
@@ -137,6 +140,16 @@ export function ConfigRecoveryPanel({
                 onClick={() => setConfirmReset(false)}
               >
                 Cancel
+              </button>
+            ) : null}
+            {onOpenReview ? (
+              <button
+                type="button"
+                className="voco-button voco-button--ghost"
+                disabled={busyAction !== null}
+                onClick={onOpenReview}
+              >
+                Review
               </button>
             ) : null}
           </div>

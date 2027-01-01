@@ -442,11 +442,13 @@ account, because dictation replaces the clipboard, and made-up sentences.
 5. Switch windows while you dictate. Later words go to the new window; the first
    keeps only what it had.
 6. Watch the tray icon or GNOME panel as the microphone starts, while you speak
-   and while VOCO finishes. Open Settings and Review from its menu.
+   and while VOCO finishes. Open Settings and Review from its menu, if your desktop
+   shows one.
 7. Dictate until words appear, then run `pkill -KILL -x voco`. Start VOCO again:
-   it notifies "Dictation saved in Review". Open Review, and find the interrupted
-   dictation with Copy transcript and Discard. Do the same with `pkill -x voco`,
-   and with Quit VOCO in the tray menu.
+   it notifies "Dictation saved in Review". Open VOCO from the app menu: the
+   popover offers Review, which holds the interrupted dictation with Copy
+   transcript and Discard. Discard it, and the popover offers Review no more. Do
+   the same with `pkill -x voco`, and with Quit VOCO in the tray menu.
 8. Start VOCO with `VOCO_PERFORMANCE_LOG=1 voco`, dictate, quit, and run the
    [report scripts](../troubleshooting.md#performance-logs).
    `npm run report:linux-runtime` prints the session, desktop and paste helpers.

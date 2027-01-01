@@ -87,7 +87,7 @@ VOCO saves the text in [Review](#review) and shows **Dictation saved in Review**
 | Tray menu | Open the tray icon's menu for **Open VOCO**, **Start dictation** or **Stop dictation**, **Settings**, **Review**, **Change shortcut** and **Quit VOCO**. |
 | GNOME panel | Seven bars move with your voice. Click to stop while you dictate, or to open Settings. |
 | GNOME panel menu | Right-click or middle-click the panel, or press Menu or Shift+F10 on it, for **Settings**, **Review**, **Stop dictation** and **Quit VOCO**. |
-| Popover | Shows VOCO's status, your shortcut and your microphone, with **Help** and **Hide to tray**. |
+| Popover | Shows VOCO's status, your shortcut and your microphone, with **Help** and **Hide to tray**, and **Review** while words wait there. |
 
 On GNOME the tray icon needs an AppIndicator extension. Ubuntu includes one;
 Debian 13 and Fedora 44 don't turn one on, so there the GNOME panel is VOCO's
@@ -99,7 +99,8 @@ Settings has five pages: **Settings** for your microphone, spelling and
 VOCO from your app menu shows the popover, even when VOCO wasn't running, except
 while you dictate. Started from a terminal or by your desktop's startup apps,
 VOCO stays in the tray. To quit, choose **Quit VOCO** in the tray or panel
-menu; the panel offers it only while you aren't dictating.
+menu; the panel offers it only while you aren't dictating. If your desktop shows
+neither, run `pkill -x voco`.
 
 ## Microphone
 
@@ -302,8 +303,13 @@ dictation because it crashed, or because you quit it, signed out or shut down
 before you stopped dictating. The next time it starts, it shows **Dictation
 saved in Review**.
 
-Choose **Review** in the tray menu or the GNOME panel menu. Each
-**Interrupted dictation** has **Copy transcript** and **Discard**, and some of
+While something waits there, VOCO's own window offers **Review** at the top. Open
+VOCO from your app menu, or run `voco`: that works on every desktop. The tray
+menu and the GNOME panel menu have **Review** too, and so does **Help**, under
+**My words are not appearing**. VOCO shows none of your words until you choose
+it.
+
+Each **Interrupted dictation** has **Copy transcript** and **Discard**, and some of
 its words may already be in your app. VOCO keeps the five most recent entries
 until you discard them.
 

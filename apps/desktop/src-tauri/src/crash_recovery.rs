@@ -451,6 +451,12 @@ impl State {
         self.take_unannounced()
     }
 
+    /// Whether Review holds anything, whichever dictation left it there.
+    fn waiting(&mut self) -> bool {
+        self.journal()
+            .is_ok_and(|journal| !journal.recovered.is_empty())
+    }
+
     fn renderer_restarted(&mut self, epoch: u64) -> Result<(), String> {
         self.epoch = epoch;
         // The replaced renderer cannot finish its session; keep its text for Review.
@@ -513,6 +519,17 @@ pub fn renderer_restarted(epoch: u64) -> Result<(), String> {
 #[tauri::command]
 pub async fn get_crash_journal_epoch() -> Result<u64, String> {
     Ok(state().epoch)
+}
+
+/// Whether text waits in Review, for the window to offer Review and a notice to
+/// name it. The text itself stays here until the person opens Review.
+pub fn waiting() -> bool {
+    state().waiting()
+}
+
+#[tauri::command]
+pub async fn has_crash_recovery() -> bool {
+    waiting()
 }
 
 #[tauri::command]
@@ -814,6 +831,28 @@ mod tests {
         fs::create_dir(&blocker).unwrap();
         assert!(!state.window_died());
         fs::remove_dir(&blocker).unwrap();
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    /// VOCO gives up on a window that crashes again and again. The words may
+    /// have come with an earlier crash than the last.
+    #[test]
+    fn words_wait_in_review_until_the_person_discards_them() {
+        let root = root();
+        let mut state = opened(&root);
+        assert!(!state.waiting());
+        let journal = state.current(0).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Heard by VOCO".into()).unwrap();
+        // A dictation under way is no text to review.
+        assert!(!state.waiting());
+        assert!(state.window_died());
+        state.renderer_restarted(1).unwrap();
+        // The next crash comes at rest and brings no words of its own.
+        assert!(!state.window_died());
+        assert!(state.waiting());
+        state.journal().unwrap().dismiss(ID).unwrap();
+        assert!(!state.waiting());
         fs::remove_dir_all(root).unwrap();
     }
 

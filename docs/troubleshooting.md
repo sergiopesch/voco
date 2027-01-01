@@ -305,7 +305,8 @@ or signed out, or VOCO couldn't paste or copy the rest, the text is in
 [Review](everyday-use.md#review). VOCO tells you so. If VOCO closed, it shows
 **Dictation saved in Review** the next time it starts. If only its window
 crashed, it shows **Dictation interrupted** or **VOCO stopped working** at once,
-and the notice names Review.
+and the notice names Review. To get the text, open VOCO from your app menu, or
+run `voco`, and choose **Review** at the top.
 
 ## Microphone problems
 

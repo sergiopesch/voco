@@ -14,7 +14,7 @@ Atspi.init()
 # Every idle popover presents these; the device picker is named "Microphone: <device>".
 ANCHORS = ['Hide to tray', 'Help', 'Microphone']
 # A pasted dictation leaves nothing to copy, review, discard or cancel.
-FORBIDDEN_BUTTONS = {'Copy transcript', 'Discard', 'Discard transcript', 'Keep', 'Cancel dictation'}
+FORBIDDEN_BUTTONS = {'Copy transcript', 'Discard', 'Discard transcript', 'Keep', 'Cancel dictation', 'Review'}
 FORBIDDEN_TEXT = ['Transcript ready to copy', 'Dictation saved', 'Transcript needs attention', 'Needs attention', 'Setup needed',
                   'Settings need attention', 'Desktop setup needed', 'Microphone setup required', 'Microphone needs permission',
                   'Text delivery paused', 'Dictation interrupted', 'Interrupted dictation', 'Recovered transcript', 'Crash recovery',

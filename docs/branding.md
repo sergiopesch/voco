@@ -167,6 +167,11 @@ saying so and its fix come before the shortcut. When desktop input needs work,
 shows Done. Four short marks beside Setup show the step, the current
 one longest. Each later phase moves keyboard focus to its main action.
 
+While text waits in Review, a ghost **Review** button sits at the top right of
+each of these: beside the popover's Settings button, or beside Hide to tray. The
+top stays in view at any text size, when the popover's footer needs scrolling.
+The panel for settings VOCO can't read has it as its last action.
+
 ## Status
 
 The microphone is never recoloured or animated. Status shows as a badge whose
