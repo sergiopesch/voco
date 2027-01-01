@@ -782,10 +782,11 @@ arguments, of which there are none. A login start is never a launcher click
 folder, so VOCO stays in the tray. KDE Plasma's launchers start a program
 through KIO, which names no entry: there a launcher click is told by a
 startup ID at the start, or on Wayland an activation token, which VOCO then
-removes from its environment, and by the systemd scope KIO moves VOCO into,
-`app-VOCO-<32 hex digits>.scope`, read when the window first asks, since the
-move comes after the start. A login start runs in a unit named after
-`voco-login.desktop`.
+removes from its environment, and by the systemd unit KIO gives VOCO. In Plasma
+6 that is the service `app-VOCO@<32 hex digits>.service`. In Plasma 5, or with a
+systemd older than 250, it is the scope `app-VOCO-<32 hex digits>.scope`, which
+KIO moves VOCO into after the start, so the unit is read when the window first
+asks. A login start runs in a unit named after `voco-login.desktop`.
 
 ## Update checks
 
