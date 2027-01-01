@@ -285,6 +285,7 @@ VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
   the app hangs, wait: they appear once it responds. If you weren't in a text
   field, click in one and press Shift+Insert or Ctrl+V; VOCO then types the rest.
   If it says that GNOME has the keyboard, close the open menu, dialog or overview.
+  If it says that no app has the keyboard, click in your text field.
   See [If a paste fails](everyday-use.md#if-a-paste-fails).
 - If VOCO types into some apps, such as Firefox or LibreOffice, but never into
   others, such as KWrite, Konsole, or some chat apps and browsers, see
