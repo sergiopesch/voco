@@ -454,6 +454,15 @@ try {
       await page.getByText('No speech detected.',{exact:false}).waitFor();
       await noOutput();
       results.push({case:'silence-does-not-complete-onboarding',passed:true});
+      // A stop for the lock that brings its own reason says it in setup too.
+      await loadTest();
+      await page.getByRole('button',{name:'Start test',exact:true}).click();
+      await page.waitForFunction(()=>window.ack===4);
+      const unseen='VOCO stopped listening because the snap can no longer see whether the screen is locked.';
+      await page.evaluate(detail=>{window.calls=[];window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail}});},unseen);
+      await page.waitForFunction(()=>window.store.getState().status==='idle');
+      assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',unseen]]);
+      results.push({case:'a-stop-for-the-lock-says-its-reason-in-setup',passed:true});
       await loadTest();
       await page.evaluate(()=>window.selectError='Microphone permission denied');
       await page.getByRole('button',{name:'Start test',exact:true}).click();

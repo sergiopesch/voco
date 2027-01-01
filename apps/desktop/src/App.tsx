@@ -399,12 +399,16 @@ export function App() {
       return true;
     }
     const currentState = useStore.getState();
+    const sayStopped = () => showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {});
+    // The window shows what the voice test or Say it heard. Where no locked
+    // screen says why it ended, the lock's own `detail` does.
     if (currentState.surface === "onboarding" && currentState.dictationPurpose === "onboarding" && isDictationActive(currentState.status)) {
       if (!canStopOnboardingTest(triggerId)) {
         rejectBrowserStart();
         return true;
       }
       toggle("onboarding:test", "stop");
+      if (detail) await sayStopped();
       return true;
     }
     // The shortcut ends a Say it check the way it ends dictation.
@@ -414,6 +418,7 @@ export function App() {
         return true;
       }
       toggle("words:check", "stop");
+      if (detail) await sayStopped();
       return true;
     }
     const currentSurface = currentState.surface;
@@ -436,7 +441,6 @@ export function App() {
     // so what is left for the lock is to say why.
     const endedAtLock = triggerId === "session:locked" && performance.now() - typingClosedAtRef.current < LOCK_AFTER_CLOSE_MS;
     if (triggerId === "session:locked") typingClosedAtRef.current = Number.NEGATIVE_INFINITY;
-    const sayStopped = () => showNotification("Dictation stopped", detail ?? STOPPED_AT_LOCK).catch(() => {});
     if (!dictationActive && action === "stop") {
       if (endedAtLock) await sayStopped();
       return true;

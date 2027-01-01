@@ -830,8 +830,10 @@ same reason, and goes on once a paste check, or a look at the plug every ten
 seconds, finds logind answering again. That first refusal, whichever question
 logind refused, also stops a dictation as a lock does (`Locker::Unseen`): no lock
 could stop it from then on. The stop brings its own sentence (`stop_detail`),
-since no screen locked. It never counts as a lock, so a later press reaches the
-paste check, which names the `snap connect` command. A snap that started without
+since no screen locked, and the renderer notifies with it for the voice test and
+Say it too, which need no notice when the screen locks. It never counts as a
+lock, so a later press reaches the paste check, which names the `snap connect`
+command. A snap that started without
 the plug has bound no session to read yet: its watch tries again within a second
 of logind answering (`wait_for_logind`), whichever check asked, and not only when
 its wait of up to 30 s is over.
