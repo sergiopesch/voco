@@ -261,8 +261,9 @@ release newer than the one running.
 
 1. **Download.** VOCO builds each address from the release version itself,
    never from the releases API's answer: the release's `voco_checksums.txt`,
-   its signature and this system's package (the `.deb` where `apt-get` and
-   `dpkg-query` exist, otherwise the RPM), from
+   its signature and this system's package, which it picks as the guided
+   installer does (the `.deb` with APT, the RPM with DNF, and on a system with
+   both the one the system itself was installed with), from
    `github.com/sergiopesch/voco/releases/download/`. It follows a redirect only
    to `release-assets.githubusercontent.com` over HTTPS, at most three, and
    refuses files larger than any release. The files go into

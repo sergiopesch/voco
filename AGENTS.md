@@ -1402,8 +1402,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   and the terminal's shell would end together.
 - **Install update** follows the installer's verification, in VOCO's own code:
   download the release's `voco_checksums.txt`, its signature and the one
-  package for this system (the `.deb` where `apt-get` and `dpkg-query` exist,
-  otherwise the RPM), only from that release's GitHub assets, into an
+  package for this system, by the installer's rule above
+  (`PackageKind::of_this_system`), only from that release's GitHub assets, into an
   owner-only folder; check the signature with `gpgv` against the release key
   VOCO carries and its fingerprint, then the package's SHA-256 and its name,
   version and architecture. A failure installs nothing, deletes the download

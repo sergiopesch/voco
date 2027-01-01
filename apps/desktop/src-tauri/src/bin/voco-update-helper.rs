@@ -92,7 +92,8 @@ fn run(arguments: Vec<std::ffi::OsString>) -> Outcome {
     if !folder.is_absolute() {
         return Err(refuse("the download folder must be an absolute path"));
     }
-    let kind = package_kind().ok_or_else(|| refuse("this system has neither APT nor DNF"))?;
+    let kind = PackageKind::of_this_system()
+        .ok_or_else(|| refuse("this system has neither APT nor DNF"))?;
     // Before the version: the package manager can report two while it upgrades.
     let _lock = lock(Path::new(LOCK)).map_err(refuse)?;
     // A release older than or equal to the installed one is never installed, so
@@ -151,19 +152,6 @@ fn run(arguments: Vec<std::ffi::OsString>) -> Outcome {
             NOT_INSTALLED,
             "the package manager reports no VOCO release".into(),
         )),
-    }
-}
-
-/// The guided installer's choice: APT where it and dpkg-query exist,
-/// otherwise DNF with rpm.
-fn package_kind() -> Option<PackageKind> {
-    let present = |path: &str| Path::new(path).is_file();
-    if present("/usr/bin/apt-get") && present("/usr/bin/dpkg-query") {
-        Some(PackageKind::Deb)
-    } else if present("/usr/bin/dnf") && present("/usr/bin/rpm") {
-        Some(PackageKind::Rpm)
-    } else {
-        None
     }
 }
 

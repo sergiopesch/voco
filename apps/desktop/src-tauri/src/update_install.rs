@@ -329,18 +329,6 @@ pub(crate) fn from_the_package(executable: Option<&Path>) -> bool {
         .is_some_and(|path| path.strip_suffix(" (deleted)").unwrap_or(path) == INSTALLED_APP)
 }
 
-/// The guided installer's choice, as the helper makes it.
-pub fn package_kind() -> Option<PackageKind> {
-    let present = |path: &str| Path::new(path).is_file();
-    if present("/usr/bin/apt-get") && present("/usr/bin/dpkg-query") {
-        Some(PackageKind::Deb)
-    } else if present("/usr/bin/dnf") && present("/usr/bin/rpm") {
-        Some(PackageKind::Rpm)
-    } else {
-        None
-    }
-}
-
 /// Only a newer release than this one is ever downloaded.
 pub fn target_version(requested: &str, current: &str) -> Result<Version, &'static str> {
     let version = Version::parse(requested).ok_or("That isn't a VOCO release version.")?;
@@ -367,7 +355,7 @@ pub fn update_install_availability() -> Availability {
     let reason = unavailable_reason(
         crate::confinement::is_snap(),
         executable.as_deref(),
-        package_kind(),
+        PackageKind::of_this_system(),
     );
     Availability {
         available: reason.is_none(),
@@ -379,7 +367,7 @@ pub fn update_install_availability() -> Availability {
 #[tauri::command]
 pub fn install_update(app: tauri::AppHandle, version: String) -> Result<(), String> {
     let executable = std::env::current_exe().ok();
-    let kind = package_kind();
+    let kind = PackageKind::of_this_system();
     if let Some(reason) =
         unavailable_reason(crate::confinement::is_snap(), executable.as_deref(), kind)
     {
@@ -1267,7 +1255,7 @@ mod tests {
         let state = PathBuf::from(std::env::var("VOCO_UPDATE_E2E_FOLDER").unwrap());
         let folder = update_download::folder(&state).unwrap();
         update_download::clear(&folder).unwrap();
-        let kind = package_kind().expect("APT or DNF");
+        let kind = PackageKind::of_this_system().expect("APT or DNF");
         let mut stages = Vec::new();
         let mut last = None;
         let result = download_and_verify(
