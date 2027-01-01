@@ -944,8 +944,7 @@ try:
     report['paste']['afterMenu'] = {'statuses': ['recording', 'idle'], 'keyFocusLeftWithApp': True}
     # GNOME's option that makes the left Shift switch layouts: pressed for a
     # paste it would do that, and the field would get a plain Insert, so the
-    # companion presses the right one. A nested Shell keeps the outer server's
-    # layout, where the right one must paste as well.
+    # companion presses the right one.
     def left_shift():
         mutter_keys.key(SHIFT_KEY, True); pump(.05)
         down = bool(call('Modifiers').unpack()[0] & 1)
@@ -955,13 +954,12 @@ try:
         subprocess.run(['gsettings','set','org.gnome.desktop.input-sources','xkb-options',options],check=True)
     assert left_shift(), 'the left Shift must be one before the option'
     layout_options("['grp:lshift_toggle']")
-    if headless: assert wait_for(lambda: not left_shift(), 5), 'GNOME did not take the layout option'
-    else: pump(.5)
+    assert wait_for(lambda: not left_shift(), 5), 'GNOME did not take the layout option'
     switches = [measure(field, via_companion, f'leftswitches{number}x') for number in range(5)]
     assert all(r['landed'] and r['inserts'] == 1 and r['shift'] for r in switches), switches
     layout_options('[]')
     assert wait_for(left_shift, 5), 'GNOME kept the layout option'
-    report['paste']['leftShiftSwitchesLayouts'] = {'pastes': len(switches), 'leftShiftGone': headless}
+    report['paste']['leftShiftSwitchesLayouts'] = {'pastes': len(switches), 'leftShiftGone': True}
     # Where the Shell has the keyboard itself, as for an open menu, a dialog with
     # buttons or the overview, no app would get a paste's keys and the words were
     # lost. The companion sends none there and says why, when VOCO asks before
