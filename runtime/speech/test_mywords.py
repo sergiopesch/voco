@@ -107,6 +107,10 @@ class RestoreTests(unittest.TestCase):
             ('Byword', 'I write in by word', 'I write in Byword'),
             ('Upwork', 'I found him on up work', 'I found him on Upwork'),
             ('plugin', 'a plug-in and a Plug-in', 'a plugin and a plugin'),
+            ('MyFitnessPal', 'log it in my fitness pal', 'log it in MyFitnessPal'),
+            ('OurGroceries', 'add milk to our groceries', 'add milk to OurGroceries'),
+            ('YourKit', 'I profiled it with your kit', 'I profiled it with YourKit'),
+            ('iPhone', 'my I phone', 'my iPhone'),
             # Letters spelled out, "a" among them, and one word the recognizer
             # wrote as a name or an abbreviation, not as the sentence's own.
             ('USA', 'in the U S A. u s a', 'in the USA. USA'),

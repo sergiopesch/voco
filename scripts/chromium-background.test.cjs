@@ -16,7 +16,7 @@ vm.runInContext(fs.readFileSync('integrations/chromium/background.js','utf8'),co
  assert.equal(ports[1].sent.some(m=>m.type==='receipt'), false, 'late receipt must stay in its original native connection generation');
  ports[0].onDisconnect.listeners[0]();
  assert.equal(vm.runInContext('native !== null', context), true, 'old disconnect cannot clear a new native port');
- const pagePort={onDisconnect:listener(),disconnect(){}}; chrome.tabs.connect=()=>pagePort; chrome.scripting.executeScript=()=>Promise.resolve([]);
+ const pagePort={onDisconnect:listener(),disconnect(){},postMessage(){}}; chrome.tabs.connect=()=>pagePort; chrome.scripting.executeScript=()=>Promise.resolve([]);
  const enabling=vm.runInContext('enableTab({id:8})',context); await new Promise(setImmediate);
  resolveReply({documentId:'8'.repeat(48)}); await enabling;
  vm.runInContext("routes.set('new-token',{documentId:'document',tabId:8});",context);
@@ -59,7 +59,7 @@ function enableFixture() {
  const injections=[], arms=[], timers=[], titles=[], sent=[], pagePorts=[], port={sent:[],onDisconnect:listener(),onMessage:listener(),postMessage(m){this.sent.push(m)}};
  const fixtureChrome={runtime:{connectNative:()=>port,onMessage:listener()},
   tabs:{sendMessage(tabId,message){sent.push({tabId,message});return message.type==='arm'?new Promise(resolve=>arms.push(resolve)):Promise.resolve({});},
-   connect(tabId,options){const pagePort={tabId,options,open:true,onDisconnect:listener(),disconnect(){this.open=false;}};pagePorts.push(pagePort);return pagePort;},onRemoved:listener(),onUpdated:listener()},
+   connect(tabId,options){const pagePort={tabId,options,open:true,sent:[],onDisconnect:listener(),disconnect(){this.open=false;},postMessage(m){this.sent.push(m.type)}};pagePorts.push(pagePort);return pagePort;},onRemoved:listener(),onUpdated:listener()},
   action:{onClicked:listener(),setTitle:({title})=>{titles.push(title);return Promise.resolve()},setBadgeText:()=>Promise.resolve()},
   scripting:{executeScript:()=>new Promise(resolve=>injections.push(resolve))}};
  const state=vm.createContext({chrome:fixtureChrome,setTimeout:(run,ms)=>{timers.push({run,ms})},console});
@@ -171,6 +171,7 @@ function enableFixture() {
   assert.deepEqual(f.after(),[],'a change of address within the page keeps its recording');
   assert.equal(f.enabled(),armed); assert.equal(vm.runInContext("routes.has('token20')",f.state),true);
   assert.deepEqual([f.sent.length,f.timers.length],[asked,waits],'the page is neither disarmed nor asked, and may be busy for as long as it likes');
+  assert.deepEqual(f.pagePorts[0].sent,['address','address','address'],'the page is told to look at its address');
   f.pagePorts[0].onDisconnect.listeners[0]();
   assert.deepEqual(f.after(),['invalidate token20','stop token20'],'the page leaving revokes insertion, then stops the recording'); assert.equal(f.enabled(),undefined);
  }

@@ -39,6 +39,8 @@ fn path() -> std::io::Result<std::path::PathBuf> {
     Ok(crate::trigger_socket::paths()?[0].with_file_name("voco-activate.sock"))
 }
 
+pub const UNANSWERED: &str = "VOCO is running but could not receive the launcher request. Quit VOCO from its menu, or sign out and back in, then open it again.";
+
 /// How long the VOCO that holds the instance lock has to listen, since it may
 /// have started a moment ago itself.
 const LISTENS_WITHIN: Duration = Duration::from_secs(2);
@@ -87,7 +89,7 @@ fn lock_or_ask_at<L>(
             Err(ErrorKind::NotFound | ErrorKind::ConnectionRefused)
                 if Instant::now() < deadline => {}
             Err(ErrorKind::WouldBlock) => return Err("VOCO is already running but doesn't answer. Wait a moment, then open it again. If it still doesn't answer, sign out and back in.".to_string()),
-            Err(_) => return Err("VOCO is running but could not receive the launcher request. Use its tray or panel menu, or quit and reopen VOCO after upgrading.".to_string()),
+            Err(_) => return Err(UNANSWERED.to_string()),
         }
         std::thread::sleep(Duration::from_millis(25));
     }

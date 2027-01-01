@@ -179,6 +179,8 @@ impl Eis {
         };
         device.start_emulating(link.connection.serial(), sequence);
         key(shift, ei::keyboard::KeyState::Press).map_err(|error| {
+            // A press the socket had no room for goes out with the next keys.
+            let _ = key(shift, ei::keyboard::KeyState::Released);
             PortalPasteError::NoMutation(format!("GNOME refused VOCO's paste keys: {error}"))
         })?;
         let uncertain = |error: String| {

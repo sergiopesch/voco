@@ -74,6 +74,7 @@ function renderPanel(
       onOpenReleasePage={asyncNoop}
       onRefreshRuntimeDiagnostics={asyncNoop}
       onOpenSettings={asyncNoop}
+      onOpenReview={vi.fn()}
       {...overrides}
     />,
   );
@@ -275,6 +276,7 @@ describe("ControlPanel", () => {
     expect(settingsMarkup).toContain("VOCO pastes into whichever app has keyboard focus, including terminals and browsers.");
     expect(settingsMarkup).toContain("copies the rest of your words to the clipboard when you stop");
     expect(settingsMarkup).toContain("If the copy fails too, or VOCO closes while you dictate, open Review to get your words back.");
+    expect(settingsMarkup).toContain(">Open Review</button>");
     expect(settingsMarkup).toContain("IBus shortcut (optional)");
 
     const onboardingMarkup = renderPanel({ surface: "onboarding" });

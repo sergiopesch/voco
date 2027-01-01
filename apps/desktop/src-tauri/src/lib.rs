@@ -629,12 +629,21 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
-    // The parser reads a key by its capital, and that of ı names the i key.
-    if hotkey.contains('ı') {
-        return Err(
-            "VOCO can't use the ı key in a shortcut, because its capital, I, names the i key. Choose another key."
-                .to_string(),
-        );
+    // The Turkish letters: the parser would take ı, whose capital is I, for
+    // the i key, and refuse İ without a reason.
+    let key = hotkey.rsplit('+').next().unwrap_or_default().trim();
+    if matches!(key, "ı" | "İ") {
+        return Err(format!(
+            "VOCO can't tell {key} from I in a shortcut. Choose another key."
+        ));
+    }
+    // Nor can any other character no US keyboard types be a key, nor the second
+    // decimal key of a Brazilian number pad. The parser's own message sends the
+    // person to its developers.
+    if key.chars().count() == 1 && !key.is_ascii() || key == "NumpadComma" {
+        return Err(format!(
+            "VOCO can't use {key} in a shortcut. Choose another key."
+        ));
     }
     // The parser's own errors ask people to report the key to its project.
     let shortcut = hotkey
@@ -1029,8 +1038,9 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 /// Help's Report a problem: VOCO's bug form in the person's browser, with the
 /// version, the package and the desktop filled in (problem_report.rs). The
-/// address is built here, never taken from the window.
-#[tauri::command]
+/// address is built here, never taken from the window. Off the GTK main thread,
+/// as naming the package can ask two package databases.
+#[tauri::command(async)]
 fn open_problem_report() -> Result<(), String> {
     let url = problem_report::url_for_this_installation(&current_desktop(), trace_session_label());
     process_runner::spawn_desktop_launcher(process_runner::command("xdg-open").arg(&url))
@@ -1365,7 +1375,7 @@ fn shortcut_runtime_status(
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
     // Before the config lock, both: a companion check that isn't cached asks
-    // GNOME, and the tray's host is asked over the session bus.
+    // GNOME, and whether tray icons show is asked over the session bus and in X.
     let desktop_binding = desktop_binding();
     let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
@@ -3286,6 +3296,9 @@ fn tray_host_present() -> Option<bool> {
 }
 
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
+/// A watcher can own it while nothing draws its icons, and its property
+/// `IsStatusNotifierHostRegistered` doesn't tell: KDE's watcher and Ubuntu's
+/// AppIndicator extension always answer yes.
 #[cfg(target_os = "linux")]
 fn status_notifier_host_present() -> Option<bool> {
     session_bus_name_owned("org.kde.StatusNotifierWatcher")
@@ -3824,6 +3837,17 @@ mod tests {
     }
 
     #[test]
+    fn a_voco_that_must_be_quit_names_a_way_without_a_menu() {
+        // GNOME on Debian 13 and Fedora 44 shows no tray icons.
+        for text in [window_closed_notice(), activation::UNANSWERED] {
+            assert!(
+                text.contains("or sign out and back in, then open it again"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn a_reloaded_window_names_review_when_the_dictation_is_there() {
         assert!(window_restarted_notice(true).contains("Open VOCO and choose Review"));
         assert!(!window_restarted_notice(false).contains("Review"));
@@ -4257,6 +4281,28 @@ mod tests {
                 "unsafe hotkey was not rejected: {hotkey}"
             );
         }
+    }
+
+    #[test]
+    fn a_letter_no_us_keyboard_types_is_refused_as_the_key_alone() {
+        for hotkey in ["Ctrl+Alt+ı", "ctrl + alt + ı ", "Ctrl+Shift+İ"] {
+            assert!(
+                validate_dictation_hotkey(hotkey)
+                    .unwrap_err()
+                    .contains("from I in a shortcut"),
+                "{hotkey}"
+            );
+        }
+        for hotkey in ["Ctrl+Alt+é", "Ctrl+Alt+ß", "Ctrl+Alt+Ч", "Ctrl+NumpadComma"] {
+            let key = hotkey.rsplit('+').next().unwrap();
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!("VOCO can't use {key} in a shortcut. Choose another key.")
+            );
+        }
+        // Typed on a Turkish keyboard, a modifier's name may have ı too.
+        assert!(validate_dictation_hotkey("Alt+Shıft+D").is_ok());
+        assert!(validate_dictation_hotkey("Ctrl+Alt+I").is_ok());
     }
 
     #[test]

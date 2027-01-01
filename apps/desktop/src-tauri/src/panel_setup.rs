@@ -41,6 +41,17 @@ pub struct PanelSetupStatus {
     pub url: Option<String>,
 }
 
+/// What a text about the shortcut may go by. A check that failed in the helper
+/// says as little as one that never ran, and its own line, which is for the
+/// panel's status, would add that the shortcut stops a dictation to a text that
+/// says it doesn't reach VOCO.
+fn answered(status: CheckResult) -> CheckResult {
+    status.and_then(|panel| match panel.status.as_str() {
+        "unavailable" => Err(panel.detail),
+        _ => Ok(panel),
+    })
+}
+
 /// On Wayland only the desktop can consume these chords: VOCO's GNOME panel,
 /// or elsewhere a desktop keybinding for `voco --toggle`. Passive evdev
 /// observation alone lets the focused application also act on them (Alt+D
@@ -52,7 +63,7 @@ pub fn stop_shortcut_setup_detail(
     attached: bool,
     compositor: Option<ByHand>,
 ) -> Option<String> {
-    let Ok(panel) = status else {
+    let Ok(panel) = answered(status) else {
         return Some(format!(
             "VOCO cannot confirm that GNOME keeps {hotkey} out of the app you are dictating into. Check the VOCO panel in Help."
         ));
@@ -76,7 +87,7 @@ pub fn unreachable_shortcut_detail(
     attached: bool,
     compositor: Option<ByHand>,
 ) -> Option<String> {
-    let remedy = match status {
+    let remedy = match answered(status) {
         status if only_a_binding_helps(&status) => bind_sentence(compositor, "a shortcut"),
         Ok(panel) => shortcut_remedy(panel, attached, compositor)?,
         // No panel can load on Sway or Hyprland, so there is none to check.
@@ -138,8 +149,8 @@ pub fn missing_top_bar_detail(status: Result<PanelSetupStatus, String>) -> Strin
         "disabled" => "Open VOCO from the app menu, choose Enable live panel in Help, then sign out and back in.".into(),
         "restart" => "The VOCO panel loads the next time you sign in. Save your work, then sign out and back in.".into(),
         "active" => PANEL_NOT_CONNECTED.into(),
-        "other-desktop" => "Your desktop shows no tray icons. Open VOCO from the app menu for Settings and Review.".into(),
-        "unsupported" => "The VOCO panel supports GNOME 46, 48, 50 and 51. Open VOCO from the app menu for Settings and Review.".into(),
+        "other-desktop" => "Your desktop shows no tray icons. Open VOCO from the app menu for Settings and Help.".into(),
+        "unsupported" => "The VOCO panel supports GNOME 46, 48, 50 and 51. Open VOCO from the app menu for Settings and Help.".into(),
         // Each names its own remedy: missing files, extensions turned off, a
         // copy in the way, a load error.
         "missing" | "blocked" | "error" => panel.detail,
@@ -195,24 +206,26 @@ fn shortcut_remedy(
 }
 
 pub fn check(enable: bool) -> Result<PanelSetupStatus, String> {
-    #[cfg(target_os = "linux")]
-    if crate::confinement::is_snap() {
-        return Ok(snap_status(
-            &crate::current_desktop(),
-            crate::session_type_from_environment() == crate::SessionType::Wayland,
-            crate::panel::companion_asks_for_voco(),
-        ));
-    }
-    check_on(&crate::current_desktop(), || run_helper(enable))
+    let desktop = crate::current_desktop();
+    check_on(&desktop, || {
+        #[cfg(target_os = "linux")]
+        if crate::confinement::is_snap() {
+            return Ok(snap_status(
+                crate::session_type_from_environment() == crate::SessionType::Wayland,
+                crate::panel::companion_asks_for_voco(),
+            ));
+        }
+        run_helper(enable)
+    })
 }
 
 /// Only GNOME can load the companion, so elsewhere VOCO doesn't start python3
 /// and GI to learn that.
-fn check_on(desktop: &str, helper: impl FnOnce() -> CheckResult) -> CheckResult {
+fn check_on(desktop: &str, gnome: impl FnOnce() -> CheckResult) -> CheckResult {
     if !crate::is_gnome_desktop(desktop) {
         return Ok(other_desktop());
     }
-    helper()
+    gnome()
 }
 
 /// Names no key and no menu: on some of these desktops only a key the person
@@ -230,10 +243,7 @@ fn other_desktop() -> PanelSetupStatus {
 /// companion's own attachment says it runs: `asking`, from the running VOCO,
 /// None when none answered. Without it, setup points to the page the snap's
 /// companion comes from.
-fn snap_status(desktop: &str, wayland: bool, asking: Option<bool>) -> PanelSetupStatus {
-    if !crate::is_gnome_desktop(desktop) {
-        return other_desktop();
-    }
+fn snap_status(wayland: bool, asking: Option<bool>) -> PanelSetupStatus {
     match asking {
         // The snap types without it, through GNOME's portal on Wayland and
         // its own X connection on X11; the panel only adds its meter and Stop.
@@ -350,30 +360,22 @@ mod tests {
     fn the_snap_learns_its_companion_from_the_attachment_and_offers_it_as_optional() {
         // The snap types through GNOME's portal without it (AGENTS.md).
         for wayland in [true, false] {
-            let missing = snap_status("ubuntu:GNOME", wayland, Some(false));
+            let missing = snap_status(wayland, Some(false));
             assert_eq!(missing.status, "optional");
             assert_eq!(missing.url.as_deref(), Some(COMPANION_PAGE));
             assert!(!missing.can_enable, "the snap can't enable an extension");
             assert!(missing.detail.starts_with("Optional:"));
         }
-        assert!(snap_status("ubuntu:GNOME", true, Some(false))
+        assert!(snap_status(true, Some(false))
             .detail
             .contains("without GNOME's orange icon"));
-        let active = snap_status("ubuntu:GNOME", true, Some(true));
+        let active = snap_status(true, Some(true));
         assert_eq!((active.status.as_str(), active.url), ("active", None));
-        assert_eq!(
-            snap_status("ubuntu:GNOME", false, Some(true)).status,
-            "active"
-        );
+        assert_eq!(snap_status(false, Some(true)).status, "active");
         // A check outside VOCO, with no VOCO to ask, claims neither.
-        let unknown = snap_status("ubuntu:GNOME", true, None);
+        let unknown = snap_status(true, None);
         assert_eq!(unknown.status, "unavailable");
         assert!(unknown.detail.contains("Open VOCO, then check again"));
-        for asking in [None, Some(false), Some(true)] {
-            for wayland in [true, false] {
-                assert_eq!(snap_status("KDE", wayland, asking).status, "other-desktop");
-            }
-        }
     }
 
     #[test]
@@ -454,6 +456,14 @@ mod tests {
             unreachable_shortcut_detail("Alt+D", Err("bus".into()), false, None)
                 .is_some_and(|detail| detail.contains("voco --toggle"))
         );
+        // The helper's own failure says no more than one that never ran.
+        for text in [stop_shortcut_setup_detail, unreachable_shortcut_detail] {
+            let failed = text("Super+X", panel("unavailable"), false, None);
+            assert!(failed
+                .as_ref()
+                .is_some_and(|detail| detail.contains("Check the VOCO panel in Help")));
+            assert_eq!(failed, text("Super+X", Err("bus".into()), false, None));
+        }
         // An attached panel consumes the chord, so there is nothing to report.
         assert!(unreachable_shortcut_detail("Alt+D", panel("active"), true, None).is_none());
     }
@@ -543,6 +553,11 @@ mod tests {
         let unsupported = missing_top_bar_detail(panel("unsupported"));
         assert!(unsupported.contains("GNOME 46, 48, 50 and 51"));
         assert!(!unsupported.contains("Enable"), "{unsupported}");
+        // VOCO's popover shows Review only while it holds something.
+        for status in ["other-desktop", "unsupported"] {
+            let detail = missing_top_bar_detail(panel(status));
+            assert!(!detail.contains("Review"), "{detail}");
+        }
         // These states carry their own remedy.
         for status in ["missing", "blocked", "error"] {
             assert_eq!(
@@ -599,7 +614,7 @@ mod tests {
             runs.set(runs.get() + 1);
             panel("active")
         };
-        for desktop in ["KDE", "", "X-Cinnamon"] {
+        for desktop in ["KDE", "", "X-Cinnamon", "sway", "i3"] {
             let status = check_on(desktop, helper).unwrap();
             assert_eq!(
                 (status.status.as_str(), status.can_enable),

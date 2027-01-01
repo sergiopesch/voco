@@ -48,6 +48,8 @@ function Fixture() {
     onRefreshDevices={noop} onRequestMicrophoneAccess={async () => true} onCheckForUpdates={noop}
     onOpenReleasePage={noop} onRefreshRuntimeDiagnostics={noop}
     onOpenSettings={async next => { setSection(next ?? "General"); setSurface("settings"); }}
+    reviewWaiting={params.get("review") === "waiting"}
+    onOpenReview={() => { document.documentElement.dataset.review = "true"; }}
     onStartTest={() => { setStatus("recording"); useStore.setState({ audioLevel: .65, dictationPurpose: "onboarding", onboardingTestPassed: false, transcript: sampleTranscript }); }}
     onStopTest={() => { setStatus("idle"); useStore.setState({ audioLevel: 0, onboardingTestPassed: true }); }}
     onFinishTest={async () => true}

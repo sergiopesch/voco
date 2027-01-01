@@ -99,7 +99,14 @@ describe("shortcut presentation", () => {
     expect(custom.setup).toBe("To dictate into other apps, assign the command voco --toggle to a shortcut in your desktop's keyboard settings.");
     expect(custom.ready).toBe("Click where you want the text, then press the key you bind to voco --toggle. VOCO's bars move once it is listening.");
     // Just changed, the shortcut has no answer of its own yet, but the tray is still not there.
-    expect(shortcutPresentation("Alt+D", none).instruction).not.toContain("tray");
+    for (const asked of [none, unknownShortcut("Alt+D", none)]) {
+      const changed = shortcutPresentation("Alt+D", asked);
+      expect(changed.instruction).toBe("Shortcut configured: Alt+D. Shortcut help says how to start dictation.");
+      expect(changed.setup).not.toContain("tray");
+      // Nothing is known to start a dictation yet, so nothing is called ready.
+      expect(changed.ready).toBeNull();
+    }
+    expect(shortcutPresentation("Alt+D", unknownShortcut("Alt+D", { ...none, byHand: "sway" })).byHand).toBe("sway");
     // Sway's own bar shows VOCO's icon without its menu.
     const sway = shortcutPresentation("Super+X", { ...none, hotkey: "Super+X", route: "desktop-binding", byHand: "sway" });
     expect(sway.instruction).toBe("Shortcut help says how to start dictation.");
@@ -156,6 +163,9 @@ describe("shortcut presentation", () => {
       expect(shortcutPresentation("Alt+D", { ...available, route, state: "unavailable" }).ready)
         .toBe("Click where you want the text, then choose Start dictation in the VOCO tray menu.");
     }
+    // Before VOCO's first answer, or once an answer no longer counts, it knows neither.
+    for (const asked of [null, unknownShortcut("Alt+D"), unknownShortcut("Alt+D", available)])
+      expect(shortcutPresentation("Alt+D", asked).ready).toBeNull();
   });
   it("advertises only the matching verified configured key", () => {
     expect(shortcutPresentation("Alt+D", available).instruction).toBe("Press Alt+D to dictate at your cursor.");

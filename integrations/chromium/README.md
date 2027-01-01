@@ -30,7 +30,8 @@ with no host permissions and no automatic content script.
 3. **Claim.** Before it opens the microphone, VOCO claims the field for up to
    660 seconds, a minute more than the longest recording, for its start and its
    final words. The claim must come within 2 seconds, with focus, value and
-   caret unchanged.
+   caret unchanged. If it didn't, the next press starts anew: VOCO doesn't
+   answer a trigger when another tab's follows it before the claim.
 4. **Append.** Each new phrase carries the count of characters VOCO has written
    so far and a 1.5-second deadline. `content.js` checks the field, dispatches a
    cancelable `beforeinput`, checks again, inserts at the caret with the
@@ -55,11 +56,17 @@ or `inert`, and when a handler cancels `beforeinput` or changes the value during
 `input`. Closing or navigating the tab, a crash of its page, clicking the button
 again or losing the connection to VOCO stops the recording too. `background.js`
 holds a port to the page and takes its closing as the page leaving, since
-Chromium closes it for a new page and for a crash alike. A page that changes only
-its own address, or a frame that navigates, leaves the tab on, however long the
-page is busy: Chromium reports both the way it reports a new page, so those
-reports only cancel a click still waiting for VOCO. While one tab takes
-dictation, VOCO cancels triggers from other tabs.
+Chromium closes it for a new page and for a crash alike.
+
+Chromium reports a page that changes its own address, or a frame that navigates,
+the way it reports a new page. Those reports cancel a click still waiting for
+VOCO. A page that is on stays on, however long it is busy, and `content.js`
+looks at its address then. In the same page, a new address stops the recording
+only if the field can't take text any more, as when a link in a web app opens
+another view. A field that is still empty can't either: the app may use the same
+text box for another conversation. The tab stays on.
+
+While one tab takes dictation, VOCO cancels triggers from other tabs.
 
 ## Fields it accepts
 
@@ -125,6 +132,16 @@ the window and holds each Stop until the window acknowledges it.
 
 - It isn't in the Chrome Web Store. Browsers that read native messaging hosts
   from other folders can't reach VOCO, and one browser profile connects at a time.
+- After an upgrade Chromium goes on running the `background.js` it has stored,
+  through browser restarts and whatever version the manifest gives, until the
+  person reloads the extension at `chrome://extensions`. It reads `content.js`
+  from the folder each time, so a new one must work with an earlier
+  `background.js`.
+- A page where the extension was on when it was reloaded keeps the earlier
+  `content.js`, which can't reach VOCO any more and leaves `Alt+Shift+V` to the
+  one that the next click on the button injects. The `content.js` of 2026.0.82
+  and earlier still takes the key, though the button shows **ON**: a page that
+  has it must be loaded again.
 - `beforeinput` and `input` are untrusted events, so editors that need trusted
   events or rich text don't work, and undo may not remove dictated text.
 - The page can read what VOCO writes, as it can read typing, and eligibility

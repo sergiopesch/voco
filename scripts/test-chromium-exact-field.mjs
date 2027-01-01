@@ -51,11 +51,20 @@ try {
     }, tabId);
     await page.locator('#a').focus();
   }
+  /** The page's messages of a type once it has sent this many: they arrive a moment after the key that sends them. */
+  async function sent(type, count) {
+    let messages = [];
+    for (let i = 0; i < 300; i++) {
+      messages = await worker.evaluate(type => globalThis.testMessages.filter(m => m.type === type), type);
+      if (messages.length >= count) break;
+      await page.waitForTimeout(10);
+    }
+    return messages;
+  }
   async function trigger() {
+    const before = (await sent('trigger', 0)).length;
     await page.keyboard.press('Alt+Shift+v');
-    await page.waitForTimeout(30);
-    const messages = await worker.evaluate(() => globalThis.testMessages);
-    return messages.findLast(m => m.type === 'trigger');
+    return (await sent('trigger', before + 1))[before];
   }
   async function request(token, type, extra = {}) {
     return worker.evaluate(async ({tabId, token, type, extra}) => chrome.tabs.sendMessage(tabId, {
@@ -127,15 +136,14 @@ try {
   await test('selected text is not replaced', async () => { await page.locator('#a').fill('keep'); await page.locator('#a').selectText(); assert.equal(await trigger(), undefined); });
   await test('stop retains invalidated token', async () => {
     const t = await claim(); await page.locator('#b').focus(); await page.keyboard.press('Alt+Shift+v');
-    const stops = await worker.evaluate(() => globalThis.testMessages.filter(m => m.type === 'stop'));
+    const stops = await sent('stop', 1);
     assert.equal(stops[0].token, t.token); assert.equal(await page.locator('#b').inputValue(), '');
   });
   await test('focus loss keeps recording Stop explicit; pagehide stops its original token', async () => {
     const t = await claim(); await page.locator('#b').focus();
     assert.equal((await worker.evaluate(() => globalThis.testMessages.filter(m => m.type === 'stop'))).length, 0);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
-    await page.waitForTimeout(30);
-    const stops = await worker.evaluate(() => globalThis.testMessages.filter(m => m.type === 'stop'));
+    const stops = await sent('stop', 1);
     assert.deepEqual(stops.map(m => m.token), [t.token]);
     assert.equal((await append(t, 'unsafe')).outcome, 'rejected');
     assert.equal(await page.locator('#b').inputValue(), '');
@@ -172,7 +180,7 @@ try {
     const t = await trigger(); await page.locator('#b').focus(); await page.locator('#a').focus();
     assert.equal((await request(t, 'claim')).outcome, 'rejected');
     await page.keyboard.press('Alt+Shift+v');
-    assert.equal((await worker.evaluate(() => globalThis.testMessages.findLast(m => m.type === 'stop'))).token, t.token);
+    assert.equal((await sent('stop', 1)).at(-1).token, t.token);
     await request(t, 'cancel'); const next = await trigger(); assert.notEqual(next.token, t.token);
     assert.equal((await request(next, 'claim')).outcome, 'applied');
     assert.equal((await append(next, 'fresh')).outcome, 'applied'); assert.equal(await page.locator('#a').inputValue(), 'fresh');
@@ -183,9 +191,8 @@ try {
     assert.equal((await append(t, 'unsafe', {final:false})).outcome, 'rejected');
     await page.locator('#b').focus();
     await page.keyboard.press('Alt+Shift+v'); await page.keyboard.press('Alt+Shift+v');
-    const messages = await worker.evaluate(() => globalThis.testMessages);
-    assert.equal(messages.filter(m => m.type === 'trigger').length, 1);
-    assert.deepEqual(messages.filter(m => m.type === 'stop').map(m => m.token), [t.token,t.token]);
+    assert.deepEqual((await sent('stop', 2)).map(m => m.token), [t.token,t.token]);
+    assert.equal((await sent('trigger', 1)).length, 1);
     assert.equal(await page.locator('#a').inputValue(), ''); assert.equal(await page.locator('#b').inputValue(), '');
     await request(t, 'cancel');
     const next = await trigger(); assert.notEqual(next.token, t.token);
@@ -242,7 +249,11 @@ try {
   });
   await test('carriage return is rejected before mutation', async () => { const t = await claim(); assert.equal((await append(t, 'a\rb')).outcome, 'rejected'); assert.equal(await page.locator('#a').inputValue(), ''); });
   await test('UTF8 limit is enforced before mutation', async () => { const t = await claim(); assert.equal((await append(t, '🦊'.repeat(25_001))).outcome, 'rejected'); assert.equal(await page.locator('#a').inputValue(), ''); });
-  await test('claim expires after two seconds', async () => { const t = await trigger(); await page.waitForTimeout(2100); assert.equal((await request(t, 'claim')).outcome, 'rejected'); });
+  await test('claim expires after two seconds, and the next press starts anew', async () => {
+    const t = await trigger(); await page.waitForTimeout(2100); assert.equal((await request(t, 'claim')).outcome, 'rejected');
+    const next = await claim(); assert.notEqual(next.token, t.token);
+    assert.equal((await append(next, 'fresh')).outcome, 'applied'); assert.equal(await page.locator('#a').inputValue(), 'fresh');
+  });
   await test('without VOCO the button says to start it', async () => {
     await worker.evaluate(async tabId => enableTab(await chrome.tabs.get(tabId)), tabId);
     assert.equal(await worker.evaluate(tabId => chrome.action.getTitle({tabId}), tabId), 'Start VOCO, then click again');
@@ -278,25 +289,48 @@ try {
     await worker.evaluate(() => { globalThis.loading = []; });
     return t;
   }
-  for (const [name, change] of [
+  // A reload keeps the address the test before it left, so each new address is a random one.
+  const reported = () => until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
+  for (const [name, change, address] of [
     ['replaceState', () => history.replaceState({at: 1}, '')],
-    ['pushState', () => history.pushState({}, '', '/next')],
-    ['hash change', () => { location.hash = 'part'; }],
     ['frame navigation', () => { document.querySelector('iframe').src = '/other'; }],
-    ['pushState and 1.5 seconds of drawing', () => { history.pushState({}, '', '/next'); const end = performance.now() + 1500; while (performance.now() < end) { /* busy */ } }],
-  ]) await test(`${name} in the same page keeps the recording`, async () => {
+    ['replaceState to a new address', () => history.replaceState({}, '', '/' + Math.random()), true],
+    ['pushState', () => history.pushState({}, '', '/' + Math.random()), true],
+    ['pushState and 1.5 seconds of drawing', () => { history.pushState({}, '', '/' + Math.random()); const end = performance.now() + 1500; while (performance.now() < end) { /* busy */ } }, true],
+    ['hash change', () => { location.hash = Math.random(); }, true],
+  ]) {
+    await test(`${name} in the same page keeps the recording`, async () => {
+      const t = await enabledClaim();
+      assert.equal((await append(t, 'one', {final: false})).outcome, 'applied');
+      await page.evaluate(change); await reported();
+      // This goes to the page after the extension's word about its address.
+      assert.equal((await append(t, ' two', {sequence: 2, expectedCommittedCharacters: 3, final: false})).outcome, 'applied');
+      assert.equal(await page.locator('#a').inputValue(), 'one two');
+      assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');
+    });
+    await test(`${name} before the first words ${address ? 'keeps them out of a field that may be another' : 'keeps the recording'}`, async () => {
+      const t = await enabledClaim();
+      await page.evaluate(change); await reported();
+      assert.equal((await append(t, 'one', {final: false})).outcome, address ? 'rejected' : 'applied');
+      assert.equal(await page.locator('#a').inputValue(), address ? '' : 'one');
+      if (address) await until(async () => (await stops(t.token)).includes('stop'), 'the recording stops');
+      assert.deepEqual(await stops(t.token), address ? ['invalidate', 'stop'] : []); assert.equal(await badge(), 'ON');
+    });
+  }
+  await test('a link that opens another view of a web app stops the recording', async () => {
     const t = await enabledClaim();
-    await page.evaluate(change);
-    await until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
-    assert.equal((await append(t, 'safe', {final: false})).outcome, 'applied');
-    assert.equal(await page.locator('#a').inputValue(), 'safe');
-    assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');
+    assert.equal((await append(t, 'one', {final: false})).outcome, 'applied');
+    await page.locator('#b').focus();
+    assert.deepEqual(await stops(t.token), ['invalidate']);
+    await page.evaluate(() => history.pushState({}, '', '/' + Math.random()));
+    await until(async () => (await stops(t.token)).includes('stop'), 'the recording stops');
+    assert.equal(await badge(), 'ON');
   });
   await test('a page that mirrors its field in its address keeps taking text', async () => {
     const t = await enabledClaim();
     await page.evaluate(() => document.querySelector('#a').addEventListener('input', e => history.replaceState(null, '', '?q=' + encodeURIComponent(e.target.value))));
     assert.equal((await append(t, 'one', {final: false})).outcome, 'applied');
-    await until(() => worker.evaluate(tabId => loading.includes(tabId), tabId), 'Chromium reports the tab as loading');
+    await reported();
     assert.equal((await append(t, ' two', {sequence: 2, expectedCommittedCharacters: 3, final: false})).outcome, 'applied');
     assert.equal(await page.locator('#a').inputValue(), 'one two');
     assert.deepEqual(await stops(t.token), []); assert.equal(await badge(), 'ON');
@@ -359,6 +393,24 @@ try {
     } finally { if (fixture.exitCode === null) fixture.kill(); }
     for (let i = 0; i < 100 && await worker.evaluate(() => ready); i++) await page.waitForTimeout(10);
   }
+  // The page keeps the content.js it had, which is the first to see each key and can't reach VOCO any more.
+  await test('after Reload at chrome://extensions, the key reaches VOCO in a page that was on before', async () => {
+    const extensions = await browser.newPage(); await extensions.goto('chrome://extensions');
+    // Load unpacked needs developer mode, and without it Chromium turns the reloaded extension off.
+    await extensions.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode: true}));
+    const restarted = browser.waitForEvent('serviceworker');
+    await extensions.evaluate(id => chrome.developerPrivate.reload(id, {failQuietly: true}), new URL(worker.url()).host);
+    const reloaded = await restarted; await extensions.close();
+    await reloaded.evaluate(async tabId => {
+      chrome.runtime.connectNative = () => ({postMessage: message => portMessages.push(message), onDisconnect: {addListener() {}},
+        onMessage: {addListener: listener => setTimeout(() => listener({protocol: 1, type: 'ready', capabilities: ['plain-text-atomic-v1']}))}});
+      globalThis.portMessages = [];
+      await enableTab(await chrome.tabs.get(tabId));
+    }, tabId);
+    assert.equal(await reloaded.evaluate(tabId => chrome.action.getBadgeText({tabId}), tabId), 'ON');
+    await page.locator('#a').focus(); await page.keyboard.press('Alt+Shift+v'); await page.waitForTimeout(100);
+    assert.deepEqual(await reloaded.evaluate(() => portMessages.map(m => m.type)), ['hello', 'trigger']);
+  });
   const sourceHashes = Object.fromEntries(await Promise.all(['manifest.json', 'content.js', 'background.js'].map(async file => [file, crypto.createHash('sha256').update(await fs.readFile(`integrations/chromium/${file}`)).digest('hex')])));
   console.log(JSON.stringify({sourceHashes, browser: browser.browser().version(), productionPermissions: manifest.permissions, harnessOnlyHostGrant: 'http://127.0.0.1/*', tests: results}, null, 2));
 } finally { await browser.close(); server.close(); await fs.rm(temp, {recursive: true, force: true}); }

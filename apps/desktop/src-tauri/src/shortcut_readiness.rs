@@ -22,15 +22,15 @@ pub(crate) struct Status {
 
 /// Whether VOCO's tray menu, the only menu with Start dictation, can be opened
 /// here. The companion takes the tray icon's place and its menu has no Start,
-/// GNOME without an AppIndicator extension runs no tray host, and Sway's own
+/// GNOME without an AppIndicator extension shows no tray icons, and Sway's own
 /// bar, which VOCO can't tell from another, shows the icon without its menu.
-/// A host nobody could ask about counts as there.
+/// A tray nobody could ask about counts as there.
 pub(crate) fn tray_starts(
     companion: bool,
     compositor: Option<ByHand>,
-    host: impl FnOnce() -> Option<bool>,
+    shown: impl FnOnce() -> Option<bool>,
 ) -> bool {
-    !companion && compositor != Some(ByHand::Sway) && host() != Some(false)
+    !companion && compositor != Some(ByHand::Sway) && shown() != Some(false)
 }
 
 struct PollObservation {

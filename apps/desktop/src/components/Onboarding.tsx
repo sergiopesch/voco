@@ -88,8 +88,8 @@ export function Onboarding({ microphone, status, passed: testPassed,
   const recording = status === "recording";
   const busy = Boolean(checkingDesktopSetup || preparing || status === "starting" || status === "processing" || saving);
   const problem = setupError || (failed || status === "error" ? "The voice test couldn't finish. Try again." : null);
-  // A microphone that failed since, as at a start from the shortcut, is tested
-  // again before setup goes on.
+  // After a recording that failed since, as one from the shortcut, the voice
+  // test runs again before setup goes on.
   const passed = testPassed && !problem;
   const tested = passed && !recording && !busy;
   const ready = tested && desktopReady;
@@ -105,7 +105,10 @@ export function Onboarding({ microphone, status, passed: testPassed,
     || Boolean(gnome?.applies && gnome.shortcutAvailable && !shortcutReady(gnome)));
   // The test's own words and controls, until the words step is behind.
   const testing = !wordsDone || !passed;
-  const choosing = changingMicrophone && !ready && !toWords;
+  // The microphone's own step opens and closes from its row, so it is never
+  // left open where setup has moved on and the row is gone.
+  const microphoneRow = testing && !toWords;
+  const choosing = changingMicrophone && microphoneRow;
   const phase = choosing ? "microphone" : handoff ? "ready" : toWords ? "passed" : busy ? "working" : recording ? "listening" : desktopSetupError ? "desktop" : "test";
   useEffect(() => {
     if (previousPhase.current && previousPhase.current !== phase && !busy) primaryRef.current?.focus();
@@ -128,7 +131,7 @@ export function Onboarding({ microphone, status, passed: testPassed,
   return <section className="voco-panel__content voco-setup" aria-label="Voice setup" data-phase={phase}>
     <div className="voco-setup__intro"><h2>{choosing ? "Choose your microphone." : handoff ? "Your voice, ready." : toWords ? "VOCO heard you."
       : wordsDone && passed ? "One more step." : "Say something. See it here."}</h2></div>
-    {testing && !toWords ? <div className="voco-setup__devices">
+    {microphoneRow ? <div className="voco-setup__devices">
       <div><span className="voco-setup__device-label">Microphone</span><strong>{microphone}</strong></div>
       {microphoneControls ? <button className="voco-button voco-button--ghost" disabled={recording || busy}
         aria-expanded={changingMicrophone} aria-controls="voco-setup-microphone"

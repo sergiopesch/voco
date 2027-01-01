@@ -197,8 +197,9 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   const allEveryday = (text: string) => termWords(text).every(word => everyday(plainWord(word)));
   // A version never spans a pause or a full stop: the worker wouldn't join it
   // there. So with a stop heard, only the one misheard word can be taught, even
-  // an everyday one, but never an initial, which would change that letter
-  // everywhere.
+  // an everyday one. Never a single letter, nor a word the entry has a stop
+  // after, an initial or a title: that would write "C" for every "see" and "Dr"
+  // for every "Mr".
   const unbroken = (text: string) => shown.includes(text);
   const misheard = mishearing(entry, version);
   // The entry's own words, which the worker didn't join across a pause. Without
@@ -206,8 +207,10 @@ export function judgeCheck(transcript: string, words: readonly string[], heard: 
   // such as "is a" for Isa, and joins them once taught.
   const spells = myWordsKey(version) === myWordsKey(entry);
   if (spells && !misheard && !unbroken(version)) return { kind: "unclear", heard: shown, pause: true };
+  const teachable = misheard && (shown.includes(".")
+    ? misheard.heard.length > 1 && !entry.includes(`${misheard.writes}.`) : !allEveryday(misheard.heard));
   let teaching: Teaching;
-  if (misheard && unbroken(misheard.heard) && (shown.includes(".") ? misheard.heard.length > 1 : !allEveryday(misheard.heard))) {
+  if (misheard && teachable && unbroken(misheard.heard)) {
     teaching = { ...misheard, everyday: allEveryday(misheard.heard) };
   }
   // Taught whole, a part of a longer entry would add the words VOCO missed.
