@@ -455,7 +455,7 @@ def keys_down():
 def num_lock_stops():
     """GNOME's X11 sessions swallow a shortcut whose Super goes down under VOCO's Shift while Num Lock is on."""
     if SESSION != "x11": return
-    q.chord("num_lock"); time.sleep(.5); busy_stops(n=20, name="with Num Lock on, a stop is never lost while words go out"); q.chord("num_lock"); time.sleep(.5)
+    q.chord("num_lock"); time.sleep(.5); busy_stops(n=40, name="with Num Lock on, a stop is never lost while words go out"); q.chord("num_lock"); time.sleep(.5)
 
 
 def killed_pastes():
@@ -810,12 +810,12 @@ def fixes():
         for i in ids or SHORT: play(REPO / "tests/fixtures/speech" / CLIPS[i]["file"]).wait()
     if not open_terminal(): return
     # Words of a dictation that a Quit or a sign-out ends.
-    a = count(); KEY(); time.sleep(.8); p = play(REPO / "tests/fixtures/speech" / CLIPS[LONGER[0]]["file"]); time.sleep(5); me("pkill -TERM -x voco"); gone = wait("VOCO to end", lambda: not voco_pid(), 10, .3); p.wait(); time.sleep(1); b = count()
-    check("fixes: a dictation ended by a stop signal is kept for Review", bool(gone) and b > a, f"VOCO ended={bool(gone)} entries before={a} after={b} microphone open={recording()}")
+    a = count(); KEY(); time.sleep(.8); p = play(REPO / "tests/fixtures/speech" / CLIPS[LONGER[0]]["file"]); time.sleep(5); me("pkill -TERM -x voco"); gone = wait("VOCO to end", lambda: not voco_pid(), 10, .3); p.wait(); time.sleep(1); still_on = recording()
     left = me("sleep 3; pgrep -a xclip; pgrep -a wl-copy")[1]; me("for p in $(pgrep -x xclip; pgrep -x wl-copy); do kill -TERM $p; done; sleep 1"); still = me("pgrep -a xclip; pgrep -a wl-copy")[1]
     check("fixes: the clipboard helper VOCO leaves behind can be asked to stop", not still, f"left={left!r} after SIGTERM={still!r}")
     # A dictation before the speech worker is ready: every word waits for it.
-    start(wait_ready=False); wait("VOCO's shortcut", lambda: me("ls ${XDG_RUNTIME_DIR}/voco/*.sock ${XDG_RUNTIME_DIR}/snap.voco/*.sock 2>/dev/null")[1].strip(), 20, .3); time.sleep(2.5); m = mark(); before = terminal_text(); me("voco --toggle"); time.sleep(.8); live = recording(); speech(LONG3); time.sleep(.7); me("voco --toggle"); got = settle(terminal_text, before, seconds=25)[len(before):]; e = wer(" ".join(CLIPS[i]["reference"] for i in LONG3), got)
+    start(wait_ready=False); wait("VOCO's shortcut", lambda: me("ls ${XDG_RUNTIME_DIR}/voco/*.sock ${XDG_RUNTIME_DIR}/snap.voco/*.sock 2>/dev/null")[1].strip(), 20, .3); time.sleep(2.5); b = count(); m = mark(); before = terminal_text(); me("voco --toggle"); time.sleep(.8); live = recording(); speech(LONG3); time.sleep(.7); me("voco --toggle"); got = settle(terminal_text, before, seconds=25)[len(before):]; e = wer(" ".join(CLIPS[i]["reference"] for i in LONG3), got)
+    check("fixes: a dictation ended by a stop signal is in Review at the next start", bool(gone) and not still_on and b > a, f"VOCO ended={bool(gone)} entries before={a} after={b} microphone still open={still_on}")
     check("fixes: a dictation right after VOCO opens keeps every word", live and e <= .2, f"recording={live} wer={e:.2f} got={got!r} said={notices(m)}"); stop_now(); wait("the speech worker", worker_ready, 90)
     if not SNAP: # The packaged worker behind a start of 5 s, as on a slow disk.
         me("mkdir -p ~/slow; printf '#!/bin/sh\nsleep 5\nexec /usr/bin/python3 \"$@\"\n' > ~/slow/python; chmod 755 ~/slow/python"); quit_voco(); start("--setenv=VOCO_STREAM_PYTHON=/home/tester/slow/python"); time.sleep(4)
