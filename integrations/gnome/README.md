@@ -31,7 +31,7 @@ them, the meter opens without motion and the bars don't pulse.
 
 A primary click stops dictation while VOCO is starting or recording, and
 otherwise opens Settings when VOCO allows it. With a menu of the top bar open,
-from version 26, it stops too, and closes the menu. Other mouse buttons, the Menu key
+from version 27, it stops too, and closes the menu. Other mouse buttons, the Menu key
 or Shift+F10 open the menu, where **Settings**, **Review** and **Quit VOCO**
 work only while you aren't dictating and **Stop dictation** shows only while
 VOCO is starting or recording. **Quit VOCO** quits VOCO as its tray menu does.
@@ -86,15 +86,16 @@ status, idle included, when it is Super+X, the default, Alt+D or Alt+Shift+D.
 Each press, autorepeat ignored, calls `Action('shortcut', '')`, which toggles like any other route. It
 works in windows, full screen included, and the overview. From version 26:
 
-- It also works with a menu of the Shell's or its screenshot tool open. The words
-  wait until an app has the keyboard again, and a press that stops VOCO copies
+- From version 27 it also works with a menu of the Shell's or its screenshot tool
+  open. The words wait until an app has the keyboard again, and a press that stops VOCO copies
   them.
-- In a dialog of the Shell's it only stops, while `GetState` says `canStop`. The
+- From version 27, in a dialog of the Shell's, it only stops, while `GetState` says `canStop`. The
   dialog may ask for a password, and a dictation started there would type into
   it.
 - While VOCO is starting, recording or processing, the companion grabs the same
-  shortcut with Shift too: a press that lands during a paste finds the paste's
-  Shift down, and was lost before.
+  shortcut with Shift too: a press that lands during a paste beside a screen
+  reader, or from another keyboard of VOCO's, can find the paste's Shift down, and
+  was lost before.
 
 It does nothing on the lock screen, or while the Shell switches or moves windows.
 
@@ -180,6 +181,12 @@ with `idle` after 20 seconds:
     them. One that went down in between may have made the paste another chord,
     which types nothing, so it then calls `PasteRefused(id, "ModifierWentDown")`,
     which VOCO treats as uncertain.
+  - From version 26 it looks, just before the modifiers, whether the Shell has the
+    keyboard itself: an open menu, a dialog or the overview, or a window or
+    text being dragged. An app would get no key, so it sends none and calls
+    `PasteRefused(id, "ShellHasKeyboard")`. A text field of the Shell's, such as
+    the overview's search, Alt+F2 or a password prompt, takes the paste as an
+    app's does.
   - From version 27 it presses Insert twice while a screen reader has GNOME
     keep keys for it: `org.gnome.Orca.KeyboardMonitor` has an owner then, from
     GNOME 48 on Wayland. Orca keeps Insert, with its desktop keys, and the app
@@ -197,12 +204,6 @@ with `idle` after 20 seconds:
     Shift and calls `PasteRefused(id, "Disabled")`, which VOCO treats as
     uncertain. A window that inhibits the Shell's shortcuts gets both presses from
     Orca's laptop keys, and from GNOME 51 from either.
-  - From version 26 it looks, just before that, whether the Shell has the
-    keyboard itself: an open menu, a dialog or the overview, or a window or
-    text being dragged. An app would get no key, so it sends none and calls
-    `PasteRefused(id, "ShellHasKeyboard")`. A text field of the Shell's, such as
-    the overview's search, Alt+F2 or a password prompt, takes the paste as an
-    app's does.
   - Its metadata names no session modes, so GNOME disables it at the lock
     screen, where it can't type.
 - `modifiers`: it calls `ModifiersState(id, b)`, true when the compositor
@@ -266,7 +267,8 @@ writes a reproducible archive of these ten files, attached to each release.
   - a letter typed at 40 moments up to 39 ms after VOCO's answer never comes out
     as a capital;
   - with Alt pressed at a spread of moments after VOCO's answer, every paste
-    reported done has typed its text, and a refused one sent no key;
+    reported done has typed its text, and a refused one sent no key, but for
+    `ModifierWentDown`;
   - no key arrives from a paste with VOCO's menu, the calendar, quick settings or
     the overview open, the top bar focused or the app's text being dragged, each
     opened with the pointer where a person would; each says so, and a paste lands

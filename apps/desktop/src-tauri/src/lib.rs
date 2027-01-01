@@ -1037,7 +1037,7 @@ fn unshown_notices(app: tauri::AppHandle) -> Vec<String> {
         #[cfg(target_os = "linux")]
         SHORTCUT_UNREACHABLE if !gnome_shortcut::applies() => {
             evdev_preset().is_some_and(|preset| shortcut_unreachable(&app, preset))
-                || held_shortcut().is_some()
+                || held_shortcut(&app).is_some()
         }
         SHORTCUT_UNREACHABLE | SHORTCUT_SHARED => stop_shortcut_setup_issue(&app).is_some(),
         _ => true,
@@ -3493,9 +3493,7 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle, lost: bool) {
 
 /// Where something else holds the shortcut on X11, pressing it never reaches
 /// VOCO. Say so once per launch if that still is so 20 s later, as for a
-/// program that took the keys at login before VOCO. Not where they may be the
-/// person's own for `voco --toggle`, or the snap's entry in GNOME's keyboard
-/// shortcuts: the desktop holds those, and they work.
+/// program that took the keys at login before VOCO.
 #[cfg(target_os = "linux")]
 fn notify_held_shortcut(app: tauri::AppHandle) {
     static NOTIFIED: AtomicBool = AtomicBool::new(false);
@@ -3510,26 +3508,27 @@ fn notify_held_shortcut(app: tauri::AppHandle) {
         if seen_last_screen || tray::window_is_closed(&app) {
             return;
         }
-        let Some(refusal) = held_shortcut() else {
-            return;
-        };
-        let held_for_voco = command_binding::seen()
-            || tray::current_hotkey(&app).is_ok_and(|hotkey| gnome_shortcut::present(&hotkey));
-        if !held_for_voco && !NOTIFIED.swap(true, Ordering::SeqCst) {
-            send_notification(SHORTCUT_UNREACHABLE, &refusal);
+        if let Some(refusal) = held_shortcut(&app) {
+            if !NOTIFIED.swap(true, Ordering::SeqCst) {
+                send_notification(SHORTCUT_UNREACHABLE, &refusal);
+            }
         }
     });
 }
 
 /// What VOCO says of a shortcut that something else holds on X11, while it
-/// does. Another one chosen meanwhile works at once.
+/// does. Another one chosen meanwhile works at once. Not where the keys may be
+/// the person's own for `voco --toggle`, or the snap's entry in GNOME's keyboard
+/// shortcuts: the desktop holds those, and they work.
 #[cfg(target_os = "linux")]
-fn held_shortcut() -> Option<String> {
+fn held_shortcut(app: &tauri::AppHandle) -> Option<String> {
+    let held_for_voco = command_binding::seen()
+        || tray::current_hotkey(app).is_ok_and(|hotkey| gnome_shortcut::present(&hotkey));
     let grabbed = REGISTERED_PLUGIN_SHORTCUT
         .lock()
         .is_ok_and(|binding| binding.is_some());
     let refusal = fallback_failure().last();
-    refusal.filter(|why| !grabbed && why.starts_with(SHORTCUT_HELD))
+    refusal.filter(|why| !grabbed && !held_for_voco && why.starts_with(SHORTCUT_HELD))
 }
 
 /// Neither the companion nor a tray shows VOCO in the top bar.

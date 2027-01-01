@@ -338,7 +338,7 @@ impl Server {
     /// has for it: GTK keeps the keyboard in a child that has no type.
     fn in_the_desktop(&self, window: Window) -> Option<bool> {
         let x = &self.connection;
-        let types = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE").ok()?;
+        let types = x.intern_atom(false, WINDOW_TYPE).ok()?;
         let desktop = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE_DESKTOP").ok()?;
         let (types, desktop) = (types.reply().ok()?.atom, desktop.reply().ok()?.atom);
         let mut window = window;

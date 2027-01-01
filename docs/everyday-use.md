@@ -61,8 +61,9 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
   goes to the new window.
 - In a spreadsheet, open the cell for editing first, with F2 or a double-click.
   In a cell that is only selected, each phrase replaces the one before it.
-- You can use the keyboard while VOCO types. On GNOME with the VOCO panel and in
-  an X11 session your keys stay as you type them. Elsewhere on Wayland a letter
+- You can use the keyboard while VOCO types. On GNOME with the VOCO panel, unless
+  the Orca screen reader runs, and in an X11 session your keys stay as you type
+  them. Elsewhere on Wayland a letter
   you type just as a phrase arrives can come out as a capital, because VOCO holds
   Shift for that moment, and Super+L may
   [not lock the screen](troubleshooting.md#superl-doesnt-lock-the-screen-while-voco-types).

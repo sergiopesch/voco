@@ -71,9 +71,10 @@ export class Shortcut {
     }
 
     // Grabs accelerator, or releases the grab for null. While VOCO dictates it
-    // is grabbed with Shift too: a press that lands during a paste finds the
-    // paste's own Shift down, which made it a chord nobody held, so the app got
-    // the letter and the microphone stayed on. Only then, so that chord stays
+    // is grabbed with Shift too: a press that lands during a paste beside a screen
+    // reader, or from VOCO's own keyboard, can find the paste's Shift down, which
+    // made it a chord nobody held, so the app got the letter and the microphone
+    // stayed on. Only then, so that chord stays
     // the desktop's own the rest of the time. stoppable: a press now stops VOCO.
     hold(accelerator, dictating = false, stoppable = false) {
         const held = this._grab ? this._grab.accelerator : null;

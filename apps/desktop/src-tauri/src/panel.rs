@@ -421,9 +421,9 @@ pub(crate) fn companion_paste() -> Result<Instant, CompanionPasteError> {
 
 /// A refusal comes before any key, except that a modifier can go down just as
 /// the keys do, and the app may then have got another chord. A companion before
-/// version 27, which waited between its keys, also refuses between Shift and
-/// Insert, while another paste is in flight, and when it is disabled, by when
-/// the Insert may have gone.
+/// version 27, and beside a screen reader a later one too, waits between its
+/// keys. It also refuses there, while another paste is in flight, and when it is
+/// disabled, by when the Insert may have gone.
 fn refusal(reason: &str) -> CompanionPasteError {
     match reason {
         "Disabled" => CompanionPasteError::Uncertain(

@@ -1206,6 +1206,28 @@ try:
         wait_for(lambda: since(before)['started'] == 1, 'the last dictation to start')
         give_keyboard(GdkX11.X11Window.get_xid(icons.get_window()))
         words_wait_then_arrive(4, "the desktop's icons")
+        # A start menu opened over no window takes the keyboard without the focus, and its search field the words.
+        give_keyboard(no_window_id)
+        menu = Gtk.Window(type=Gtk.WindowType.POPUP, type_hint=Gdk.WindowTypeHint.POPUP_MENU)
+        search = Gtk.Entry()
+        menu.add(search)
+        menu.show_all()
+        search.grab_focus()
+        pump(.3)
+        seat = menu.get_display().get_default_seat()
+        assert seat.grab(menu.get_window(), Gdk.SeatCapabilities.KEYBOARD, True) == Gdk.GrabStatus.SUCCESS
+        before = toggles()
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['started'] == 1, 'a dictation into a start menu to start')
+        play('fixture playback into a start menu')
+        wait_for(lambda: quiet(.5) and words(search.get_text()), 'the words in the search field', timeout=15)
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['idle'] == 1, 'the dictation into a start menu to end', timeout=35)
+        wait_for(lambda: quiet(.5), 'the last paste to land', timeout=5)
+        assert words(search.get_text()) == expected, 'The search field got %r' % search.get_text()
+        seat.ungrab()
+        menu.destroy()
+        pump(2.5)
         # The microphone goes away while the words wait. VOCO said that they wait and that a Stop copies
         # them. Nobody stops this dictation, and the words must be copied all the same.
         notified = lambda: sum(n for event, n in counts().items() if event.startswith('desktop_notification_'))

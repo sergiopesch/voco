@@ -105,7 +105,7 @@ it never touches a service that someone else set up.
 | Microphone | Rust records through libpulse | The same, with PipeWire's PulseAudio service. With PulseAudio itself, WebKit records through an AudioWorklet |
 | Clipboard | VOCO itself on KDE Plasma, Sway and Hyprland, with `wl-copy` for what you copy and where the compositor has no data-control protocol; `xclip` through XWayland on GNOME and Cinnamon | `xclip` |
 | Paste keys | The GNOME companion while it's attached (version 17 and later); on Hyprland, Hyprland itself; in Sway, a keyboard VOCO makes in Sway; otherwise VOCO's virtual keyboard through `/dev/uinput`. The snap uses GNOME's RemoteDesktop portal | VOCO's own connection to the X server, through XTEST |
-| Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab, IBus or `voco --toggle` |
+| Shortcut | GNOME companion, passive evdev, IBus or `voco --toggle` | VOCO's key grab or `voco --toggle` |
 
 ## Paste helpers
 
@@ -182,7 +182,8 @@ screen, so it can't type there. VOCO still needs access to `/dev/uinput`, which
 setup checks, because its own keyboard types whenever the companion isn't
 attached.
 
-Each paste is Shift+Insert, sent as separate key events 12 ms apart. In Cinnamon
+Each paste is Shift+Insert. VOCO's own keyboard sends its key events 12 ms apart,
+the companion sends them at once. In Cinnamon
 on Wayland, Shift stays down until the app has read the paste, for 1 s at most.
 Spaces
 travel inside the pasted text, never at a paste's edge, because Chromium's

@@ -194,10 +194,11 @@ has sixteen cases:
   screen, as a window manager does with no window to give it to: the clip's
   words must wait there, and reach the field once it has the keyboard. So must
   those of a dictation that starts while that window has it, and of one during
-  which a window of the desktop's type gets it, as the one with the icons does.
+  which a window of the desktop's type gets it, as the one with the icons does. A
+  start menu opened over no window gets its words in its search field.
   Last, the microphone goes away while the words wait. VOCO must have said that
   they wait, and must copy them.
-- **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
+- **`layout-change`:** no VOCO input source is active, and VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it
   (`fixtures/x11-keyboard-layout.py`, which also presses the keys by their
@@ -292,7 +293,7 @@ words' place. An xclip that is late to take a selection must hold the keys back.
 With a field's own menu open and a clipboard manager running, a paste must wait
 and land once the menu closes, or type nothing and say so, and one into a start
 menu's search field, a busy one too, must land there and count as typed. Both run
-again with an xclip that reports as Fedora's does. Nor may a paste go into a menu
+again with an xclip that can't tell a read from a question for the formats. Nor may a paste go into a menu
 that GNOME opens after the copy, or the shortcut miss a press while another
 program has the keyboard. On `x11` the `browser` suite also pastes with
 Chromium's own menu open, which must type nothing and say so.

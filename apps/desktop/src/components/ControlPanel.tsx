@@ -298,6 +298,9 @@ export function ControlPanel({
   const inputCheckRequest = useRef(0);
   const checkedVoiceTest = useRef(false);
   const previousMicrophone = useRef(nativeMicrophone?.selected?.selectionToken ?? selectedDeviceId);
+  // Where the desktop shows no notifications, the popover's notice can give the
+  // error's reason too, as for a start that the lock ended.
+  const noticeSaysError = isPopover && Boolean(errorMessage && captureNotice?.includes(errorMessage));
   const desktopInput = isOnboarding ? inputReadiness ?? runtimeDiagnostics?.desktopInput : runtimeDiagnostics?.desktopInput;
   const desktopSetupError = desktopInput?.available === false ? desktopInput.detail : null;
   const setupGuide = updatesByStore ? SNAP_SETUP_GUIDE : DESKTOP_SETUP_GUIDE;
@@ -314,8 +317,9 @@ export function ControlPanel({
   // away in it, setup comes back to it, unless a microphone that failed meanwhile,
   // as at a start from the shortcut, brings back the test.
   const wordsStep = useStore(state => state.onboardingWordsStep);
+  const recordingError = useStore(state => state.error);
   const [wordsStepOpen, setWordsStepOpen] = useState(() => wordsStep !== null && testPassed
-    && !(nativeMicrophone?.error ?? (testPurpose === "words" ? null : errorMessage)));
+    && !(nativeMicrophone?.error ?? (testPurpose === "words" ? null : recordingError)));
   const setupStep = !spellingConfirmed ? 1 : wordsConfirmed ? 4 : wordsStepOpen ? 3 : 2;
   // The choice shows at once; a failed save puts the saved one back.
   const [spelling, setSpelling] = useState(() => englishSpelling(config));
@@ -947,7 +951,7 @@ export function ControlPanel({
             <button className="voco-button voco-button--ghost" onClick={keepEditing}>Keep editing</button>
           </div>
         </section> : null}
-          {errorMessage && !isOnboarding && !(testPurpose === "words" && dictationBusy) ? (
+          {errorMessage && !isOnboarding && !(testPurpose === "words" && dictationBusy) && !noticeSaysError ? (
             <section className="voco-panel__error" aria-live="polite">
               {errorMessage}
             </section>

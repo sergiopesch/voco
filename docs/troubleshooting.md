@@ -262,8 +262,9 @@ VOCO's **Shortcut** page. `Alt+D` starts VOCO there too, but with it
 
 ## Super+L doesn't lock the screen while VOCO types
 
-VOCO presses Shift for a moment with each phrase. On GNOME with the VOCO panel and
-in an X11 session no key of yours falls into that moment. After an update, sign
+VOCO presses Shift for a moment with each phrase. On GNOME with the VOCO panel,
+unless the Orca screen reader runs, and in an X11 session no key of yours falls
+into that moment. After an update, sign
 out and back in once, since GNOME keeps the panel it loaded until then.
 
 Elsewhere on Wayland, Super+L pressed just as words arrive can turn into

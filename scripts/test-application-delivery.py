@@ -106,8 +106,8 @@ GLib.timeout_add(50, grab)
 GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, Gtk.main_quit)
 Gtk.main(); print(search.get_text())
 """
-# Reports as Fedora's xclip does, which never says that it waits for request 1:
-# VOCO can't tell a read from a question for the formats there.
+# Reports as an xclip of later source without -debug does, which never says that
+# it waits for request 1: VOCO can't tell a read from a question for the formats.
 LATER_XCLIP = """#!/bin/sh
 exec 3>&2
 xclip "$@" 2>&1 >/dev/null 3>&- | sed -u '/selection request number 1$/d' >&3 3>&-
@@ -486,7 +486,7 @@ try:
         trial("A program on VOCO's display", lambda: x11_test(DISPLAY_TEST, 'locker_processes'), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('A tray of X11 icons', lambda: real_server(TRAY_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial("An app's menu is open", app_menu_open, 'VOCO_FIXTURE_PASTE_BINARY')
-        trial("An app's menu is open, with Fedora's xclip", lambda: with_later_xclip(app_menu_open), 'VOCO_FIXTURE_PASTE_BINARY')
+        trial("An app's menu is open, with a later xclip", lambda: with_later_xclip(app_menu_open), 'VOCO_FIXTURE_PASTE_BINARY')
         trial("GNOME opens a menu after the copy", lambda: real_server(SHELL_MENU_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
     if companion:
         # The calendar and notifications, as the clock opens them.

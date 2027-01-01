@@ -763,8 +763,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   search field. Once the menu has closed, or after about 3 s, a paste nobody can
   have taken is `no-mutation`, in the second case with `heldBack` `menu`, and so
   is each later one until the menu has closed. It goes out again, so doubt counts
-  as taken (`Held::maybe_taken`): a question for the formats does, as Fedora's
-  xclip can't tell it from a read, and so does a selection that another program
+  as taken (`Held::maybe_taken`): a question for the formats does where
+  xclip tells of one, since the app may be about to ask for the text, and so does
+  a selection that another program
   took before an app that isn't busy had read it. Count
   `_NET_WM_WINDOW_TYPE_MENU` as a menu only while nobody has the keyboard to
   itself: Chromium and Electron hand their menus the keys without that, while GTK
@@ -832,7 +833,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   its keymap, so from version 26 it goes by GNOME's own setting: the right Shift
   while `xkb-options` has `grp:lshift_toggle`, which makes the left one switch
   layouts, else the left one. Never put a wait between those keys, but for the
-  one beside a screen reader below.
+  one beside a screen reader above.
   Mutter's input thread takes keys that wait together before it reads the
   keyboards again; before version 27 they came 12 ms apart, and a key the person
   pressed in between got VOCO's Shift. Super+L was then Super+Shift+L: in one try
@@ -855,11 +856,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   open, and every later try looks once until the words can go out. The
   companion answers `modifiers` with `ShellHasKeyboard` then, or, to a VOCO
   without that method, with a held modifier. VOCO accepts a report only from the
-  attached Shell and only for its open request. A refusal, a companion that isn't
+  attached Shell and only for its open request. Any refusal but
+  `ModifierWentDown`, a companion that isn't
   attached, or one without a pending request, sent no Insert: `no-mutation`
   though the clipboard changed, its text pending like any other. No
-  report within 1 s, or a gesture cut short when a companion before version 27 is
-  disabled, is uncertain. GNOME disables the companion
+  report within 1 s is uncertain, and so is a gesture cut short (`Disabled`) when
+  a companion is disabled between its keys: one before version 27, or a later
+  one beside a screen reader. GNOME disables the companion
   at the lock screen, since its metadata names no session modes and
   `ScreenShield.activate()` pushes `unlock-dialog`. VOCO's origin and lock checks
   still run before the copy and before the request.
@@ -942,7 +945,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   toggles nothing and can type its letter into the app.
   It reads the
   physical keyboards' modifiers once more just before Insert, as the portal's
-  keyboard and the companion do: one that went down under its Shift would make
+  keyboard does: one that went down under its Shift would make
   the paste another chord, so Shift comes back up alone and the paste is
   `no-mutation`, its text pending. Where no keyboard is readable it asks KWin
   (below); elsewhere there is nothing to read, and a modifier that lands there
@@ -1736,6 +1739,7 @@ and the update check. [The snap](#the-snap) lists its rules.
   field and so disarms the engine: the press reached neither and typed an x. The
   listener posts fallback arbitration only when the config revision changes,
   otherwise once a second, and the main-thread closure re-checks its inputs. The
+  snap ships no engine to listen to, so on X11 it makes these passes alone
   (`shortcut_passes`). X11 refuses the grab while something else holds the keys:
   each pass asks again, and the log gets a failure once, until it changes
   (`FallbackFailure`). When keys found held, at a start or later, still are 20 s

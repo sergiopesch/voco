@@ -964,6 +964,7 @@ try:
     layout_options('[]')
     assert wait_for(left_shift, 5), 'GNOME kept the layout option'
     report['paste']['leftShiftSwitchesLayouts'] = {'pastes': len(switches), 'leftShiftGone': True}
+    def escape(): keys('key', 'Escape'); pump(.6)
     # Orca keeps Insert for itself through GNOME 48's keyboard monitor, as here,
     # and then no single Insert reaches an app, VOCO's or anybody's. With its
     # laptop keys it keeps Caps Lock instead, and a second Insert would paste
@@ -1032,6 +1033,32 @@ try:
                 assert not wrong, f'{name}, {case}: {len(wrong)} of {len(hard[case])} pastes beside a screen reader went wrong: {wrong[:3]}'
             beside_reader[name] = {'pastes': len(runs), 'requestToInsertMedianMs': round(statistics.median(run['ms'] for run in runs), 2),
                 **{case: max(run['ms'] for run in runs) for case, runs in hard.items()}}
+        # Only here do a paste's keys take two turns of the Shell's main loop, and
+        # Bounce Keys keep them over 300 ms apart. What comes between them cuts the
+        # paste short: it says why, types nothing and lets its Shift up.
+        reader_keeps(INSERT, KP_INSERT); bounce_keys(True)
+        def cut_short(text, by, reason, undo):
+            pump(.35); field.command('clear', 'cleared'); field.command('copy ' + text, 'copied')
+            request_id, started = hand_out('paste')
+            assert wait_for(lambda: field.seen('shift', started), 2), f'{reason}: the paste sent no Shift'
+            by(); outcome = report_on(request_id)
+            undo(); pump(.1)
+            assert outcome == ('PasteRefused', (request_id, reason)), (reason, outcome)
+            assert not call('Modifiers').unpack()[0] & 1, f'{reason}: a paste cut short must release its Shift'
+            assert silent_since(started) and field.text() == '', f'{reason}: a paste cut short typed {field.text()!r}'
+        def enable_again():
+            subprocess.run(['gnome-extensions','enable','voco-panel@sergiopesch.com'],check=True)
+            assert wait_for(lambda: len(attached) > before_attach, 5), 'the companion must attach again once enabled'
+        before_attach = len(attached)
+        cut_short('underaltx', lambda: mutter_keys.key(ALT_KEY, True), 'ModifiersHeld', lambda: mutter_keys.key(ALT_KEY, False))
+        cut_short('undermenux', lambda: call('MenuAfter', GLib.Variant('(u)', (0,))), 'ShellHasKeyboard', escape)
+        cut_short('disabledx', lambda: call('DisableCompanionAfter', GLib.Variant('(u)', (0,))), 'Disabled', enable_again)
+        pump(.5); field.command('clear', 'cleared'); field.command('copy busyx', 'copied')
+        first, started = hand_out('paste')
+        second, _ = hand_out('paste')
+        assert report_on(second) == ('PasteRefused', (second, 'Busy')), reports[-3:]
+        assert report_on(first)[0] == 'PasteDone' and wait_for(lambda: field.text() == 'busyx', 2), (reports[-3:], field.text())
+        bounce_keys(False)
         reader_keeps(); monitor('UnwatchKeyboard'); bus.signal_unsubscribe(heard); Gio.bus_unown_name(reader); pump(.3)
         assert measure(field, via_companion, 'afterreaderx')['inserts'] == 1, 'a paste after the screen reader must land once'
         report['paste']['besideScreenReader'] = beside_reader
@@ -1054,7 +1081,6 @@ try:
         mouse_button(True)
         for step in range(1, 9): mousemove(x + 6 * step, y + step); pump(.03)
         pump(.4)
-    def escape(): keys('key', 'Escape'); pump(.6)
     shell_has_it = {
         "VOCO's menu": (lambda: click_on(inspect()['indicator'], 3), escape),
         'the calendar': (lambda: click_on(places()['calendar']), escape),

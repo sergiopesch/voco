@@ -540,7 +540,7 @@ impl Held {
     }
 
     /// Whether somebody may have the text since its keys: a program asked for it,
-    /// or for its formats, which an xclip of later source can't tell apart, or
+    /// or for its formats where xclip tells of that, or
     /// another one took a selection before an app that isn't busy had read it.
     /// For text that goes out again if not, so unlike above, doubt counts.
     fn maybe_taken(&self) -> bool {
@@ -1507,10 +1507,12 @@ fn check_app(wayland: bool) -> Result<(), InsertionError> {
     Ok(())
 }
 
-/// Only the X server says where the keyboard is.
+/// Only the X server says where the keyboard is. An open start menu can take it
+/// while the focus stays at no window: its search field gets the keys.
 #[cfg(target_os = "linux")]
 fn no_app_has_keyboard(wayland: bool) -> Option<bool> {
-    (!wayland).then(crate::window_focus::nobody_would_see_a_paste)
+    let menu = || x11_keyboard_taken() == Some(true) && x11_menu_shows(true) == Some(true);
+    (!wayland).then(|| crate::window_focus::nobody_would_see_a_paste() && !menu())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -1957,8 +1959,9 @@ fn input_preflight_with(
         SessionKind::Wayland | SessionKind::X11OrOther => probe_keyboard(session).and_then(|()| {
             filters = read_filters(session);
             filters.check(match session {
-                // Insert goes down and up in one write (x11_keyboard.rs).
+                // Insert goes down and up at once (x11_keyboard.rs, paster.js).
                 SessionKind::X11OrOther => Duration::ZERO,
+                _ if companion_asks_for_voco() == Some(true) => Duration::ZERO,
                 _ => crate::key_filters::KEY_HELD,
             })
         }),
@@ -4005,13 +4008,9 @@ mod tests {
     fn a_paste_into_an_open_menu_goes_again_only_where_nobody_can_have_it() {
         // Whether `after` the keys somebody may have it, and whether VOCO then
         // says that it waits.
-        let paste = |later: bool, menu: bool, after: u64, what: Option<&str>| {
-            let name = format!("menu-{later}-{menu}-{after}");
-            let program = if later {
-                later_xclip(&name)
-            } else {
-                fake_xclip(&name)
-            };
+        let xclips = [fake_xclip, later_xclip, fedoras_xclip];
+        let paste = |xclip: usize, menu: bool, after: u64, what: Option<&str>| {
+            let program = xclips[xclip](&format!("menu-{xclip}-{menu}-{after}"));
             let _folder = Folder::of(&program);
             let held = x11_paste(&program, || {}).unwrap().held.unwrap();
             let mut kept = false;
@@ -4028,21 +4027,22 @@ mod tests {
             release(&program);
             (taken, kept)
         };
-        for later in [false, true] {
+        for xclip in 0..xclips.len() {
             // A plain menu takes nothing, and has closed or stays open.
-            assert_eq!(paste(later, false, 0, None), (false, false));
-            assert_eq!(paste(later, true, 0, None), (false, true));
+            assert_eq!(paste(xclip, false, 0, None), (false, false));
+            assert_eq!(paste(xclip, true, 0, None), (false, true));
             // A start menu's search field does, a busy one late.
-            assert_eq!(paste(later, true, 20, Some("serve")), (true, false));
-            assert_eq!(paste(later, true, 400, Some("serve")), (true, false));
+            assert_eq!(paste(xclip, true, 20, Some("serve")), (true, false));
+            assert_eq!(paste(xclip, true, 400, Some("serve")), (true, false));
             // Somebody copies something else: at once, and the field may have got
             // that, or the words from there; or later, from the menu.
-            assert_eq!(paste(later, true, 20, Some("clear")), (true, false));
-            assert_eq!(paste(later, true, 400, Some("clear")), (false, true));
+            assert_eq!(paste(xclip, true, 20, Some("clear")), (true, false));
+            assert_eq!(paste(xclip, true, 400, Some("clear")), (false, true));
         }
-        // Xclip of later source doesn't tell a question for the formats apart.
-        assert_eq!(paste(true, true, 30, Some("query")), (true, false));
-        assert_eq!(paste(false, true, 30, Some("query")), (false, true));
+        // Only xclip 0.13 as released tells nothing of a question for the formats.
+        for (xclip, taken) in [(0, false), (1, true), (2, true)] {
+            assert_eq!(paste(xclip, true, 30, Some("query")), (taken, !taken));
+        }
     }
 
     /// The runs of a paste whose selections another program takes before the

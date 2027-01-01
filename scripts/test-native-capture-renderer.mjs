@@ -547,7 +547,7 @@ try {
       await open('hidden');
       await page.setViewportSize({width:420,height:380});
       await page.evaluate(late=>{window.nativeHandlers.unshownNotices=()=>late;
-        window.store.getState().setCaptureNotice("Dictation stopped. VOCO listens for at most 10 minutes at a time. Start again to carry on. Dictation copied to clipboard. No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.");},late);
+        window.store.getState().setCaptureNotice("Dictation stopped. VOCO listens for at most 10 minutes at a time. Start again to carry on. Dictation copied to clipboard. No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If they don't, or you weren't in a text field, click in one and press Shift+Insert or Ctrl+V. VOCO hasn't started the next dictation, which would replace these words: press the shortcut again once they are in the app.");},late);
       await open('popover');
       const review=await page.getByText('Dictation saved in Review.',{exact:false}).boundingBox();
       assert.ok(review.y+review.height<=380,`the notice of Review ends at ${review.y+review.height} of 380`);
