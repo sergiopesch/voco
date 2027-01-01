@@ -425,6 +425,42 @@ try {
         await page.keyboard.press('Escape');
     }
     results.push({case:'microphone-list-rows-all-clickable',passed:true});
+    // On X11 a page renders while its window is still the hidden 200 px square. The heading's focus
+    // scrolled it there, and the grown window kept that: Settings opened with Hide to tray cut off.
+    const opening = () => page.evaluate(() => {
+        const content = document.querySelector('.voco-preferences__content');
+        const hide = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Hide to tray');
+        return { scrolled: content.scrollTop, hideCut: content.contains(hide) && hide.getBoundingClientRect().top < content.getBoundingClientRect().top,
+            focus: document.activeElement?.tagName + ' ' + document.activeElement?.textContent };
+    });
+    await page.setViewportSize({width:200,height:200});
+    await page.evaluate(() => window.store.getState().setSurface('hidden'));
+    await page.evaluate(() => window.store.getState().setSurface('settings'));
+    await page.getByRole('heading', {name:'Settings',exact:true}).waitFor();
+    await page.setViewportSize({width:760,height:560});
+    assert.deepEqual(await opening(), {scrolled:0,hideCut:false,focus:'H2 Settings'}, 'Settings opens at its top');
+    // Every other page starts at its own top too, from wherever the last one was left.
+    for (const name of ['Help','Settings']) {
+        await page.evaluate(() => { document.querySelector('.voco-preferences__content').scrollTop = 9999; });
+        await page.getByRole('navigation').getByRole('button', {name,exact:true}).click();
+        assert.deepEqual(await opening(), {scrolled:0,hideCut:false,focus:'H2 ' + name}, `${name} opens at its top`);
+    }
+    results.push({case:'every-settings-page-opens-at-its-top',passed:true});
+    // A maximized Settings is larger than its background picture, whose right and lower edge showed as lines.
+    await page.setViewportSize({width:1400,height:900});
+    await page.addStyleTag({content:'.voco-preferences { visibility: hidden; }'});
+    const shown = await page.screenshot({path:path.join(out,'settings-background-1400x900.png')});
+    const steps = await page.evaluate(async encoded => {
+        const picture = new Image();
+        picture.src = 'data:image/png;base64,' + encoded;
+        await picture.decode();
+        const context = Object.assign(document.createElement('canvas'), {width:picture.width,height:picture.height}).getContext('2d');
+        context.drawImage(picture, 0, 0);
+        const mean = (...box) => context.getImageData(...box).data.reduce((sum, value) => sum + value, 0) / (box[2] * box[3] * 4);
+        return { right: Math.abs(mean(1030,100,10,600) - mean(1040,100,10,600)), lower: Math.abs(mean(100,750,900,10) - mean(100,760,900,10)) };
+    }, shown.toString('base64'));
+    assert.ok(steps.right < 1 && steps.lower < 1, `The background picture's edges show: ${JSON.stringify(steps)}`);
+    results.push({case:'settings-background-has-no-edge-in-a-larger-window',passed:true,steps});
     assert.deepEqual(errors, []);
     await save('RESULTS.json', {
         passed: true,

@@ -48,8 +48,9 @@ The installer asks for your password when APT or DNF needs it, and:
    then the package's checksum. If a check fails, it installs nothing.
 4. Installs the package with APT or DNF, then checks that exactly this release
    is installed. If another program is installing software, such as an automatic
-   update, APT waits up to two minutes for it. Over the same release it installs
-   the package again, which puts back any file that is missing or damaged.
+   update, it waits for it: for up to two minutes, and in a terminal DNF waits
+   until it has finished. Over the same release it installs the package again,
+   which puts back any file that is missing or damaged.
 5. Runs `voco --check-desktop-input` to check [desktop input](#desktop-input).
 6. Runs `voco --setup-panel`, which on GNOME 46, 48, 50 and 51 turns on the
    [VOCO panel](#gnome-panel) for your account.
@@ -68,7 +69,7 @@ logo symbol.
 | 0 | VOCO is installed and desktop input works. As root, over SSH or on a text console, desktop input isn't checked. |
 | 1 | The installer stopped. It prints the reason and, when it keeps one, the path of a private log. |
 | 2 | VOCO is installed, but desktop input needs one more step. |
-| 130 or 143 | The installer was stopped: 130 by Ctrl+C, 143 by a termination signal, as `kill` sends. Run it again. |
+| 130 or 143 | The installer was stopped: 130 by Ctrl+C, 143 by a termination signal, as `kill` sends. Stopped while APT or DNF works, it says whether VOCO is installed already. Run it again. Where `sudo` lets your account run only APT or DNF, or asks for no password only for them, Ctrl+C may end just that command. |
 
 After status 2, fix the problem the installer names until
 `voco --check-desktop-input` passes. On Wayland it's usually
@@ -91,9 +92,10 @@ bash voco-install
 ```
 
 Each installer installs only its own release and carries the release key's
-fingerprint. On Ubuntu and Debian it also goes back from a newer VOCO, and says
-so before the download. The installers of 2026.0.82 and earlier can't: run
-`sudo apt remove voco` first, which keeps your settings.
+fingerprint. It also goes back from a newer VOCO, and says so before the
+download. The installers of 2026.0.82 and earlier go back without a word on
+Fedora, and can't on Ubuntu and Debian: run `sudo apt remove voco` first, which
+keeps your settings.
 
 ## Snap Store
 
@@ -442,9 +444,13 @@ The installer then says so instead of opening VOCO: quit it, and open VOCO again
 Your settings are kept. An earlier release that you
 [go back to](#install-a-specific-release) removes the settings it doesn't know,
 such as My words in 2026.0.61, and upgrading again brings them back, unless you
-reset the settings in between. If panel setup asks you to, save your work and
-sign out and back in. If you use the [Chromium extension](#chromium-extension),
-reload it as described there.
+reset the settings in between. If you use the
+[Chromium extension](#chromium-extension), reload it as described there.
+
+GNOME loads VOCO's panel when you sign in, so after an upgrade that brought a
+new one it keeps the earlier panel until the next time. The installer says so,
+and where it didn't run, VOCO does once, with **VOCO's panel was updated**. Save
+your work, then sign out and back in.
 
 ## Remove
 

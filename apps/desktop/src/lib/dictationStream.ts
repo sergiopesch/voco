@@ -5,8 +5,10 @@ import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
 /** "unread" is a deferral because no app has read the paste before, "shell" one
- * because GNOME Shell itself has the keyboard, for a menu or the like. */
-export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "loading";
+ * because GNOME Shell itself has the keyboard, for a menu or the like, and
+ * "no-app" one because no app has it on X11. "updated" comes before a failed
+ * paste's own event: the snap was updated under VOCO. */
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "no-app" | "updated" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -175,8 +177,8 @@ export class DictationStream {
   private quietSamples = 0;
   private released = false;
   // Why the words wait for an app: none has read the last paste, GNOME Shell
-  // itself has the keyboard, or no app's window has it.
-  private waitsFor: "unread" | "shell" | "no-window" | null = null;
+  // itself has the keyboard, or no app has it.
+  private waitsFor: "unread" | "shell" | "no-app" | null = null;
   // After a recognition failure, finish() types what was recognized and not
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
@@ -422,7 +424,8 @@ export class DictationStream {
         const outcome = insertionOutcome(error);
         this.quality("delivery_failed", { delivery_seq: this.activeDeliverySeq, outcome });
         const heldBack = outcome === "no-mutation" ? (error as Partial<InsertionError>).heldBack : undefined;
-        this.waitsFor = heldBack && heldBack !== "replaced" ? heldBack : null;
+        this.waitsFor = heldBack === "unread" || heldBack === "shell" || heldBack === "no-app" ? heldBack : null;
+        if ((error as Partial<InsertionError> | null)?.updated) this.onPreview("updated");
         if (outcome === "no-mutation") {
           // Nothing was typed, so the whole suffix stays pending for the next
           // hypothesis or Stop. Text that may have been typed is never replayed.
@@ -431,8 +434,7 @@ export class DictationStream {
           // Nor may it wait for more words: another quiet stretch tries again.
           this.quietSamples = 0;
           this.released = false;
-          // Having no window in front is plain to see, and often over at once.
-          this.onPreview(this.waitsFor && this.waitsFor !== "no-window" ? this.waitsFor : "deferred");
+          this.onPreview(this.waitsFor ?? "deferred");
         } else {
           this.deliveryUncertain = outcome === "uncertain";
           this.failedDeliverySeq = this.activeDeliverySeq;

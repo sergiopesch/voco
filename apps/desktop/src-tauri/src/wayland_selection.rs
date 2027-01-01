@@ -17,10 +17,12 @@
 //! types wl-copy does for the same text.
 //!
 //! The text goes with this process, so at VOCO's exit wl-copy takes it over
-//! (`end`); after a crash the last paste's words are off the clipboard. wl-copy
-//! makes every copy the person is to paste for themselves at Stop, which
-//! outlives a crash too, and the pastes' where the compositor offers neither
-//! protocol or refuses VOCO.
+//! (`end`); after a crash the last paste's words are off the clipboard. While no
+//! app has read them, Stop leaves the copy where it is and changes what it gives
+//! out (`SelectionOwners::change_text`): a busy foot or kitty pastes from the copy
+//! its keys came with, and nothing once another has its place. wl-copy makes
+//! every other copy the person is to paste for themselves, and the pastes' where
+//! the compositor offers neither protocol or refuses VOCO.
 
 use std::fs::File;
 use std::io::{self, Write};
@@ -66,10 +68,7 @@ static OFFERED: Mutex<Option<bool>> = Mutex::new(None);
 /// The latest copy, for VOCO's exit.
 enum Latest {
     None,
-    Made {
-        text: Arc<str>,
-        notes: SelectionNotes,
-    },
+    Made(SelectionNotes),
     /// VOCO ends: nothing is copied here any more.
     Ended,
 }
@@ -131,12 +130,11 @@ pub(crate) fn may_still_take(error: &io::Error) -> bool {
 }
 
 fn own_on(connect: impl FnOnce() -> io::Result<Wire>, text: &str) -> io::Result<SelectionOwners> {
-    let text: Arc<str> = text.into();
     let mut latest = lock(&LATEST);
     if matches!(*latest, Latest::Ended) {
         return Err(io::Error::other("VOCO is ending"));
     }
-    let copied = connect().and_then(|wire| copy(wire, Arc::clone(&text)));
+    let copied = connect().and_then(|wire| copy(wire, text));
     if copied
         .as_ref()
         .is_err_and(|error| error.kind() == io::ErrorKind::PermissionDenied)
@@ -144,7 +142,7 @@ fn own_on(connect: impl FnOnce() -> io::Result<Wire>, text: &str) -> io::Result<
         *lock(&OFFERED) = Some(false);
     }
     let (owners, notes) = copied?;
-    *latest = Latest::Made { text, notes };
+    *latest = Latest::Made(notes);
     Ok(owners)
 }
 
@@ -160,11 +158,11 @@ pub(crate) fn end() -> Option<(Arc<str>, Vec<Selection>)> {
             Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(2)),
         }
     };
-    let Latest::Made { text, notes } = std::mem::replace(&mut *latest, Latest::Ended) else {
+    let Latest::Made(notes) = std::mem::replace(&mut *latest, Latest::Ended) else {
         return None;
     };
     let held = notes.held();
-    (!held.is_empty()).then_some((text, held))
+    (!held.is_empty()).then(|| (notes.text(), held))
 }
 
 /// The protocol's global in the compositor `wire` leads to: its name, its
@@ -178,7 +176,7 @@ fn manager(wire: &Wire) -> Option<(u32, &'static str, u32)> {
 
 /// Sets both selections over `wire`, and leaves the connection to a thread that
 /// serves their readers.
-fn copy(mut wire: Wire, text: Arc<str>) -> io::Result<(SelectionOwners, SelectionNotes)> {
+fn copy(mut wire: Wire, text: &str) -> io::Result<(SelectionOwners, SelectionNotes)> {
     wire.list_globals()?;
     let (Some((manager, interface, version)), Some((seat, _))) =
         (manager(&wire), wire.global("wl_seat"))
@@ -200,10 +198,9 @@ fn copy(mut wire: Wire, text: Arc<str>) -> io::Result<(SelectionOwners, Selectio
         wire.send(DEVICE, set, &[Arg::Uint(source)])?;
     }
     let events = wire.settle()?;
-    let (owners, notes) = SelectionOwners::voco(SELECTIONS.map(|(selection, _)| selection));
+    let (owners, notes) = SelectionOwners::voco(SELECTIONS.map(|(selection, _)| selection), text);
     let mut server = Server {
         wire,
-        text,
         notes: notes.clone(),
         transfers: Vec::new(),
     };
@@ -214,16 +211,16 @@ fn copy(mut wire: Wire, text: Arc<str>) -> io::Result<(SelectionOwners, Selectio
     Ok((owners, notes))
 }
 
-/// One reader's pipe, and how much of the text is in it.
+/// One reader's pipe, the text it gets, and how much of that is in it.
 struct Transfer {
     source: usize,
     pipe: File,
+    text: Arc<str>,
     written: usize,
 }
 
 struct Server {
     wire: Wire,
-    text: Arc<str>,
     notes: SelectionNotes,
     transfers: Vec<Transfer>,
 }
@@ -294,6 +291,7 @@ impl Server {
                     self.transfers.push(Transfer {
                         source,
                         pipe: File::from(pipe),
+                        text: self.notes.text(),
                         written: 0,
                     });
                 }
@@ -319,12 +317,13 @@ impl Server {
     /// The read counts once all of the text is in the pipe, as an app that stops
     /// then still has it, or once the reader has closed it.
     fn write_texts(&mut self, ready: &[libc::pollfd]) {
-        let (text, notes) = (self.text.as_bytes(), &self.notes);
+        let notes = &self.notes;
         let mut ready = ready.iter();
         self.transfers.retain_mut(|read| {
             if ready.next().is_none_or(|pipe| pipe.revents == 0) {
                 return true;
             }
+            let text = read.text.as_bytes();
             let rest = &text[read.written..];
             match read.pipe.write(&rest[..rest.len().min(PIECE)]) {
                 Ok(written) if read.written + written < text.len() => {
@@ -437,7 +436,7 @@ mod tests {
 
     fn copied(text: &str) -> (SelectionOwners, mpsc::Sender<Ask>, StandIn) {
         let (wire, ask, served) = compositor(vec![SEAT_GLOBAL, EXT]);
-        let (owners, _) = copy(wire, text.into()).unwrap();
+        let (owners, _) = copy(wire, text).unwrap();
         (owners, ask, served)
     }
 
@@ -521,6 +520,32 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_gives_out_a_changed_text_as_the_same_copy() {
+        let text = "word ".repeat(20_000);
+        let (owners, ask, served) = copied(&text);
+        let mut early = read(&ask, Selection::Primary);
+        let mut first = [0; 5];
+        early.read_exact(&mut first).unwrap();
+        let both = [Selection::Clipboard, Selection::Primary];
+        assert_eq!(owners.change_text("the words, and more"), both);
+        for selection in both {
+            assert_eq!(all_of(read(&ask, selection)), "the words, and more");
+        }
+        // Who had begun to read gets the rest of what was there then.
+        assert!(all_of(early) == text[first.len()..]);
+        assert!(!owners.lost_a_selection());
+
+        ask.send(Ask::Copy(Selection::Clipboard)).unwrap();
+        until("lost", || owners.lost_a_selection());
+        assert_eq!(owners.change_text("more yet"), [Selection::Primary]);
+        assert_eq!(all_of(read(&ask, Selection::Primary)), "more yet");
+        // Each selection was set once: another copy would offer its types again.
+        drop(ask);
+        let types = served.join().unwrap();
+        assert_eq!(types, [TYPES.map(str::to_owned), TYPES.map(str::to_owned)]);
+    }
+
+    #[test]
     fn a_reader_that_goes_away_early_ends_only_its_own_read() {
         let (owners, ask, served) = copied(&"word ".repeat(20_000));
         drop(read(&ask, Selection::Clipboard));
@@ -557,7 +582,7 @@ mod tests {
             wire.list_globals().unwrap();
             assert_eq!(manager(&wire), chosen);
             if chosen.is_none() {
-                assert!(copy(wire, "words".into()).is_err());
+                assert!(copy(wire, "words").is_err());
             } else {
                 drop(wire);
             }
@@ -575,7 +600,7 @@ mod tests {
                 }
             }
         });
-        let refused = copy(wire, "words".into()).err().unwrap();
+        let refused = copy(wire, "words").err().unwrap();
         assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
         served.join().unwrap();
     }
@@ -586,7 +611,7 @@ mod tests {
         let (mut wire, served) =
             stand_in::compositor(vec![SEAT_GLOBAL, EXT], move |_| asleep.recv().ok());
         wire.answer_within(Duration::from_millis(30)).unwrap();
-        let late = copy(wire, "words".into()).err().unwrap();
+        let late = copy(wire, "words").err().unwrap();
         assert!(may_still_take(&late), "{late:?}");
         assert!(!may_still_take(&invalid("no such protocol")));
         drop(wake);
@@ -635,8 +660,9 @@ mod tests {
         let owners = own_on(|| Ok(wire), "the last words").unwrap();
         ask.send(Ask::Copy(Selection::Primary)).unwrap();
         until("lost", || owners.lost_a_selection());
+        owners.change_text("the last words, and more");
         let (text, held) = end().unwrap();
-        assert_eq!(&*text, "the last words");
+        assert_eq!(&*text, "the last words, and more");
         assert_eq!(held, [Selection::Clipboard]);
         // A paste still on its way copies with wl-copy from then on.
         assert!(own_on(|| panic!("connected again"), "more").is_err());

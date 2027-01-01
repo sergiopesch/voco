@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "@/store/useStore";
 import { isDictationActive } from "@/lib/activityMode";
 import { errorMessage } from "@/lib/dictationRecovery";
-import { microphoneAccess, showNotification } from "@/lib/tauri";
+import { microphoneAccess, showNotification, type MicrophoneAccess } from "@/lib/tauri";
 import {
   defaultNativeSource,
   defaultSourceStep,
@@ -36,12 +36,12 @@ export interface NativeMicrophoneControls {
 }
 
 /** Why a list has no default microphone, or couldn't be read (null), where the
- * snap's microphone permission is the reason: without it the list is empty,
- * however many are connected. */
-async function refusedPermission(list: NativeCaptureSourceList | null): Promise<string | null> {
+ * snap's microphone permission is the reason, or snapd, which alone knows of it
+ * and doesn't answer: the list is then empty, however many are connected. */
+async function hiddenBecause(list: NativeCaptureSourceList | null): Promise<MicrophoneAccess | null> {
   if (defaultNativeSource(list)) return null;
   const access = await microphoneAccess().catch(() => null);
-  return access?.allowed === false ? access.detail ?? null : null;
+  return access?.detail ? access : null;
 }
 
 /** How long a start waits for a default microphone that has just gone, asking
@@ -86,7 +86,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       const list = listSources();
       await list.catch(() => {});
       const since = noDefaultSince.current;
-      if (since === null || performance.now() - since >= DEFAULT_WAIT_MS || await refusedPermission(null)) return list;
+      if (since === null || performance.now() - since >= DEFAULT_WAIT_MS || (await hiddenBecause(null))?.allowed === false) return list;
       await new Promise((resolve) => setTimeout(resolve, DEFAULT_GAP_MS));
       if (givenUp()) return list;
     }
@@ -102,12 +102,12 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     setBusy(true);
     try {
       const next = await listSources();
-      const refused = await refusedPermission(next);
+      const hidden = await hiddenBecause(next);
       if (!mounted.current || request.current !== id) return;
       setSources(next);
       // A chosen microphone isn't gone, and is still the choice once the
-      // permission is back.
-      if (refused) return setError(refused);
+      // permission, or snapd, is back.
+      if (hidden) return setError(hidden.detail!);
       const { nativeCaptureSource: previous, nativeCaptureSourceChosen: wasChosen } = useStore.getState();
       const gone = previous && !next.sources.some((source) => source.selectionToken === previous.selectionToken);
       if (gone && wasChosen) {
@@ -190,9 +190,9 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       const held = useStore.getState().nativeCaptureSource;
       const step = defaultSourceStep(next, held);
       if (step.kind === "unavailable") {
-        const refused = await refusedPermission(next);
+        const hidden = await hiddenBecause(next);
         assertCurrent();
-        throw new Error(refused ?? "No default microphone is available. Connect a microphone or choose one in Microphone settings.");
+        throw new Error(hidden?.detail ?? "No default microphone is available. Connect a microphone or choose one in Microphone settings.");
       }
       if (step.kind === "keep") {
         // Only "System default" chosen over a picked microphone changes anything here.

@@ -253,6 +253,7 @@ chown -R tester: /home/tester; systemctl disable gdm3 lightdm sddm 2>/dev/null; 
 systemctl disable --now unattended-upgrades apt-daily.timer apt-daily-upgrade.timer packagekit dnf-makecache.timer 2>/dev/null
 rm -f /etc/xdg/autostart/{{update-notifier,org.gnome.Software,gnome-initial-setup-first-login,gnome-initial-setup-copy-worker,ubuntu-advantage-notification,org.gnome.DejaDup.Monitor}}*.desktop
 mkdir -p /etc/systemd/coredump.conf.d; printf '[Coredump]\\nProcessSizeMax=8G\\nExternalSizeMax=8G\\n' > /etc/systemd/coredump.conf.d/lab.conf
+find /usr -xdev -type f -name gnome-initial-setup -exec chmod a-x {{}} + 2>/dev/null   # Ubuntu 26.04 opens its welcome window at each sign-in whatever the files above say, and it takes the keyboard
 systemctl disable --now apport 2>/dev/null; true""", timeout=200)
     sh("""mkdir -p ~/.config; echo yes > ~/.config/gnome-initial-setup-done
 g() { dbus-run-session gsettings set "$@"; }

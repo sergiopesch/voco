@@ -331,6 +331,9 @@ try:
     remote = RemoteInput()
     report['remoteDesktopInput'] = True
     mousemove, click, keys = remote.move, remote.click, remote.keys
+    if suite == 'bridge':
+        native_bridge(); report['passed'] = True
+        sys.exit()  # finally still writes the results and stops the Shell
     def styled(data, name):
         return [actor for actor in data['actors'] if name in (actor.get('style') or '').split()]
     def anchors(data):
@@ -338,6 +341,24 @@ try:
         row = data['rightBox']; own = next(index for index, child in enumerate(row) if child['voco'])
         return [actor['x'] for actor in styled(data, 'voco-panel-icon')] + \
             [child['x'] for child in row[own + 1:] if child['visible']]
+    def bar_contrast(name):
+        """The least contrast of a listening bar with the pill beside it, in a screenshot of the top bar."""
+        gi.require_version('GdkPixbuf','2.0')
+        from gi.repository import GdkPixbuf
+        image = GdkPixbuf.Pixbuf.new_from_file(str(evidence / f'panel-{name}.png'))
+        pixels, stride, channels = image.get_pixels(), image.get_rowstride(), image.get_n_channels()
+        def luminance(x, y):
+            offset = int(y) * stride + int(x) * channels
+            linear = [value / 12.92 if value <= .04045 else ((value + .055) / 1.055) ** 2.4
+                      for value in (byte / 255 for byte in pixels[offset:offset + 3])]
+            return .2126 * linear[0] + .7152 * linear[1] + .0722 * linear[2] + .05
+        bars = styled(inspect(), 'voco-panel-bar'); assert len(bars) == 7, bars
+        found = []
+        for bar in bars:
+            middle = bar['y'] + bar['height'] / 2
+            drawn, beside = luminance(bar['x'], middle), luminance(bar['x'] - 1, middle)
+            found.append(max(drawn, beside) / min(drawn, beside))
+        return round(min(found), 2)
     frames = []
     sequence = ['idle','starting','recording','processing','recovery','idle','attention']
     for i,status in enumerate(sequence):
@@ -371,8 +392,8 @@ try:
         assert all(abs(value - expected) < .5 for value, expected in zip(inset, (3, 3, 6, 6))), {'pill': pill, 'indicator': a}
         assert ('voco-panel-active' in pill['style'].split()) == (status != 'idle'), pill
         if status not in ('idle','recovery'):
-            content = [actor for actor in data['actors'] if actor['visible'] and
-                       actor.get('style') in ('voco-panel-status', 'voco-panel-wave')]
+            content = [actor for actor in styled(data, 'voco-panel-status') + styled(data, 'voco-panel-wave')
+                       if actor['visible']]
             # The meter opens on the microphone's left. Its content keeps the
             # glyph's margin from the pill edge, 11px padding plus the glyph's
             # 4px transparent side, and sits 4px from the icon.
@@ -488,6 +509,13 @@ try:
              any(abs(value - fixed) > .5 for value, fixed in zip(frame[1], reference))]
     assert not moved, {'reference': reference, 'moved': moved[:5]}
     report['fixedMicrophone'] = {'frames': len(frames), 'anchors': reference}
+    # The bars show on a dark top bar and on a light one, as GNOME Classic's is.
+    for scheme in ('default', 'prefer-light'):
+        subprocess.run(['gsettings','set','org.gnome.desktop.interface','color-scheme',scheme],check=True)
+        pump(.5); screenshot('color-scheme-'+scheme)
+        report.setdefault('barContrast', {})[scheme] = bar_contrast('color-scheme-'+scheme)
+    assert min(report['barContrast'].values()) >= 3, report['barContrast']
+    subprocess.run(['gsettings','reset','org.gnome.desktop.interface','color-scheme'],check=True); pump(.5)
     subprocess.run(['gsettings','set','org.gnome.desktop.interface','gtk-theme','HighContrast'],check=True)
     pump(.5); screenshot('high-contrast')
     fail_next.append(True)

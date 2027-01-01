@@ -49,11 +49,13 @@ export async function loginStartByHand(): Promise<LoginStartByHand | null> {
 
 export interface MicrophoneAccess {
   allowed: boolean;
-  /** What to do about it, when not allowed. */
+  /** What to do about it, when not allowed; else why a microphone may be
+   * missing or fail all the same. */
   detail?: string;
 }
 
-/** Refused only in the snap, until its audio-record plug is connected. */
+/** Refused only in the snap, until its audio-record plug is connected. While
+ * snapd doesn't answer nothing is refused, and `detail` says so. */
 export async function microphoneAccess(): Promise<MicrophoneAccess> {
   return invoke<MicrophoneAccess>("microphone_access");
 }
@@ -160,8 +162,10 @@ export interface InsertionError {
   clipboardChanged: boolean;
   /** Why VOCO sent no keys though it could have; "unread" while no app has
    * read the paste before, "shell" while GNOME Shell has the keyboard, and
-   * "no-window" while no app's window has it on X11. */
-  heldBack?: "replaced" | "unread" | "shell" | "no-window";
+   * "no-app" while no app has it on X11. */
+  heldBack?: "replaced" | "unread" | "shell" | "no-app";
+  /** The snap was updated under this VOCO, and only a restart helps. */
+  updated?: boolean;
 }
 
 export interface DesktopPasteMetrics {

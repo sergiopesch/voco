@@ -8,7 +8,7 @@
 //! included: once the prompt is up, the system owns what happens.
 
 use crate::update_download::{self, Cancel, DownloadError, Progress};
-use crate::update_verify::{self, package_kind, PackageKind, VerifyError, Version};
+use crate::update_verify::{self, PackageKind, VerifyError, Version};
 use serde::Serialize;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
@@ -347,14 +347,14 @@ pub struct Availability {
 }
 
 /// Whether Settings offers Install update on this installation. Off the GTK
-/// main thread: `package_kind` can ask two package databases.
+/// main thread: `of_this_system` can ask two package databases.
 #[tauri::command(async)]
 pub fn update_install_availability() -> Availability {
     let executable = std::env::current_exe().ok();
     let reason = unavailable_reason(
         crate::confinement::is_snap(),
         executable.as_deref(),
-        package_kind(),
+        PackageKind::of_this_system(),
     );
     Availability {
         available: reason.is_none(),
@@ -363,13 +363,13 @@ pub fn update_install_availability() -> Availability {
 }
 
 /// Start installing `version`; events report the rest. It runs on the GTK main
-/// thread, as `cancel_update_install` does, although `package_kind` can ask two
-/// package databases: off it, a Cancel chosen right after could be answered
+/// thread, as `cancel_update_install` does, although `of_this_system` can ask
+/// two package databases: off it, a Cancel chosen right after could be answered
 /// before the install began, and be lost.
 #[tauri::command]
 pub fn install_update(app: tauri::AppHandle, version: String) -> Result<(), String> {
     let executable = std::env::current_exe().ok();
-    let kind = package_kind();
+    let kind = PackageKind::of_this_system();
     if let Some(reason) =
         unavailable_reason(crate::confinement::is_snap(), executable.as_deref(), kind)
     {
@@ -1334,7 +1334,7 @@ mod tests {
         let state = PathBuf::from(std::env::var("VOCO_UPDATE_E2E_FOLDER").unwrap());
         let folder = update_download::folder(&state).unwrap();
         update_download::clear(&folder).unwrap();
-        let kind = package_kind().expect("APT or DNF");
+        let kind = PackageKind::of_this_system().expect("APT or DNF");
         let mut stages = Vec::new();
         let mut last = None;
         let result = download_and_verify(

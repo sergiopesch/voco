@@ -318,6 +318,17 @@ fn repeat_delay() -> Option<Duration> {
     repeat().map(|repeat| repeat.delay)
 }
 
+/// When a held chord's first repeat after the last press is no longer due:
+/// until then a typing session has to say whether its modifier stayed down
+/// (portal_keys.rs). None after any other call, which needs no such word, and
+/// where the keyboard doesn't repeat.
+pub fn first_repeat_over() -> Option<Instant> {
+    let Presses::Pressed { at, .. } = *presses() else {
+        return None;
+    };
+    repeat().map(|repeat| at + repeat.delay.max(repeat.interval) + REPEAT_MARGIN)
+}
+
 /// The snap holds its shortcut this way on GNOME Wayland.
 pub fn applies() -> bool {
     crate::portal_keys::applies()
@@ -1438,6 +1449,70 @@ mod tests {
                 assert_eq!(toggles.try_iter().count(), 1, "the press alone");
             })
             .unwrap();
+        *presses() = Presses::Idle;
+    }
+
+    #[test]
+    fn a_press_to_stop_held_past_the_repeat_delay_starts_no_other_dictation() {
+        let _in_use = REPEAT_IN_USE
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        let _typing = crate::portal_keys::TYPING_IN_USE
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        const SUPER: u32 = 0x40;
+        set_repeat(repeat_after(500));
+        *presses() = Presses::Idle;
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        let (ours, _gnomes) = std::os::unix::net::UnixStream::pair().unwrap();
+        let keyboard = std::sync::Arc::new(crate::portal_eis::Eis::connect(ours.into()).unwrap());
+        keyboard.report_for_test(0);
+        crate::portal_keys::dictate_with_for_test(keyboard.clone());
+        keyboard.report_for_test(SUPER);
+        let stopped = Instant::now();
+        assert_eq!(note_bus_call(|_| {}), Call::Press);
+        // Nothing was said, so the dictation ends under the held chord, and
+        // one repeat comes before the chord is let go.
+        crate::portal_keys::note_dictating(false);
+        wait(450);
+        assert_eq!(
+            note_bus_call(|_| panic!("it started another dictation")),
+            Call::Repeat,
+            "{} ms after the press",
+            stopped.elapsed().as_millis()
+        );
+        // A chord that is up keeps nothing open.
+        let closed = || !crate::portal_keys::has_keyboard();
+        keyboard.report_for_test(0);
+        while !closed() {
+            assert!(stopped.elapsed() < Duration::from_secs(5));
+            wait(5);
+        }
+
+        // Nor does one held on once its first repeat's time is over.
+        *presses() = Presses::Idle;
+        crate::portal_keys::dictate_with_for_test(keyboard.clone());
+        keyboard.report_for_test(SUPER);
+        assert_eq!(note_bus_call(|_| {}), Call::Press);
+        crate::portal_keys::note_dictating(false);
+        assert!(!closed());
+        wait(650);
+        assert!(closed());
+
+        // An ordinary press came up before the dictation ended, and a lock or
+        // Quit waits for no chord.
+        for (held, end) in [
+            (0, (|| crate::portal_keys::note_dictating(false)) as fn()),
+            (SUPER, crate::portal_keys::end),
+        ] {
+            *presses() = Presses::Idle;
+            crate::portal_keys::dictate_with_for_test(keyboard.clone());
+            assert_eq!(note_bus_call(|_| {}), Call::Press);
+            keyboard.report_for_test(held);
+            end();
+            assert!(closed());
+        }
+        crate::portal_keys::note_dictating(false);
         *presses() = Presses::Idle;
     }
 

@@ -107,8 +107,9 @@ WebKitGTK supports it, a backdrop blur of 18 px on the settings sidebar and 14 p
 elsewhere. The blur samples VOCO's own window, not the desktop behind it, and
 isn't drawn on a computer without a graphics card (`graphics.rs`). Behind
 the glass, `apps/desktop/public/textures/settings-studio.webp` (1040 × 760) fills
-Settings and `microphone-mesh.webp` the other windows. Their sources and prompts
-are in `assets/brand-sources/`.
+Settings, and a larger window goes on in the colour of its dark edges;
+`microphone-mesh.webp` fills the other windows. Their sources and prompts are in
+`assets/brand-sources/`.
 
 ## Motion and accessibility
 
@@ -144,13 +145,12 @@ shortcut, and one cue:
 
 The popover never opens during a dictation. The main button is Hide to tray,
 and the footer holds the microphone, which opens microphone settings, and
-Help, with Review beside it while Review holds something. Escape hides the
-popover.
+Help. Escape hides the popover.
 
-**Settings** is 1040 × 760 and at least 760 × 560. Its sidebar has two groups:
-Settings and Shortcut, then Updates and Help. The microphone controls are on the
-Settings page. Hide to tray sits at the top right, with Back to setup beside it
-until setup is complete.
+**Settings** is 1040 × 760 and at least 760 × 560, or four fifths of the screen
+where that is less. Its sidebar has two groups: Settings and Shortcut, then
+Updates and Help. The microphone controls are on the Settings page. Hide to tray
+sits at the top right, with Back to setup beside it until setup is complete.
 
 **Setup** opens with "Which English do you write?": two flag cards, British
 English preselected, a sample sentence in the chosen spelling, and Continue.
@@ -169,8 +169,9 @@ saying so and its fix come before the shortcut. When desktop input needs work,
 shows Done. When a dictation fails before Done, the voice test comes back with
 the reason, Test again and Change microphone. When Done can't save, the reason
 stands above it. Four short marks beside Setup show the step, the current
-one longest. Hide to tray sits at the top right, with Review beside it while
-Review holds something. Each later phase moves keyboard focus to its main action.
+one longest. Hide to tray sits at the top right. Each later phase moves keyboard
+focus to its main action. Put away and opened again, setup comes back to the step
+it was at.
 
 While text waits in Review, a ghost **Review** button sits at the top right of
 each of these: beside the popover's Settings button, or beside Hide to tray. The
@@ -189,6 +190,8 @@ the microphone with a badge at its lower right: `ready.png` has a green check in
 shield, `processing.png` an amber hourglass in a diamond and `not-ready.png` an
 amber exclamation mark in a triangle. While VOCO listens, the icon is five silver
 level bars instead, redrawn every 90 ms from 64 frames the app draws at launch.
+A 2 px graphite edge (`#181b21`) round the bars shows them on a light panel and
+disappears on a dark one: at every size from 16 px, each bar reaches 3:1 on both.
 
 | Status line, after "VOCO — " | Icon | Label |
 | --- | --- | --- |
@@ -214,7 +217,8 @@ highlight, tinted `rgba(190, 198, 208, 0.14)` whenever VOCO isn't idle. The
 
 - From the moment the microphone starts until the text is ready, seven 2 × 14 px
   bars in `#dfe3e9` open on its left over 220 ms, in whole pixels, and only if
-  the top bar has room beside the clock.
+  the top bar has room beside the clock. On a light top bar, such as GNOME
+  Classic's, they are `#181b21`.
 - Listening bars follow the measured level, rising in 45 ms and falling in
   100 ms. While VOCO processes they rest at 35% height and pulse over 700 ms.
 - In the same place, the pill reads Starting VOCO while VOCO initializes,
@@ -231,9 +235,13 @@ something to stop, Stop dictation.
 `scripts/lib/install-brand.json` holds the installer's look: the card's graphite
 `17,19,24`; the microphone; the four-glyph, five-row wordmark with its ten-step
 satin gradient from `244,246,249` to `143,150,161`; the shine, sweep and text
-colours; the progress palette (silver `199,204,212`, muted `122,128,138`,
-complete `165,217,178` and active `239,206,131`); and the easing as 21 steps of
+colours; the progress palette (muted `122,128,138`, complete `58,148,92` and
+active `178,118,20`); and the easing as 21 steps of
 `cubic-bezier(.2, .8, .2, 1)`.
+
+The progress lines are on the terminal's own background, which may be white as
+well as black, so each of their colours has at least 3:1 on both, and everything
+else there has the terminal's own colour.
 
 `scripts/generate-installer-art.py` draws the microphone from
 `assets/voco-symbol.png`, once for each way a terminal can show it. ffmpeg
@@ -265,7 +273,9 @@ Before it draws the card, the installer asks the terminal whether it shows
 images through the kitty graphics protocol, and how big its cells are. It reads
 the answers from `/dev/tty` with echo off and gives the terminal its settings
 back. It stops at the answer to DA1, which terminals send last, or after
-200 ms. It only asks from the foreground, and never over SSH or inside tmux or
+200 ms. Then echo stays off until it has taken a late answer, before APT or DNF
+starts and before the installer ends, so that none of it is typed into a prompt
+or the shell. It only asks from the foreground, and never over SSH or inside tmux or
 screen, which answer for the terminal themselves.
 
 | The terminal | The microphone |

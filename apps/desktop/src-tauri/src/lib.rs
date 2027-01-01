@@ -213,6 +213,17 @@ fn xdg_state_home() -> std::path::PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
+/// The snap's is in the folder its revisions share, where a process the snap was
+/// updated under can still write.
+fn open_crash_journal() -> Result<(), String> {
+    let state_home = xdg_state_home();
+    match confinement::shared_folder() {
+        // A VOCO before this one kept it in its own revision's folder.
+        Some(shared) => crash_recovery::initialize(&shared, Some(&state_home)),
+        None => crash_recovery::initialize(&state_home, None),
+    }
+}
+
 fn hotkey_trace_path() -> std::path::PathBuf {
     xdg_state_home().join("voco").join("hotkey-trace.jsonl")
 }
@@ -1271,6 +1282,7 @@ async fn paste_desktop_text(
         message: "Input task interrupted; review retained text before retrying.".into(),
         clipboard_changed: true,
         held_back: None,
+        updated: false,
     })?
 }
 
@@ -1291,6 +1303,7 @@ async fn copy_desktop_text(
         message: "Copy task interrupted; check the clipboard before pasting.".into(),
         clipboard_changed: true,
         held_back: None,
+        updated: false,
     })?
 }
 
@@ -1491,6 +1504,8 @@ fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), 
             .hide()
             .map_err(|e| format!("Failed to hide VOCO window: {e}"));
     }
+    #[cfg(target_os = "linux")]
+    pointer_region::conceal(window)?;
     window
         .set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
             HIDDEN_WINDOW_SIZE,
@@ -3319,15 +3334,27 @@ fn tray_starts_dictation() -> bool {
 /// Without the companion or anything that shows tray icons, which stock Debian
 /// and Fedora GNOME both lack, VOCO has nothing in the top bar. After the
 /// panel's usual attach time, say so once and how to add one, unless setup's
-/// last screen has just said it.
+/// last screen has just said it. With a companion, say that its update waits.
 #[cfg(target_os = "linux")]
-fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
+fn notify_top_bar_needs(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
         let seen_last_screen = setup_window::wait();
         // "VOCO stopped working" has said all that helps: this names what to do
-        // in a window that no longer opens, and comes with the next start.
-        if tray::window_is_closed(&app) || !top_bar_is_empty() {
+        // in a window that no longer opens, and comes with the next start. So
+        // does the panel's update, which isn't noted as said yet.
+        if tray::window_is_closed(&app) {
+            return;
+        }
+        if panel::is_attached() {
+            if panel_setup::panel_update_is_news(&panel_setup::cached_check()) && !seen_last_screen
+            {
+                let (summary, body) = panel_setup::PANEL_UPDATE_WAITS;
+                send_notification(summary, body);
+            }
+            return;
+        }
+        if !top_bar_is_empty() {
             return;
         }
         let status = panel_setup::cached_check();
@@ -3503,7 +3530,7 @@ pub fn run() -> Result<(), String> {
     // After all that can end the start: what it moves to Review, only a start
     // that goes on can say. Recovery is optional: an unusable journal must not
     // block dictation.
-    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
+    if let Err(error) = open_crash_journal() {
         warn!("Crash recovery is unavailable: {error}");
     }
 
@@ -3753,7 +3780,7 @@ pub fn run() -> Result<(), String> {
                 ensure_evdev_hotkey_listener(&app_handle);
             }
             #[cfg(target_os = "linux")]
-            notify_missing_top_bar_presence(app_handle.clone());
+            notify_top_bar_needs(app_handle.clone());
 
             // The renderer, the model thread and the companion all assume the
             // tray state exists, so a VOCO without it stops here.
@@ -3812,6 +3839,20 @@ pub fn run() -> Result<(), String> {
 mod tests {
     use super::*;
     use config::PatchField;
+
+    #[test]
+    fn every_clean_exit_hands_over_the_copy_voco_holds() {
+        let (code, _) = include_str!("lib.rs").split_once("\nmod tests {").unwrap();
+        let exits: Vec<_> = code.split("crash_recovery::clean_exit();").collect();
+        // A signal, and the event loop's end, which Quit and an update bring.
+        assert_eq!(exits.len(), 3);
+        for exit in &exits[1..] {
+            let (before, _) = exit
+                .split_once("confinement::end_clipboard_helpers();")
+                .unwrap();
+            assert!(before.contains("insertion::hand_over_copy();"));
+        }
+    }
 
     #[test]
     fn the_shortcut_under_vocos_shift_is_the_same_chord_with_shift() {
@@ -3918,6 +3959,51 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_updated_snap_marks_failed_pastes_and_keeps_words_in_its_shared_folder() {
+        // A child, since what snapd says is in a process's environment.
+        if std::env::var_os("VOCO_UPDATED_SNAP_FIXTURE").is_some() {
+            open_crash_journal().unwrap();
+            // Refused before it asks the desktop for anything.
+            let failed = insertion::correlated_desktop_paste("", None).unwrap_err();
+            println!("{}", serde_json::to_string(&failed).unwrap());
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("voco-updated-snap-{}", std::process::id()));
+        let [snap, common, state] = ["17", "common", "state"].map(|folder| root.join(folder));
+        std::fs::create_dir_all(&snap).unwrap();
+        std::os::unix::fs::symlink("18", root.join("current")).unwrap();
+        // What a VOCO up to 2026.0.82 left in its revision's folder.
+        let [shared, earlier] =
+            [&common, &state].map(|home| home.join("voco/crash-recovery/recovered.json"));
+        std::fs::create_dir_all(earlier.parent().unwrap()).unwrap();
+        let entry =
+            r#"[{"id":"11111111-1111-1111-1111-111111111111","text":"Kept","createdAt":1}]"#;
+        std::fs::write(&earlier, entry).unwrap();
+        let start = |snap_name: &str| {
+            let mut voco = std::process::Command::new(std::env::current_exe().unwrap());
+            voco.args(["--exact", "--nocapture"])
+                .arg("tests::an_updated_snap_marks_failed_pastes_and_keeps_words_in_its_shared_folder")
+                .env("VOCO_UPDATED_SNAP_FIXTURE", "1")
+                .env("SNAP_NAME", snap_name)
+                .env("SNAP", &snap)
+                .env("SNAP_USER_COMMON", &common)
+                .env("XDG_STATE_HOME", &state);
+            let output = voco.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        // A package has another snap's variables where that snap's terminal
+        // started it.
+        assert!(!start("another").contains(r#""updated""#));
+        assert!(earlier.exists() && !common.exists());
+        assert!(start("voco").contains(r#""updated":true"#));
+        assert!(!earlier.exists());
+        assert!(std::fs::read_to_string(shared).unwrap().contains("Kept"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_reloaded_window_names_review_when_the_dictation_is_there() {
         assert!(window_restarted_notice(true).contains("Open VOCO and choose Review"));
@@ -3933,7 +4019,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let root = std::env::temp_dir().join(format!("voco-closed-window-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        crash_recovery::initialize(&root).unwrap();
+        crash_recovery::initialize(&root, None).unwrap();
         assert!(!window_closed_notice().contains("Review"));
         block_on(crash_recovery::begin_crash_journal(ID.into(), 0)).unwrap();
         let heard = crash_recovery::update_crash_journal(ID.into(), 0, 1, "Not typed yet".into());

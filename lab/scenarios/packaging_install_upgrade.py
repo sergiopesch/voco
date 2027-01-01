@@ -1,7 +1,7 @@
-"""The installer over what is already there: an upgrade from 2026.0.81 while VOCO runs, and while it dictates; the
-terminal closed in the middle of an upgrade and the installer run again; an install whose program file is gone; and the
-installer of an earlier release over a newer VOCO. Needs "package": "none"; runs after packaging_install_journey, which
-leaves VOCO installed and set up."""
+"""The installer over what is already there: an upgrade from 2026.0.81 while VOCO runs, in the session, over SSH and as
+root, and while it dictates; the terminal closed in the middle of an upgrade and the installer run again; a package
+script that fails once; an install whose program file is gone; and the installer of an earlier release over a newer VOCO.
+Runs well after packaging_install_journey, which leaves VOCO installed and set up."""
 import time
 import vmlib as L
 from scenarios import packaging_common as C
@@ -30,7 +30,7 @@ def upgrade_running():
     L.check(f"upgrade while VOCO runs: {C.RELEASED} is installed and the package manager in order", C.installed() and C.health("upgrade while VOCO runs"), C.state()); C.stray("upgrade while VOCO runs")
     old = "(deleted)" in after or after.split(" ")[:1] == before.split(" ")[:1]
     L.note("upgrade while VOCO runs: the VOCO process before and after", f"before: {before}\nafter:  {after}\ninstaller's last words: {r.tail(420)!r}")
-    L.check("upgrade while VOCO runs: the new release runs afterwards, or the installer says to restart VOCO", (not old) or r.has(r"(?i)restart VOCO|quit VOCO|sign out|still running|running the (earlier|previous|old)"),
+    L.check("upgrade while VOCO runs: the new release runs afterwards, or the installer says to restart VOCO", (not old) or r.has(r"The previous VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again"),
             f"the process from before the upgrade still runs ({after}); the installer ended with: {r.tail(420)!r}")
     L.check("upgrade while VOCO runs: the last words don't send a person who is set up back through setup", not r.has(r"choose your English"), r.tail(300))
     L.q.shot("upgrade-running-after"); L.log("VOCO shows\n" + L.names())
@@ -41,6 +41,15 @@ def upgrade_running():
     L.check("upgrade while VOCO runs: once VOCO is quit and opened again the new release runs", bool(new) and "(deleted)" not in new and C.installed(), new)
     L.canary("with the new release, VOCO quit and opened again, no new sign-in")
     L.me("voco --version; voco --check-panel 2>&1 | tail -2", quiet=False)
+
+
+def upgrade_elsewhere():
+    """The same over SSH and as root, where the installer can't see the desktop: it must still name the VOCO that runs on."""
+    for how, name in (("ssh", "over SSH"), ("root", "as root")):
+        if not to_earlier(): return
+        before = running(); r = C.installer(f"upgrade {name} while VOCO runs", timeout=700, how=how, quiet=True); after = running()
+        L.check(f"upgrade {name} while VOCO runs: exit status 0 and the release installed", r.status == 0 and C.installed(), f"status={r.status} {C.state()!r}\n{r.tail(600)}")
+        L.check(f"upgrade {name} while VOCO runs: it says that the previous VOCO still runs and what to do at the desktop", "(deleted)" not in after or r.has(r"The previous VOCO still runs\. At your desktop, choose Quit VOCO"), f"before {before}, after {after}\n{r.tail(420)}")
 
 
 def upgrade_dictating():
@@ -63,7 +72,7 @@ def hangup_mid_upgrade():
     r = C.installer("the terminal is closed while the upgrade unpacks", timeout=600, acts=[{"re": UNPACKING, "delay": 2.5, "do": "hangup"}])
     time.sleep(6); now = C.state()
     L.check("terminal closed mid-upgrade: the close landed in the installation", any(e[1] == "hangup" for e in r.events), f"events={r.events}\n{r.tail(400)}")
-    L.note("terminal closed mid-upgrade: megabytes of the download still in /tmp", C.downloads() or "none")
+    L.check("terminal closed mid-upgrade: none of the download stays in /tmp", not C.downloads(), C.downloads() or "none")
     left = L.sh("pgrep -a -x 'apt-get|dpkg|dnf|dnf5|rpm|sudo|bash|python3' | grep -vE 'drive.py|hold.py|sshd' | head -8; ls /var/lib/dpkg/updates 2>/dev/null; dpkg --audit 2>&1 | head -6; ls -d /tmp/tmp.*/ /tmp/voco-install.* 2>/dev/null | head")[1]
     L.note("terminal closed mid-upgrade: status, VOCO's state, what is left", f"status={r.status} after {r.seconds}s VOCO: {now!r} leftover={r.leftover}\n{left}")
     for i in range(40):   # a package manager that carries on without its terminal is given time to end
@@ -79,6 +88,23 @@ def hangup_mid_upgrade():
         L.check("after the repair the installer finishes", r.status == 0 and C.installed(), f"status={r.status} VOCO: {C.state()!r}\n{r.tail(700)}")
     C.health("after a terminal closed mid-upgrade")
     if not C.installed(): C.remove(); C.pm(C.fetch_release(C.RELEASED))
+
+
+def script_fails_once():
+    """APT unpacks VOCO, and the package's own setup fails (here because dpkg-statoverride, which it asks, does). Once that
+    is over, running the installer again must finish the job: VOCO is then unpacked but not configured."""
+    if not C.APT: return
+    tool = "/usr/bin/dpkg-statoverride"
+    for name, earlier in (("a new installation", False), ("an upgrade", True)):
+        L.quit_voco()
+        if earlier and not to_earlier(start=False): return
+        if not earlier and C.state(): C.remove()
+        L.sh(f"cp -p {tool} /root/statoverride.real; printf '#!/bin/sh\\necho lab: broken for now >&2\\nexit 2\\n' > /root/statoverride.bad; chmod 755 /root/statoverride.bad; cp -p /root/statoverride.bad {tool}")
+        r = C.installer(f"{name}, and the package's own script fails", timeout=600, quiet=True); broken = C.state(); L.sh(f"cp -p /root/statoverride.real {tool}; rm -f /root/statoverride.*")
+        L.check(f"{name}, the package's script fails: the lab's fault took, and the installer ends with status 1 and the reason", r.status == 1 and broken[:2] != "ii", f"status={r.status} VOCO {broken!r}\n{r.tail(900)}")
+        r = C.installer(f"{name}: the installer again once the script works", timeout=600, quiet=True)
+        L.check(f"{name}, the package's script failed once: running the installer again finishes the job", r.status == 0 and C.installed() and C.health(f"{name}, a script that failed once"), f"status={r.status} VOCO {C.state()!r}, it was {broken!r}\n{r.tail(900)}")
+        if not C.installed(): L.sh("dpkg --configure -a 2>&1 | tail -3", quiet=False, timeout=300)
 
 
 def program_gone():
@@ -100,8 +126,10 @@ def earlier_installer():
     r = C.drive(f"the installer of {C.EARLIER} over {C.RELEASED}", ["bash", old], timeout=700, answers=[C.password()])
     now = C.state()
     L.note(f"the installer of {C.EARLIER} over {C.RELEASED}", f"status={r.status} VOCO: {now!r}\n{r.tail(1000)}")
-    L.check("an earlier release's installer over a newer VOCO: goes back, or stops with status 1 saying a newer VOCO is installed and how to go back",
-            (r.status == 0 and C.installed(C.EARLIER)) or (r.status == 1 and r.has(r"(?i)newer|remove VOCO|apt(-get)? remove|dnf remove|dnf downgrade")), f"status={r.status} VOCO: {now!r}\n{r.tail(700)}")
+    L.check("an earlier release's installer over a newer VOCO: it goes back, as the page says", r.status == 0 and C.installed(C.EARLIER), f"status={r.status} VOCO: {now!r}\n{r.tail(700)}")
+    if C.APT:
+        warned, loaded = r.text.find(f"This installer replaces VOCO {C.RELEASED} with the earlier {C.EARLIER}"), r.text.find("received")
+        L.check("an earlier release's installer over a newer VOCO: it says so before the download", 0 <= warned < loaded, f"said at {warned}, the download begins at {loaded}\n{r.text[:900]}")
     L.check("an earlier release's installer over a newer VOCO: some VOCO is installed afterwards and the package manager in order", now.startswith("ii ") and C.health("the earlier installer"), now)
     if not C.installed(): L.quit_voco(); C.pm(C.fetch_release(C.RELEASED))
     L.check(f"the lab put {C.RELEASED} back", C.installed(), C.state())
@@ -110,8 +138,8 @@ def earlier_installer():
 
 def run(P):
     C.setup(); C.mend()
-    for name, f in (("upgrade while running", upgrade_running), ("upgrade while dictating", upgrade_dictating), ("terminal closed mid-upgrade", hangup_mid_upgrade),
-                    ("program gone", program_gone), ("earlier installer", earlier_installer)):
+    for name, f in (("upgrade while running", upgrade_running), ("upgrade over SSH and as root", upgrade_elsewhere), ("upgrade while dictating", upgrade_dictating), ("terminal closed mid-upgrade", hangup_mid_upgrade),
+                    ("a script that fails once", script_fails_once), ("program gone", program_gone), ("earlier installer", earlier_installer)):
         if P.get("only") and name not in P["only"]: continue
         if name in P.get("skip", []): continue
         C.step(name, f)
