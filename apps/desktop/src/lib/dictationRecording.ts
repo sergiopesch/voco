@@ -921,10 +921,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (copiedNotice) {
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
         // The next dictation's first paste would replace the copy.
-        const notStarted = refuseQueuedStart(copiedNotice === UNREAD_COPY
+        const unread = copiedNotice === UNREAD_COPY;
+        const notStarted = refuseQueuedStart(unread
           ? ", which would replace these words: press the shortcut again once they are in the app."
           : ", which would replace these words: paste them, then press the shortcut again.");
-        sayWhereWordsAre("Dictation copied to clipboard", copiedNotice + notStarted);
+        // One the person starts while they wait does so too, as VOCO can't tell
+        // a busy app from keys that went nowhere.
+        sayWhereWordsAre("Dictation copied to clipboard",
+          copiedNotice + (notStarted || (unread ? " Until then, a new dictation replaces them." : "")));
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.

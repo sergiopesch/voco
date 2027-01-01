@@ -2,9 +2,9 @@
 //! ignores key presses, whichever keyboard they come from.
 //!
 //! Slow Keys ignores a key until it has been held for a while, 300 ms unless
-//! the person changes it, and VOCO holds Insert for 12 ms: none of a paste's
-//! keys reached the app, though every one was sent, and VOCO counted the words
-//! as typed. So VOCO refuses to paste, before it copies, and says why. Holding
+//! the person changes it, and VOCO holds Insert for 12 ms, or on X11 for no time
+//! at all: none of a paste's keys reached the app, though every one was sent,
+//! and VOCO counted the words as typed. So VOCO refuses to paste, before it copies, and says why. Holding
 //! its keys that long would leave Shift down under whatever the person presses.
 //!
 //! Bounce Keys ignores a key pressed again too soon after it came up, 300 ms
@@ -23,8 +23,8 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 use webkit2gtk::gio::{self, prelude::SettingsExt};
 
-/// How long each of VOCO's keyboards holds Insert, the companion's too.
-const KEY_HELD: Duration = Duration::from_millis(12);
+/// How long each of VOCO's Wayland keyboards holds Insert, the companion's too.
+pub const KEY_HELD: Duration = Duration::from_millis(12);
 
 /// The longest Bounce Keys delay that VOCO waits out. Stop can wait for it
 /// several times over: for the paste in flight, for the last words and for the
@@ -45,9 +45,10 @@ pub struct KeyFilters {
 }
 
 impl KeyFilters {
-    /// Whether VOCO's keys get through, after a wait that is never a long one.
-    pub fn check(self) -> Result<(), String> {
-        if self.slow.is_some_and(|slow| slow >= KEY_HELD) {
+    /// Whether VOCO's keys get through, each down for `held`, after a wait that
+    /// is never a long one.
+    pub fn check(self, held: Duration) -> Result<(), String> {
+        if self.slow.is_some_and(|slow| slow >= held) {
             return Err(SLOW_KEYS.into());
         }
         if self.bounce.is_some_and(|bounce| bounce > BOUNCE_WAIT_MAX) {
@@ -104,25 +105,30 @@ mod tests {
         let settings =
             settings(Some(&gio::memory_settings_backend_new())).expect("GNOME's keyboard settings");
         assert_eq!(read(&settings), KeyFilters::default());
-        assert_eq!(read(&settings).check(), Ok(()));
+        assert_eq!(read(&settings).check(KEY_HELD), Ok(()));
         // The switches in GNOME Settings, under Accessibility, Typing.
         settings.set_boolean("slowkeys-enable", true).unwrap();
         let slow = read(&settings);
         assert_eq!(slow.slow, Some(Duration::from_millis(300)));
-        assert_eq!(slow.check(), Err(SLOW_KEYS.into()));
-        // A delay that VOCO's keys outlast takes no paste away.
+        assert_eq!(slow.check(KEY_HELD), Err(SLOW_KEYS.into()));
+        // A delay that VOCO's keys outlast takes no paste away. On X11 they go down
+        // and up at once.
         settings.set_int("slowkeys-delay", 5).unwrap();
-        assert_eq!(read(&settings).check(), Ok(()));
+        assert_eq!(read(&settings).check(KEY_HELD), Ok(()));
+        assert!(read(&settings).check(Duration::ZERO).is_err());
         settings.set_boolean("slowkeys-enable", false).unwrap();
         settings.set_boolean("bouncekeys-enable", true).unwrap();
         settings.set_int("bouncekeys-delay", 500).unwrap();
         let bounce = read(&settings);
         assert_eq!(bounce.bounce, Some(Duration::from_millis(500)));
-        assert_eq!((bounce.slow, bounce.check()), (None, Ok(())));
+        assert_eq!((bounce.slow, bounce.check(KEY_HELD)), (None, Ok(())));
         // Every paste would wait that long, and Stop for several of them.
         settings.set_int("bouncekeys-delay", 1000).unwrap();
-        assert_eq!(read(&settings).check(), Ok(()));
+        assert_eq!(read(&settings).check(KEY_HELD), Ok(()));
         settings.set_int("bouncekeys-delay", 1001).unwrap();
-        assert_eq!(read(&settings).check(), Err(LONG_BOUNCE_KEYS.into()));
+        assert_eq!(
+            read(&settings).check(KEY_HELD),
+            Err(LONG_BOUNCE_KEYS.into())
+        );
     }
 }

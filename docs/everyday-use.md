@@ -54,9 +54,9 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
   goes to the new window.
 - In a spreadsheet, open the cell for editing first, with F2 or a double-click.
   In a cell that is only selected, each phrase replaces the one before it.
-- You can use the keyboard while VOCO types, but a letter you type just as a
-  phrase arrives can come out as a capital, because VOCO holds Shift for that
-  moment.
+- You can use the keyboard while VOCO types, but on Wayland a letter you type
+  just as a phrase arrives can come out as a capital, because VOCO holds Shift
+  for that moment.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep
@@ -102,11 +102,14 @@ If you stop first, or your microphone fails, VOCO copies the phrase and all the
 words after it to the clipboard and shows **Dictation copied to clipboard**. The
 same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
+Until you paste them they are only on the clipboard, so copying something else
+after you stop, or dictating again, replaces them, even if the app was only busy.
 
-On KDE Plasma, Sway and Hyprland, and beside some clipboard managers, VOCO
-can't tell whether an app took a phrase, so it goes on typing and shows
-nothing. An app that hangs can miss words there, and so can a dictation with no
-text field in use, so check that your words appear as you speak.
+With a clipboard manager running, and on a few less common Wayland desktops,
+VOCO often can't tell whether an app took a phrase. It may then go on typing and
+show nothing, so an app that hangs can miss words, and so can a dictation with
+no text field in use. Check that your words appear as you speak. Klipper, which
+comes with KDE Plasma, doesn't get in the way.
 
 ## Controls
 
