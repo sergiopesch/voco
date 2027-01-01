@@ -42,6 +42,7 @@ const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, w
 // It doesn't offer to stop: with a menu or dialog open, neither the shortcut nor
 // a click on the panel does.
 const SHELL_HAS_KEYBOARD = "GNOME has the keyboard while one of its menus or dialogs, or the overview, is open. Close it and VOCO types your words.";
+const NO_APP_HAS_KEYBOARD = "Your words wait, because no app has the keyboard. Open an app or click in a text field and VOCO types them, or copies them if you stop.";
 const SAVED_IN_REVIEW = "VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
@@ -715,15 +716,17 @@ export function createDictationRecording(env: DictationRecordingEnv) {
               : "VOCO keeps what you say and types it once the model has loaded. Stay in your text field.").catch(() => {});
           }
           if (localTest) return;
-          if ((event === "unread" || event === "shell") && !waitNotified && sessionRef.current.phase === "recording") {
+          const waits = event === "unread" || event === "shell" || event === "no-app";
+          if (waits && !waitNotified && sessionRef.current.phase === "recording") {
             // The app is busy, nothing that takes text has the keyboard, or GNOME
             // itself has it. Stop says itself where the words went.
             waitNotified = true;
             void showNotification("VOCO is waiting to type", event === "shell" ? SHELL_HAS_KEYBOARD
+              : event === "no-app" ? NO_APP_HAS_KEYBOARD
               : `${UNREAD_COPY} VOCO then types the rest, or copies it all if you stop.`).catch(() => {});
           }
           const name = event === "appended" ? "dictation_desktop_live_prefix_dispatched"
-            : event === "deferred" || event === "unread" || event === "shell" ? "dictation_desktop_paste_deferred"
+            : event === "deferred" || waits ? "dictation_desktop_paste_deferred"
             : event === "loading" ? "dictation_speech_model_loading"
             : `dictation_desktop_snapshot_${event}`;
           traceDictationEvent(name, durationMs === undefined ? null : { durationMs }).catch(() => {});

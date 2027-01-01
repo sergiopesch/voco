@@ -90,7 +90,8 @@ no window, so it must give the keyboard back while the dictation goes on. The ha
 window manager with no other window does, then gives the keyboard to a window of its own off
 the screen: the fixture's words must wait and reach A, each once, when A has the keyboard. So
 must those of a dictation that starts while that window has it, and of one during which it goes
-to a window of the desktop's type, as the one that shows its icons.
+to a window of the desktop's type, as the one that shows its icons. Last, the microphone goes
+away while the words wait: VOCO must have said that they wait, and must copy them all.
 layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
 to and back, then Dvorak and Russian after it. The shortcut must be the key that types d
@@ -1058,6 +1059,23 @@ try:
         wait_for(lambda: since(before)['started'] == 1, 'the last dictation to start')
         give_keyboard(GdkX11.X11Window.get_xid(icons.get_window()))
         words_wait_then_arrive(4, "the desktop's icons")
+        # The microphone goes away while the words wait. VOCO said that they wait and that a Stop copies
+        # them. Nobody stops this dictation, and the words must be copied all the same.
+        notified = lambda: sum(n for event, n in counts().items() if event.startswith('desktop_notification_'))
+        give_keyboard(no_window_id)
+        said, before = notified(), toggles()
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['started'] == 1, 'the dictation that loses its microphone to start')
+        play('fixture playback before the microphone goes away')
+        wait_for(lambda: notified() > said, 'VOCO to say that the words wait', timeout=15)
+        pump(2)
+        subprocess.run([os.environ['VOCO_NATIVE_PACTL'], 'unload-module', 'module-remap-source'], check=True)
+        wait_for(lambda: counts()['dictation_desktop_remainder_copied'] > 0, 'the words to be copied', timeout=15)
+        copied = subprocess.run(['xclip', '-o', '-selection', 'clipboard'], capture_output=True, text=True, timeout=3).stdout
+        assert words(copied) == expected, 'The words that waited as the microphone went away were not copied: %r' % copied
+        give_keyboard(window_id)
+        pump(1)
+        assert words(field.get_text()) == expected * 4, 'Words arrived after the dictation had ended: %r' % field.get_text()
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True

@@ -12,6 +12,7 @@ static DELIVERY: Mutex<Delivery> = Mutex::new(Delivery {
     dictation: None,
     app_reads: AppReads::Unseen,
     shell_kept: false,
+    no_app_kept: false,
     keyboard_kept: false,
     readers: Readers::UNKNOWN,
 });
@@ -34,8 +35,9 @@ const READERS_LOOK: Duration = Duration::from_millis(50);
 // dictation before it copies the next one (hold). A busy app reads a paste only
 // once it gets to the keys, and by then the clipboard must still hold that text.
 const UNREAD_WAIT: Duration = Duration::from_secs(3);
-// How long a paste waits while GNOME Shell itself has the keyboard before VOCO
-// says that it waits (wait_for_shell). A look into a menu needs no notice.
+// How long a paste waits while GNOME Shell itself has the keyboard, or no app
+// has it, before VOCO says that it waits (wait_for_shell, wait_for_app). A look
+// into a menu needs no notice, nor does a window that closes before the next.
 const SHELL_WAIT: Duration = Duration::from_secs(3);
 // How often one paste copies its text: again after another program took a
 // selection between the copy and the keys. A program that takes over every
@@ -48,6 +50,7 @@ const X11_OWNER_WAIT: Duration = Duration::from_millis(500);
 // How long after its keys VOCO waits for the app's read on X11 before it wakes the
 // app to take the text (wake_reader). A busy app is woken later (hold).
 const WAKE_WAIT: Duration = Duration::from_millis(60);
+const NO_APP: &str = "No app you can see has the keyboard, so VOCO sent no words.";
 const HELPER_TIMEOUT: Duration = Duration::from_secs(5);
 const MODIFIER_RELEASE_TIMEOUT: Duration = Duration::from_millis(1500);
 const TEXT_MIME: &str = "text/plain;charset=utf-8";
@@ -173,6 +176,8 @@ pub enum HeldBack {
     Unread,
     /// GNOME Shell has the keyboard itself, for a menu, a dialog or the overview.
     Shell,
+    /// On X11 no app's window has the keyboard, as with none open.
+    NoApp,
 }
 
 impl InsertionError {
@@ -360,6 +365,8 @@ struct Delivery {
     app_reads: AppReads,
     /// GNOME Shell kept the keyboard for as long as VOCO waits for it.
     shell_kept: bool,
+    /// The same for a wait for an app (wait_for_app).
+    no_app_kept: bool,
     /// On X11, a program kept the keyboard for as long as VOCO waits for it.
     keyboard_kept: bool,
     /// The programs that read copies by themselves, where VOCO holds them.
@@ -673,7 +680,12 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
     settle(delivery.last.as_ref());
     delivery.hold(dictation, UNREAD_WAIT)?;
     let settle_ms = elapsed_ms(settled);
-    let shell_wait_ms = wait_for_shell(SHELL_WAIT, shell_has_keyboard, &mut delivery.shell_kept)?;
+    let shell_wait_ms = wait_for_shell(SHELL_WAIT, shell_has_keyboard, &mut delivery.shell_kept)?
+        + wait_for_app(
+            SHELL_WAIT,
+            || no_app_has_keyboard(wayland),
+            &mut delivery.no_app_kept,
+        )?;
     // Wayland keys are raw events: a still-held shortcut modifier would turn
     // Shift+Insert into another chord. X11 delivers its keys to VOCO's grab
     // until the shortcut is released, and VOCO's Shift would turn a shortcut
@@ -705,7 +717,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         // after the waits, just before the copy, and again before keys, on
         // every route.
         check_session(wayland)?;
-        check_own_window(wayland)?;
+        check_app(wayland)?;
         Ok(went_down)
     };
     let reads = reads_for(preflight.session, helper, vocos_copy_available);
@@ -1156,13 +1168,39 @@ fn wait_for_shell(
     has_keyboard: impl FnMut() -> Option<bool>,
     kept: &mut bool,
 ) -> Result<u64, InsertionError> {
-    let waited = wait_for_keyboard(timeout, has_keyboard, kept);
+    hold_back_until(
+        timeout,
+        has_keyboard,
+        kept,
+        HeldBack::Shell,
+        "A menu, dialog or overview of GNOME's has the keyboard, so VOCO sent no words.",
+    )
+}
+
+/// The same while no app has the keyboard on X11: at VOCO's own hidden window,
+/// which stays mapped there and gets it from a window manager, as from Mutter
+/// when the window in front closes, or at no app's window, with none open
+/// (window_focus.rs). The paste would be lost and count as typed.
+fn wait_for_app(
+    timeout: Duration,
+    nobody: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+) -> Result<u64, InsertionError> {
+    hold_back_until(timeout, nobody, kept, HeldBack::NoApp, NO_APP)
+}
+
+fn hold_back_until(
+    timeout: Duration,
+    taken: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+    held_back: HeldBack,
+    message: &str,
+) -> Result<u64, InsertionError> {
+    let waited = wait_for_keyboard(timeout, taken, kept);
     if *kept {
         return Err(InsertionError {
-            held_back: Some(HeldBack::Shell),
-            ..InsertionError::no_mutation(
-                "A menu, dialog or overview of GNOME's has the keyboard, so VOCO sent no words.",
-            )
+            held_back: Some(held_back),
+            ..InsertionError::no_mutation(message)
         });
     }
     Ok(waited)
@@ -1282,21 +1320,24 @@ fn check_session(wayland: bool) -> Result<(), InsertionError> {
     Ok(())
 }
 
-/// The check beside check_session's, for where the keyboard is on X11: at
-/// VOCO's own hidden window, which stays mapped there and gets it from a window
-/// manager, as from Mutter when the window in front closes, or at no app's
-/// window, with none open (window_focus.rs). The paste would be lost and count
-/// as typed. The text waits until an app has the keyboard.
-fn check_own_window(wayland: bool) -> Result<(), InsertionError> {
-    #[cfg(target_os = "linux")]
-    if !wayland && crate::window_focus::nobody_would_see_a_paste() {
-        return Err(InsertionError::no_mutation(
-            "No app you can see has the keyboard, so no paste keys were sent.",
-        ));
+/// The check beside check_session's, for where the keyboard went since
+/// wait_for_app. The next try waits for an app again.
+fn check_app(wayland: bool) -> Result<(), InsertionError> {
+    if no_app_has_keyboard(wayland) == Some(true) {
+        return Err(InsertionError::no_mutation(NO_APP));
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = wayland;
     Ok(())
+}
+
+/// Only the X server says where the keyboard is.
+#[cfg(target_os = "linux")]
+fn no_app_has_keyboard(wayland: bool) -> Option<bool> {
+    (!wayland).then(crate::window_focus::nobody_would_see_a_paste)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn no_app_has_keyboard(_wayland: bool) -> Option<bool> {
+    None
 }
 
 /// Which keyboard sends a paste's Shift+Insert.
@@ -3283,6 +3324,7 @@ mod tests {
             dictation: Some("this".into()),
             app_reads,
             shell_kept: false,
+            no_app_kept: false,
             keyboard_kept: false,
             readers: Readers::UNKNOWN,
         }
@@ -3732,6 +3774,18 @@ mod tests {
         // Once the menu has closed, the words go out, and another one is waited for.
         wait_for_shell(SHELL_WAIT, states(vec![Some(false)]), &mut kept).unwrap();
         assert!(!kept);
+        // The same where no app's window has the keyboard, which the renderer
+        // words its own way. Wayland doesn't say who has it.
+        let between = states(vec![Some(true), Some(true), Some(false)]);
+        let waited = wait_for_app(SHELL_WAIT, between, &mut kept).unwrap();
+        assert!((16..1000).contains(&waited), "{waited}");
+        let error = wait_for_app(Duration::from_millis(40), || Some(true), &mut kept).unwrap_err();
+        assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+        assert_eq!(
+            serde_json::to_value(&error).unwrap()["heldBack"],
+            serde_json::json!("no-app")
+        );
+        assert_eq!(no_app_has_keyboard(true), None);
     }
 
     #[test]

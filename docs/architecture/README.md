@@ -455,6 +455,10 @@ and quiet stretch asks again. Only the companion can tell, and only from version
 26. Without it those keys are lost, and the words after them wait as above,
 where the helpers tell.
 
+On X11 the same happens while no app has the keyboard, as with no window open
+(`wait_for_app`): a paste waits up to 3 seconds for one, then its words stay
+pending and the notice says so.
+
 VOCO can't tell whether an app has read a paste when a clipboard manager reads
 the copy after the keys or takes over each copy, as wl-clip-persist does, or
 where `wl-copy` makes the copy.
