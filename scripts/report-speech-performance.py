@@ -42,7 +42,7 @@ def app_diagnostics(rows):
         'request_backlog', 'transport_failed', 'worker_eof', 'worker_disconnected', 'startup_failed',
     }
     queue_failures = {
-        'transport_failed', 'backlog_limit', 'response_invalid', 'prefix_revision',
+        'transport_failed', 'backlog_limit', 'loading_limit', 'response_invalid', 'prefix_revision',
         'insertion_failed', 'capture_invalid',
     }
     failures = collections.Counter()

@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "@/store/useStore";
 import { isDictationActive } from "@/lib/activityMode";
 import { errorMessage } from "@/lib/dictationRecovery";
+import { microphoneAccess, showNotification } from "@/lib/tauri";
 import {
+  defaultNativeSource,
   defaultSourceStep,
   listNativeCaptureSources,
   nativeCaptureEnabled,
@@ -11,6 +13,10 @@ import {
   type NativeCaptureSource,
   type NativeCaptureSourceList,
 } from "@/lib/nativeCaptureSettings";
+
+/** True of a microphone that was unplugged, and of one whose sound server
+ * restarted, which may be the system default itself. */
+const CHOICE_REPLACED = "VOCO lost its connection to the microphone you chose and is using the system default. To go back to yours, choose it again in Settings.";
 
 export interface NativeMicrophoneControls {
   mode: CaptureBackendMode;
@@ -26,6 +32,14 @@ export interface NativeMicrophoneControls {
   /** Go back from a chosen microphone to the system default. */
   followDefault: () => Promise<boolean>;
   ensureDefault: (replaceChoice?: boolean) => Promise<void>;
+}
+
+/** Why a list has no default microphone, where the snap's microphone permission
+ * is the reason: without it the list is empty, however many are connected. */
+async function refusedPermission(list: NativeCaptureSourceList): Promise<string | null> {
+  if (defaultNativeSource(list)) return null;
+  const access = await microphoneAccess().catch(() => null);
+  return access?.allowed === false ? access.detail ?? null : null;
 }
 
 export function useNativeCaptureSettings(): NativeMicrophoneControls {
@@ -49,8 +63,12 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     setBusy(true);
     try {
       const next = await listNativeCaptureSources();
+      const refused = await refusedPermission(next);
       if (!mounted.current || request.current !== id) return;
       setSources(next);
+      // A chosen microphone isn't gone, and is still the choice once the
+      // permission is back.
+      if (refused) return setError(refused);
       const { nativeCaptureSource: previous, nativeCaptureSourceChosen: wasChosen } = useStore.getState();
       const gone = previous && !next.sources.some((source) => source.selectionToken === previous.selectionToken);
       if (gone && wasChosen) {
@@ -65,7 +83,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     } catch (cause) {
       if (!mounted.current || request.current !== id) return;
       setSources(null);
-      useStore.getState().setNativeCaptureSource(null);
+      useStore.getState().loseNativeCaptureSource();
       setError(errorMessage(cause));
     } finally {
       if (mounted.current && request.current === id) setBusy(false);
@@ -131,7 +149,11 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       setSources(next);
       const held = useStore.getState().nativeCaptureSource;
       const step = defaultSourceStep(next, held);
-      if (step.kind === "unavailable") throw new Error("No default microphone is available. Connect a microphone or choose one in Microphone settings.");
+      if (step.kind === "unavailable") {
+        const refused = await refusedPermission(next);
+        assertCurrent();
+        throw new Error(refused ?? "No default microphone is available. Connect a microphone or choose one in Microphone settings.");
+      }
       if (step.kind === "keep") {
         // Only "System default" chosen over a picked microphone changes anything here.
         if (useStore.getState().nativeCaptureSourceChosen) useStore.getState().setNativeCaptureSource(held);
@@ -140,7 +162,11 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
         if (held) useStore.getState().setNativeCaptureSource(null);
         const selection = await selectNativeCaptureSource(step.source.selectionToken);
         assertCurrent();
+        const replacesChoice = useStore.getState().nativeCaptureSourceLost && !replaceChoice;
         useStore.getState().setNativeCaptureSource(selection);
+        // The chosen microphone failed or went away, and nobody asked for
+        // another. Said here, where that happens, whatever the start becomes.
+        if (replacesChoice) void showNotification("Microphone changed", CHOICE_REPLACED).catch(() => {});
       }
       setError(null);
     } finally {

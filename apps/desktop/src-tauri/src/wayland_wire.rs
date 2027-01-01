@@ -153,15 +153,20 @@ pub(crate) struct Wire {
     closed: Option<io::Error>,
 }
 
+/// The session's compositor, at its socket.
+pub(crate) fn open() -> io::Result<UnixStream> {
+    let path = socket_path(
+        std::env::var("WAYLAND_DISPLAY").ok(),
+        std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+    )
+    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no Wayland display is named"))?;
+    UnixStream::connect(path)
+}
+
 impl Wire {
     /// A new connection to the session's compositor.
     pub(crate) fn connect() -> io::Result<Self> {
-        let path = socket_path(
-            std::env::var("WAYLAND_DISPLAY").ok(),
-            std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
-        )
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no Wayland display is named"))?;
-        Self::new(UnixStream::connect(path)?)
+        Self::new(open()?)
     }
 
     pub(crate) fn new(stream: UnixStream) -> io::Result<Self> {

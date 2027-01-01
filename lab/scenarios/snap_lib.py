@@ -1,7 +1,8 @@
 """What the snap's scenarios share: the notifications VOCO showed, GNOME's Remote Desktop dialog and its orange
 icon read by eye, snapd's and GNOME's own records. Not a scenario of its own: no run file lists it."""
-import base64, difflib, re, shlex, subprocess, time
+import base64, difflib, json, re, shlex, subprocess, time, traceback
 import vmlib as L
+from scenarios import toggle_lib as T
 
 
 def run(P): L.note("snap_lib", "helpers only")
@@ -241,6 +242,14 @@ def finish_test(start=None):
     return press_button("Finish test", 12, avoid=(), at=start or (174, 682))
 
 
+def go_on(seconds=20):
+    """Continue after the voice test: by its words, or, where they aren't read (round 2), by its place beside Test again."""
+    if L.click_words("Continue", seconds): return True
+    p = L.click_words("Test again", 6, find=True)
+    if p: L.q.click(p[0] - 119, p[1]); L.log("Continue wasn't read, so it is clicked beside Test again", p)
+    return bool(p)
+
+
 def voice_test():
     """The voice test of setup's second screen. Returns whether its next screen came."""
     places = find_words("Start test"); at = places[-1][:2] if places else None
@@ -255,7 +264,7 @@ def walk_setup(started=True):
     if started: L.launch(); time.sleep(8)
     eyes("walk-1"); ok = L.press("Continue", 40); time.sleep(2.5)
     if ok and near(eyes("walk-2"), "Allow typing") and press_button("Allow typing", 15): time.sleep(3); dialog_allow(); time.sleep(2)
-    ok = ok and voice_test() and L.press("Continue", 30) and L.press("Skip for now", 30); time.sleep(3); last = eyes("walk-last")
+    ok = ok and voice_test() and go_on() and L.press("Skip for now", 30); time.sleep(3); last = eyes("walk-last")
     ok = ok and L.press("Done", 20); time.sleep(3)
     done = (L.config() or {}).get("onboardingCompleted") is True and L.me(f"test -s {L.CONFIG_DIR}/remote-desktop-token")[0] == 0
     if not done: L.log("setup didn't complete", ok, last[:400])
@@ -271,3 +280,71 @@ def toggles(n=2):
         if "_received" in l: got.append([int(m[1]), False])
         elif "eval_toggle_entered" in l and got: got[-1][1] = True
     return [tuple(g) for g in got[-n:]]
+
+
+# ── Round 3: ways in, ways out, and sessions ────────────────────────────
+FILE = "/root/voco.snap"
+CONNECT = "snap connect voco:audio-record; snap connect voco:login-session-observe"
+
+
+def on_path():
+    """Debian gives /snap/bin to login shells only; one link makes `voco` mean the snap in the lab's shell too."""
+    if L.me("command -v voco")[0] != 0: L.sh("ln -sf /snap/bin/voco /usr/local/bin/voco"); L.me("command -v voco; voco --version", quiet=False)
+
+
+def gnome_wayland(): return L.SNAP and L.SESSION == "wayland" and L.DE == "gnome"
+
+
+def set_up():
+    """Whether setup is complete, with GNOME's permission and VOCO's shortcut where this session needs them."""
+    done = (L.config() or {}).get("onboardingCompleted") is True
+    return done and (not gnome_wayland() or L.me(f"test -s {L.CONFIG_DIR}/remote-desktop-token")[0] == 0 and "voco/" in shortcuts())
+
+
+def start(env="", unit="lab-voco"):
+    """Starts VOCO as at login, with only the variables named, and waits until it rests."""
+    L.me(f"systemctl --user reset-failed {unit} 2>/dev/null; systemctl --user stop {unit} 2>/dev/null")
+    L.me(f"systemd-run --user --collect -q --unit={unit} -p KillMode=process {env} -- snap run voco"); pid = L.ready(90); time.sleep(6); return pid
+
+
+def click_launcher():
+    """A real click on VOCO's launcher: GIO starts the desktop entry and names it to the program, which `gio launch` doesn't."""
+    L.me("cat > /tmp/lab-launch.py", stdin=f"try:\n    from gi.repository import GioUnix as G; G.DesktopAppInfo\nexcept (ImportError, AttributeError): from gi.repository import Gio as G\nG.DesktopAppInfo.new_from_filename('{L.ENTRY}').launch([], None)\n")
+    return L.me("systemd-run --user --collect -q -p KillMode=process -- /usr/bin/python3 /tmp/lab-launch.py")
+
+
+def quit_from_tray():
+    """Quit VOCO chosen in the tray menu, as a person ends VOCO. Returns (the menu offered it, seconds until VOCO was gone or None)."""
+    found, enabled, menu = T.tray("Quit VOCO")
+    if not (found and enabled): L.log("the tray offers no Quit VOCO:", menu); return False, None
+    t = time.monotonic(); T.tray("Quit VOCO", True); gone = L.wait("VOCO to end", lambda: not L.voco_pid(), 15, .2)
+    return True, round(time.monotonic() - t, 1) if gone else None
+
+
+def refresh(force=False):
+    """This branch's snap once more over the installed one, as a store update: a new revision. Returns (status, snapd's words)."""
+    rc, out = L.sh(f"snap install --dangerous {'--ignore-running' if force else ''} {FILE} 2>&1 | tail -3; exit ${{PIPESTATUS[0]}}", timeout=900)
+    L.sh(CONNECT + "; true"); return rc, out[-300:]
+
+
+def in_review():
+    """What Review holds, oldest first, as [(id, text)]: only the lab's own public clips were ever dictated here."""
+    out = L.me(f"cat {L.STATE_DIR}/crash-recovery/recovered.json 2>/dev/null", keep=60000)[1]
+    try: d = json.loads(out)
+    except ValueError: return []
+    d = d.get("entries", []) if isinstance(d, dict) else d
+    return [(e.get("id"), e.get("text", "")) for e in d if isinstance(e, dict)]
+
+
+def beginning(ids, got):
+    """How well some text matches the beginning of the clips, by word error rate, and how many words it has."""
+    k = len(L.words(got)); return (L.wer(" ".join(L.reference(ids).split()[:k]), got) if k else 1.0), k
+
+
+def part(label, f, *a, after=True):
+    """One piece of a long scenario: a mistake in it doesn't end the rest, and the questions after a scenario follow it."""
+    since = L.now(); L.log("---", label, "begins")
+    try: f(*a)
+    except SystemExit: raise
+    except Exception as e: traceback.print_exc(); L.check(f"{label}: ran to its end", False, repr(e)); L.q.shot(f"{label}-exception")
+    if after: L.after(label, since)

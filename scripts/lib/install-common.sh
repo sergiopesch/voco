@@ -38,6 +38,21 @@ voco_verify_installed_package() {
   return 0
 }
 
+voco_apt_action() {
+  # A plain install leaves the files of a release that is installed already as they
+  # are, and one whose reinstallation was cut off as broken as it is, and reports
+  # success: --reinstall puts them back. But APT can't reinstall a release that is
+  # unpacked and not configured yet, as after a package's script failed. A plain
+  # install finishes that one. "install -y" comes first, for a sudo policy that
+  # permits just that.
+  local package_record
+  VOCO_APT_ACTION=(install -y)
+  package_record="$(LC_ALL=C dpkg-query -W -f='${Status}\t${Version}\t${Architecture}\n' voco 2>/dev/null)" || return 0
+  case "${package_record}" in
+    $'install ok installed\t'"$1"$'\t'* | $'install reinstreq half-installed\t'"$1"$'\t'*) VOCO_APT_ACTION+=(--reinstall) ;;
+  esac
+}
+
 voco_install_deb_package() {
   local deb_file="$1"
   local expected_version="$2"
@@ -47,8 +62,9 @@ voco_install_deb_package() {
   VOCO_INSTALL_ERROR=""
   deb_file="$(realpath -- "${deb_file}")" || return 1
   packages=("${deb_file}")
-  local -a install_command=(sudo apt-get install -y --)
-  if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt); fi
+  voco_apt_action "${expected_version}"
+  local -a install_command=(sudo apt-get "${VOCO_APT_ACTION[@]}" -o DPkg::Lock::Timeout=120 --)
+  if declare -F voco_run_apt >/dev/null; then install_command=(voco_run_apt "${expected_version}"); fi
   if ! "${install_command[@]}" "${packages[@]}"; then
     VOCO_INSTALL_ERROR="APT could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
     return 1
@@ -57,16 +73,19 @@ voco_install_deb_package() {
 }
 
 voco_detect_package_manager() {
-  # Ubuntu and Debian install the .deb with APT, Fedora the RPM with DNF. A
-  # system with both tools keeps APT, as before.
+  # Ubuntu and Debian install the .deb with APT, Fedora the RPM with DNF. Either
+  # can have the other's tools too, but only the database that installed the
+  # system lists its own. Where rpm's doesn't, a system with both uses APT.
   VOCO_PACKAGE_MANAGER=""
-  if command -v apt-get >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
-    VOCO_PACKAGE_MANAGER="apt"
-  elif command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
+  if command -v dnf >/dev/null 2>&1 && command -v rpm >/dev/null 2>&1; then
     VOCO_PACKAGE_MANAGER="dnf"
-  else
-    return 1
   fi
+  if command -v apt-get >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
+    if [[ -z "${VOCO_PACKAGE_MANAGER}" ]] || dpkg-query -W dpkg >/dev/null 2>&1 || ! rpm -q rpm >/dev/null 2>&1; then
+      VOCO_PACKAGE_MANAGER="apt"
+    fi
+  fi
+  [[ -n "${VOCO_PACKAGE_MANAGER}" ]]
 }
 
 voco_check_platform_floors() {
@@ -90,6 +109,32 @@ voco_check_platform_floors() {
     VOCO_PLATFORM_ERROR="VOCO's speech recognition needs a processor with AVX2, FMA and F16C; this one lacks ${missing}. In a virtual machine, pass the host CPU through."
     return 1
   fi
+}
+
+voco_check_sudo_rights() {
+  # sudo and sudo-rs both say without a password that an account may use nothing
+  # through sudo. Any other answer, "a password is required" above all, is left to
+  # the install step, which asks for the password when it needs it.
+  local answer group=sudo
+  VOCO_SUDO_ERROR=""
+  answer="$(LC_ALL=C sudo -n -v 2>&1)" && return 0
+  if [[ "${answer}" == *"may not run sudo"* || "${answer}" == *"I'm afraid I can't do that"* ]]; then
+    if [[ "${VOCO_PACKAGE_MANAGER}" == dnf ]]; then group=wheel; fi
+    VOCO_SUDO_ERROR="Your account isn't allowed to use sudo, and VOCO needs it to install. Ask an administrator, or as root (su -) run: usermod -aG ${group} $(id -un). Then sign out and back in, and run the installer again."
+    return 1
+  fi
+}
+
+voco_check_snap() {
+  # Both claim the same name on the session bus, so the snap's VOCO would answer
+  # when the package's is opened. Fedora's snapd has no /snap of its own.
+  local root="${1:-}" folder
+  VOCO_SNAP_ERROR=""
+  for folder in "${root}/snap" "${root}/var/lib/snapd/snap"; do
+    [[ -e "${folder}/voco/current" ]] || continue
+    VOCO_SNAP_ERROR="VOCO is installed as a snap, and only one VOCO can run. To install this one instead, run: sudo snap remove voco. Then run the installer again. To keep the snap, do nothing: the Snap Store updates it."
+    return 1
+  done
 }
 
 voco_verify_installed_rpm() {
@@ -135,10 +180,15 @@ voco_install_rpm_package() {
 
   VOCO_INSTALL_ERROR=""
   rpm_file="$(realpath -- "${rpm_file}")" || return 1
+  # As with APT's --reinstall, put back the files of a release that is installed
+  # already. DNF has its own command for that, which installs nothing new.
+  local action=install
+  if voco_verify_installed_rpm "${expected_version}" "${expected_architecture}"; then action=reinstall; fi
+  VOCO_INSTALL_ERROR=""
   # No "--" here: DNF 5 refuses it as an unknown argument. The path is absolute,
   # so DNF can't read it as an option.
-  local -a install_command=(sudo dnf install -y)
-  if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf); fi
+  local -a install_command=(sudo dnf "${action}" -y)
+  if declare -F voco_run_dnf >/dev/null; then install_command=(voco_run_dnf "${action}"); fi
   if ! "${install_command[@]}" "${rpm_file}"; then
     VOCO_INSTALL_ERROR="DNF could not install VOCO and its desktop dependencies. Resolve the error above, then run the installer again."
     return 1

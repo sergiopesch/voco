@@ -200,12 +200,20 @@ def main() -> int:
             assert (preedits, commits, deletions) == before, operation + " emitted a target mutation"
             rejected.append(operation)
         assert client.request("status")["sessionId"] is None
+    # On a Russian layout the X key, evdev code 45, types its own letter.
+    super_state = int(IBus.ModifierType.MOD4_MASK)
+    che = IBus.keyval_from_name("Cyrillic_che")
+    assert client.request("poll-trigger", hotkey="Super+X")["armed"]
+    assert context.process_key_event(che, 45, super_state)
+    assert context.process_key_event(che, 45, super_state | int(IBus.ModifierType.RELEASE_MASK))
+    pump_events(0.02)
+    assert client.request("poll-trigger", hotkey="Super+X")["trigger"]
     client.close()
     pump_events(0.1)
     assert not commits and not deletions
     context.focus_out()
     context.destroy()
-    print(json.dumps(dict(outcome="passed", consumingShortcuts=3, rejectedOperations=rejected,
+    print(json.dumps(dict(outcome="passed", consumingShortcuts=4, rejectedOperations=rejected,
                          targetCommits=commits, targetDeletions=deletions)))
     return 0
 

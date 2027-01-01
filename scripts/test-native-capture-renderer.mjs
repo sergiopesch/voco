@@ -6,12 +6,23 @@ import { prepareEvidence, productionShell, openRenderer, routeTauriModules, rout
 // recovery in the actual App, hooks, store and ControlPanel; every native/media boundary
 // is mocked. These checks never request host microphone access or model inference.
 const { out, save } = await prepareEvidence(import.meta.url, [
-    'src/main.tsx', 'src/styles.css', 'src/lib/shortcutPresentation.ts', 'src/lib/windowRemap.ts', 'src/types/index.ts', 'src/App.tsx', 'src/components/ControlPanel.tsx', 'src/components/Onboarding.tsx', 'src/lib/dictationRecording.ts', 'src/lib/dictationStream.ts', 'src/lib/microphoneRefresh.ts', 'src/lib/audioInput.ts', 'src/store/useStore.ts', 'src/lib/nativeCapture.ts', 'src/lib/nativeCaptureAudit.ts', 'src/lib/captureDescriptor.ts', 'src/lib/tauri.ts', 'src/lib/nativeCaptureSettings.ts', 'src/hooks/useNativeCaptureSettings.ts', 'src/components/NativeMicrophoneSettings.tsx', 'src/hooks/useDictation.ts'
+    'src/main.tsx', 'src/styles.css', 'src/lib/shortcutPresentation.ts', 'src/lib/windowRemap.ts', 'src/types/index.ts', 'src/App.tsx', 'src/components/ControlPanel.tsx', 'src/components/Onboarding.tsx', 'src/lib/dictationRecording.ts', 'src/lib/dictationStream.ts', 'src/lib/microphoneRefresh.ts', 'src/lib/audioInput.ts', 'src/store/useStore.ts', 'src/lib/nativeCapture.ts', 'src/lib/plainFailure.ts', 'src/lib/nativeCaptureAudit.ts', 'src/lib/captureDescriptor.ts', 'src/lib/tauri.ts', 'src/lib/nativeCaptureSettings.ts', 'src/hooks/useNativeCaptureSettings.ts', 'src/components/NativeMicrophoneSettings.tsx', 'src/hooks/useDictation.ts'
 ]);
 // Mirror the production entry point's CSS imports, including its packaged fonts.
 const shell = await productionShell(out);
 const results = [], errors = [], consoleWarnings = [];
 let server, browser, page, origin;
+// The recorder below fails in its own words, as Rust and the C shim do; a person reads these (plainFailure.ts).
+const plainWords = {
+    disconnected: 'The microphone was disconnected or stopped working. Check its connection, then try again.',
+    noServer: "VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in.",
+    noPipeWire: "VOCO couldn't find PipeWire's PulseAudio service. Check that pipewire-pulse is installed and running, then try again.",
+    listChanged: 'The microphone list changed. Choose Refresh devices in Settings, then try again.',
+    silence: "Your microphone sent only silence. Check in your sound settings that it isn't muted or turned down to zero, then try again.",
+    field: "VOCO couldn't use the text field in your browser. Click in the field, then start again.",
+    failed: "VOCO couldn't record from the microphone. Try again. If it happens again, choose a microphone in Settings.",
+    busy: 'Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings.',
+};
 const chooseNative = async value => {
     await page.getByRole('combobox', { name: 'Microphone', exact: true }).click();
     await page.getByRole('listbox', { name: 'Microphone', exact: true }).locator(`[data-value="${value}"]`).click();
@@ -31,6 +42,7 @@ try {
         } });
         window.nativeCommands=[];window.auditUploads=[];
         window.captureScenario=new URL(location.href).searchParams.get('scenario')||'enabled';
+        window.catalogError=new URL(location.href).searchParams.get('catalogError');
         // A launch noted before the renderer loads, as a cold launch from the launcher has.
         if(new URL(location.href).searchParams.get('onboarded')==='1')window.config.onboardingCompleted=true;
         if(new URL(location.href).searchParams.get('launcher')==='pending')window.activationPending=true;
@@ -45,36 +57,40 @@ try {
           window.nativeCommands.push({name,args});
           if(name==='get_crash_journal_epoch') return 1;
           if(name.endsWith('_crash_journal')) return null;
-          if(name==='list_crash_recovery') return window.crashEntries??[];
+          if(name==='has_crash_recovery') return Boolean(window.crashEntries?.length);
+          if(name==='list_crash_recovery') {await window.holdReview?.();return window.crashEntries??[];}
           if(name==='dismiss_crash_recovery') { window.crashEntries=(window.crashEntries??[]).filter(entry=>entry.id!==args.id); return null; }
           if(name==='speech_stream') {
             const r=args.request;
             if(['quality','diagnostic','cancel'].includes(r.op))return {};
+            if(r.op==='finish'&&window.holdFinish)await window.holdFinish;
             if(window.recognitionError || window.transcriptionError)throw {message:'Speech engine unavailable for this test.'};
             const text=window.onboardingFixture ? (window.silentFixture?'':r.op==='finish'?'This is my voice test.':'This is my voice test') : (r.op==='finish'?'Fixture transcript':null);
             return {...r,mode:'append-only',text:r.op==='start'?null:text};
           }
           if(name==='native_capture_capabilities') {
             if(window.captureScenario==='pending') return new Promise(resolve=>window.resolveCapability=resolve);
-            if(window.captureScenario==='error') throw Error('Capability unavailable');
+            if(window.captureScenario==='error') throw Error('Capture backend has not been chosen');
             return {enabled:window.captureScenario!=='off'};
           }
-          if(name==='native_capture_list_sources') {if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
+          if(name==='native_capture_list_sources') {if(window.holdCatalog)await window.holdCatalog;if(window.catalogError)throw Error(window.catalogError);return window.catalog;}
           if(name==='native_capture_select_source') {if(window.selectError)throw {message:window.selectError};return window.catalog.sources.find(source=>source.selectionToken===args.selectionToken)??window.source;}
           if(name==='native_capture_begin') {
             if(window.deferBegin) await new Promise((resolve,reject)=>{window.rejectBegin=reject;});
-            if(!window.allowBegin)throw Error('Native source unavailable');
+            if(!window.allowBegin)throw Error('source-removed');
             window.captureIdentity={captureId:'capture-'+args.request.sessionId,sessionId:args.request.sessionId,generation:args.request.generation};window.stopped=false;window.ack=0;
             return {...window.captureIdentity,source:window.catalog.sources.find(source=>source.selectionToken===args.request.selectionToken)??window.source,format:'s16le',sampleRate:44100,channels:2,channelMap:['front-left','front-right'],frameBytes:4,maxFrames:26460000};
           }
-          const receipt=()=>({state:window.stopped?'stopped':'stopping',producedFrames:35280,lastSequence:4,corkAcknowledged:window.stopped,barrierAcknowledged:window.stopped,limitReached:false,acknowledgedSequence:window.ack||0,health:{healthy:!window.unhealthy,reason:window.unhealthy?'Fixture transport interrupted':null}});
-          if(name==='native_capture_stop'){window.stopped=true;return receipt();}
+          // Muted, the fixture sends five blocks, a second, of the zeros a muted microphone sends.
+          const blockCount=()=>window.mutedFixture?5:4;
+          const receipt=()=>({state:window.stopped?'stopped':'stopping',producedFrames:8820*blockCount(),lastSequence:blockCount(),corkAcknowledged:window.stopped,barrierAcknowledged:window.stopped,limitReached:false,acknowledgedSequence:window.ack||0,health:{healthy:!window.unhealthy,reason:window.unhealthy?'stream-failed':null}});
+          if(name==='native_capture_stop'){if(window.holdStop)await window.holdStop;window.stopped=true;return receipt();}
           if(name==='native_capture_drain'){
             window.ack=args.request.ackThroughSequence;
-            const blocks=window.ack===0?Array.from({length:4},(_,i)=>({sequence:i+1,frameStart:i*8820,frames:8820,byteOffset:i*35280,byteLength:35280})):[];
+            const blocks=window.ack===0?Array.from({length:blockCount()},(_,i)=>({sequence:i+1,frameStart:i*8820,frames:8820,byteOffset:i*35280,byteLength:35280})):[];
             const meta=new TextEncoder().encode(JSON.stringify({version:1,...window.captureIdentity,blocks,receipt:receipt()}));
             const bytes=new Uint8Array(4+meta.length+blocks.length*35280);const view=new DataView(bytes.buffer);view.setUint32(0,meta.length,true);bytes.set(meta,4);
-            for(let i=4+meta.length;i<bytes.length;i+=2)view.setInt16(i,Math.round(Math.sin(i/18)*8000)+(window.auditEnabled?4000:0),true);
+            for(let i=4+meta.length;i<bytes.length&&!window.mutedFixture;i+=2)view.setInt16(i,Math.round(Math.sin(i/18)*8000)+(window.auditEnabled?4000:0),true);
             if(blocks.length)window.issuedFixturePcm=bytes.slice(4+meta.length);
             return bytes.buffer;
           }
@@ -292,8 +308,14 @@ try {
           await page.setViewportSize({width:1100,height:800});
         }
         await noOutput();
-        await page.evaluate(()=>{window.setupRepaired=true;});
-        await page.getByRole('button',{name:'Check desktop setup',exact:true}).click();
+        // Repaired and pressed in one step: VOCO also looks by itself, which makes this
+        // button Done, and a press that came after that finished setup.
+        await page.waitForFunction(()=>{
+          const check=[...document.querySelectorAll('button:enabled')].find(button=>button.textContent==='Check desktop setup');
+          if(!check)return false;
+          window.setupRepaired=true;check.click();
+          return true;
+        });
         await page.getByRole('button',{name:'Done',exact:true}).click();
         await assertOnboardingHidden();
         await noOutput();
@@ -304,9 +326,9 @@ try {
       await page.setViewportSize({width:760,height:560});
       await captureStyledPanel('onboarding-inline-microphone',page.getByRole('button',{name:'Back to test',exact:true}),{width:760,height:560});
       await page.setViewportSize({width:1100,height:800});
-      await page.evaluate(()=>window.selectError='Selection expired');
+      await page.evaluate(()=>window.selectError='Source selection is stale');
       await chooseNative('token-1');
-      await page.getByText('Selection expired',{exact:true}).waitFor();
+      await page.getByText(plainWords.listChanged,{exact:true}).waitFor();
       assert.equal(await page.getByRole('button',{name:'Back to test',exact:true}).count(),1);
       assert.equal(await page.evaluate(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin')),false);
       await page.evaluate(()=>window.selectError=null);
@@ -389,6 +411,22 @@ try {
       await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
       await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
       assert.deepEqual(await settingsSize(),['fixWindowSize',800,600,'while-settling'],'Settings forgot the size the person gave it');
+      // Hidden on Wayland, the window keeps the scale of the monitor it was last on, while GTK names the
+      // monitor at the layout's origin. Where the two scales differ, a size in that monitor's device pixels
+      // gave a popover and Settings half or twice their size.
+      for (const [monitorScale,windowScale] of [[1,2],[2,1]]) for (const [surface,width,height] of [['popover',420,380],['settings',800,600]]) {
+        await page.evaluate(()=>window.store.getState().setSurface('hidden'));
+        await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+        await page.evaluate(([scaleFactor,windowScale,surface])=>{
+          window.monitor={scaleFactor,position:{x:0,y:0},size:{width:1920*scaleFactor,height:1080*scaleFactor},workArea:{position:{x:0,y:0},size:{width:1920*scaleFactor,height:1080*scaleFactor}}};
+          window.windowScale=windowScale;window.windowSize=null;
+          window.store.getState().setSurface(surface);
+        },[monitorScale,windowScale,surface]);
+        await page.waitForFunction(()=>window.windowSize,null,{timeout:5000});
+        assert.deepEqual(await page.evaluate(()=>window.windowSize),{width,height},`The ${surface} opens at its own size at scale ${windowScale} beside a monitor at scale ${monitorScale}`);
+      }
+      results.push({case:'windows-keep-their-size-between-monitors-of-different-scales',passed:true});
+      await page.evaluate(()=>{window.windowScale=undefined;});
       await page.evaluate(()=>{window.monitor=undefined;window.activationPending=true;window.store.getState().setSurface('hidden');window.listeners['voco:activate']({payload:null});});
       await page.waitForFunction(()=>window.store.getState().surface==='popover');
       await page.getByText('Ready',{exact:true}).waitFor();
@@ -429,20 +467,61 @@ try {
       const shown=await page.evaluate(()=>window.calls.find(c=>c[0]==='traceHotkeyEvent'&&c[1]==='interactive_surface_shown')[2]);
       assert.ok(Number.isInteger(shown?.durationMs)&&shown.durationMs>=0,JSON.stringify(shown));
       await page.waitForFunction(()=>window.calls.some(c=>c[0]==='getRuntimeDiagnostics'));
-      // X11 can report focus gained and lost again as the shown window settles.
-      // That closed the popover about 70 ms after it opened; it now stays.
-      await page.evaluate(()=>{window.focusListeners.forEach(listener=>listener({payload:true}));window.focusListeners.forEach(listener=>listener({payload:false}));});
-      await page.waitForFunction(()=>window.calls.some(c=>c[0]==='traceHotkeyEvent'&&c[1]==='popover_focus_loss_ignored'));
-      await page.waitForTimeout(300);
+      // X11 can report the focus lost and gained again as the shown window settles. That closed the
+      // popover about 70 ms after it opened; it now stays, however late the computer shows the window.
+      const focus=(...changes)=>page.evaluate(changes=>{for(const payload of changes)window.focusListeners.forEach(listener=>listener({payload}));},changes);
+      const ignored=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='traceHotkeyEvent'&&c[1]==='popover_focus_loss_ignored').length);
+      await focus(true,false,true);
+      await page.waitForTimeout(700);
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a focus loss while the popover settles closed it');
-      results.push({case:'an-x11-focus-loss-as-the-popover-opens-closes-nothing',passed:true});
-      // Once it has settled, a focus loss closes it, as a click elsewhere does.
-      await page.waitForTimeout(500);
-      await page.evaluate(()=>window.focusListeners.forEach(listener=>listener({payload:false})));
+      await focus(false,true);
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a focus loss taken back at once closed the popover');
+      assert.equal(await ignored(),2);
+      results.push({case:'an-x11-focus-loss-taken-back-at-once-closes-nothing',passed:true});
+      // A loss that stays closes it, as a click elsewhere does.
+      await focus(false);
       await page.waitForFunction(()=>window.store.getState().surface==='hidden');
       const surfaceTrace=await page.evaluate(()=>window.calls.filter(c=>c[0]==='traceHotkeyEvent'&&/^(popover_focus|interactive_surface)_/.test(c[1])).map(c=>c[1]));
-      assert.deepEqual(surfaceTrace,['interactive_surface_shown','popover_focus_gained','popover_focus_lost','popover_focus_loss_ignored','popover_focus_lost','interactive_surface_dismissed']);
+      assert.deepEqual(surfaceTrace,['interactive_surface_shown','popover_focus_gained','popover_focus_lost','popover_focus_gained','popover_focus_loss_ignored',
+        'popover_focus_lost','popover_focus_gained','popover_focus_loss_ignored','popover_focus_lost','interactive_surface_dismissed']);
       results.push({case:'an-x11-focus-loss-closes-the-popover-and-says-so',passed:true});
+      // So does one right after the popover appears. No other loss follows it: missed, it left the
+      // popover open on top of everything, whatever the person clicked next.
+      const openAgain=async()=>{
+        const before=await page.evaluate(()=>window.calls.filter(c=>c[1]==='interactive_surface_shown').length);
+        await page.evaluate(()=>{window.activationPending=true;window.listeners['voco:activate']({payload:null});});
+        await page.waitForFunction(before=>window.calls.filter(c=>c[1]==='interactive_surface_shown').length>before,before);
+      };
+      await openAgain();
+      await focus(true,false);
+      await page.waitForFunction(()=>window.store.getState().surface==='hidden',null,{timeout:2000});
+      results.push({case:'an-x11-click-elsewhere-as-the-popover-appears-closes-it',passed:true});
+      // The launcher click that asks for the popover again takes its focus first: it stays.
+      await openAgain();
+      await focus(true,false);
+      await openAgain();
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'popover','a second launcher click closed the popover it asked for');
+      results.push({case:'an-x11-launcher-click-that-takes-the-popover-s-focus-keeps-it',passed:true});
+      // The shortcut with the popover open starts. Its grab takes the focus and, released soon, gives it
+      // back just before the press arrives: the popover still shows, and isn't in the way.
+      const hides=await page.evaluate(()=>window.calls.filter(c=>c[0]==='hideStatusOverlay').length);
+      await focus(false,true);
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin'),null,{timeout:5000});
+      assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='VOCO hidden')),false,'a press with the popover open only hid it');
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'hidden');
+      assert.ok(await page.evaluate(()=>window.calls.filter(c=>c[0]==='hideStatusOverlay').length)>hides);
+      results.push({case:'an-x11-press-with-the-popover-open-starts',passed:true});
+      // On Wayland nothing takes the keyboard from the popover, so the press hides it, starts nothing and says so.
+      await page.goto(origin + '/app-microphone-check?scenario=enabled&onboarded=1&launcher=pending');
+      await page.waitForFunction(()=>window.store?.getState().surface==='popover'&&window.calls.some(c=>c[0]==='getRuntimeDiagnostics'));
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='VOCO hidden'));
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'hidden');
+      assert.equal(await page.evaluate(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin')),false,'A press that found the popover open started a dictation');
+      results.push({case:'a-wayland-press-with-the-popover-open-only-hides-it',passed:true});
       await page.setViewportSize({width:1100,height:800});
       await loadTest();
       await page.evaluate(()=>window.silentFixture=true);
@@ -454,13 +533,32 @@ try {
       await page.getByText('No speech detected.',{exact:false}).waitFor();
       await noOutput();
       results.push({case:'silence-does-not-complete-onboarding',passed:true});
+      // A stop for the lock that brings its own reason says it in setup too.
       await loadTest();
-      await page.evaluate(()=>window.selectError='Microphone permission denied');
       await page.getByRole('button',{name:'Start test',exact:true}).click();
-      await page.getByText('Microphone permission denied',{exact:true}).waitFor();
+      await page.waitForFunction(()=>window.ack===4);
+      const unseen='VOCO stopped listening because the snap can no longer see whether the screen is locked.';
+      await page.evaluate(detail=>{window.calls=[];window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail}});},unseen);
+      await page.waitForFunction(()=>window.store.getState().status==='idle');
+      assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',unseen]]);
+      results.push({case:'a-stop-for-the-lock-says-its-reason-in-setup',passed:true});
+      await loadTest();
+      await page.evaluate(()=>{window.silentFixture=true;window.mutedFixture=true;});
+      await page.getByRole('button',{name:'Start test',exact:true}).click();
+      await page.waitForFunction(()=>window.ack===5);
+      await page.getByRole('button',{name:'Finish test',exact:true}).click();
+      await page.getByRole('alert').getByText(plainWords.silence,{exact:true}).waitFor();
+      assert.equal(await page.getByRole('button',{name:/^(Continue|Done)$/}).count(),0);
+      assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification')),false);
+      await noOutput();
+      results.push({case:'muted-microphone-is-named-in-the-voice-test',passed:true});
+      await loadTest();
+      await page.evaluate(()=>window.selectError='server-connect-failed');
+      await page.getByRole('button',{name:'Start test',exact:true}).click();
+      await page.getByText(plainWords.noServer,{exact:true}).waitFor();
       assert.equal(await page.evaluate(()=>window.nativeCommands.some(c=>c.name==='native_capture_begin')),false);
       assert.equal(await page.getByRole('button',{name:/^(Continue|Done)$/}).count(),0);
-      results.push({case:'denied-access-does-not-record-or-complete',passed:true});
+      results.push({case:'refused-selection-does-not-record-or-complete',passed:true});
       await page.evaluate(()=>window.selectError=null);
       await page.getByRole('button',{name:'Test again',exact:true}).click();
       await page.waitForFunction(()=>window.ack===4);
@@ -493,6 +591,30 @@ try {
       assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
       await noOutput();
       results.push({case:'alt-d-stops-test-and-keeps-setup-open',passed:true});
+      // The test shows "starting" and its microphone isn't open yet. The person's
+      // shortcut there finishes the test once it is; the screen lock opens none,
+      // and says why only where its stop brings a reason.
+      for (const [trigger, begins, detail] of [[null, 1], ['session:locked', 0], ['session:locked', 0, 'One of your desktops was locked.']]) {
+        await loadTest();
+        await page.evaluate(() => {
+          const held=new Promise(resolve=>{window.releaseRecordingAccess=resolve;});
+          window.nativeHandlers.recordingAccess=async()=>{await held;return {allowed:true};};
+        });
+        await page.getByRole('button',{name:'Start test',exact:true}).click();
+        await page.waitForFunction(()=>window.store.getState().status==='starting');
+        await page.evaluate(stop=>window.listeners['voco:toggle-dictation']({payload:stop}),trigger?{triggerId:trigger,action:'stop',detail}:null);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await page.evaluate(()=>window.releaseRecordingAccess());
+        await page.waitForFunction(()=>window.store.getState().status==='idle');
+        assert.equal(await page.evaluate(()=>window.nativeCommands.filter(c=>c.name==='native_capture_begin').length),begins,
+          `A voice test stopped by ${trigger??'the shortcut'} as it starts must open the microphone ${begins} time(s)`);
+        if(trigger)assert.equal(await page.evaluate(()=>window.store.getState().captureNotice),detail??'VOCO stopped listening when the screen locked.');
+        assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),detail?[['showNotification','Dictation stopped',detail]]:[]);
+        assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
+        await noOutput();
+      }
+      await page.getByRole('button',{name:'Test again',exact:true}).waitFor();
+      results.push({case:'a-lock-as-the-test-starts-opens-no-microphone',passed:true});
       await loadTest();
       await page.evaluate(()=>window.store.getState().setSurface('hidden'));
       // Use the app's actual registered global-shortcut event.
@@ -537,7 +659,7 @@ try {
     await load('off');await page.getByRole('combobox', { name: /Input device/ }).waitFor();
     await page.waitForFunction(()=>window.store.getState().captureBackendMode==='webkit');assert.ok((await state()).enums>0);record(expected[0]);
     await load('pending');await page.getByRole('button',{name:'Retry capture setup'}).waitFor();await noCapture();assert.equal((await state()).mode,'pending');record(expected[1]);
-    await load('error');await page.getByText('Capability unavailable',{exact:true}).waitFor();await noCapture();assert.equal((await state()).mode,'pending');record(expected[2]);
+    await load('error');await page.getByText(plainWords.failed,{exact:true}).waitFor();await noCapture();assert.equal((await state()).mode,'pending');record(expected[2]);
     await page.evaluate(()=>window.captureScenario='enabled');await page.getByRole('button',{name:'Retry capture setup'}).click();
     await page.getByRole('combobox', { name: 'Microphone', exact: true }).waitFor();await noCapture();assert.equal((await state()).mode,'native');record(expected[3]);
     await load('enabled');const select=page.getByRole('combobox', { name: 'Microphone', exact: true });await select.waitFor();await page.evaluate(()=>navigator.mediaDevices.dispatchEvent(new Event('devicechange')));await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await noCapture();assert.equal(await page.getByRole('button',{name:'Retry microphone access',exact:true}).count(),0);record(expected[4]);
@@ -546,14 +668,24 @@ try {
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));await noCapture();
     assert.deepEqual((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args,{selectionToken:'token-1',acknowledged:true});assert.equal((await state()).ready,true);record(expected[7]);
     await noCapture();
-    await page.evaluate(()=>window.selectError='Selection expired');await chooseNative('token-1');await page.getByText('Selection expired',{exact:true}).waitFor();assert.equal((await state()).source,null);await noCapture();assert.equal((await state()).ready,false);record(expected[8]);
+    await page.evaluate(()=>window.selectError='Source selection is stale');await chooseNative('token-1');await page.getByText(plainWords.listChanged,{exact:true}).waitFor();assert.equal((await state()).source,null);await noCapture();assert.equal((await state()).ready,false);record(expected[8]);
     await page.evaluate(()=>window.selectError=null);await chooseNative('system-default');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-1');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));assert.equal((await state()).commands.filter(x=>x.name==='native_capture_select_source').at(-1).args.selectionToken,'token-1');assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),false);await noCapture();record(expected[9]);
     await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>=2);await noCapture();record(expected[10]);
     // The system default VOCO held was nobody's choice: when it goes, there is nothing to choose again, and the next start takes the default as it is then.
     await page.evaluate(()=>{window.catalogBefore=window.catalog;window.catalog={revision:'r2',sources:[],defaultSelectionToken:null};});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);assert.equal(await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).count(),0);assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),false);await noCapture();record(expected[11]);
     await page.evaluate(()=>window.catalog=window.catalogBefore);await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>=4);await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
     await page.evaluate(()=>window.catalog={revision:'r3',sources:[],defaultSelectionToken:null});await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);await page.getByText('The microphone list changed. Choose a microphone again.',{exact:true}).waitFor();await noCapture();assert.equal((await state()).ready,false);record(expected[12]);
-    await page.evaluate(()=>window.catalogError='Source server unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.getByText('Source server unavailable',{exact:true}).waitFor();assert.equal((await state()).mode,'native');await noCapture();record(expected[13]);
+    await page.evaluate(()=>window.catalogError='Existing per-user Pulse socket unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.getByText(plainWords.noPipeWire,{exact:true}).waitFor();assert.equal((await state()).mode,'native');await noCapture();record(expected[13]);
+    // A chosen microphone dropped because the list couldn't be read is a lost choice too, so the next start says that it took another.
+    await page.evaluate(()=>{window.catalogError=null;window.catalog=window.catalogBefore;});await page.getByRole('button',{name:'Refresh devices'}).click();await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
+    await page.evaluate(()=>window.catalogError='Existing per-user Pulse socket unavailable');await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);
+    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),true);await noCapture();expected.push('chosen-microphone-dropped-with-an-unreadable-list-is-a-lost-choice');record(expected.at(-1));
+    // Listening for devices starts WebKitGTK's own monitor of them, which blocks the page while a sound server doesn't answer: never before that server's first list.
+    await page.addInitScript(()=>{const add=EventTarget.prototype.addEventListener;window.deviceListeners=0;EventTarget.prototype.addEventListener=function(type,...rest){if(type==='devicechange')window.deviceListeners++;return add.call(this,type,...rest);};});
+    await load('enabled&catalogError=Source enumeration unavailable');await page.getByText(plainWords.noServer,{exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.deviceListeners),0);
+    await page.evaluate(()=>window.catalogError=null);await page.getByRole('button',{name:'Refresh devices'}).click();await page.waitForFunction(()=>window.deviceListeners>0);
+    const listed=(await state()).commands.filter(x=>x.name==='native_capture_list_sources').length;await page.evaluate(()=>navigator.mediaDevices.dispatchEvent(new Event('devicechange')));await page.waitForFunction(listed=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>listed,listed);
+    await noCapture();expected.push('no-device-listener-before-the-sound-server-answers');record(expected.at(-1));
     expected.push('native-settings-without-preview');record('native-settings-without-preview');
     const originalExpected=[...expected];
     const readinessCases = [];
@@ -567,7 +699,7 @@ try {
         // at the next dictation request, with every device boundary still mocked.
         await page.evaluate(({ backend, failure }) => {
           const state = window.store.getState();
-          if (backend === 'native') state.setNativeCaptureSource(window.source);
+          if (backend === 'native') state.setNativeCaptureSource(window.source, true);
           else state.setMicrophoneReady(true);
           state.setSurface('hidden');
           const original = window.nativeCall;
@@ -604,7 +736,7 @@ try {
         assert.equal(proof.streamRequests - streamsBefore, microphoneFailure && backend === 'webkit' ? 1 : 0);
         assert.equal(proof.selected, backend === 'native' && !microphoneFailure ? 'token-1' : null);
         if (microphoneFailure) {
-          assert.ok(proof.error.includes(backend === 'native' ? 'Native source unavailable' : 'Initial preview failure'));
+          assert.ok(proof.error.includes(backend === 'native' ? plainWords.disconnected : plainWords.busy));
         } else {
           assert.equal(proof.error, null);
           assert.equal(proof.notice, 'Fixture ' + failure + ' unavailable');
@@ -628,7 +760,7 @@ try {
         window.listeners['voco:toggle-dictation'], backend);
       await page.evaluate(({ backend, failure }) => {
         if (backend === 'native') {
-          window.store.getState().setNativeCaptureSource(window.source);
+          window.store.getState().setNativeCaptureSource(window.source, true);
           window.allowBegin = failure !== 'microphone';
         } else window.store.getState().setMicrophoneReady(true);
         window.store.getState().setSurface('hidden');
@@ -662,16 +794,17 @@ try {
         starts: window.calls.filter(call => call[0] === 'startBrowserField'),
         cancels: window.calls.filter(call => call[0] === 'cancelBrowserField'),
         releases: window.calls.filter(call => call[0] === 'releaseBrowserRecording'),
+        titles: window.calls.filter(call => call[0] === 'showNotification').map(call => call[1]),
         snapshot: window.calls.filter(call => call[0] === 'syncRuntimeStatus').at(-1)[1],
       }));
       const captureFailure = failure === 'microphone' || failure === 'audio-context';
-      const expectedError = { ownership: 'Browser field could not be verified', lease: 'Browser did not issue a field lease',
-        broker: 'Fixture browser connection unavailable', microphone: backend === 'native' ? 'Native source unavailable' : 'Initial preview failure',
+      const expectedError = { ownership: plainWords.field, lease: plainWords.field, broker: plainWords.field, microphone: backend === 'native' ? plainWords.disconnected : plainWords.busy,
         'audio-context': 'Fixture capture context unavailable' }[failure];
       assert.equal(proof.nativeBegins, failure === 'microphone' && backend === 'native' ? 1 : 0);
       assert.equal(proof.streamRequests - streamsBefore, failure === 'microphone' && backend === 'webkit' ? 1 : 0);
       assert.equal(proof.selected, backend === 'native' && !captureFailure ? 'token-1' : null);
       assert.ok(proof.error.includes(expectedError));
+      assert.deepEqual(proof.titles, [captureFailure ? 'Microphone could not start' : 'Dictation could not start']);
       assert.equal(proof.starts.length, 1);
       assert.ok(proof.starts.every(call => call[2] === 'browser:readiness-fixture'));
       assert.ok(proof.releases.some(call => call[1] === 'browser:readiness-fixture'));
@@ -709,8 +842,8 @@ try {
       await page.waitForFunction(()=>window.pasteStatusAsked===true);
       assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
     };
-    const stopHeldStart=async triggerId=>{
-      await page.evaluate(triggerId=>window.listeners['voco:toggle-dictation']({payload:{triggerId,action:'stop'}}),triggerId);
+    const stopHeldStart=async(triggerId,detail)=>{
+      await page.evaluate(payload=>window.listeners['voco:toggle-dictation']({payload}),{triggerId,action:'stop',detail});
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,0);
       await page.evaluate(()=>window.releasePasteStatus());
@@ -726,6 +859,32 @@ try {
     }),[]);
     await page.waitForFunction(()=>window.store.getState().status==='idle');
     expected.push('stop-before-starting-is-shown-is-queued');record(expected.at(-1));
+    // Each press of the shortcut counts while the start is in flight: a second
+    // takes it back and a third asks for it again. The tray's Stop, however
+    // often, stays a Stop.
+    const pressHeldStart=async(...triggers)=>{
+      await holdStart();
+      for (const payload of triggers) await page.evaluate(payload=>window.listeners['voco:toggle-dictation']({payload}),payload);
+      await page.evaluate(()=>window.releasePasteStatus());
+      await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='native_capture_begin'));await page.waitForTimeout(300);
+      return page.evaluate(()=>window.store.getState().status);
+    };
+    const trayStop={triggerId:'tray:stop',action:'stop'};
+    assert.equal(await pressHeldStart(null),'idle');
+    assert.equal(await pressHeldStart(null,null),'recording');
+    assert.equal(await pressHeldStart(trayStop,trayStop),'idle');
+    // With no microphone chosen, VOCO first asks for the system default.
+    for (const [presses,begins] of [[2,0],[3,1]]) {
+      await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
+      await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');
+        window.holdCatalog=new Promise(resolve=>{window.releaseCatalog=resolve;});});
+      await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+      for (let press=0;press<presses;press+=1) await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      await page.evaluate(()=>window.releaseCatalog());await page.waitForTimeout(800);
+      assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,begins,`${presses} presses`);
+      assert.equal(await page.evaluate(()=>window.store.getState().status),begins?'recording':'idle',`${presses} presses`);
+    }
+    expected.push('each-press-counts-while-a-start-is-in-flight');record(expected.at(-1));
     await holdStart();
     await stopHeldStart('session:locked');
     await page.waitForFunction(()=>window.store.getState().captureNotice==='VOCO stopped listening when the screen locked.');
@@ -738,6 +897,13 @@ try {
     assert.ok(await page.evaluate(()=>window.calls.some(c=>c[0]==='showNotification'&&c[1]==='Dictation stopped'&&c[2]==='VOCO stopped listening when the screen locked.')));
     assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
     expected.push('lock-before-starting-is-shown-cancels-the-start');record(expected.at(-1));
+    // Another desktop's lock can stop it too, and then its own words are shown.
+    await holdStart();
+    await stopHeldStart('session:locked','One of your desktops was locked.');
+    await page.waitForFunction(()=>window.store.getState().captureNotice==='One of your desktops was locked.');
+    await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'));
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped','One of your desktops was locked.']]);
+    expected.push('a-lock-that-gives-its-own-reason-is-shown-with-it');record(expected.at(-1));
     await activate();
     const panelSession = await page.evaluate(()=>window.captureIdentity.sessionId);
     for (const stopSession of [`2:${panelSession}`, `1:${panelSession+1}`, '', 'malformed']) {
@@ -771,6 +937,90 @@ try {
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().transcript==='');
     assert.equal(await page.evaluate(()=>window.auditUploads.length),0);
     expected.push('native-start-stop-ack-completion');record(expected.at(-1));
+    // A press while the last words are still being recognized or typed asks for
+    // the next dictation, which starts once they are out. Another press takes it
+    // back, the screen lock drops it, and it is refused when VOCO has to say that
+    // the words didn't all arrive.
+    const press=()=>page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    const begins=async()=>(await state()).commands.filter(x=>x.name==='native_capture_begin').length;
+    const stopSlowly=async()=>{
+      await activate();
+      await page.evaluate(()=>{window.holdFinish=new Promise(resolve=>{window.releaseFinish=resolve;});});
+      await press();
+      await page.waitForFunction(()=>window.nativeCommands.some(x=>x.name==='speech_stream'&&x.args.request.op==='finish'));
+      assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');
+    };
+    const releaseFinish=()=>page.evaluate(()=>{window.holdFinish=null;window.releaseFinish();});
+    await stopSlowly();
+    const stoppedSession=await page.evaluate(()=>window.captureIdentity.sessionId);
+    await press();
+    assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');assert.equal(await begins(),1);
+    await releaseFinish();
+    await page.waitForFunction(()=>window.store.getState().status==='recording');
+    assert.equal(await begins(),2);assert.ok(await page.evaluate(()=>window.captureIdentity.sessionId)>stoppedSession);
+    // Rust hears that the first dictation ended before the next one opens its
+    // typing session: told so afterwards, it would close that session.
+    assert.deepEqual(await page.evaluate(()=>window.calls.flatMap(call=>call[0]==='pasteDesktopText'?[call[1]]
+      :call[0]==='syncRuntimeStatus'?[call[1].dictationStatus]:call[0]==='beginDesktopTyping'?[call[0]]:[])
+      .filter((step,index,steps)=>step!==steps[index-1]).slice(-6)),['processing','Fixture transcript','idle','beginDesktopTyping','starting','recording']);
+    await press();await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal(await page.evaluate(()=>window.calls.filter(call=>call[0]==='pasteDesktopText').length),2);
+    expected.push('press-while-a-stop-finishes-starts-the-next-dictation');record(expected.at(-1));
+    for (const change of ['another-press','screen-lock']) {
+      await stopSlowly();await press();
+      if (change==='another-press') await press();
+      else await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop'}}));
+      await releaseFinish();
+      await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(300);
+      assert.equal(await begins(),1);assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+      expected.push(change+'-drops-the-start-that-waits-for-a-stop');record(expected.at(-1));
+    }
+    const later="VOCO hasn't started the next dictation: press the shortcut again when you're ready.";
+    for (const [end,title,body] of [
+      ['words-left-on-the-clipboard','Dictation copied to clipboard',"Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest. VOCO hasn't started the next dictation, which would replace these words: paste them, then press the shortcut again."],
+      ['words-kept-in-review','Dictation saved in Review',"VOCO couldn't paste or copy it. Open VOCO and choose Review to copy it. "+later],
+      ['an-interruption','Dictation interrupted','Nothing was typed. Speech engine unavailable for this test. '+later],
+    ]) {
+      await stopSlowly();
+      await page.evaluate(end=>{
+        if(end==='an-interruption'){window.transcriptionError=true;return;}
+        window.nativeHandlers.pasteDesktopText=()=>{throw {outcome:'uncertain',message:'Fixture paste failed',clipboardChanged:true};};
+        window.failClipboard=end==='words-kept-in-review';
+      },end);
+      await press();await releaseFinish();
+      await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(300);
+      assert.equal(await begins(),1,end);assert.equal(await page.evaluate(()=>window.store.getState().status),'idle',end);
+      if(end==='words-left-on-the-clipboard')assert.equal(await page.evaluate(()=>window.copiedText),'Fixture transcript');
+      assert.deepEqual(await page.evaluate(()=>window.calls.filter(call=>call[0]==='showNotification').map(call=>call.slice(1))),[[title,body]],end);
+      expected.push(end+'-keeps-the-next-dictation-from-starting');record(expected.at(-1));
+    }
+    // The snap stops a dictation with no lock to blame when it can no longer
+    // see one, and says that instead of that the screen locked.
+    await activate();const blind='VOCO stopped listening because the snap can no longer see whether the screen is locked.';
+    await page.evaluate(detail=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop',detail}}),blind);
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),[['showNotification','Dictation stopped',blind]]);
+    expected.push('a-stop-for-the-lock-says-the-reason-it-brings');record(expected.at(-1));
+    // GNOME closes the snap's typing session at the lock, before VOCO can read
+    // that the screen is locked: the dictation ends at once and the lock, read
+    // later, still says why. GNOME's own Stop closes it too, with no lock.
+    const stopEvent=triggerId=>page.evaluate(triggerId=>window.listeners['voco:toggle-dictation']({payload:{triggerId,action:'stop'}}),triggerId);
+    const stoppedNotices=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1,3)));
+    await activate();await stopEvent('typing:closed');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_stop').length,1);
+    assert.deepEqual(await stoppedNotices(),[]);
+    await stopEvent('session:locked');
+    await page.waitForFunction(()=>window.calls.some(c=>c[0]==='showNotification'));
+    // One lock is one notice, and a person's own Stop before a lock is none.
+    await stopEvent('session:locked');await page.waitForTimeout(100);
+    assert.deepEqual(await stoppedNotices(),[['Dictation stopped','VOCO stopped listening when the screen locked.']]);
+    await activate();await stopEvent('tray:stop');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    await stopEvent('session:locked');await page.waitForTimeout(100);
+    assert.deepEqual(await stoppedNotices(),[]);
+    expected.push('a-lock-read-after-gnome-closed-the-typing-session-is-named');record(expected.at(-1));
     await activate();await page.evaluate(()=>window.transcriptionError=true);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
@@ -794,8 +1044,108 @@ try {
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
     await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
     assert.equal(await streamStarts(),1,'A tail failure must not start another transcription');
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='syncRuntimeStatus').at(-1)[1].nativeMicrophoneReady),false);
+    // The recorder's own name for the failure, stream-failed, stays in the log.
+    assert.equal(await page.evaluate(()=>window.store.getState().error),plainWords.disconnected);
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').at(-1).slice(1)),['Dictation interrupted','Nothing was typed. '+plainWords.disconnected]);
     assert.equal((await state()).streams,0);assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,1);
     expected.push('native-tail-failure-clears-prefix-without-auto-transcription');record(expected.at(-1));
+    // A microphone list that can't be read afterwards, as while the sound server restarts, doesn't make VOCO forget that the choice was lost.
+    const listReads=()=>page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length);
+    const reads=await listReads();await page.evaluate(()=>{window.catalogError='Existing per-user Pulse socket unavailable';navigator.mediaDevices.dispatchEvent(new Event('devicechange'));});
+    await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,reads);await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceLost),true);await page.evaluate(()=>{window.catalogError=null;});
+    expected.push('lost-choice-outlasts-an-unreadable-list');record(expected.at(-1));
+    // The next start takes the system default in place of the chosen microphone, and says so, once.
+    await page.evaluate(()=>{window.unhealthy=false;const other={...window.source,selectionToken:'token-default',name:'built-in',label:'Built-in',index:70,objectSerial:'70'};window.catalog={revision:'r-lost',sources:[other],defaultSelectionToken:'token-default'};window.calls.length=0;});
+    const toggleAndSettle=async status=>{await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));await page.waitForFunction(status=>window.store.getState().status===status,status);};
+    // Once a press is no longer the Stop of the dictation that the failure ended.
+    await page.waitForTimeout(1600);
+    await toggleAndSettle('recording');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').at(-1).args.request.selectionToken,'token-default');
+    const changed=()=>page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1)));
+    const microphoneChanged=['Microphone changed','VOCO lost its connection to the microphone you chose and is using the system default. To go back to yours, choose it again in Settings.'];
+    assert.deepEqual(await changed(),[microphoneChanged]);
+    await toggleAndSettle('idle');await toggleAndSettle('recording');assert.equal((await changed()).length,1);
+    expected.push('chosen-microphone-that-failed-is-replaced-with-a-word');record(expected.at(-1));
+    // Whatever listens first says it: a start cancelled while the microphone list was read, which took the default all the same, or setup's voice test.
+    const loseChoice=()=>page.evaluate(()=>{const state=window.store.getState();state.setNativeCaptureSource(window.source,true);state.loseNativeCaptureSource();window.calls.length=0;});
+    await toggleAndSettle('idle');await loseChoice();
+    await page.evaluate(()=>{window.holdCatalog=new Promise(resolve=>{window.releaseCatalog=resolve;});window.listeners['voco:toggle-dictation']({payload:null});window.listeners['voco:toggle-dictation']({payload:null});});
+    const begun=await begins();
+    await page.evaluate(()=>{window.holdCatalog=null;window.releaseCatalog();});
+    await page.waitForFunction(()=>window.store.getState().nativeCaptureSource?.selectionToken==='token-default');await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,50)));
+    assert.equal(await begins(),begun);assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+    assert.deepEqual(await changed(),[microphoneChanged]);
+    await toggleAndSettle('recording');assert.equal((await changed()).length,1);await toggleAndSettle('idle');
+    expected.push('cancelled-start-that-replaced-the-chosen-microphone-says-so');record(expected.at(-1));
+    await loseChoice();await page.evaluate(()=>window.store.getState().setSurface('onboarding'));
+    await page.getByRole('button',{name:'Start test',exact:true}).click();await page.waitForFunction(()=>window.store.getState().status==='recording');
+    assert.deepEqual(await changed(),[microphoneChanged]);
+    expected.push('voice-test-that-replaced-the-chosen-microphone-says-so');record(expected.at(-1));
+    // System default picked in Settings is the person's own change.
+    await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();await loseChoice();
+    await chooseNative('system-default');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
+    assert.deepEqual(await changed(),[]);
+    expected.push('picking-the-system-default-says-nothing');record(expected.at(-1));
+    // The same failure of the system default, which nobody chose: there is nothing to choose again, so the tray keeps its Start and the next one takes the default anew.
+    await load('enabled');
+    await page.evaluate(()=>{window.allowBegin=true;window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
+    await page.waitForFunction(()=>window.ack===4);await page.evaluate(()=>window.unhealthy=true);
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error&&
+      window.calls.filter(c=>c[0]==='syncRuntimeStatus').at(-1)[1].dictationStatus==='idle');
+    assert.equal((await state()).source,null);
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='syncRuntimeStatus').at(-1)[1].nativeMicrophoneReady),null);
+    await page.waitForTimeout(1600);
+    await page.evaluate(()=>{window.unhealthy=false;window.listeners['voco:toggle-dictation']({payload:null});});
+    await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.store.getState().status==='recording');
+    expected.push('failed-default-microphone-asks-for-no-choice');record(expected.at(-1));
+    // A press meant to stop a dictation that VOCO has just ended by itself opens no microphone, and doesn't
+    // look for one either. VOCO says so, since it may have been meant to start, and the next press starts.
+    await activate();await page.evaluate(()=>window.unhealthy=true);
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
+    const searches=await listReads();
+    await press();
+    await page.waitForFunction(()=>window.calls.some(call=>call[0]==='showNotification'&&call[1]==='Dictation had already stopped'));
+    await page.waitForTimeout(200);
+    assert.equal(await begins(),1,'A press meant as Stop started a dictation');assert.equal(await page.evaluate(()=>window.store.getState().status),'idle');
+    assert.equal(await listReads(),searches);
+    await page.evaluate(()=>{window.unhealthy=false;});await press();
+    await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
+    await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
+    expected.push('a-press-just-after-voco-ended-a-dictation-is-its-stop');record(expected.at(-1));
+    // So is a press while VOCO still ends it, as when the sound server froze. VOCO answers it at once.
+    await activate();
+    await page.evaluate(()=>{window.holdStop=new Promise(resolve=>{window.releaseStop=resolve;});window.unhealthy=true;});
+    await page.waitForFunction(()=>window.store.getState().status==='processing');
+    await press();
+    await page.waitForFunction(()=>window.calls.some(call=>call[0]==='showNotification'&&call[1]==='Dictation had already stopped'),null,{timeout:2000});
+    assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');
+    await page.evaluate(()=>{window.holdStop=null;window.releaseStop();});
+    await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(200);
+    assert.equal(await begins(),1,'A press meant as Stop started a dictation');
+    await page.evaluate(()=>{window.unhealthy=false;});await press();
+    await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
+    await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
+    expected.push('a-press-while-voco-ends-a-dictation-is-its-stop');record(expected.at(-1));
+    // The tray's menu says Start dictation, which can't have been meant as the Stop.
+    await activate();await page.evaluate(()=>window.unhealthy=true);
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
+    await page.evaluate(()=>{window.unhealthy=false;window.listeners['voco:toggle-dictation']({payload:{triggerId:'tray:start'}});});
+    await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
+    assert.equal(await page.evaluate(()=>window.calls.some(call=>call[0]==='showNotification'&&call[1]==='Dictation had already stopped')),false);
+    await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
+    expected.push('the-trays-start-just-after-voco-ended-a-dictation-starts');record(expected.at(-1));
+    // Long enough after it, a press is a start again. The dictation the person stopped leaves no such time.
+    await activate();await page.evaluate(()=>window.unhealthy=true);
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
+    await page.waitForTimeout(1600);await page.evaluate(()=>{window.unhealthy=false;});await press();
+    await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
+    await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
+    await press();await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===3&&window.ack===4);
+    await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
+    assert.equal(await page.evaluate(()=>window.calls.some(call=>call[0]==='showNotification'&&call[1]==='Dictation had already stopped')),false);
+    expected.push('a-press-long-after-voco-ended-a-dictation-starts');record(expected.at(-1));
     await load('enabled');await page.getByRole('combobox', { name: 'Microphone', exact: true }).waitFor();
     await page.evaluate(()=>{window.source={...window.source,objectSerial:null};window.catalog={revision:'unsupported',sources:[window.source],defaultSelectionToken:'token-1'};});
     await page.getByRole('button',{name:'Refresh devices'}).click();
@@ -819,6 +1169,28 @@ try {
     await activate();await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
     await beginAgain();expected.push('same-app-second-recording-after-healthy-stop');record(expected.at(-1));
+    // A muted microphone interrupts nothing, so VOCO says at Stop that it heard only silence.
+    await load('enabled');await chooseNative('token-1');await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
+    await page.evaluate(()=>{window.mutedFixture=true;window.onboardingFixture=true;window.silentFixture=true;window.allowBegin=true;window.store.getState().setSurface('hidden');window.listeners['voco:toggle-dictation']({payload:null});});
+    await page.waitForFunction(()=>window.ack===5);await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1))),[['VOCO heard nothing',plainWords.silence]]);
+    assert.equal(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText')),false);assert.equal((await state()).ready,true);
+    expected.push('wholly-silent-dictation-names-the-muted-microphone');record(expected.at(-1));
+    // The fixture's 0.8 s of audio reaches a limit that short, as 10 minutes reach the real one: the dictation ends by itself, its words are typed and VOCO says why, once.
+    const shortLimit=async route=>{const response=await route.fetch();const source=await response.text();assert.ok(source.includes('MAX_RECORDING_SECONDS = 600'));await route.fulfill({response,body:source.replace('MAX_RECORDING_SECONDS = 600','MAX_RECORDING_SECONDS = 0.8')});};
+    await page.route(/\/dictationRecovery\.ts/,shortLimit);
+    await activate();await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.ok(await page.evaluate(()=>window.calls.some(c=>c[0]==='pasteDesktopText'&&c[1]==='Fixture transcript')));
+    const limitNotices=await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification').map(c=>c.slice(1)));
+    assert.equal(limitNotices.length,1);assert.equal(limitNotices[0][0],'Dictation stopped');assert.match(limitNotices[0][1],/^VOCO listens for at most .* minutes at a time\. Start again to carry on\.$/);
+    assert.equal((await state()).ready,true);
+    // The notice asks to start again. A press that comes too soon to answer it is told why nothing starts.
+    await press();await page.waitForFunction(()=>window.calls.filter(c=>c[0]==='showNotification').length===2);
+    assert.equal(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')[1][1]),'Dictation had already stopped');
+    assert.equal(await begins(),1);
+    await page.unroute(/\/dictationRecovery\.ts/,shortLimit);
+    expected.push('dictation-that-reaches-the-time-limit-says-why-it-stopped');record(expected.at(-1));
     await activate();await page.evaluate(()=>window.unhealthy=true);
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);
     assert.equal((await state()).source,null);assert.equal((await state()).ready,false);
@@ -828,6 +1200,8 @@ try {
     await chooseNative('token-1');
     await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
     assert.equal((await state()).commands.filter(x=>x.name==='native_capture_select_source').length,2);
+    // Nobody does all that in the time for which a press is still the Stop.
+    await page.waitForTimeout(1600);
     await beginAgain();expected.push('same-app-second-recording-after-controlled-failure');record(expected.at(-1));
     // With no microphone chosen, each start takes the system default as it is
     // then: a headset that became the default after the first dictation is the
@@ -855,6 +1229,37 @@ try {
     await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
     assert.equal(await dictateFrom(1),'token-1','A chosen microphone must outlast a change of the system default');
     expected.push('chosen-microphone-outlasts-a-changed-system-default');record(expected.at(-1));
+    // A snap whose microphone permission is taken away while VOCO runs lists no
+    // microphone, however many are connected. The start and the microphone list
+    // name the permission, and a chosen microphone is still chosen once it is back.
+    const permission='The VOCO snap can\'t use the microphone yet. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:audio-record. Then try again.';
+    const none='No default microphone is available. Connect a microphone or choose one in Microphone settings.';
+    const withdraw=detail=>page.evaluate(detail=>{
+      window.catalogBefore=window.catalog;window.catalog={revision:'none',sources:[],defaultSelectionToken:null};
+      window.nativeHandlers.microphoneAccess=()=>detail?{allowed:false,detail}:{allowed:true};
+    },detail);
+    for(const [detail,expectedMessage] of [[permission,permission],[null,none]]) {
+      await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
+      await withdraw(detail);
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+      await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+      const said=await (await page.waitForFunction(()=>window.calls.find(x=>x[0]==='showNotification'))).jsonValue();
+      assert.deepEqual(said.slice(1,3),['Microphone setup required',expectedMessage]);
+      assert.equal(await page.evaluate(()=>window.store.getState().error),expectedMessage);await noCapture();
+    }
+    expected.push('start-names-a-withdrawn-microphone-permission');record(expected.at(-1));
+    await load('enabled');await chooseNative('token-1');
+    await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
+    await withdraw(permission);
+    await page.getByRole('button',{name:'Refresh devices'}).click();
+    await page.getByText(permission,{exact:true}).waitFor();
+    await page.evaluate(()=>{window.catalog=window.catalogBefore;window.nativeHandlers.microphoneAccess=()=>({allowed:true});});
+    await page.getByRole('button',{name:'Refresh devices'}).click();
+    await page.getByText(permission,{exact:true}).waitFor({state:'detached'});
+    assert.equal((await state()).source?.selectionToken,'token-1');
+    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),true);await noCapture();
+    expected.push('settings-name-a-withdrawn-microphone-permission');record(expected.at(-1));
     for(const recoveredMode of ['off','enabled']) {
       await load('error');await page.waitForFunction(()=>window.store.getState().error?.startsWith('Failed to initialize:'));
       assert.equal(await page.evaluate(()=>window.workletLoads||0),0);
@@ -890,11 +1295,34 @@ try {
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>typeof window.rejectBegin==='function');
     // Ownership fault injection, not an enabled UI selection during startup.
-    await page.evaluate(()=>{window.newerSource={...window.source,selectionToken:'token-newer',index:63,objectSerial:'63'};window.store.getState().setNativeCaptureSource(window.newerSource);window.rejectBegin(Error('Late old begin rejection'));});
-    await page.waitForFunction(()=>window.store.getState().error?.includes('Late old begin rejection'));
+    await page.evaluate(()=>{window.newerSource={...window.source,selectionToken:'token-newer',index:63,objectSerial:'63'};window.store.getState().setNativeCaptureSource(window.newerSource);window.rejectBegin(Error('stream-create-failed'));});
+    await page.waitForFunction(words=>window.store.getState().error===words,plainWords.failed);
     assert.equal((await state()).source.selectionToken,'token-newer');assert.equal((await state()).ready,true);
     assert.equal((await state()).streams,0);assert.equal((await state()).enums,0);
     expected.push('late-begin-rejection-preserves-newer-source-ownership-fault');record(expected.at(-1));
+    // A Say it check whose microphone fails after the person left the page
+    // leaves its error with the store. The next check takes the system default
+    // first, which can outlast the hook's first look: it must not report the
+    // earlier error, nor let go of the recording it then starts.
+    await load('enabled');
+    await page.evaluate(()=>{const {config,setConfig}=window.store.getState();setConfig({...config,myWords:['GitHub']});window.deferBegin=true;});
+    const settingsPage=name=>page.getByRole('button',{name,exact:true}).click();
+    await settingsPage('My words');
+    await page.getByRole('button',{name:'Say it: GitHub',exact:true}).click();
+    await page.waitForFunction(()=>typeof window.rejectBegin==='function');
+    await settingsPage('Settings');
+    await page.evaluate(()=>window.rejectBegin(Error('Earlier microphone failure')));
+    await page.waitForFunction(()=>window.store.getState().status==='error'&&window.store.getState().dictationPurpose==='words');
+    await page.evaluate(()=>{window.deferBegin=false;window.allowBegin=true;window.holdCatalog=new Promise(resolve=>setTimeout(resolve,300));});
+    await settingsPage('My words');
+    await page.getByRole('button',{name:'Say it: GitHub',exact:true}).click();
+    await page.waitForFunction(()=>window.store.getState().status==='recording');
+    await page.getByRole('button',{name:'Done saying GitHub',exact:true}).waitFor();
+    assert.equal(await page.getByText('Earlier microphone failure',{exact:false}).count(),0);
+    await settingsPage('Settings');
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').length,2);
+    expected.push('say-it-follows-its-own-recording-after-an-unseen-failure');record(expected.at(-1));
     const verifyRetainedWitness=async(outcome)=>{
       await page.waitForFunction(()=>window.auditUploads.length===1);
       const proof=await page.evaluate(()=>{
@@ -945,6 +1373,8 @@ try {
     await save('stall-recovery-view.json',{url:page.url(),title:await page.title(),text:await page.locator('body').innerText(),browser:'Browser plugin not available; regular Playwright',viewport:page.viewportSize()});
     await page.screenshot({path:path.join(out,'stall-recovery.png')});
     assert.equal(await streamStarts(),1,'A drain timeout must not start another transcription');
+    // Only the window knows this one, and the person reads what it means, so the window logs it.
+    assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='logDictationFailure').map(c=>c[1])),['Native capture operation timed out']);
     expected.push('drain-timeout-clears-content-without-automatic-output');record(expected.at(-1));
     await page.evaluate(()=>window.store.getState().setSurface('settings'));
     await page.getByRole('button',{name:'Settings',exact:true}).click();
@@ -952,6 +1382,7 @@ try {
     await chooseNative('token-1');
     await page.waitForFunction(()=>window.store.getState().nativeCaptureSource!==null);
     await page.evaluate(()=>window.store.getState().setSurface('hidden'));
+    await page.waitForTimeout(1600);
     await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
     await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
     await page.evaluate(()=>window.resolveOldDrain());
@@ -1105,7 +1536,7 @@ try {
       await noCapture();
       expected.push('late-observer-after-' + transition + '-cannot-publish'); record(expected.at(-1));
     }
-    // Review is an explicit tray action, independent of current recording state.
+    // Review is an explicit action, independent of current recording state.
     await page.setViewportSize({ width: 820, height: 680 });
     await activate();
     await page.evaluate(() => window.listeners['voco:toggle-dictation']({ payload: null }));
@@ -1146,6 +1577,93 @@ try {
     assert.equal(await page.evaluate(()=>window.crashEntries.length),0);
     assert.equal(await page.evaluate(()=>window.nativeCommands.filter(x=>x.name==='dismiss_crash_recovery').length),1);
     expected.push('explicit-tray-review-copies-hides-and-discards-only-prior-crash-text');record(expected.at(-1));
+    // Where a desktop shows neither VOCO's tray menu nor its panel, a click on
+    // its launcher is the only way in, so each page it can open on offers
+    // Review: only while words wait there, and without reading them.
+    const transcript=page.getByRole('textbox',{name:'Recovered transcript',exact:true});
+    const reviewButton=page.getByRole('button',{name:'Review',exact:true});
+    const wordsRead=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='list_crash_recovery').length);
+    const asked=()=>page.evaluate(()=>window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length);
+    const launch=async()=>{
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');window.activationPending=true;window.listeners['voco:activate']({payload:null});});
+      await page.waitForFunction(()=>window.store.getState().surface!=='hidden');
+    };
+    const opensReview=async(description,button=reviewButton)=>{
+      assert.equal(await wordsRead(),0,description+' read the words before the person asked');
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await transcript.waitFor();
+      assert.equal(await transcript.inputValue(),'Synthetic interrupted dictation.');
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),'review');
+    };
+    for (const [name,address,ready] of [
+      ['popover','enabled&onboarded=1',()=>page.getByRole('button',{name:'Help',exact:true})],
+      ['settings','enabled&onboarded=1',()=>page.getByRole('heading',{name:'Settings',exact:true})],
+      ['help','enabled&onboarded=1',()=>page.getByText('My words are not appearing',{exact:true})],
+      ['setup','enabled',()=>page.getByRole('button',{name:'Hide to tray',exact:true})],
+      ['settings-recovery','config-error',()=>page.getByRole('heading',{name:'VOCO settings need attention',exact:true})],
+    ]) {
+      await page.goto(origin+'/app-microphone-check?scenario='+address);
+      await page.waitForFunction(()=>window.store&&window.listeners['voco:activate']&&window.listeners['voco:open-review']);
+      const show=async()=>{
+        await launch();
+        if(name==='settings')await page.getByRole('button',{name:'Settings',exact:true}).click();
+        if(name==='help')await page.getByRole('button',{name:'Help',exact:true}).click();
+        await ready().waitFor();
+      };
+      const before=await asked();
+      await show();
+      await page.waitForFunction(count=>window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length>count,before);
+      assert.equal(await reviewButton.count(),0,name+' offers Review with nothing in it');
+      await page.evaluate(()=>{window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];});
+      await show();
+      await reviewButton.waitFor();
+      if(name==='help') {
+        // Help names Review where words are missing, so it opens it whatever waits.
+        await ready().click();
+        await opensReview(name,page.getByRole('button',{name:'Open Review',exact:true}));
+      } else await opensReview(name);
+      expected.push('review-opens-from-voco-s-window-'+name);record(expected.at(-1));
+    }
+    // A typed shortcut that isn't saved yet keeps the window open, and the
+    // question about it only offers to hide VOCO, so Review waits for its answer.
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>window.store&&window.listeners['voco:activate']&&window.listeners['voco:open-review']);
+    await page.evaluate(()=>{window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];});
+    await launch();
+    await page.getByRole('button',{name:'Settings',exact:true}).click();
+    await page.getByRole('button',{name:'Shortcut',exact:true}).click();
+    await page.getByRole('button',{name:'Change shortcut',exact:true}).click();
+    const typedShortcut=page.getByLabel('Start and stop dictation',{exact:true});
+    await typedShortcut.press('Escape');
+    await typedShortcut.fill('Ctrl+Alt+K');
+    assert.equal(await reviewButton.isDisabled(),true,'Review asks about hiding VOCO instead of opening');
+    await page.getByRole('button',{name:'Help',exact:true}).click();
+    await page.getByText('My words are not appearing',{exact:true}).click();
+    assert.equal(await page.getByRole('button',{name:'Open Review',exact:true}).isDisabled(),true);
+    await page.getByRole('button',{name:'Shortcut',exact:true}).click();
+    await page.getByRole('button',{name:'Cancel',exact:true}).click();
+    await opensReview('settings after an unsaved shortcut');
+    expected.push('review-waits-for-an-unsaved-shortcut');record(expected.at(-1));
+    // The list can arrive between a render and that render's effect, which then
+    // took the focus meant for a transcript still to come. React leaves the gap
+    // where a render takes 5 ms, so the clock jumps with each one, and the list
+    // comes with the first after Review asked for it.
+    await page.addInitScript(()=>{window.__REACT_DEVTOOLS_GLOBAL_HOOK__={renderers:new Map(),supportsFiber:true,inject:()=>1,
+      onCommitFiberRoot:()=>window.rendered?.(),onCommitFiberUnmount:()=>{}};});
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']));
+    await page.evaluate(()=>{
+      const now=performance.now.bind(performance);let ahead=0;
+      performance.now=()=>now()+ahead;
+      window.holdReview=()=>new Promise(resolve=>{window.answerReview=resolve;});
+      window.rendered=()=>{ahead+=10;window.answerReview?.();};
+      window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];
+      window.listeners['voco:open-review']({payload:{}});
+    });
+    await transcript.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Recovered transcript',null,{timeout:5000});
+    expected.push('review-focuses-its-transcript-whenever-the-list-arrives');record(expected.at(-1));
     await page.goto(origin+'/app-microphone-check?scenario=config-error');
     await page.getByRole('heading',{name:'VOCO settings need attention',exact:true}).waitFor();
     await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']) &&

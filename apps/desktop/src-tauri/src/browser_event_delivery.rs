@@ -22,17 +22,25 @@ impl BrowserEventDelivery {
         trigger: BrowserTrigger,
         handler_ready: bool,
         heartbeat_current: bool,
+        locked: impl FnOnce() -> bool,
         mut emit: impl FnMut(&BrowserTrigger) -> bool,
     ) -> bool {
         match trigger.action.as_str() {
             "start" => {
                 // Serialize Start emission with Stop retention. A Stop queued
-                // during Start will follow it and block all later Starts.
+                // during Start will follow it and block all later Starts. The
+                // lock is asked last: the screen can lock while a Start is on
+                // its way from the page, and the lock's own Stop then came
+                // before it, so nothing would end that dictation.
                 let pending = self
                     .pending_stops
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                handler_ready && heartbeat_current && pending.is_empty() && emit(&trigger)
+                handler_ready
+                    && heartbeat_current
+                    && pending.is_empty()
+                    && !locked()
+                    && emit(&trigger)
             }
             "stop" => {
                 // Tauri can report successful emission even with no listener.
@@ -87,32 +95,64 @@ mod tests {
         }
     }
 
+    fn unlocked() -> bool {
+        false
+    }
+
+    #[test]
+    fn a_start_behind_the_lock_is_refused_and_a_stop_still_goes() {
+        let delivery = BrowserEventDelivery::default();
+        assert!(!delivery.dispatch(
+            trigger("new", "start"),
+            true,
+            true,
+            || true,
+            |_| { panic!("a page started a dictation behind the lock") }
+        ));
+        // A Stop is always right, so it asks nothing about the lock.
+        let mut sent = Vec::new();
+        assert!(delivery.dispatch(
+            trigger("old", "stop"),
+            true,
+            true,
+            || panic!("a Stop asked about the lock"),
+            |event| {
+                sent.push(event.trigger_id.clone());
+                true
+            }
+        ));
+        assert_eq!(sent, ["browser:old"]);
+        assert!(delivery.acknowledge_stop("browser:old"));
+        // The refusal keeps nothing back: the next Start, unlocked, goes.
+        assert!(delivery.dispatch(trigger("new", "start"), true, true, unlocked, |_| true));
+    }
+
     #[test]
     fn stale_heartbeat_stop_replays_exact_token_and_never_admits_start() {
         let delivery = BrowserEventDelivery::default();
         let mut sent = Vec::new();
-        assert!(!delivery.dispatch(trigger("new", "start"), true, false, |_| true));
+        assert!(!delivery.dispatch(trigger("new", "start"), true, false, unlocked, |_| true));
         assert!(
-            delivery.dispatch(trigger("old", "stop"), true, false, |event| {
+            delivery.dispatch(trigger("old", "stop"), true, false, unlocked, |event| {
                 sent.push(event.trigger_id.clone());
                 false
             })
         );
         assert_eq!(sent, ["browser:old"]);
-        assert!(!delivery.dispatch(trigger("new", "start"), true, true, |_| true));
+        assert!(!delivery.dispatch(trigger("new", "start"), true, true, unlocked, |_| true));
         delivery.replay(|event| {
             sent.push(event.trigger_id.clone());
             false
         });
-        assert!(!delivery.dispatch(trigger("new", "start"), true, true, |_| true));
+        assert!(!delivery.dispatch(trigger("new", "start"), true, true, unlocked, |_| true));
         delivery.replay(|event| {
             sent.push(event.trigger_id.clone());
             true
         });
-        assert!(!delivery.dispatch(trigger("new", "start"), true, true, |_| true));
+        assert!(!delivery.dispatch(trigger("new", "start"), true, true, unlocked, |_| true));
         assert!(!delivery.acknowledge_stop("browser:new"));
         assert!(delivery.acknowledge_stop("browser:old"));
-        assert!(delivery.dispatch(trigger("new", "start"), true, true, |_| true));
+        assert!(delivery.dispatch(trigger("new", "start"), true, true, unlocked, |_| true));
         delivery.replay(|event| {
             sent.push(event.trigger_id.clone());
             true
@@ -126,7 +166,7 @@ mod tests {
         let mut attempted = 0;
         for _ in 0..2 {
             assert!(
-                delivery.dispatch(trigger("one", "stop"), false, false, |_| {
+                delivery.dispatch(trigger("one", "stop"), false, false, unlocked, |_| {
                     attempted += 1;
                     true // Tauri can return Ok with zero listeners.
                 })
@@ -145,7 +185,7 @@ mod tests {
     #[test]
     fn successful_emit_does_not_claim_a_listener_received_stop() {
         let delivery = BrowserEventDelivery::default();
-        assert!(delivery.dispatch(trigger("one", "stop"), true, true, |_| true));
+        assert!(delivery.dispatch(trigger("one", "stop"), true, true, unlocked, |_| true));
         let mut replayed = Vec::new();
         delivery.replay(|event| {
             replayed.push(event.trigger_id.clone());
@@ -160,7 +200,7 @@ mod tests {
     #[test]
     fn replay_releases_lock_before_renderer_acknowledges() {
         let delivery = BrowserEventDelivery::default();
-        delivery.dispatch(trigger("one", "stop"), false, false, |_| true);
+        delivery.dispatch(trigger("one", "stop"), false, false, unlocked, |_| true);
         delivery.replay(|event| {
             assert!(delivery.acknowledge_stop(&event.trigger_id));
             true

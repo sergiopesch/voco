@@ -13,8 +13,10 @@ follows a recording.
 
 The pill sits at the start of the top bar's right side and shows VOCO's icon.
 It appears once VOCO answers, and stays hidden while VOCO isn't running. It adds
-"Starting VOCO" while VOCO loads and runs its first checks, and "Check setup"
-when something needs attention, such as the microphone or the paste helpers.
+"Starting VOCO" while VOCO loads and runs its first checks, "Check setup"
+when something needs attention, such as the microphone or the paste helpers,
+and "Quit and reopen VOCO" when VOCO's window crashed so often that VOCO gave up
+on it. The words are VOCO's own, the label beside its tray icon.
 While you record, seven bars follow the microphone level; while VOCO processes,
 they rest at about a third of their height and pulse. The pill takes a light
 tint whenever VOCO isn't idle.
@@ -47,8 +49,15 @@ never change user settings. Each user turns it on once, with `voco --setup-panel
 which the guided installer runs, or with **Enable live panel** on VOCO's Help
 page or last onboarding step. Setup turns on only this extension, asks the
 running Shell first, and never restarts Shell or changes GNOME's switch that
-turns off all extensions. It also moves an enabled copy under the companion's
-earlier UUID, `voco-panel@voco.local`, to this one.
+turns off the extensions a user added. GNOME sets that switch by itself when Shell crashes
+within a minute after sign-in, so setup then reports `blocked` and names the
+command that undoes it. It also moves an enabled copy under the companion's
+earlier UUID, `voco-panel@voco.local`, to this one, and takes this extension,
+and only it, off `disabled-extensions`: Shell loads nothing on that list,
+whatever `enabled-extensions` says, and `gnome-extensions disable` and the
+Extensions app put the companion there. A companion on it reads as `disabled`,
+never as `restart`. Where a policy locks the list with the companion on it,
+setup changes nothing and reports `blocked`.
 
 A Shell that started before the files arrived finds them at the next login, so
 after installing, save your work and sign out and back in. After an upgrade
@@ -81,7 +90,9 @@ VOCO accepts the grab only while the companion renews it: a `ReserveShortcut`
 call every second, one at a time, holds a 2.5-second lease. While the lease is
 fresh, VOCO's passive evdev listener ignores the chord and the companion's
 press toggles; otherwise VOCO refuses that press and evdev decides, so each
-press toggles once. When VOCO refuses a renewal, for example after you change
+press toggles once. The lease ends when the shortcut changes or the companion
+detaches, not when VOCO loads its window again: the grab is still held then, and
+a press waits for the window. When VOCO refuses a renewal, for example after you change
 the shortcut, the companion releases the grab, and when a call fails, it
 detaches and attaches again 2 seconds later. On X11 the companion grabs
 nothing, because VOCO's own grab consumes the chord.
@@ -111,7 +122,7 @@ bus name.
 
 `GetState` returns `version` (1), `status` (`initializing`, `starting`,
 `recording`, `processing`, `attention` or `idle`), `description` (the tray
-menu's status line), `token`, `stopSession`, `canStop`, `canOpen`, `canQuit`, `level` (0
+menu's status line), `label` (the pill's words, empty for none), `token`, `stopSession`, `canStop`, `canOpen`, `canQuit`, `level` (0
 to 1, only while recording, 0 after 250 ms without a new level),
 and `shortcutAccelerator`. The accelerator is `<Super>x`, `<Alt>d`,
 `<Alt><Shift>d` or null, and null on X11; a companion from before version 23
@@ -139,13 +150,23 @@ with `idle` after 20 seconds:
     nothing. It then sends no Insert, releases its Shift and calls
     `PasteRefused(id, "ModifiersHeld")`. VOCO keeps a refused paste's words and
     types them once the modifier is up.
+  - From version 26 it looks, at the same two moments, whether the Shell has the
+    keyboard itself: an open menu, a dialog or the overview, or a window or
+    text being dragged. An app would get no key, so it sends none and calls
+    `PasteRefused(id, "ShellHasKeyboard")`. A text field of the Shell's, such as
+    the overview's search, Alt+F2 or a password prompt, takes the paste as an
+    app's does.
   - Disabled mid-gesture, it releases the keys it holds and calls
     `PasteRefused(id, "Disabled")`, which VOCO treats as uncertain.
   - Its metadata names no session modes, so GNOME disables it at the lock
     screen, where it can't type.
 - `modifiers`: it calls `ModifiersState(id, b)`, true when the compositor
   reports no modifier held. VOCO asks before a Wayland paste when it can't read
-  the keyboards, with a 150 ms limit.
+  the keyboards, with a 150 ms limit. From version 26 it calls
+  `ShellHasKeyboard(id)` instead while the Shell has the keyboard. VOCO asks
+  before each paste's copy, in X11 sessions too, and waits up to 3 seconds for an
+  app to have it again. A VOCO without that method answers with an error, and
+  the companion then reports a modifier held, for which it waits too.
 - `changed`: it polls `GetState` at once.
 
 VOCO accepts a report only from the attached Shell and only for its open
@@ -177,7 +198,8 @@ writes a reproducible archive of these ten files, attached to each release.
 - `node --test scripts/test-panel-model.mjs` checks state validation, meter
   bounds and accelerator filtering.
 - `python3 scripts/test-panel-setup.py`, part of `npm test`, checks the setup
-  statuses and that the two version numbers match.
+  statuses, that the two version numbers match and, against a stand-in for
+  Shell and its two lists, what setup changes.
 - `scripts/test-gnome-panel.sh` runs the installed GNOME Shell on Wayland in
   bubblewrap, with its own D-Bus, XDG directories and display, against a
   synthetic VOCO service. GNOME 46 and 48 run nested in a private Xvfb, driven
@@ -198,14 +220,21 @@ writes a reproducible archive of these ten files, attached to each release.
   - with Alt pressed at a spread of moments after VOCO's answer, every paste
     reported done has typed its text, and one refused under the companion's
     Shift sent no Insert and left no key down;
+  - no key arrives from a paste with VOCO's menu, the calendar, quick settings or
+    the overview open, the top bar focused or the app's text being dragged, each
+    opened with the pointer where a person would, nor from one that a menu opens
+    under; each says so, and a paste lands once it is over;
+  - the overview's search and Alt+F2 take a paste, and the companion still types
+    with the app's own menu open;
   - a modifier request reports the compositor's held modifiers;
   - after the menu was opened with the pointer, an item chosen and VOCO's state
     changed, the Shell's keyboard focus is on the stage and a paste lands.
 
   Set `VOCO_PANEL_EVIDENCE_DIR` to a new directory
   and, for the nested mode, `VOCO_NATIVE_DEPS` to a root with `bin/Xvfb`.
-  `VOCO_PANEL_APP_BINARY` adds a real `voco`, and `VOCO_PANEL_PACKAGE_ROOT`, an
-  extracted package, adds setup and an upgrade; with either,
+  `VOCO_PANEL_APP_BINARY` adds a real `voco`, whose shortcut must also reach it
+  as soon as its window has loaded again after a crash, and
+  `VOCO_PANEL_PACKAGE_ROOT`, an extracted package, adds setup and an upgrade; with either,
   `VOCO_PANEL_SUITE=bridge` skips the synthetic cases. CI runs it with the
   `--gnome-panel` option of `scripts/test-private-ibus-engine-hosted.sh`, which
   runs only on GitHub Actions.
@@ -220,5 +249,8 @@ writes a reproducible archive of these ten files, attached to each release.
   Firefox, Thunderbird, LibreOffice and VS Code open their menu bar, which takes
   VOCO's pastes. That is why Super+X is the default. Apps that inhibit system
   shortcuts, such as virtual machines and remote desktops, receive the chord.
+- Only the companion can tell that the Shell has the keyboard. Without it, as on
+  GNOME 49, a paste sent while a menu or the overview is open reaches no app.
+  VOCO then holds back the next words, as where no text field is focused.
 - The tests use a synthetic VOCO service in a nested or headless session, not
   other themes, other panel extensions or physical displays.

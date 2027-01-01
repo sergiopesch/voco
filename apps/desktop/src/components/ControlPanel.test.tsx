@@ -138,11 +138,29 @@ describe("ControlPanel", () => {
     expect(waiting).not.toContain(">Alt+D</kbd>");
   });
 
+  it("names the saved shortcut under How to dictate only where it can start a dictation", () => {
+    const support = { available: false, requiredCommands: [], missingCommands: [], detail: "Fixture" };
+    const diagnostics = (route: "desktop-binding" | "evdev", state: "available" | "unavailable") => ({
+      shortcut: { hotkey: "Alt+D", route, state, detail: "Fixture shortcut" },
+      sessionType: "wayland" as const, typeSimulation: support, clipboard: support,
+      ibusShortcut: { available: false, setupState: "not-installed" as const, detail: "Fixture", error: null },
+    });
+    const help = (...shortcut: Parameters<typeof diagnostics>) =>
+      renderPanel({ surface: "settings", requestedSection: "Advanced", runtimeDiagnostics: diagnostics(...shortcut) });
+    expect(help("evdev", "available")).toContain("Click where you want your words and press <kbd>Alt+D</kbd>.");
+    // Alt+D does nothing there, before the person binds a key and after.
+    for (const state of ["available", "unavailable"] as const) {
+      const bound = help("desktop-binding", state);
+      expect(bound).toContain("Click where you want your words and press the key you bind to voco --toggle.");
+      expect(bound).not.toContain("Alt+D");
+    }
+  });
+
   it("offers no keys to change in Settings where only the desktop's own binding reaches VOCO", () => {
     const support = { available: false, requiredCommands: [], missingCommands: [], detail: "Fixture" };
-    const settings = (route: "desktop-binding" | "evdev", byHand: "sway" | "hyprland" | null = null) => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
+    const settings = (route: "desktop-binding" | "evdev", byHand: "sway" | "hyprland" | null = null, sessionType: "wayland" | "x11-or-other" = "wayland") => renderPanel({ surface: "settings", requestedSection: "Hotkeys", runtimeDiagnostics: {
       shortcut: { hotkey: "Alt+D", route, state: "available", detail: "Fixture shortcut", byHand },
-      sessionType: "wayland", typeSimulation: support, clipboard: support,
+      sessionType, typeSimulation: support, clipboard: support,
       ibusShortcut: { available: false, setupState: "not-installed", detail: "Fixture", error: null },
     } });
     const own = settings("evdev");
@@ -153,19 +171,24 @@ describe("ControlPanel", () => {
     const bound = settings("desktop-binding");
     expect(bound).not.toContain(">Alt+D</kbd>");
     expect(bound).not.toContain("Change shortcut");
-    expect(bound).toContain("The key you chose in your desktop&#x27;s keyboard settings");
-    expect(bound).toContain("Press your desktop&#x27;s shortcut to dictate at your cursor.");
+    // Said before they have bound one too, so never that they did.
+    expect(bound).toContain("The key you bind in your desktop&#x27;s keyboard settings");
+    expect(bound).toContain("Press the key you bind to voco --toggle to dictate at your cursor.");
     expect(bound).not.toContain("The shortcut above");
+    // On X11 VOCO grabs any shortcut that is free, so another one works.
+    const x11 = settings("desktop-binding", null, "x11-or-other");
+    expect(x11).toContain("The key you bind in your desktop&#x27;s keyboard settings");
+    expect(x11).toContain("Change shortcut");
     // How to assign the command stays, for someone who wants another key.
     expect(bound).toContain("Desktop shortcut");
     expect(bound).toContain("in your desktop&#x27;s keyboard settings.");
     // Sway and Hyprland have no keyboard settings: the key is a line or two of their configuration.
     const sway = settings("desktop-binding", "sway");
-    expect(sway).toContain("The key you bound in Sway&#x27;s configuration");
+    expect(sway).toContain("The key you bind in Sway&#x27;s configuration");
     expect(sway).toContain(" In Sway&#x27;s configuration add <code>bindsym F8 exec voco --toggle</code> and <code>bindsym Shift+F8 exec voco --toggle</code>.");
     expect(sway).not.toContain("keyboard settings");
     const hyprland = settings("desktop-binding", "hyprland");
-    expect(hyprland).toContain("The key you bound in Hyprland&#x27;s configuration");
+    expect(hyprland).toContain("The key you bind in Hyprland&#x27;s configuration");
     expect(hyprland).toContain(" In hyprland.conf add <code>bind = , F8, exec, voco --toggle</code> and <code>bind = SHIFT, F8, exec, voco --toggle</code>"
       + "; in hyprland.lua add <code>hl.bind(&quot;F8&quot;, hl.dsp.exec_cmd(&quot;voco --toggle&quot;), { ignore_mods = true })</code>.");
     expect(hyprland).not.toContain("keyboard settings");
@@ -251,12 +274,34 @@ describe("ControlPanel", () => {
     });
     expect(settingsMarkup).toContain("VOCO pastes into whichever app has keyboard focus, including terminals and browsers.");
     expect(settingsMarkup).toContain("copies the rest of your words to the clipboard when you stop");
-    expect(settingsMarkup).toContain("If the copy fails too, or VOCO exits unexpectedly, choose Review in VOCO’s menu to get your words back.");
+    expect(settingsMarkup).toContain("If the copy fails too, or VOCO closes while you dictate, open Review to get your words back.");
     expect(settingsMarkup).toContain("IBus shortcut (optional)");
 
     const onboardingMarkup = renderPanel({ surface: "onboarding" });
     expect(onboardingMarkup).not.toContain(">Done</button>");
     expect(onboardingMarkup).toContain("this test only displays words here");
+  });
+});
+
+describe("Review in VOCO's own window", () => {
+  const REVIEW = />\s*Review\s*<\/button>/;
+
+  it("offers it on each page a launcher opens, only while words wait there", () => {
+    for (const surface of ["popover", "onboarding", "settings"] as const) {
+      expect(renderPanel({ surface })).not.toMatch(REVIEW);
+      expect(renderPanel({ surface, reviewWaiting: true })).toMatch(REVIEW);
+    }
+    // Help names it where words are missing, so it opens it at any time.
+    expect(renderPanel({ surface: "settings", requestedSection: "Advanced" })).toContain(">Open Review</button>");
+  });
+
+  it("waits for a dictation to end, as Review in VOCO's menus does", () => {
+    for (const surface of ["popover", "onboarding", "settings"] as const) {
+      const button = (dictationStatus: "idle" | "recording") => renderPanel({ surface, reviewWaiting: true, dictationStatus })
+        .match(/<button[^>]*>\s*Review\s*<\/button>/)?.[0];
+      expect(button("idle")).not.toContain("disabled");
+      expect(button("recording")).toContain("disabled");
+    }
   });
 });
 

@@ -11,7 +11,8 @@ const SHIFT: [KeyCode; 2] = [KeyCode::KEY_LEFTSHIFT, KeyCode::KEY_RIGHTSHIFT];
 const CONTROL: [KeyCode; 2] = [KeyCode::KEY_LEFTCTRL, KeyCode::KEY_RIGHTCTRL];
 
 /// A preset's physical keys: either key of its one modifier, Shift only when
-/// the preset names it, and its letter.
+/// the preset names it, and its letter's key on a QWERTY keyboard, whatever
+/// the layout in use types there.
 struct Chord {
     modifier: [KeyCode; 2],
     shift: bool,

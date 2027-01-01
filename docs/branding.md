@@ -104,7 +104,8 @@ from `@fontsource`. Every VOCO window and control has rounded corners:
 
 Surfaces are smoked glass: a translucent tint, a thin silver edge and, where
 WebKitGTK supports it, a backdrop blur of 18 px on the settings sidebar and 14 px
-elsewhere. The blur samples VOCO's own window, not the desktop behind it. Behind
+elsewhere. The blur samples VOCO's own window, not the desktop behind it, and
+isn't drawn on a computer without a graphics card (`graphics.rs`). Behind
 the glass, `apps/desktop/public/textures/settings-studio.webp` (1040 × 760) fills
 Settings and `microphone-mesh.webp` the other windows. Their sources and prompts
 are in `assets/brand-sources/`.
@@ -167,6 +168,11 @@ saying so and its fix come before the shortcut. When desktop input needs work,
 shows Done. Four short marks beside Setup show the step, the current
 one longest. Each later phase moves keyboard focus to its main action.
 
+While text waits in Review, a ghost **Review** button sits at the top right of
+each of these: beside the popover's Settings button, or beside Hide to tray. The
+top stays in view at any text size, when the popover's footer needs scrolling.
+The panel for settings VOCO can't read has it as its last action.
+
 ## Status
 
 The microphone is never recoloured or animated. Status shows as a badge whose
@@ -187,6 +193,7 @@ level bars instead, redrawn every 90 ms from 64 frames the app draws at launch.
 | Starting microphone, Transcribing | Processing | None |
 | Listening, Listening · browser field | Level bars | None |
 | Processor not supported, Desktop setup needed, Microphone setup required, Microphone needs permission, Speech model needs attention, Settings need attention, Needs attention | Not ready | Check setup |
+| Stopped working · quit VOCO, then open it again | Not ready | Quit and reopen VOCO |
 
 Ready and dictating carry no label, so starting and stopping never shifts the
 panel. The menu holds the status line, Open VOCO, Start dictation, Stop dictation,
@@ -206,8 +213,9 @@ highlight, tinted `rgba(190, 198, 208, 0.14)` whenever VOCO isn't idle. The
   the top bar has room beside the clock.
 - Listening bars follow the measured level, rising in 45 ms and falling in
   100 ms. While VOCO processes they rest at 35% height and pulse over 700 ms.
-- In the same place, the pill reads Starting VOCO while VOCO initializes and
-  Check setup when something needs you.
+- In the same place, the pill reads Starting VOCO while VOCO initializes,
+  Check setup when something needs you, and Quit and reopen VOCO when its window
+  keeps crashing.
 - With GNOME's animations off, the bars and the pill change without motion.
 
 A primary click stops dictation or opens Settings. Any other mouse button, the

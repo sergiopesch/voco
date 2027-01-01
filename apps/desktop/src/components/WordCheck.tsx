@@ -3,7 +3,7 @@ import { RecordingVoiceSignal } from "./VoiceSignal";
 import { SettingsIcon } from "./SettingsIcon";
 import { StatusMark } from "./StatusMark";
 import type { WordCheckState } from "@/hooks/useWordCheck";
-import { judgeCheck, termWords, type CheckOutcome, type Teaching } from "@/lib/myWords";
+import { judgeCheck, rowKeys, termWords, type CheckOutcome, type Teaching } from "@/lib/myWords";
 import type { HeardVersion } from "@/types";
 
 /** The check's outcome for its entry, once VOCO has heard it. */
@@ -102,6 +102,9 @@ export function CheckResult({ state, entry, words, heard, saving, inSetup = fals
         case "unclear":
           mark = "attention"; title = <>VOCO heard “{outcome.heard}”.</>;
           detail = outcome.pause ? <>Say “{entry}” again, without stopping between its words.</> : <>Say just “{entry}”, on its own.</>; break;
+        case "kept":
+          mark = "attention"; title = <>VOCO heard “{outcome.heard}”.</>;
+          detail = <>Sentences are full of words like these, so VOCO leaves them as they are. Try saying “{entry}” again.</>; break;
         case "partial":
           mark = "attention"; title = <>VOCO heard only “{outcome.heard}”.</>;
           detail = <>Say all of “{entry}”.</>; break;
@@ -156,9 +159,10 @@ export function TaughtVersions({ versions, entry, disabled, onForget }: {
   versions: readonly HeardVersion[]; entry: string; disabled: boolean; onForget: (version: HeardVersion) => void;
 }) {
   if (!versions.length) return null;
+  const keys = rowKeys(versions.map(version => version.heard));
   return <div className="voco-taught" role="group" aria-label={`Versions VOCO learned for ${entry}`}>
     <span className="voco-taught__label">Heard as</span>
-    {versions.map(version => <span key={version.heard} className="voco-taught__version">
+    {versions.map((version, index) => <span key={keys[index]} className="voco-taught__version">
       <span>{version.heard}{version.writes !== entry ? <span className="voco-taught__writes"> → {version.writes}</span> : null}</span>
       <button type="button" className="voco-taught__forget" disabled={disabled}
         aria-label={`Forget “${version.heard}”`} title="Forget this version" onClick={() => onForget(version)}>×</button>

@@ -40,6 +40,13 @@ test('unknown protocol fails closed and recovery never adds panel text', () => {
     assert.throws(() => presentation({...state, status: 'unknown'}));
     assert.equal(presentation({...state, status: 'recovery'}).label, '');
 });
+test('the label is the one VOCO sends, and the status names one for a VOCO that sends none', () => {
+    const attention = {...state, status: 'attention', canStop: false, canOpen: false, canQuit: true};
+    assert.equal(presentation({...attention, label: 'Quit and reopen VOCO'}).label, 'Quit and reopen VOCO');
+    for (const label of [undefined, null, 7, 'x'.repeat(41)])
+        assert.equal(presentation({...attention, label}).label, 'Check setup');
+    assert.equal(presentation({...state, label: ''}).label, '');
+});
 test('Quit is offered only by a VOCO that can quit, and never while it dictates', () => {
     assert.equal(presentation(state).quitOffered, false);
     assert.equal(presentation(state).canQuit, false);

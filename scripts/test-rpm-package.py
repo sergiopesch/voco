@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import rpm_package as rpm
+import unit_drop_ins
 
 CONTROL = """Package: voco
 Version: 2026.0.60
@@ -46,6 +47,7 @@ def make_stage(root):
         "usr/share/metainfo/com.sergiopesch.voco.metainfo.xml": "<component/>",
         "usr/share/polkit-1/actions/com.sergiopesch.voco.update.policy": "<policyconfig/>",
         "usr/share/voco/chromium/manifest.json": "{}",
+        **{unit_drop_ins.packaged(unit): "OOMPolicy=continue" for unit in unit_drop_ins.UNITS},
     }
     for name, content in files.items():
         path = root / name
@@ -85,6 +87,8 @@ class FileListTests(unittest.TestCase):
         self.assertIn("%doc /usr/share/doc/voco/README.md", lines)
         self.assertIn("%doc /usr/share/doc/voco/docs", lines)
         self.assertIn("/usr/lib/udev/rules.d/70-voco-uinput.rules", lines)
+        # rpm reads a listed backslash one way before 4.20 and another since.
+        self.assertIn("/usr/lib/systemd/user/app-gnome-voco?x2dlogin-.scope.d", lines)
         listed = [line.split()[-1] for line in lines]
         self.assertEqual(len(listed), len(set(listed)))
         # Nothing inside an owned tree is listed twice, no Debian control file

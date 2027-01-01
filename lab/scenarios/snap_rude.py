@@ -6,7 +6,7 @@ import time
 import vmlib as L
 from scenarios import snap_lib as S
 
-PORTAL = L.SNAP and L.SESSION == "wayland" and L.DE == "gnome"
+def portal(): return S.gnome_wayland()   # asked each time: a computer can sign in to another session between scenarios
 
 
 def speak(seconds=5.0):
@@ -22,14 +22,14 @@ def left(label, before, speech):
     speech.wait(); time.sleep(2); later = L.terminal_text()[len(before):]
     L.check(f"{label}: VOCO ends and the microphone closes", gone and not open_, f"ended={gone} recording={open_} {L.me('pactl list source-outputs short')[1][:200]}")
     L.check(f"{label}: nothing is typed afterwards", later == at, f"then {at[-60:]!r}, later {later[-60:]!r}")
-    if PORTAL: L.check(f"{label}: GNOME holds no typing session of VOCO's", sessions <= 0, f"sessions={sessions}")
+    if portal(): L.check(f"{label}: GNOME holds no typing session of VOCO's", sessions <= 0, f"sessions={sessions}")
     return at, scope, keys
 
 
 def again(label, clean):
     """The next VOCO: starts, drops what the last one left in GNOME, and dictates."""
     L.start_voco(); pid = L.ready(90); time.sleep(6)
-    if PORTAL: L.check(f"{label}: the next start leaves only VOCO's own shortcut in GNOME", "voco-shift" not in S.shortcuts() and "voco/" in S.shortcuts(), S.shortcuts()[-500:])
+    if portal(): L.check(f"{label}: the next start leaves only VOCO's own shortcut in GNOME", "voco-shift" not in S.shortcuts() and "voco/" in S.shortcuts(), S.shortcuts()[-500:])
     kept = L.me(f"find {L.STATE_DIR} -maxdepth 3 \\( -name recovered.json -o -name active.json \\) -exec wc -c {{}} \\;")[1]
     L.note(f"{label}: what the crash journal holds at the next start (sizes only)", kept.strip() or "nothing")
     got, ref, live = L.dictate(L.terminal_text, L.SHORT)
@@ -48,7 +48,7 @@ def told_to_end(times):
             # With no VOCO, its shortcut in GNOME must do nothing at all.
             L.toggle(); time.sleep(3); L.check("with VOCO gone, its GNOME shortcut starts nothing", not L.voco_pid() and not L.recording(), L.me("pgrep -a voco")[1])
         again(f"told to end, {i + 1}", True)
-    if PORTAL: L.check("told to end while dictating: the second GNOME shortcut (with Shift) isn't left behind", shifted == 0, f"left in {shifted} of {times}")
+    if portal(): L.check("told to end while dictating: the second GNOME shortcut (with Shift) isn't left behind", shifted == 0, f"left in {shifted} of {times}")
     L.check("told to end while dictating: no process of the snap stays behind", scopes == 0, f"stayed in {scopes} of {times}")
 
 
@@ -114,7 +114,7 @@ def run(P):
     got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.check("rude: VOCO dictates before", live and L.good(ref, got), repr(got)); S.rest()
     told_to_end(int(P.get("ended", 5)))
     killed(int(P.get("killed", 3)))
-    if PORTAL and P.get("portal", True): portal_killed()
+    if portal() and P.get("portal", True): portal_killed()
     if P.get("console", True): console()
     if P.get("sleep", False): sleep()
     L.close_terminal()

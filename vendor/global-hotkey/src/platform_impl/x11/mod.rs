@@ -4,7 +4,9 @@
 
 use std::collections::BTreeMap;
 use std::os::fd::AsFd;
+use std::time::{Duration, Instant};
 
+mod layout;
 mod wake;
 
 use crossbeam_channel::Sender;
@@ -15,7 +17,7 @@ use x11rb::protocol::xproto::{
     ChangeWindowAttributesAux, ConnectionExt, EventMask, GrabMode, KeyButMask, Keycode, ModMask,
     Window,
 };
-use x11rb::protocol::{xkb, ErrorKind, Event};
+use x11rb::protocol::{xinput, xkb, ErrorKind, Event};
 use x11rb::rust_connection::RustConnection;
 use xkeysym::RawKeysym;
 
@@ -176,11 +178,113 @@ fn follow_top_level_window(
     }
 }
 
+/// The root grab, which decides whether the hotkey is this client's. Refused,
+/// nothing of it is left.
+fn grab_root(
+    conn: &RustConnection,
+    root: Window,
+    keycode: Keycode,
+    mods: ModMask,
+) -> Result<(), ReplyError> {
+    let mode = GrabMode::ASYNC;
+    for m in ignored_mods() {
+        let result = conn.grab_key(false, root, mods | m, keycode, mode, mode)?;
+        if let Err(err) = result.check() {
+            ungrab_on(conn, root, keycode, mods);
+            return Err(err);
+        }
+    }
+    Ok(())
+}
+
+/// VOCO: how long to wait before asking again for a key another client holds. A
+/// desktop moves its own grabs to a new layout about when the actor does; a
+/// program that keeps the key is asked twice as long after each time.
+const ASK_AGAIN: Duration = Duration::from_millis(250);
+const ASK_AGAIN_AT_MOST: Duration = Duration::from_secs(60);
+
+/// VOCO: the keymap has changed, or which of its layouts is in use. A grab stays
+/// on the key it was made for, which can type another letter now, so each hotkey
+/// moves to the key that types its own, with its grabs. One pressed as it moves
+/// is released here: the key that comes up is no longer its key. Where another
+/// client holds the new key, or another hotkey here with the same modifiers, the
+/// hotkey stays on the old one, which still works. Returns whether any did.
+fn follow_layout(
+    conn: &RustConnection,
+    root: Window,
+    hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
+    keyboard: &mut Option<xinput::DeviceId>,
+) -> bool {
+    let Ok(layout) = layout::Layout::read(conn, keyboard) else {
+        return false;
+    };
+    let held: Vec<(Keycode, u32)> = hotkeys
+        .iter()
+        .flat_map(|(key, states)| states.iter().map(|state| (*key, state.id)))
+        .collect();
+    let mut refused = false;
+    for (from, id) in held {
+        let Some(mut state) = forget(hotkeys, from, id) else {
+            continue;
+        };
+        let to = layout.keycode(state.keysym).unwrap_or(from);
+        if to == from {
+            state.refused = None;
+            hotkeys.entry(from).or_default().push(state);
+            continue;
+        }
+        let occupied = hotkeys
+            .get(&to)
+            .is_some_and(|states| states.iter().any(|other| other.mods == state.mods));
+        if occupied || grab_root(conn, root, to, state.mods).is_err() {
+            refused = true;
+            if state.refused.replace(to) != Some(to) {
+                log::warn!(
+                    "Another program holds the shortcut's key in this keyboard layout, \
+                     keycode {to}: the shortcut stays on keycode {from} until it lets go"
+                );
+            }
+            hotkeys.entry(from).or_default().push(state);
+            continue;
+        }
+        ungrab_on(conn, root, from, state.mods);
+        for window in top_level_windows(conn, root) {
+            ungrab_on(conn, window, from, state.mods);
+            grab_on(conn, window, to, state.mods);
+        }
+        if std::mem::take(&mut state.pressed) {
+            GlobalHotKeyEvent::send(GlobalHotKeyEvent {
+                id: state.id,
+                state: crate::HotKeyState::Released,
+            });
+        }
+        state.refused = None;
+        hotkeys.entry(to).or_default().push(state);
+    }
+    refused
+}
+
+/// Drops a hotkey's entry, and its key's when it was the last one there.
+fn forget(
+    hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
+    keycode: Keycode,
+    id: u32,
+) -> Option<HotKeyState> {
+    let states = hotkeys.get_mut(&keycode)?;
+    let position = states.iter().position(|state| state.id == id)?;
+    let state = states.remove(position);
+    if states.is_empty() {
+        hotkeys.remove(&keycode);
+    }
+    Some(state)
+}
+
 #[inline]
 fn register_hotkey(
     conn: &RustConnection,
     root: Window,
     hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
+    keyboard: &mut Option<xinput::DeviceId>,
     hotkey: HotKey,
 ) -> crate::Result<()> {
     let (mods, key) = (
@@ -195,7 +299,15 @@ fn register_hotkey(
         )));
     };
 
-    let keycode = keysym_to_keycode(conn, key).map_err(Error::FailedToRegister)?;
+    // VOCO: a hotkey is one entry wherever its key is now, so one registered
+    // before the layout changed is found too.
+    if hotkeys.values().flatten().any(|e| e.id == hotkey.id()) {
+        return Err(Error::AlreadyRegistered(hotkey));
+    }
+
+    let keycode = layout::Layout::read(conn, keyboard)
+        .map_err(Error::FailedToRegister)?
+        .keycode(key);
 
     let Some(keycode) = keycode else {
         return Err(Error::FailedToRegister(format!(
@@ -204,45 +316,23 @@ fn register_hotkey(
         )));
     };
 
-    for m in ignored_mods() {
-        let result = conn
-            .grab_key(
-                false,
-                root,
-                mods | m,
-                keycode,
-                GrabMode::ASYNC,
-                GrabMode::ASYNC,
-            )
-            .map_err(|err| Error::FailedToRegister(err.to_string()))?;
-
-        if let Err(err) = result.check() {
-            return match err {
-                ReplyError::ConnectionError(err) => Err(Error::FailedToRegister(err.to_string())),
-                ReplyError::X11Error(err) => {
-                    if let ErrorKind::Access = err.error_kind {
-                        for m in ignored_mods() {
-                            if let Ok(result) = conn.ungrab_key(keycode, root, mods | m) {
-                                result.ignore_error();
-                            }
-                        }
-
-                        Err(Error::AlreadyRegistered(hotkey))
-                    } else {
-                        Err(Error::FailedToRegister(format!("{err:?}")))
-                    }
-                }
-            };
+    grab_root(conn, root, keycode, mods).map_err(|err| match err {
+        ReplyError::X11Error(err) if err.error_kind == ErrorKind::Access => {
+            Error::AlreadyRegistered(hotkey)
         }
-    }
+        ReplyError::X11Error(err) => Error::FailedToRegister(format!("{err:?}")),
+        ReplyError::ConnectionError(err) => Error::FailedToRegister(err.to_string()),
+    })?;
 
     let entry = hotkeys.entry(keycode).or_default();
     match entry.iter().find(|e| e.mods == mods) {
         None => {
             let state = HotKeyState {
                 id: hotkey.id(),
+                keysym: key,
                 mods,
                 pressed: false,
+                refused: None,
             };
             entry.push(state);
             for window in top_level_windows(conn, root) {
@@ -261,19 +351,14 @@ fn unregister_hotkey(
     hotkeys: &mut BTreeMap<Keycode, Vec<HotKeyState>>,
     hotkey: HotKey,
 ) -> crate::Result<()> {
-    let (modifiers, key) = (
-        modifiers_to_x11_mods(hotkey.mods),
-        keycode_to_x11_keysym(hotkey.key),
-    );
-
-    let Some(key) = key else {
-        return Err(Error::FailedToUnRegister(hotkey));
-    };
-
-    let keycode = keysym_to_keycode(conn, key).map_err(|_err| Error::FailedToUnRegister(hotkey))?;
-
-    let Some(keycode) = keycode else {
-        return Err(Error::FailedToUnRegister(hotkey));
+    // The key it is on, not the one that types it: the layout can have changed
+    // since, and a grab left behind would keep that key from every app.
+    let held = hotkeys.iter().find_map(|(keycode, states)| {
+        let state = states.iter().find(|state| state.id == hotkey.id())?;
+        Some((*keycode, state.mods))
+    });
+    let Some((keycode, modifiers)) = held else {
+        return Ok(());
     };
 
     let mut removed = true;
@@ -293,15 +378,17 @@ fn unregister_hotkey(
         ungrab_on(conn, window, keycode, modifiers);
     }
 
-    let entry = hotkeys.entry(keycode).or_default();
-    entry.retain(|k| k.mods != modifiers);
+    forget(hotkeys, keycode, hotkey.id());
     Ok(())
 }
 
 struct HotKeyState {
     id: u32,
+    keysym: RawKeysym,
     pressed: bool,
     mods: ModMask,
+    /// The key that types it now, where another client holds that one.
+    refused: Option<Keycode>,
 }
 
 fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), String> {
@@ -328,6 +415,11 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
     .reply()
     .map_err(|err| format!("xkb_per_client_flags request to x11 server has failed: {err}"))?;
 
+    // VOCO: layout.rs asks through XInput 2 which keyboard the person types on.
+    if let Ok(cookie) = xinput::ConnectionExt::xinput_xi_query_version(&conn, 2, 0) {
+        let _ = cookie.reply();
+    }
+
     let root = conn.setup().roots[screen].root;
 
     // VOCO: hear of windows that become children of the root or leave it, to
@@ -340,6 +432,35 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         cookie.ignore_error();
     }
 
+    // VOCO: hear of another of the keymap's layouts coming into use, and of a new
+    // or changed keymap, as when another keyboard is typed on. The server sends no
+    // core MappingNotify to a client that uses XKB, as this one does.
+    let events = xkb::SelectEventsAux::new()
+        .state_notify(xkb::SelectEventsAuxStateNotify {
+            affect_state: xkb::StatePart::GROUP_STATE,
+            state_details: xkb::StatePart::GROUP_STATE,
+        })
+        .new_keyboard_notify(xkb::SelectEventsAuxNewKeyboardNotify {
+            affect_new_keyboard: xkb::NKNDetail::KEYCODES,
+            new_keyboard_details: xkb::NKNDetail::KEYCODES,
+        });
+    if let Ok(cookie) = xkb::ConnectionExt::xkb_select_events(
+        &conn,
+        xkb::ID::USE_CORE_KBD.into(),
+        Default::default(),
+        xkb::EventType::MAP_NOTIFY,
+        xkb::MapPart::KEY_SYMS,
+        xkb::MapPart::KEY_SYMS,
+        &events,
+    ) {
+        cookie.ignore_error();
+    }
+    let mut layout_changed = false;
+    let mut keyboard = None;
+    // Set only while a hotkey waits for a key another client holds.
+    let mut ask_again = None;
+    let mut wait = ASK_AGAIN;
+
     // X11 sends masks for Lock keys as well, and we only care about the 4 below
     let full_mask = KeyButMask::CONTROL | KeyButMask::SHIFT | KeyButMask::MOD4 | KeyButMask::MOD1;
 
@@ -347,6 +468,7 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         conn.flush()
             .map_err(|_| "X11 output connection failed".to_string())?;
         let mut events_drained = false;
+        let mut grabs_moved = false;
         for _ in 0..512 {
             let Some(event) = conn
                 .poll_for_event()
@@ -391,12 +513,27 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
                 }
                 Event::CreateNotify(event) if event.parent == root => {
                     follow_top_level_window(&conn, &hotkeys, event.window, true);
+                    grabs_moved = true;
                 }
                 Event::ReparentNotify(event) if event.event == root => {
                     follow_top_level_window(&conn, &hotkeys, event.window, event.parent == root);
+                    grabs_moved = true;
+                }
+                Event::XkbStateNotify(_)
+                | Event::XkbNewKeyboardNotify(_)
+                | Event::XkbMapNotify(_) => {
+                    layout_changed = true;
+                    wait = ASK_AGAIN;
                 }
                 _ => {}
             }
+        }
+
+        // One change of layout is many events: follow it once they are all in.
+        if events_drained && std::mem::take(&mut layout_changed) {
+            let refused = follow_layout(&conn, root, &mut hotkeys, &mut keyboard);
+            ask_again = refused.then(|| Instant::now() + wait);
+            grabs_moved = true;
         }
 
         // Recheck the queue after draining wake bytes. A sender queues first,
@@ -407,12 +544,13 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
         match thread_rx.queue.try_recv() {
             Ok(msg) => match msg {
                 ThreadMessage::RegisterHotKey(hotkey, tx) => {
-                    let _ = tx.send(register_hotkey(&conn, root, &mut hotkeys, hotkey));
+                    let result = register_hotkey(&conn, root, &mut hotkeys, &mut keyboard, hotkey);
+                    let _ = tx.send(result);
                 }
                 ThreadMessage::RegisterHotKeys(keys, tx) => {
-                    let result = keys
-                        .into_iter()
-                        .try_for_each(|hotkey| register_hotkey(&conn, root, &mut hotkeys, hotkey));
+                    let result = keys.into_iter().try_for_each(|hotkey| {
+                        register_hotkey(&conn, root, &mut hotkeys, &mut keyboard, hotkey)
+                    });
                     let _ = tx.send(result);
                 }
                 ThreadMessage::UnRegisterHotKey(hotkey, tx) => {
@@ -431,11 +569,17 @@ fn events_processor(thread_rx: wake::WakeReceiver<ThreadMessage>) -> Result<(), 
             Err(crossbeam_channel::TryRecvError::Empty) => {
                 // poll_for_event above drains x11rb's internal queue as well as
                 // the socket. Do not block merely because the raw fd is empty
-                // while an already-buffered X event remains unprocessed.
-                if events_drained {
-                    thread_rx
-                        .wait(conn.stream().as_fd(), None)
+                // while an already-buffered X event remains unprocessed. Nor before
+                // the grabs moved above are on their way: the flush at the top
+                // of the loop sends them, and may buffer events as it writes.
+                if events_drained && !grabs_moved {
+                    let ready = thread_rx
+                        .wait(conn.stream().as_fd(), ask_again)
                         .map_err(|_| "X11 event wait failed".to_string())?;
+                    if ready == wake::Ready::Deadline {
+                        layout_changed = true;
+                        wait = (wait * 2).min(ASK_AGAIN_AT_MOST);
+                    }
                 }
             }
             Err(crossbeam_channel::TryRecvError::Disconnected) => return Ok(()),
@@ -489,7 +633,7 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::Equal => xkeysym::key::equal,
         Code::Minus => xkeysym::key::minus,
         Code::Period => xkeysym::key::period,
-        Code::Quote => xkeysym::key::leftsinglequotemark,
+        Code::Quote => xkeysym::key::apostrophe,
         Code::Semicolon => xkeysym::key::semicolon,
         Code::Slash => xkeysym::key::slash,
         Code::Backspace => xkeysym::key::BackSpace,
@@ -525,7 +669,7 @@ fn keycode_to_x11_keysym(key: Code) -> Option<RawKeysym> {
         Code::Escape => xkeysym::key::Escape,
         Code::PrintScreen => xkeysym::key::Print,
         Code::ScrollLock => xkeysym::key::Scroll_Lock,
-        Code::NumLock => xkeysym::key::F1,
+        Code::NumLock => xkeysym::key::Num_Lock,
         Code::F1 => xkeysym::key::F1,
         Code::F2 => xkeysym::key::F2,
         Code::F3 => xkeysym::key::F3,
@@ -580,32 +724,25 @@ fn modifiers_to_x11_mods(modifiers: Modifiers) -> ModMask {
     x11mods
 }
 
-fn keysym_to_keycode(conn: &RustConnection, keysym: RawKeysym) -> Result<Option<Keycode>, String> {
-    let setup = conn.setup();
-    let min_keycode = setup.min_keycode;
-    let max_keycode = setup.max_keycode;
-    let count = max_keycode - min_keycode + 1;
-
-    let mapping = conn
-        .get_keyboard_mapping(min_keycode, count)
-        .map_err(|err| err.to_string())?
-        .reply()
-        .map_err(|err| err.to_string())?;
-
-    let keysyms_per_keycode = mapping.keysyms_per_keycode as usize;
-
-    for (i, keysyms) in mapping.keysyms.chunks(keysyms_per_keycode).enumerate() {
-        if keysyms.contains(&keysym) {
-            return Ok(Some(min_keycode + i as u8));
-        }
-    }
-
-    Ok(None)
-}
-
 #[cfg(test)]
 mod actor_shutdown_tests {
     use super::*;
+    #[test]
+    fn a_forgotten_hotkey_leaves_no_empty_key() {
+        let state = |id| HotKeyState {
+            id,
+            keysym: xkeysym::key::D,
+            pressed: false,
+            mods: ModMask::M1,
+            refused: None,
+        };
+        let mut hotkeys = BTreeMap::from([(40, vec![state(1), state(2)])]);
+        assert!(forget(&mut hotkeys, 40, 3).is_none());
+        assert_eq!(forget(&mut hotkeys, 40, 1).map(|state| state.id), Some(1));
+        assert_eq!(hotkeys[&40].len(), 1);
+        assert_eq!(forget(&mut hotkeys, 40, 2).map(|state| state.id), Some(2));
+        assert!(hotkeys.is_empty());
+    }
     fn mock_manager() -> (
         GlobalHotKeyManager,
         crossbeam_channel::Receiver<ThreadMessage>,

@@ -11,7 +11,7 @@ function primedStream() {
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-it.each(["idle", "error", "recording", "stopping"] as const)("closes a stream no start took while the session is %s", (phase) => {
+it.each(["idle", "error", "recording", "stopping", "ending"] as const)("closes a stream no start took while the session is %s", (phase) => {
   const { stream, stop, primed } = primedStream();
   expirePrimedStream(stream, primed, () => phase);
   vi.advanceTimersByTime(PRIMED_STREAM_MS - 1);

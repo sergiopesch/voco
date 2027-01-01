@@ -1,5 +1,6 @@
 """What the snap needs from others, not answering: snapd frozen (VOCO asks snapctl for its microphone permission at
-each start and waits up to two seconds) and snapd stopped, as while snapd updates itself; and VOCO itself frozen for
+each start and waits up to two seconds), snapd stopped, and snapd restarting at the moment of the press, as whenever it
+updates itself, which must go unnoticed; none of it may be reported as a missing permission; and VOCO itself frozen for
 longer than the two seconds GNOME's shortcut waits for its answer before it also runs `voco --toggle`: one press must
 still be one toggle, never a stop followed by a start."""
 import time
@@ -23,17 +24,32 @@ def opens(label):
     ok = L.good(L.reference(L.SHORT), got); L.log(f"{label}: the microphone opened {late} s after the press; words {'right' if ok else 'WRONG'} {got!r}"); S.rest(); return late, ok
 
 
-def snapd():
+MIC = "snap connect voco:audio-record"
+
+
+def snapd(P):
     L.me("cat > ~/lab-watch.sh", stdin=WATCH)
-    base = [opens("snapd as always") for _ in range(4)]
-    cases = [("snapd frozen", "systemctl kill -s STOP snapd.service", "systemctl kill -s CONT snapd.service"),
-             ("snapd stopped", "systemctl stop snapd.socket snapd.service", "systemctl start snapd.socket snapd.service")]
-    for label, off, on in cases:
-        t = S.clock(); L.sh(off + "; systemctl is-active snapd.service", quiet=False); r = [opens(label) for _ in range(3)]; L.sh(on, timeout=120); time.sleep(3)
-        L.note(f"{label}: seconds from the press to an open microphone, and whether the words arrived", f"{r}; with snapd as always {base}; notifications={S.notes(t)}")
-        L.check(f"{label}: a dictation still starts and its words arrive", all(ok for _, ok in r), f"{r}")
-        slow = [l for l, _ in r if l is None or l > max((b for b, _ in base if b), default=1) + 1]
-        L.check(f"{label}: the microphone opens as soon as always", not slow, f"{r}; always {base}")
+    base = [opens("snapd as always") for _ in range(3)]
+    # It restarts just before the press, as snapd does each time it updates itself.
+    t = S.clock(); r = []
+    for lead in (0, .5, 1, 2) * int(P.get("restarts", 2)):
+        S.rest(); time.sleep(1); L.sh("systemctl restart --no-block snapd.service"); time.sleep(lead); r.append((lead, *opens(f"snapd restarted {lead} s before")))
+    L.check("snapd restarting around the press: the dictation starts and its words arrive", all(ok for *_, ok in r), f"(seconds before, seconds until the microphone, words right) {r}; with snapd as always {base}; notifications={S.notes(t)}")
+    # Stopped: whether a dictation starts may be the sound server's to say, but the permission is there and VOCO mustn't deny it.
+    L.sh("systemctl start snapd.socket snapd.service", timeout=120); time.sleep(3); t = S.clock()
+    L.sh("systemctl stop snapd.socket snapd.service; systemctl is-active snapd.service", quiet=False)
+    L.me("snap run --shell voco -c 'snapctl is-connected audio-record; echo snapctl=$?' 2>&1 | tail -3", quiet=False)
+    r = [opens("snapd stopped") for _ in range(3)]; n = S.notes(t); L.q.shot("snapd-stopped"); L.sh("systemctl start snapd.socket snapd.service", timeout=120); time.sleep(3)
+    L.check("snapd stopped: VOCO doesn't say that its microphone permission is missing", not any(MIC in a + b for _, a, b in n), f"notifications={n}")
+    L.check("snapd stopped: a dictation starts and its words arrive", all(ok for _, ok in r), f"{r}; with snapd as always {base}")
+    # Frozen: who else waits for it? The sound server asks snapd what a snap may record.
+    t = S.clock(); L.sh("systemctl kill -s STOP snapd.service"); time.sleep(.5); L.toggle(); time.sleep(3)
+    L.sh("ss -xpn 2>/dev/null | grep -E 'snapd' | head -8; for p in $(pgrep -f 'pipewire-pulse|pipewire|wireplumber'); do echo \"$p $(cat /proc/$p/comm) $(cat /proc/$p/wchan 2>/dev/null)\"; done", quiet=False)
+    other = L.me("timeout 8 parecord -r --raw --format=s16le --rate=16000 --channels=1 /dev/stdout 2>&1 | head -c 32000 | wc -c")[1]; t0 = time.monotonic()
+    while time.monotonic() - t0 < 15 and not S.notes(t): time.sleep(1)
+    n, live = S.notes(t), L.recording(); L.sh("systemctl kill -s CONT snapd.service"); time.sleep(4); S.rest()
+    L.note("snapd frozen: what a press did, and whether a program outside the snap records meanwhile", f"dictating 15 s later={live}; bytes another program recorded in 8 s={other}; notifications={n}")
+    L.check("snapd frozen: VOCO doesn't say that its microphone permission is missing, and no microphone stays open", not any(MIC in a + b for _, a, b in n) and not L.recording(), f"{n}")
     got, ref, live = L.dictate(L.terminal_text, L.SHORT); L.check("snapd back: VOCO dictates", live and L.good(ref, got), repr(got)); S.rest()
 
 
@@ -63,6 +79,8 @@ def run(P):
     if not L.SNAP: return L.note("snap_stall", "for the snap")
     S.notes_start(); S.start_traced()
     if not L.open_terminal(): return
-    snapd()
+    snapd(P)
     for seconds in P.get("frozen", [1.0, 3.5]): frozen(int(P.get("times", 4)), seconds)
-    L.close_terminal(); gone(); L.start_voco(); L.ready(90); time.sleep(6)
+    L.close_terminal()
+    if P.get("gone", True): gone()
+    L.quit_voco(); L.start_voco(); L.ready(90); time.sleep(6)

@@ -77,6 +77,14 @@ class DirectoryMigrationTests(unittest.TestCase):
                 self.repair()
         self.assertEqual(self.payload.stat().st_mode & 0o7777, 0o775)
 
+    def test_the_drop_ins_count_without_a_new_sign_in_where_systemd_runs(self):
+        with patch.object(self.module.subprocess, 'run') as run:
+            self.module.apply_unit_drop_ins()
+        self.assertEqual(run.call_args.args[0], ['/usr/bin/deb-systemd-invoke', '--user', 'daemon-reload'])
+        for error in (FileNotFoundError(), self.module.subprocess.TimeoutExpired('systemctl', 10)):
+            with patch.object(self.module.subprocess, 'run', side_effect=error):
+                self.module.apply_unit_drop_ins()
+
     def test_verifier_rejects_changed_hook_and_extra_maintainer_action(self):
         control = self.root / 'DEBIAN'; control.mkdir()
         hook = control / 'postinst'; hook.write_bytes(self.hook.read_bytes()); hook.chmod(0o755)
