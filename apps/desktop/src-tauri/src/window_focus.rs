@@ -36,7 +36,9 @@
 //! into it and be lost, so none is sent ([`nobody_would_see_a_paste`]). Nor is
 //! one sent while no app's window has the keyboard, as before the first one
 //! opens or once the only one has closed, whether or not the hidden window had
-//! it in between: on another workspace it never does.
+//! it in between: on another workspace it never does. A desktop that shows
+//! icons gets it then, and counts as no app, also a text box on it: the X
+//! server can't tell that from the icons, among which a paste would be lost.
 //!
 //! A window manager may forget the state of a window that is unmapped, as
 //! Mutter does. The window is to be in no list of windows while it is hidden,

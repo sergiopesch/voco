@@ -300,12 +300,13 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    is still active, and again just before the keys. On X11 it checks both times
    too that VOCO's own hidden window, which stays mapped there, doesn't have
    the keyboard, and that some app's window does: with none open, a window
-   manager keeps it in a window of its own that nobody sees. The text would be
-   lost and count as typed. It copies the text to CLIPBOARD, then PRIMARY.
-   PRIMARY is best effort; a failure there only logs a warning. On GNOME Wayland
-   and on X11 the helpers are xclip in the foreground (`selection_owner.rs`),
-   which report each request they answer and keep their selection until the next
-   copy. On GNOME Wayland PRIMARY goes first, then
+   manager keeps it in a window of its own that nobody sees, or gives it to the
+   desktop's with the icons. The text would be lost and count as typed. It
+   copies the text to CLIPBOARD, then PRIMARY. PRIMARY is best effort; a failure
+   there only logs a warning. On GNOME Wayland and on X11 the helpers are xclip
+   in the foreground (`selection_owner.rs`), which report each request they
+   answer and keep their selection until the next copy. On GNOME Wayland PRIMARY
+   goes first, then
    CLIPBOARD, and VOCO waits up to 100 ms for Mutter's clipboard manager to read
    the new CLIPBOARD. A helper reports owning its selection just before the X
    server gets its request, and an app pasting before the server has it gets the

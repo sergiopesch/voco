@@ -193,12 +193,16 @@ as the hidden window has the keyboard, for whichever reason, every paste is
 typed. The same holds while no app's window has the keyboard, as before the
 first one opens or once the only one has closed, whether or not VOCO's had it in
 between: hidden on another workspace, it never does. Mutter then keeps the
-keyboard in a window of its own off the screen, where the text would be lost
-(`Keyboard::Nobody`). It waits for the next window that gets the keyboard, and
-Stop copies what still waits. Once mapped again, the window asks
-again to be left out of the taskbar and the pager: Mutter clears the state of a
-window that is unmapped, and GNOME would announce "VOCO is ready" and list the
-hidden window in Alt+Tab and the overview. It asks on the GDK window, since
+keyboard in a window of its own off the screen, and where a desktop shows icons
+the window manager gives it to their window, which has EWMH's desktop type
+(`Keyboard::Nobody`). The text would be lost in either. It waits for the next
+window that gets the keyboard, and Stop copies what still waits. A text box on
+the desktop, as a note's or a file's new name, looks the same to the X server,
+so its words wait too: Stop's copy keeps them, and a paste among the icons would
+lose them. Once mapped again, the window asks again to be left out of the
+taskbar and the pager: Mutter clears the state of a window that is unmapped, and
+GNOME would announce "VOCO is ready" and list the hidden window in Alt+Tab and
+the overview. It asks on the GDK window, since
 GtkWindow asks for nothing it believes is set. Never refuse the keyboard instead
 (`accept_focus`): KWin counts a window it asked to take the keyboard as the
 last one activated and ignores that window's own request after it, so a popover
@@ -207,8 +211,9 @@ full-app `launcher` case covers the hand-back at Escape and at the arrivals
 after it, and what the window asks for once mapped, where no window manager
 runs and the X server passes the keyboard on, `held-command` the one during a
 dictation and the words that wait while no app's window has the keyboard, after
-it and from a dictation's start, and `default-microphone` the pastes that wait
-while the window records and the hand-back after it.
+it, from a dictation's start and at the desktop's icons, and
+`default-microphone` the pastes that wait while the window records and the
+hand-back after it.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
@@ -423,7 +428,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 - Each chunk pastes into whatever has keyboard focus when it is ready. There is no
   destination token, focus probe, terminal detection or per-app route. Only on
   X11 does a paste wait because of where the keyboard is: at VOCO's own hidden
-  window, or at no app's window (`check_own_window`).
+  window, or at no app's window, the desktop's icons included
+  (`check_own_window`).
   Desktop setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
   and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits

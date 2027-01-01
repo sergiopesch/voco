@@ -23,7 +23,8 @@ use evdev::KeyCode;
 use x11rb::connection::Connection;
 use x11rb::cookie::VoidCookie;
 use x11rb::protocol::xproto::{
-    ConnectionExt as _, InputFocus, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    AtomEnum, ConnectionExt as _, InputFocus, KeyButMask, Window, KEY_PRESS_EVENT,
+    KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -60,8 +61,8 @@ pub enum Keyboard {
     /// VOCO's own window.
     Own,
     /// No window of any app. With none to give the keyboard to, a window
-    /// manager gives it to a window of its own that nobody sees, and the keys
-    /// are lost there.
+    /// manager gives it to a window of its own that nobody sees, or to the
+    /// desktop's, which shows its icons, and the keys are lost there.
     Nobody,
     Another,
 }
@@ -206,11 +207,33 @@ impl Server {
         let stand_in = toplevel
             && attributes.override_redirect
             && before_the_screen(place.x, place.width, place.y, place.height);
-        Some(if stand_in {
+        Some(if stand_in || self.in_the_desktop(focus)? {
             Keyboard::Nobody
         } else {
             Keyboard::Another
         })
+    }
+
+    /// Whether a window is the desktop's own or lies in it, by the type EWMH
+    /// has for it: GTK keeps the keyboard in a child that has no type.
+    fn in_the_desktop(&self, window: Window) -> Option<bool> {
+        let x = &self.connection;
+        let types = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE").ok()?;
+        let desktop = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE_DESKTOP").ok()?;
+        let (types, desktop) = (types.reply().ok()?.atom, desktop.reply().ok()?.atom);
+        let mut window = window;
+        while window != self.root && window != x11rb::NONE {
+            let property = x.get_property(false, window, types, AtomEnum::ATOM, 0, 16);
+            let property = property.ok()?.reply().ok()?;
+            if property
+                .value32()
+                .is_some_and(|mut types| types.any(|kind| kind == desktop))
+            {
+                return Some(true);
+            }
+            window = x.query_tree(window).ok()?.reply().ok()?.parent;
+        }
+        Some(false)
     }
 
     /// One key event, for the server to make as soon as it reads it.

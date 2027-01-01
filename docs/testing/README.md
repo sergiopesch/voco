@@ -182,7 +182,8 @@ has sixteen cases:
   dictation goes on. The harness then keeps the keyboard in a window off the
   screen, as a window manager does with no window to give it to: the clip's
   words must wait there, and reach the field once it has the keyboard. So must
-  those of a dictation that starts while that window has it.
+  those of a dictation that starts while that window has it, and of one during
+  which a window of the desktop's type gets it, as the one with the icons does.
 - **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it

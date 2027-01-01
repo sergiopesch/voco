@@ -83,7 +83,8 @@ comes to VOCO's hidden window, as when the window in front closes. VOCO's own re
 no window, so it must give the keyboard back while the dictation goes on. The harness, as a
 window manager with no other window does, then gives the keyboard to a window of its own off
 the screen: the fixture's words must wait and reach A, each once, when A has the keyboard. So
-must those of a dictation that starts while that window has it.
+must those of a dictation that starts while that window has it, and of one during which it goes
+to a window of the desktop's type, as the one that shows its icons.
 layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
 to and back, then Dvorak and Russian after it. The shortcut must be the key that types d
@@ -978,6 +979,21 @@ try:
         assert command().wait(timeout=5) == 0
         wait_for(lambda: since(before)['started'] == 1, 'a dictation to start with no window open')
         words_wait_then_arrive(3, "a window manager's own window from the start")
+        # A desktop with icons has a window for them, and that gets the keyboard once no other is left. GTK keeps it in
+        # a child, which has no type.
+        desktop = Gtk.Window(title='Desktop icons')
+        desktop.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        desktop.set_default_size(200, 200)
+        icons = Gtk.EventBox()
+        desktop.add(icons)
+        desktop.show_all()
+        assert icons.get_window().ensure_native(), 'The desktop has no child window'
+        pump(.3)
+        before = toggles()
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['started'] == 1, 'the last dictation to start')
+        give_keyboard(GdkX11.X11Window.get_xid(icons.get_window()))
+        words_wait_then_arrive(4, "the desktop's icons")
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True
