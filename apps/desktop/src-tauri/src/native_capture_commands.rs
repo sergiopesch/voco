@@ -273,8 +273,8 @@ fn json(value: impl Serialize) -> Result<Response, String> {
         .map_err(|e| e.to_string())
 }
 
-/// The person reads a sentence (dictationRecovery.ts), so the recorder's own
-/// name for a failure is kept here. It names no audio, text or device.
+/// The person reads a sentence (plainFailure.ts), so the recorder's own name
+/// for a failure is kept here. It names no audio, text or device.
 #[cfg(all(target_os = "linux", feature = "native-capture"))]
 fn logged<T>(what: &str, result: Result<T, String>) -> Result<T, String> {
     result.inspect_err(|reason| log::warn!("Native capture couldn't {what}: {reason}"))

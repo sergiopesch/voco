@@ -265,8 +265,9 @@ a load restores them from that copy, unless a Reset by any version renamed the
 config after the copy was saved (a backup's name carries the time of its reset);
 that copy is then deleted.
 Restored taught versions that clash with the list are dropped, and only their
-count is logged. VOCO never overwrites a config it cannot read, nor repairs one
-from the copy: Settings shows a recovery panel, and only Reset renames the file
+count is logged. VOCO never overwrites a config it cannot read, nor a link in
+its place, even one that leads nowhere, nor repairs one from the copy: Settings
+shows a recovery panel, and only Reset renames the file
 to a `config.recovery-backup-*` copy before writing defaults. Reset also deletes
 `config.json.last` and the backups of earlier resets. The snap keeps its portal
 restore token beside the config, owner-only; Reset deletes it and removes
@@ -329,11 +330,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   before it says the microphone didn't start, and one whose answer comes too
   late as soon as it comes. One nobody drained for its 5 s lease gives way to
   the next start.
-- Native capture names its failures by codes, for the log. The person reads the
-  sentence `nativeCaptureProblem` (`dictationRecovery.ts`) has for each, which
-  says what happened and what to do: give a new code its sentence there.
 - Audio from the unverified ScriptProcessor fallback never enters automatic
   delivery.
+- The recorder's and the speech worker's codes and internal messages never
+  reach the person: the log keeps them, and `plainFailure.ts` says in plain
+  words what happened and what to do, as `told` in `speech_stream.rs` does for
+  the worker. A message that ends as a sentence does counts as written for a
+  person and is shown as it is, so end no code that way.
+  `plainFailure.test.ts` fails for a code of the C shim without words.
 - VOCO never recognizes audio a second time. A failed recording notifies and
   returns to idle; the voice test's "Test again" records anew. A desktop or
   browser dictation ends the moment recognition fails, without waiting for a
@@ -968,11 +972,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   remote-access icon has its own. A Stop that ends in a notification refuses it,
   and the notification says so (`refuseQueuedStart`): words copied to the
   clipboard, which the next dictation would replace, words kept in Review, which
-  can't open while VOCO dictates, and an interruption. Each asks the person to
-  see to their words first, and VOCO listening again would belie it. A Stop that
-  took more than 10 s refuses it as well (`QUEUED_START_LIMIT_MS`): behind speech
-  that waited for the speech model it can take about a minute, and the
-  microphone would open long after the press. The
+  can't open while VOCO dictates, an interruption, and a microphone that sent
+  only silence. Each asks the person to see to their words or their microphone
+  first, and VOCO listening again would belie it. A Stop that took more than 10 s
+  refuses it as well (`QUEUED_START_LIMIT_MS`): behind speech that waited for the
+  speech model it can take about a minute, and the microphone would open long
+  after the press. The
   Chromium extension's `Alt+Shift+V` takes no part: pressed while VOCO finishes,
   it only repeats its Stop, because a start there claims the field as its press
   finds it.
@@ -1054,24 +1059,44 @@ and the update check. [The snap](#the-snap) lists its rules.
   has that call and toggles once GTK's thread runs, so with the launch too one
   press toggled twice. A start, in GNOME's X11 session too, gives a shortcut
   that still has a command from an earlier VOCO (`earlier_commands`) this one,
-  and touches nothing else of it. GNOME runs the command for the press and again for each repeat while the
-  chord is held, about every 30 ms after the keyboard's repeat delay, and
-  reports no release of either key. A `Toggle` call is therefore told from a
-  press by GNOME's repeat timing: after a press, a call within 100 ms of one
-  repeat delay later is its first repeat
-  and one at once is the same press, which leaves that first repeat due from
-  the press itself, and so is each call that follows the last as closely: a
-  repeat that came outside its window reads as a press and toggles, and the
-  train behind it never toggles again; after a repeat, a call sooner than a
-  first repeat could come is the next. Any other is a press, and VOCO answers
-  the call whatever it did, so a repeat never falls back. That timing alone
-  can't tell a second press that comes about one repeat delay after the first.
+  and touches nothing else of it. GNOME runs the command for the press and again
+  for each repeat while the chord is held, about every 30 ms after the
+  keyboard's repeat delay, and reports no release of either key. A
+  `Toggle` call is therefore told from a press by GNOME's repeat timing: after a
+  press, one from 150 ms before to 250 ms after one repeat delay later is a
+  second press or a held chord's first repeat, and VOCO leaves it open. A chord
+  still held repeats again an interval later, so the call is a repeat when
+  another follows it, and otherwise a press, which toggles the repeat interval
+  plus 250 ms after it came, 280 ms by default, and sooner where a short repeat
+  delay would bring that press's own first repeat. A call at once after a press
+  is the same press, which leaves the first repeat due from the press itself,
+  and so is each call that follows the last as closely: a repeat that came
+  outside its window reads as a press and toggles, and the train behind it never
+  toggles again; after a repeat, a call sooner than a first repeat could come is
+  the next. Any other is a press, and VOCO answers the call whatever it did, so
+  a repeat never falls back. A press 0.4 to 0.6 s after the last once read as
+  its repeat and did nothing, so a microphone stayed open or a dictation didn't
+  start. With a repeat delay under 400 ms a call within 100 ms of that delay
+  after a press is its repeat at once, never left open: an ordinary press lasts
+  that long, and one let go right after its first repeat read as two, so it
+  stopped the dictation it had started. A second press that soon is rare, and
+  lost there. Three other errors remain, each rarer or milder than the one that
+  would replace it. With a longer delay, a chord let go within one interval of
+  its first repeat, held for 500 to 530 ms by default, reads as two presses. A
+  press that comes while the one before it is still open reads as a repeat, with
+  that one, and so does a press within 400 ms of a held chord's last repeat. And
+  on a computer so busy that a call comes later than all this allows, a held
+  chord can still toggle again.
   While a dictation's typing session is open, GNOME's keyboard connection says
   from GNOME 50 whether every modifier was up since the last call, and one
   that was makes the call a press whatever its timing: a dictation stopped
-  half a second after it started still stops. Where the keyboard doesn't
-  repeat, every call is a press: no repeat can come, and this route reports no
-  release that would end a held one. In the snap a `voco --toggle` within the
+  half a second after it started still stops. One that wasn't makes a call
+  within 100 ms of the first repeat's time that repeat, whatever the delay: a
+  press to stop held just past it starts no other dictation. Where the keyboard
+  doesn't repeat, every call is a press: no repeat can come, and this route
+  reports no release that would end a held one. The times are named in
+  `gnome_shortcut.rs`, with what they were measured from. In the snap a
+  `voco --toggle` within the
   keyboard's repeat delay plus 400 ms of the last one is a repeat and toggles
   nothing: each is a snap launch, so repeats arrive late and unevenly. VOCO
   reads GNOME's repeat setting at startup and follows its changes: a repeat
@@ -1126,10 +1151,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   nothing there: the popover shows no keys, and Help, the notice after Hide to
   tray and setup's last screen say to press the key they bind to `voco --toggle`
   (`keys` and `BOUND_KEY` in `shortcutPresentation.ts`, never the config's
-  hotkey). Sway and Hyprland have no keyboard settings, so wherever VOCO asks
-  for that binding there, it gives the lines
-  for the compositor's configuration, for each of the two files Hyprland reads
-  (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
+  hotkey). In an X11 session VOCO can grab any chord that is free, so Settings
+  always offers **Change shortcut** there, and until such a binding has reached
+  VOCO it says that something may hold the saved one. Sway and Hyprland have no
+  keyboard settings, so wherever VOCO asks for that binding there, it gives the
+  lines for the compositor's configuration, for each of the two files Hyprland
+  reads (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
   `shortcutPresentation.ts`, the lines of `docs/install.md`). Every such text
   gives all of a file's lines, the one with Shift included: a person who adds
   only the first can't stop a dictation with a press that lands while VOCO
@@ -1564,7 +1591,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictation and closes any portal session when it reads the origin locked or
   no longer active. Until `login-session-observe` is
   connected, both checks reject (`no-mutation`), on X11 as on Wayland, and
-  Start is refused with the `snap connect` remedy.
+  Start is refused with the `snap connect` remedy. AppArmor logs each read it
+  refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
+  every ten seconds, and at each check, whether the plug is back.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left

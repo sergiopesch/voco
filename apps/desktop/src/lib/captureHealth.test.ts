@@ -35,6 +35,21 @@ describe("capture liveness", () => {
     expect(interrupted).toHaveBeenCalledOnce();
   });
 
+  it("says what happened to the microphone and what to do about it", () => {
+    vi.useFakeTimers();
+    const said = (fail: (track: Track) => void) => {
+      const { track, interrupted } = monitor();
+      fail(track);
+      vi.advanceTimersByTime(5_000);
+      return interrupted.mock.calls;
+    };
+    expect(said(() => {})).toEqual([["The microphone sent no audio. Check its connection and your sound settings, then try again."]]);
+    expect(said((track) => track.dispatchEvent(new Event("mute")))).toEqual([["Your system has muted the microphone. Check your sound settings, then try again."]]);
+    const disconnected = [["The microphone was disconnected or stopped working. Check its connection, then try again."]];
+    expect(said((track) => track.dispatchEvent(new Event("ended")))).toEqual(disconnected);
+    expect(said((track) => { track.readyState = "ended"; })).toEqual(disconnected);
+  });
+
   it("treats silent but arriving samples as healthy and enforces elapsed duration", () => {
     vi.useFakeTimers();
     const { interrupted, limit, health } = monitor(new Track(), 6_000);
@@ -72,7 +87,7 @@ describe("capture liveness", () => {
     track.dispatchEvent(new Event("mute"));
     health.samplesReceived();
     vi.advanceTimersByTime(3_000);
-    expect(interrupted).toHaveBeenCalledWith(expect.stringContaining("muted by the system"));
+    expect(interrupted).toHaveBeenCalledWith(expect.stringContaining("muted the microphone"));
   });
 
   it("ends immediately on unplug and removes old event listeners on disposal", () => {

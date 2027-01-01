@@ -343,7 +343,9 @@ pub fn check() -> Result<(), String> {
 }
 
 /// Let go of the keys a VOCO killed in its paste left down. Only for the app as
-/// it starts, when no other VOCO can be pasting.
+/// it starts, when no other VOCO can be pasting. VOCO can be told to end by now:
+/// the note is gone once read, so `end` waits for the keys it named, and an
+/// exit that comes first leaves both for the next start.
 pub fn release_left_keys() {
     let mut server = slot();
     *server = connect();

@@ -25,9 +25,9 @@ static CALLS: AtomicUsize = AtomicUsize::new(0);
 /// an app to toggle: only a press, never a held chord's repeat, would.
 fn shortcut_called() {
     CALLS.fetch_add(1, Ordering::SeqCst);
-    if crate::gnome_shortcut::note_bus_press() {
+    crate::gnome_shortcut::note_bus_call(|_| {
         TOGGLES.fetch_add(1, Ordering::SeqCst);
-    }
+    });
 }
 
 fn counts() -> Value {

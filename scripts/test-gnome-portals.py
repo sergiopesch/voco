@@ -30,6 +30,7 @@ WAYLAND = 'voco-portal-test'
 FIELD = 'VOCO paste fixture'
 # Evdev codes for the probe's keyboard: Shift, Control, and Super+X, VOCO's default.
 SHIFT, CONTROL, SUPER, X = 42, 29, 125, 45
+SPACE = 57
 # Control+Alt+K, the shortcut Settings changes to, and Control+Alt+J,
 # which another custom shortcut already uses.
 ALT, K, J = 56, 37, 36
@@ -41,6 +42,8 @@ VOCO_SHORTCUT, SHIFTED_SHORTCUT, OTHER_SHORTCUT = (CUSTOM_ROOT + name for name i
 # The refusals: the paste preflight's or portal_keys.rs's remedy without
 # GNOME's permission, and portal_keys.rs's after GNOME's Stop.
 NOT_ALLOWED, CLOSED_BY_GNOME = 'Choose Allow typing', "GNOME's Stop ended VOCO's typing"
+# The box in GNOME's dialog that keeps the permission; it starts ticked.
+REMEMBER = 'Remember This Selection'
 # What `snap routine portal-info` reports for VOCO's snap and its one app.
 SNAP_INFO = '[Snap Info]\nInstanceName=voco\nAppName=voco\nDesktopFile=voco_voco.desktop\nHasNetworkStatus=false\n'
 report = {'passed': False, 'checks': {}}
@@ -173,7 +176,15 @@ def toggle(app, name):
     return False
 
 
-def answer(label, approve, switch=None):
+def remembers(app):
+    """Whether the box that keeps the permission is ticked. It offers no action
+    over AT-SPI and is named with its mnemonic's underscore."""
+    boxes = find_all(app, lambda n: n.get_role_name() == 'check box' and n.get_name().replace('_', '') == REMEMBER and showing(n))
+    assert len(boxes) == 1, f'no {REMEMBER} box'
+    return boxes[0].get_state_set().contains(Atspi.StateType.CHECKED)
+
+
+def answer(label, approve, switch=None, forget=False):
     """Waits for GNOME's dialog, switches on what approving needs, then approves."""
     # VOCO answering first means its request ended without one.
     found = wait_for(lambda: button(approve) or (not voco.replies.empty() and 'answered'), 30, step=.1)
@@ -189,6 +200,12 @@ def answer(label, approve, switch=None):
         assert not sensitive(node), f'{approve} must wait for {switch}'
         assert toggle(app, switch), f'no {switch} switch'
         record['switchedOn'] = switch
+    if forget:
+        # The box has the dialog's focus from the start, so Space clears it.
+        assert remembers(app), f'{REMEMBER} starts unticked'
+        press(SPACE)
+        assert wait_for(lambda: not remembers(app), 3), f'{REMEMBER} stayed ticked'
+        record['cleared'] = REMEMBER
     assert wait_for(lambda: sensitive(node), 5), f'{approve} stayed insensitive'
     node.get_action_iface().do_action(0)
     return record
@@ -411,6 +428,18 @@ try:
         voco.ask('end')
         return {'refused': refusal}
     check('withoutPermission', without_permission)
+
+    def allow_without_remembering():
+        # Shared for once only: VOCO keeps nothing and says how to do it again.
+        voco.send('allow-typing')
+        dialog = answer('dialog-not-remembered', 'Share', switch='Allow Remote Interaction', forget=True)
+        message = voco.reply(30).get('error', '')
+        assert message.startswith("GNOME didn't remember the permission."), message
+        assert 'Choose Allow typing again' in message and REMEMBER in message, message
+        assert not voco.ask('status')['typingAllowed']
+        assert wait_for(lambda: not typing_sessions(), 3), typing_sessions()
+        return {'dialog': dialog, 'message': message}
+    check('allowWithoutRemembering', allow_without_remembering)
 
     def allow_typing():
         # Setup's Allow typing: GNOME asks once, and VOCO keeps its answer.
@@ -674,6 +703,26 @@ try:
         return {'gapMs': round(gap * 1000, 1)}
     check('quickStop', quick_stop)
 
+    def long_stop():
+        # A press to stop let go right after GNOME's first repeat runs the
+        # command twice, as two presses half a second apart do. GNOME's
+        # keyboard connection says Super stayed down, so it toggles once, and
+        # no other dictation starts by itself.
+        session = begin('long-stop')
+        presses = []
+        for _ in range(8):
+            time.sleep(.8)
+            before = voco.counts()
+            chord(hold=.512); time.sleep(.6)
+            after = voco.counts()
+            presses.append(after['calls'] - before['calls'])
+            assert after['toggles'] == before['toggles'] + 1, f'a press that ran the command {presses[-1]} times toggled {after["toggles"] - before["toggles"]} times'
+            if presses[-1] == 2: break
+        assert presses[-1] == 2, f'no press was let go right after its first repeat: {presses}'
+        end(session)
+        return {'calls': presses}
+    check('longStop', long_stop)
+
     def held_modifier():
         # A modifier held with no shortcut press, as Control under a finger:
         # GNOME's keyboard connection reports it, so the paste waits for it
@@ -785,6 +834,28 @@ try:
         assert toggled(before['toggles'] + 2), 'the press after the release did not toggle'
         return {'repeats': repeats}
     check('repeatedShortcut', repeated_shortcut)
+
+    def second_press():
+        # Idle too, as when a dictation is stopped and the next one started at
+        # once: a second press about half a second after the first comes when a
+        # held chord's first repeat would, and nothing says the keys came up in
+        # between. It toggles once no other repeat has followed it.
+        field.focus(); field.clear()
+        gaps = []
+        for wanted in (.42, .5, .58):
+            time.sleep(.8)
+            before = voco.counts()
+            assert before['modifiersHeld'] is None, before
+            first = time.monotonic(); chord()
+            time.sleep(max(0, first + wanted - time.monotonic()))
+            gap = time.monotonic() - first; chord()
+            assert wanted <= gap < wanted + .08, f'the second press came {gap:.3f} s after the first'
+            assert toggled(before['toggles'] + 2), f'a press {gap:.3f} s after the last was taken for a held chord'
+            after = voco.counts()
+            assert after['calls'] == before['calls'] + 2, f'GNOME ran the command {after["calls"] - before["calls"]} times'
+            gaps.append(round(gap * 1000, 1))
+        return {'gapsMs': gaps}
+    check('secondPress', second_press)
 
     def shortcut_under_shift():
         # A press that lands during a paste finds VOCO's own Shift down. While

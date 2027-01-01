@@ -90,6 +90,17 @@ export function keptVersions(words: readonly string[], heard: readonly HeardVers
   return heard.filter(version => entryOf(words, version.writes) !== -1);
 }
 
+/** What React keeps each row of a list by: its text and, for a text listed
+ * again, as only a list written by hand can hold, its place as well. */
+export function rowKeys(texts: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return texts.map((text, index) => {
+    if (seen.has(text)) return `${text}\n${index}`;
+    seen.add(text);
+    return text;
+  });
+}
+
 /** The list without the entry at `index`, and the versions without its own. */
 export function withoutEntry(words: readonly string[], heard: readonly HeardVersion[], index: number) {
   const remaining = words.filter((_, at) => at !== index);

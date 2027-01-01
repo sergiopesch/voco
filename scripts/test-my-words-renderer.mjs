@@ -241,6 +241,46 @@ try {
     assert.equal((await saves()).length, 0);
     results.push({ case: 'a-full-list', passed: true });
 
+    // A list written into the file by hand can hold what Settings refuses: one
+    // name twice or in two spellings, or a version twice. Each has its own row,
+    // and removing one leaves the others.
+    const byHand = ['Kubernetes', 'GitHub', 'Github', 'GitHub', 'C++'];
+    const twice = ['Gitthub', 'get hub', 'get hub'].map(heard => ({ heard, writes: 'GitHub' }));
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: byHand, myWordsHeard: twice });
+    assert.deepEqual(await entries(), byHand);
+    const learned = page.getByRole('group', { name: 'Versions VOCO learned for GitHub' });
+    await learned.getByRole('button', { name: 'Forget “Gitthub”' }).click();
+    await page.waitForFunction(() => window.store.getState().config.myWordsHeard.length === 2);
+    await learned.getByText('Gitthub', { exact: true }).waitFor({ state: 'detached' });
+    assert.equal(await learned.getByRole('button', { name: 'Forget “get hub”' }).count(), 2);
+    for (const [name, nth] of [['Kubernetes', 0], ['GitHub', 1], ['GitHub', 0]]) {
+        const left = await page.evaluate(() => window.config.myWords.length) - 1;
+        await page.getByRole('button', { name: `Remove ${name}`, exact: true }).nth(nth).click();
+        await page.waitForFunction(left => window.store.getState().config.myWords.length === left, left);
+        await page.waitForTimeout(100);
+        assert.deepEqual(await entries(), await page.evaluate(() => window.config.myWords), `The rows after removing ${name}`);
+    }
+    assert.deepEqual(await entries(), ['Github', 'C++']);
+    results.push({ case: 'a-list-written-by-hand', passed: true });
+
+    // However long such a list is, the page shows no more than dictation can
+    // use, and says so. Removing an entry brings the next one in.
+    await page.evaluate(() => {
+        window.config = { ...window.config, myWords: Array.from({ length: 5000 }, (_, index) => `term${index}`),
+            myWordsHeard: Array.from({ length: 5000 }, (_, index) => ({ heard: `version ${index}`, writes: 'term0' })) };
+        window.store.getState().setConfig(window.config);
+    });
+    await page.getByText('Your list has 5000 entries. VOCO uses at most 100, so only the first 100 are here. ' +
+        'Remove some, or shorten the list in your settings file.', { exact: true }).waitFor();
+    assert.equal((await entries()).length, 100);
+    assert.equal(await page.getByRole('button', { name: /^Forget / }).count(), 500);
+    await page.getByRole('button', { name: 'Remove term0', exact: true }).click();
+    await page.waitForFunction(() => window.store.getState().config.myWords.length === 4999);
+    assert.deepEqual(await page.evaluate(() => window.config.myWordsHeard), [], 'Its versions go with it');
+    assert.deepEqual(await entries(), Array.from({ length: 100 }, (_, index) => `term${index + 1}`));
+    await shot('settings-my-words-too-long');
+    results.push({ case: 'a-list-far-too-long', passed: true });
+
     // The largest list: 100 names of two words, each with five versions of its
     // second word. Typing in the field changes neither, so a letter must not
     // look through every entry for every version of every entry again.
@@ -251,10 +291,10 @@ try {
         setConfig({ ...config, myWords: words, myWordsHeard: words.flatMap((_, index) =>
             Array.from({ length: 5 }, (_, version) => ({ heard: `heard${index}x${version}`, writes: `Second${index}` }))) });
     });
-    const learned = name => page.getByRole('group', { name: `Versions VOCO learned for ${name}`, exact: true }).locator('.voco-taught__version');
-    await learned('First99 Second99').first().waitFor();
-    assert.equal(await learned('First99 Second99').count(), 5);
-    assert.equal(await learned('First0 Second0').first().locator('> span').innerText(), 'heard0x0 → Second0');
+    const taughtFor = name => page.getByRole('group', { name: `Versions VOCO learned for ${name}`, exact: true }).locator('.voco-taught__version');
+    await taughtFor('First99 Second99').first().waitFor();
+    assert.equal(await taughtFor('First99 Second99').count(), 5);
+    assert.equal(await taughtFor('First0 Second0').first().locator('> span').innerText(), 'heard0x0 → Second0');
     const typing = await page.evaluate(async () => {
         const input = document.querySelector('.voco-my-words__add input');
         const match = String.prototype.match;

@@ -296,14 +296,15 @@ own test hook (`XDG_DESKTOP_PORTAL_TEST_APP_INFO_KIND`) from the metadata
 `snap routine portal-info` gives the `voco` snap, under the app ID
 `voco_voco`, with a stand-in for the desktop entry snapd installs.
 
-The suite answers GNOME's one dialog over AT-SPI: Allow Remote Interaction,
-then Share. The probe's Clutter keyboard inside the Shell presses Super+X,
+The suite answers GNOME's dialog over AT-SPI: Allow Remote Interaction, then
+Share. The probe's Clutter keyboard inside the Shell presses Super+X,
 VOCO's default, so the tester's keys open no remote desktop session of their
 own, and GNOME's daemon runs the shortcut's real command, which calls the
 fixture's `Toggle`. Each paste goes to `fixtures/paste-field.py` on Wayland
 and under XWayland and must land exactly, from one Shift+Insert. It checks, in
 order: dictation without GNOME's permission opens no session and types
-nothing; Allow typing shows GNOME's dialog once; each dictation restores the
+nothing; Allow typing with Remember This Selection cleared keeps nothing and
+says to leave it ticked; Allow typing shows GNOME's dialog once; each dictation restores the
 permission without a dialog and closes its session when it ends; the
 remote-access icon's Stop stops the dictation, and the next paste sends no
 key; a session no dictation reports needing closes by itself; VOCO's shortcut
@@ -313,7 +314,8 @@ chord is down goes out within 250 ms of Super coming up, by GNOME's keyboard
 connection; with Super let go before X the paste waits for nothing; a chord
 held past the repeat delay, whose every repeat runs the command, toggles once
 and keeps its paste waiting; a press half a second after the last, during a
-dictation, toggles; a paste under Control alone waits for its release, and
+dictation, toggles, and one let go right after its first repeat toggles once;
+a paste under Control alone waits for its release, and
 types nothing when it is held past 1.5 s; a modifier pressed while the fixture
 holds VOCO's Shift gets no Insert, and the same text lands once it is up; with
 the connection turned off, as on a GNOME that gives none, a paste waits the
@@ -321,7 +323,8 @@ repeat delay plus 400 ms after the shortcut's last call, and one that outwaits
 its 1.5 s under a held chord types nothing and lands afterwards; a connection
 taken as reporting no modifiers closes its session, and a plain one opens and
 types; a chord held for 1.5 s with no dictation toggles once, and the next
-press toggles; the keys with Shift toggle during a dictation, from a second
+press toggles; with nothing to say the keys came up in between, a second press
+420, 500 and 580 ms after the first toggles too; the keys with Shift toggle during a dictation, from a second
 entry that goes when it ends, and do nothing the rest of the time; a saved
 change moves the shortcut at once, three times over,
 after which only the new keys toggle; keys another custom shortcut or a GNOME

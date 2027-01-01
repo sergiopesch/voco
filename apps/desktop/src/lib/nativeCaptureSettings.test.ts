@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-const ipc = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/api/core", () => ({ invoke: ipc }));
-import { defaultSourceStep, listNativeCaptureSources, selectNativeCaptureSource, type NativeCaptureSource, type NativeCaptureSourceList } from "@/lib/nativeCaptureSettings";
+import {
+  defaultSourceStep, listNativeCaptureSources, selectNativeCaptureSource,
+  type NativeCaptureSource, type NativeCaptureSourceList,
+} from "@/lib/nativeCaptureSettings";
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 const builtIn: NativeCaptureSource = {
   selectionToken: "token-built-in", name: "built-in", label: "Digital Microphone", index: 1, objectSerial: "59", isMonitor: false,
@@ -43,24 +47,15 @@ describe("the microphone of a start with none chosen", () => {
   });
 });
 
-describe("the microphone list", () => {
-  // Every start asks for it first, and Settings shows it.
-  it("says in a sentence why it can't be read", async () => {
-    ipc.mockRejectedValueOnce("Existing per-user Pulse socket unavailable");
+describe("a microphone list or choice the recorder refuses", () => {
+  // Settings shows both, and every start asks for the list first.
+  it("says in plain words what happened and what to do", async () => {
+    invoke.mockRejectedValueOnce("source-list-failed").mockRejectedValueOnce("Source selection is stale");
     await expect(listNativeCaptureSources()).rejects.toThrow(
-      "VOCO couldn't find PipeWire's PulseAudio service. Check that pipewire-pulse is installed and running, then try again.");
-    ipc.mockRejectedValueOnce("source-list-failed");
-    await expect(listNativeCaptureSources()).rejects.toThrow("VOCO couldn't use the microphone. Try again.");
-  });
-
-  // Settings selects from it, and so does a start that takes the system default.
-  it("says in a sentence why a microphone can't be selected", async () => {
-    ipc.mockRejectedValueOnce("Source selection is stale");
+      /^VOCO can't reach your system's sound server\. Try again in a moment\. If that doesn't help, sign out and back in\.$/);
     await expect(selectNativeCaptureSource("token-headset")).rejects.toThrow(
-      "The microphone list changed. Choose Refresh devices in Settings, then try again.");
-    ipc.mockRejectedValueOnce("Native capture command deadline exceeded");
-    await expect(selectNativeCaptureSource("token-headset")).rejects.toThrow("VOCO couldn't use the microphone. Try again.");
-    ipc.mockResolvedValueOnce(headset);
+      /^The microphone list changed\. Choose Refresh devices in Settings, then try again\.$/);
+    invoke.mockResolvedValueOnce(headset);
     await expect(selectNativeCaptureSource("token-headset")).resolves.toBe(headset);
   });
 });

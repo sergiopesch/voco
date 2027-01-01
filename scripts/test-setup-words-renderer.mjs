@@ -185,7 +185,7 @@ try {
     await page.locator('.voco-words-name').getByRole('button', { name: /^Say it/ }).click();
     await result().getByText('The check couldn’t finish.').waitFor();
     assert.ok(Date.now() - failedAt < 3000, 'A failed start is reported at once');
-    await result().getByText('Initial preview failure', { exact: false }).waitFor();
+    await result().getByText('Microphone could not be read; it may be busy. Close other programs that use the microphone, or choose another one in Settings.', { exact: false }).waitFor();
     assert.equal(await page.evaluate(() => window.calls.filter(call => call[0] === 'showNotification').length), 0);
     assert.deepEqual(await page.evaluate(() => ({ status: window.store.getState().status, error: window.store.getState().error })),
         { status: 'idle', error: null });
@@ -359,7 +359,7 @@ try {
     await press();
     await page.waitForFunction(() => window.store.getState().status === 'error');
     await reopen();
-    await page.getByRole('alert').filter({ hasText: 'Initial preview failure' }).waitFor();
+    await page.getByRole('alert').filter({ hasText: 'Microphone could not be read; it may be busy.' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Done', exact: true }).count(), 0);
     const enabledButtons = () => page.locator('.voco-setup button:enabled').allInnerTexts();
     assert.deepEqual(await enabledButtons(), ['Change microphone', 'Test again'], 'A microphone that failed left setup no way on');
