@@ -42,12 +42,18 @@ phrase on the clipboard and the primary selection, then presses Shift+Insert.
 
 - Text follows focus. If you switch windows while you speak, the next phrase
   goes to the new window.
-- In an X11 session your words wait while no app has the keyboard, as before the
-  first window opens or after the last one closes. They go to the next window
-  that gets it, and Stop copies what still waits. The desktop counts as no app,
+- In an X11 session, and on GNOME with the
+  [GNOME panel](../integrations/gnome/README.md), your words wait while no app
+  has the keyboard, as before the first window opens or after the last one
+  closes. They go to the next window that gets it, with your next words or when
+  you stop, and Stop copies them if there is none. The desktop counts as no app,
   also a text box on it, such as a note or a file's new name: stop, then press
-  Shift+Insert or Ctrl+V there. With no window open, a launcher such as rofi or
-  dmenu gets no words either.
+  Shift+Insert or Ctrl+V there. Elsewhere on Wayland VOCO can't tell, and words
+  said while no app has the keyboard are lost.
+- With the GNOME panel your words also wait while GNOME's overview, a menu of the
+  top bar or a dialog of GNOME's own is open. Its text fields do get them: click
+  in the overview's search, or press Alt+F2, and speak. In an X11 session with no
+  window open, a launcher such as rofi or dmenu gets no words.
 - While you speak, the last letter waits for your next words, and appears on
   its own when you pause for about a second. Each paste ends inside your words,
   so browser address bars, which strip the spaces at the edges of a paste, keep

@@ -1,5 +1,7 @@
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {SHELL_MAJOR} from './version.js';
 
 // A paste sends only these, evdev codes as VOCO's uinput keyboard declares
@@ -18,6 +20,23 @@ const MODIFIERS_UNDER_SHIFT = MODIFIERS & ~Clutter.ModifierType.SHIFT_MASK;
 // Observes compositor state; never synthesizes releases of the user's keys.
 export function modifiersClear(modifiers = MODIFIERS) {
     return (global.get_pointer()[2] & modifiers) === 0;
+}
+
+// Whether anything would take the text of a paste. In doubt yes: an app must
+// always get its words.
+function someoneTakesText() {
+    // Under a menu or a dialog of the Shell, or the overview, no window gets a
+    // key: only a text field of the Shell's own does, as the overview's search.
+    const actor = global.stage.key_focus;
+    if (Main.modalCount > 0 || actor)
+        return actor instanceof Clutter.Text;
+    const window = global.display.focus_window;
+    // Ubuntu's desktop icons are a window too, focused while no app's is. It has
+    // the desktop's type from GNOME 50, and only this mark before. The box for a
+    // file's new name there is known to GNOME's input method only on GNOME 51.
+    if (window?.get_window_type() === Meta.WindowType.DESKTOP || window?.customJS_ding?.keepAtBottom)
+        return !!Main.inputMethod.currentFocus;
+    return !!window;
 }
 
 // Types VOCO's paste through one Clutter virtual keyboard inside the Shell: no
@@ -42,6 +61,10 @@ export class Paster {
         }
         if (!modifiersClear()) {
             this._report('PasteRefused', new GLib.Variant('(us)', [id, 'ModifiersHeld']));
+            return;
+        }
+        if (!someoneTakesText()) {
+            this._report('PasteRefused', new GLib.Variant('(us)', [id, 'NoWindow']));
             return;
         }
         // GNOME 48 and later reach the seat through the stage's context; GNOME 51

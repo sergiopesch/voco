@@ -145,6 +145,13 @@ with `idle` after 20 seconds:
   - While a modifier is held it sends no key and calls
     `PasteRefused(id, "ModifiersHeld")`; while another paste is in flight,
     `PasteRefused(id, "Busy")`.
+  - From version 27, where nothing would take the text it sends no key either
+    and calls `PasteRefused(id, "NoWindow")`: no window has the keyboard, as
+    before the first one opens or after the last one closes, or only the window
+    of Ubuntu's desktop icons has it, or a menu or a dialog of the Shell or the
+    overview keeps every key from the windows. The Shell's own text fields, such
+    as the overview's search and Alt+F2, do get a paste. VOCO keeps the words
+    for the next window, and Stop copies what still waits.
   - Otherwise it sends Shift, Insert and their releases, 12 ms apart, and then
     calls `PasteDone(id, t)` with the Insert press's monotonic time in
     microseconds. VOCO waits up to 1 second for it.
@@ -212,6 +219,10 @@ writes a reproducible archive of these ten files, attached to each release.
   - no key arrives from a paste answered with a modifier held, while another
     is in flight, in the `unlock-dialog` session mode or after disabling, and
     each refusal reports why;
+  - with no window open, under a menu of the Shell, in the overview and at a
+    window made what Ubuntu's desktop icons are, a paste is refused as
+    `NoWindow` and sends no key; the next one lands in the window that opens or
+    comes back, and one for the overview's search field lands there;
   - with Alt pressed at a spread of moments after VOCO's answer, every paste
     reported done has typed its text, and one refused under the companion's
     Shift sent no Insert and left no key down;
