@@ -254,7 +254,9 @@ Before it draws the card, the installer asks the terminal whether it shows
 images through the kitty graphics protocol, and how big its cells are. It reads
 the answers from `/dev/tty` with echo off and gives the terminal its settings
 back. It stops at the answer to DA1, which terminals send last, or after
-200 ms. It only asks from the foreground, and never over SSH or inside tmux or
+200 ms. Then echo stays off until it has taken a late answer, before APT or DNF
+starts and before the installer ends, so that none of it is typed into a prompt
+or the shell. It only asks from the foreground, and never over SSH or inside tmux or
 screen, which answer for the terminal themselves.
 
 | The terminal | The microphone |

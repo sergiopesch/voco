@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """The installer when an installation doesn't go to plan; no host install."""
+import contextlib
 import fcntl
 import importlib.util
 import os
 from pathlib import Path
 import pty
+import select
 import signal
+import struct
 import subprocess
 import tempfile
 import termios
+import threading
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,9 +23,10 @@ spec.loader.exec_module(fixture)
 PREFIX = fixture.PREFIX
 
 
-def close_terminal(command, env, when):
-    """Run COMMAND in a terminal that is closed once the output WHEN appears."""
+def at_terminal(command, env, when, then):
+    """Run COMMAND in a terminal, and call THEN with it once WHEN is in the output."""
     master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
 
     def own_terminal():
         os.setsid()
@@ -28,15 +34,23 @@ def close_terminal(command, env, when):
     process = subprocess.Popen(command, stdin=slave, stdout=slave, stderr=slave, env=env, preexec_fn=own_terminal)
     os.close(slave)
     output = b''
-    while when not in output:
-        output += os.read(master, 65536)
-    os.close(master)
+    deadline = time.monotonic() + 15
     try:
-        return process.wait(timeout=10)
+        while time.monotonic() < deadline and select.select([master], [], [], deadline - time.monotonic())[0]:
+            output += os.read(master, 65536)
+            if then and when in output:
+                then(master)
+                then = None
+    except (OSError, ValueError):
+        pass  # It ended, or THEN closed the terminal.
+    try:
+        return process.wait(timeout=10), output
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
+        with contextlib.suppress(OSError):
+            os.close(master)
 
 
 # As most sudo do: the command gets a terminal of its own, Ctrl+C included, and
@@ -134,6 +148,26 @@ if [[ -t 0 ]]; then echo "RPM WAITS" >&2; exit 1; fi
                 self.assertIn('SETUP GOES ON' if passes else 'Another program is still installing software.', output)
 
 
+class LateAnswerTests(unittest.TestCase):
+    def test_a_terminals_late_answers_never_become_input(self):
+        # A busy terminal can answer the probe after it stopped waiting. Left to
+        # the next reader, the answers go into a prompt or, after the installer,
+        # into the shell, which runs them as commands.
+        shell = 'IFS= read -r -t 1 -n 99 typed || true\nprintf "\\nREAD[%q]\\n" "$typed"\n'
+        sudo = 'sudo() { [[ "$1" != -n ]] || return 0; ' + shell.replace('\n', '; ', 1) + ' }\n'
+        for name, body in (('the shell, at once', 'voco_ui_close\n' + shell), ('the shell', 'sleep .8\nvoco_ui_close\n' + shell),
+                           ('APT', sudo + 'sleep .8\nvoco_ui_begin Setup\nVOCO_TERMINAL_MOTION=false\nvoco_run_apt 1 /package\n'),
+                           ('DNF', sudo + 'sleep .8\nvoco_ui_begin Setup\nvoco_run_dnf install /package\n')):
+            with self.subTest(reader=name), tempfile.TemporaryDirectory() as folder:
+                code, output = at_terminal(['bash', '-c', PREFIX + 'VOCO_TERMINAL_COLUMNS=80 VOCO_TERMINAL_ROWS=24\n'
+                                            'VOCO_DOWNLOAD_DIR="$TMPDIR"\nvoco_ui_init\n' + body],
+                                           fixture.art_env(folder), b'\x1b[c', lambda terminal: threading.Timer(
+                                               .3, os.write, (terminal, fixture.GHOSTTY)).start())
+                self.assertEqual(code, 0, output)
+                self.assertIn(b"READ['']", output)
+                self.assertNotIn(b'^[', output)
+
+
 class EarlierReleaseTests(unittest.TestCase):
     def test_apt_and_dnf_go_back_only_after_saying_so(self):
         source = (ROOT / 'install').read_text()
@@ -173,7 +207,7 @@ VOCO_UI_APT_DRAWING=true
 # Closed just as bash starts this program, bash would clean up when it ends.
 bash -c 'sleep .3; echo "APT DRAWS"; sleep 20'
 '''
-                code = close_terminal(['bash', '-c', PREFIX + body], fixture.art_env(folder), b'APT DRAWS')
+                code, _ = at_terminal(['bash', '-c', PREFIX + body], fixture.art_env(folder), b'APT DRAWS', os.close)
                 self.assertEqual(code, -signal.SIGHUP)
                 self.assertEqual(os.listdir(folder), [])
 

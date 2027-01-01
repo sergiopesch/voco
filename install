@@ -372,12 +372,15 @@ VOCO_UI_PROGRESS_LINES=8
 VOCO_UI_MIC_MODE=''
 # The terminal's answers: whether it shows kitty images, and its cell size in
 # pixels, or 0 when it didn't say. The probe waits for them at most
-# VOCO_UI_PROBE_MS, and keeps the terminal's settings to restore if interrupted.
+# VOCO_UI_PROBE_MS, and keeps the terminal's settings to restore if they come
+# later or it is interrupted, with what has come and until when more may.
 VOCO_UI_GRAPHICS=''
 VOCO_UI_CELL_WIDTH=0
 VOCO_UI_CELL_HEIGHT=0
 VOCO_UI_PROBE_MS=200
 VOCO_UI_PROBE_TTY=''
+VOCO_UI_PROBE_REPLY=''
+VOCO_UI_PROBE_END=0
 # The image's fixed id ("VOCO" on a phone keypad), its placement once the sweep
 # has revealed 1 to 14 of its columns, and the command that takes it away.
 VOCO_UI_IMAGE_ID=8626
@@ -544,14 +547,47 @@ voco_ui_art_mode() {
   esac
 }
 
+# Read the terminal's answers from $1 until DA1, the last of them, or the time $2.
+voco_ui_probe_read() {
+  local char remaining wait da1=$'\e\\[\\?[0-9;]*c'
+  # Each read runs to a "c", which ends DA1, so an answer takes one or two reads.
+  while voco_ui_now_ms; remaining=$(($2 - VOCO_UI_NOW)); (( remaining > 0 )); do
+    printf -v wait '%d.%03d' $((remaining / 1000)) $((remaining % 1000))
+    if IFS= read -r -d c -t "$wait" char <&"$1"; then VOCO_UI_PROBE_REPLY+=${char}c; else VOCO_UI_PROBE_REPLY+=$char; break; fi
+    [[ ! "$VOCO_UI_PROBE_REPLY" =~ $da1 ]] || return 0
+  done
+  return 1
+}
+
+# Answers that the probe no longer waited for would reach the next prompt, or be
+# the shell's next command once the installer ends. So until they are in, or a
+# second has passed, echo stays off, and this takes them before anything else
+# reads the terminal and before the installer ends.
+voco_ui_probe_settle() {
+  local tty deadline
+  [[ -n "$VOCO_UI_PROBE_TTY" ]] || return 0
+  if { exec {tty}<> /dev/tty; } 2>/dev/null; then
+    trap '' TTIN TTOU
+    voco_ui_now_ms
+    deadline=$((VOCO_UI_NOW + 50))
+    (( deadline > VOCO_UI_PROBE_END )) || deadline=$VOCO_UI_PROBE_END
+    voco_ui_probe_read "$tty" "$deadline" || true
+    stty "$VOCO_UI_PROBE_TTY" <&"$tty" 2>/dev/null || true
+    trap - TTIN TTOU
+    exec {tty}>&-
+  fi
+  VOCO_UI_PROBE_TTY=''
+}
+
 # Ask the terminal whether it shows kitty images and how big its cells are. It
 # answers DA1 last, and every terminal answers DA1, so the probe ends once the
 # answers are in, or after VOCO_UI_PROBE_MS. Echo stays off meanwhile, so no
-# answer reaches the screen, and the terminal gets its own settings back.
+# answer reaches the screen, and the terminal gets its own settings back, from
+# voco_ui_probe_settle where the answers are late.
 voco_ui_probe() {
-  local columns="$1" rows="$2" pid=$BASHPID process tty saved reply='' char remaining wait deadline
+  local columns="$1" rows="$2" pid=$BASHPID process tty saved reply deadline
   local -a stat
-  local kitty=$'\e_G[^;\e]*i='"$VOCO_UI_IMAGE_ID"$'[^;\e]*;OK\e' da1=$'\e\\[\\?[0-9;]*c'
+  local kitty=$'\e_G[^;\e]*i='"$VOCO_UI_IMAGE_ID"$'[^;\e]*;OK\e'
   local cell=$'\e\\[6;([0-9]+);([0-9]+)t' area=$'\e\\[4;([0-9]+);([0-9]+)t'
   # The whole probe, its setup and restore included, takes at most
   # VOCO_UI_PROBE_MS; the restore needs about 2 of them.
@@ -568,17 +604,15 @@ voco_ui_probe() {
     trap '' TTIN TTOU
     stty -echo -icanon min 1 time 0 <&"$tty" 2>/dev/null || true
     printf '\033_Gi=%d,s=1,v=1,a=q,t=d,f=24;AAAA\033\\\033[16t\033[14t\033[c' "$VOCO_UI_IMAGE_ID" >&"$tty" || true
-    # Each read runs to a "c", which ends DA1, so an answer takes one or two reads.
-    while voco_ui_now_ms; remaining=$((deadline - VOCO_UI_NOW)); (( remaining > 0 )); do
-      printf -v wait '%d.%03d' $((remaining / 1000)) $((remaining % 1000))
-      if IFS= read -r -d c -t "$wait" char <&"$tty"; then reply+=${char}c; else reply+=$char; break; fi
-      [[ ! "$reply" =~ $da1 ]] || break
-    done
-    stty "$saved" <&"$tty" 2>/dev/null || true
-    VOCO_UI_PROBE_TTY=''
+    VOCO_UI_PROBE_END=$((deadline + 1000))
+    if voco_ui_probe_read "$tty" "$deadline"; then
+      stty "$saved" <&"$tty" 2>/dev/null || true
+      VOCO_UI_PROBE_TTY=''
+    fi
     trap - TTIN TTOU
   fi
   exec {tty}>&-
+  reply=$VOCO_UI_PROBE_REPLY
   [[ ! "$reply" =~ $kitty ]] || VOCO_UI_GRAPHICS=kitty
   if [[ "$reply" =~ $cell ]]; then
     VOCO_UI_CELL_HEIGHT=${BASH_REMATCH[1]} VOCO_UI_CELL_WIDTH=${BASH_REMATCH[2]}
@@ -1154,11 +1188,7 @@ voco_ui_download_observer() {
 
 voco_ui_close() {
   voco_ui_pause
-  # An interrupted probe leaves echo off: give the terminal its settings back.
-  if [[ -n "$VOCO_UI_PROBE_TTY" ]]; then
-    stty "$VOCO_UI_PROBE_TTY" 2>/dev/null < /dev/tty || true
-    VOCO_UI_PROBE_TTY=''
-  fi
+  voco_ui_probe_settle
   # An APT display stopped mid-write can leave an escape sequence open: ST ends it.
   [[ "$VOCO_UI_APT_DRAWING" != true ]] || printf '\033\\' 2>/dev/null || true
   if [[ -n "$VOCO_UI_TIMER_FD" ]]; then exec {VOCO_UI_TIMER_FD}>&-; VOCO_UI_TIMER_FD=""; fi
@@ -1215,6 +1245,7 @@ voco_run_apt() {
   # The release to install, then its package.
   local version="$1" result=0 sudo_rs=false
   shift
+  voco_ui_probe_settle
   local wrapper
   wrapper="exec 3>&1 1>&2; $(voco_noting_ctrl_c 'env LC_ALL=C.UTF-8 apt-get -q=2 -o APT::Status-Fd=3 -o Dpkg::Use-Pty=0 -o DPkg::Lock::Timeout=120 "$@"')"
   local output_fd fifo="$VOCO_DOWNLOAD_DIR/apt-output"
@@ -1293,6 +1324,7 @@ voco_run_apt() {
 voco_run_dnf() {
   local wrapper
   wrapper=$(voco_noting_ctrl_c 'dnf "$@"')
+  voco_ui_probe_settle
   # DNF keeps its own presentation, prompts included; VOCO only hands it a
   # clear terminal and says who is asking for the password.
   voco_ui_release

@@ -1041,9 +1041,9 @@ voco_ui_close
     def test_the_probe_gives_up_quickly_without_an_answer(self):
         for name, answer in (('silent', None), ('endless', b'x' * 4000)):
             with self.subTest(terminal=name):
-                result, _ = self.probe(answer)
+                # Echo stays off for a late answer until the installer ends.
+                result, _ = self.probe(answer, 'voco_ui_close\n[[ "$(stty -g < /dev/tty)" == "$before" ]]\n')
                 self.assertEqual((result['mode'], result['graphics']), ('quadrant', 'none'))
-                self.assertEqual(result['terminal'], 'same')
                 self.assertGreaterEqual(result['ms'], 150 if name == 'silent' else 0)
                 self.assertLess(result['ms'], 700)
 
