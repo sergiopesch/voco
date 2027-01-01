@@ -461,12 +461,12 @@ it("runs a Stop queued during startup once the recording is live", async () => {
   expect(h.queue.current).toBeNull();
 });
 
-it("says some words may be missing only when words were recognized", async () => {
+it("says some words may be missing only when words were recognized, and why either way", async () => {
   const h = harness();
   await journaledRecording(h, async () => ({ undelivered: "" }));
   h.state.transcript = "Recognized fixture words";
   await h.cancelRecording("Native microphone capture interrupted");
-  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Some words may be missing. Check your text field before starting again.");
+  expect(h.notify).toHaveBeenLastCalledWith("Dictation interrupted", "Some words may be missing. Check your text field before starting again. Native microphone capture interrupted.");
   const quiet = harness();
   await journaledRecording(quiet, async () => ({ undelivered: "" }));
   await quiet.cancelRecording("Native microphone capture interrupted");
@@ -867,7 +867,7 @@ it("refuses the next dictation a press asked for when the Stop is interrupted, a
   // Listening again would belie a notice that VOCO stopped and to check first.
   for (const [transcript, body] of [
     ["", "Nothing was typed. Recognition stopped responding."],
-    ["the first words", "Some words may be missing. Check your text field before starting again."],
+    ["the first words", "Some words may be missing. Check your text field before starting again. Recognition stopped responding."],
   ] as const) {
     const h = harness(), held = deferred();
     h.state.transcript = transcript;

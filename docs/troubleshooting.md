@@ -291,8 +291,8 @@ bracketed paste on. Answer a waiting prompt yourself, then dictate.
 
 ## Dictation interrupted
 
-VOCO stops listening and shows **Dictation interrupted** when it can't trust
-the rest of the recording:
+VOCO stops listening and shows **Dictation interrupted**, with the reason, when
+it can't trust the rest of the recording:
 
 | Cause | What to do |
 | --- | --- |

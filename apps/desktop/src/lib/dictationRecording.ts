@@ -267,7 +267,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     const current = useStore.getState();
     if (current.dictationPurpose === "cursor") {
       // A live notification already covered the Stop it asked for. The error
-      // slot keeps the reason.
+      // slot keeps the reason, which every other notice ends with: what to do
+      // next depends on it.
       const alreadyNotified = interruptionNotifiedSession === sessionRef.current.sessionId;
       interruptionNotifiedSession = null;
       // Typed text is part of the transcript: without one nothing is missing.
@@ -275,8 +276,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       const body = reason === new CrashJournalCleanupError().message ? reason
         : alreadyNotified ? null
         : reason === UNVERIFIED_CAPTURE_REASON ? reason
-        : typedNothing ? `Nothing was typed. ${sentence(reason)}`
-        : "Some words may be missing. Check your text field before starting again.";
+        : `${typedNothing ? "Nothing was typed." : "Some words may be missing. Check your text field before starting again."} ${sentence(reason)}`;
       // Asked live to stop and try again, the person did: that start goes on.
       const notStarted = body ? refuseQueuedStart() : "";
       dictationStreamRef.current = null;
