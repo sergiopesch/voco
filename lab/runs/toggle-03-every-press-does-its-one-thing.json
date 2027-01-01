@@ -1,0 +1,42 @@
+{
+ "about": "Each press does its one thing, on the combined fixes: a press while the last words go out starts the next dictation, three presses listen, a slow or given-up Stop, a dictation VOCO ends by itself, Start in the tray, the first press after minutes of rest; 150 presses at random over somebody who talks on; a stop with a menu or dialog open; the shortcut while the computer is busy for real; the VOCO Dictation input source and the moment it goes or comes back; sign-ins, second starts, random mixes of every way to start and stop, and VOCO ended in mid-dictation. Round 2's computers could not start VOCO again after the lab had ended it, so what came after that on Ubuntu 26.04 and Fedora's Plasma is asked again. New here: Fedora's GNOME, Ubuntu 26.04's Xfce, Debian's Sway, GNOME on X11 and MATE. It also says whether two quick presses taken for one were VOCO's doing or the lab's sleeping keyboard.",
+ "defaults": {"session": "wayland"},
+ "vms": [
+  {"name": "Ubuntu 26.04 GNOME Wayland, then Xfce", "distro": "ubuntu2604", "minutes": 135, "packages": "x11-utils xdotool",
+   "scenarios": ["toggle_next", "toggle_flow", "toggle_menus", "toggle_ibus", "toggle_load", "toggle_stall", "toggle_login", "toggle_monkey", "toggle_instances", "toggle_quit", "desktops_next"],
+   "params": {
+    "toggle_next": {"again_reps": 2, "three_reps": 2, "rests": [35, 100]},
+    "toggle_flow": {"seed": 26},
+    "toggle_ibus": {"handover": [0.05, 0.3, 1.0]},
+    "toggle_monkey": {"bursts": 10, "seed": 326},
+    "toggle_instances": {"cold_starts": 2, "popovers": 10, "open_presses": 2},
+    "toggle_quit": {"terms": 6, "kills": 2},
+    "desktops_next": {"steps": [{"desktop": "xfce", "session": "x11", "scenarios": ["toggle_arrive", "toggle_menus", "toggle_next", "toggle_flow", "toggle_window", "toggle_gap", "toggle_monkey"],
+     "params": {"toggle_next": {"parts": ["again", "three", "by_itself", "tray_start"], "again_reps": 2, "three_reps": 2}, "toggle_flow": {"blocks": 2, "seed": 27}, "toggle_window": {"reps": 1, "waits": [1.2], "holds": [0.013, 0.12, 0.3]},
+      "toggle_gap": {"typed_reps": 3, "ladder_reps": 1, "delays": [0.1, 0.3, 0.5, 0.7, 0.9, 1.1, 1.3, 1.6, 2.0, 3.0]}, "toggle_monkey": {"bursts": 5, "seed": 327}}}]}}},
+  {"name": "Fedora 44 GNOME Wayland, then Plasma with the key bound to the command", "distro": "fedora44", "minutes": 145,
+   "scenarios": ["toggle_gap", "toggle_keys", "toggle_next", "toggle_flow", "toggle_menus", "toggle_load", "desktops_next"],
+   "params": {
+    "toggle_gap": {"typed_reps": 4, "ladder_reps": 1},
+    "toggle_next": {"again_reps": 2, "three_reps": 2, "rests": [35, 100]},
+    "toggle_flow": {"seed": 44},
+    "desktops_next": {"steps": [{"desktop": "kde", "session": "wayland", "scenarios": ["toggle_arrive", "toggle_cli", "toggle_mix", "toggle_next", "toggle_flow", "toggle_window", "toggle_monkey", "toggle_instances", "toggle_quit", "toggle_gap"],
+     "params": {"toggle_cli": {"bursts": 2, "pairs": 20, "mixed_reps": 2, "both_reps": 4, "intervals": [50, 100, 170, 220, 300, 700, 2100]}, "toggle_mix": {"reps": 2, "both_reps": 3}, "toggle_next": {"again_reps": 2, "three_reps": 2, "rests": [70]},
+      "toggle_flow": {"blocks": 2, "seed": 45}, "toggle_window": {"reps": 1, "waits": [1.2], "holds": [0.013, 0.12, 0.3]}, "toggle_monkey": {"bursts": 8, "seed": 344},
+      "toggle_instances": {"cold_starts": 2, "popovers": 10, "open_presses": 2}, "toggle_quit": {"terms": 4, "kills": 2, "tray_quits": 3}, "toggle_gap": {"typed_reps": 4}}}]}}},
+  {"name": "Debian 13 Sway, then GNOME on X11 and MATE", "distro": "debian13", "desktop": "sway", "minutes": 145, "packages": "x11-utils xdotool",
+   "scenarios": ["toggle_held", "toggle_next", "toggle_flow", "toggle_cli", "toggle_monkey", "toggle_quit", "session_gnome_next", "desktops_next"],
+   "params": {
+    "toggle_held": {"reps": 1, "busy_reps": 1, "loads": [4, 16]},
+    "toggle_next": {"again_reps": 2, "three_reps": 2, "rests": [70]},
+    "toggle_flow": {"blocks": 2, "seed": 13},
+    "toggle_cli": {"bursts": 4, "pairs": 30, "mixed_reps": 1, "both_reps": 3, "intervals": [50, 100, 170, 220, 300, 700, 2100]},
+    "toggle_monkey": {"bursts": 6, "seed": 313},
+    "toggle_quit": {"terms": 4, "kills": 2},
+    "session_gnome_next": {"session": "x11", "scenarios": ["toggle_arrive", "toggle_keys", "toggle_ibus", "toggle_menus", "toggle_next", "toggle_flow", "toggle_window"],
+     "params": {"toggle_ibus": {"singles": 8, "intervals": [150, 500, 1000, 1600], "dictations": 4}, "toggle_next": {"parts": ["again", "three", "slow_stop", "by_itself", "after_rest"], "again_reps": 3, "three_reps": 2, "rests": [70]}, "toggle_flow": {"blocks": 2, "seed": 14}, "toggle_window": {"reps": 1, "waits": [1.2], "holds": [0.013, 0.12, 0.3]}}},
+    "desktops_next": {"steps": [{"desktop": "mate", "session": "x11", "scenarios": ["toggle_arrive", "toggle_menus", "toggle_next", "toggle_flow", "toggle_monkey", "toggle_gap"],
+     "params": {"toggle_next": {"parts": ["again", "three", "by_itself", "tray_start"], "again_reps": 2, "three_reps": 2}, "toggle_flow": {"blocks": 2, "seed": 15}, "toggle_monkey": {"bursts": 5, "seed": 315},
+      "toggle_gap": {"typed_reps": 3, "ladder_reps": 1, "delays": [0.1, 0.3, 0.5, 0.7, 0.9, 1.1, 1.3, 1.6, 2.0, 3.0]}}}]}}}
+ ]
+}

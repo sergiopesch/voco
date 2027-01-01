@@ -11,9 +11,6 @@ LETTERS = "abcdefghijklmnopqrstuvwyz"
 STREAM = "".join(random.Random(7).choices(LETTERS, k=400))   # no rhythm in it, so each lost letter can be named
 
 
-def companion(): return L.DE == "gnome" and L.SESSION == "wayland"   # asked each time: desktops_next.py changes the session
-
-
 def app_start_wall():
     """The wall-clock second at which this VOCO's setup began, from its own log."""
     out = L.me("(journalctl --user -b -o cat --since '-60s' 2>/dev/null; tail -60 ~/voco.log 2>/dev/null) | grep 'app start -> hotkey' | tail -1 | sed 's/^\\[\\([^ ]*\\)Z.*/\\1/' | xargs -r -I@ date -u -d @ +%s.%N")[1]
@@ -48,7 +45,7 @@ def press_ladder(P):
     """The shortcut once, at each moment of the start."""
     if not T.MOD: return L.note("the shortcut at each moment of the start", "VOCO takes no key itself here")
     rows = []; delays = P.get("delays", [round(.1 * i, 1) for i in range(25)] + [3.0, 4.0])
-    if companion(): L.app("bash /home/tester/guest/toggle_busmon.sh", "lab-bus"); time.sleep(1)
+    if T.companion(): L.app("bash /home/tester/guest/toggle_busmon.sh", "lab-bus"); time.sleep(1)
     for rep in range(P.get("ladder_reps", 2)):
         for delay in delays:
             L.quit_voco(); time.sleep(1.2); before, m, off = L.terminal_text(), T.mark(), T.clock()
@@ -61,7 +58,7 @@ def press_ladder(P):
             press = round((at + off - zero) * 1000); went = "VOCO" if T.reached(c) else "app" if letters else "NOBODY"
             route = [n for n in ("x11", "evdev", "socket", "bus", "by-panel", "by-ibus") if c[n]]
             r = dict(delay=delay, press_ms=press, went=went, route=route, muted=c["panel-muted"] + c["ibus-muted"] + c["debounced"], listening=rec, letters=letters, focus=T.focus_changes(t0 + off, zero)[:6]); bus = None
-            if companion():
+            if T.companion():
                 out = L.me(f"python3 ~/guest/toggle_bus.py {zero:.3f} {time.monotonic() + off:.3f}")[1]
                 try: bus = json.loads(out.splitlines()[-1])["calls"]
                 except (ValueError, IndexError, KeyError): bus = [[0, out[-200:], None, None]]
@@ -71,14 +68,14 @@ def press_ladder(P):
             if went == "NOBODY" or (went == "VOCO" and not rec) or T.unhanded(c):
                 L.log("a press that did nothing:", r); L.log("  VOCO traced:", [(e, b, t_) for e, b, t_ in ev][:60]); L.log("  the companion and VOCO:", bus)
             if rec: T.press(); L.wait("the microphone to close", lambda: not L.recording(), 12, .4)
-    if companion(): L.me("systemctl --user stop lab-bus; wc -c /tmp/lab-bus.txt; cat /tmp/lab-bus.err", quiet=False)
+    if T.companion(): L.me("systemctl --user stop lab-bus; wc -c /tmp/lab-bus.txt; cat /tmp/lab-bus.err", quiet=False)
     rows.sort(key=lambda r: r["press_ms"]); nobody = [r for r in rows if r["went"] == "NOBODY"]; idle = [r for r in rows if r["went"] == "VOCO" and not r["listening"]]
     works = next((r["press_ms"] for i, r in enumerate(rows) if all(x["went"] == "VOCO" for x in rows[i:])), None)
     L.check(f"the shortcut pressed once at {len(rows)} moments of VOCO's start never vanishes: VOCO or the app gets it", not nobody, f"{len(nobody)} reached nobody, at ms after VOCO's setup began: {[r['press_ms'] for r in nobody]}; {nobody[:3]}")
     L.check("each press that reached VOCO while it started opened the microphone", not idle, f"{len(idle)}: {idle[:4]}")
     L.note("from this many ms after VOCO's setup began every press reaches VOCO", works)
     L.note("presses through the start: (ms after VOCO's setup began, who got it, by which route)", [(r["press_ms"], r["went"], "+".join(r["route"])) for r in rows])
-    if companion(): L.note("the companion at each start: (attached at ms, answer, took ms), (first reservation)", [(r["attach"], r["reserved"]) for r in rows][:30])
+    if T.companion(): L.note("the companion at each start: (attached at ms, answer, took ms), (first reservation)", [(r["attach"], r["reserved"]) for r in rows][:30])
 
 
 def run(P):
@@ -89,7 +86,7 @@ def run(P):
         if part.__name__ in P.get("skip", []): continue
         L.log("part", part.__name__); part(P)
     L.ready(60); time.sleep(5); T.close_focus_terminal()
-    if companion(): L.me("journalctl --user -b --no-pager 2>/dev/null | grep -iE 'JS ERROR|voco-panel' | tail -12 | cut -c1-300", quiet=False)
+    if T.companion(): L.me("journalctl --user -b --no-pager 2>/dev/null | grep -iE 'JS ERROR|voco-panel' | tail -12 | cut -c1-300", quiet=False)
     L.check("start: nothing crashed", not L.crashes(since), L.crashes(since))
     if L.recording(): T.press(); time.sleep(3)
     if not L.open_terminal(): return

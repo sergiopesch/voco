@@ -30,8 +30,27 @@ def start_loose():
     return L.me(f"systemd-run --user --collect -q -p KillMode=process -E VOCO_PERFORMANCE_LOG=1 -E VOCO_HOTKEY_TRACE=1 -- {exe}")
 
 
+RULE = "/etc/udev/rules.d/99-lab-keyboard.rules"
+def steady_keyboard(steady=True):
+    """QEMU's USB keyboard is on systemd's list of devices that may sleep after two idle seconds. The key that wakes it would
+    arrive late, and two presses after a rest look closer together than the lab sent them: toggle_keys.py asks whether that is
+    so. Until then the lab keeps the keyboard awake, over restarts too; steady=False gives the sleep back."""
+    rule = 'SUBSYSTEM=="usb", ATTR{idVendor}=="0627", TEST=="power/control", ATTR{power/control}="on"'
+    L.sh((f"cat > {RULE}" if steady else f"rm -f {RULE}; cat > /dev/null") + "; udevadm control --reload 2>/dev/null; for d in /sys/bus/usb/devices/*; do "
+         f"[ \"$(cat $d/idVendor 2>/dev/null)\" = 0627 ] && echo {'on' if steady else 'auto'} > $d/power/control; done; true", stdin=rule + "\n")
+
+
+def built(path, needle=None):
+    """Whether the source this computer's package was built from has a file, or some words in it: a check of a fix waits for the fix."""
+    f = L.REPO / path
+    return f.exists() and (needle is None or needle in f.read_text(errors="replace"))
+
+
 def trace_on():
     """VOCO_HOTKEY_TRACE=1 makes VOCO write every shortcut event, with no words, to hotkey-trace.jsonl: the storms count from it."""
+    steady_keyboard()
+    # Ubuntu 26.04 opens its welcome window at every sign-in, and it takes the keyboard.
+    L.sh("find /usr -xdev -type f -name gnome-initial-setup -exec chmod a-x {} + 2>/dev/null; true")
     if tracing(): return True
     L.me("systemctl --user set-environment VOCO_HOTKEY_TRACE=1; mkdir -p ~/.config/environment.d; "
          "printf 'VOCO_PERFORMANCE_LOG=1\\nVOCO_HOTKEY_TRACE=1\\n' > ~/.config/environment.d/voco-lab.conf; "
@@ -75,7 +94,7 @@ SHORT = {"hotkey_event_received_global_shortcut": "x11", "hotkey_event_received_
     "socket_toggle_repeat_ignored": "socket-repeat", "bus_toggle_received": "bus", "bus_toggle_repeat_ignored": "bus-repeat",
     "eval_toggle_entered": "entered", "eval_toggle_debounced": "debounced", "eval_toggle_suppressed_locked": "locked",
     "eval_toggle_suppressed_panel": "panel-muted", "eval_toggle_suppressed_ibus": "ibus-muted", "eval_toggle_x11_consumed_during_ibus_poll": "x11-during-ibus-poll", "toggle_event_buffered": "buffered",
-    "pending_toggle_replayed": "replayed", "pending_toggle_dropped_locked": "dropped-locked", "toggle_event_emitted": "emitted",
+    "pending_toggle_replayed": "replayed", "pending_toggle_dropped_locked": "dropped-locked", "pending_toggle_dropped_paused": "dropped-paused", "late_stop_taken": "late-stop", "toggle_event_emitted": "emitted",
     "frontend_toggle_received": "renderer", "dictation_trigger_toggle_admitted": "admitted", "dictation_trigger_stop_admitted": "stop-admitted",
     "dictation_trigger_start_rejected": "start-rejected", "dictation_trigger_stop_rejected": "stop-rejected",
     "recording_state_requested": "starts", "recording_state_active": "live", "dictation_recording_stopped": "stops",
@@ -87,7 +106,7 @@ SHORT = {"hotkey_event_received_global_shortcut": "x11", "hotkey_event_received_
     "dictation_desktop_stream_failed": "stream-failed", "dictation_desktop_paste_unavailable": "paste-unavailable",
     "dictation_desktop_paste_deferred": "deferred", "desktop_notification_accepted": "notices"}
 ORDER = ("x11", "evdev", "socket", "socket-repeat", "bus", "bus-repeat", "by-panel", "by-ibus", "entered", "debounced", "locked", "panel-muted", "ibus-muted", "buffered",
-    "replayed", "dropped-locked", "emitted", "renderer", "admitted", "stop-admitted", "start-rejected", "stop-rejected", "starts", "live", "stops", "idle",
+    "replayed", "dropped-locked", "dropped-paused", "late-stop", "emitted", "renderer", "admitted", "stop-admitted", "start-rejected", "stop-rejected", "starts", "live", "stops", "idle",
     "interrupted", "pastes", "deferred", "copied", "kept", "stream-failed", "paste-unavailable", "notices", "launch", "presented", "kept-dictating", "shown",
     "dismissed", "app-start", "ready", "reloaded", "lock-stop", "x11-during-ibus-poll")
 
@@ -119,7 +138,7 @@ def reached(c):
 
 def unhanded(c):
     """Presses VOCO took in and neither debounced, refused for a named reason, kept for the window, nor handed to it: must be 0."""
-    return c["entered"] - c["debounced"] - c["locked"] - c["panel-muted"] - c["ibus-muted"] - c["buffered"] + c["replayed"] - c["emitted"]
+    return c["entered"] - c["debounced"] - c["locked"] - c["panel-muted"] - c["ibus-muted"] - c["late-stop"] - c["buffered"] + c["replayed"] - c["emitted"]
 
 
 # ── Hands ───────────────────────────────────────────────────────────────
@@ -188,6 +207,45 @@ def leak(text, speech=False):
     if "\x1b" in text or "[19~" in text or "[2~" in text: return True
     # Among dictated words a leaked letter stands alone: no clip's reference has a lone x.
     return bool(re.search(r"(?<![A-Za-z'])[xX]+(?![A-Za-z'])", text)) if speech else bool(text.strip())
+
+
+# ── What the person is told ─────────────────────────────────────────────
+NOTES = "/home/tester/toggle-notes.jsonl"
+def wall():
+    """The computer's own clock, in seconds."""
+    try: return float(L.sh("date +%s.%N", "tester")[1].split()[-1])
+    except (ValueError, IndexError): return 0.0
+def notes_on():
+    """Writes down every notification from now on. Safe to call again, and needed again after a restart."""
+    if L.me("pgrep -f 'guest/ui_note[s].py'")[0] == 0 and L.me(f"test -s {NOTES}")[0] == 0: return
+    L.app(f"python3 /home/tester/guest/ui_notes.py {NOTES}"); L.wait("the notification watcher", lambda: L.me(f"test -s {NOTES}")[0] == 0, 15, .5); time.sleep(1.5)
+def told(since):
+    """VOCO's notifications since a moment of the computer's clock: ['title: text']. GNOME's own service hands each one on
+    with a second call, so the same words twice within a second are one."""
+    out, last = [], {}
+    for l in L.me(f"cat {NOTES} 2>/dev/null", 40)[1].splitlines():
+        try: n = json.loads(l)
+        except ValueError: continue
+        if "title" not in n or n["t"] < since or n.get("app") not in ("VOCO", "voco"): continue
+        say = f"{n['title']}: {n['body']}"
+        if n["t"] - last.get(say, 0) > 1.0: out.append(say)
+        last[say] = n["t"]
+    return out
+def tells():
+    """Whether anything on this desktop shows notifications: a bare Sway has no such service, and VOCO's then go nowhere."""
+    return L.me("busctl --user list --acquired --activatable --no-legend 2>/dev/null | grep -q '^org.freedesktop.Notifications '")[0] == 0
+
+
+# ── The calls between GNOME's companion and VOCO ────────────────────────
+def companion(): return L.DE == "gnome" and L.SESSION == "wayland"   # asked each time: desktops_next.py changes the session
+def bus_on(): L.me("systemctl --user stop lab-bus 2>/dev/null; rm -f /tmp/lab-bus.txt"); L.app("bash /home/tester/guest/toggle_busmon.sh", "lab-bus"); time.sleep(1)
+def bus_off(): L.me("systemctl --user stop lab-bus 2>/dev/null; cat /tmp/lab-bus.err 2>/dev/null")
+def bus_calls(zero, until=None):
+    """What the companion asked between two moments of the computer's clock: {member: (calls, slowest answer in ms, answers later
+    than the companion's 1.5 s, never answered)}, and when it let go of the shortcut or took it again, in ms from the first."""
+    out = L.me(f"python3 ~/guest/toggle_buslat.py {zero:.3f} {until or wall():.3f}", 60)[1]
+    try: r = json.loads(out.splitlines()[-1]); return r["calls"], r["grabs"]
+    except (ValueError, IndexError, KeyError): return {"unreadable": out[-200:]}, []
 
 
 # ── The questions after a storm ─────────────────────────────────────────

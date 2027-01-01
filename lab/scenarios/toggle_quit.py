@@ -16,7 +16,7 @@ def journal():
     entries = data if isinstance(data, list) else (data or {}).get("entries", []) if isinstance(data, dict) else []
     sizes = [len(json.dumps(e)) for e in entries] if isinstance(entries, list) else []
     active = L.me(f"test -e {JOURNAL}/active.json && echo yes")[1].strip() == "yes"
-    return {"review": len(sizes), "sizes": sizes, "active-file": active}
+    return {"review": len(sizes), "sizes": sizes, "ids": [hash(json.dumps(e)) for e in entries] if sizes else [], "active-file": active}
 
 
 def said(seconds):
@@ -53,7 +53,8 @@ def end_mid_dictation(signal, n, P):
         if tail != "ab": L.q.shot(f"keys-after-{signal}-{i}"); L.q.chord("shift"); L.q.chord("ctrl"); L.q.chord("alt")   # let go of whatever was left down
         T.start_loose(); pid = L.ready(90); time.sleep(5)
         if not pid: bad.append({"i": i, "restart": "VOCO did not start again", "log": L.voco_log(12)})
-        if j["active-file"] and signal == "TERM": L.note("a dictation's checkpoint survived a polite end", row)
+        # What a dictation that was cut short had heard and not typed is for Review, where the next start puts it.
+        row["kept"] = journal()["ids"] != j["ids"]
     return rows, bad
 
 
@@ -77,13 +78,14 @@ def tray_quit(P):
         if not gone: T.press(); time.sleep(3)
         else: T.start_loose()
         L.ready(90); time.sleep(5)
+        row = rows[-1]; row["kept"] = journal()["ids"] != j["ids"]
     left = [r for r in rows if r["gone"] and (r["workers"] or r["recording"])]
     L.check("Quit VOCO from the tray while dictating leaves no speech worker and no open microphone", not left, f"{left}")
-    lost = [r for r in rows if r["gone"] and r["typed_words"] < r["of"] - 3 and not r["review"] and r["clipboard_words"] < 3]
+    lost = [(r["typed_words"], r["of"]) for r in rows if r["gone"] and r["typed_words"] < r["of"] - 3 and not r["kept"]]
     L.note("Quit VOCO from the tray while dictating: (offered, VOCO ended, words typed, about how many had been said, Review entries, words on the clipboard)",
            [(r["quit_offered"], r["gone"], r["typed_words"], r["of"], r["review"], r["clipboard_words"]) for r in rows])
     L.note("tray Quit: seconds the speech worker outlived VOCO", [r["worker_outlived_s"] for r in rows])
-    L.note("tray Quit while dictating: dictations whose last words were nowhere afterwards (not typed, not copied, not in Review)", f"{len(lost)} of {len(rows)}")
+    L.check(f"Quit VOCO from the tray while dictating ({sum(r['gone'] for r in rows)} times): words not typed yet are in Review after the next start", not lost, f"{len(lost)} lost: (words typed, about how many had been said) {lost}")
 
 
 def run(P):
@@ -95,14 +97,14 @@ def run(P):
     L.check(f"SIGTERM in the middle of {len(rows)} dictations: VOCO and its worker end, the microphone closes, no key stays down, VOCO starts again", not bad, f"{len(bad)} wrong: {bad[:6]}")
     L.note("SIGTERM: (words typed, about how many had been said, Review entries, words on the clipboard, seconds VOCO took to end)",
            [(r["typed_words"], r["of"], r["review"], r["clipboard_words"], r["took"]) for r in rows])
-    lost = [r for r in rows if r["typed_words"] < r["of"] - 3 and not r["review"] and r["clipboard_words"] < 3]
-    L.note("SIGTERM: dictations whose last words were nowhere afterwards (not typed, not copied, not in Review)", f"{len(lost)} of {len(rows)}")
+    lost = [(r["typed_words"], r["of"]) for r in rows if r["typed_words"] < r["of"] - 3 and not r["kept"]]
+    L.check(f"SIGTERM in the middle of {len(rows)} dictations: words not typed yet are in Review after the next start", not lost, f"{len(lost)} lost: (words typed, about how many had been said) {lost}; kept in Review {sum(r['kept'] for r in rows)} of {len(rows)}")
     T.one_dictation("after the SIGTERMs a dictation is whole")
     j1 = journal()
     rows, bad = end_mid_dictation("KILL", P.get("kills", 4), P)
     L.check(f"SIGKILL in the middle of {len(rows)} dictations: the worker ends too, the microphone closes, no key stays down, VOCO starts again", not bad, f"{len(bad)} wrong: {bad[:6]}")
     j2 = journal()
-    L.check("after a kill the words VOCO had heard are in Review", j2["review"] > j1["review"] or j2["review"] >= 5, f"before {j1}, after {j2}")
+    L.check("after each kill the words VOCO had heard are in Review", all(r["kept"] for r in rows), f"{sum(r['kept'] for r in rows)} of {len(rows)}; before {j1}, after {j2}")
     L.note("SIGKILL rows", [(r["typed_words"], r["of"], r["review"], r["workers"], r["keys"]) for r in rows])
     T.one_dictation("after the SIGKILLs a dictation is whole")
     if "tray_quit" not in P.get("skip", []): tray_quit(P); T.one_dictation("after the tray's Quit a dictation is whole")

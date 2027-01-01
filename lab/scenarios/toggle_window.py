@@ -1,7 +1,7 @@
 """The shortcut pressed while VOCO's popover is open, as someone does who opened VOCO from the launcher and now wants
-to dictate. docs/everyday-use.md: "If a VOCO window is open when you press the shortcut, VOCO hides it instead of
-starting. Click in your app and press the shortcut again." Whatever VOCO makes of the press, the words of a dictation
-it starts must reach the app the person came from, and the keyboard must be back in that app."""
+to dictate. docs/everyday-use.md: on Wayland VOCO hides its window instead of starting, and the next press dictates; "in an
+X11 session the small window that VOCO's launcher opens closes as you press the shortcut, so there VOCO starts at once and
+types in the app you used before". Each must hold every time, and the keyboard must be back in that app."""
 import time
 import vmlib as L
 from scenarios import toggle_lib as T
@@ -70,16 +70,18 @@ def run(P):
     seen = [r for r in rows if r["opened"] and r["open_at_press"]]
     if len(seen) < len(rows): L.note("tries where the popover was not open at the press (they say nothing)", f"{len(rows) - len(seen)} of {len(rows)}")
     began = [r for r in seen if r["started"]]; lost = [r for r in began if r["wer"] > .34]; away = [r for r in seen if r["typed_after"] != "kj"]
-    L.check(f"the shortcut with the popover open ({len(seen)} times) hides it and starts nothing, as the guide says", not began, f"started {len(began)} of {len(seen)}")
+    x11 = L.SESSION == "x11"
+    L.check(f"the shortcut with the popover open ({len(seen)} times) {'starts a dictation at once' if x11 else 'hides it and starts nothing'}, as the guide says", bool(seen) and len(began) == (len(seen) if x11 else 0), f"started {len(began)} of {len(seen)}")
     L.check("a dictation started by a press with the popover open puts its words into the app", not lost, f"{len(lost)} of {len(began)} lost: {[(r['hold'], r['wait'], r['wer'], r['got'], r['focus_after']) for r in lost][:5]}")
     L.check("after the popover went away the keyboard is back in the app without a click", not away, f"{len(away)} of {len(seen)}: {[(r['hold'], r['started'], r['typed_after'], r['focus_after']) for r in away][:5]}")
     second = [r for r in seen if not r["started"]]
-    if second: L.note("the press after it, with no click first, dictates into the app", f"{sum(r['next_live'] and r['next_wer'] <= .34 for r in second)} of {len(second)}")
+    if second: L.check("the press after it, with no click first, dictates into the app", all(r["next_live"] and r["next_wer"] <= .34 for r in second), f"{sum(r['next_live'] and r['next_wer'] <= .34 for r in second)} of {len(second)}")
     L.note("popover then shortcut: (letter held s, popover open for s, started, wer, letters typed afterwards)", [(r["hold"], r["wait"], int(r["started"]), r.get("wer"), r["typed_after"]) for r in rows])
     rows = [esc_then_press(g) for g in P.get("esc_gaps", [.02, .06, .12, .25, .5]) for _ in range(P.get("esc_reps", 1))]
     for r in rows: L.log("Escape then shortcut:", r)
-    bad = [r for r in rows if r["opened"] and r["started"] and r["wer"] > .34]
+    bad = [r for r in rows if r["opened"] and r["started"] and r["wer"] > .34]; none = [r["gap"] for r in rows if r["opened"] and not r["started"]]
     L.check(f"Escape on the popover and the shortcut right behind it ({len(rows)} times): the words reach the app", not bad, f"{len(bad)} lost: {[(r['gap'], r['wer'], r['got'], r['focus_after']) for r in bad]}")
+    L.check("and from a quarter of a second after Escape the press starts a dictation", not [g for g in none if g >= .25], f"started nothing at these s after Escape: {none}")
     L.note("Escape then shortcut: (s between, started, wer, letters typed afterwards)", [(r["gap"], int(r["started"]), r["wer"], r["typed_after"]) for r in rows])
     who = T.people(); L.check("window: one VOCO and one speech worker", who["voco"] == 1 and who["workers"] == 1, who)
     L.check("window: nothing crashed", not L.crashes(since), L.crashes(since))
