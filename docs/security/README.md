@@ -30,8 +30,8 @@ only network request is the [release check](#release-check); only
 | Note that `voco --toggle` has reached VOCO, an empty file | `$XDG_CONFIG_HOME/voco/toggle-command` | You reset the settings |
 | [Login start](../architecture/README.md#start-at-login) entry | `$XDG_CONFIG_HOME/autostart/voco-login.desktop` | You turn off **Start VOCO when you sign in**, run setup again or reset the settings |
 | [Install update](#install-update)'s download | `$XDG_STATE_HOME/voco/update/` | The install finishes, fails or is cancelled, or VOCO starts again after a quit or a crash interrupted it |
-| Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json` | The recording finishes or, if VOCO ends first, the next start moves it to Review |
-| Review | `$XDG_STATE_HOME/voco/crash-recovery/recovered.json` | You discard the entry, or five newer entries push it out |
+| Crash journal | `$XDG_STATE_HOME/voco/crash-recovery/active.json`, in the snap `$SNAP_USER_COMMON/voco/crash-recovery/active.json` | The recording finishes or, if VOCO ends first, the next start moves it to Review |
+| Review | `recovered.json` beside the crash journal | You discard the entry, or five newer entries push it out |
 | [Opt-in logs](../architecture/README.md#logs) | `performance/`, `stream-performance/` and `hotkey-trace.jsonl` in `$XDG_STATE_HOME/voco/` | They rotate at 8 MiB |
 | Debug audio | `$XDG_STATE_HOME/voco/debug-native-captures/` | You delete it |
 
@@ -400,14 +400,15 @@ VOCO's snap is strictly confined on `core24`. Beside the plugs of Snapcraft's
 GNOME extension, which a desktop app needs, it plugs only `audio-playback`,
 `audio-record` and `login-session-observe`. Without `network`, `home` or a
 device plug, it can't reach the internet, read your home folder outside its own
-folders or open `/dev/uinput` and `/dev/input`. Its settings, journal and logs
+folders or open `/dev/uinput` and `/dev/input`. Its settings and logs
 live in `$SNAP_USER_DATA`, as does its login start entry, and it never reads a
 package's settings. On the
 session bus it owns `com.sergiopesch.voco.Panel` through a `dbus` slot: confinement lets it
 answer GNOME Shell's calls but never call the Shell, so the companion asks it
 for work. On GNOME Wayland the companion types for it when you added it;
 otherwise GNOME's RemoteDesktop portal does, in a keyboard-only session that VOCO
-opens only while you dictate and that sends only Shift and Insert. GNOME asks
+opens only while you dictate and that sends only Shift and Insert. It closes as the
+dictation ends, or a moment later, once you let go of the shortcut that stopped it. GNOME asks
 you once, in its own dialog, and shows its orange remote-access icon for as long
 as a session exists; its Stop ends the session and the dictation. On GNOME 48
 and later the session's keys travel over GNOME's own keyboard connection, and
@@ -426,10 +427,13 @@ no microphone, not for the voice test, Say it or the microphone test either.
 Taken away while VOCO listens, it closes the microphone within two seconds, as a
 lock does. Until `audio-record` is connected, the snap opens no microphone and
 names the `snap connect` command.
-An update that goes in during a dictation takes away VOCO's right to change the
-old revision's folder, so that dictation's checkpoint stays there until snapd
-removes the revision. snapd copied it for the new revision, which offers its
-text in Review.
+Its crash journal and Review are in `$SNAP_USER_COMMON`, which an update neither
+copies nor locks. Up to 2026.0.82 they were in `$SNAP_USER_DATA`. At an update
+snapd copies that folder for the new revision and keeps the old copy until it
+removes the old revision, and a VOCO that still runs can't change the old copy any
+more. So dictated text stayed there after its dictation was over, and after you had
+discarded it from Review. A later VOCO moves the text out of its own revision's
+folder as it starts. The copy in an older one goes with that revision.
 
 ## Chromium extension
 

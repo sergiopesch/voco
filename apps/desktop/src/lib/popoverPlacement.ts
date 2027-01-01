@@ -82,6 +82,17 @@ export function placeTrayPopover(
   };
 }
 
+/** Settings' minimum on this screen: the usual one, or four fifths of the work
+ * area where that is less, as on a 1920 x 1080 laptop at 200 %. GTK keeps a
+ * minimum on any screen, so the window's lower edge was out of reach there. The
+ * fifth is for panels: on Wayland GTK names the whole screen as the work area,
+ * and the compositor shrinks the window to what its panels leave. */
+export function panelMinimum(monitor: PhysicalMonitorBounds, usual: LogicalPopoverSize): LogicalPopoverSize {
+  const { scaleFactor, left, top, right, bottom } = workArea(monitor);
+  const least = (size: number, available: number) => Math.max(1, Math.min(size, Math.floor(available * 0.8 / scaleFactor)));
+  return { width: least(usual.width, right - left), height: least(usual.height, bottom - top) };
+}
+
 /** Centres Settings in the work area at the size it asks for: never larger
  * than the work area, where a window manager shrinks it anyway, and never
  * smaller than its minimum, which GTK keeps on any screen. A window larger

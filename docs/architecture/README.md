@@ -131,7 +131,7 @@ source waiting for ever for a buffer, and WebKit's main thread waiting for it,
 so the window answers nothing more. The stream opened for the names stays
 open, unread, until it is that old.
 
-For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
+For WebKit capture, `captureHealth.ts` checks every 250 ms. It interrupts the
 recording if the track ends, stays muted by the system for 3 seconds, or
 delivers no samples for 5 seconds. Both capture paths stop normally after 600
 seconds, and VOCO notifies "Dictation stopped" with the reason, since nobody
@@ -140,9 +140,10 @@ speech queue has it, and keeps the rest only to forward it at Stop. The opt-in
 capture audit keeps them all to compare at the end.
 
 Silence is valid audio: VOCO's own recorder gets zeros from a muted
-microphone and goes on. A recording of a second or more that brought no words
-and no sample other than zero tells the person at Stop that the microphone
-sent only silence. At the time limit that is the only notice.
+microphone and goes on. A recording of a second or more, by the clock, that
+brought no words and no sample other than zero tells the person at Stop that
+the microphone sent only silence, or no audio where not even zeros came. At the
+time limit that is the only notice.
 
 Native capture names each failure with a code or an internal message, such as
 `source-removed`. `plainFailure.ts` turns it into what the person reads: what
@@ -446,10 +447,17 @@ itself (`_NET_SUPPORTING_WM_CHECK`, `_NET_WM_NAME`). Any other reader
 shows in the first 50 ms of a dictation's first copy, and later copies wait for
 as many reads as there were.
 
-A copy held by VOCO goes when VOCO does. So at each clean exit, and at Stop when
-nobody has read the last paste, `wl-copy` gets the text and keeps it
-(`hand_over_copy`, `desktop_paste_unread`). After a crash only a clipboard
-history still has it.
+A copy held by VOCO goes when VOCO does. So at each clean exit `wl-copy` gets the
+text and keeps it (`hand_over_copy`). After a crash only a clipboard history
+still has it.
+
+Some terminals, foot and kitty among them, paste from the copy that was there
+when the keys came, even after a newer one, and paste nothing if that copy is
+gone. So at Stop, while nobody has read the last paste, VOCO's copy stays and
+gives out the new text from then on (`Held::copy_over`). `wl-copy` then copies
+only to a selection that somebody else has taken. On KDE Plasma these terminals
+also paste nothing if they lost the focus while they hung, whoever holds the
+copy.
 
 #### A busy app, or none
 
@@ -463,7 +471,8 @@ once for each wait. Each new result and each quiet stretch tries again without a
 wait, so the words go out soon after the app reads. VOCO never sends the unread
 text again: a busy app would paste it twice, and so would a person who pasted it
 there, which is why the notice says to wait for a busy app and to paste only
-where no text field had the keyboard. [Stop](#stop) copies the unread text with
+where no text field had the keyboard, or where the app responds without the
+words. [Stop](#stop) copies the unread text with
 the words held back.
 
 A copy that somebody makes during that wait replaces the text with
@@ -684,7 +693,7 @@ Recognition runs through Stop, so the full transcript is still available.
 
 Stop flushes capture, forwards the retained samples the stream hasn't received,
 sends the partial packet and asks the worker to finish. The AudioWorklet must
-confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
+confirm its flush within 80 ms, or the recording counts as interrupted. Then:
 
 - If every word was typed, VOCO first makes sure somebody has read the last
   paste, where it can tell, and waits for a busy app until 3 seconds after its
@@ -713,12 +722,16 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   what isn't typed yet goes out as above: pasted, else copied, else kept in
   Review. Then VOCO notifies "Dictation interrupted". Words recognition revised
   stay untyped.
-- A capture interruption types nothing more. VOCO copies the words since a paste
-  that failed or is still on its way, and those that wait for an app to take the
-  last paste, for GNOME Shell to give the keyboard back or, on X11, for an app's
-  window to have it. It copies them as above, or keeps them in Review. The held
-  last letter is dropped. Then it notifies "Dictation interrupted", asks you to
-  check the text field and says why.
+- A capture interruption ends the dictation at once too, and VOCO types nothing
+  more: the microphone also goes as another login or a text console comes to the
+  front, where keys could land in the wrong place. The worker still recognizes
+  all that came before, and VOCO copies what isn't typed, or keeps it in Review.
+  Then it notifies "Dictation interrupted", asks you to check the text field and
+  says why. If the worker needs more than half a second, as it does while the
+  speech model loads, that notification comes first and says that VOCO still
+  works on your words. If VOCO had heard only silence, it doesn't wait for the
+  worker. When the screen locked first, or within half a second after, the
+  lock is why, and VOCO notifies "Dictation stopped" instead.
 
 A press of the shortcut while the person's own Stop still finishes asks for the
 next dictation. It waits in the session (`queuedAction`) and starts once this one
@@ -842,7 +855,7 @@ the tray, the desktop shows tray icons, and the compositor isn't Sway, whose own
 bar shows the icon without its menu. A StatusNotifier host shows them. In an X11
 session without one the tray library shows an X11 tray icon with the same menu,
 and the X server says whether anything, such as MATE's panel or i3's bar, shows
-those (`tray_host.rs`).
+those.
 While Rust is asked again, the last `trayStart` holds, and Hide to tray calls
 nothing ready.
 
@@ -887,7 +900,8 @@ full interface.
 ## Crash recovery and Review
 
 While you dictate, each new result updates a text-only journal in
-`$XDG_STATE_HOME/voco/crash-recovery`, owner-only and bounded to 256 KiB per
+`$XDG_STATE_HOME/voco/crash-recovery`, in the snap in
+`$SNAP_USER_COMMON/voco/crash-recovery`, owner-only and bounded to 256 KiB per
 entry. A normal finish deletes the entry. When VOCO ends during a dictation, by a
 crash, Quit VOCO or a signal, the next start moves the unfinished entry to
 Review, which keeps up to five entries and evicts the oldest. An orderly exit
@@ -1003,11 +1017,13 @@ arguments, of which there are none. A login start is never a launcher click
 folder, so VOCO stays in the tray. KDE Plasma's launchers start a program
 through KIO, which names no entry: there a launcher click is told by a
 startup ID at the start, or on Wayland an activation token, which VOCO then
-removes from its environment, and by the systemd scope KIO moves VOCO into,
-`app-VOCO-<32 hex digits>.scope`, read when the window first asks, since the
-move comes after the start. A login start runs in a unit named after
-`voco-login.desktop`. One that finds VOCO running, as from a startup entry of
-the user's own, exits without asking for the window (`started_at_login`).
+removes from its environment, and by the systemd unit KIO gives VOCO. In Plasma
+6 that is the service `app-VOCO@<32 hex digits>.service`. In Plasma 5, or with a
+systemd older than 250, it is the scope `app-VOCO-<32 hex digits>.scope`, which
+KIO moves VOCO into after the start, so the unit is read when the window first
+asks. A login start runs in a unit named after `voco-login.desktop`. One that
+finds VOCO running, as from a startup entry of the user's own, exits without
+asking for the window (`started_at_login`).
 
 ## Update checks
 
@@ -1107,7 +1123,8 @@ each later Start returns a new one, which replaces it. The renderer calls
 from the token in the background (8–90 ms on GNOME 50), and
 `update_runtime_status` closes it when the dictation status returns to idle,
 after Stop's last paste and space; the lock watch, a replaced renderer and exit
-close it too. GNOME
+close it too. Only the chord that stopped the dictation keeps it open a little
+longer, while GNOME still reports it down and its first repeat can come. GNOME
 shows its orange remote-access icon while a session exists. Its Stop closes the
 session, and so does GNOME's lock screen: the `Closed` signal clears it and asks
 the renderer to stop, so the dictation ends as Stop does and copies the rest.
@@ -1179,7 +1196,8 @@ next. `note_bus_call` first asks
 open, GNOME's keyboard connection says from GNOME 50 whether every modifier
 was up since the last call, and a chord pressed after that is a new press
 whatever its timing. One whose modifier stayed down is a repeat within 100 ms of
-the first one's time, whatever the delay. A press toggles through
+the first one's time, whatever the delay; the session outlives a dictation that
+ends sooner for that (`end_after_the_chord`). A press toggles through
 `eval_press_with_backend(…, "gnome_shortcut", …)` on GTK's thread, whose debounce
 counts from the press itself. For a paste,
 `modifiers_held` answers where GNOME reports the modifiers; elsewhere
@@ -1241,9 +1259,13 @@ says so: the set of lockers isn't empty then, and only the first one that joins
 it stops a recording. Before both it asks `snapctl is-connected audio-record`
 (`microphone_access`): while the plug isn't connected, the recording fails before
 any microphone opens and names `snap connect voco:audio-record`. A `snapctl` that
-can't answer, as while snapd is stopped, leaves the capture to report its own
-failure. Native capture asks the same before it connects to PipeWire, which
-settles what a snap may record when it connects:
+can't answer, as while snapd is stopped, refuses nothing, since snapd may be back
+by then. Ubuntu's sound server shows the snap no microphone meanwhile, so the
+answer still carries a reason, which the person reads where VOCO finds no default
+microphone or a chosen one fails, rather than to connect one. A chosen one that
+failed is given up, as after any failed capture, since native capture takes its
+grant back. It asks the same before it connects to PipeWire, which settles what a
+snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
 connected, then connects, and the next recording works without a restart.
@@ -1263,21 +1285,31 @@ VOCO restarts. The microphone test and the access retry, which Settings offers
 where the window records, ask `recording_access` before they open a microphone.
 
 snapd can update the snap under a running VOCO. The snap's AppArmor profile
-allows changes only in the folder of the revision it was loaded for, so the old
-process still runs and reads but can save nothing: not a setting, a
-dictation's checkpoint or the restore token GNOME replaces at each session, which
+allows changes only in the folder of the revision it was loaded for and in the one
+every revision shares (`SNAP_USER_COMMON`), so the old
+process still runs and reads but can't save a setting
+or the restore token GNOME replaces at each session, which
 the new VOCO would then ask for again. `confinement::replaced` compares the
 folder it runs from (`SNAP`) with the `current` link beside it, which is read at
 each question, and takes a missing link, as for a moment during an update, for no
 answer. A replaced VOCO reports desktop input and the microphone as unavailable,
 so each start is refused with `REPLACED_DETAIL`, and a refused save of the
-settings gives it as the reason. A dictation that was running isn't stopped:
-`finish_crash_journal` returns true where the checkpoint had to stay, and the
-renderer says **VOCO was updated** once instead of calling the dictation
-interrupted. It may still lose its last words: in a virtual machine the end of one
-was neither typed nor copied, for a reason not yet known. The checkpoint snapd
-copied for the new revision holds the words up to the update, and the reopened
-VOCO offers them in Review.
+settings gives it as the reason.
+
+A dictation that was running loses no words. In virtual machines the old process
+could neither paste nor copy from the update on, for a reason not yet known. So a
+paste that fails carries whether the snap was updated (`InsertionError::updated`),
+and the first that was ends the dictation as a lock does. While `current` is
+missing nothing is known, and the next try of the same words asks again. Where
+the microphone fails, no paste goes out any more, so the renderer asks the paste
+status as the dictation ends, and the update's notice is the only one. The
+renderer then moves the whole text into Review (`keep_crash_journal`) and says
+**VOCO was updated** once, and the reopened VOCO has it: the journal and Review
+are in the folder both may change (`confinement::shared_folder`). Up to 2026.0.82
+VOCO kept them in its own revision's, and `Journal::adopt` moves what it left
+there as VOCO starts. Where pastes still work, the dictation goes on, and
+`finish_crash_journal`, which answers whether the snap was updated, has the same
+said at its end.
 
 The snap can't ask GNOME Shell about extensions, nor enable one, so
 `panel_setup.rs` reports its companion active once it asks for work, and

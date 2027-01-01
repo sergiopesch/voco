@@ -77,7 +77,7 @@ LANDS_ONCE = {
         'insertion::tests::stop_puts_the_last_words_back_where_no_app_took_them',
         'All in one phrase.'),
 }
-TRAY_TEST = 'a_panel_s_notification_area_is_found_on_a_real_server'
+TRAY_TEST = 'tests::on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons'
 SCREENSHOT = """import sys
 import gi
 gi.require_version('Gdk', '3.0')
@@ -433,7 +433,7 @@ try:
                   lambda test=test, words=words, manager=manager: lands_once(test, words, manager),
                   'VOCO_FIXTURE_PASTE_BINARY')
         trial("A program on VOCO's display", lambda: x11_test(DISPLAY_TEST, 'locker_processes'), 'VOCO_FIXTURE_PASTE_BINARY')
-        trial("An X11 panel's notification area", lambda: x11_test(TRAY_TEST, 'tray_host'), 'VOCO_FIXTURE_PASTE_BINARY')
+        trial('A tray of X11 icons', lambda: real_server(TRAY_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
     if companion:
         trial("GNOME's own menu is open", gnome_menu_open)
     trial('GNOME Text Editor', text_editor)

@@ -116,8 +116,6 @@ mod portal_keys;
 #[cfg(target_os = "linux")]
 mod shortcut_chord;
 mod tray;
-#[cfg(target_os = "linux")]
-mod tray_host;
 
 use config::{
     load_cached_update_check, save_cached_update_check, AppConfig, AppConfigPatch,
@@ -220,6 +218,17 @@ fn xdg_state_home() -> std::path::PathBuf {
     dirs::state_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join(".local/state")))
         .unwrap_or_else(std::env::temp_dir)
+}
+
+/// The snap's is in the folder its revisions share, where a process the snap was
+/// updated under can still write.
+fn open_crash_journal() -> Result<(), String> {
+    let state_home = xdg_state_home();
+    match confinement::shared_folder() {
+        // A VOCO before this one kept it in its own revision's folder.
+        Some(shared) => crash_recovery::initialize(&shared, Some(&state_home)),
+        None => crash_recovery::initialize(&state_home, None),
+    }
 }
 
 fn hotkey_trace_path() -> std::path::PathBuf {
@@ -1307,6 +1316,7 @@ async fn paste_desktop_text(
         message: "Input task interrupted; review retained text before retrying.".into(),
         clipboard_changed: true,
         held_back: None,
+        updated: false,
     })?
 }
 
@@ -1327,6 +1337,7 @@ async fn copy_desktop_text(
         message: "Copy task interrupted; check the clipboard before pasting.".into(),
         clipboard_changed: true,
         held_back: None,
+        updated: false,
     })?
 }
 
@@ -1527,6 +1538,8 @@ fn hide_overlay_window(window: &tauri::WebviewWindow<tauri::Wry>) -> Result<(), 
             .hide()
             .map_err(|e| format!("Failed to hide VOCO window: {e}"));
     }
+    #[cfg(target_os = "linux")]
+    pointer_region::conceal(window)?;
     window
         .set_size(tauri::Size::Physical(tauri::PhysicalSize::new(
             HIDDEN_WINDOW_SIZE,
@@ -3373,15 +3386,21 @@ fn notify_held_shortcut(app: tauri::AppHandle) {
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
-    !panel::is_attached() && tray_host_present() == Some(false)
+    !panel::is_attached() && tray_shown() == Some(false)
 }
 
 #[cfg(target_os = "linux")]
 fn tray_starts_dictation() -> bool {
-    shortcut_readiness::tray_starts(
-        panel::is_attached(),
-        login_start::compositor(),
-        tray_host_present,
+    shortcut_readiness::tray_starts(panel::is_attached(), login_start::compositor(), tray_shown)
+}
+
+/// Whether the desktop shows tray icons; None when unknown.
+#[cfg(target_os = "linux")]
+fn tray_shown() -> Option<bool> {
+    shortcut_readiness::tray_shown(
+        status_notifier_host_present(),
+        is_wayland_session(),
+        x11_keyboard::shows_tray_icons,
     )
 }
 
@@ -3390,10 +3409,10 @@ fn tray_starts_dictation() -> bool {
     true
 }
 
-/// Without the companion or a tray, which stock Debian and Fedora GNOME both
-/// lack, VOCO has nothing in the top bar. After the panel's usual attach time,
-/// say so once and how to add one, unless setup's last screen has just said it.
-/// With a companion, say that its update waits.
+/// Without the companion or anything that shows tray icons, which stock Debian
+/// and Fedora GNOME both lack, VOCO has nothing in the top bar. After the
+/// panel's usual attach time, say so once and how to add one, unless setup's
+/// last screen has just said it. With a companion, say that its update waits.
 #[cfg(target_os = "linux")]
 fn notify_top_bar_needs(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -3426,12 +3445,6 @@ fn notify_top_bar_needs(app: tauri::AppHandle) {
         let detail = panel_setup::missing_top_bar_detail(status);
         send_notification("VOCO has no icon in the top bar", &detail);
     });
-}
-
-/// Whether a tray of either kind shows VOCO's icon; None when unknown.
-#[cfg(target_os = "linux")]
-fn tray_host_present() -> Option<bool> {
-    tray_host::present(status_notifier_host_present(), !is_wayland_session())
 }
 
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
@@ -3602,7 +3615,7 @@ pub fn run() -> Result<(), String> {
     // After all that can end the start: what it moves to Review, only a start
     // that goes on can say. Recovery is optional: an unusable journal must not
     // block dictation.
-    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
+    if let Err(error) = open_crash_journal() {
         warn!("Crash recovery is unavailable: {error}");
     }
 
@@ -3919,6 +3932,20 @@ mod tests {
     use config::PatchField;
 
     #[test]
+    fn every_clean_exit_hands_over_the_copy_voco_holds() {
+        let (code, _) = include_str!("lib.rs").split_once("\nmod tests {").unwrap();
+        let exits: Vec<_> = code.split("crash_recovery::clean_exit();").collect();
+        // A signal, and the event loop's end, which Quit and an update bring.
+        assert_eq!(exits.len(), 3);
+        for exit in &exits[1..] {
+            let (before, _) = exit
+                .split_once("confinement::end_clipboard_helpers();")
+                .unwrap();
+            assert!(before.contains("insertion::hand_over_copy();"));
+        }
+    }
+
+    #[test]
     fn the_shortcut_under_vocos_shift_is_the_same_chord_with_shift() {
         for (hotkey, shifted) in [
             ("Super+X", Some("Shift+Super+X")),
@@ -3982,6 +4009,36 @@ mod tests {
         );
     }
 
+    /// The tray of a bar that shows X11 icons only, such as i3's: it owns the
+    /// screen's tray selection as long as this connection lasts.
+    #[cfg(target_os = "linux")]
+    fn x11_tray() -> x11rb::rust_connection::RustConnection {
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        let (bar, screen) = x11rb::connect(None).expect("the private X server");
+        let window = bar.setup().roots[screen].root;
+        let name = bar.intern_atom(false, b"_NET_SYSTEM_TRAY_S0").unwrap();
+        let selection = name.reply().unwrap().atom;
+        bar.set_selection_owner(window, selection, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        bar
+    }
+
+    /// The real server, and a session bus without a StatusNotifier host. Run
+    /// by the X11 application delivery suite.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "Needs a private X server and session bus without a tray"]
+    fn on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons() {
+        assert_eq!(status_notifier_host_present(), Some(false));
+        assert!(!tray_starts_dictation(), "no icon has a menu to open");
+        assert!(top_bar_is_empty(), "nothing shows VOCO's icon");
+        let _bar = x11_tray();
+        assert!(tray_starts_dictation(), "the X11 icon has the menu");
+        assert!(!top_bar_is_empty(), "the X11 icon is there");
+    }
+
     #[test]
     fn a_voco_that_must_be_quit_names_a_way_without_a_menu() {
         // GNOME on Debian 13 and Fedora 44 shows no tray icons.
@@ -3991,6 +4048,51 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_updated_snap_marks_failed_pastes_and_keeps_words_in_its_shared_folder() {
+        // A child, since what snapd says is in a process's environment.
+        if std::env::var_os("VOCO_UPDATED_SNAP_FIXTURE").is_some() {
+            open_crash_journal().unwrap();
+            // Refused before it asks the desktop for anything.
+            let failed = insertion::correlated_desktop_paste("", None).unwrap_err();
+            println!("{}", serde_json::to_string(&failed).unwrap());
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("voco-updated-snap-{}", std::process::id()));
+        let [snap, common, state] = ["17", "common", "state"].map(|folder| root.join(folder));
+        std::fs::create_dir_all(&snap).unwrap();
+        std::os::unix::fs::symlink("18", root.join("current")).unwrap();
+        // What a VOCO up to 2026.0.82 left in its revision's folder.
+        let [shared, earlier] =
+            [&common, &state].map(|home| home.join("voco/crash-recovery/recovered.json"));
+        std::fs::create_dir_all(earlier.parent().unwrap()).unwrap();
+        let entry =
+            r#"[{"id":"11111111-1111-1111-1111-111111111111","text":"Kept","createdAt":1}]"#;
+        std::fs::write(&earlier, entry).unwrap();
+        let start = |snap_name: &str| {
+            let mut voco = std::process::Command::new(std::env::current_exe().unwrap());
+            voco.args(["--exact", "--nocapture"])
+                .arg("tests::an_updated_snap_marks_failed_pastes_and_keeps_words_in_its_shared_folder")
+                .env("VOCO_UPDATED_SNAP_FIXTURE", "1")
+                .env("SNAP_NAME", snap_name)
+                .env("SNAP", &snap)
+                .env("SNAP_USER_COMMON", &common)
+                .env("XDG_STATE_HOME", &state);
+            let output = voco.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        // A package has another snap's variables where that snap's terminal
+        // started it.
+        assert!(!start("another").contains(r#""updated""#));
+        assert!(earlier.exists() && !common.exists());
+        assert!(start("voco").contains(r#""updated":true"#));
+        assert!(!earlier.exists());
+        assert!(std::fs::read_to_string(shared).unwrap().contains("Kept"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -4008,7 +4110,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let root = std::env::temp_dir().join(format!("voco-closed-window-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        crash_recovery::initialize(&root).unwrap();
+        crash_recovery::initialize(&root, None).unwrap();
         assert!(!window_closed_notice().contains("Review"));
         block_on(crash_recovery::begin_crash_journal(ID.into(), 0)).unwrap();
         let heard = crash_recovery::update_crash_journal(ID.into(), 0, 1, "Not typed yet".into());

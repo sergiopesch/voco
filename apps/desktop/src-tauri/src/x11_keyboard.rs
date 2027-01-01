@@ -14,6 +14,9 @@
 //! an Insert left down pastes over and over. So a VOCO that ends lets its paste
 //! finish first (`end`), and one that starts lets go of the keys that a
 //! killed VOCO left down (`release_left_keys`).
+//!
+//! The connection also answers whether anything shows X11 tray icons, which
+//! VOCO's texts about its tray depend on.
 
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
@@ -82,6 +85,7 @@ const EXIT_WAIT: Duration = Duration::from_millis(500);
 
 struct Server {
     connection: RustConnection,
+    screen: usize,
     root: Window,
     keys_down: Atom,
     clipboard: Atom,
@@ -122,6 +126,7 @@ fn connect() -> Option<Server> {
         .ok()?;
     Some(Server {
         connection,
+        screen,
         root,
         keys_down: keys_down.atom,
         clipboard,
@@ -336,6 +341,16 @@ impl Server {
             window = x.query_tree(window).ok()?.reply().ok()?.parent;
         }
         Some(false)
+    }
+
+    /// Whether a tray for X11 icons runs on this screen: it owns the screen's
+    /// tray selection, by freedesktop.org's system tray protocol.
+    fn has_tray(&self) -> Option<bool> {
+        let name = format!("_NET_SYSTEM_TRAY_S{}", self.screen);
+        let atom = self.connection.intern_atom(false, name.as_bytes()).ok()?;
+        let selection = atom.reply().ok()?.atom;
+        let owner = self.connection.get_selection_owner(selection).ok()?;
+        Some(owner.reply().ok()?.owner != x11rb::NONE)
     }
 
     fn has_xtest(&self) -> bool {
@@ -555,6 +570,11 @@ pub fn key_filters() -> KeyFilters {
     }
     let filters = server.as_ref().and_then(Server::key_filters);
     filters.unwrap_or_default()
+}
+
+/// Whether something shows X11 tray icons, such as i3's bar. Unknown as above.
+pub fn shows_tray_icons() -> Option<bool> {
+    ask(Server::has_tray)
 }
 
 /// Whether this X server can take VOCO's paste keys. It opens the connection
@@ -827,8 +847,9 @@ mod tests {
     fn what_a_real_server_tells_unasked_does_not_pile_up() {
         let person = private_server();
         check().unwrap();
-        let uses: [(&str, fn()); 4] = [
+        let uses: [(&str, fn()); 5] = [
             ("the check", || check().unwrap()),
+            ("the tray", || assert_eq!(shows_tray_icons(), Some(false))),
             ("the modifiers", || {
                 assert_eq!(modifiers_held(), Some(false))
             }),

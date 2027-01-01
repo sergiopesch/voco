@@ -6,8 +6,9 @@ import type { InsertionError } from "./tauri";
 
 /** "unread" is a deferral because no app has read the paste before, "shell" one
  * because GNOME Shell itself has the keyboard, for a menu or the like, and
- * "no-app" one because no app has it on X11. */
-export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "no-app" | "loading";
+ * "no-app" one because no app has it on X11. "updated" comes before a failed
+ * paste's own event: the snap was updated under VOCO. */
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "no-app" | "updated" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -175,9 +176,8 @@ export class DictationStream {
   private qualityDropped = 0;
   private quietSamples = 0;
   private released = false;
-  // Why the words wait for an app: none has read the last paste, GNOME Shell
-  // itself has the keyboard, or no app has it.
-  private waitsFor: "unread" | "shell" | "no-app" | null = null;
+  // The microphone failed, so what isn't typed yet stays untyped for finish().
+  private typingStopped = false;
   // After a recognition failure, finish() types what was recognized and not
   // yet typed. A revision is the one failure whose untyped words are suspect.
   private salvaging = false;
@@ -369,10 +369,10 @@ export class DictationStream {
     });
   }
 
-  /** Whether pastes have stopped: a cancel, a failed paste, or a recognition
-   * failure until finish() lets the recognized rest go. */
+  /** Whether pastes have stopped: a cancel, a failed paste or microphone, or a
+   * recognition failure until finish() lets the recognized rest go. */
   private halted() {
-    return this.cancelled || this.deliveryFailure !== null || (this.failure !== null && !this.salvaging);
+    return this.cancelled || this.typingStopped || this.deliveryFailure !== null || (this.failure !== null && !this.salvaging);
   }
 
   private deliver() {
@@ -410,7 +410,6 @@ export class DictationStream {
           this.committedSeq = hypothesisSeq;
           this.committedHypothesisCount = hypothesisCount;
           this.committed = target;
-          this.waitsFor = null;
           this.quality("delivery_dispatched", () => ({
             delivery_seq: deliverySeq, hypothesis_seq: hypothesisSeq,
             duration_ms: performance.now() - started,
@@ -422,8 +421,7 @@ export class DictationStream {
       } catch (error) {
         const outcome = insertionOutcome(error);
         this.quality("delivery_failed", { delivery_seq: this.activeDeliverySeq, outcome });
-        const heldBack = outcome === "no-mutation" ? (error as Partial<InsertionError>).heldBack : undefined;
-        this.waitsFor = heldBack === "unread" || heldBack === "shell" || heldBack === "no-app" ? heldBack : null;
+        if ((error as Partial<InsertionError> | null)?.updated) this.onPreview("updated");
         if (outcome === "no-mutation") {
           // Nothing was typed, so the whole suffix stays pending for the next
           // hypothesis or Stop. Text that may have been typed is never replayed.
@@ -432,7 +430,8 @@ export class DictationStream {
           // Nor may it wait for more words: another quiet stretch tries again.
           this.quietSamples = 0;
           this.released = false;
-          this.onPreview(this.waitsFor ?? "deferred");
+          const { heldBack } = error as Partial<InsertionError>;
+          this.onPreview(heldBack === "unread" || heldBack === "shell" || heldBack === "no-app" ? heldBack : "deferred");
         } else {
           this.deliveryUncertain = outcome === "uncertain";
           this.failedDeliverySeq = this.activeDeliverySeq;
@@ -535,21 +534,17 @@ export class DictationStream {
     });
   }
 
-  /** For a dictation that ends without finish(): what a Stop would have copied,
-   * once a paste in flight is over, as finish() returns it. That is every word
-   * since a paste that failed, was held back or was still on its way, but not
-   * the last letter, which only waits for more words, and nothing where
-   * recognition revised the words. */
-  async waiting(): Promise<{ undelivered: string; uncertain: boolean }> {
-    await this.delivery;
-    const owed = this.waitsFor !== null || this.deliveryFailure !== null || this.ready();
-    return { undelivered: owed && !this.revised ? this.latest.slice(this.committed.length) : "", uncertain: this.deliveryUncertain };
+  /** Types nothing more, apart from a paste in flight. Recognition goes on, and
+   * finish() returns all that isn't typed. */
+  stopTyping() {
+    this.typingStopped = true;
   }
 
   /** Rejects only for recognition failures, with a RecognitionFailure.
    * `undelivered` is recognized text that was not typed; when `uncertain`,
    * its first chunk may have been. `complete` says the whole final text went
-   * out, without a cancel or a failed paste, and `text` is what went out.
+   * out, without a cancel or a failed paste or microphone, and `text` is what
+   * went out.
    * A recognition failure first lets the words recognized before it go out,
    * as the final text does: every push returned only words no later one could
    * change. Words that recognition revised are the exception, and stay
@@ -572,7 +567,7 @@ export class DictationStream {
     this.terminal();
     const undelivered = this.cancelled || this.revised ? "" : this.latest.slice(this.committed.length);
     if (this.failure) throw new RecognitionFailure(this.failure, undelivered, this.deliveryUncertain);
-    const complete = !this.cancelled && !this.deliveryFailure && this.finishResponded && this.latest === this.committed;
+    const complete = !this.halted() && this.finishResponded && this.latest === this.committed;
     return { undelivered, uncertain: this.deliveryUncertain, complete, text: this.committed };
   }
 }

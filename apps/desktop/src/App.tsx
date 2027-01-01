@@ -61,7 +61,7 @@ import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
 import { ALREADY_STOPPED, canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, LOCK_AFTER_CLOSE_MS, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
 import { hasCrashRecovery } from "@/lib/crashRecovery";
-import { monitorAt, placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
+import { monitorAt, panelMinimum, placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
 import {
   canToggleDictationWithPermission,
@@ -324,6 +324,8 @@ export function App() {
   const initStartedRef = useRef(false);
   const appMountedLoggedRef = useRef(false);
   const panelSizeRef = useRef<LogicalSize>(PANEL_SIZE);
+  // The smallest the window can be made on the screen it was last shown on.
+  const panelMinimumRef = useRef<{ width: number; height: number }>(PANEL_MIN_SIZE);
   // Until when the window's resizes are VOCO's own (performance.now()).
   const panelSettlesAtRef = useRef(0);
   const configSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -1195,15 +1197,17 @@ export function App() {
       await setWindowClickThrough(false).catch(() => {});
       await currentWindow.setAlwaysOnTop(false).catch(() => {});
       await currentWindow.setSkipTaskbar(false).catch(() => {});
-      await currentWindow.setMinSize(PANEL_MIN_SIZE).catch(() => {});
+      const workArea = await shownWorkArea(runtimeSessionTypeRef.current);
+      const smallest = panelMinimum(workArea, PANEL_MIN_SIZE);
+      panelMinimumRef.current = smallest;
+      await currentWindow.setMinSize(new LogicalSize(smallest.width, smallest.height)).catch(() => {});
       await currentWindow.setResizable(true).catch(() => {});
       if (!isCurrentRequest()) {
         return;
       }
       // The place comes from the size asked for, never from the window's own centre():
       // on X11 that reads the size the window still has, the popover's or the hidden one's.
-      const workArea = await shownWorkArea(runtimeSessionTypeRef.current);
-      const panel = placePanel(workArea, wanted, PANEL_MIN_SIZE);
+      const panel = placePanel(workArea, wanted, smallest);
       if (!isCurrentRequest()) return;
       await showInteractiveWindow({
         request: syncVersion,
@@ -1245,8 +1249,8 @@ export function App() {
           if (version !== surfaceSyncVersionRef.current || useStore.getState().surface !== surface) return;
           const logicalSize = payload.toLogical(scaleFactor);
           if (
-            logicalSize.width >= PANEL_MIN_SIZE.width &&
-            logicalSize.height >= PANEL_MIN_SIZE.height
+            logicalSize.width >= panelMinimumRef.current.width &&
+            logicalSize.height >= panelMinimumRef.current.height
           ) {
             panelSizeRef.current = new LogicalSize(
               Math.round(logicalSize.width),

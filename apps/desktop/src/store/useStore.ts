@@ -32,6 +32,19 @@ export function deriveSurfaceForConfig(
   return currentSurface;
 }
 
+/** Setup's words step as the person left it. It can hold a word they typed and
+ * didn't add, so it is never saved. */
+export interface WordsStep {
+  savedName: string | null;
+  /** The name field's text while it isn't saved. */
+  name: string | null;
+  edited: boolean;
+  added: string[];
+  draft: string;
+  checked: boolean;
+  failed: boolean;
+}
+
 interface AppState {
   captureBackendMode: CaptureBackendMode;
   nativeCaptureSource: NativeCaptureSource | null;
@@ -55,6 +68,10 @@ interface AppState {
    * skips the question, and Run setup again asks it again. */
   onboardingSpellingConfirmed: boolean;
   confirmOnboardingSpelling: () => void;
+  /** What the words step held when setup was put away in it: setup comes back
+   * to that step, with what the person had typed. */
+  onboardingWordsStep: Partial<WordsStep> | null;
+  setOnboardingWordsStep: (step: Partial<WordsStep>) => void;
   /** Setup offers My words after the voice test until this is set, every time it runs. */
   onboardingWordsConfirmed: boolean;
   /** Whether the person said a word in that step; Done reminds them of My
@@ -120,6 +137,9 @@ export const useStore = create<AppState>((set) => ({
   onboardingTestPassed: false,
   onboardingSpellingConfirmed: false,
   confirmOnboardingSpelling: () => set({ onboardingSpellingConfirmed: true }),
+  onboardingWordsStep: null,
+  // Left with Continue, the step is done with what it held.
+  setOnboardingWordsStep: (step) => set((state) => ({ onboardingWordsStep: state.onboardingWordsConfirmed ? null : step })),
   onboardingWordsConfirmed: false,
   onboardingWordsChecked: false,
   confirmOnboardingWords: (onboardingWordsChecked) => set({ onboardingWordsConfirmed: true, onboardingWordsChecked }),
@@ -160,6 +180,7 @@ export const useStore = create<AppState>((set) => ({
         onboardingTestPassed: setupRestarted ? false : state.onboardingTestPassed,
         onboardingSpellingConfirmed: setupRestarted ? false
           : state.config ? state.onboardingSpellingConfirmed : config.englishSpelling !== null,
+        onboardingWordsStep: setupRestarted ? null : state.onboardingWordsStep,
         onboardingWordsConfirmed: setupRestarted ? false : state.onboardingWordsConfirmed,
         onboardingWordsChecked: setupRestarted ? false : state.onboardingWordsChecked,
         surface: deriveSurfaceForConfig(state.surface, state.config, config),

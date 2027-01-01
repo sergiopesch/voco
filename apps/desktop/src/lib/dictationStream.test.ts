@@ -321,37 +321,18 @@ describe('append-only dictation stream',()=>{
   await vi.waitFor(()=>expect(preview.mock.calls).toEqual([[heldBack]]));
   expect(failure).not.toHaveBeenCalled();
  });
- it('gives a cancel the words that a Stop would copy, and no others',async()=>{
-  const unread={...noMutation,heldBack:'unread'},shell={...noMutation,heldBack:'shell'},noApp={...noMutation,heldBack:'no-app'},uncertain={outcome:'uncertain',message:'Interrupted.',clipboardChanged:true},rejected={outcome:'rejected',message:'Refused.',clipboardChanged:false};
-  // Each try's failure, the cancel's own included, and what then waits.
-  for(const [tries,waits] of [
-   [[unread],'Hello'],
-   [[unread,unread],'Hello Linux'],[[shell],'Hello'],[[shell,null],''],[[noApp],'Hello'],[[unread,noApp],'Hello Linux'],[[noApp,null],''],
-   // Nothing typed, or typed after all but for the letter that is always held.
-   [[noMutation],'Hello'],[[null,noMutation],' Linux'],[[unread,null],''],[[null],''],
-   // Refused, or perhaps typed: the first of them may be in the app already.
-   [[rejected],'Hello'],[[unread,uncertain],'Hello Linux'],
-  ] as const){
-   let said=0,tried=0,answer=()=>{};
-   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?['Hello','Hello Linux'][said++]:null}));
-   const paste=vi.fn(async()=>{const failure=tries[tried++];if(tried===tries.length)await new Promise<void>(done=>{answer=done;});if(failure)throw failure;});
-   const queue=new DictationStream(paste,vi.fn(),vi.fn(),vi.fn());
-   for(let n=1;n<=tries.length;n++){queue.pushAudio(new Float32Array(1600),16000);await vi.waitFor(()=>expect(paste).toHaveBeenCalledTimes(n));await settle();}
-   queue.cancel();const waiting=queue.waiting();answer();
-   expect(await waiting).toEqual({undelivered:waits,uncertain:tries[tries.length-1]===uncertain});
-   expect(paste).toHaveBeenCalledTimes(tries.length);
-  }
- });
- it('gives a cancel neither the letter that waits for more words nor words that recognition revised',async()=>{
-  for(const [texts,typed] of [[['Hello'],['Hell']],[['Hello','Goodbye all'],['Hell']]] as const){
-   let said=0;
-   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?texts[said++]:null}));
-   const paste=vi.fn(async(_text:string)=>{});
+ it('recognizes the rest once the microphone failed, and types none of it',async()=>{
+  // What a paste in flight then does with its own words.
+  for(const [failure,left,uncertain] of [[null,'x again.',false],[noMutation,'Hello Linux again.',false],
+   [{outcome:'uncertain',message:'Interrupted.',clipboardChanged:true},'Hello Linux again.',true]] as const){
+   const texts=['Hello Linux','Hello Linux again.'];let said=0,answer=()=>{};
+   worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'||r.op==='finish'?texts[said++]:null}));
+   const paste=vi.fn(async()=>{await new Promise<void>(done=>{answer=done;});if(failure)throw failure;});
    const queue=new DictationStream(paste,vi.fn(),vi.fn(),vi.fn(),undefined,true,false,true);
-   for(let n=1;n<=texts.length;n++){queue.pushAudio(new Float32Array(1600),16000);await vi.waitFor(()=>expect(said).toBe(n));await settle();}
-   queue.cancel();
-   expect(await queue.waiting()).toEqual({undelivered:'',uncertain:false});
-   expect(paste.mock.calls.map(([text])=>text)).toEqual(typed);
+   queue.pushAudio(new Float32Array(1600),16000);await vi.waitFor(()=>expect(paste).toHaveBeenCalledOnce());
+   queue.stopTyping();queue.enqueue();answer();
+   expect(await queue.finish()).toEqual({undelivered:left,uncertain,complete:false,text:failure?'':'Hello Linu'});
+   expect(paste).toHaveBeenCalledOnce();
   }
  });
  it('retries deferred text at Stop and succeeds without replaying it',async()=>{
