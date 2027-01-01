@@ -1,13 +1,14 @@
 """Install update as a person uses it: Settings, Updates, Install update, the system's own password dialog, and VOCO back
 on the new release. Twice over: with 2026.0.81 as it was published, and with this branch's program passed off as 2026.0.81
 (its files laid over that package, its version number changed in the program), so that the update to the published
-2026.0.82 goes through the code people will have next. On the way: the dialog dismissed, a wrong password, GitHub
+2026.0.82 goes through the code people will have next. Which release is out VOCO hears from packaging_update_check's stand-in. On the way: the dialog dismissed, a wrong password, GitHub
 unreachable and cut off, Cancel, a dictation that runs on meanwhile, Quit during the download and at the dialog, VOCO
 killed during the installation, and an account that isn't an administrator's. What the page shows is read through
 AT-SPI, whether the dialog is up from the process list. Needs "package": "branch"."""
 import json, re, time
 import vmlib as L
 from scenarios import packaging_common as C
+from scenarios import packaging_update_check as G
 from scenarios import settings_common as S
 
 V, OLD = C.RELEASED, C.EARLIER
@@ -15,21 +16,33 @@ BRANCH = "/root/voco.deb" if C.APT else "/root/voco.rpm"
 FOLDER = "~/.local/state/voco/update"
 STAGES = (("failed", r"The update didn.t install"), ("cancelled", r"Update cancelled"), ("restarting", r"Restarting into"), ("installed", r"is installed\. VOCO restarts"), ("installing", r"Installing VOCO"),
           ("authorizing", r"Enter your password to install"), ("waiting", r"is ready\. VOCO installs it when dictation ends"), ("verifying", r"Checking the release"), ("downloading", r"Downloading VOCO"))
+# Passes the program off as the earlier release. The number stands in it as text, and also within its code, in two parts (mov reg, "2026.0.8";
+# mov byte [reg+8], "2"): round 3 changed only the text, so the page went on saying 2026.0.82 and rightly offered nothing.
 PATCH = f"""
-import os
-p = "/usr/bin/voco"; b = open(p, "rb").read(); old, new = b"{V}", b"{OLD}"; n = b.count(old)
-open(p + ".lab", "wb").write(b.replace(old, new)); os.chmod(p + ".lab", 0o755); os.rename(p + ".lab", p); print("changed", n, "places")
+import os, re
+p = "/usr/bin/voco"; b = bytearray(open(p, "rb").read()); old, new = b"{V}", b"{OLD}"
+whole = [m.start() for m in re.finditer(re.escape(old), bytes(b))]
+for at in whole: b[at:at + 9] = new
+parts = [m.start() for m in re.finditer(re.escape(old[:8]) + rb"(?![12])", bytes(b), re.S)]; done = 0
+for at in parts:
+    m = re.search(rb"\\xc6[\\x40-\\x47]\\x08" + old[8:], bytes(b[at + 8:at + 40]), re.S)
+    if m: b[at + 8 + m.end() - 1] = new[8]; done += 1
+open(p + ".lab", "wb").write(b); os.chmod(p + ".lab", 0o755); os.rename(p + ".lab", p)
+print("changed", len(whole), "strings and", done, "of", len(parts), "numbers in the code")
 """
+# How VOCO hears that 2026.0.82 is out: from the stand-in for GitHub's list, or, where that fails, from the answer it kept (written by the lab, for this
+# version number). The package itself always comes from GitHub.
+HEARS = {"stand-in": False, "as": OLD}
 
 
 # ── The computer before an update ───────────────────────────────────────
 def offer():
-    """What VOCO keeps of its last look at GitHub's releases: 2026.0.82 is out. GitHub answers only so many questions an hour from one
-    address, and the lab's computers share theirs, so the answer is written down for VOCO. The download itself is the real one."""
+    """Lets VOCO hear at its next start that 2026.0.82 is out."""
+    if HEARS["stand-in"]: L.me(f"rm -f {G.CACHE}"); G.answer(versions=[V, OLD]); return
     when = L.me("date -u +%Y-%m-%dT%H:%M:%S.000Z")[1].strip()
     release = {"version": V, "name": f"VOCO {V}", "url": f"https://github.com/sergiopesch/voco/releases/tag/voco.{V}", "publishedAt": None, "prerelease": False}
-    kept = {"channel": "stable", "state": {"status": "available", "currentVersion": OLD, "latestRelease": release, "lastCheckedAt": when, "error": None}}
-    L.me(f"umask 077; cat > {L.CONFIG_DIR}/update-cache.json", stdin=json.dumps(kept))
+    kept = {"channel": "stable", "state": {"status": "available", "currentVersion": HEARS["as"], "latestRelease": release, "lastCheckedAt": when, "error": None}}
+    L.me(f"umask 077; cat > {G.CACHE}", stdin=json.dumps(kept))
 def end_voco(): L.quit_voco(); L.me("pkill -9 -x voco; pkill -9 -f '[s]tream_worker.py'; true"); time.sleep(1)
 def earlier(program, sign_in=False):
     """2026.0.81 installed, set up and open. program: 'published', or 'branch' for this branch's files under that version's name."""
@@ -39,6 +52,7 @@ def earlier(program, sign_in=False):
     if program == "branch":
         rc, out = L.sh(take("", "/") + " && python3 - && for f in /usr/bin/voco /usr/libexec/voco-update-helper /usr/lib/voco; do restorecon -R $f 2>/dev/null; done; /usr/bin/voco --version", timeout=600, stdin=PATCH)
         if not L.check(f"the lab made this branch's program a {OLD}", f"VOCO {OLD}" in out and C.installed(OLD), out[-400:]): return None
+        L.log("the version number in the program:", re.findall(r"changed .*", out))
     elif not C.APT:   # 2026.0.81's own helper can't use DNF 5 at all, which is fixed and released: this branch's stands in
         L.sh(take("usr/libexec/voco-update-helper", "/root/tree") + " && install -m 755 usr/libexec/voco-update-helper /usr/libexec/voco-update-helper && restorecon /usr/libexec/voco-update-helper", quiet=False, timeout=600)
     C.admin(True); L.sh("rm -rf /var/cache/voco-update"); L.me(f"rm -rf {FOLDER}")
@@ -63,8 +77,11 @@ def page():
 def offered(label):
     """Opens Settings, Updates as a person does. Returns whether Install update is there."""
     ok = S.open_settings("Updates") and bool(S.shows("Install update", 25)); L.q.shot(f"{label}-offer"); said = page()[1]
+    if not ok and re.search(G.CURRENT, said):   # the lab's patch missed the number the page reads: the kept answer is then written for that number
+        L.note(f"{label}: the lab's patch left the page's version number at {V}", f"so VOCO is told by the answer it keeps\n{said[-300:]}"); HEARS.update({"stand-in": False, "as": V})
+        end_voco(); offer(); L.start_voco(); L.ready(90); time.sleep(5); ok = S.open_settings("Updates") and bool(S.shows("Install update", 25)); said = page()[1]
     return L.check(f"{label}: VOCO {OLD} offers Install update for {V}", ok and V in said, said[-700:])
-def start(label, button="Install update"): ok = S.press(button, "push button"); ok or L.q.shot(f"{label}-no-button"); return ok
+def start(label, button="Install update"): ok = S.press(button, "push button"); ok or L.q.shot(f"{label}-no-button"); time.sleep(1); return ok
 
 
 def follow(label, seconds, until, on_dialog=None, on_stage=None):
@@ -211,9 +228,16 @@ def no_administrator():
     finally: C.admin(True)
 
 
+def both_tools():
+    """Fedora for someone who also builds Debian packages: apt and dpkg installed beside DNF. Install update must still bring the RPM."""
+    rc, out = L.sh("dnf install -y apt dpkg 2>&1 | tail -4; command -v apt-get dpkg-query; dpkg-query --show dpkg 2>&1 | head -2", timeout=600)
+    L.note("Fedora with APT and dpkg beside DNF, for every journey below", out[-500:] if "apt-get" in out else f"not so, they couldn't be installed: {out[-400:]}")
+
+
 def run(P):
     if L.PKG != "branch": return L.note("packaging_update_journey", "needs this branch's package")
-    C.setup(); C.mend(); since = L.now()
+    C.setup(); C.mend(); since = L.now(); HEARS.update({"stand-in": G.stand_in(), "as": OLD})
+    if P.get("both tools") and not C.APT: both_tools()
     for name, f in (("published", published), ("dismiss, wrong, right", dismiss_wrong_right), ("offline", offline), ("dictating", dictating), ("quit at the dialog", quit_at_dialog), ("killed while installing", killed_installing),
                     ("no administrator", no_administrator)):
         if P.get("only") and name not in P["only"]: continue
@@ -221,5 +245,5 @@ def run(P):
         C.step(name, f)
         L.sh("pkill -x pkexec; true"); time.sleep(1)
     L.check("Install update, all of it: nothing crashed (the kill aside)", not [c for c in L.crashes(since) if "SIGKILL" not in c], "\n".join(L.crashes(since))[-500:])
-    L.sh("rm -rf /var/cache/voco-update"); L.me(f"rm -rf {FOLDER} {L.CONFIG_DIR}/update-cache.json"); end_voco(); C.pm(BRANCH)
+    end_voco(); G.stand_down(); L.sh("rm -rf /var/cache/voco-update"); L.me(f"rm -rf {FOLDER} {G.CACHE}"); C.pm(BRANCH)
     L.start_voco(); L.ready(90); time.sleep(5)

@@ -30,7 +30,7 @@ def upgrade_running():
     L.check(f"upgrade while VOCO runs: {C.RELEASED} is installed and the package manager in order", C.installed() and C.health("upgrade while VOCO runs"), C.state()); C.stray("upgrade while VOCO runs")
     old = "(deleted)" in after or after.split(" ")[:1] == before.split(" ")[:1]
     L.note("upgrade while VOCO runs: the VOCO process before and after", f"before: {before}\nafter:  {after}\ninstaller's last words: {r.tail(420)!r}")
-    L.check("upgrade while VOCO runs: the new release runs afterwards, or the installer says to restart VOCO", (not old) or r.has(r"The previous VOCO still runs: choose Quit VOCO in its tray or panel menu, then open VOCO again"),
+    L.check("upgrade while VOCO runs: the new release runs afterwards, or the installer says to restart VOCO", (not old) or r.has(r"The previous VOCO still runs\. Quit it in its menu or with pkill -x voco, then open VOCO again"),
             f"the process from before the upgrade still runs ({after}); the installer ended with: {r.tail(420)!r}")
     L.check("upgrade while VOCO runs: the last words don't send a person who is set up back through setup", not r.has(r"choose your English"), r.tail(300))
     L.q.shot("upgrade-running-after"); L.log("VOCO shows\n" + L.names())
