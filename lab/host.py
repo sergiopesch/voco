@@ -553,8 +553,21 @@ gsettings set $S.custom-keybinding:$P name voco; gsettings set $S.custom-keybind
 kwriteconfig6 --file kglobalshortcutsrc --group services --group net.local.lab.desktop --key _launch $'F8\\tShift+F8'; kbuildsycoca6 2>/dev/null; tail -8 ~/.config/kglobalshortcutsrc""", quiet=False)
 
 
+def add_panel():
+    """The panel beside the snap, as a person who got it from extensions.gnome.org has it."""
+    there = ".local/share/gnome-shell/extensions/"; me(f"mkdir -p ~/{there}")
+    copy(REPO / "integrations/gnome/voco-panel@sergiopesch.com", "tester@127.0.0.1:" + there)
+    me("""python3 - <<'P'
+import subprocess, ast
+g = ["gsettings", "get", "org.gnome.shell", "enabled-extensions"]; now = subprocess.run(g, capture_output=True, text=True).stdout.strip().replace("@as ", "")
+subprocess.run(["gsettings", "set", "org.gnome.shell", "enabled-extensions", str(ast.literal_eval(now) + ["voco-panel@sergiopesch.com"])])
+P
+gsettings set org.gnome.shell disable-user-extensions false; gsettings get org.gnome.shell enabled-extensions""", quiet=False)
+
+
 def ready():
     """Signed in again, as after a restart: VOCO must have started by itself and be idle."""
+    if LAB.get("panel"): add_panel()
     restart(); pid = wait("VOCO at login", voco_pid, 60)
     check("VOCO starts at login", bool(pid), me(f"cat ~/.config/autostart/*oco* {CONFIG}/../autostart/*oco* 2>/dev/null | head -8")[1])
     if not pid: launch(40)
@@ -563,6 +576,8 @@ def ready():
     check("after a restart, the program that runs is this branch's", ran == mine if PKG != "snap" or not list((REPO / "out").glob("*.snap")) else None, f"runs {ran} built {mine}")
     me("voco --check-desktop-input; echo exit=$?; voco --check-panel; echo exit=$?", quiet=False)
     check("no microphone is open while VOCO is idle", not recording())
+    if LAB.get("panel"):
+        out = me("gnome-extensions info voco-panel@sergiopesch.com; snap run voco --check-panel; echo exit=$?", quiet=False)[1]; check("the panel is loaded beside the snap", re.search("State: (ACTIVE|ENABLED)", out) is not None, out)
 
 
 # ── Scenarios ───────────────────────────────────────────────────────────
