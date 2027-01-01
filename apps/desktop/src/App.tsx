@@ -428,7 +428,13 @@ export function App() {
     const currentSurface = currentState.surface;
     if (currentSurface !== "hidden" && action !== "stop") {
       rejectBrowserStart();
-      if (!dismissInteractiveSurface()) return true;
+      if (!dismissInteractiveSurface()) {
+        // The window asks what to do with it, perhaps behind the app in front.
+        if (draftsDirtyRef.current) {
+          await showNotification("Unsaved shortcut", "Save or discard it in VOCO's window, then start dictation again.").catch(() => {});
+        }
+        return true;
+      }
       await hideStatusOverlay().catch(() => {});
       await showNotification(
         "VOCO hidden",
