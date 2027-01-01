@@ -137,6 +137,39 @@ pub fn shortcut_waits_for(status: &Result<PanelSetupStatus, String>) -> &'static
     }
 }
 
+/// The notice once the panel that took the chord is gone. `stop_in_tray` is
+/// None outside a dictation. In one, the chord no longer stops it, so how to
+/// stop it comes first: in the tray's menu where the desktop shows that, else
+/// by locking the screen, as opening VOCO opens nothing then.
+pub fn lost_shortcut_notice(
+    hotkey: &str,
+    status: Result<PanelSetupStatus, String>,
+    stop_in_tray: Option<bool>,
+) -> (&'static str, String) {
+    let remedy = match &status {
+        // GNOME loaded it in this session, so it is back at once.
+        Ok(panel) if panel.status == "disabled" => {
+            "Open VOCO from the app menu and choose Enable live panel in Help.".into()
+        }
+        _ => missing_top_bar_detail(status),
+    };
+    let Some(stop_in_tray) = stop_in_tray else {
+        return (
+            "Your shortcut no longer reaches VOCO",
+            format!("{hotkey} went through VOCO's GNOME panel, which has stopped. {remedy}"),
+        );
+    };
+    let stop = if stop_in_tray {
+        "Choose Stop dictation in VOCO's tray menu."
+    } else {
+        "Lock your screen to stop it."
+    };
+    (
+        "VOCO is still listening",
+        format!("{hotkey} can't stop this dictation, because VOCO's GNOME panel has stopped. {stop} To get the shortcut back: {remedy}"),
+    )
+}
+
 /// What to say where VOCO shows nowhere in the top bar: neither its panel nor
 /// a tray. The panel's own state decides, so an enabled panel that loads at
 /// the next sign-in is never said to need enabling.
@@ -535,6 +568,29 @@ mod tests {
             unreachable_shortcut_and_top_bar_detail("Super+X", &Err("bus".into())),
             None
         );
+    }
+
+    #[test]
+    fn a_shortcut_lost_with_its_panel_says_how_to_get_it_back() {
+        let (title, detail) = lost_shortcut_notice("Super+X", panel("disabled"), None);
+        assert_eq!(title, "Your shortcut no longer reaches VOCO");
+        assert_eq!(detail, "Super+X went through VOCO's GNOME panel, which has stopped. Open VOCO from the app menu and choose Enable live panel in Help.");
+        // GNOME loaded the panel in this session: turned on, it is back at once.
+        assert!(!detail.contains("sign out"));
+        let (_, blocked) = lost_shortcut_notice("Alt+D", panel("blocked"), None);
+        assert!(blocked.starts_with("Alt+D went through"));
+        assert!(blocked.ends_with("Sign out and back in to load the shortcut."));
+        // In a dictation, how to stop it comes first.
+        for (tray, stop) in [
+            (true, "Choose Stop dictation in VOCO's tray menu."),
+            (false, "Lock your screen to stop it."),
+        ] {
+            let (title, detail) = lost_shortcut_notice("Super+X", panel("disabled"), Some(tray));
+            assert_eq!(title, "VOCO is still listening");
+            assert!(detail.starts_with("Super+X can't stop this dictation"));
+            assert!(detail.find(stop) < detail.find("Enable live panel"));
+            assert!(detail.contains(stop), "{detail}");
+        }
     }
 
     #[test]

@@ -1359,7 +1359,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   nor IBus takes the chord, it does nothing at all: 20 s after the listener
   starts, VOCO notifies once with the same remedy, and setup's last screen and
   Settings say the shortcut doesn't reach VOCO yet, never that it also reaches
-  the app. After a fresh package install on GNOME that lasts until the next
+  the app. An attached panel that goes and isn't back 5 s later gets a notice of
+  its own (`watch_for_lost_shortcut`), once for each time it goes: turning it off
+  left a shortcut that did nothing and nobody was told. In a dictation it says
+  first how to stop: in the tray's menu, or by locking the screen where no tray
+  shows, as opening VOCO opens nothing then. GNOME turns extensions off
+  behind its lock screen, locked or only blank, so these looks wait for an open
+  screen, and then 5 s for the panel to come back (`wait_for_open_screen`).
+  After a fresh package install on GNOME that lasts until the next
   sign-in loads the panel, so setup's last screen puts Done before the sign-in
   and names the shortcut for afterwards. Where no panel can load, on another
   desktop or an unsupported GNOME, only the desktop's own binding of
@@ -1642,7 +1649,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   unloaded panel also leaves the shortcut reaching nothing, the shortcut's
   notice says both (`unreachable_shortcut_and_top_bar_detail`) and this one
   stays silent: two notices at the same moment asked for one sign-in.
-- Both notices of a start wait while setup is open (`setup_window.rs`): they
+- Both notices of a start wait while the screen is locked or blank, where GNOME
+  has the companion turned off, and while setup is open (`setup_window.rs`): they
   came down over its voice test and said what its last screen says in place.
   Setup finished since the start, the shortcut's is dropped and the top bar's
   comes only where that screen left it unsaid. Setup put away unfinished, both

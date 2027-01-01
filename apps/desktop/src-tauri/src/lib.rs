@@ -3186,10 +3186,53 @@ fn ensure_evdev_hotkey_listener(app_handle: &tauri::AppHandle) {
     let app = app_handle.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
-        if !setup_window::wait() && !tray::window_is_closed(&app) {
-            notify_unreachable_shortcut(&app);
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
+        // A panel that attached and went has a watch of its own.
+        if !setup_window::wait() && !tray::window_is_closed(&app) && panel::attachment() == 0 {
+            notify_unreachable_shortcut(&app, false);
         }
     });
+}
+
+/// How long the panel may be away before VOCO says what went with it. One that
+/// only lost a call, or that GNOME turns on again as the person comes back to
+/// the screen, is there sooner.
+#[cfg(target_os = "linux")]
+const PANEL_BACK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The panel that took the shortcut is gone: the person or GNOME turned it off,
+/// it failed, or an update took it away. Where nothing else takes the chord it
+/// just stopped working, long after the notice of a start was due. Says so
+/// once, unless the panel comes back.
+#[cfg(target_os = "linux")]
+pub(crate) fn watch_for_lost_shortcut(app: &tauri::AppHandle) {
+    let (app, attachment) = (app.clone(), panel::attachment());
+    std::thread::spawn(move || {
+        std::thread::sleep(PANEL_BACK);
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
+        // Attached again, or gone once more, which has a watch of its own.
+        if panel::attachment() == attachment && !tray::window_is_closed(&app) {
+            notify_unreachable_shortcut(&app, true);
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn screen_is_covered() -> bool {
+    desktop_session::gnome_shield_is_up() || desktop_session::is_locked()
+}
+
+/// Waits while the screen is locked or blank, and then until the panel has had
+/// its time to come back. GNOME turns extensions off behind its lock screen:
+/// what is missing there isn't missing for the person who returns.
+#[cfg(target_os = "linux")]
+fn wait_for_open_screen(covered: impl Fn() -> bool, wait: impl Fn(std::time::Duration)) {
+    while covered() {
+        wait(std::time::Duration::from_secs(30));
+        if !covered() {
+            wait(PANEL_BACK);
+        }
+    }
 }
 
 /// Whether nothing takes the Wayland chord: no readable keyboard, no attached
@@ -3233,8 +3276,9 @@ fn shortcut_unreachable(_app: &tauri::AppHandle, _preset: Preset) -> bool {
     false
 }
 
+/// `lost` tells that VOCO's panel took the chord until a moment ago.
 #[cfg(target_os = "linux")]
-fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
+fn notify_unreachable_shortcut(app: &tauri::AppHandle, lost: bool) {
     let Some(preset) = evdev_preset() else {
         return;
     };
@@ -3242,6 +3286,13 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
         return;
     }
     let status = panel_setup::cached_check();
+    if lost {
+        let stop_in_tray = tray::recording(app).then(|| tray_shown() == Some(true));
+        let (title, detail) =
+            panel_setup::lost_shortcut_notice(preset.label(), status, stop_in_tray);
+        send_notification(title, &detail);
+        return;
+    }
     // Where the same missing panel leaves the top bar empty, one notice says
     // both, and the top bar's own stays silent.
     let detail = top_bar_is_empty()
@@ -3294,6 +3345,7 @@ fn tray_starts_dictation() -> bool {
 fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(20));
+        wait_for_open_screen(screen_is_covered, std::thread::sleep);
         let seen_last_screen = setup_window::wait();
         // "VOCO stopped working" has said all that helps: this names what to do
         // in a window that no longer opens, and comes with the next start.
@@ -4539,6 +4591,30 @@ mod tests {
         assert_eq!(wayland_preset(false, "Super+X"), None);
         assert_eq!(wayland_preset(false, "Alt+D"), None);
         assert_eq!(wayland_preset(false, "Alt+Shift+D"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_missing_panel_is_looked_for_once_the_screen_has_been_open_for_a_while() {
+        // The screen at each moment, and the seconds waited until the look.
+        let waited = |covered: &[bool]| {
+            let (looks, waits) = (std::cell::Cell::new(0), std::cell::RefCell::new(vec![]));
+            wait_for_open_screen(
+                || {
+                    looks.set(looks.get() + 1);
+                    covered[looks.get() - 1]
+                },
+                |time| waits.borrow_mut().push(time.as_secs()),
+            );
+            assert_eq!(looks.get(), covered.len());
+            waits.into_inner()
+        };
+        assert!(waited(&[false]).is_empty());
+        // Never behind the lock screen, nor as the person returns from it, when
+        // GNOME still turns the panel on again.
+        assert_eq!(waited(&[true, true, true, false, false]), [30, 30, 5]);
+        // Locked again before the panel had its time.
+        assert_eq!(waited(&[true, false, true, false, false]), [30, 5, 30, 5]);
     }
 
     #[test]

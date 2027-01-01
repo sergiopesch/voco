@@ -280,6 +280,14 @@ settings, so there setup, the notice and Settings give the
 [lines to add to the compositor's configuration](../install.md#wayland-compositor-shortcuts)
 instead.
 
+When the companion that took the chord stops, as when you turn it off, VOCO
+notifies "Your shortcut no longer reaches VOCO" once, unless the companion is
+back within a few seconds or something else takes the chord. During a dictation
+the title is "VOCO is still listening", and the notice says first how to stop
+it: from the tray menu, or by locking the screen where the desktop shows no
+tray. GNOME turns extensions off behind its lock screen, so no such notice comes
+there, nor just after you unlock.
+
 `voco --toggle` connects once to VOCO's owner-only socket,
 `$XDG_RUNTIME_DIR/voco.sock`; the connection is the request. It never launches
 VOCO, doesn't report whether recording started, and exits 1 with "Could not

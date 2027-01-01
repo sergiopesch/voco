@@ -764,7 +764,11 @@ takes the chord, pressing it does nothing. `shortcut_unreachable` in `lib.rs`
 tells that state, and setup's last screen and Settings then say the shortcut
 doesn't reach VOCO yet, with `shortcutWaitsFor` naming what it waits for:
 `login` when an enabled companion only has to load at the next sign-in, as
-after a fresh package install, else `setup`. Where no companion can load, only
+after a fresh package install, else `setup`. A notice says it too, 20 seconds
+after the start, or 5 seconds after an attached companion has gone
+(`watch_for_lost_shortcut`). Both wait while the screen is locked or blank
+(`wait_for_open_screen`), where GNOME has turned the companion off.
+Where no companion can load, only
 a desktop binding of `voco --toggle` reaches VOCO, and VOCO can't see one. So
 `command_binding.rs` notes, beside the config, the first toggle that arrives by
 the command, and from then on VOCO no longer reports the shortcut as

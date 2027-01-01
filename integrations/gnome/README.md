@@ -74,7 +74,8 @@ date; setup then turns the new one on if needed and reports `restart`.
 | `missing`, `blocked`, `error`, `pending`, `unavailable` | Files missing, extensions off or forbidden, a load failure, activation in progress, or no answer. The message says which. | 2 |
 
 It exits 1 when its helper can't run. To turn the companion off, run
-`gnome-extensions disable voco-panel@sergiopesch.com`; VOCO shows its tray again.
+`gnome-extensions disable voco-panel@sergiopesch.com`; VOCO shows its tray
+again, and says once if that leaves the shortcut reaching nothing.
 
 ## The shortcut on Wayland
 
