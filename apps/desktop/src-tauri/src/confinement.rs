@@ -212,28 +212,37 @@ fn microphone_access_for(
 /// the voice test, Say it and the microphone test paste nothing and ask only here.
 const UNSEEN_LOCK_DETAIL: &str = "The VOCO snap can't see whether the screen is locked, so it opens no microphone. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:login-session-observe. Then try again.";
 
-/// Whether a recording may start: the microphone may be opened, and in the
-/// snap logind still says whether the screen is locked.
+/// Whether a recording may start: the microphone may be opened, and a lock
+/// would still close it. In the snap logind must say whether the screen is
+/// locked, and nowhere may a desktop that could be VOCO's be locked already:
+/// only the first lock stops anything, so VOCO's own would close nothing.
 #[tauri::command(async)]
 pub fn recording_access() -> MicrophoneAccess {
     #[cfg(target_os = "linux")]
-    let unseen = || is_snap() && crate::desktop_session::logind_denied();
+    let uncovered = || {
+        if is_snap() && crate::desktop_session::logind_denied() {
+            Some(UNSEEN_LOCK_DETAIL)
+        } else {
+            crate::desktop_session::unsure()
+        }
+    };
     #[cfg(not(target_os = "linux"))]
-    let unseen = || false;
-    recording_access_for(microphone_access(), unseen)
+    let uncovered = || None;
+    recording_access_for(microphone_access(), uncovered)
 }
 
 fn recording_access_for(
     microphone: MicrophoneAccess,
-    unseen: impl FnOnce() -> bool,
+    uncovered: impl FnOnce() -> Option<&'static str>,
 ) -> MicrophoneAccess {
-    if microphone.allowed && unseen() {
-        return MicrophoneAccess {
-            allowed: false,
-            detail: Some(UNSEEN_LOCK_DETAIL),
-        };
+    if !microphone.allowed {
+        return microphone;
     }
-    microphone
+    let detail = uncovered();
+    MicrophoneAccess {
+        allowed: detail.is_none(),
+        detail,
+    }
 }
 
 /// snapctl's answer for one of this snap's plugs, within two seconds.
@@ -338,15 +347,19 @@ mod tests {
     }
 
     #[test]
-    fn nothing_records_in_a_snap_that_cannot_see_the_lock() {
+    fn nothing_records_where_no_lock_would_close_the_microphone() {
         let connected = || microphone_access_for(true, || Some(true), true, Some(true));
-        let refused = recording_access_for(connected(), || true);
+        let refused = recording_access_for(connected(), || Some(UNSEEN_LOCK_DETAIL));
         assert!(!refused.allowed);
         assert!(refused
             .detail
             .unwrap()
             .contains("snap connect voco:login-session-observe"));
-        assert!(recording_access_for(connected(), || false).allowed);
+        assert!(recording_access_for(connected(), || None).allowed);
+        // Nor does anything where another desktop that may be VOCO's is locked.
+        let refused = recording_access_for(connected(), || Some("another is locked"));
+        assert!(!refused.allowed);
+        assert_eq!(refused.detail, Some("another is locked"));
         // Of two missing permissions the microphone's is named first.
         let neither = microphone_access_for(true, || Some(false), true, Some(false));
         let refused = recording_access_for(neither, || panic!("asked logind"));

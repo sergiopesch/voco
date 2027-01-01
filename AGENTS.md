@@ -869,7 +869,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   person may sit at another desktop, a refused start says why in a
   notification (`UNSURE_DETAIL`), once for a press: a shortcut asks for the
   lock last, when the lease and the debounce have dropped another route's copy
-  (`admit_press`). A stop there says so too (`stop_detail`): the screen in front
+  (`admit_press`). The voice test, Say it and the microphone test are chosen in
+  the window there, so `recording_access` refuses them with the same words: with
+  one login locked, the lock of the one in front would stop nothing more. A stop there says so too (`stop_detail`): the screen in front
   of the person may not have locked. A `closing` login is never followed here,
   however VOCO found it: it has no desktop any more. A followed login that VOCO
   isn't bound to and that leaves logind takes its lock with it, and with the

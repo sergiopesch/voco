@@ -163,7 +163,9 @@ one of those is locked, it shows **Dictation could not start** with **One of
 your desktops on this computer is locked or not in front**: unlock that desktop
 or sign out of it. If you started VOCO over SSH, you can also quit it and open it
 from the desktop you are using. In a VNC desktop, the locked one can be yours at
-the computer: see [Known limits](platform/README.md#known-limits).
+the computer: see [Known limits](platform/README.md#known-limits). The voice
+test, **Say it** and **Test microphone** open no microphone there either, and say
+the same in VOCO's window.
 
 ## Dictation stopped by itself
 

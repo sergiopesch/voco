@@ -473,6 +473,13 @@ pub fn refusal() -> Option<&'static str> {
     LOCKED.detail().or(process.then_some(LOCKED_DETAIL))
 }
 
+/// Why no microphone opens now, where a login that may be VOCO's is locked or
+/// away while the person is at another: they can still choose the voice test, Say
+/// it or Test microphone there, which no shortcut's `refusal` stops.
+pub fn unsure() -> Option<&'static str> {
+    LOCKED.unsure().then_some(UNSURE_DETAIL)
+}
+
 /// What can say the screen is locked. GNOME and KDE set logind's LockedHint.
 /// The Xfce, Cinnamon and MATE screensavers never do, so VOCO follows each of
 /// them on the session bus. A login the person switched away from, to a
@@ -543,6 +550,10 @@ impl Lockers {
 
     fn any(&self) -> bool {
         self.0.load(Ordering::SeqCst) != 0
+    }
+
+    fn unsure(&self) -> bool {
+        self.0.load(Ordering::SeqCst) & Locker::Unsure.bit() != 0
     }
 
     /// Why no keys go out while any locker says so: the login is only
@@ -2723,13 +2734,20 @@ mod tests {
         // Two logins on one seat: one of them is always away, and that alone
         // says nothing.
         say(&one, "Active", false);
-        assert!(!state.any());
+        assert!(!state.any() && !state.unsure());
         // Whichever is locked could be VOCO's. The person at the other one is
         // told why the shortcut does nothing.
         say(&one, "LockedHint", true);
         say(&two, "IdleHint", true);
         assert_eq!(*stopped.borrow(), [Locker::Unsure]);
         assert_eq!(state.detail(), Some(UNSURE_DETAIL));
+        // Nor does a microphone open there: with one locker in the set, the
+        // lock of the desktop in front would stop nothing more.
+        assert!(state.unsure());
+        state.note(Locker::Xfce, true, &stop);
+        assert!(state.unsure());
+        assert_eq!(stopped.borrow().len(), 1);
+        state.note(Locker::Xfce, false, &stop);
         // Nor does a dictation it stopped say that the screen locked.
         assert_eq!(stop_detail(Locker::Unsure.label()), Some(UNSURE_STOP));
         assert_eq!(stop_detail(Locker::Logind.label()), None);
@@ -2740,6 +2758,7 @@ mod tests {
         assert!(state.any());
         say(&two, "LockedHint", false);
         assert_eq!(state.detail(), None);
+        assert!(!state.unsure());
         // A text console or another person's login in front: away from both.
         say(&two, "Active", false);
         assert_eq!(state.detail(), Some(UNSURE_DETAIL));

@@ -1069,12 +1069,15 @@ without naming a session to follow is repeated no sooner than elsewhere.
 Until the store auto-connects `login-session-observe` and `audio-record`, a user
 connects them. The voice test, Say it and the microphone test paste nothing, so
 no paste check refuses them: `recording_access`, which each asks as it starts,
-refuses one while logind refuses the snap, since no lock could stop it. Before
-that it asks `snapctl is-connected audio-record` (`microphone_access`): while the plug
-isn't connected, the recording fails before any microphone opens and names
-`snap connect voco:audio-record`. A `snapctl` that can't answer, as while snapd
-is stopped, leaves the capture to report its own failure. Native capture asks the same before it
-connects to PipeWire, which settles what a snap may record when it connects:
+refuses one while logind refuses the snap, since no lock could stop it. In every
+package it also refuses one while another login that may be VOCO's is locked, and
+says so: the set of lockers isn't empty then, and only the first one that joins
+it stops a recording. Before both it asks `snapctl is-connected audio-record`
+(`microphone_access`): while the plug isn't connected, the recording fails before
+any microphone opens and names `snap connect voco:audio-record`. A `snapctl` that
+can't answer, as while snapd is stopped, leaves the capture to report its own
+failure. Native capture asks the same before it connects to PipeWire, which
+settles what a snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
 connected, then connects, and the next recording works without a restart.
