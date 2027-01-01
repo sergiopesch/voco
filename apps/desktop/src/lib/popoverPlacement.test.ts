@@ -117,10 +117,13 @@ describe("Settings placement", () => {
     expect(smallest.height * scaleFactor).toBeLessThanOrEqual(height - panels);
   });
 
-  it.each([[1366, 768, 1], [1280, 720, 1], [1920, 1080, 1.5], [3840, 2160, 2]])(
-    "keeps its usual minimum where the screen has room for it: %s x %s at %s", (width, height, scaleFactor) => {
-      expect(panelMinimum({ x: 0, y: 0, width, height, scaleFactor }, minimum)).toEqual(minimum);
-    });
+  it.each([
+    [1366, 768, 1, 560], [1280, 720, 1, 560], [1920, 1080, 1.5, 560], [3840, 2160, 2, 560],
+    // Four fifths of the work area can be less where 760 x 560 still has room.
+    [1280, 688, 1, 550], [1366, 693, 1, 554],
+  ])("has its usual minimum, or four fifths of the work area where that is less: %s x %s at %s", (width, height, scaleFactor, least) => {
+    expect(panelMinimum({ x: 0, y: 0, width, height, scaleFactor }, minimum)).toEqual({ width: 760, height: least });
+  });
 
   it("places a size the person chose", () => {
     expect(placePanel({ x: 0, y: 0, width: 1920, height: 1036, scaleFactor: 1 }, { width: 900, height: 600 }, minimum))

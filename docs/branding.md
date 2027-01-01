@@ -147,10 +147,10 @@ The popover never opens during a dictation. The main button is Hide to tray,
 and the footer holds the microphone, which opens microphone settings, and
 Help. Escape hides the popover.
 
-**Settings** is 1040 × 760 and at least 760 × 560, or four fifths of a smaller
-screen. Its sidebar has two groups: Settings and Shortcut, then Updates and
-Help. The microphone controls are on the Settings page. Hide to tray sits at the
-top right, with Back to setup beside it until setup is complete.
+**Settings** is 1040 × 760 and at least 760 × 560, or four fifths of the screen
+where that is less. Its sidebar has two groups: Settings and Shortcut, then
+Updates and Help. The microphone controls are on the Settings page. Hide to tray
+sits at the top right, with Back to setup beside it until setup is complete.
 
 **Setup** opens with "Which English do you write?": two flag cards, British
 English preselected, a sample sentence in the chosen spelling, and Continue.
