@@ -78,7 +78,7 @@ export interface DictationRecordingEnv {
     finish(): Promise<{ undelivered: string; uncertain?: boolean; complete?: boolean; text?: string }>;
     pushAudio?(samples: Float32Array, sampleRate: number): void;
     enqueue?(): void;
-    waiting?(): Promise<string>;
+    waiting?(): Promise<{ undelivered: string; uncertain: boolean }>;
   } | null>;
   desktopPasteSessionRef: Ref<boolean>;
   desktopStreamedSampleCountRef: Ref<number>;
@@ -275,11 +275,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
   }
 
   /** A failed microphone ends a dictation without the Stop that VOCO said would
-   * copy the words that wait for an app, so they are copied as it ends. */
+   * copy the words that wait for an app, or that came after VOCO stopped typing,
+   * so they are copied as it ends. */
   async function keepWaitingWords(queue: DictationRecordingEnv["dictationStreamRef"]["current"]) {
-    const words = await queue?.waiting?.();
-    if (!queue || !words?.trim()) return;
-    const copiedNotice = await copyRest(words, queue.session);
+    // Setup and Say it type nowhere, so nothing waits there.
+    if (!queue || !(desktopPasteSessionRef.current || browserDeliveryRef.current)) return;
+    const waiting = await queue.waiting?.();
+    if (!waiting?.undelivered.trim()) return;
+    const copiedNotice = await copyRest(waiting.undelivered, queue.session, waiting.uncertain);
     if (copiedNotice) {
       traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
       sayWhereWordsAre("Dictation copied to clipboard", copiedNotice);

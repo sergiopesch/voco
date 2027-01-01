@@ -535,11 +535,15 @@ export class DictationStream {
     });
   }
 
-  /** For a dictation that ends without finish(): the words that waited for an
-   * app, once a paste in flight is over. None where recognition revised them. */
-  async waiting(): Promise<string> {
+  /** For a dictation that ends without finish(): what a Stop would have copied,
+   * once a paste in flight is over, as finish() returns it. That is every word
+   * since a paste that failed, was held back or was still on its way, but not
+   * the last letter, which only waits for more words, and nothing where
+   * recognition revised the words. */
+  async waiting(): Promise<{ undelivered: string; uncertain: boolean }> {
     await this.delivery;
-    return this.waitsFor && !this.revised ? this.latest.slice(this.committed.length) : "";
+    const owed = this.waitsFor !== null || this.deliveryFailure !== null || this.ready();
+    return { undelivered: owed && !this.revised ? this.latest.slice(this.committed.length) : "", uncertain: this.deliveryUncertain };
   }
 
   /** Rejects only for recognition failures, with a RecognitionFailure.

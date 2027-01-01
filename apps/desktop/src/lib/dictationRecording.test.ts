@@ -42,7 +42,7 @@ function harness() {
   const noop = vi.fn();
   const current = ref(session.createDictationSessionState());
   const cancelled = ref<string | null>(null);
-  const queue = ref<{ session: string; finish(): Promise<{ undelivered: string; uncertain?: boolean }>; waiting?(): Promise<string>; cancel(): void } | null>(null);
+  const queue = ref<{ session: string; finish(): Promise<{ undelivered: string; uncertain?: boolean }>; waiting?(): Promise<{ undelivered: string; uncertain: boolean }>; cancel(): void } | null>(null);
   const pasteSession = ref(false);
   const state = {
     config: { hotkey: "Alt+D" },
@@ -1363,7 +1363,7 @@ it("copies the words that wait for an app when the microphone fails, or keeps th
     ipc.mockClear();
     const capture = await nativeRecording(h);
     h.state.transcript = "The first words and the rest";
-    h.queue.current!.waiting = async () => words;
+    h.queue.current!.waiting = async () => ({ undelivered: words, uncertain: false });
     if (copies) h.copy.mockResolvedValue(true); else h.copy.mockRejectedValue(new Error("No clipboard"));
     capture.onInterrupted("stream-failed");
     await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
@@ -1375,6 +1375,49 @@ it("copies the words that wait for an app when the microphone fails, or keeps th
   }
 });
 
+it("copies what was said after VOCO stopped typing when the microphone then fails", async () => {
+  // VOCO said that it copies the rest when the person stops. Nobody could stop.
+  for (const [failure, hint] of [
+    [{ outcome: "uncertain", message: "The app closed.", clipboardChanged: true }, "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."],
+    [{ outcome: "rejected", message: "Refused.", clipboardChanged: false }, "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it."],
+  ] as const) {
+    const h = harness();
+    ipc.mockClear();
+    h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+    vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+      descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+    } as unknown as NativeCaptureSession);
+    let packets = 0;
+    ipc.mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+      if (command === "get_crash_journal_epoch") return 1;
+      if (command === "speech_stream") return { ...args?.request, mode: "append-only", text: args?.request?.op === "push" ? ["one ", "one two ", "one two three "][packets++] : null };
+    });
+    vi.mocked(h.env.pasteDesktopText).mockRejectedValue(failure);
+    await h.startRecording();
+    for (let n = 1; n <= 3; n++) {
+      h.env.dictationStreamRef.current!.pushAudio!(new Float32Array(1600), 16000);
+      await vi.waitFor(() => expect(packets).toBe(n));
+      await new Promise((done) => setTimeout(done));
+    }
+    expect(h.env.pasteDesktopText).toHaveBeenCalledOnce();
+    vi.mocked(h.env.beginNativeCapture).mock.lastCall![0].onInterrupted("stream-failed");
+    await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));
+    expect(h.copy).toHaveBeenCalledExactlyOnceWith("one two three ", expect.any(String));
+    expect(h.env.pasteDesktopText).toHaveBeenCalledOnce();
+    expect(h.notify.mock.calls.map(([title]) => title)).toEqual(["VOCO stopped typing", "Dictation copied to clipboard", "Dictation interrupted"]);
+    expect(h.notify.mock.calls[1]![1]).toBe(hint);
+  }
+});
+
+it("copies nothing of a voice test when the microphone fails", async () => {
+  const h = harness();
+  const capture = await nativeRecording(h, "onboarding:test");
+  h.queue.current!.waiting = async () => ({ undelivered: " and the rest", uncertain: false });
+  capture.onInterrupted("stream-failed");
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("error"));
+  expect(h.copy).not.toHaveBeenCalled();
+});
+
 it("says in the popover where the words that waited are when the desktop shows no notifications", async () => {
   for (const [copies, notice] of [
     [true, "Dictation copied to clipboard. No app has taken your last words yet."],
@@ -1383,7 +1426,7 @@ it("says in the popover where the words that waited are when the desktop shows n
     const h = harness();
     h.notify.mockRejectedValue("desktop_notification_request_failed");
     const capture = await nativeRecording(h);
-    h.queue.current!.waiting = async () => " and the rest";
+    h.queue.current!.waiting = async () => ({ undelivered: " and the rest", uncertain: false });
     if (copies) h.copy.mockResolvedValue(true); else h.copy.mockRejectedValue(new Error("No clipboard"));
     capture.onInterrupted("stream-failed");
     await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"));

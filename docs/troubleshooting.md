@@ -374,12 +374,12 @@ The words VOCO already typed stay in your app. When recognition fell behind
 or stopped answering, VOCO first types the words it had already recognised,
 and copies them to the clipboard if it can't. When the speech model hadn't
 loaded yet, VOCO recognised nothing, so nothing was typed. When VOCO's window
-stopped, all it had heard is in Review. In the other cases, words it hadn't
-typed yet aren't kept, except those that waited for a busy app, for GNOME to give
-the keyboard back or for any app to have it: they are on the clipboard, as when
-you stop. Either way VOCO heard nothing after the interruption, so check the end
-of your text and start again. A next dictation you had already asked for doesn't
-start by itself.
+stopped, all it had heard is in Review. In the other cases, the words it hadn't
+typed are on the clipboard, as when you stop: those that waited for a busy app,
+for GNOME to give the keyboard back or for any app to have it, and those since
+**VOCO stopped typing**. The last word can miss its end. Either way VOCO heard
+nothing after the interruption, so check the end of your text and start again. A
+next dictation you had already asked for doesn't start by itself.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with
 `VOCO_WINDOW_CAPTURE=1`, **Dictation won't

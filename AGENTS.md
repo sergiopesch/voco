@@ -1210,12 +1210,13 @@ and the update check. [The snap](#the-snap) lists its rules.
   copied, or kept in Review, as above. Words recognition revised are the
   exception: they stay untyped and uncopied. An answer that arrives after the
   failure adds no words.
-- A failed microphone ends the dictation without a Stop, and the words it hadn't
-  typed are dropped, as a rule the last letter. But words that wait for an app
-  (`DictationStream.waiting`), to take the last paste, to get the keyboard back
-  from GNOME Shell or, on X11, to have it at all, can be the whole dictation, and
-  VOCO said that a Stop copies them, so they are copied, or kept in Review, as at
-  Stop.
+- A failed microphone ends the dictation without a Stop. The last letter, which
+  only waited for more words, is dropped. But the words since a paste that failed,
+  was held back or is still on its way (`DictationStream.waiting`) can be the
+  whole dictation, and VOCO said that a Stop copies them: after **VOCO stopped
+  typing**, and while they wait for an app to take the last paste, to get the
+  keyboard back from GNOME Shell or, on X11, to have it at all. So they are
+  copied, or kept in Review, as at Stop.
 - When a desktop dictation's whole final text went out, with no cancel or
   failed or uncertain paste, and it ends a sentence (`endsSentence`: . ? ! or …,
   perhaps before closing quotes or brackets), Stop pastes one space on its own
