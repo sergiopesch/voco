@@ -73,6 +73,15 @@ impl BrowserEventDelivery {
         }
     }
 
+    /// Whether a Stop waits for the renderer's receipt.
+    pub fn stop_waits(&self) -> bool {
+        !self
+            .pending_stops
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty()
+    }
+
     pub fn acknowledge_stop(&self, trigger_id: &str) -> bool {
         let mut pending = self
             .pending_stops

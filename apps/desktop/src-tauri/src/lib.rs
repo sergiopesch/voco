@@ -132,6 +132,9 @@ static SHORTCUT_OBSERVATIONS: LazyLock<shortcut_readiness::Observations> =
 static IBUS_SHORTCUT_LEASE: shortcut_arbitration::ConsumingLease =
     shortcut_arbitration::ConsumingLease::new();
 static SHORTCUT_RENDERER_HEARTBEAT_MS: AtomicI64 = AtomicI64::new(-1);
+/// When the page's next heartbeat is overdue.
+static SHORTCUT_HEARTBEAT_DUE_MS: AtomicI64 = AtomicI64::new(-1);
+static SHORTCUT_HEARTBEAT_NEEDED: AtomicBool = AtomicBool::new(true);
 static HOTKEY_BINDING_VERSION: AtomicU64 = AtomicU64::new(0);
 static FRONTEND_HOTKEY_HANDLER_READY: AtomicBool = AtomicBool::new(false);
 static BROWSER_EVENT_DELIVERY: LazyLock<browser_event_delivery::BrowserEventDelivery> =
@@ -158,6 +161,15 @@ static EVDEV_WATCHED_PATHS: LazyLock<Mutex<std::collections::HashSet<std::path::
 
 const TOGGLE_DICTATION_EVENT: &str = "voco:toggle-dictation";
 const CONFIG_CHANGED_EVENT: &str = "voco:config-changed";
+const SHORTCUT_HEARTBEAT_EVENT: &str = "voco:shortcut-heartbeat";
+/// How soon the page says again that it handles the shortcut, while something
+/// acts on its word: the IBus engine is armed, and a Chromium start admitted,
+/// only within 3 s of it.
+const HEARTBEAT_MS: i64 = 1_000;
+/// And while nothing does. Each heartbeat is a round trip through the page, its
+/// processes and the main thread, some 30 wake-ups: one a second was most of
+/// what VOCO woke the processor for at rest.
+const HEARTBEAT_AT_REST_MS: i64 = 30_000;
 const TOGGLE_DEBOUNCE_MS: i64 = 120;
 const HIDDEN_WINDOW_POS_X: i32 = -100;
 const HIDDEN_WINDOW_POS_Y: i32 = -100;
@@ -1342,10 +1354,7 @@ fn shortcut_runtime_status(
         revision: CONFIG_REVISION.load(Ordering::SeqCst),
         now,
         renderer_current: FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst)
-            && shortcut_heartbeat_is_current(
-                SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
-                now,
-            ),
+            && now < SHORTCUT_HEARTBEAT_DUE_MS.load(Ordering::SeqCst),
         consuming_lease: IBUS_SHORTCUT_LEASE.has_authority(now),
         plugin_hotkey: plugin.as_ref().map(|binding| binding.hotkey.as_str()),
         use_evdev: USE_EVDEV_HOTKEY.load(Ordering::SeqCst),
@@ -1739,6 +1748,51 @@ fn shortcut_heartbeat_is_current(last: i64, now: i64) -> bool {
     last >= 0 && now >= last && now.saturating_sub(last) < 3000
 }
 
+/// The pause until the page's next heartbeat. The first after a load is
+/// followed by another soon, whatever is needed.
+fn heartbeat_pace(first: bool, needed: bool) -> i64 {
+    if first || needed {
+        HEARTBEAT_MS
+    } else {
+        HEARTBEAT_AT_REST_MS
+    }
+}
+
+/// Asks a page that rests for its heartbeat once something acts on it, and
+/// again every half second until it comes. An engine that starts is then armed
+/// as soon as before, and never on an old word.
+#[derive(Default)]
+struct HeartbeatAsks {
+    asked: Option<i64>,
+}
+
+impl HeartbeatAsks {
+    fn due(&mut self, needed: bool, last: i64, now: i64) -> bool {
+        // A heartbeat of the faster pace is never this old.
+        if !needed || last < 0 || now.saturating_sub(last) < HEARTBEAT_MS * 3 / 2 {
+            self.asked = None;
+            return false;
+        }
+        if self
+            .asked
+            .is_some_and(|asked| now.saturating_sub(asked) < HEARTBEAT_MS / 2)
+        {
+            return false;
+        }
+        self.asked = Some(now);
+        true
+    }
+}
+
+/// Whether a Chromium tab, or a Stop from one, may need the page's word.
+fn browser_needs_heartbeat(app: &tauri::AppHandle) -> bool {
+    BROWSER_EVENT_DELIVERY.stop_waits()
+        || app
+            .try_state::<BrowserIntegration>()
+            .and_then(|browser| browser.0.as_ref().map(|broker| broker.may_be_connected()))
+            .unwrap_or(false)
+}
+
 /// Until a renderer says its handler is ready, toggles wait for it instead of
 /// reaching a page that is gone or still loading.
 fn renderer_not_ready() {
@@ -1765,15 +1819,20 @@ fn renderer_replaced(app: &tauri::AppHandle) {
     }
 }
 
+/// Returns how many milliseconds the page waits before it says so again.
 #[tauri::command]
-fn refresh_shortcut_heartbeat(app: tauri::AppHandle, ready: bool) {
+fn refresh_shortcut_heartbeat(app: tauri::AppHandle, ready: bool) -> i64 {
     if !ready {
         renderer_not_ready();
-    } else {
-        FRONTEND_HOTKEY_HANDLER_READY.store(true, Ordering::SeqCst);
-        SHORTCUT_RENDERER_HEARTBEAT_MS.store(shortcut_monotonic_ms(), Ordering::SeqCst);
-        replay_pending_browser_stops(&app);
+        return HEARTBEAT_MS;
     }
+    FRONTEND_HOTKEY_HANDLER_READY.store(true, Ordering::SeqCst);
+    let now = shortcut_monotonic_ms();
+    let last = SHORTCUT_RENDERER_HEARTBEAT_MS.swap(now, Ordering::SeqCst);
+    let pace = heartbeat_pace(last < 0, SHORTCUT_HEARTBEAT_NEEDED.load(Ordering::SeqCst));
+    SHORTCUT_HEARTBEAT_DUE_MS.store(now.saturating_add(pace + 2_000), Ordering::SeqCst);
+    replay_pending_browser_stops(&app);
+    pace
 }
 
 #[tauri::command]
@@ -1892,17 +1951,38 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
     std::thread::spawn(move || {
         let mut shortcut_config = None;
         let mut arbitration_posts = shortcut_arbitration::ArbitrationPosts::default();
+        let mut heartbeat_asks = HeartbeatAsks::default();
+        // An armed engine is asked for its chord 20 times a second. One that
+        // isn't there is looked for twice a second.
+        let armed_pass = std::time::Duration::from_millis(50);
+        let absent_pass = std::time::Duration::from_millis(500);
+        let mut pass = armed_pass;
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::sleep(std::mem::replace(&mut pass, armed_pass));
+            let state = app_handle.state::<ibus_shortcut::IbusShortcutService>();
+            let engine = state.may_reach_engine();
+            let needed = engine || browser_needs_heartbeat(&app_handle);
+            SHORTCUT_HEARTBEAT_NEEDED.store(needed, Ordering::SeqCst);
+            if heartbeat_asks.due(
+                needed,
+                SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
+                shortcut_monotonic_ms(),
+            ) {
+                let _ = app_handle.emit_to("main", SHORTCUT_HEARTBEAT_EVENT, ());
+            }
             // Capture the observation epoch before checking renderer readiness,
             // so a reset during this iteration cannot publish an old reply.
             let observation_ticket = SHORTCUT_OBSERVATIONS.ticket();
-            if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst)
-                || !shortcut_heartbeat_is_current(
+            let now = shortcut_monotonic_ms();
+            let page_is_there = if engine {
+                shortcut_heartbeat_is_current(
                     SHORTCUT_RENDERER_HEARTBEAT_MS.load(Ordering::SeqCst),
-                    shortcut_monotonic_ms(),
+                    now,
                 )
-            {
+            } else {
+                now < SHORTCUT_HEARTBEAT_DUE_MS.load(Ordering::SeqCst)
+            };
+            if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) || !page_is_there {
                 if let Some(snapshot) = shortcut_config.as_ref() {
                     schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
                 }
@@ -1923,7 +2003,11 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             let Some(snapshot) = shortcut_config.as_ref() else {
                 continue;
             };
-            let state = app_handle.state::<ibus_shortcut::IbusShortcutService>();
+            if !engine {
+                schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
+                pass = absent_pass;
+                continue;
+            }
             let observation_started = shortcut_monotonic_ms();
             SHORTCUT_OBSERVATIONS.begin_poll(observation_ticket);
             let dictating = tray::dictation_active(&app_handle);
@@ -1941,7 +2025,7 @@ fn start_ibus_shortcut_listener(app_handle: tauri::AppHandle) {
             IBUS_SHORTCUT_LEASE.finish_poll(shortcut_monotonic_ms(), outcome);
             schedule_shortcut_arbitration(&app_handle, snapshot, &mut arbitration_posts);
             let Ok(poll) = result else {
-                std::thread::sleep(std::time::Duration::from_millis(450));
+                pass = absent_pass;
                 continue;
             };
             if CONFIG_REVISION.load(Ordering::SeqCst) != snapshot.revision {
@@ -3777,6 +3861,28 @@ mod tests {
         assert_eq!(ibus_poll_outcome(&poll(false)), PollOutcome::Disarmed);
         assert_eq!(ibus_poll_outcome(&failure(true)), PollOutcome::Uncertain);
         assert_eq!(ibus_poll_outcome(&failure(false)), PollOutcome::Unavailable);
+    }
+
+    #[test]
+    fn a_page_rests_only_while_nothing_acts_on_its_heartbeat() {
+        assert_eq!(heartbeat_pace(false, false), HEARTBEAT_AT_REST_MS);
+        assert_eq!(heartbeat_pace(false, true), HEARTBEAT_MS);
+        assert_eq!(heartbeat_pace(true, false), HEARTBEAT_MS, "just loaded");
+        let mut asks = HeartbeatAsks::default();
+        // A page that rests is left alone, and one that is gone isn't asked.
+        assert!(!asks.due(false, 0, 20_000));
+        assert!(!asks.due(true, -1, 20_000));
+        // An engine started: its page is asked at once, then twice a second.
+        assert!(asks.due(true, 0, 20_050));
+        assert!(!asks.due(true, 0, 20_100));
+        assert!(!asks.due(true, 0, 20_549));
+        assert!(asks.due(true, 0, 20_550));
+        // Its answer is enough for as long as it keeps the faster pace, and the
+        // engine is armed only on such an answer.
+        assert!(!asks.due(true, 20_560, 20_600));
+        assert!(!asks.due(true, 20_560, 20_560 + HEARTBEAT_MS + 100));
+        assert!(asks.due(true, 20_560, 20_560 + HEARTBEAT_MS * 2));
+        assert!(!shortcut_heartbeat_is_current(0, HEARTBEAT_AT_REST_MS / 2));
     }
 
     #[test]

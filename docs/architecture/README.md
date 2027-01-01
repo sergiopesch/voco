@@ -619,6 +619,14 @@ the listener then brings the X11 grab back. On Wayland, except for the snap's en
 shortcuts, a shortcut other than the three presets needs a desktop binding
 that runs `voco --toggle`.
 
+The window says that it takes the shortcut (`refresh_shortcut_heartbeat`), and
+VOCO arms the IBus engine, and lets a Chromium tab start a dictation, only
+within 3 seconds of that. It says so once a second while an engine or a
+Chromium tab is there or a Stop from one waits for it, and otherwise every 30
+seconds: VOCO's answer names the pause, and VOCO asks at once, then every half
+second until the window answers, when that changes. VOCO looks for an engine
+twice a second and asks an armed one for the shortcut 20 times a second.
+
 Where VOCO reads no keyboard and neither the companion nor the IBus engine
 takes the chord, pressing it does nothing. `shortcut_unreachable` in `lib.rs`
 tells that state, and setup's last screen and Settings then say the shortcut

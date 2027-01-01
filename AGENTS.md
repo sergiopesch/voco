@@ -1204,6 +1204,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   otherwise once a second, and the main-thread closure re-checks its inputs. It
   logs a failure once until it changes (`FallbackFailure`): another program that
   holds the shortcut on X11 fails every pass alike.
+- The page's shortcut heartbeat costs some 30 wake-ups, in both of WebKit's
+  processes and VOCO's. Once a second at rest it was most of what VOCO woke the
+  processor for, so `heartbeat_pace` names 30 s while nothing acts on it. Only
+  arming the IBus engine and admitting a Chromium start do, and both keep their
+  3 s. Whatever else comes to act on it belongs in the listener's `needed`, or it
+  sees a heartbeat half a minute old.
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
   with it and, on X11, registers VOCO's grab again before it returns; a poll
