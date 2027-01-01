@@ -1,5 +1,7 @@
 //! VOCO's strict snap, which can't use what confinement forbids: /dev/uinput,
 //! evdev, its IBus engine, systemd's user manager or the network (AGENTS.md).
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 /// Whether this process runs as VOCO's snap.
@@ -95,8 +97,8 @@ pub const REPLACED_DETAIL: &str = "VOCO was updated. Quit VOCO and open it again
 /// Whether snapd runs another revision of the snap than this process, as after
 /// an update that went in under a running VOCO. The snap's AppArmor profile then
 /// lets only the new revision change its own folders, so this process can still
-/// run and read but saves nothing: no setting, no checkpoint of a dictation and
-/// not the next typing permission GNOME hands out.
+/// run and read but saves nothing there: no setting and not the next typing
+/// permission GNOME hands out. Nor can it count on typing or copying any more.
 pub fn replaced() -> bool {
     is_snap()
         && std::env::var_os("SNAP")
@@ -110,6 +112,20 @@ fn another_is_current(snap: &std::path::Path) -> bool {
     std::fs::read_link(snap.with_file_name("current")).is_ok_and(|current| {
         current.file_name().is_some() && current.file_name() != snap.file_name()
     })
+}
+
+/// The snap's folder that every revision shares (`SNAP_USER_COMMON`), for the
+/// words of a dictation: a process that snapd updated the snap under can still
+/// write here, and the next VOCO finds them (`replaced`). None outside the snap.
+pub fn shared_folder() -> Option<PathBuf> {
+    shared_folder_for(is_snap(), std::env::var_os("SNAP_USER_COMMON"))
+}
+
+fn shared_folder_for(confined: bool, common: Option<OsString>) -> Option<PathBuf> {
+    common
+        .filter(|_| confined)
+        .map(PathBuf::from)
+        .filter(|folder| folder.is_absolute())
 }
 
 /// Until the store connects the snap's audio-record plug on its own, setup
@@ -426,6 +442,20 @@ mod tests {
         point("x1");
         assert!(another_is_current(&own));
         std::fs::remove_dir_all(&snaps).unwrap();
+    }
+
+    #[test]
+    fn only_the_snap_keeps_words_in_the_folder_its_revisions_share() {
+        let common = || Some(OsString::from("/home/u/snap/voco/common"));
+        assert_eq!(
+            shared_folder_for(true, common()),
+            Some("/home/u/snap/voco/common".into())
+        );
+        // Started from another snap's terminal, a package has that one's.
+        assert_eq!(shared_folder_for(false, common()), None);
+        for unusable in [None, Some(OsString::new()), Some("snap/voco".into())] {
+            assert_eq!(shared_folder_for(true, unusable), None);
+        }
     }
 
     #[test]

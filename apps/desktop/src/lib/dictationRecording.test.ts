@@ -813,12 +813,12 @@ it("ends a dictation the snap was updated under as done, and says to reopen VOCO
   await h.stopRecording();
   expect(h.current.current.phase).toBe("idle");
   expect(h.notify.mock.calls).toEqual([["VOCO was updated", "Quit VOCO and open it again."]]);
-  // Only the restarted VOCO can delete the checkpoint: this one tries once.
+  // The checkpoint is deleted, so the next start has none to try again.
   await h.startRecording();
   expect(journalDeletions()).toHaveLength(1);
 });
 
-it("says once to reopen an updated VOCO, however long the disk takes to refuse its checkpoint", async () => {
+it("says once to reopen an updated VOCO, however long the disk takes to delete its checkpoint", async () => {
   const h = harness();
   await journaledRecording(h, async () => ({ undelivered: "" }));
   const answer = ipc.getMockImplementation()!;
@@ -1243,6 +1243,58 @@ it.each(["unread", "shell"])("says only that it copied the words where they firs
   await h.stopRecording();
   expect(h.copy).toHaveBeenCalledExactlyOnceWith("Nobody took this.", expect.any(String));
   expect(h.notify.mock.calls.map(([title]) => title)).toEqual(["Dictation copied to clipboard"]);
+});
+
+// A live dictation whose pastes all fail once the snap was updated under VOCO:
+// it hears `heard`, and `last` as the microphone closes.
+async function updatedUnder(h: ReturnType<typeof harness>, failure: object, heard: string, last: string) {
+  h.env.captureSelectionRef.current = () => ({ backend: "native", selectionToken: "fixture-source" });
+  vi.mocked(h.env.beginNativeCapture).mockResolvedValue({
+    descriptor: {}, cancel: vi.fn(async () => {}), startDelivery: vi.fn(),
+  } as unknown as NativeCaptureSession);
+  vi.mocked(h.env.enqueueDesktopPhrase).mockImplementation(() => h.env.dictationStreamRef.current!.enqueue!());
+  ipc.mockReset().mockImplementation(async (command: string, args?: { request?: { op?: string } }) => {
+    if (failing.has(command)) throw new Error("read-only filesystem");
+    if (command === "get_crash_journal_epoch") return 1;
+    if (command === "finish_crash_journal") return true;
+    const op = args?.request?.op;
+    if (command === "speech_stream") return { ...args?.request, mode: "append-only", text: op === "push" ? heard : op === "finish" ? last : null };
+  });
+  vi.mocked(h.env.pasteDesktopText).mockRejectedValue({ message: "Pasting on Wayland requires: xclip.", clipboardChanged: false, updated: true, ...failure });
+  await h.startRecording();
+  h.env.dictationStreamRef.current!.pushAudio!(new Float32Array(1600), 16000);
+}
+
+it.each(["no-mutation", "uncertain"])("stops listening and keeps every word in Review once the snap was updated under it: %s", async (outcome) => {
+  // VOCO went on listening in silence, and each word up to the person's own
+  // Stop was neither typed nor copied nor saved.
+  const h = harness();
+  h.copy.mockRejectedValue(new Error("Copying dictation requires xclip."));
+  await updatedUnder(h, { outcome }, "These words came after", "These words came after the update.");
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"), 3000);
+  expect(h.env.teardownAudioGraph).toHaveBeenCalledOnce();
+  expect(journalCalls("keep_crash_journal")).toHaveLength(1);
+  expect(ipc).toHaveBeenCalledWith("update_crash_journal", expect.objectContaining({ text: "These words came after the update." }));
+  expect(h.notify.mock.calls).toEqual([["VOCO was updated",
+    "It stopped listening and kept your words. Quit VOCO, open it again and choose Review to copy them."]]);
+});
+
+it("copies the words after an update of the snap where Review can't keep them", async () => {
+  const h = harness();
+  failing.add("keep_crash_journal");
+  await updatedUnder(h, { outcome: "no-mutation" }, "These words came after", "These words came after the update.");
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"), 3000);
+  expect(h.copy).toHaveBeenCalledExactlyOnceWith("These words came after the update.", expect.any(String));
+  expect(h.notify.mock.calls.map(([title]) => title)).toEqual(["Dictation copied to clipboard", "VOCO was updated"]);
+});
+
+it("says that an updated VOCO stopped listening also where its words still went out", async () => {
+  const h = harness();
+  await updatedUnder(h, { outcome: "no-mutation" }, "These words came after", "These words came after.");
+  await vi.waitFor(() => expect(h.env.pasteDesktopText).toHaveBeenCalled());
+  vi.mocked(h.env.pasteDesktopText).mockResolvedValue({ outcome: "dispatched" } as never);
+  await vi.waitFor(() => expect(h.current.current.phase).toBe("idle"), 3000);
+  expect(h.notify.mock.calls).toEqual([["VOCO was updated", "It stopped listening. Quit VOCO and open it again."]]);
 });
 
 it("copies the words that wait for an app when the microphone fails, or keeps them in Review", async () => {

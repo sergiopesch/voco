@@ -97,7 +97,14 @@ pub fn correlated_desktop_paste(
     correlation: Option<&PasteCorrelation>,
 ) -> Result<InsertionResult, InsertionError> {
     let started = Instant::now();
-    let result = paste(text, correlation.map(|paste| paste.session.as_str()));
+    let dictation = correlation.map(|paste| paste.session.as_str());
+    let result = paste(text, dictation).map_err(|error| {
+        log_failed_paste(crate::confinement::is_snap(), dictation, &error.message);
+        InsertionError {
+            updated: crate::confinement::replaced(),
+            ..error
+        }
+    });
     if let Some(correlation) = correlation.filter(|_| crate::performance::enabled()) {
         let mut record = serde_json::json!({"event":"native_dispatch", "session":correlation.session,
             "dictation_session_id":correlation.dictation_session_id,
@@ -132,6 +139,25 @@ pub fn correlated_desktop_paste(
     result
 }
 
+/// The dictation whose failed paste the log last named, and the reason.
+static LOGGED_FAILURE: Mutex<(String, String)> = Mutex::new((String::new(), String::new()));
+
+/// A paste that fails with nothing typed is tried again in silence, and what a
+/// snap may do can change under it. So the snap's log names the reason, which
+/// never holds dictated words: once for each dictation, or as the reason changes.
+fn log_failed_paste(confined: bool, dictation: Option<&str>, reason: &str) -> bool {
+    let failure = (dictation.unwrap_or_default().to_owned(), reason.to_owned());
+    let mut logged = LOGGED_FAILURE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !confined || *logged == failure {
+        return false;
+    }
+    log::warn!("A paste failed: {reason}");
+    *logged = failure;
+    true
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeliveryOutcome {
@@ -150,6 +176,10 @@ pub struct InsertionError {
     /// pending, as after a wait for a modifier.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held_back: Option<HeldBack>,
+    /// snapd updated the snap under this process (confinement::replaced): no
+    /// later paste is likely to work either.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub updated: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -172,6 +202,7 @@ impl InsertionError {
             message: message.into(),
             clipboard_changed: false,
             held_back: None,
+            updated: false,
         }
     }
 
@@ -181,6 +212,7 @@ impl InsertionError {
             message: message.into(),
             clipboard_changed: false,
             held_back: None,
+            updated: false,
         }
     }
 
@@ -190,6 +222,7 @@ impl InsertionError {
             message: message.into(),
             clipboard_changed: false,
             held_back: None,
+            updated: false,
         }
     }
 }
@@ -1870,6 +1903,7 @@ fn owner_error(error: OwnerError, primary_changed: bool) -> InsertionError {
             ),
             clipboard_changed: true,
             held_back: None,
+            updated: false,
         },
     }
 }
@@ -2224,6 +2258,21 @@ mod tests {
             copy_arguments("wl-copy", true),
             &["--primary", "--type", TEXT_MIME]
         );
+    }
+
+    #[test]
+    fn the_snaps_log_names_why_a_paste_failed_once_for_each_dictation() {
+        let logged = |dictation, reason| log_failed_paste(true, Some(dictation), reason);
+        assert!(logged("first", "Release the keyboard modifiers."));
+        assert!(!logged("first", "Release the keyboard modifiers."));
+        assert!(logged("first", "Pasting on Wayland requires: xclip."));
+        assert!(!logged("first", "Pasting on Wayland requires: xclip."));
+        assert!(logged("second", "Pasting on Wayland requires: xclip."));
+        assert!(!log_failed_paste(
+            false,
+            None,
+            "A package's log is as it was."
+        ));
     }
 
     #[test]

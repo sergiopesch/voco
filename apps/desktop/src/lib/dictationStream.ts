@@ -5,8 +5,9 @@ import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
 /** "unread" is a deferral because no app has read the paste before, "shell" one
- * because GNOME Shell itself has the keyboard, for a menu or the like. */
-export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "loading";
+ * because GNOME Shell itself has the keyboard, for a menu or the like. "updated"
+ * comes before a failed paste's own event: the snap was updated under VOCO. */
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "updated" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -423,6 +424,7 @@ export class DictationStream {
         this.quality("delivery_failed", { delivery_seq: this.activeDeliverySeq, outcome });
         const heldBack = outcome === "no-mutation" ? (error as Partial<InsertionError>).heldBack : undefined;
         this.waitsFor = heldBack === "unread" || heldBack === "shell" ? heldBack : null;
+        if ((error as Partial<InsertionError> | null)?.updated) this.onPreview("updated");
         if (outcome === "no-mutation") {
           // Nothing was typed, so the whole suffix stays pending for the next
           // hypothesis or Stop. Text that may have been typed is never replayed.

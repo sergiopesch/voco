@@ -161,6 +161,8 @@ export interface InsertionError {
   /** Why VOCO sent no keys though it could have; "unread" while no app has
    * read the paste before, "shell" while GNOME Shell has the keyboard. */
   heldBack?: "keyboard" | "replaced" | "unread" | "shell";
+  /** The snap was updated under this VOCO, and only a restart helps. */
+  updated?: boolean;
 }
 
 export interface DesktopPasteMetrics {

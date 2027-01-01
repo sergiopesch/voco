@@ -1259,6 +1259,7 @@ async fn paste_desktop_text(
         message: "Input task interrupted; review retained text before retrying.".into(),
         clipboard_changed: true,
         held_back: None,
+        updated: false,
     })?
 }
 
@@ -1279,6 +1280,7 @@ async fn copy_desktop_text(
         message: "Copy task interrupted; check the clipboard before pasting.".into(),
         clipboard_changed: true,
         held_back: None,
+        updated: false,
     })?
 }
 
@@ -3475,7 +3477,13 @@ pub fn run() -> Result<(), String> {
     // After all that can end the start: what it moves to Review, only a start
     // that goes on can say. Recovery is optional: an unusable journal must not
     // block dictation.
-    if let Err(error) = crash_recovery::initialize(&xdg_state_home()) {
+    let state_home = xdg_state_home();
+    let journal = match confinement::shared_folder() {
+        // A VOCO before this one kept it in its own revision's folder.
+        Some(shared) => crash_recovery::initialize(&shared, Some(&state_home)),
+        None => crash_recovery::initialize(&state_home, None),
+    };
+    if let Err(error) = journal {
         warn!("Crash recovery is unavailable: {error}");
     }
 
@@ -3861,7 +3869,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let root = std::env::temp_dir().join(format!("voco-closed-window-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        crash_recovery::initialize(&root).unwrap();
+        crash_recovery::initialize(&root, None).unwrap();
         assert!(!window_closed_notice().contains("Review"));
         block_on(crash_recovery::begin_crash_journal(ID.into(), 0)).unwrap();
         let heard = crash_recovery::update_crash_journal(ID.into(), 0, 1, "Not typed yet".into());

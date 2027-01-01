@@ -35,6 +35,8 @@ pub struct Entry {
 
 struct State {
     root: Option<PathBuf>,
+    /// Where a VOCO before this one kept its journal, if somewhere else.
+    earlier: Option<PathBuf>,
     journal: Option<Journal>,
     epoch: u64,
     closed: bool,
@@ -191,6 +193,29 @@ impl Journal {
             }
         }
         self.remove(ACTIVE)
+    }
+
+    /// Moves what an earlier VOCO left in `root` here: its Review, and a
+    /// dictation it didn't end. Its files go only once the text is safe.
+    fn adopt(&mut self, root: &Path) -> Result<(), String> {
+        // Not made where no VOCO kept a journal. Opening it checks it.
+        if !root.join("voco/crash-recovery").exists() {
+            return Ok(());
+        }
+        let earlier = Self::open(root)?;
+        let mut recovered = self.recovered.clone();
+        for entry in &earlier.recovered {
+            if !recovered.iter().any(|known| known.id == entry.id) {
+                recovered.push(entry.clone());
+            }
+        }
+        recovered.truncate(MAX_RECOVERIES);
+        if recovered.len() > self.recovered.len() {
+            self.save(RECOVERED, &recovered)?;
+            self.recovered = recovered;
+            self.unannounced |= earlier.unannounced;
+        }
+        earlier.remove(RECOVERED)
     }
 
     /// Opens a file we own for reading and tightens a loose mode. Anything else
@@ -383,6 +408,7 @@ impl State {
     const fn new() -> Self {
         Self {
             root: None,
+            earlier: None,
             journal: None,
             epoch: 0,
             closed: false,
@@ -396,11 +422,17 @@ impl State {
         let journal = match self.journal.take() {
             Some(journal) => journal,
             None if self.closed => return Err("VOCO is ending".into()),
-            None => Journal::open(
-                self.root
-                    .as_deref()
-                    .ok_or("Crash recovery is not initialized")?,
-            )?,
+            None => {
+                let mut journal = Journal::open(
+                    self.root
+                        .as_deref()
+                        .ok_or("Crash recovery is not initialized")?,
+                )?;
+                if let Some(Err(error)) = self.earlier.as_deref().map(|root| journal.adopt(root)) {
+                    log::warn!("Review couldn't take over what an earlier VOCO kept: {error}");
+                }
+                journal
+            }
         };
         Ok(self.journal.insert(journal))
     }
@@ -413,8 +445,9 @@ impl State {
         self.journal()
     }
 
-    fn initialize(&mut self, root: &Path) -> Result<(), String> {
+    fn initialize(&mut self, root: &Path, earlier: Option<&Path>) -> Result<(), String> {
         self.root = Some(root.into());
+        self.earlier = earlier.map(Into::into);
         self.journal()?;
         Ok(())
     }
@@ -496,8 +529,10 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub fn initialize(root: &Path) -> Result<(), String> {
-    state().initialize(root)
+/// Opens the journal in `root`. `earlier` is where a VOCO before this one kept
+/// it instead, whose text moves here.
+pub fn initialize(root: &Path, earlier: Option<&Path>) -> Result<(), String> {
+    state().initialize(root, earlier)
 }
 
 /// Whether a dictation has moved to Review and the person hasn't been told: once
@@ -576,19 +611,16 @@ pub async fn update_crash_journal(
 ) -> Result<(), String> {
     off_the_runtime(move || state().current(epoch)?.update(&id, sequence, text)).await
 }
+/// Deletes the checkpoint of a dictation that is over, and answers whether snapd
+/// has updated the snap under this process, which the person then reads.
 #[tauri::command]
 pub async fn finish_crash_journal(id: String, epoch: u64) -> Result<bool, String> {
-    off_the_runtime(move || finished(state().finish(&id, epoch), crate::confinement::replaced))
-        .await
-}
-
-/// Whether the checkpoint stays because snapd updated the snap under this
-/// process, which may no longer delete it, now or before the next recording.
-fn finished(result: Result<(), String>, replaced: impl FnOnce() -> bool) -> Result<bool, String> {
-    match result {
-        Err(_) if replaced() => Ok(true),
-        result => result.map(|()| false),
-    }
+    off_the_runtime(move || {
+        state()
+            .finish(&id, epoch)
+            .map(|()| crate::confinement::replaced())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -616,7 +648,7 @@ mod tests {
     }
     fn opened(root: &Path) -> State {
         let mut state = State::new();
-        state.initialize(root).unwrap();
+        state.initialize(root, None).unwrap();
         state
     }
     #[test]
@@ -656,12 +688,88 @@ mod tests {
         }
     }
     #[test]
-    fn an_updated_snap_leaves_its_checkpoint_to_the_restart() {
-        let refused = || Err("Cannot remove recovery file".to_string());
-        // Another failure is retried before the next recording.
-        assert!(finished(refused(), || false).is_err());
-        assert_eq!(finished(refused(), || true), Ok(true));
-        assert_eq!(finished(Ok(()), || panic!("asked snapd")), Ok(false));
+    fn an_updated_snap_keeps_the_words_of_its_last_dictation() {
+        // snapd's folders of the two revisions and the one they share. Once it
+        // has put 18 in, 17's process can't change `17` any more.
+        let snap = root();
+        let [old, new, shared] = ["17", "18", "common"].map(|folder| snap.join(folder));
+        let mut running = State::new();
+        running.initialize(&shared, Some(&old)).unwrap();
+        running.current(0).unwrap().begin(ID.into()).unwrap();
+        // Recursive, so nothing of VOCO's was there, and nothing can be made.
+        let _ = fs::remove_dir_all(&old);
+        fs::write(&old, "").unwrap();
+        let journal = running.current(0).unwrap();
+        journal.update(ID, 1, "After the update".into()).unwrap();
+        journal.keep(ID).unwrap();
+        journal.begin(OTHER.into()).unwrap();
+        journal.update(OTHER, 1, "Typed".into()).unwrap();
+        journal.finish(OTHER).unwrap();
+        drop(running);
+        let mut reopened = State::new();
+        reopened.initialize(&shared, Some(&new)).unwrap();
+        // The old process said so itself.
+        assert!(!reopened.take_unannounced());
+        let kept = &reopened.journal().unwrap().recovered;
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].text, "After the update");
+        assert!(!new.exists(), "made an empty journal");
+        fs::remove_dir_all(snap).unwrap();
+    }
+
+    #[test]
+    fn review_takes_over_what_an_earlier_voco_kept_elsewhere() {
+        let (earlier, root) = (root(), root());
+        let files = earlier.join("voco/crash-recovery");
+        let mut journal = Journal::open(&earlier).unwrap();
+        journal.begin(OTHER.into()).unwrap();
+        journal.update(OTHER, 1, "In Review".into()).unwrap();
+        journal.keep(OTHER).unwrap();
+        journal.begin(ID.into()).unwrap();
+        journal.update(ID, 1, "Cut short".into()).unwrap();
+        drop(journal);
+        let texts = |state: &mut State| {
+            let recovered = &state.journal().unwrap().recovered;
+            recovered.iter().map(|e| e.text.clone()).collect::<Vec<_>>()
+        };
+        // On a full disk the text stays where it is, for the next start.
+        let full = root.join("voco/crash-recovery/pending.tmp/full");
+        fs::create_dir_all(&full).unwrap();
+        let mut state = State::new();
+        state.initialize(&root, Some(&earlier)).unwrap();
+        assert!(texts(&mut state).is_empty());
+        assert!(!state.take_unannounced());
+        assert!(files.join("recovered.json").exists());
+        fs::remove_dir_all(full.parent().unwrap()).unwrap();
+        // The last start moved the unfinished one to the earlier Review, so only
+        // one that finds it unfinished can say so.
+        let mut journal = Journal::open(&earlier).unwrap();
+        journal
+            .begin("33333333-3333-3333-3333-333333333333".into())
+            .unwrap();
+        journal
+            .update("33333333-3333-3333-3333-333333333333", 1, "Newest".into())
+            .unwrap();
+        drop(journal);
+        let mut state = State::new();
+        state.initialize(&root, Some(&earlier)).unwrap();
+        assert_eq!(texts(&mut state), ["Newest", "Cut short", "In Review"]);
+        assert!(state.take_unannounced());
+        for file in ["active.json", "recovered.json", "pending.tmp"] {
+            assert!(!files.join(file).exists(), "{file} stayed");
+        }
+        let kept = root.join("voco/crash-recovery/recovered.json");
+        assert_eq!(fs::metadata(kept).unwrap().mode() & 0o777, 0o600);
+        // Discarded, it doesn't come back.
+        for id in [ID, OTHER, "33333333-3333-3333-3333-333333333333"] {
+            state.journal().unwrap().dismiss(id).unwrap();
+        }
+        let mut state = State::new();
+        state.initialize(&root, Some(&earlier)).unwrap();
+        assert!(texts(&mut state).is_empty());
+        assert!(!state.take_unannounced());
+        fs::remove_dir_all(root).unwrap();
+        fs::remove_dir_all(earlier).unwrap();
     }
 
     #[test]
@@ -767,7 +875,7 @@ mod tests {
         // goes on beside the exit until the process ends.
         let mut state = State::new();
         state.close();
-        assert!(state.initialize(&root).is_err());
+        assert!(state.initialize(&root, None).is_err());
         assert!(!state.take_unannounced());
         let mut state = opened(&root);
         assert!(state.take_unannounced(), "nobody was told of the dictation");
@@ -809,7 +917,7 @@ mod tests {
         fs::rename(&directory, root.join("elsewhere")).unwrap();
         fs::write(&directory, b"").unwrap();
         let mut state = State::new();
-        assert!(state.initialize(&root).is_err());
+        assert!(state.initialize(&root, None).is_err());
         assert!(!state.take_unannounced());
         fs::remove_file(&directory).unwrap();
         fs::rename(root.join("elsewhere"), &directory).unwrap();
@@ -1182,7 +1290,7 @@ mod tests {
         let root = root();
         fs::write(root.join("voco"), b"").unwrap();
         let mut state = State::new();
-        assert!(state.initialize(&root).is_err());
+        assert!(state.initialize(&root, None).is_err());
         state.renderer_restarted(2).unwrap();
         state.finish(ID, 2).unwrap();
         fs::remove_file(root.join("voco")).unwrap();
