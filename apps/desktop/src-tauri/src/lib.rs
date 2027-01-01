@@ -61,6 +61,8 @@ mod virtual_keyboard;
 #[cfg(target_os = "linux")]
 mod wayland_keyboard;
 #[cfg(target_os = "linux")]
+mod wayland_selection;
+#[cfg(target_os = "linux")]
 mod wayland_wire;
 mod window_data;
 #[cfg(target_os = "linux")]
@@ -634,12 +636,21 @@ fn wayland_preset(session_is_wayland: bool, hotkey: &str) -> Option<Preset> {
 }
 
 fn validate_dictation_hotkey(hotkey: &str) -> Result<(), String> {
-    // The parser reads a key by its capital, and that of ı names the i key.
-    if hotkey.contains('ı') {
-        return Err(
-            "VOCO can't use the ı key in a shortcut, because its capital, I, names the i key. Choose another key."
-                .to_string(),
-        );
+    // The Turkish letters: the parser would take ı, whose capital is I, for
+    // the i key, and refuse İ without a reason.
+    let key = hotkey.rsplit('+').next().unwrap_or_default().trim();
+    if matches!(key, "ı" | "İ") {
+        return Err(format!(
+            "VOCO can't tell {key} from I in a shortcut. Choose another key."
+        ));
+    }
+    // Nor can any other character no US keyboard types be a key, nor the second
+    // decimal key of a Brazilian number pad. The parser's own message sends the
+    // person to its developers.
+    if key.chars().count() == 1 && !key.is_ascii() || key == "NumpadComma" {
+        return Err(format!(
+            "VOCO can't use {key} in a shortcut. Choose another key."
+        ));
     }
     // The parser's own errors ask people to report the key to its project.
     let shortcut = hotkey
@@ -1015,8 +1026,9 @@ fn open_external_url(url: String) -> Result<(), String> {
 
 /// Help's Report a problem: VOCO's bug form in the person's browser, with the
 /// version, the package and the desktop filled in (problem_report.rs). The
-/// address is built here, never taken from the window.
-#[tauri::command]
+/// address is built here, never taken from the window. Off the GTK main thread,
+/// as naming the package can ask two package databases.
+#[tauri::command(async)]
 fn open_problem_report() -> Result<(), String> {
     let url = problem_report::url_for_this_installation(&current_desktop(), trace_session_label());
     process_runner::spawn_desktop_launcher(process_runner::command("xdg-open").arg(&url))
@@ -1351,7 +1363,7 @@ fn shortcut_runtime_status(
     panel_reserved: bool,
 ) -> shortcut_readiness::Status {
     // Before the config lock, both: a companion check that isn't cached asks
-    // GNOME, and the tray's host is asked over the session bus.
+    // GNOME, and whether tray icons show is asked over the session bus and in X.
     let desktop_binding = desktop_binding();
     let tray_start = tray_starts_dictation();
     let unknown = || shortcut_readiness::Status {
@@ -2752,6 +2764,7 @@ fn install_socket_cleanup_signal_handler() {
             x11_keyboard::end();
             native_capture_commands::shutdown();
             cleanup_socket_files();
+            insertion::hand_over_copy();
             #[cfg(target_os = "linux")]
             confinement::end_clipboard_helpers();
             std::process::exit(128 + received_signal);
@@ -3280,15 +3293,21 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
 /// Neither the companion nor a tray shows VOCO in the top bar.
 #[cfg(target_os = "linux")]
 fn top_bar_is_empty() -> bool {
-    !panel::is_attached() && status_notifier_host_present() == Some(false)
+    !panel::is_attached() && tray_shown() == Some(false)
 }
 
 #[cfg(target_os = "linux")]
 fn tray_starts_dictation() -> bool {
-    shortcut_readiness::tray_starts(
-        panel::is_attached(),
-        login_start::compositor(),
-        status_notifier_host_present,
+    shortcut_readiness::tray_starts(panel::is_attached(), login_start::compositor(), tray_shown)
+}
+
+/// Whether the desktop shows tray icons; None when unknown.
+#[cfg(target_os = "linux")]
+fn tray_shown() -> Option<bool> {
+    shortcut_readiness::tray_shown(
+        status_notifier_host_present(),
+        is_wayland_session(),
+        x11_keyboard::shows_tray_icons,
     )
 }
 
@@ -3297,10 +3316,10 @@ fn tray_starts_dictation() -> bool {
     true
 }
 
-/// Without the companion or a StatusNotifier host, which stock Debian and
-/// Fedora GNOME both lack, VOCO has nothing in the top bar. After the panel's
-/// usual attach time, say so once and how to add one, unless setup's last
-/// screen has just said it.
+/// Without the companion or anything that shows tray icons, which stock Debian
+/// and Fedora GNOME both lack, VOCO has nothing in the top bar. After the
+/// panel's usual attach time, say so once and how to add one, unless setup's
+/// last screen has just said it.
 #[cfg(target_os = "linux")]
 fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -3324,8 +3343,17 @@ fn notify_missing_top_bar_presence(app: tauri::AppHandle) {
 }
 
 /// Whether a tray host owns the StatusNotifierWatcher name; None when unknown.
+/// A watcher can own it while nothing draws its icons, and its property
+/// `IsStatusNotifierHostRegistered` doesn't tell: KDE's watcher and Ubuntu's
+/// AppIndicator extension always answer yes.
 #[cfg(target_os = "linux")]
 fn status_notifier_host_present() -> Option<bool> {
+    session_bus_name_owned("org.kde.StatusNotifierWatcher")
+}
+
+/// Whether a program has `name` on the session bus; None when unknown.
+#[cfg(target_os = "linux")]
+pub(crate) fn session_bus_name_owned(name: &str) -> Option<bool> {
     use glib::variant::ToVariant;
     use webkit2gtk::gio;
     let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok()?;
@@ -3334,7 +3362,7 @@ fn status_notifier_host_present() -> Option<bool> {
         "/org/freedesktop/DBus",
         "org.freedesktop.DBus",
         "NameHasOwner",
-        Some(&("org.kde.StatusNotifierWatcher",).to_variant()),
+        Some(&(name,).to_variant()),
         None,
         gio::DBusCallFlags::NONE,
         500,
@@ -3770,7 +3798,10 @@ pub fn run() -> Result<(), String> {
                     });
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
-                confinement::end_clipboard_helpers();
+                {
+                    insertion::hand_over_copy();
+                    confinement::end_clipboard_helpers();
+                }
             }
         });
 
@@ -3844,6 +3875,47 @@ mod tests {
             take_pending_toggle(&pending, false).as_deref(),
             Some("socket")
         );
+    }
+
+    /// The tray of a bar that shows X11 icons only, such as i3's: it owns the
+    /// screen's tray selection as long as this connection lasts.
+    #[cfg(target_os = "linux")]
+    fn x11_tray() -> x11rb::rust_connection::RustConnection {
+        use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
+        let (bar, screen) = x11rb::connect(None).expect("the private X server");
+        let window = bar.setup().roots[screen].root;
+        let name = bar.intern_atom(false, b"_NET_SYSTEM_TRAY_S0").unwrap();
+        let selection = name.reply().unwrap().atom;
+        bar.set_selection_owner(window, selection, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        bar
+    }
+
+    /// The real server, and a session bus without a StatusNotifier host. Run
+    /// by the X11 application delivery suite.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "Needs a private X server and session bus without a tray"]
+    fn on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons() {
+        assert_eq!(status_notifier_host_present(), Some(false));
+        assert!(!tray_starts_dictation(), "no icon has a menu to open");
+        assert!(top_bar_is_empty(), "nothing shows VOCO's icon");
+        let _bar = x11_tray();
+        assert!(tray_starts_dictation(), "the X11 icon has the menu");
+        assert!(!top_bar_is_empty(), "the X11 icon is there");
+    }
+
+    #[test]
+    fn a_voco_that_must_be_quit_names_a_way_without_a_menu() {
+        // GNOME on Debian 13 and Fedora 44 shows no tray icons.
+        for text in [window_closed_notice(), activation::UNANSWERED] {
+            assert!(
+                text.contains("or sign out and back in, then open it again"),
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -4334,6 +4406,28 @@ mod tests {
                 "unsafe hotkey was not rejected: {hotkey}"
             );
         }
+    }
+
+    #[test]
+    fn a_letter_no_us_keyboard_types_is_refused_as_the_key_alone() {
+        for hotkey in ["Ctrl+Alt+ı", "ctrl + alt + ı ", "Ctrl+Shift+İ"] {
+            assert!(
+                validate_dictation_hotkey(hotkey)
+                    .unwrap_err()
+                    .contains("from I in a shortcut"),
+                "{hotkey}"
+            );
+        }
+        for hotkey in ["Ctrl+Alt+é", "Ctrl+Alt+ß", "Ctrl+Alt+Ч", "Ctrl+NumpadComma"] {
+            let key = hotkey.rsplit('+').next().unwrap();
+            assert_eq!(
+                validate_dictation_hotkey(hotkey).unwrap_err(),
+                format!("VOCO can't use {key} in a shortcut. Choose another key.")
+            );
+        }
+        // Typed on a Turkish keyboard, a modifier's name may have ı too.
+        assert!(validate_dictation_hotkey("Alt+Shıft+D").is_ok());
+        assert!(validate_dictation_hotkey("Ctrl+Alt+I").is_ok());
     }
 
     #[test]

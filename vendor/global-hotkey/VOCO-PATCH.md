@@ -17,11 +17,12 @@ with `libc::poll`; idle operation has no periodic wakeup. Command senders queue
 before signaling, and the actor rechecks the queue after draining bounded wake
 bytes. A full signal buffer is already readable. Buffered x11rb events are drained
 before any fd wait; X events therefore do not wait for a 50 ms timer. The actor
-schedules a wait deadline only while a hotkey waits for a key another client
-holds (below), and fd error/hangup closes the actor. The direct libc
+sets a wait deadline only while a hotkey waits for a key another client holds, and
+while a key is down whose release the server won't report (both below), and fd
+error/hangup closes the actor. The direct libc
 dependency is pinned to the application's existing locked 0.2.183, with no library
-version upgrade. The direct log dependency, the application's own, reports such a
-hotkey.
+version upgrade. The direct log dependency, the application's own, reports a hotkey
+that waits.
 
 Event draining is bounded so a continuous backlog cannot starve command handling
 indefinitely. Registration/unregistration propagate actor send or reply-channel
@@ -41,22 +42,47 @@ Mutter grabs Super for the overview, replays the keys pressed under it, and the 
 server delivers a replayed key ignoring passive grabs on the grab's own window
 and its ancestors, which is the root: a Super chord grabbed only there never
 fires. The actor selects SubstructureNotify on the root, grabs on a window that
-becomes a child of the root, and ungrabs on one that leaves it for a frame,
-whose own grab covers it. Only the root grab decides whether a registration
+becomes a child of the root, and gives up all its grabs on one that leaves it for
+a frame, whose own grab covers it. Only the root grab decides whether a registration
 succeeded; errors from the other windows are ignored, since a window can vanish
 and another client may hold the same grab on it. Unregistering removes the
 grabs from the root and from its children.
 
+The server ends a grab when its window is unmapped or destroyed, and then the
+hotkey's release reaches nobody: the press was lost, and the next one was taken
+for its release. Each hotkey therefore remembers the window its press came
+through (`Held`). When that window goes, the actor asks the server every 20 ms
+whether the key is still down, and reports the release once it is up. A key that
+repeats meanwhile through another window's grab is no second press.
+
 Upstream grabs the lowest keycode that has the hotkey's symbol in any layout of
 the keymap and at any level, and refuses a hotkey no layout has. `layout.rs`
 reads the keymap and the layout in use through XKB instead. It takes the key that
-types the symbol in that layout, the one that needs the fewest modifiers where
-several do, then the first other layout that has it, and for a letter or digit
-that none has, its place on a US keyboard. A letter is the key that types it
-without Shift, since a Turkish keyboard has the capital I on its ı key, not its i
-key, where upstream looks for the capital on any level. A digit counts with Shift,
-as on a French keyboard, but not with AltGr. In a layout a key lacks, one of its
-own answers, as XKB's group info for the key says.
+types the symbol in that layout, then in the first other layout that has it, and
+for a letter or digit that none has, its place on a US keyboard. In a layout a key
+lacks, one of its own answers, as XKB's group info for the key says. Which key of a
+layout that is depends on the symbol:
+
+- A letter is the key that types it with the hotkey's own Shift, the small letter
+  without and the capital with it, and never with AltGr. Upstream looks for the
+  capital on any level: a Turkish keyboard has i on one key and I on another, its
+  ı key, and Mongolian an X on AltGr with the minus sign.
+- A digit is the key in its place on a US keyboard where that has it at all, with
+  AltGr too, as in Czech's Russian layout: the application's Settings names the key
+  by it. Else it is the key that types it alone or with Shift, never with AltGr, as
+  some Hungarian keyboards have 0.
+- A number pad key is the key at that place, since Num Lock and the layout change
+  what it types: a German decimal key types a comma, and Arabic has its own digits
+  there.
+- Any other symbol is the key that types it with the fewest modifiers: a UK
+  keyboard has [ on its 8 key too, with AltGr, and Neo the arrows on letter keys.
+  For a hotkey with Shift, a key that types it alone and one that types it with
+  Shift count alike, and the lowest is taken. Without Shift a Russian / is the key
+  beside the left Shift, and not the backslash key, which types it with Shift.
+
+A hotkey with Shift beside the same one without it is that one's key
+(`typed_keysym`): VOCO adds it during a dictation, for a press that lands while it
+holds Shift itself.
 
 A grab names a key by its number, and upstream finds that number once, as it
 registers a hotkey, and again to unregister it: with Dvorak set after
@@ -66,7 +92,8 @@ XKB's events for a new or changed keymap and for the layout in use, since a clie
 that uses XKB gets no core MappingNotify, and after each burst of them moves each
 hotkey, with its grabs on the root and on its children, to the key that types it
 then (`follow_layout`). It moves one only once it has the root grab on the new key.
-Where another client holds that key, the hotkey stays on its old one, a warning is
+Where another client holds that key, as a desktop can for a moment while it moves
+its own shortcuts on the same events, the hotkey stays on its old one, a warning is
 logged, and the actor asks again after 250 ms, then twice as long after each
 refusal, up to a minute. A hotkey held down through a move is reported released.
 The actor sends the grabs it moved, or made on a new window, before it waits for
@@ -80,10 +107,14 @@ application's own XTEST keys would move each hotkey away and back.
 Unregistering removes a hotkey from the key it is on, found by its id, so none
 stays grabbed after the layout changed.
 
-Two keys have their own X keysyms: upstream looks `Quote` up as a curly quotation
-mark, which keyboards don't have, and `NumLock` as F1.
+Two names in the table of keys (`keycode_to_x11_keysym`) are not upstream's:
+`Quote` is the apostrophe, where upstream has a curly quotation mark no US keyboard
+types, and `NumLock` is Num Lock, where upstream has F1. Two more, `NumpadEnter`
+and `NumpadEqual`, upstream lacks.
 
-Tests live beside the new modules and in the X11 actor. The application's
+Tests live beside the new modules and in the X11 actor.
+`scripts/test-shortcut-actor.py` runs them, since Cargo refuses to from the
+application. The application's
 full-application `super-key` case runs the top-level grabs against a stand-in
 that keeps Super as Mutter does, and its `layout-change` case changes and
 switches the layout under a registered shortcut. Its X11 delivery suite runs the

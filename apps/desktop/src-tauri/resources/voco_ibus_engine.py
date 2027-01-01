@@ -140,6 +140,14 @@ US_KEYCODES = {
     for first, row in ((2, "1234567890"), (16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm"))
     for code, character in enumerate(row, first)
 }
+# The number pad's keysyms by evdev code. Settings names those keys by where
+# they are: Num Lock, Shift and the layout change what they type. Each keysym
+# is its character's code plus 0xff80.
+NUMBER_PAD_KEYVALS = {
+    code: 0xFF80 + ord(character)
+    for first, row in ((55, "*"), (71, "789-456+1230."), (96, "\r"), (98, "/"), (117, "="))
+    for code, character in enumerate(row, first)
+}
 SENSITIVE_INPUT_HINT_MASK = int(IBus.InputHints.PRIVATE) | int(
     getattr(IBus.InputHints, "HIDDEN_TEXT", 0)
 )
@@ -208,6 +216,7 @@ class VocoCoordinator:
     def consume_shortcut(
         self, engine: "VocoEngine", keyval: int, state: int, keycode: int = 0
     ) -> bool:
+        keyval = NUMBER_PAD_KEYVALS.get(keycode, keyval)
         key = int(IBus.keyval_to_lower(keyval))
         if int(state) & int(IBus.ModifierType.RELEASE_MASK):
             if key in self.consumed_shortcut_keys:

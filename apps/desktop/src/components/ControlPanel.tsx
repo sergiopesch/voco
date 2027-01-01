@@ -136,17 +136,21 @@ const US_SHIFTED_CODES: Record<string, string> = {
  * accept or reject: another layout's symbol position could bind a different key. */
 function shortcutKey(event: ShortcutKeyEvent): string {
   const { key, code } = event;
+  // A number pad key types what a main key does, or with Num Lock off has its
+  // name, but the desktop tells the two apart: 7 there is Numpad7.
+  if (code.startsWith("Numpad")) return code;
   if (key === " ") return "Space";
   if (key.length !== 1) return key;
   if (PARSER_CHARACTERS.test(key)) return key.toUpperCase();
-  // Turkish ı is on its own key, and its capital would name the i key instead.
-  // Rust refuses it and says so.
-  if (key === "ı") return key;
+  // A layout with é or Turkish ı has its own Latin letters, so the code's can be
+  // on another key: BÉPO types é on KeyW and w elsewhere. Rust refuses these
+  // letters and says so. A digit is on the key of its code, as 2 is on the
+  // French é, except in Hungarian, which types ö on Digit0 and 0 elsewhere.
+  if (/^\p{Script=Latin}$/u.test(key) && (!code.startsWith("Digit") || /ö/i.test(key))) return key;
   // AltGr chose the character; the physical key alone is a different chord.
   // Call it on the event: React's getModifierState reads the event through `this`.
   if (!event.getModifierState("AltGraph")) {
     if (/^(?:Key[A-Z]|Digit[0-9])$/.test(code)) return code.slice(-1);
-    if (code.startsWith("Numpad")) return code;
     // US layouts type these only with Shift. Unshifted, another layout typed it,
     // and the key's name can bind a different key there: Croatian types "+" on
     // Equal, but X11 looks Equal up by "=", which Croatian puts on 0.

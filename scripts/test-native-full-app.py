@@ -45,8 +45,9 @@ dies again, and the shortcut is pressed while the window loads: that toggle must
 the third renderer and start a dictation. That one is stopped and the web process dies
 while its last words go out: nothing is left to stop, so the next press must start a
 dictation, which delivers as in delivery. At last the web process dies a fourth time,
-during a dictation of nothing in which the hidden window got the keyboard: VOCO must put
-the window away for good then, which gives the keyboard back.
+during a dictation of nothing, while the hidden window has the keyboard, left alone with it
+as by a window manager that insists: VOCO must put the window away for good then, which
+gives the keyboard back.
 modifier-hold: Alt is held from the start of speech until VOCO has requested a paste, then
 0.3 s more, as when someone starts the shortcut. That paste must wait for the release:
 Shift+Insert sent under a held Alt would turn the shortcut into Alt+Shift+D (#193).
@@ -59,13 +60,18 @@ super-key: the shortcut is Super+X, no VOCO input source is active, and a stand-
 manager (fixtures/x11-modifier-grab.py) keeps the Super key as Mutter does, replaying the
 keys pressed under it. A replayed key skips grabs on the root window, so VOCO's shortcut
 must also be grabbed on the top-level windows: Super+X must start and stop the dictation,
-and no x may reach the field (#334). The press that stops it comes with Shift down, as when
+and no x may reach the field (#334). The window in front closes while the press that starts
+it is down, as VOCO's popover does, which ends the grab on it. The press that stops it comes with Shift down, as when
 it lands while VOCO holds Shift for a paste. Otherwise it delivers as in delivery.
 default-microphone: the sound server lists a silent microphone before the fixture's, the
 fixture's is the system default, no microphone is chosen in VOCO and nothing in VOCO's
 environment names a source. No source carries a PipeWire serial, so VOCO must leave the
 recording to the window, whose capture must record from the system default, not from the
-first microphone WebKit lists (#335). Otherwise it delivers as in delivery.
+first microphone WebKit lists (#335). The fixture plays twice. The first time the keyboard is
+at VOCO's hidden window, as when the window in front closes: that window must stay mapped
+while it records and no paste may go into it, and the words must arrive in A with the second
+playback's, each once. In a last dictation, of nothing, the hidden window has the keyboard
+until the end and must give it back then. Otherwise it delivers as in delivery.
 recognition-failure: the speech worker stops answering once the first words have reached
 A, as when a processor can't keep up, and recognition falls three seconds behind. VOCO
 must type the rest of what it had recognized, so no word ends cut off, then end the
@@ -78,16 +84,22 @@ for a key held a second and a half: once, then at GNOME's default repeat, every 
 from 500 ms on. One held key must start one dictation and, after the fixture, another
 held key must stop it, with the words delivered as in delivery. Two single runs half a
 second apart, where a held key's first repeat would come, must then start and stop a
-dictation: a second press is not taken for a repeat (#356). In a last dictation, of nothing,
-the keyboard comes to VOCO's hidden window, as when the window in front closes: the window
-must stay mapped for the microphone and give the keyboard back once the dictation ends.
+dictation: a second press is not taken for a repeat (#356). In the next dictation the keyboard
+comes to VOCO's hidden window, as when the window in front closes. VOCO's own recorder needs
+no window, so it must give the keyboard back while the dictation goes on. The harness, as a
+window manager with no other window does, then gives the keyboard to a window of its own off
+the screen: the fixture's words must wait and reach A, each once, when A has the keyboard. So
+must those of a dictation that starts while that window has it, and of one during which it goes
+to a window of the desktop's type, as the one that shows its icons. Last, the microphone goes
+away while the words wait, which ends the dictation without a Stop: VOCO must copy them.
 layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
 to and back, then Dvorak and Russian after it. The shortcut must be the key that types d
 in the layout in use, and no other: a grab names a key by its number, and stayed on the key
 that typed d when VOCO started. Under Russian, which has no d, it must be the key marked D
 on a US keyboard, whichever key it was before. Every top-level window must have the grab on
-the same key as the root before the press. It dictates nothing.
+the same key as the root before the press. Last, a desktop's own shortcut leaves the new key
+half a second after the layout changed, and VOCO's must still move there. It dictates nothing.
 Every other dictation case fails on IBus preedit or commit, a non-append field change, paste
 refusal or failure, a copied remainder, recovery or fallback capture, then checks the real
 tray menu and the Ready popover through AT-SPI.
@@ -95,7 +107,8 @@ launcher: VOCO starts as GIO launches its desktop entry, naming VOCO.desktop and
 process, and must open the Ready popover by itself once it is ready, with no second launch.
 Escape must hide that popover and the hidden window, which stays mapped, must give the
 keyboard back. It must do so again each time the keyboard comes back to it, as from Mutter
-when the window in front closes, and leave a window manager that insists alone. Mapped
+when the window in front closes, and leave a window manager that insists alone, after one
+more look: four windows closed one right after another look the same at first. Mapped
 again, it must ask to be left out of the taskbar and the pager: a window manager may clear
 the state of a window that is unmapped.
 A window manager's answer that carries the hidden window's size, as its answer to VOCO's
@@ -121,8 +134,9 @@ import time
 import gi
 
 gi.require_version('Gtk', '3.0')
+gi.require_version('GdkX11', '3.0')
 gi.require_version('IBus', '1.0')
-from gi.repository import Gtk, Gdk, GLib, IBus, Gio
+from gi.repository import Gtk, Gdk, GdkX11, GLib, IBus, Gio
 
 root = Path(os.environ['VOCO_NATIVE_TEST_ROOT'])
 repo = Path(__file__).resolve().parent.parent
@@ -137,8 +151,8 @@ trace_path = root / 'state/voco/hotkey-trace.jsonl'
 model = root / 'speech/models/nemotron-speech-streaming-en-0.6b.q8_0.gguf'
 sound = repo / 'tests/fixtures/speech' / ('1673-143396-0000.wav' if case == 'spelling' else '84-121123-0000.wav')
 EXPECTED = ['honour'] if case == 'spelling' else ['go', 'do', 'you', 'hear']
-# focus-switch speaks the fixture once per field.
-expected = EXPECTED * (2 if case == 'focus-switch' else 1)
+# focus-switch speaks the fixture once per field, default-microphone once before A has the keyboard.
+expected = EXPECTED * (2 if case in ('focus-switch', 'default-microphone') else 1)
 # Every successful paste session traces these. Trace writes are unordered IPC: count, never order.
 REQUIRED = ['dictation_desktop_paste_session_started', 'dictation_desktop_stream_started', 'recording_state_active',
             'dictation_desktop_paste_requested', 'dictation_desktop_paste_dispatched', 'dictation_desktop_live_prefix_dispatched',
@@ -189,6 +203,14 @@ def wait_for(predicate, description, timeout=20):
             raise AssertionError('Automatic paste stopped before %s: %s' % (description, ', '.join(stopped)))
         pump(.05)
     raise AssertionError('Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]]))
+
+def until(predicate, description, timeout=20):
+    """wait_for, through a failure that the case itself causes."""
+    deadline = time.monotonic() + timeout
+    while not predicate():
+        assert app.poll() is None, 'VOCO exited before ' + description
+        assert time.monotonic() < deadline, 'Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]])
+        pump(.05)
 
 def app_ready():
     # The renderer takes shortcuts and the worker is warm; a failed warm-up fails at once.
@@ -259,6 +281,15 @@ def app_windows(*flags):
         if {'X', 'Y', 'WIDTH', 'HEIGHT'} <= values.keys():
             found.append(dict(window=xid, x=int(values['X']), y=int(values['Y']), width=int(values['WIDTH']), height=int(values['HEIGHT'])))
     return found
+
+def give_hidden_window_keyboard():
+    """What a window manager does when the window in front closes and VOCO's hidden one, still mapped, is next."""
+    hidden = max(app_windows('--onlyvisible'), key=lambda w: w['width'] * w['height'])['window']
+    subprocess.run(['xdotool', 'windowfocus', hidden], check=True)
+    return hidden
+
+def has_keyboard(xid):
+    return subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip() == xid
 
 class XSizeHints(ctypes.Structure):
     _fields_ = [('flags', ctypes.c_long)] + [(name, ctypes.c_int) for name in (
@@ -717,13 +748,20 @@ try:
                 give_hidden_window_the_keyboard()
                 wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back the %s time' % arrival, timeout=5)
             # A window manager that focuses every window it maps would go on for ever: VOCO leaves it alone.
-            for _ in range(10):
-                give_hidden_window_the_keyboard()
-                pump(.2)
-                if voco_has_keyboard():
-                    break
-            else:
+            def insist():
+                for _ in range(10):
+                    give_hidden_window_the_keyboard()
+                    pump(.2)
+                    if voco_has_keyboard():
+                        return
                 raise AssertionError('VOCO went on giving the keyboard back to a window manager that insists')
+            insist()
+            # Four windows closed one right after another look the same, and nothing more arrives after
+            # them: VOCO looks once more, and only once.
+            wait_for(lambda: not voco_has_keyboard(), 'the hidden window to give the keyboard back a little later', timeout=6)
+            insist()
+            pump(3.5)
+            assert voco_has_keyboard(), 'VOCO looked for the keyboard again and again under a window manager that insists'
             harness_window = subprocess.check_output(['xdotool', 'search', '--name', '^VOCO private full application acceptance$'], text=True).split()[0]
             subprocess.run(['xdotool', 'windowfocus', '--sync', harness_window], check=True)
             wait_for(lambda: not popover_shown(), 'the popover to close when another window took the keyboard', timeout=10)
@@ -829,13 +867,6 @@ try:
     pump(1)
     assert not mutations and field.get_text() == other.get_text() == '', 'A GTK field changed before dictation'
     if case == 'recognition-failure':
-        def until(predicate, description, timeout=20):
-            # wait_for stops at the failure this case causes.
-            deadline = time.monotonic() + timeout
-            while not predicate():
-                assert app.poll() is None, 'VOCO exited before ' + description
-                assert time.monotonic() < deadline, 'Timed out waiting for %s; last trace events: %s' % (description, [x.get('event') for x in traces()[-8:]])
-                pump(.05)
         def recording_streams():
             # VOCO's own: the fixture's remapped source holds one of its own throughout.
             outputs = subprocess.check_output([os.environ['VOCO_NATIVE_PACTL'], 'list', 'source-outputs'], text=True)
@@ -973,21 +1004,76 @@ try:
         wait_for(lambda: since(before)['idle'] == 1, 'the second press to stop what the first started', timeout=35)
         seen = since(before)
         assert (seen['received'], seen['emitted'], seen['started'], seen['stopped']) == (2, 2, 1, 1), 'Two presses did not toggle twice: %r' % seen
-        # The keyboard comes to the hidden window during a dictation, which needs the window mapped. No
-        # event follows at the dictation's end, and VOCO kept the keyboard then (window_focus.rs).
+        # The keyboard comes to the hidden window during a dictation. VOCO gave it back only once the
+        # dictation had ended, and until then every paste went into VOCO (window_focus.rs).
         pump(2.5)
-        hidden_window = max(app_windows('--onlyvisible'), key=lambda w: w['width'] * w['height'])['window']
-        def hidden_window_has_keyboard():
-            return subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip() == hidden_window
         before = toggles()
         assert command().wait(timeout=5) == 0
-        wait_for(lambda: since(before)['started'] == 1, 'a dictation of nothing to start')
-        subprocess.run(['xdotool', 'windowfocus', hidden_window], check=True)
+        wait_for(lambda: since(before)['started'] == 1, 'the last dictation to start')
+        voco_window = give_hidden_window_keyboard()
+        wait_for(lambda: not has_keyboard(voco_window), 'the hidden window to give the keyboard back during a dictation', timeout=5)
         pump(2.5)
-        assert hidden_window_has_keyboard(), 'VOCO unmapped its window while it dictated'
+        seen = since(before)
+        assert (seen['stopped'], seen['idle']) == (0, 0), 'The dictation ended as the keyboard went back: %r' % seen
+        # Pasted where no app has the keyboard, the words were lost and counted as typed.
+        def give_keyboard(xid):
+            subprocess.run(['xdotool', 'windowfocus', '--sync', str(xid)], check=True)
+        def words_wait_then_arrive(times, where):
+            pasted = counts()
+            play('fixture playback with the keyboard at ' + where)
+            wait_for(lambda: quiet(.5) and counts()['dictation_desktop_paste_requested'] > pasted['dictation_desktop_paste_requested'],
+                     'the words to be ready', timeout=15)
+            assert counts()['dictation_desktop_paste_dispatched'] == pasted['dictation_desktop_paste_dispatched'], 'VOCO pasted at ' + where
+            give_keyboard(window_id)
+            assert command().wait(timeout=5) == 0
+            wait_for(lambda: since(before)['idle'] == 1, 'the dictation to end', timeout=35)
+            wait_for(lambda: quiet(.5), 'the last paste to land', timeout=5)
+            assert words(field.get_text()) == expected * times, 'The words that waited did not arrive exactly once: %r' % field.get_text()
+            pump(2.5)
+        # The window that closed was the only one, and the window manager keeps the keyboard itself.
+        no_window = Gtk.Window(type=Gtk.WindowType.POPUP)
+        no_window.set_default_size(1, 1)
+        no_window.move(-100, -100)
+        no_window.show()
+        pump(.3)
+        no_window_id = GdkX11.X11Window.get_xid(no_window.get_window())
+        give_keyboard(no_window_id)
+        words_wait_then_arrive(2, "a window manager's own window")
+        # It has it before the dictation starts, and VOCO's window never had it to give back.
+        give_keyboard(no_window_id)
+        before = toggles()
         assert command().wait(timeout=5) == 0
-        wait_for(lambda: since(before)['idle'] == 1, 'the dictation of nothing to end', timeout=35)
-        wait_for(lambda: not hidden_window_has_keyboard(), 'the hidden window to give back the keyboard it got during a dictation', timeout=5)
+        wait_for(lambda: since(before)['started'] == 1, 'a dictation to start with no window open')
+        words_wait_then_arrive(3, "a window manager's own window from the start")
+        # A desktop with icons has a window for them, and that gets the keyboard once no other is left. GTK keeps it in
+        # a child, which has no type.
+        desktop = Gtk.Window(title='Desktop icons')
+        desktop.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        desktop.set_default_size(200, 200)
+        icons = Gtk.EventBox()
+        desktop.add(icons)
+        desktop.show_all()
+        assert icons.get_window().ensure_native(), 'The desktop has no child window'
+        pump(.3)
+        before = toggles()
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['started'] == 1, 'the last dictation to start')
+        give_keyboard(GdkX11.X11Window.get_xid(icons.get_window()))
+        words_wait_then_arrive(4, "the desktop's icons")
+        # Stop copies the words that wait. A microphone that goes away ends the dictation without one.
+        give_keyboard(no_window_id)
+        before, deferred = toggles(), counts()['dictation_desktop_paste_deferred']
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['started'] == 1, 'the dictation that loses its microphone to start')
+        play('fixture playback before the microphone goes away')
+        wait_for(lambda: quiet(.5) and counts()['dictation_desktop_paste_deferred'] > deferred, 'the words to wait', timeout=15)
+        subprocess.run([os.environ['VOCO_NATIVE_PACTL'], 'unload-module', 'module-remap-source'], check=True)
+        until(lambda: counts()['dictation_interrupted'] > 0, 'VOCO to end the dictation without a microphone', timeout=10)
+        until(lambda: counts()['dictation_desktop_remainder_copied'] > 0, 'VOCO to copy the words that waited', timeout=5)
+        copied = ''.join(words(subprocess.run(['xclip', '-o', '-selection', 'clipboard'], capture_output=True, text=True, timeout=3).stdout))
+        # The last word can still miss its end, which only a Stop brings.
+        assert ''.join(expected).startswith(copied) and len(copied) >= len(''.join(expected[:-1])), 'VOCO did not copy the words that waited: %r' % copied
+        assert words(field.get_text()) == expected * 4, 'The words that waited went out as the microphone failed: %r' % field.get_text()
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True
@@ -1036,6 +1122,17 @@ try:
         keyboard('set', 'ru')
         press(40, 'Russian after Dvorak, which has no d', True)
         press(43, 'Russian after Dvorak, which has no d', False)
+        keyboard('set', 'us')
+        # The desktop has a shortcut of its own on the key that types d in the next layout,
+        # and moves it there half a second after the layout changed.
+        desktop = subprocess.Popen(['/usr/bin/python3', str(repo / 'scripts/fixtures/x11-keyboard-layout.py'), 'hold', '43', '8'],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        assert desktop.stdout.readline().strip() == 'held'
+        keyboard('set', 'us', 'dvorak')
+        desktop.communicate('')
+        pump(1.5)
+        press(43, 'Dvorak, on a key the desktop held a moment longer', True)
+        press(40, 'Dvorak, on a key the desktop held a moment longer', False)
         keyboard('set', 'us')
         (root / 'evidence/layout-change.json').write_text(json.dumps(results, indent=2) + '\n')
         wrong = [r for r in results if r['toggled'] != r['wanted']]
@@ -1172,7 +1269,7 @@ try:
         # Sent or refused, each notification is traced; the harness runs no notification service.
         notifications = lambda: sum(n for event, n in counts().items() if event.startswith('desktop_notification_'))
         notified = notifications()
-        pump(.2) # VOCO drops a press within 120 ms of the last
+        pump(.2) # VOCO drops a press within 120 ms of the last, and the next follows the crash at once
         # Not SIGABRT: an aborting process lives on while its core is dumped, which
         # took 20 s here, and WebKit sees it gone only then. It reports both as a crash.
         os.kill(crashed[0], signal.SIGKILL)
@@ -1231,7 +1328,23 @@ try:
         note_focus('before-start')
         # The lock case already ran one recording: wait for this one's events.
         before = counts()
-        subprocess.run(['xdotool', 'key', '--clearmodifiers', SHORTCUT['keys']], check=True)
+        if case == 'super-key':
+            # The window in front closes while the keys are down, as VOCO's own popover does: the X
+            # server ends the grab on it, and nobody hears the shortcut's release.
+            closing = Gtk.Window(title='VOCO window that closes')
+            closing.set_default_size(320, 200)
+            closing.show()
+            pump(.3)
+            subprocess.run(['xdotool', 'windowfocus', '--sync', str(closing.get_window().get_xid())], check=True)
+            subprocess.run(['xdotool', 'keydown', 'super', 'keydown', 'x'], check=True)
+            closing.destroy()
+            pump(.3)
+            subprocess.run(['xdotool', 'windowfocus', '--sync', window_id], check=True)
+            subprocess.run(['xdotool', 'keyup', 'x', 'keyup', 'super'], check=True)
+            pump(.3)
+            field.grab_focus()
+        else:
+            subprocess.run(['xdotool', 'key', '--clearmodifiers', SHORTCUT['keys']], check=True)
         wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'actual capture')
     note_focus('recording')
     if case == 'default-microphone':
@@ -1255,6 +1368,17 @@ try:
         assert opened and opened[-1].get('system_default_resolved') is True, 'VOCO did not open the system default microphone by its label: %r' % opened[-1:]
     (root / 'evidence/pulse-source-outputs.txt').write_text('\n'.join(line for line in pulse_outputs.splitlines() if line.strip().startswith(observable_fields)) + '\n')
     pump(.5)
+    if case == 'default-microphone':
+        # The window in front closed, and the window manager gave the keyboard to VOCO's hidden window. While
+        # that records it can't be unmapped to pass the keyboard on, and every paste went into it.
+        voco_window = give_hidden_window_keyboard()
+        play('fixture playback with the keyboard at the hidden window')
+        wait_for(lambda: quiet(.5) and counts()['dictation_desktop_paste_requested'] > before['dictation_desktop_paste_requested'],
+                 'the first words to be ready', timeout=15)
+        assert has_keyboard(voco_window), 'VOCO unmapped its window while it recorded'
+        assert counts()['dictation_desktop_paste_dispatched'] == before['dictation_desktop_paste_dispatched'], 'VOCO pasted into its own hidden window'
+        subprocess.run(['xdotool', 'windowfocus', '--sync', window_id], check=True)
+        note_focus('after-the-hidden-window')
     if case == 'modifier-hold':
         play_holding_alt('fixture playback with Alt held')
     else:
@@ -1326,25 +1450,43 @@ try:
     assert tray_state['openEnabled'], 'The tray has no enabled Open VOCO item after dictation'
     tray_click('Open VOCO')
     check_ready_popover('a pasted dictation')
+    if case == 'default-microphone':
+        # No event says so again at the dictation's end, and the hidden window kept the keyboard then. After
+        # the look at the popover, which then says that the microphone sent only silence.
+        before = counts()
+        subprocess.run([str(root / 'voco'), '--toggle'], check=True)
+        wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'a dictation of nothing to start')
+        # On X11 the start closes the popover that is still open.
+        wait_for(lambda: not popover_shown(), 'the popover to close as the dictation starts', timeout=5)
+        give_hidden_window_keyboard()
+        pump(2.5)
+        assert has_keyboard(voco_window), 'VOCO unmapped its window while it recorded'
+        subprocess.run([str(root / 'voco'), '--toggle'], check=True)
+        wait_for(lambda: counts()['dictation_stop_to_idle'] > before['dictation_stop_to_idle'], 'the dictation of nothing to end', timeout=35)
+        wait_for(lambda: not has_keyboard(voco_window), 'the hidden window to give back the keyboard it got while it recorded', timeout=5)
     if case == 'web-process':
-        # The third reload in five minutes was the last. No renderer reports the end of the dictation
-        # that the next crash ends, and VOCO's window kept the keyboard it got during it
-        # (put_window_away in lib.rs).
-        hidden_window = max(app_windows('--onlyvisible'), key=lambda w: w['width'] * w['height'])['window']
-        def hidden_window_has_keyboard():
-            return subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip() == hidden_window
+        # The third reload in five minutes was the last. No renderer hides the window after the next crash, and
+        # it kept the keyboard it had then (put_window_away in lib.rs).
         before = counts()
         subprocess.run([str(root / 'voco'), '--toggle'], check=True, timeout=5)
         wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'a dictation of nothing to start')
         # On X11 the start closes the popover that is still open.
         wait_for(lambda: not popover_shown(), 'the popover to close as the dictation starts', timeout=5)
-        subprocess.run(['xdotool', 'windowfocus', hidden_window], check=True)
-        pump(1)
-        assert hidden_window_has_keyboard(), 'VOCO unmapped its window while it dictated'
+        # VOCO's own recorder needs no window, so the window gives the keyboard back during a dictation too,
+        # until VOCO takes the window manager for one that insists.
+        for _ in range(10):
+            hidden_window = give_hidden_window_keyboard()
+            pump(.2)
+            if has_keyboard(hidden_window):
+                break
+        else:
+            raise AssertionError('VOCO went on giving the keyboard back to a window manager that insists')
         os.kill(web_processes()[0], signal.SIGKILL)
         wait_for(lambda: any(label.startswith('VOCO — Stopped working') for label in tray_menus()), 'VOCO to leave its window closed', timeout=15)
-        wait_for(lambda: not hidden_window_has_keyboard(), 'the closed window to give back the keyboard it got during a dictation', timeout=5)
-        # No page is left to hide it: shown, its last picture would stay on the screen.
+        wait_for(lambda: not has_keyboard(hidden_window), 'the closed window to give back the keyboard it had at the crash', timeout=2)
+        # No page is left to hide it: shown, its last picture would stay on the screen. Nor may it come back
+        # with the one look for the keyboard that VOCO takes after it left the window alone.
+        pump(3)
         assert hidden_window not in [window['window'] for window in app_windows('--onlyvisible')], 'The closed window is still on the screen'
         assert counts()['web_process_reloaded'] == 3, 'VOCO loaded its window again after three reloads in five minutes'
     passed = True

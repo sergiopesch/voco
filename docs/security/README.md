@@ -297,8 +297,9 @@ release newer than the one running.
 
 1. **Download.** VOCO builds each address from the release version itself,
    never from the releases API's answer: the release's `voco_checksums.txt`,
-   its signature and this system's package (the `.deb` where `apt-get` and
-   `dpkg-query` exist, otherwise the RPM), from
+   its signature and this system's package (the `.deb` with APT, the RPM with
+   DNF; on a system with both, the kind the installed VOCO is, by the package
+   managers' databases), from
    `github.com/sergiopesch/voco/releases/download/`. It follows a redirect only
    to `release-assets.githubusercontent.com` over HTTPS, at most three, and
    refuses files larger than any release. The files go into
@@ -363,7 +364,8 @@ it, and never logs it.
 The packages' VOCO asks RealtimeKit, the system service that also serves
 PipeWire, for a higher priority for the worker's threads, so recognition keeps
 up beside busy programs. RealtimeKit takes the worker's process and thread
-numbers and the priority, and grants nothing else.
+numbers and the priority, and grants nothing else. The snap sends the same
+request through the desktop portal.
 
 The worker can't open a socket. Before its Python starts, VOCO marks every
 descriptor beyond the worker's standard streams close-on-exec, so it inherits

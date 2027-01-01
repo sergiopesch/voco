@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# VOCO's keyboard in Sway (wayland_keyboard.rs) against a real Sway, headless: no
-# desktop session, microphone or input device. A second keyboard, with a full
-# keymap of two layouts, holds Super while VOCO's sends its paste gesture three
-# times. wev, the client with the keyboard focus, must be told Super is down
+# VOCO's keyboard and its copies in Sway (wayland_keyboard.rs,
+# wayland_selection.rs) against a real Sway, headless: no desktop session,
+# microphone or input device. A second keyboard, with a full keymap of two
+# layouts, holds Super while VOCO's sends its paste gesture three times. wev,
+# the client with the keyboard focus, must be told Super is down
 # before, and must then receive Shift, Insert and their releases under Shift
-# alone each time, with those symbols and nothing else.
+# alone each time, with those symbols and nothing else. Then VOCO holds a copy
+# itself: wl-paste must get all of it from both selections, and VOCO must learn
+# of both reads and of wl-copy's copy in its place.
 #
-# Needs sway, wev, xkbcli (libxkbcommon-tools) and cargo. The evidence folder
-# VOCO_SWAY_EVIDENCE_DIR, when set, keeps the compositor's and the client's logs.
+# Needs sway, wev, xkbcli (libxkbcommon-tools), wl-clipboard and cargo. The
+# evidence folder VOCO_SWAY_EVIDENCE_DIR, when set, keeps the compositor's and
+# the client's logs.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 TEST=wayland_keyboard::tests::a_real_compositor_gives_the_keyboard_and_takes_the_gesture
-for tool in sway swaymsg wev xkbcli stdbuf cargo python3; do
+COPY_TEST=wayland_selection::tests::a_real_compositor_lets_voco_hold_its_copy
+for tool in sway swaymsg wev xkbcli wl-copy wl-paste stdbuf cargo python3; do
   command -v "$tool" > /dev/null || { echo "test-sway-keyboard: $tool is not installed" >&2; exit 1; }
 done
 
@@ -63,9 +68,12 @@ for _ in $(seq 1 100); do
 done
 focused || { cat "$run/wev.log" >&2; echo "test-sway-keyboard: the client's window never got the focus" >&2; exit 1; }
 
-(cd "$ROOT/apps/desktop/src-tauri" &&
-  VOCO_TEST_KEYMAP="$run/keymap.xkb" cargo test --locked --lib --features update-helper -- --ignored --exact "$TEST") 2>&1 | tee "$run/test.log"
-grep -q "^test $TEST \.\.\. ok$" "$run/test.log" || { echo "test-sway-keyboard: the test didn't run" >&2; exit 1; }
+real_sway() {
+  (cd "$ROOT/apps/desktop/src-tauri" &&
+    VOCO_TEST_KEYMAP="$run/keymap.xkb" cargo test --locked --lib --features update-helper -- --ignored --exact "$1") 2>&1 | tee "$run/$2.log"
+  grep -q "^test $1 \.\.\. ok$" "$run/$2.log" || { echo "test-sway-keyboard: $1 didn't run" >&2; exit 1; }
+}
+real_sway "$TEST" test
 sleep 0.5
 
 python3 - "$run/wev.log" << 'PY'
@@ -116,6 +124,7 @@ if any(event[0] == "modifiers" and event[1] & SUPER for event in typed):
 print(f"test-sway-keyboard: 3 of 3 gestures arrived as Shift+Insert under Shift alone "
       f"while another keyboard held Super ({len(events)} keyboard events)")
 PY
+real_sway "$COPY_TEST" copy
 errors=$(grep -c '\[ERROR\]' "$run/sway.log" || true)
 [[ $errors == 0 ]] || { grep '\[ERROR\]' "$run/sway.log" >&2; echo "test-sway-keyboard: Sway logged $errors error(s)" >&2; exit 1; }
 echo "test-sway-keyboard: passed on $(sway --version 2>&1)"
