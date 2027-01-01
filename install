@@ -2023,7 +2023,10 @@ else
 fi
 # From here on a stop can come after VOCO was installed, so say how far it came.
 voco_stopped() {
-  trap '' INT TERM
+  # The press can also have ended a program that read the output, such as tee,
+  # and every write fails then.
+  trap '' INT TERM PIPE
+  set +e
   voco_ui_close
   voco_ui_release
   printf '\n'

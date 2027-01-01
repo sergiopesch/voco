@@ -135,6 +135,22 @@ printf 'SETUP GOES ON\\n'
                     self.assertIn(f'VOCO {fixture.VERSION} is installed, but' if installed else
                                   f'Stopped before VOCO {fixture.VERSION} was completely installed.', output)
 
+    def test_ctrl_c_ends_with_130_where_it_ended_the_reader_of_the_output_too(self):
+        # As tee, in: bash voco-install | tee log
+        with tempfile.TemporaryDirectory() as folder:
+            source = (ROOT / 'install').read_text()
+            stopped = source[source.index('voco_stopped() {'):source.index("\ntrap 'voco_stopped 143' TERM")]
+            run = subprocess.Popen(['bash', '-c', PREFIX + 'VOCO_VERIFY_PACKAGE=(true)\n' + stopped +
+                                    '\nprintf "INSTALLS NOW\\n"\nread -r _\nkill -INT $$\n'],
+                                   env=fixture.art_env(folder), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+            self.assertEqual(run.stdout.readline(), b'INSTALLS NOW\n')
+            run.stdout.close()
+            run.stdin.write(b'\n')
+            run.stdin.close()
+            self.assertEqual(run.wait(timeout=10), 130, run.stderr.read())
+            run.stderr.close()
+
     def test_sudo_asks_for_a_password_only_where_apt_or_dnf_needs_it(self):
         # "sudo -v" asks an account with a rule that lets it in without a password
         # too, where another of its rules, such as its group's, wants one.
