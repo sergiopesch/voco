@@ -500,13 +500,16 @@ try:
 
     def priority():
         # VOCO asks for its worker's threads, here its own, and the portal
-        # passes each request on with the numbers and the level unchanged.
+        # passes each request on with the numbers and the level unchanged. The
+        # session's sound programs ask the same service for themselves.
+        def asked():
+            lines = priorities.read_text().splitlines(keepends=True) if priorities.exists() else []
+            return [json.loads(line) for line in lines if line.endswith('\n')]
+        levels = lambda: [nice for process, _, nice in asked() if process == voco.process.pid]
         voco.ask('raise-priority')
-        assert wait_for(lambda: priorities.exists() and priorities.read_text().endswith('\n'), 10), \
-            'the portal passed no request for a priority on'
-        asked = [json.loads(line) for line in priorities.read_text().splitlines()]
-        assert all(process == voco.process.pid and nice == -11 for process, _, nice in asked), asked
-        return {'threads': len(asked)}
+        assert wait_for(levels, 10), f'the portal passed no request of VOCO on: {asked()}'
+        assert set(levels()) == {-11}, asked()
+        return {'threads': len(levels())}
     check('priority', priority)
 
     def shortcut():
