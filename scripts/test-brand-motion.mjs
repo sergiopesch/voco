@@ -200,6 +200,20 @@ try {
       assert.equal(await page.getByRole('combobox',{name:'Microphone',exact:true}).count(),0);
       await capture('onboarding-microphone-applied');
       results.push({engine:name,check:'microphone selection and expanded details fit one canvas; apply returns to the test',passed:true});
+      // The note that the shortcut doesn't reach VOCO yet stands clear of the page below it, as its groups do.
+      for (const viewport of [{width:1040,height:760},{width:760,height:560}]) {
+        await page.setViewportSize(viewport);
+        await load('surface=settings&shortcut=waits');
+        await page.getByText('Alt+D doesn\'t reach VOCO yet.', {exact:false}).waitFor();
+        await capture(`settings-shortcut-note-${viewport.width}`);
+        const [clear, between] = await page.locator('.voco-preferences__content > .voco-inline-note').evaluate(note => {
+          const next = note.nextElementSibling;
+          return [next.getBoundingClientRect().top - note.getBoundingClientRect().bottom, parseFloat(getComputedStyle(next).rowGap)];
+        });
+        assert.ok(clear >= between && between > 0, `The note is ${clear} px above the page, whose groups are ${between} px apart`);
+      }
+      results.push({ engine: name, check: 'space below the shortcut note in Settings', passed: true });
+      await page.setViewportSize({width:850,height:680});
       await load('surface=settings');
       await capture('settings');
       const combo = page.getByRole('combobox', { name: 'Microphone', exact: true });
