@@ -1671,12 +1671,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   leave primary presses and touches to the pill.
 - Only the tray's menu offers Start dictation, so a text sends the person there
   only where that menu can be opened: not while the companion is attached, not
-  where nothing shows tray icons, and never in Sway, whose own bar shows the
-  icon without its menu. A StatusNotifier host shows them. In an X11 session
-  without one the tray library shows an X11 icon with the same menu, so VOCO
-  asks the X server whether anything owns the screen's tray selection
-  (`_NET_SYSTEM_TRAY_S0` on the first): MATE's panel and i3's bar do, and nothing
-  does in GNOME without an extension or in i3 without a bar (`tray_host.rs`).
+  where nothing shows tray icons (`tray_host.rs`), and never in Sway, whose own
+  bar shows the icon without its menu.
   Rust decides it (`tray_starts` in `shortcut_readiness.rs`) and
   `shortcutPresentation.ts` alone words it; no shortcut detail from Rust names
   the tray, and the panel's line in Help (`other_desktop` in `panel_setup.rs`)
@@ -1732,7 +1728,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 - A tray is a StatusNotifier host or, in an X11 session, a panel that owns the X
   server's notification area (`tray_host.rs`). MATE's on Debian and i3bar are
   only the second: libayatana-appindicator puts VOCO's icon and menu there, and
-  VOCO said that it had no icon. Nothing counts on Wayland but the first.
+  VOCO said that it had no icon. Nothing counts on Wayland but the first, and
+  GNOME without an extension and i3 without a bar have neither.
 - Each bar of the tray's meter reaches 3:1 on light panels and on dark ones, at
   every size from 16 px, so it carries a graphite edge: silver alone nearly
   vanished on Xfce's and MATE's light panels while VOCO recorded. The
@@ -1795,8 +1792,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   recognition fails after the test passed, and a microphone list VOCO can't
   read, bring back the test and the choice of microphone. A test that passes
   returns to where setup was. The choice of microphone is open only while its
-  row, which leads back to the test, shows. When Done's own save fails, setup
-  says why and Done saves again.
+  row, which leads back to the test, shows. A save that fails says why on its own
+  step and nowhere after it, and never holds back the voice test. When Done's own
+  save fails, setup says why and Done saves again.
 
 ### Review and the crash journal
 

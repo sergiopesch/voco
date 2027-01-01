@@ -1313,7 +1313,6 @@ mod tests {
 
     #[test]
     fn a_signal_that_ends_voco_leaves_the_words_for_review_at_once() {
-        use std::os::unix::process::CommandExt;
         let root = root();
         let mut command = std::process::Command::new(std::env::current_exe().unwrap());
         command
@@ -1324,17 +1323,6 @@ mod tests {
             ])
             .env("VOCO_JOURNAL_SIGNAL_FIXTURE", &root)
             .stdout(std::process::Stdio::null());
-        // VOCO blocks the signal before its first thread starts. The test harness
-        // has threads by then, so its child starts with it blocked.
-        // SAFETY: both calls are async-signal-safe, and the set is initialized.
-        unsafe {
-            command.pre_exec(|| {
-                let mut signals = std::mem::zeroed::<libc::sigset_t>();
-                libc::sigaddset(&mut signals, libc::SIGTERM);
-                libc::sigprocmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
-                Ok(())
-            });
-        }
         let mut child = command.spawn().unwrap();
         let wait = |seconds, done: &mut dyn FnMut() -> bool| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(seconds);

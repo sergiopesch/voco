@@ -712,7 +712,7 @@ try {
         await page.waitForFunction(()=>window.store.getState().status==='idle');
         assert.equal(await page.evaluate(()=>window.nativeCommands.filter(c=>c.name==='native_capture_begin').length),begins,
           `A voice test stopped by ${trigger??'the shortcut'} as it starts must open the microphone ${begins} time(s)`);
-        if(trigger)assert.equal(await page.evaluate(()=>window.store.getState().captureNotice),detail??'VOCO stopped listening when the screen locked.');
+        if(trigger)await page.getByText(detail??'VOCO stopped listening when the screen locked.',{exact:true}).waitFor();
         assert.deepEqual(await page.evaluate(()=>window.calls.filter(c=>c[0]==='showNotification')),detail?[['showNotification','Dictation stopped',detail]]:[]);
         assert.equal(await page.evaluate(()=>window.store.getState().surface),'onboarding');
         await noOutput();

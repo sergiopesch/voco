@@ -269,7 +269,7 @@ unchanged. The worker then writes each listed occurrence as listed, comparing
 words without case or accents and joining words the recognizer split, before
 spelling, which never converts a listed occurrence. It leaves the words that
 hold a sentence together, such as "is a" with Isa listed, "just in" with Justin
-or "I am" with "a.m.", unless the entry or version has them as words of its own.
+(a preposition only after another word) or "I am" with "a.m.", unless the entry or version has them as words of its own.
 A capital inside an entry gives it the words it shows, "we" and "work" for
 WeWork, but not small words alone, as in ToDo. A taught version matches the same
 way and writes its entry, or the one word of it it was taught for; it is never
@@ -690,8 +690,9 @@ confirm its flush within 80 ms, or VOCO doesn't finish the recording. Then:
   Review. Then VOCO notifies "Dictation interrupted". Words recognition revised
   stay untyped.
 - A capture interruption types nothing more and copies nothing, unless words
-  wait for an app to take the last paste: VOCO copies those as above, or keeps
-  them in Review. Then it notifies "Dictation interrupted", asks you to check the
+  wait for an app to take the last paste, for GNOME Shell or for an app to get
+  the keyboard: VOCO copies those as above, or keeps them in Review. Then it
+  notifies "Dictation interrupted", asks you to check the
   text field and says why.
 
 A press of the shortcut while the person's own Stop still finishes asks for the
@@ -736,7 +737,7 @@ tray or panel stays one.
 | GNOME companion | GNOME 46, 48, 50 or 51 on Wayland with the companion attached | Shell grabs Super+X, Alt+D or Alt+Shift+D at every status and calls `Action('shortcut', '')`. The focused app never sees the chord. |
 | Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. Evdev gives keys and no layout, so the letters are the keys that type them on a QWERTY keyboard, and either Alt key is Alt, AltGr too. |
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
-| IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter or sign on a US keyboard. A digit and a number pad key are known by their place on every layout, whatever they type. |
+| IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter or sign on a US keyboard. A number pad key is known by its place, whatever it types. So is a digit, also under Shift, unless the key there types another digit, a letter or one of `[ ] = /`. |
 | GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that reaches no VOCO that knows the call; GNOME's repeat timing, and what follows a call that could be either, tell a held chord from a press. See [The snap](#the-snap). |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. A keyboard that repeats every 150 ms or more slowly, or waits 2 s or longer to start, toggles at those repeats. |
 
@@ -781,12 +782,10 @@ wherever it says what to press, `shortcutPresentation.ts` gives it "the key you
 bind to voco --toggle". In an X11 session another shortcut helps too, so
 Settings always offers **Change shortcut** there, and until that note exists a
 refused grab has no route and is said to be held by something else. VOCO asks
-for the keys again once a second, except in the snap, and logs each refusal
-once. Keys that something still holds 20 seconds after VOCO found them held
-bring one notice per launch, unless that note exists, the snap's entry in
-GNOME's keyboard shortcuts has them, or they are the default that stands in for
-settings VOCO can't use. In the snap the notice also says to quit VOCO and open
-it again.
+for the keys again once a second and logs each refusal once. Keys that something
+still holds 20 seconds after VOCO found them held bring one notice per launch,
+unless that note exists, the snap's entry in GNOME's keyboard shortcuts has them,
+or they are the default that stands in for settings VOCO can't use.
 
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion, GNOME's keyboard shortcuts and

@@ -282,11 +282,10 @@ copy nothing while Control is down, so that a copy made then never lands in the
 words' place. An xclip that is late to take a selection must hold the keys back.
 A paste whose Shift the server doesn't count, because another program left its
 own down, must never count as typed. VOCO must tell a window under the pointer
-from an empty screen that has the keyboard, and say that the tray is there while
-something shows X11 icons. An application stopped in the middle of a dictation
-must end up with every word once: the words after the paste it hasn't read wait
-for it, or go to the clipboard with that paste at Stop, whatever was copied
-meanwhile. On `gnome-wayland` that code types through VOCO's real virtual
+from an empty screen that has the keyboard. An application stopped in the middle
+of a dictation must end up with every word once: the words after the paste it
+hasn't read wait for it, or go to the clipboard with that paste at Stop, whatever
+was copied meanwhile. On `gnome-wayland` that code types through VOCO's real virtual
 keyboard, which the [uinput bridge](#the-uinput-bridge) replays, so it needs
 `VOCO_UINPUT_BRIDGE=1`. With `VOCO_DELIVERY_KEYS=companion`, the session loads
 the repository's GNOME companion instead. Each paste serves VOCO's panel bridge

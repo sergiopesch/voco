@@ -146,7 +146,7 @@ function fixture(clock = Date) {
 console.log('Chromium content lifecycle regression passed');
 
 {
-  // background.js sends a ping when the tab reports a new address or a loading frame.
+  // background.js tells the page through its port when the tab reports a new address or a loading frame.
   const recording = (typed = '') => {
     const f = fixture();
     f.element.value = typed; f.element.selectionStart = f.element.selectionEnd = typed.length;

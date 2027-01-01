@@ -314,10 +314,11 @@ page of VOCO's Settings, or choose **Change shortcut** → **Super+X** in the
 tray menu. `Super+X` is the default for new setups, but VOCO keeps a shortcut
 you saved. See [Shortcut](everyday-use.md#shortcut).
 
-On Ubuntu 24.04 with GNOME on Wayland, don't go back to `Super+X` if you use a
-[layout without Latin letters](#the-shortcut-also-reaches-your-app-or-does-nothing)
-or the [VOCO Dictation input source](install.md#ibus-input-source): it has other
-faults there. The links say what to use instead.
+On Ubuntu 24.04 with GNOME on Wayland, `Super+X` has other faults with the
+[VOCO Dictation input source](install.md#ibus-input-source) and, without the VOCO
+panel, in a
+[layout without Latin letters](#the-shortcut-also-reaches-your-app-or-does-nothing).
+The links say what to use instead.
 
 ## A word on My words comes out wrong
 
@@ -335,9 +336,9 @@ faults there. The links say what to use instead.
   WeWork, is also written when you say those words: "linked in the appendix"
   becomes "LinkedIn the appendix". Remove the entry if you say them more than the
   name.
-- VOCO leaves small words such as "is", "a" and "up" as you said them, so a word
-  it hears with one in it, like "is a" for Isa or "stand up" for standup, stays
-  that way. **Teach anyway** in **Say it** writes your word every time.
+- VOCO leaves small words such as "is" and "a" as you said them, and ones such as
+  "up" and "in" after another word. So "is a" for Isa or "stand up" for standup
+  stays that way. **Teach anyway** in **Say it** writes your word every time.
 - A word VOCO heard as everyday words, and you taught anyway, also changes
   those words when you mean them. Forget that version under **Heard as**.
 - A change applies from your next dictation, not one already running.
@@ -372,10 +373,11 @@ or stopped answering, VOCO first types the words it had already recognised,
 and copies them to the clipboard if it can't. When the speech model hadn't
 loaded yet, VOCO recognised nothing, so nothing was typed. When VOCO's window
 stopped, all it had heard is in Review. In the other cases, words it hadn't
-typed yet aren't kept, except those that waited for a busy app: they are on the
-clipboard, as when you stop. Either way VOCO heard nothing after the interruption, so
-check the end of your text and start again. A next dictation you had already
-asked for doesn't start by itself.
+typed yet aren't kept, except those that waited for a busy app, for GNOME to give
+the keyboard back or for any app to have it: they are on the clipboard, as when
+you stop. Either way VOCO heard nothing after the interruption, so check the end
+of your text and start again. A next dictation you had already asked for doesn't
+start by itself.
 
 Where VOCO's window records, on X11 with PulseAudio itself or with
 `VOCO_WINDOW_CAPTURE=1`, **Dictation won't

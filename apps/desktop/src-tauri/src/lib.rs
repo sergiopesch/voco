@@ -3391,8 +3391,8 @@ pub fn run() -> Result<(), String> {
     // Before GTK too, and before any thread that could read the environment.
     #[cfg(target_os = "linux")]
     graphics::draw_without_opengl_where_no_card_helps();
-    // Before GTK, whose modules can start threads, and before the first call to
-    // a bus: a thread started earlier takes SIGTERM itself and VOCO just dies.
+    // Before GTK and before the first call to a bus: a signal that comes before
+    // this ends VOCO without its cleanup.
     #[cfg(target_os = "linux")]
     install_socket_cleanup_signal_handler();
     // Before anything else starts. Without these variables GTK would still take

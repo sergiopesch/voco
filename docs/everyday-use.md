@@ -254,7 +254,9 @@ one, after the voice test; you can change it, add more, or skip it.
 - The small words every sentence uses stay as you said them. With Isa on your
   list, "this is a test" keeps its "is a", and with Justin, "just in time" stays
   too. So does "stand up", even when you mean the standup on your list. To have
-  VOCO join the two every time, teach it with [Say it](#say-it).
+  VOCO join the two every time, teach it with [Say it](#say-it). Only in, on, up
+  and the like join a word after them: with Onboard on your list, "on board"
+  becomes Onboard.
 - Other everyday words that spell an entry are written as listed, even when you
   mean the words: "one note" becomes OneNote. A capital inside an entry does the
   same for a small word beside another one, so "we work" becomes WeWork, but not
@@ -367,9 +369,10 @@ tabs.
 If focus leaves the field, VOCO stops writing into it but keeps listening. At
 Stop, it copies any words the field didn't take to the clipboard. Closing the
 tab or loading another page stops dictation. On sites that change page without
-loading a new one, the extension stays on and VOCO keeps listening until you
-stop it. Browser undo may not remove dictated text. To turn the extension off
-for the tab, click its toolbar button again.
+loading a new one, the extension stays on, but a new address stops dictation
+unless your field still has the keyboard and text in it. Browser undo may not
+remove dictated text. To turn the extension off for the tab, click its toolbar
+button again.
 
 ## Review
 
