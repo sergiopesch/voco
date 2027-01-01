@@ -50,38 +50,51 @@ impl MeterEnvelope {
     }
 }
 
+/// The bars' silver, and the graphite edge round each. A light panel swallows
+/// the silver alone (1.1:1 on most), a dark one the edge alone.
+const SILVER: [u8; 3] = [223, 227, 233];
+const GRAPHITE: [u8; 3] = [24, 27, 33];
+const BAR_RADIUS: f64 = 1.75;
+/// A whole pixel when the panel scales the icon to 16px.
+const EDGE: f64 = 2.0;
+
 fn meter_rgba(frame: usize) -> Vec<u8> {
     let level = frame.min(METER_FRAMES - 1) as f64 / (METER_FRAMES - 1) as f64;
     // Five thicker bars remain distinct when the panel scales to a 16px icon.
     let weights = [0.45, 0.8, 1.0, 0.8, 0.45];
     let mut rgba = vec![0; 32 * 32 * 4];
     // Supersample rounded ends; fractional heights keep quiet speech legible.
-    for (bar, weight) in weights.iter().enumerate() {
-        let center_x = 4.0 + bar as f64 * 6.0;
-        let half_height = (3.5 + 23.0 * level * weight) / 2.0;
-        for y in 0..32 {
-            for x in 0..32 {
-                let mut coverage = 0;
-                for sy in 0..4 {
-                    for sx in 0..4 {
-                        let dx = (x as f64 + (sx as f64 + 0.5) / 4.0 - center_x).abs();
-                        let dy = (y as f64 + (sy as f64 + 0.5) / 4.0 - 16.0).abs();
-                        let end = (dy - (half_height - 1.75)).max(0.0);
-                        if dx * dx + end * end <= 1.75 * 1.75 {
-                            coverage += 1;
-                        }
-                    }
-                }
-                if coverage > 0 {
-                    let offset = (y * 32 + x) * 4;
-                    rgba[offset..offset + 4].copy_from_slice(&[
-                        223,
-                        227,
-                        233,
-                        (coverage * 255 / 16) as u8,
-                    ]);
-                }
+    for (index, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (index % 32, index / 32);
+        let (mut silver, mut graphite) = (0, 0);
+        for sample in 0..16 {
+            let sample_x = x as f64 + (f64::from(sample % 4) + 0.5) / 4.0;
+            let sample_y = y as f64 + (f64::from(sample / 4) + 0.5) / 4.0;
+            let nearest_squared = weights
+                .iter()
+                .enumerate()
+                .map(|(bar, weight)| {
+                    let half_height = (3.5 + 23.0 * level * weight) / 2.0;
+                    let dx = sample_x - (4.0 + bar as f64 * 6.0);
+                    let dy = (sample_y - 16.0).abs();
+                    let end = (dy - (half_height - BAR_RADIUS)).max(0.0);
+                    dx * dx + end * end
+                })
+                .fold(f64::INFINITY, f64::min);
+            if nearest_squared <= BAR_RADIUS.powi(2) {
+                silver += 1;
+            } else if nearest_squared <= (BAR_RADIUS + EDGE).powi(2) {
+                graphite += 1;
             }
+        }
+        let coverage = silver + graphite;
+        if coverage > 0 {
+            for (channel, value) in pixel[..3].iter_mut().enumerate() {
+                let sum =
+                    u32::from(SILVER[channel]) * silver + u32::from(GRAPHITE[channel]) * graphite;
+                *value = (sum / coverage) as u8;
+            }
+            pixel[3] = (coverage * 255 / 16) as u8;
         }
     }
     rgba
@@ -271,6 +284,66 @@ mod tests {
         for frame in frames {
             assert_eq!(frame.len(), 4096);
             assert_eq!(&frame[..4], &[0; 4]);
+        }
+    }
+
+    /// WCAG's least contrast for a sign, for each bar at the sizes panels use,
+    /// on the panel colours of Xfce, MATE and Plasma, light and dark.
+    #[test]
+    fn every_bar_shows_on_a_light_panel_and_a_dark_one() {
+        let luminance = |pixel: image::Rgb<u8>| {
+            let linear = pixel.0.map(|value| {
+                let value = f64::from(value) / 255.0;
+                if value <= 0.04045 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        };
+        for panel in [
+            [255, 255, 255],
+            [246, 245, 243],
+            [239, 240, 241],
+            [212, 212, 212],
+            [53, 53, 53],
+            [49, 54, 59],
+            [0, 0, 0],
+        ] {
+            let behind = luminance(image::Rgb(panel));
+            for frame in [0, 8, 24, METER_FRAMES - 1] {
+                let icon = image::RgbaImage::from_raw(32, 32, meter_rgba(frame)).unwrap();
+                let shown = image::RgbImage::from_fn(32, 32, |x, y| {
+                    let pixel = icon.get_pixel(x, y);
+                    let alpha = u32::from(pixel[3]);
+                    image::Rgb([0, 1, 2].map(|channel| {
+                        let over = u32::from(pixel[channel]) * alpha;
+                        ((over + u32::from(panel[channel]) * (255 - alpha)) / 255) as u8
+                    }))
+                });
+                for size in [16, 22, 24, 32, 48] {
+                    let scaled = image::imageops::resize(
+                        &shown,
+                        size,
+                        size,
+                        image::imageops::FilterType::Triangle,
+                    );
+                    for bar in 0..5 {
+                        let left = (1 + bar * 6) * size / 32;
+                        let right = (7 + bar * 6) * size / 32;
+                        let contrast = (left..right)
+                            .flat_map(|x| (0..size).map(move |y| (x, y)))
+                            .map(|(x, y)| luminance(*scaled.get_pixel(x, y)))
+                            .map(|drawn| (drawn.max(behind) + 0.05) / (drawn.min(behind) + 0.05))
+                            .fold(1.0, f64::max);
+                        assert!(
+                            contrast >= 3.0,
+                            "bar {bar} of frame {frame} at {size}px on {panel:?}: {contrast:.2}:1"
+                        );
+                    }
+                }
+            }
         }
     }
 }

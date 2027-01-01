@@ -1338,6 +1338,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   server's notification area (`tray_host.rs`). MATE's on Debian and i3bar are
   only the second: libayatana-appindicator puts VOCO's icon and menu there, and
   VOCO said that it had no icon. Nothing counts on Wayland but the first.
+- Each bar of the tray's meter reaches 3:1 on light panels and on dark ones, at
+  every size from 16 px, so it carries a graphite edge: silver alone nearly
+  vanished on Xfce's and MATE's light panels while VOCO recorded.
 - Keep tray PNG paths immutable for the process lifetime, and keep explicit Stop
   actions. The fallback tray names each icon by its file's name without the
   extension, with its folder as the icon theme path, never by a full path:

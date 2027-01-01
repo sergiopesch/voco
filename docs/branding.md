@@ -179,6 +179,8 @@ the microphone with a badge at its lower right: `ready.png` has a green check in
 shield, `processing.png` an amber hourglass in a diamond and `not-ready.png` an
 amber exclamation mark in a triangle. While VOCO listens, the icon is five silver
 level bars instead, redrawn every 90 ms from 64 frames the app draws at launch.
+A 2 px graphite edge (`#181b21`) round the bars shows them on a light panel and
+disappears on a dark one: at every size from 16 px, each bar reaches 3:1 on both.
 
 | Status line, after "VOCO — " | Icon | Label |
 | --- | --- | --- |
