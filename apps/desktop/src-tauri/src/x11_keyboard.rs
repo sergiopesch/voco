@@ -1300,7 +1300,9 @@ mod tests {
             filter_keys(&person, keyboard, xkb::BoolCtrl::SLOW_KEYS, 300);
             type_on(&person, own, SPACE);
             assert_eq!(key_filters().slow.is_some(), drops);
-            paste(|| Some(false)).unwrap();
+            // Its keys alone don't ask for Slow Keys, and say that Shift didn't work.
+            let pasted = paste(|| Some(false));
+            assert_eq!(matches!(pasted, Err(PasteError::Uncertain(_))), drops);
             assert_eq!(pressed(&person).is_empty(), drops);
             // Off for the core keyboard too, which took them on with the keys.
             filter_keys(&person, every, xkb::BoolCtrl::default(), 300);
