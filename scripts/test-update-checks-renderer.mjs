@@ -420,6 +420,39 @@ try {
     assert.deepEqual(await notices(), ["Click where you want the text, then press Super+X. VOCO's bars move once it is listening."]);
     results.push({ case: 'nothing-sends-the-person-to-a-missing-tray', passed: true });
 
+    // The same desktop, its panel now attached. Opening a window or saving a
+    // shortcut asks Rust again, and until it answers VOCO still knows there
+    // is no tray, and calls nothing ready that it hasn't just checked.
+    await load({ onboardingCompleted: true, automaticUpdateChecks: false, hotkey: 'Super+X' });
+    await page.evaluate(() => {
+        window.answers = true;
+        window.nativeHandlers.getRuntimeDiagnostics = async () => {
+            while (!window.answers) await new Promise(resolve => { setTimeout(resolve, 20); });
+            return {
+                sessionType: 'wayland',
+                typeSimulation: { available: true, missingCommands: [] }, clipboard: { available: true, missingCommands: [] },
+                ibusShortcut: { setupState: 'not-installed', available: false }, desktopInput: { available: true, detail: 'ready' },
+                shortcut: { hotkey: 'Super+X', detail: 'Fixture', trayStart: false, route: 'gnome-panel', state: 'available' },
+            };
+        };
+        window.store.getState().setSurface('popover');
+    });
+    await page.getByText('Click where you want the text, then use your shortcut.', { exact: true }).waitFor();
+    await page.evaluate(() => { window.answers = false; window.store.getState().setSurface('settings'); });
+    await button('Shortcut').click();
+    await shortcutHelp.filter({ hasText: 'has not been verified' }).waitFor({ state: 'attached' });
+    assert.equal(await recordingHelp.innerText(), 'Shortcut configured: Super+X. Shortcut help says how to start dictation.');
+    assert.equal(await page.locator('.voco-preferences__page').getByText(/from the tray|tray menu/).count(), 0);
+    await page.evaluate(() => window.store.getState().setSurface('popover'));
+    await button('Hide to tray').click();
+    await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+    await page.evaluate(() => { window.answers = true; window.store.getState().setSurface('popover'); });
+    await page.getByText('Click where you want the text, then use your shortcut.', { exact: true }).waitFor();
+    await button('Hide to tray').click();
+    await page.waitForFunction(() => window.calls.some(([name]) => name === 'showNotification'));
+    assert.deepEqual(await notices(), ["Click where you want the text, then press Super+X. VOCO's bars move once it is listening."]);
+    results.push({ case: 'a-missing-tray-stays-missing-while-voco-asks-again', passed: true });
+
     // Start at login: a switch in Settings where Rust says VOCO can, saved by
     // its own patch. A refused save puts the saved setting back and says why.
     const patches = () => page.evaluate(() => window.calls.filter(([name]) => name === 'saveConfigPatch').map(([, patch]) => patch));

@@ -5,8 +5,8 @@ and reads the result back from the application itself. On x11 with
 VOCO_FIXTURE_PASTE_BINARY the keys are VOCO's own, through XTEST on the private
 Xvfb, and more cases press keys as VOCO pastes, take the keyboard for a
 moment, as a window manager does, copy as VOCO types, make xclip late to take a
-selection, stop the application, end VOCO during a paste and change the Xvfb's
-keyboard layout. On gnome-wayland the
+selection, stop the application, end VOCO during a paste, change the Xvfb's
+keyboard layout and give it a tray. On gnome-wayland the
 applications are clients of a nested GNOME Shell, whose private probe reports
 their windows. Never run this on the owner desktop.
 """
@@ -45,6 +45,10 @@ UNREAD_TEST = 'what_a_real_server_tells_unasked_does_not_pile_up'
 TYPED_TEST = 'what_the_person_types_during_a_paste_stays_as_typed_on_a_real_server'
 WAKE_TEST = 'a_paste_wakes_the_apps_after_its_keys_on_a_real_server'
 ENDING_TEST = 'a_voco_that_ends_in_a_paste_leaves_no_key_down_on_a_real_server'
+ENDING_AMONG_PASTES_TEST = 'a_voco_that_ends_among_pastes_repeats_none_on_a_real_server'
+NO_SHIFT_TEST = 'an_insert_without_shift_never_counts_as_typed_on_a_real_server'
+SCREEN_TEST = 'only_a_window_under_the_pointer_gets_the_screens_keys_from_a_real_server'
+TRAY_TEST = 'tests::on_x11_without_a_host_the_tray_is_there_while_something_shows_x11_icons'
 LATE_COPY_TEST = 'a_late_clipboard_helper_holds_the_keys_back_on_a_real_server'
 LAYOUT_TESTS = ('the_shortcut_is_the_key_that_types_it_on_a_real_server',
                 'the_shortcut_follows_a_change_of_layout_on_a_real_server',
@@ -247,6 +251,7 @@ def modifier_before_keys():
                        stderr=subprocess.DEVNULL, check=True, timeout=5)
     x11_test(HELD_BACK_TEST)
     x11_test(UNREAD_TEST)
+    x11_test(SCREEN_TEST)
     time.sleep(.3)
     assert ask() == empty, 'A key reached the field though VOCO held its paste back'
     paste('Typed once.')
@@ -407,8 +412,11 @@ try:
         trial('Keys typed during pastes', lambda: x11_test(TYPED_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('What the server sends after the keys', lambda: x11_test(WAKE_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('VOCO ends during a paste', lambda: x11_test(ENDING_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
+        trial('VOCO ends among pastes', lambda: x11_test(ENDING_AMONG_PASTES_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
+        trial('A Shift that another program left down', lambda: x11_test(NO_SHIFT_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('An xclip late to take a selection', lambda: x11_test(LATE_COPY_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         trial('Keyboard layouts', keyboard_layouts, 'VOCO_FIXTURE_PASTE_BINARY')
+        trial('A tray of X11 icons', lambda: real_server(TRAY_TEST), 'VOCO_FIXTURE_PASTE_BINARY')
         for name, (test, words) in LANDS_ONCE.items():
             trial(name, lambda test=test, words=words: lands_once(test, words), 'VOCO_FIXTURE_PASTE_BINARY')
     if companion:

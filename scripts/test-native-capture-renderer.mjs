@@ -308,6 +308,26 @@ try {
           await page.setViewportSize({width:1100,height:800});
         }
         await noOutput();
+        if (problem === 'missing-helper') {
+          // The sound server stops answering while setup is hidden, and answers again once the person asks from the
+          // microphone's own step. The passed test then stands, and the last screen takes the step's place: with
+          // desktop setup still to do, it is the only screen with a way on.
+          await page.evaluate(()=>window.store.getState().setSurface('hidden'));
+          await page.locator('.voco-setup').waitFor({state:'detached'});
+          await page.evaluate(()=>{window.catalogError='The sound server did not answer.';navigator.mediaDevices.dispatchEvent(new Event('devicechange'));});
+          await page.waitForFunction(()=>window.store.getState().nativeCaptureSource===null);
+          await page.evaluate(()=>window.store.getState().setSurface('onboarding'));
+          await page.getByRole('button',{name:'Retry microphone setup',exact:true}).waitFor();
+          await page.getByRole('button',{name:'Change microphone',exact:true}).click();
+          await page.locator('.voco-setup').getByRole('alert').waitFor();
+          await page.evaluate(()=>{window.catalogError=null;});
+          await page.getByRole('button',{name:'Refresh devices',exact:true}).click();
+          await page.locator('.voco-setup__microphone').getByRole('alert').waitFor({state:'detached'});
+          assert.equal(await page.evaluate(()=>window.store.getState().onboardingTestPassed),true);
+          await page.getByRole('button',{name:'Check desktop setup',exact:true}).waitFor({timeout:3000})
+            .catch(async()=>assert.fail('Setup stayed in the microphone step, with only '+(await page.locator('.voco-setup button').allInnerTexts()).join(', ')));
+          results.push({case:'a-microphone-list-that-answers-again-leads-back-to-the-last-screen',passed:true});
+        }
         // Repaired and pressed in one step: VOCO also looks by itself, which makes this
         // button Done, and a press that came after that finished setup.
         await page.waitForFunction(()=>{
@@ -1664,6 +1684,83 @@ try {
     await transcript.waitFor();
     await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Recovered transcript',null,{timeout:5000});
     expected.push('review-focuses-its-transcript-whenever-the-list-arrives');record(expected.at(-1));
+    const reviewFocused=()=>page.waitForFunction(()=>window.store.getState().surface==='review'&&document.activeElement?.getAttribute('aria-label')==='Recovered transcript');
+    const escapeHides=async()=>{await page.keyboard.press('Escape');await page.waitForFunction(()=>window.store.getState().surface==='hidden');};
+    await page.setViewportSize({width:420,height:380});
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>window.listeners['voco:activate']&&window.store?.getState().captureBackendMode==='native');
+    const openFromLauncher=async(surface='popover')=>{
+      const asked=await page.evaluate(()=>{
+        const count=window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length;
+        window.activationPending=true;window.listeners['voco:activate']({payload:null});return count;
+      });
+      await page.waitForFunction(count=>window.nativeCommands.filter(call=>call.name==='has_crash_recovery').length>count,asked);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      assert.equal(await page.evaluate(()=>window.store.getState().surface),surface);
+    };
+    await openFromLauncher();
+    assert.equal(await reviewButton.count(),0,'An empty Review adds nothing to the popover');
+    await escapeHides();
+    await page.evaluate(()=>{window.crashEntries=[{id:'33333333-3333-3333-3333-333333333333',text:'Synthetic words VOCO could not deliver.',createdAt:1790625600000}];});
+    await openFromLauncher();
+    await reviewButton.focus();await page.keyboard.press('Enter');
+    await reviewFocused();
+    await escapeHides();
+    await openFromLauncher();
+    await reviewButton.click();
+    await page.getByRole('button',{name:'Discard',exact:true}).click();
+    await page.getByRole('button',{name:'Discard transcript',exact:true}).click();
+    await page.getByText('No interrupted dictation.',{exact:true}).waitFor();
+    await escapeHides();
+    await openFromLauncher();
+    assert.equal(await reviewButton.count(),0,'The popover offers Review only while it holds something');
+    expected.push('popover-offers-review-only-while-it-holds-something');record(expected.at(-1));
+    await page.setViewportSize({width:760,height:560});
+    const openReview=page.getByRole('button',{name:'Open Review',exact:true});
+    const helpWithWords=async()=>{
+      await page.getByRole('button',{name:'Help',exact:true}).click();
+      await page.getByText('My words are not appearing',{exact:true}).focus();await page.keyboard.press('Enter');
+      await openReview.waitFor();
+    };
+    await helpWithWords();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Open Review');
+    await page.keyboard.press('Enter');
+    await page.getByText('No interrupted dictation.',{exact:true}).waitFor();
+    await page.waitForFunction(()=>document.activeElement?.textContent==='No interrupted dictation.');
+    await escapeHides();
+    // While a dictation runs, neither Help nor the menus open Review.
+    await activate();await page.evaluate(()=>window.store.getState().setSurface('settings'));
+    await helpWithWords();
+    assert.equal(await openReview.isDisabled(),true);
+    await page.evaluate(()=>window.listeners['voco:open-review']({payload:{}}));
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.deepEqual(await page.evaluate(()=>[window.store.getState().surface,window.store.getState().status]),['settings','recording']);
+    await page.evaluate(()=>window.store.getState().setSurface('hidden'));
+    await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    expected.push('help-opens-review-as-the-menus-do');record(expected.at(-1));
+    // Dictation works before setup is finished, and until then the launcher opens setup instead of the popover.
+    await page.goto(origin+'/app-microphone-check?scenario=enabled');
+    await page.waitForFunction(()=>window.listeners['voco:activate']&&window.store?.getState().captureBackendMode==='native'&&window.store.getState().surface==='onboarding');
+    await page.getByRole('button',{name:'Start test',exact:true}).waitFor();
+    assert.equal(await reviewButton.count(),0,'An empty Review adds nothing to setup');
+    await page.getByRole('button',{name:'Hide to tray',exact:true}).click();
+    await page.waitForFunction(()=>window.store.getState().surface==='hidden');
+    await page.evaluate(()=>{window.allowBegin=true;window.listeners['voco:toggle-dictation']({payload:null});});
+    await page.waitForFunction(()=>window.store.getState().status==='recording');
+    await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
+    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    await page.evaluate(()=>{window.crashEntries=[{id:'44444444-4444-4444-4444-444444444444',text:'Synthetic words from before setup was finished.',createdAt:1790625600000}];});
+    await openFromLauncher('onboarding');
+    await reviewButton.focus();await page.keyboard.press('Enter');
+    await reviewFocused();
+    await escapeHides();
+    await openFromLauncher('onboarding');
+    await page.getByRole('button',{name:'Start test',exact:true}).click();
+    await page.waitForFunction(()=>window.store.getState().status==='recording');
+    assert.equal(await reviewButton.isDisabled(),true);
+    expected.push('unfinished-setup-offers-review-only-while-it-holds-something');record(expected.at(-1));
     await page.goto(origin+'/app-microphone-check?scenario=config-error');
     await page.getByRole('heading',{name:'VOCO settings need attention',exact:true}).waitFor();
     await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']) &&

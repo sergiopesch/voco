@@ -167,8 +167,6 @@ pub struct InsertionError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HeldBack {
-    /// The keyboard sent no Insert, as when a modifier went down under its Shift.
-    Keyboard,
     /// Another program took a selection after VOCO's copy.
     Replaced,
     /// No app has read the paste before, and a busy one still may.
@@ -706,7 +704,9 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         // and on Wayland they reach whichever login owns the seat. Checked
         // after the waits, just before the copy, and again before keys, on
         // every route.
-        check_session(wayland).map(|()| went_down)
+        check_session(wayland)?;
+        check_own_window(wayland)?;
+        Ok(went_down)
     };
     let reads = reads_for(preflight.session, helper, vocos_copy_available);
     if reads == Reads::Own && delivery.readers.early.is_none() {
@@ -1282,6 +1282,23 @@ fn check_session(wayland: bool) -> Result<(), InsertionError> {
     Ok(())
 }
 
+/// The check beside check_session's, for where the keyboard is on X11: at
+/// VOCO's own hidden window, which stays mapped there and gets it from a window
+/// manager, as from Mutter when the window in front closes, or at no app's
+/// window, with none open (window_focus.rs). The paste would be lost and count
+/// as typed. The text waits until an app has the keyboard.
+fn check_own_window(wayland: bool) -> Result<(), InsertionError> {
+    #[cfg(target_os = "linux")]
+    if !wayland && crate::window_focus::nobody_would_see_a_paste() {
+        return Err(InsertionError::no_mutation(
+            "No app you can see has the keyboard, so no paste keys were sent.",
+        ));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = wayland;
+    Ok(())
+}
+
 /// Which keyboard sends a paste's Shift+Insert.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PasteKeys {
@@ -1385,15 +1402,13 @@ fn companion_asks_for_voco() -> Option<bool> {
 
 /// A companion that sent no Insert held the paste back: it refused, before its
 /// gesture or under its Shift, for a modifier or because the Shell had taken the
-/// keyboard, or it never took the request.
-/// The text goes again, as after the portal's keyboard holds one back.
+/// keyboard, or it never took the request. The text goes again.
 #[cfg(target_os = "linux")]
 fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionError {
     match failure {
-        crate::panel::CompanionPasteError::NoMutation(message) => InsertionError {
-            held_back: Some(HeldBack::Keyboard),
-            ..InsertionError::no_mutation(message)
-        },
+        crate::panel::CompanionPasteError::NoMutation(message) => {
+            InsertionError::no_mutation(message)
+        }
         crate::panel::CompanionPasteError::Uncertain(message) => InsertionError::uncertain(message),
     }
 }
@@ -1403,10 +1418,9 @@ fn companion_failure(failure: crate::panel::CompanionPasteError) -> InsertionErr
 #[cfg(target_os = "linux")]
 fn hyprland_failure(failure: crate::hyprland_keys::PasteError) -> InsertionError {
     match failure {
-        crate::hyprland_keys::PasteError::NoMutation(message) => InsertionError {
-            held_back: Some(HeldBack::Keyboard),
-            ..InsertionError::no_mutation(message)
-        },
+        crate::hyprland_keys::PasteError::NoMutation(message) => {
+            InsertionError::no_mutation(message)
+        }
         crate::hyprland_keys::PasteError::Uncertain(message) => InsertionError::uncertain(message),
     }
 }
@@ -1473,11 +1487,9 @@ fn send_paste_keys(
     // selections with them.
     let held_back = |message| {
         if taken() {
-            return replaced();
-        }
-        InsertionError {
-            held_back: Some(HeldBack::Keyboard),
-            ..InsertionError::no_mutation(message)
+            replaced()
+        } else {
+            InsertionError::no_mutation(message)
         }
     };
     match keys {
@@ -1893,10 +1905,10 @@ fn paste_transaction<T>(
     let keys_started = Instant::now();
     let inserted = send_keys(&copied).map_err(|mut error| {
         error.clipboard_changed = true;
-        // A keyboard that says it sent no Insert, as one that saw a modifier
-        // go down under its Shift does, typed nothing: the text goes again
-        // once the modifier is up, as after the wait above.
-        if error.held_back.is_some() {
+        // A keyboard that says it sent no Insert typed nothing, whether it
+        // can't type now or saw a modifier go down under its Shift: the text
+        // goes again, as after the wait above.
+        if error.outcome == DeliveryOutcome::NoMutation {
             return error;
         }
         // Otherwise the clipboard changed and some key may have gone out. No
@@ -2598,7 +2610,6 @@ mod tests {
         .unwrap_err();
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
         assert!(error.clipboard_changed);
-        assert_eq!(error.held_back, Some(HeldBack::Keyboard));
         assert_eq!(
             error.message,
             "Keyboard modifiers are held; no paste keys were sent."
@@ -2634,7 +2645,6 @@ mod tests {
         ));
         assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
         assert!(error.clipboard_changed);
-        assert_eq!(error.held_back, Some(HeldBack::Keyboard));
         assert_eq!(error.message, "VOCO's own keyboard types from now on.");
         // Asked and silent, Hyprland may have sent the keys: never again.
         let error = paste(PasteError::Uncertain("Hyprland didn't say.".into()));
@@ -2642,50 +2652,26 @@ mod tests {
     }
 
     #[test]
-    fn keys_held_back_after_the_copy_keep_the_text_pending() {
+    fn only_keys_that_may_have_gone_out_end_the_typing() {
+        let paste = |failure: InsertionError| {
+            paste_transaction(|| Ok(()), || Ok(()), |_| Err(failure))
+                .map(|_| ())
+                .unwrap_err()
+        };
         // A keyboard that saw a modifier go down under its Shift sent no
-        // Insert: nothing typed, the clipboard changed, and no "uncertain".
-        let error = paste_transaction(
-            || Ok(()),
-            || Ok(()),
-            |_| {
-                Err(InsertionError {
-                    held_back: Some(HeldBack::Keyboard),
-                    ..InsertionError::no_mutation("A modifier key went down.")
-                })
-            },
-        )
-        .map(|_| ())
-        .unwrap_err();
-        assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
-        assert!(error.clipboard_changed);
-        assert_eq!(error.message, "A modifier key went down.");
-        // Any other failure at the keys stays uncertain, whatever it claims.
-        let error = paste_transaction(
-            || Ok(()),
-            || Ok(()),
-            |_| Err(InsertionError::no_mutation("The keyboard refused.")),
-        )
-        .map(|_| ())
-        .unwrap_err();
-        assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
-    }
-
-    #[test]
-    fn failed_paste_after_copy_is_uncertain_even_if_paste_never_spawned() {
-        let mut clipboard = process_runner::command("/bin/cat");
-        let mut primary = process_runner::command("/bin/cat");
-        let mut paste = process_runner::command("/definitely-missing-voco-test-helper");
-        let error = clipboard_transaction(
-            "transcript",
-            &mut clipboard,
-            &mut primary,
-            || Ok(()),
-            || run_helper(&mut paste, None, Duration::from_secs(5)),
-        )
-        .unwrap_err();
+        // Insert, and one that says it can't type sent no key: nothing typed,
+        // though the clipboard changed.
+        for message in ["A modifier key went down.", "There is no X server."] {
+            let error = paste(InsertionError::no_mutation(message));
+            assert_eq!(error.outcome, DeliveryOutcome::NoMutation);
+            assert!(error.clipboard_changed);
+            assert_eq!(error.message, message);
+        }
+        // A key that may have gone out is never followed by the same text.
+        let error = paste(InsertionError::uncertain("The keyboard stopped."));
         assert_eq!(error.outcome, DeliveryOutcome::Uncertain);
         assert!(error.clipboard_changed);
+        assert!(error.message.contains("to avoid duplicates"));
     }
 
     #[test]
@@ -3634,7 +3620,7 @@ mod tests {
         let (runs, held_back, copies) = runs_while_taken("persons-copy", false);
         assert_eq!(runs, 2);
         // The second run got as far as the keys, with both selections VOCO's.
-        assert_eq!(held_back, Some(HeldBack::Keyboard));
+        assert_eq!(held_back, None);
         assert_eq!(copies, "clipboard\nprimary\nclipboard\nprimary\n");
     }
 
@@ -3642,7 +3628,7 @@ mod tests {
     fn a_program_that_takes_every_copy_over_never_stops_a_paste() {
         let (runs, held_back, copies) = runs_while_taken("taken-over", true);
         assert_eq!(runs, COPIES);
-        assert_eq!(held_back, Some(HeldBack::Keyboard));
+        assert_eq!(held_back, None);
         assert_eq!(copies, "clipboard\nprimary\nclipboard\nprimary\n");
     }
 

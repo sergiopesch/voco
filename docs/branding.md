@@ -144,7 +144,8 @@ shortcut, and one cue:
 
 The popover never opens during a dictation. The main button is Hide to tray,
 and the footer holds the microphone, which opens microphone settings, and
-Help. Escape hides the popover.
+Help, with Review beside it while Review holds something. Escape hides the
+popover.
 
 **Settings** is 1040 × 760 and at least 760 × 560. Its sidebar has two groups:
 Settings and Shortcut, then Updates and Help. The microphone controls are on the
@@ -165,8 +166,11 @@ misheard part highlighted like the spelling sample. Last, "Your voice, ready.",
 the shortcut and Done; while the focused app also gets the shortcut, VOCO's note
 saying so and its fix come before the shortcut. When desktop input needs work,
 "One more step." and Check desktop setup come first, and only verified readiness
-shows Done. Four short marks beside Setup show the step, the current
-one longest. Each later phase moves keyboard focus to its main action.
+shows Done. When a dictation fails before Done, the voice test comes back with
+the reason, Test again and Change microphone. When Done can't save, the reason
+stands above it. Four short marks beside Setup show the step, the current
+one longest. Hide to tray sits at the top right, with Review beside it while
+Review holds something. Each later phase moves keyboard focus to its main action.
 
 While text waits in Review, a ghost **Review** button sits at the top right of
 each of these: beside the popover's Settings button, or beside Hide to tray. The

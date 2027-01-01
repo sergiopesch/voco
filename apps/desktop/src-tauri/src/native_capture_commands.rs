@@ -162,6 +162,12 @@ pub(crate) fn uses_native_backend() -> bool {
     state().enabled
 }
 
+/// Whether the window records dictations, or may: true until the recorder is
+/// chosen. It waits for no choice, so the main thread can ask.
+pub(crate) fn window_may_record() -> bool {
+    !STATE.get().is_some_and(|state| state.enabled)
+}
+
 /// The service once the recorder is chosen. It waits for no choice: a page
 /// load and a quit ask on the main thread, and have nothing to reset or shut
 /// down before there is one.

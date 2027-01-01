@@ -11,7 +11,7 @@ OLD_UUID = 'voco-panel@voco.local'
 # The companion's version-name, which extensions.gnome.org keeps; it replaces
 # version with its own upload number. Bump both with behavior changes that
 # require reloading the running Shell companion.
-COMPANION_VERSION = 26
+COMPANION_VERSION = 27
 PACKAGE = Path('/usr/share/gnome-shell/extensions') / UUID
 # Every runtime file of the companion, as packaged; scripts/test-panel-setup.py
 # compares it with the source directory and the Debian file map.
@@ -172,7 +172,7 @@ def main():
     try:
         status = check('--enable' in sys.argv[1:])
     except Exception:
-        status = result('unavailable', 'Panel status is unavailable. Open Extensions to check VOCO.')
+        status = result('unavailable', 'Panel status is unavailable. Open Extensions to check VOCO. The shortcut that starts a dictation also stops it, and VOCO opens from the app menu.')
     print(json.dumps(status))
 
 

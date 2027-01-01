@@ -142,10 +142,10 @@ installer stops before its download while the snap is installed.
 
 The Snap Store updates the snap in the background. While VOCO runs, snapd holds
 an update back and notifies you that it is pending: choose **Quit VOCO** in the
-tray or panel menu, or run `pkill -x voco`, so the update can apply, then open
-VOCO again. snapd waits 14 days at most. Then the update goes in while VOCO
-runs, and VOCO starts no dictation until you do the same: it says **VOCO was
-updated. Quit VOCO and open it again.**
+tray or panel menu, or run `pkill -x voco` where your desktop shows neither, so
+the update can apply. Then open VOCO again. snapd waits 14 days at most. Then
+the update goes in while VOCO runs, and VOCO starts no dictation until you do
+the same: it says **VOCO was updated. Quit VOCO and open it again.**
 
 If you turn off the microphone or session permission, VOCO says which one it
 needs. Turn it back on in Ubuntu's **Settings** → **Apps** → **VOCO**, or run
@@ -393,6 +393,13 @@ program that connects the browser to VOCO.
 2. Choose **Load unpacked** and select `/usr/share/voco/chromium`.
 3. Click the extension's toolbar button in each tab where you want it.
 
+After each upgrade of VOCO, choose **Reload** on the extension's card at
+`chrome://extensions`, then click its toolbar button again in your tabs. Until
+then the browser keeps running part of the earlier extension, even after it
+restarts. A page where the extension of VOCO 2026.0.82 or earlier was on must
+be loaded again before that click. Otherwise the button shows **ON**, but
+`Alt+Shift+V` does nothing there.
+
 See [Browser fields](everyday-use.md#browser-fields) and the
 [extension guide](../integrations/chromium/README.md).
 
@@ -421,7 +428,8 @@ the [Snap Store](#snap-store) updates, or in a source build.
 
 To upgrade by hand instead:
 
-1. Finish any dictation, and copy anything you need from **Review**.
+1. Finish any dictation, and copy anything you need from
+   [Review](everyday-use.md#review).
 2. Quit VOCO. Choose **Quit VOCO** in the tray or panel menu. If your panel
    has no **Quit VOCO**, or there's no tray icon, run `pkill -x voco`.
 3. Run the installer for the new release, or repeat the manual install.
@@ -433,7 +441,8 @@ Your settings are kept. An earlier release that you
 [go back to](#install-a-specific-release) removes the settings it doesn't know,
 such as My words in 2026.0.61, and upgrading again brings them back, unless you
 reset the settings in between. If panel setup asks you to, save your work and
-sign out and back in.
+sign out and back in. If you use the [Chromium extension](#chromium-extension),
+reload it as described there.
 
 ## Remove
 
