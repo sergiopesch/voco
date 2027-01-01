@@ -427,7 +427,7 @@ The Chromium extension comes with the `.deb` and RPM, not the snap.
 
 | Toolbar button tooltip | What to do |
 | --- | --- |
-| **Start VOCO, then click again** | VOCO isn't running, or the browser can't reach it. Open VOCO, then click the button again. |
+| **Start VOCO, then click again** | VOCO isn't running, or the browser can't reach it. Open VOCO, then click the button again. If VOCO is running, another browser or browser profile may be connected, and VOCO serves one at a time: quit that one first. |
 | **VOCO cannot access this page** | Browser pages and some sites block extensions. Use a normal web page. |
 | **Enable VOCO in this tab** | The extension is off in this tab. It turns off when the tab loads a page or VOCO quits. Click it to turn it on. |
 
@@ -478,7 +478,7 @@ downloaded. The message says which step stopped:
 | `Your system didn't allow the update, or couldn't ask for a password` | The password wasn't accepted, your account isn't an administrator, the session isn't local and active, or your desktop has no polkit authentication agent, the program that asks for passwords: Sway and Hyprland start none by themselves. Ask an administrator, or start an agent and choose **Try again**, or run the installer. |
 | `The update was refused: can't prepare /var/cache/voco-update: not a folder only root can change.` | On Debian 13, Ubuntu 26.04 and Fedora 44, VOCO 2026.0.66 to 2026.0.68 can't install updates, and an update runs the installed VOCO's helper. Upgrade once with the installer command from the release page; later versions update normally. |
 | `The package manager couldn't install the update: …` on Fedora, from VOCO 2026.0.82 or earlier | These versions can't install updates on Fedora: they pass DNF an argument it refuses, and an update runs the installed VOCO's helper, so trying again fails the same way. Upgrade once with the installer command from the release page; later versions update normally. |
-| `The package manager couldn't install the update: …` anywhere else | Another program may be installing software. Wait for it to finish, then choose **Try again**. If it fails again, run the installer. |
+| `The package manager couldn't install the update: …` anywhere else | Another program may be installing software. Wait for it to finish, then choose **Try again**. If you put VOCO on hold with APT, run `sudo apt-mark unhold voco` first. If it fails again, run the installer. |
 | `VOCO … is installed, but VOCO couldn't restart itself.` | Choose **Quit VOCO** in its tray or panel menu, then open VOCO again. |
 
 ## The VOCO snap
