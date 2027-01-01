@@ -254,8 +254,9 @@ a load restores them from that copy, unless a Reset by any version renamed the
 config after the copy was saved (a backup's name carries the time of its reset);
 that copy is then deleted.
 Restored taught versions that clash with the list are dropped, and only their
-count is logged. VOCO never overwrites a config it cannot read, nor repairs one
-from the copy: Settings shows a recovery panel, and only Reset renames the file
+count is logged. VOCO never overwrites a config it cannot read, nor a link in
+its place, even one that leads nowhere, nor repairs one from the copy: Settings
+shows a recovery panel, and only Reset renames the file
 to a `config.recovery-backup-*` copy before writing defaults. Reset also deletes
 `config.json.last` and the backups of earlier resets. The snap keeps its portal
 restore token beside the config, owner-only; Reset deletes it and removes
@@ -318,11 +319,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   before it says the microphone didn't start, and one whose answer comes too
   late as soon as it comes. One nobody drained for its 5 s lease gives way to
   the next start.
-- Native capture names its failures by codes, for the log. The person reads the
-  sentence `nativeCaptureProblem` (`dictationRecovery.ts`) has for each, which
-  says what happened and what to do: give a new code its sentence there.
 - Audio from the unverified ScriptProcessor fallback never enters automatic
   delivery.
+- The recorder's and the speech worker's codes and internal messages never
+  reach the person: the log keeps them, and `plainFailure.ts` says in plain
+  words what happened and what to do, as `told` in `speech_stream.rs` does for
+  the worker. A message that ends as a sentence does counts as written for a
+  person and is shown as it is, so end no code that way.
+  `plainFailure.test.ts` fails for a code of the C shim without words.
 - VOCO never recognizes audio a second time. A failed recording notifies and
   returns to idle; the voice test's "Test again" records anew. A desktop or
   browser dictation ends the moment recognition fails, without waiting for a
@@ -950,11 +954,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   remote-access icon has its own. A Stop that ends in a notification refuses it,
   and the notification says so (`refuseQueuedStart`): words copied to the
   clipboard, which the next dictation would replace, words kept in Review, which
-  can't open while VOCO dictates, and an interruption. Each asks the person to
-  see to their words first, and VOCO listening again would belie it. A Stop that
-  took more than 10 s refuses it as well (`QUEUED_START_LIMIT_MS`): behind speech
-  that waited for the speech model it can take about a minute, and the
-  microphone would open long after the press. The
+  can't open while VOCO dictates, an interruption, and a microphone that sent
+  only silence. Each asks the person to see to their words or their microphone
+  first, and VOCO listening again would belie it. A Stop that took more than 10 s
+  refuses it as well (`QUEUED_START_LIMIT_MS`): behind speech that waited for the
+  speech model it can take about a minute, and the microphone would open long
+  after the press. The
   Chromium extension's `Alt+Shift+V` takes no part: pressed while VOCO finishes,
   it only repeats its Stop, because a start there claims the field as its press
   finds it.
@@ -1122,10 +1127,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   nothing there: the popover shows no keys, and Help, the notice after Hide to
   tray and setup's last screen say to press the key they bind to `voco --toggle`
   (`keys` and `BOUND_KEY` in `shortcutPresentation.ts`, never the config's
-  hotkey). Sway and Hyprland have no keyboard settings, so wherever VOCO asks
-  for that binding there, it gives the lines
-  for the compositor's configuration, for each of the two files Hyprland reads
-  (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
+  hotkey). In an X11 session VOCO can grab any chord that is free, so Settings
+  always offers **Change shortcut** there, and until such a binding has reached
+  VOCO it says that something may hold the saved one. Sway and Hyprland have no
+  keyboard settings, so wherever VOCO asks for that binding there, it gives the
+  lines for the compositor's configuration, for each of the two files Hyprland
+  reads (`bind_step` in `command_binding.rs` and `BIND_BY_HAND` in
   `shortcutPresentation.ts`, the lines of `docs/install.md`). Every such text
   gives all of a file's lines, the one with Shift included: a person who adds
   only the first can't stop a dictation with a press that lands while VOCO

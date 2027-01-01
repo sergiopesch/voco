@@ -254,7 +254,7 @@ try {
     // The actual ControlPanel owns the preview stream. Retry first probes and closes
     // that probe, then a successful current result must open exactly one preview.
     await load(true);
-    await page.getByText('Initial preview failure', {
+    await page.getByText('Microphone could not be read; it may be busy. Initial preview failure', {
         exact: true
     }).waitFor();
     const beforeSuccess = await page.evaluate(() => window.streamRequests);
@@ -263,7 +263,7 @@ try {
     await page.waitForFunction(() => Number(document.querySelector('.voco-meter__fill').style.transform.match(/scaleX\(([^)]+)\)/)?.[1]) > 0);
     assert.equal(await page.evaluate(() => window.streamRequests), beforeSuccess + 2);
     assert.equal(await page.evaluate(() => window.tracks[1].readyState), 'live');
-    assert.equal(await page.getByText('Initial preview failure', {
+    assert.equal(await page.getByText('Microphone could not be read; it may be busy. Initial preview failure', {
         exact: true
     }).count(), 0);
     results.push({
@@ -271,7 +271,7 @@ try {
         passed: true
     });
     await load(true);
-    await page.getByText('Initial preview failure', {
+    await page.getByText('Microphone could not be read; it may be busy. Initial preview failure', {
         exact: true
     }).waitFor();
     const beforeFailure = await page.evaluate(() => {
@@ -285,7 +285,7 @@ try {
     await page.waitForTimeout(40);
     assert.equal(await page.evaluate(() => window.streamRequests), beforeFailure + 1);
     assert.equal(await page.evaluate(() => window.tracks.length), 0);
-    assert.equal(await page.getByText('Initial preview failure', {
+    assert.equal(await page.getByText('Microphone could not be read; it may be busy. Initial preview failure', {
         exact: true
     }).count(), 1);
     results.push({
@@ -296,7 +296,7 @@ try {
     // preview, and a late completion must not connect an obsolete context.
     for (const mode of ['reject', 'stays-suspended']) {
         await load(false, mode);
-        const message = mode === 'reject' ? 'Preview resume rejected' : 'Microphone preview audio context did not start.';
+        const message = 'Microphone access failed. ' + (mode === 'reject' ? 'Preview resume rejected' : 'Microphone preview audio context did not start.');
         await page.getByText(message, {exact:true}).waitFor();
         assert.equal(await page.evaluate(() => window.contexts.at(-1).state), 'closed');
         assert.equal(await page.evaluate(() => window.contexts.at(-1).sourceConnections), 0);

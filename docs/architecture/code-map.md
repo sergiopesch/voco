@@ -166,7 +166,9 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `browserStreamDelivery.test.ts` — Browser delivery and Stop.
 - `crashRecovery.ts` — `CrashJournal` and the Review commands.
 - `crashRecovery.test.ts` — Journal updates and failures.
-- `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit, error text helpers and the sentence for each failure of native capture.
+- `plainFailure.ts` — What the person reads for each failure of the microphone or of recognition that has only an internal name.
+- `plainFailure.test.ts` — Every failure the C shim names has plain words.
+- `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit and error text helpers.
 - `dictationRecovery.test.ts` — Recovery helpers.
 - `dictationSession.ts` — Session state machine, with a queued Stop and a queued next start.
 - `dictationSession.test.ts` — Session state machine.

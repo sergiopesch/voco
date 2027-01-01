@@ -135,7 +135,9 @@ once that works. If it stays:
    If VOCO didn't start when you signed in, check
    [Start when you sign in](everyday-use.md#start-when-you-sign-in).
 2. Open **Help**, then **My shortcut is not working**. It says how the shortcut
-   reaches VOCO and whether that works.
+   reaches VOCO and whether that works. In an X11 session your desktop or
+   another program may already use it: choose **Change shortcut** on the
+   **Shortcut** page.
 3. Run `voco --toggle` in a terminal. Where VOCO shows a tray icon with a menu,
    you can choose **Start dictation** there instead; the GNOME panel's menu has
    no such item. If dictation starts, the problem is the shortcut.
@@ -163,7 +165,11 @@ the computer: see [Known limits](platform/README.md#known-limits).
 
 ## Dictation stopped by itself
 
-VOCO shows **Dictation stopped** and **VOCO stopped listening when the screen
+VOCO shows **Dictation stopped** and **VOCO listens for at most 10 minutes at a
+time.** when a dictation reaches its time limit. Every word up to then is typed
+as after a normal stop. Press your shortcut to start again.
+
+It shows **Dictation stopped** and **VOCO stopped listening when the screen
 locked.** when the screen locks, when you switch to another user or to a text
 console, and, with the `.deb` or RPM, when a tool such as swayidle or
 `loginctl lock-session` asks your session to lock. The words it hadn't typed are on the clipboard. Unlock, or
@@ -290,9 +296,10 @@ the rest of the recording:
 
 | Cause | What to do |
 | --- | --- |
-| The microphone disconnected, stopped sending audio or was muted by the system | Check the connection and your sound settings. |
-| The sound server stopped or restarted | Check that sound works in other apps, then start again. |
-| VOCO couldn't keep up with the microphone | Close busy programs, then start again. |
+| The microphone disconnected or stopped sending audio | Check the connection and your sound settings. |
+| Your system paused the microphone, or muted it where VOCO's window records | Check your sound settings, then start again. |
+| Some of the microphone's audio was lost | Start again. If it happens again, close busy programs. |
+| VOCO can't reach your system's sound server, which stopped or restarted | Start again in a moment. If that doesn't help, sign out and back in. |
 | Recognition fell more than three seconds behind | Start again. When other programs hold the processors, VOCO starts recognition in a way that keeps up beside them, and your first words appear a few seconds later. If it happens again, close busy programs. On a computer with two processors, or in the snap, one can still slow it too much. |
 | Recognition revised words it had already given | Start again. |
 | The speech model was still loading after a minute | Wait a minute, then start again. A slow disk and busy programs make it load slowly. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
@@ -326,19 +333,20 @@ and the notice names Review.
 | --- | --- |
 | **No microphone found.** | Connect a microphone, or choose one on the **Settings** page. |
 | **Microphone could not be read; it may be busy.** | Close other programs that use the microphone, or choose another one. |
-| **Microphone changed** | Your chosen microphone is missing, so VOCO uses the system default. Choose it again when it's connected. |
+| **VOCO couldn't record from the microphone.** | Try again, then choose a microphone on the **Settings** page. If it still happens, tell us with Help's **Report a problem**. |
+| **Microphone changed** | The microphone you chose was disconnected or stopped working, or your system's sound server restarted, so VOCO uses the system default. Choose it again when it's connected. |
 | `VOCO requires a microphone sample rate from 8 to 96 kHz.` | Choose a supported format in your sound settings, then restart VOCO. |
 | **Microphone setup required**, with **No default microphone is available.** | Connect a microphone, or choose one on the **Settings** page. If your system's default input is a speaker monitor, choose a microphone instead. |
-| **Microphone setup required** after a microphone failed or was unplugged | VOCO stopped using the microphone you chose. Choose one again on the **Settings** page. |
-| **The microphone list changed.** | A microphone came or went, or the sound server restarted, since Settings showed the list. Choose **Refresh devices**, then pick the microphone again. |
+| **Microphone setup required** after the microphone you chose failed or was unplugged | VOCO stopped using it. Choose one again on the **Settings** page, or press your shortcut to dictate with the system default. |
+| **The microphone was disconnected or stopped working.** or **The microphone sent no audio.** | Check its connection and your sound settings, then start again. |
+| **The microphone list changed.** | A microphone came or went, or the sound server restarted, since VOCO read the list. Choose **Refresh devices**, then pick the microphone again. |
+| **VOCO can't reach your system's sound server.** | The sound server isn't running or doesn't answer. Try again in a moment, then sign out and back in. |
 | **VOCO couldn't verify the selected microphone.** | VOCO stopped before recording because the sound server didn't confirm the input. In **Settings**, choose **Refresh devices** and select the microphone again. |
-| **The microphone disconnected or changed.**, **The microphone stopped sending audio.** or **The microphone didn't start in time.** | Check its connection and your sound settings, then start again. If VOCO then asks you to choose a microphone, choose one on the **Settings** page. |
-| **The sound server stopped or restarted.** | VOCO lost its connection to PipeWire's PulseAudio service, or got no answer from it. If sound doesn't work in other apps either, sign out and back in. |
 | **VOCO couldn't find PipeWire's PulseAudio service.** | VOCO records through `pipewire-pulse`, also where other apps play sound without it. Install it if your desktop came without it, as a Sway or Hyprland session can, then sign out and back in. |
-| **VOCO couldn't use the microphone.** | Start again. If it doesn't help, quit VOCO and open it again. If it happens every time, [report a bug](#report-a-bug) with the [debug log](#debug-log). |
 | **The sound server couldn't provide the required audio format** | Try another input in **Settings**. The sound server needs to supply 16-bit stereo at 44,100 Hz to VOCO. It can convert a mono microphone or a different sample rate. |
 | Every microphone in the list ends with **— identity unavailable** | On Wayland, VOCO needs PipeWire's PulseAudio service. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` when it runs; if it shows only `pulseaudio`, switch to PipeWire's service, `pipewire-pulse`, then sign out and back in, or use an X11 session. Until then the voice test can't pass. |
 | In an X11 session, VOCO hears nothing or stops listening by itself, and your sound server is PipeWire | VOCO records by itself there. Start it once with `VOCO_WINDOW_CAPTURE=1 voco`, which lets its window record as it does with PulseAudio itself, and tell us what happened with Help's **Report a problem**. |
+| **VOCO heard nothing** | From start to stop your microphone sent only silence, as a muted one does. Unmute it, or turn its input level up from zero, in your sound settings. A mute switch or key on the microphone or keyboard counts too. |
 | Missing or wrong words | Set the input level in your sound settings so your voice is clear but not distorted, and reduce background noise. |
 
 ## The GNOME panel doesn't appear
@@ -390,21 +398,25 @@ VOCO pauses dictation and shows **VOCO settings need attention** when it can't
 safely load `~/.config/voco/config.json`, or in the snap
 `~/snap/voco/current/.config/voco/config.json`. This happens when the file
 isn't valid JSON or has a value VOCO doesn't accept, or when the file or its
-folder is a symbolic link or belongs to another user. VOCO fixes their
-permissions itself. On a first start VOCO copies an older `~/.config/voice/config.json` if
-it finds one, and shows the panel when that file is a symbolic link, isn't a
-regular file or belongs to another user. A **Dictation paused** notification
-may ask you to open VOCO, and the shortcut shows it again until the settings
-load.
+folder is a symbolic link, even one that leads nowhere, or belongs to another
+user. If you keep your settings with your dotfiles, copy the file into place
+rather than linking it. VOCO fixes the permissions itself. On a first start
+VOCO copies an older `~/.config/voice/config.json` if it finds one, and shows
+the panel when that file is a symbolic link, isn't a regular file or belongs to
+another user, or when `~/.config/voice` is a link to a folder that isn't there.
+A **Dictation paused** notification may ask you to open VOCO, and the shortcut
+shows it again until the settings load.
 
 - **Retry loading settings** tries again after you correct the file.
 - **Open config directory** opens the folder that holds the file.
 - **Reset to defaults**, then **Confirm reset**, renames the file to
   `config.recovery-backup-<numbers>.json` in the same folder and writes default
   settings. Your shortcut returns to `Super+X`, and VOCO runs the voice test
-  again. VOCO keeps that backup until you delete it or reset again. A reset
-  also deletes `config.json.last`, VOCO's copy of your settings, and the
-  backups of earlier resets.
+  again. If your desktop or another program already uses `Super+X` in an X11
+  session, choose another shortcut in Settings afterwards. VOCO keeps that
+  backup until you delete it or reset again. A reset also deletes
+  `config.json.last`, VOCO's copy of your settings, and the backups of earlier
+  resets.
 
 ## Chromium extension problems
 
@@ -415,6 +427,10 @@ The Chromium extension comes with the `.deb` and RPM, not the snap.
 | **Start VOCO, then click again** | VOCO isn't running, or the browser can't reach it. Open VOCO, then click the button again. |
 | **VOCO cannot access this page** | Browser pages and some sites block extensions. Use a normal web page. |
 | **Enable VOCO in this tab** | The extension is off in this tab. It turns off when the tab loads a page or VOCO quits. Click it to turn it on. |
+
+**Dictation could not start** with **VOCO couldn't use the text field in your
+browser.** means the field changed or lost focus just as VOCO started. Click in
+the field, then start again.
 
 The package registers VOCO for Google Chrome and Chromium in
 `/etc/opt/chrome/native-messaging-hosts` and

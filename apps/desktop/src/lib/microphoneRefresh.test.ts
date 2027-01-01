@@ -33,6 +33,9 @@ describe("microphone refresh ownership", () => {
     expect(microphoneAccessFailure(new DOMException("no", "NotAllowedError")).denied).toBe(true);
     for (const name of ["NotFoundError", "OverconstrainedError", "NotReadableError", "Error"]) expect(microphoneAccessFailure(new DOMException("detail", name)).denied).toBe(false);
   });
+  it("names a missing microphone by each name the browser engine has for it", () => {
+    for (const name of ["NotFoundError", "OverconstrainedError"]) expect(microphoneAccessFailure({ name, message: "Invalid constraint" }).message).toMatch(/^No microphone found\. /);
+  });
   it("closes only the acquired probe stream even when its retry became stale", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const stop = vi.fn(); const otherStop = vi.fn(); const pending = deferred<MediaStream>(); const owner = new MicrophoneRefresh();

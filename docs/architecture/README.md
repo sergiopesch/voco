@@ -93,9 +93,7 @@ renderer stops draining for 5 seconds, and the next start or microphone list
 then takes its place; only VOCO's main page may call it. Rust records from its
 answer to a start on, so the renderer cancels a capture whose answer it
 refuses before it says the microphone didn't start, and one whose answer comes
-too late as soon as it comes. The recorder names its failures by codes, which
-Rust logs; `nativeCaptureProblem` in `dictationRecovery.ts` turns each into the
-sentence the person reads, which says what happened and what to do.
+too late as soon as it comes.
 
 Where the window records, the renderer captures through WebKit with an
 AudioWorklet. Three
@@ -127,8 +125,22 @@ open, unread, until it is that old.
 For WebKit capture, `captureHealth.ts` checks every 250 ms. It cancels the
 recording if the track ends, stays muted by the system for 3 seconds, or
 delivers no samples for 5 seconds. Both capture paths stop normally after 600
-seconds. The renderer keeps the recording's samples in memory only to forward
-the Stop tail, and clears them when the recording ends.
+seconds, and VOCO notifies "Dictation stopped" with the reason, since nobody
+pressed Stop (`stopAtLimit`). The renderer keeps the recording's samples in
+memory only to forward the Stop tail, and clears them when the recording ends.
+
+Silence is valid audio: VOCO's own recorder gets zeros from a muted
+microphone and goes on. A recording of a second or more that brought no words
+and no sample other than zero tells the person at Stop that the microphone
+sent only silence.
+
+Native capture names each failure with a code or an internal message, such as
+`source-removed`. `plainFailure.ts` turns it into what the person reads: what
+happened to the microphone and what to do. It does the same for what the window
+itself finds wrong with recognition; `speech_stream.rs` words the worker's
+failures. Whenever the person reads other words than the failure's own, the
+window sends those to the log (`log_dictation_failure`): some, such as a capture
+request that Rust never answered, only the window knows.
 
 ### Recognition
 
@@ -541,14 +553,15 @@ is over and Rust has heard so; each further press flips it, and the screen lock
 drops it. So does a Stop that still arrives then, though the tray and panel offer
 none while VOCO finishes: one chosen just before, or the one on GNOME's
 remote-access icon in the snap. When this Stop ends in one of the
-notifications above it is refused, and the notification says so: the next
-dictation's first paste would replace words on the clipboard, Review can't open
-while VOCO dictates, and after an interruption the person is asked to check
-their text first. A Stop that took more than 10 seconds refuses it too, with a
-notification of its own: behind speech that waited for the speech model it can
-take about a minute, and the microphone would open long after the press. When
-VOCO ends a recording by itself, at its limit or for a failure, a press that
-comes meanwhile was meant to stop it, so it starts nothing.
+notifications above, or in "VOCO heard nothing", it is refused, and the
+notification says so: the next dictation's first paste would replace words on the
+clipboard, Review can't open while VOCO dictates, after an interruption the
+person is asked to check their text first, and a muted microphone would send
+only silence again. A Stop that took more than 10 seconds and ends in none of
+these refuses it too, with a notification of its own: behind speech that waited
+for the speech model it can take about a minute, and the microphone would open
+long after the press. When VOCO ends a recording by itself, at its limit or for a
+failure, a press that comes meanwhile was meant to stop it, so it starts nothing.
 
 ## Shortcuts
 
@@ -612,7 +625,9 @@ deletes the note. `shortcut_readiness.rs` reports that desktop's shortcut with
 the route `desktop-binding`, available once the note exists. The renderer names
 no keys there, since the saved shortcut isn't the key the desktop bound:
 wherever it says what to press, `shortcutPresentation.ts` gives it "the key you
-bind to voco --toggle".
+bind to voco --toggle". In an X11 session another shortcut helps too, so
+Settings always offers **Change shortcut** there, and until that note exists a
+refused grab has no route and is said to be held by something else.
 
 The presets are `Preset` in `lib.rs`: Super+X, the default, then Alt+D and
 Alt+Shift+D, in the tray's order. The companion and GNOME's keyboard shortcuts
@@ -709,8 +724,12 @@ characters, letters and digits, each with up to three combining marks, with
 single spaces, hyphens, apostrophes and full stops, and no two that match
 alike. It checks the versions too: each writes an
 entry or one of its words, has the same limits without full stops, matches no
-entry or other version, and an entry keeps at most five. The versions have their
-own key, so an earlier VOCO still reads the file. Fields that older
+entry or other version, and an entry keeps at most five. A list written into the
+file by hand can break these rules in several places at once, so an entry or a
+version can be removed whatever is wrong with the others, and such a list never
+stops another setting from saving. The window draws only the first 100 entries
+and 500 versions, as many as dictation reads, however long it is. The versions
+have their own key, so an earlier VOCO still reads the file. Fields that older
 files carry are ignored and dropped at the next save, while a settings update
 that names an unknown field is refused. The directory is 0700 and the file
 0600, written atomically. Each save writes the same settings to
@@ -772,12 +791,13 @@ move comes after the start. A login start runs in a unit named after
 After startup, and when you change the update channel, the renderer reuses
 an answer younger than 6 hours from `update-cache.json`, which Rust reads and
 writes. Otherwise it asks the GitHub releases API for the 12 newest releases,
-with a 15-second timeout. Both of those automatic checks happen only while
-`automaticUpdateChecks` is on: with **Only when I choose**, neither runs, and
-turning automatic checks back on checks at once. **Check for updates** in
-Settings always asks. The check only tells you a release exists. In
-the snap the Snap Store updates VOCO, so `store_updates` tells the renderer to
-check nothing, and Settings shows only the installed version.
+with 15 seconds for the whole answer. A file it can't read counts as no answer,
+and an answer it can't write there is shown all the same. Both of those
+automatic checks happen only while `automaticUpdateChecks` is on: with **Only
+when I choose**, neither runs, and turning automatic checks back on checks at
+once. **Check for updates** in Settings always asks. The check only tells you a
+release exists. In the snap the Snap Store updates VOCO, so `store_updates`
+tells the renderer to check nothing, and Settings shows only the installed version.
 
 ## Install update
 

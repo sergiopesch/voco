@@ -233,6 +233,12 @@ describe("update cache helpers", () => {
     await expect(readCachedUpdateState("stable", "2026.0.6")).resolves.toBeNull();
   });
 
+  it("takes a cache VOCO can't read for no answer yet, so the check goes on and replaces it", async () => {
+    vi.spyOn(tauriLib, "loadCachedUpdateState").mockRejectedValue("expected value at line 1 column 1");
+
+    await expect(readCachedUpdateState("stable", "2026.0.6")).resolves.toBeNull();
+  });
+
   it("ignores a cache timestamp from the future", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-15T12:00:00Z"));

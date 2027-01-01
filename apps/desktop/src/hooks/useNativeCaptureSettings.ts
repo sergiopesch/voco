@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "@/store/useStore";
 import { isDictationActive } from "@/lib/activityMode";
 import { errorMessage } from "@/lib/dictationRecovery";
-import { microphoneAccess } from "@/lib/tauri";
+import { microphoneAccess, showNotification } from "@/lib/tauri";
 import {
   defaultNativeSource,
   defaultSourceStep,
@@ -13,6 +13,10 @@ import {
   type NativeCaptureSource,
   type NativeCaptureSourceList,
 } from "@/lib/nativeCaptureSettings";
+
+/** True of a microphone that was unplugged, and of one whose sound server
+ * restarted, which may be the system default itself. */
+const CHOICE_REPLACED = "VOCO lost its connection to the microphone you chose and is using the system default. To go back to yours, choose it again in Settings.";
 
 export interface NativeMicrophoneControls {
   mode: CaptureBackendMode;
@@ -79,7 +83,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     } catch (cause) {
       if (!mounted.current || request.current !== id) return;
       setSources(null);
-      useStore.getState().setNativeCaptureSource(null);
+      useStore.getState().loseNativeCaptureSource();
       setError(errorMessage(cause));
     } finally {
       if (mounted.current && request.current === id) setBusy(false);
@@ -158,7 +162,11 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
         if (held) useStore.getState().setNativeCaptureSource(null);
         const selection = await selectNativeCaptureSource(step.source.selectionToken);
         assertCurrent();
+        const replacesChoice = useStore.getState().nativeCaptureSourceLost && !replaceChoice;
         useStore.getState().setNativeCaptureSource(selection);
+        // The chosen microphone failed or went away, and nobody asked for
+        // another. Said here, where that happens, whatever the start becomes.
+        if (replacesChoice) void showNotification("Microphone changed", CHOICE_REPLACED).catch(() => {});
       }
       setError(null);
     } finally {

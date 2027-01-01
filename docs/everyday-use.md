@@ -21,9 +21,9 @@ Click in your app and press the shortcut again.
 You can press the shortcut again while VOCO still types your last words. The
 next dictation starts as soon as they are in, so wait for **Listening** before
 you speak. Another press before then takes it back. If VOCO tells you that those
-words went to the clipboard or to [Review](#review), or that the dictation was
-interrupted, it doesn't start the next one: see to your words, then press the
-shortcut again. Nor does it when the last words took more than 10 seconds, as
+words went to the clipboard or to [Review](#review), that the dictation was
+interrupted or that it heard nothing, it doesn't start the next one: see to your
+words or your microphone, then press the shortcut again. Nor does it when the last words took more than 10 seconds, as
 they can while the speech model [still loads](#limits). A notification says so.
 
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
@@ -114,9 +114,10 @@ VOCO uses your system's default microphone unless you choose another on the
   system setting: each dictation records from the input that is your system's
   default when it starts, so a headset you connect later is used once your
   system switches to it. A microphone you choose stays until you quit VOCO or
-  it is disconnected. If VOCO can't verify the input, it stops before
-  recording and asks you to choose it again. **Refresh devices** updates
-  the list, and **Retry capture setup** checks microphone access again.
+  it is disconnected. The next time it listens, VOCO then uses the system
+  default and shows **Microphone changed**. If VOCO can't verify the input, it
+  stops before recording and asks you to choose it again. **Refresh devices**
+  updates the list, and **Retry capture setup** checks microphone access again.
 - **X11 with PulseAudio itself:** VOCO's window records there, and Settings
   shows **Input device** instead. Until you choose, VOCO records from your
   system's default input, as long as the list offers it; virtual inputs
@@ -129,7 +130,13 @@ from. `pactl info` shows `Server Name: PulseAudio (on PipeWire …)` there.
 
 VOCO has no volume control, so set the input level in your system's sound
 settings. If the microphone disconnects or stops sending audio while you
-dictate, VOCO stops and tells you.
+dictate, VOCO stops and tells you. A muted microphone only sends silence, so
+VOCO keeps listening and says **VOCO heard nothing** once you stop.
+
+Where VOCO's window records, on X11 with PulseAudio itself, VOCO can miss a
+microphone that disconnects or a sound server that stops: your system may go on
+with another input, or with silence. A microphone your system reports as muted
+ends the dictation there after three seconds.
 
 ## Spelling
 
@@ -203,7 +210,9 @@ one, after the voice test; you can change it, add more, or skip it.
 - A word that might still become part of a listed name waits for the next word,
   so with New Zealand on your list, "New" appears once the next word does.
 - The list stays in your settings file on this computer. VOCO never logs it or
-  sends it anywhere.
+  sends it anywhere. If you edit the file yourself and the list has more than
+  100 entries, VOCO uses 100 of them, and the page shows the first 100 with
+  how many there are.
 
 ### Say it
 
@@ -241,7 +250,9 @@ Recording names the key you press rather than the symbol it types, so
 Ctrl+Shift+1 records as `Ctrl+Shift+1`, and a letter on a non-Latin layout as
 its Latin key. On a Turkish keyboard, `I` is the i key, and the ı key can't be
 part of a shortcut. Keys your desktop already uses for something else, such as
-Super+L, don't reach VOCO, so they can't be recorded.
+Super+L, don't reach VOCO, so they can't be recorded. In an X11 session VOCO
+says when your desktop or another program holds the shortcut you typed, and
+keeps your earlier one.
 If your saved shortcut isn't valid, VOCO sets it back to `Super+X` and shows
 **Shortcut reset**. VOCO never changes a valid shortcut you saved.
 
@@ -359,7 +370,8 @@ rm -f ~/.config/autostart/voco-login.desktop
 
 - VOCO recognizes English only.
 - A dictation stops after 10 minutes, or sooner if your microphone records
-  above about 56 kHz.
+  above about 56 kHz. VOCO types what it heard and says why it stopped; press
+  your shortcut to carry on.
 - When it pastes, VOCO can't tell a password field from other fields, so don't
   dictate into one. The Chromium extension refuses password fields.
 - VOCO only adds text. It can't correct words after it pastes them.

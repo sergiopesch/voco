@@ -18,6 +18,12 @@ export function clearAudioCaptureBuffer(buffer: AudioCaptureBuffer): void {
   buffer.sampleCount = 0;
 }
 
+/** Whether every sample is exactly zero, as a muted microphone's are. One that
+ * hears a room, however quiet, never keeps to zero. */
+export function holdsOnlySilence(buffer: AudioCaptureBuffer): boolean {
+  return buffer.chunks.every((chunk) => chunk.every((sample) => sample === 0));
+}
+
 export function appendAudioSamples(
   buffer: AudioCaptureBuffer,
   samples: Float32Array,

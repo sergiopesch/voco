@@ -68,6 +68,7 @@ export const traceHotkeyEvent = async (...args) => {(window.traceEvents??=[]).pu
 export const getDiagnosticLogging = async () => sessionStorage.getItem('diagnosticLogging') === 'off' ? {trace:false,performance:false} : {trace:true,performance:true};
 export const refreshShortcutHeartbeat = async (ready) => {calls.push(['refreshShortcutHeartbeat',ready]);};
 export const showNotification = async (...args) => { calls.push(['showNotification',...args]); };
+export const logDictationFailure = async (reason) => { calls.push(['logDictationFailure',reason]); };
 export const insertText = async () => { calls.push(['insertText']); throw new Error('Unsafe generic delivery attempted'); };
 `;
 await page.route('**/src/lib/tauri.ts*', route => route.fulfill({ contentType: 'application/javascript', body: nativeMock }));
