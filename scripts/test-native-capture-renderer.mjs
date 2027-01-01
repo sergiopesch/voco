@@ -1119,36 +1119,84 @@ try {
     await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
     assert.equal(await dictateFrom(1),'token-1','A chosen microphone must outlast a change of the system default');
     expected.push('chosen-microphone-outlasts-a-changed-system-default');record(expected.at(-1));
-    // A sound service that has just restarted lists no microphone for a moment,
-    // and says so to everyone who listens. A press just then waits for its default.
-    await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
-    await page.evaluate(()=>{
-      window.allowBegin=true;window.catalogBefore=window.catalog;window.catalog={revision:'restarted',sources:[],defaultSelectionToken:null};
-      window.store.getState().setSurface('hidden');
-    });
-    await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
-    await page.evaluate(()=>{
-      const devicesChanged=()=>navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
-      window.listeners['voco:toggle-dictation']({payload:null});
-      setTimeout(devicesChanged,300);
-      setTimeout(()=>{window.catalog=window.catalogBefore;devicesChanged();},700);
-    });
-    await page.waitForFunction(()=>window.store.getState().status==='recording'||window.calls.some(x=>x[0]==='showNotification'));
-    assert.deepEqual(await page.evaluate(()=>window.calls.filter(x=>x[0]==='showNotification')),[],'A press while the sound service restarts must wait for its default microphone');
-    assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').at(-1).args.request.selectionToken,'token-1');
-    await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
-    await page.waitForFunction(()=>window.store.getState().status==='idle');
+    // A sound service that stops and starts again hangs up, then lists no
+    // microphone for a moment, and says so to everyone who listens. A press just
+    // then waits for its default.
+    const noDefault='No default microphone is available. Connect a microphone or choose one in Microphone settings.';
+    const notices=()=>page.evaluate(()=>window.calls.filter(x=>x[0]==='showNotification').map(x=>x.slice(1,3)));
+    const loadHidden=async()=>{
+      await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
+      await page.evaluate(()=>{
+        window.allowBegin=true;window.catalogBefore=window.catalog;window.store.getState().setSurface('hidden');
+        window.noDefault=()=>{window.catalogError=null;window.catalog={revision:'restarted',sources:[],defaultSelectionToken:null};};
+        window.devicesChanged=()=>navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+        window.serviceBack=()=>{window.catalogError=null;window.catalog=window.catalogBefore;window.devicesChanged();};
+      });
+      await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
+    };
+    for(const hangsUp of [false,true]) {
+      await loadHidden();
+      await page.evaluate(hangsUp=>{
+        window.noDefault();if(hangsUp)window.catalogError='audio-server-disconnected';
+        window.listeners['voco:toggle-dictation']({payload:null});
+        setTimeout(()=>{window.noDefault();window.devicesChanged();},300);
+        setTimeout(()=>window.serviceBack(),700);
+      },hangsUp);
+      await page.waitForFunction(()=>window.store.getState().status==='recording'||window.calls.some(x=>x[0]==='showNotification'));
+      assert.deepEqual(await notices(),[],`A press while the sound service restarts must wait for its default microphone, hangs up ${hangsUp}`);
+      assert.equal((await state()).commands.filter(x=>x.name==='native_capture_begin').at(-1).args.request.selectionToken,'token-1');
+      await press();
+      await page.waitForFunction(()=>window.store.getState().status==='idle');
+    }
     expected.push('start-waits-for-a-restarted-sound-service');record(expected.at(-1));
+    // Nothing shows that VOCO waits, so a second press then gets the answer and
+    // opens nothing, and the next one records. The lock's Stop says nothing.
+    await loadHidden();await page.evaluate(()=>window.noDefault());
+    let asked=await listReads();
+    await press();await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,asked);
+    asked=await page.evaluate(()=>{
+      window.listeners['voco:toggle-dictation']({payload:null});
+      return window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length;
+    });
+    await page.waitForFunction(()=>window.calls.some(x=>x[0]==='showNotification'));
+    assert.equal(await listReads(),asked,'A second press must end the wait');
+    await page.evaluate(()=>window.serviceBack());await page.waitForTimeout(500);
+    assert.deepEqual(await notices(),[['Microphone setup required',noDefault]]);await noCapture();
+    await press();await page.waitForFunction(()=>window.store.getState().status==='recording');
+    await press();await page.waitForFunction(()=>window.store.getState().status==='idle');
+    await loadHidden();await page.evaluate(()=>window.noDefault());
+    asked=await listReads();
+    await press();await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,asked);
+    await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:{triggerId:'session:locked',action:'stop'}}));
+    await page.waitForTimeout(2500);assert.deepEqual(await notices(),[]);await noCapture();
+    expected.push('a-second-press-while-a-start-waits-gets-the-answer');record(expected.at(-1));
+    // With none for longer than a restart takes, each press is answered at once,
+    // from one look at the list.
+    for(const [failure,message] of [[null,noDefault],['audio-server-disconnected',"VOCO can't reach your system's sound server. Try again in a moment. If that doesn't help, sign out and back in."]]) {
+      await loadHidden();
+      asked=await listReads();
+      await page.evaluate(failure=>{window.noDefault();window.catalogError=failure;window.devicesChanged();},failure);
+      await page.waitForFunction(n=>window.nativeCommands.filter(x=>x.name==='native_capture_list_sources').length>n,asked);
+      await page.waitForTimeout(2100);
+      asked=await listReads();
+      for(let count=1;count<=4;count+=1) {
+        await press();
+        await page.waitForFunction(n=>window.calls.filter(x=>x[0]==='showNotification').length===n,count);
+        await page.waitForTimeout(100);
+        assert.equal(await listReads(),asked+count,'A press without a microphone must not wait');
+      }
+      assert.deepEqual(await notices(),Array(4).fill(['Microphone setup required',message]));await noCapture();
+    }
+    expected.push('each-press-without-a-microphone-is-answered-at-once');record(expected.at(-1));
     // A snap whose microphone permission is taken away while VOCO runs lists no
     // microphone, however many are connected. The start and the microphone list
     // name the permission, and a chosen microphone is still chosen once it is back.
     const permission='The VOCO snap can\'t use the microphone yet. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:audio-record. Then try again.';
-    const none='No default microphone is available. Connect a microphone or choose one in Microphone settings.';
     const withdraw=detail=>page.evaluate(detail=>{
       window.catalogBefore=window.catalog;window.catalog={revision:'none',sources:[],defaultSelectionToken:null};
       window.nativeHandlers.microphoneAccess=()=>detail?{allowed:false,detail}:{allowed:true};
     },detail);
-    for(const [detail,expectedMessage] of [[permission,permission],[null,none]]) {
+    for(const [detail,expectedMessage] of [[permission,permission],[null,noDefault]]) {
       await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
       await withdraw(detail);
       await page.evaluate(()=>{window.store.getState().setSurface('hidden');});

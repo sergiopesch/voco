@@ -193,6 +193,14 @@ function ResizeHandles() {
 /** How long after the popover is shown an X11 focus loss doesn't close it. */
 const POPOVER_FOCUS_SETTLE_MS = 600;
 
+/** A start that is still looking for its microphone. A Stop or a second press
+ * cancels it; `stopped` is true of the Stop. */
+interface StartRequest {
+  cancelled: boolean;
+  stopped?: boolean;
+  triggerId?: string;
+}
+
 export function App() {
   const nativeMicrophone = useNativeCaptureSettings();
   const status = useStore((state) => state.status);
@@ -247,7 +255,7 @@ export function App() {
     onHotkeyPressed,
   } = useDictation({ getCaptureSelection });
   const [testPreparing, setTestPreparing] = useState(false);
-  const startRequestRef = useRef<{ cancelled: boolean; triggerId?: string } | null>(null);
+  const startRequestRef = useRef<StartRequest | null>(null);
   const [activationRequest, setActivationRequest] = useState(0);
   const onboardingHandoffRef = useRef(false);
   const [initComplete, setInitComplete] = useState(false);
@@ -389,7 +397,7 @@ export function App() {
     // shortcuts. The session admission in toggle rejects every stale token.
     if (action === "stop" && isBrowserTrigger(triggerId)) {
       if (startRequestRef.current && cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
-        startRequestRef.current.cancelled = true;
+        startRequestRef.current.cancelled = startRequestRef.current.stopped = true;
       } else {
         toggle(triggerId, action);
       }
@@ -401,6 +409,7 @@ export function App() {
     // leave the original request in control.
     if (startRequestRef.current) {
       if (cancelsPendingStart(startRequestRef.current.triggerId, triggerId, action)) {
+        startRequestRef.current.stopped = action === "stop";
         startRequestRef.current.cancelled = action === "stop" || !startRequestRef.current.cancelled;
       }
       rejectBrowserStart();
@@ -446,13 +455,15 @@ export function App() {
     if (!dictationActive && action === "stop") return true;
     const captureState = useStore.getState();
     if (!dictationActive && captureState.captureBackendMode !== "webkit") {
-      const request = { cancelled: false, triggerId };
+      const request: StartRequest = { cancelled: false, triggerId };
       startRequestRef.current = request;
       try {
-        await nativeMicrophone.ensureDefault();
+        await nativeMicrophone.ensureDefault(false, () => request.cancelled);
       } catch (cause) {
         rejectBrowserStart();
-        if (request.cancelled) return true;
+        // A second press takes back a start that showed nothing, so it gets the
+        // reason too. A Stop, such as the lock's, wants none.
+        if (request.stopped) return true;
         const message = errorMessage(cause);
         setError(message);
         await showNotification("Microphone setup required", message).catch(() => {});

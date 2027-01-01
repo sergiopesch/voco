@@ -384,9 +384,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   connecting. The worker's connection then named the earlier default until
   the default changed again, and every dictation recorded that microphone.
   Its answer stands only where no other connection opens. A sound service that
-  has just restarted names no default for a moment, so a start asks again for up
-  to two seconds before it says there is none, and no refresh of the microphone
-  list takes over from it meanwhile. A
+  stops and starts again drops VOCO's connection, then names no default for a
+  moment. So a start asks again until two seconds after the first list that
+  failed or named none, and no refresh of the microphone list takes over from
+  it meanwhile. Nothing shows the person that VOCO waits: a microphone gone for
+  longer is answered at once, and so is a second press. A
   microphone the person chose stays until VOCO quits or it disappears. Where the window captures, a shortcut pressed while VOCO launches
   opens the microphone stream ahead of its start: a start that fails before
   its capture closes that stream, and one that no start took within 5 s is
