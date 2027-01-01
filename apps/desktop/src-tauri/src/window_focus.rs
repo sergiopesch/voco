@@ -264,6 +264,10 @@ pub(crate) fn before_first_map(window: &tauri::WebviewWindow<tauri::Wry>) {
     gtk_window.realize();
     if let Some(x11_window) = x11_window(&gtk_window) {
         ask_for_no_keyboard(&gtk_window, &x11_window);
+        // tao lets the window be resized until it is mapped, and GTK names one
+        // size only for a window that can't be. i3 tiled it, over half the
+        // screen, until VOCO was first used.
+        gtk_window.set_resizable(false);
     }
 }
 

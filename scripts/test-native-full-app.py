@@ -116,8 +116,8 @@ move does, must leave the popover telling the X server its own size and no other
 Settings, opened from that popover while such answers carry the popover's size, must keep
 its own size, stand in the middle of its workarea, and accept its minimum again a second later.
 autostart: the same start with DESKTOP_AUTOSTART_ID, as a login autostart has, must stay in
-the tray, and VOCO's window must ask for no keyboard from the first time it is mapped.
-Neither dictates.
+the tray, and VOCO's window must ask for no keyboard from the first time it is mapped, and
+name the one size it accepts by then. Neither dictates.
 """
 import collections
 import ctypes
@@ -302,6 +302,9 @@ class XConfigureEvent(ctypes.Structure):
                 ('width', ctypes.c_int), ('height', ctypes.c_int), ('border_width', ctypes.c_int), ('above', ctypes.c_ulong),
                 ('override_redirect', ctypes.c_int)]
 
+class XConfigureRequestEvent(ctypes.Structure):
+    _fields_ = XConfigureEvent._fields_[:-1] + [('detail', ctypes.c_int), ('value_mask', ctypes.c_ulong)]
+
 class XMapEvent(ctypes.Structure):
     # UnmapNotify's fields start the same.
     _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int), ('display', ctypes.c_void_p),
@@ -312,7 +315,7 @@ class XClientMessageEvent(ctypes.Structure):
                 ('window', ctypes.c_ulong), ('message_type', ctypes.c_ulong), ('format', ctypes.c_int), ('data', ctypes.c_long * 5)]
 
 class XEvent(ctypes.Union):
-    _fields_ = [('type', ctypes.c_int), ('configure', XConfigureEvent), ('map', XMapEvent), ('message', XClientMessageEvent),
+    _fields_ = [('type', ctypes.c_int), ('configure', XConfigureEvent), ('request', XConfigureRequestEvent), ('map', XMapEvent), ('message', XClientMessageEvent),
                 ('pad', ctypes.c_long * 24)]
 
 def with_x_display(call):
@@ -338,6 +341,45 @@ def only_size(xid):
     minimum, maximum = (hints.min_width, hints.min_height), (hints.max_width, hints.max_height)
     # PMinSize and PMaxSize.
     return minimum if hints.flags & 16 and hints.flags & 32 and minimum == maximum else None
+
+def size_as_first_mapped(start, timeout=20):
+    """Stand in for a window manager while `start` starts VOCO: the one size its window names as it asks to be mapped."""
+    def run(xlib, display):
+        xlib.XDefaultRootWindow.restype, xlib.XDefaultRootWindow.argtypes = ctypes.c_ulong, [ctypes.c_void_p]
+        xlib.XSelectInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long]
+        xlib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        xlib.XCheckMaskEvent.argtypes = [ctypes.c_void_p, ctypes.c_long, ctypes.POINTER(XEvent)]
+        xlib.XMapWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        xlib.XMoveWindow.argtypes = xlib.XResizeWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int]
+        # SubstructureRedirectMask: what maps, moves or resizes a window on the root is asked here first.
+        root_window, redirect, event = xlib.XDefaultRootWindow(display), 1 << 20, XEvent()
+        xlib.XSelectInput(display, root_window, redirect)
+        xlib.XSync(display, 0)
+        start()
+        size, mapped, end = None, False, time.monotonic() + timeout
+        while time.monotonic() < end:
+            if not xlib.XCheckMaskEvent(display, redirect, ctypes.byref(event)):
+                if mapped:
+                    break
+                pump(.01)
+            elif event.type == 20:
+                # MapRequest's fields are MapNotify's.
+                asking = event.map.window
+                if str(asking) in {w['window'] for w in app_windows()}:
+                    # Enough seen: the server does by itself what is asked from here on.
+                    size, mapped = only_size(asking), True
+                    xlib.XSelectInput(display, root_window, 0)
+                xlib.XMapWindow(display, asking)
+                xlib.XSync(display, 0)
+            elif event.type == 23:
+                # Only what was asked for: the rest is what the window had then.
+                asked = event.request
+                if asked.value_mask & 3:
+                    xlib.XMoveWindow(display, asked.window, asked.x, asked.y)
+                if asked.value_mask & 12:
+                    xlib.XResizeWindow(display, asked.window, asked.width, asked.height)
+        return size
+    return with_x_display(run)
 
 def report_size(target, width, height):
     """Tell a window it has this size where it is, as a window manager's ConfigureNotify does."""
@@ -720,7 +762,10 @@ else:
     # Most computers draw VOCO's window through OpenGL. On a machine without a graphics card, as a
     # CI runner is, VOCO turns it off (graphics.rs), so the dictation cases keep it on.
     app_env['WEBKIT_DISABLE_COMPOSITING_MODE'] = '0'
-app = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=app_env)
+def start_app():
+    global app
+    app = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, env=app_env)
+first_size = size_as_first_mapped(start_app) if case == 'autostart' else start_app()
 passed, failure, window_id, before_switch = False, None, None, None
 selections, tray_state, popup, popover, diagnostic_errors, confinement = {}, None, None, None, [], None
 recognition_failure = None
@@ -882,6 +927,9 @@ try:
             # took the person's keyboard for up to half a second under every window manager (window_focus.rs).
             asked = [value for change in window_history for value in change['userTimes']]
             assert asked and not any(value != 0 for value in asked), 'VOCO\'s window asked for the keyboard as it started: %r' % (window_history,)
+            # A window manager decides what a window is as it is first mapped. i3 tiled one that names no size of its
+            # own, and the person's windows had half of the screen left until VOCO was first used.
+            assert first_size, 'VOCO\'s window said that it can be resized as it was first mapped'
             resting = max(app_windows(), key=lambda w: w['width'] * w['height'])
             assert size_on_screen(resting['window']) == (1, 1), 'A login autostart left VOCO\'s window on the screen: %r' % (resting,)
             wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)

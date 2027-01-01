@@ -217,6 +217,9 @@ visible window as it creates it, so on X11 setup creates VOCO's unmapped and
 maps it once it has said so (`before_first_map`). Mapped by Tauri, it took the
 keyboard for 90 to 460 ms at every start under xfwm4, Marco, Muffin, Metacity,
 KWin, Openbox and Mutter alike, and what the person typed meanwhile was lost.
+Before that map it also says that it can't be resized, which tao does only
+after it: i3 tiles a window that can be, and the hidden one took half of the
+screen until VOCO was first used.
 The window gives the keyboard back every time it arrives: Mutter puts the
 hidden window next in line behind the window in front, and gives it the
 keyboard whenever that one closes. It does so during a dictation too, unless

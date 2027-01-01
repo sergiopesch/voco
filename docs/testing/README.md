@@ -226,7 +226,8 @@ has sixteen cases:
   still.
 - **`autostart`:** the same start with a login autostart's `DESKTOP_AUTOSTART_ID`
   must stay in the tray, with one pixel of the hidden window on the screen, and
-  VOCO's window must ask for no keyboard from the first time it is mapped.
+  VOCO's window must ask for no keyboard from the first time it is mapped, and
+  by then name the one size it accepts.
 
 Any IBus preedit or commit, refused paste, copied remainder or fallback capture
 fails every dictation case; `layout-change` and the two launch cases don't
