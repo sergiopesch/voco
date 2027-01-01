@@ -264,6 +264,10 @@ pub(crate) fn before_first_map(window: &tauri::WebviewWindow<tauri::Wry>) {
     gtk_window.realize();
     if let Some(x11_window) = x11_window(&gtk_window) {
         ask_for_no_keyboard(&gtk_window, &x11_window);
+        // tao lets the window be resized until it is mapped, and GTK names one
+        // size only for a window that can't be. i3 tiled it, over half the
+        // screen, until VOCO was first used.
+        gtk_window.set_resizable(false);
     }
 }
 
@@ -295,6 +299,8 @@ fn give_back(window: &tauri::WebviewWindow<tauri::Wry>, has_keyboard: bool) {
     ask_for_no_keyboard(&gtk_window, &x11_window);
     // A window mapped again is placed anew unless it asks for a place.
     gtk_window.move_(crate::HIDDEN_WINDOW_POS_X, crate::HIDDEN_WINDOW_POS_Y);
+    // GTK maps a window maximized again when it was so as it was unmapped.
+    gtk_window.unmaximize();
     gtk_window.show();
     // GDK writes this state before the map, and Mutter, which clears it when
     // it handles the unmap, clears that too. On the GDK window, since

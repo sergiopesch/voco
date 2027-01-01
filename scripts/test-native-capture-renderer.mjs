@@ -457,10 +457,25 @@ try {
       await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
       await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
       assert.deepEqual(await settingsSize(),['fixWindowSize',800,600,'while-settling'],'Settings forgot the size the person gave it');
+      // A 1080p laptop at 200 % leaves 513 logical pixels under Xfce's panel. Settings kept its usual minimum
+      // of 560 there, and its lower edge lay below the screen.
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+      await page.evaluate(()=>{window.monitor={scaleFactor:2,position:{x:0,y:0},size:{width:1920,height:1080},workArea:{position:{x:0,y:54},size:{width:1920,height:1026}}};});
+      assert.deepEqual(await settingsSize(),['fixWindowSize',1600,1026,'while-settling'],'Settings is taller than the screen');
+      const smallest=await page.evaluate(()=>window.smallestSize);
+      assert.ok(smallest.width===760&&smallest.height<=513,`Settings can't shrink to the screen: ${JSON.stringify(smallest)}`);
+      // The size the person gives it there is under the usual minimum, and was forgotten for that.
+      await page.waitForTimeout(1100);
+      await page.evaluate(()=>window.resizeListeners.forEach(listener=>listener({payload:{toLogical:()=>({width:900,height:480})}})));
+      await page.waitForTimeout(100);
+      await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
+      await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
+      assert.deepEqual(await settingsSize(),['fixWindowSize',1800,960,'while-settling'],'Settings forgot the size the person gave it on a small screen');
       // Hidden on Wayland, the window keeps the scale of the monitor it was last on, while GTK names the
       // monitor at the layout's origin. Where the two scales differ, a size in that monitor's device pixels
-      // gave a popover and Settings half or twice their size.
-      for (const [monitorScale,windowScale] of [[1,2],[2,1]]) for (const [surface,width,height] of [['popover',420,380],['settings',800,600]]) {
+      // gave a popover and Settings half or twice their size. Here Settings has its usual minimum again.
+      for (const [monitorScale,windowScale] of [[1,2],[2,1]]) for (const [surface,width,height] of [['popover',420,380],['settings',900,560]]) {
         await page.evaluate(()=>window.store.getState().setSurface('hidden'));
         await page.waitForFunction(()=>window.calls.findLast(c=>c[0]==='setWindowClickThrough')?.[1]===true,null,{timeout:5000});
         await page.evaluate(([scaleFactor,windowScale,surface])=>{
@@ -1348,13 +1363,15 @@ try {
     // microphone, however many are connected. The start and the microphone list
     // name the permission, and a chosen microphone is still chosen once it is back.
     const permission='The VOCO snap can\'t use the microphone yet. Allow it in Settings, under Apps, then VOCO, or run snap connect voco:audio-record. Then try again.';
-    const withdraw=detail=>page.evaluate(detail=>{
+    const withdraw=(detail,allowed=!detail)=>page.evaluate(access=>{
       window.catalogBefore=window.catalog;window.catalog={revision:'none',sources:[],defaultSelectionToken:null};
-      window.nativeHandlers.microphoneAccess=()=>detail?{allowed:false,detail}:{allowed:true};
-    },detail);
-    for(const [detail,expectedMessage] of [[permission,permission],[null,noDefault]]) {
+      window.nativeHandlers.microphoneAccess=()=>access;
+    },{allowed,...detail&&{detail}});
+    // So does one whose snapd is stopped, though nothing refuses it.
+    const silent="Your system's snap service isn't answering, so VOCO can't use the microphone. Restart the computer, then try again.";
+    for(const [detail,expectedMessage,allowed] of [[permission,permission,false],[silent,silent,true],[null,noDefault,true]]) {
       await load('enabled');await page.getByRole('combobox',{name:'Microphone',exact:true}).waitFor();
-      await withdraw(detail);
+      await withdraw(detail,allowed);
       await page.evaluate(()=>{window.store.getState().setSurface('hidden');});
       await page.waitForFunction(()=>window.listeners['voco:toggle-dictation']);
       await page.evaluate(()=>window.listeners['voco:toggle-dictation']({payload:null}));
@@ -1363,16 +1380,18 @@ try {
       assert.equal(await page.evaluate(()=>window.store.getState().error),expectedMessage);await noCapture();
     }
     expected.push('start-names-a-withdrawn-microphone-permission');record(expected.at(-1));
-    await load('enabled');await chooseNative('token-1');
-    await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
-    await withdraw(permission);
-    await page.getByRole('button',{name:'Refresh devices'}).click();
-    await page.getByText(permission,{exact:true}).waitFor();
-    await page.evaluate(()=>{window.catalog=window.catalogBefore;window.nativeHandlers.microphoneAccess=()=>({allowed:true});});
-    await page.getByRole('button',{name:'Refresh devices'}).click();
-    await page.getByText(permission,{exact:true}).waitFor({state:'detached'});
-    assert.equal((await state()).source?.selectionToken,'token-1');
-    assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),true);await noCapture();
+    for(const [detail,allowed] of [[permission,false],[silent,true]]) {
+      await load('enabled');await chooseNative('token-1');
+      await page.waitForFunction(()=>window.store.getState().nativeCaptureSourceChosen===true);
+      await withdraw(detail,allowed);
+      await page.getByRole('button',{name:'Refresh devices'}).click();
+      await page.getByText(detail,{exact:true}).waitFor();
+      await page.evaluate(()=>{window.catalog=window.catalogBefore;window.nativeHandlers.microphoneAccess=()=>({allowed:true});});
+      await page.getByRole('button',{name:'Refresh devices'}).click();
+      await page.getByText(detail,{exact:true}).waitFor({state:'detached'});
+      assert.equal((await state()).source?.selectionToken,'token-1');
+      assert.equal(await page.evaluate(()=>window.store.getState().nativeCaptureSourceChosen),true);await noCapture();
+    }
     expected.push('settings-name-a-withdrawn-microphone-permission');record(expected.at(-1));
     for(const recoveredMode of ['off','enabled']) {
       await load('error');await page.waitForFunction(()=>window.store.getState().error?.startsWith('Failed to initialize:'));

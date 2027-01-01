@@ -106,8 +106,9 @@ about 3 seconds, VOCO shows **VOCO is waiting to type** and holds back your next
 words until an app takes that phrase. What to do depends on why:
 
 - **The app hangs:** wait. The phrase appears once the app responds, and VOCO
-  types the rest after it. If you paste the phrase there yourself, it appears
-  twice.
+  types the rest after it. If you paste the phrase while the app hangs, it
+  appears twice. Paste it only if the app responds without it, as the foot and
+  kitty terminals can on KDE Plasma if you switch to another window meanwhile.
 - **You weren't in a text field:** click in one and press Shift+Insert or Ctrl+V.
   VOCO types the rest after the phrase. Clicking alone isn't enough, because
   VOCO never types a phrase again by itself.
@@ -118,6 +119,8 @@ same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
 Until you paste them they are only on the clipboard, so copying something else
 after you stop, or dictating again, replaces them, even if the app was only busy.
+Quitting VOCO leaves them there, but if VOCO crashes on KDE Plasma, Sway,
+Hyprland or a similar desktop, they may be gone.
 
 On GNOME, a menu of the top bar, a dialog of GNOME's own or the overview takes
 the keyboard while it's open. With [VOCO's panel](install.md#gnome-panel) turned
@@ -373,7 +376,9 @@ Review keeps text that didn't reach your app: a dictation that was running when
 VOCO closed, or one VOCO could neither paste nor copy. VOCO can close during a
 dictation because it crashed, or because you quit it, signed out or shut down
 before you stopped dictating. The next time it starts, it shows **Dictation
-saved in Review**.
+saved in Review**. If an update of the snap goes in while you dictate and VOCO
+can't type any more, it stops listening, keeps what you said there and shows
+**VOCO was updated**: quit it and open it again.
 
 While something waits there, VOCO's own window offers **Review** at the top. On
 every desktop, opening VOCO from your app menu shows that window, and so does
@@ -398,7 +403,9 @@ until you discard them.
 
 The snap keeps the same files in its own folder, `~/snap/voco`: for example,
 its settings are in `~/snap/voco/current/.config/voco/config.json` and its logs
-in `~/snap/voco/current/.local/state/voco/`. Beside its settings it keeps
+in `~/snap/voco/current/.local/state/voco/`. Your words and Review are in
+`~/snap/voco/common/voco/crash-recovery/`, which an update of the snap leaves
+alone. Beside its settings it keeps
 GNOME's answer, `remote-desktop-token`, which lets it type without asking
 GNOME again, and `gnome-shortcut`, which notes that it added its shortcut to
 GNOME's keyboard shortcuts, where the shortcut itself lives. It never reads
