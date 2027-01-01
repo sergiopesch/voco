@@ -283,11 +283,14 @@ def notes_since(mark):
 
 # ── Targets: real apps that show what arrived ───────────────────────────
 TERMS = "for t in ptyxis kgx gnome-terminal xfce4-terminal mate-terminal konsole foot; do command -v $t && break; done"
-def open_terminal():
+def terminal_command():
     me("rm -f /tmp/lab-term.jsonl"); t = me(TERMS)[1].split("/")[-1]
     run = {"ptyxis": "ptyxis --new-window -- python3 /home/tester/guest/term.py", "kgx": "kgx -e python3 /home/tester/guest/term.py", "gnome-terminal": "gnome-terminal --wait -- python3 /home/tester/guest/term.py",
         "xfce4-terminal": "xfce4-terminal --disable-server -x python3 /home/tester/guest/term.py", "mate-terminal": "mate-terminal --disable-factory -x python3 /home/tester/guest/term.py",
         "konsole": "konsole -e python3 /home/tester/guest/term.py", "foot": "foot python3 /home/tester/guest/term.py"}.get(t)
+    return t, run
+def open_terminal():
+    t, run = terminal_command()
     if not run: return check("a terminal to test in", False, t)
     # term.py makes the file as it starts. Looking for the process instead would find the look itself.
     there = lambda: me("test -e /tmp/lab-term.jsonl")[0] == 0
@@ -577,7 +580,7 @@ def journey():
     priority()
     suite("dictation", ("terminal", "editor", "browser"))
     n = clipboard_bytes(); check("the last piece VOCO pasted stays on the clipboard, as the docs say", n > 0, f"{n} bytes: {clipboard()[:200]!r}")
-    held_key(); lock_test()
+    held_key(); empty(); lock_test()
     me("journalctl --user -b --no-pager | grep -iE 'voco' | grep -viE 'systemd|performance' | tail -30", quiet=False)
     if PKG == "snap":
         sh("snap connections voco; journalctl -b --no-pager | grep -E 'apparmor=.DENIED.*voco' | tail -8", quiet=False); return
@@ -607,6 +610,22 @@ def unlock():
     time.sleep(2)
     if not ok: q.shot("still-locked")
     return bool(ok)
+def empty():
+    """The person starts to speak with no window open and opens one later; then again, and opens none."""
+    strict = SESSION == "x11" or DE == "gnome"; verdict = lambda ok: ok or (False if strict else None)
+    for c in (close_terminal, close_editor, close_browser): c()
+    leave_overview() if DE == "gnome" else None
+    time.sleep(1); q.click(640, 420); time.sleep(.8); q.shot("no-window"); _, run = terminal_command(); ids = LONGER + SHORT; ref = " ".join(CLIPS[i]["reference"] for i in ids)
+    if not run: return
+    toggle(); time.sleep(.8); live = recording(); p = play(clip(ids[0])); time.sleep(5)
+    app(run, "lab-term"); opened = wait("terminal", lambda: me("test -e /tmp/lab-term.jsonl")[0] == 0, 30); time.sleep(1.5); q.click(640, 420); p.wait(); time.sleep(.3)
+    play(clip(ids[1])).wait(); time.sleep(.8); toggle(); got = settle(terminal_text, ""); e = wer(ref, got); q.shot("window-opened-later")
+    check("words said before any window was open arrive in the one that opens", verdict(bool(live and opened and e <= .2 and clean(got))), f"live={live} opened={bool(opened)} wer={e:.2f} got={got!r} clipboard={clipboard()[:200]!r}")
+    ensure_idle(); close_terminal(); time.sleep(1); q.click(640, 420); time.sleep(.8)
+    mark = notes_mark(); toggle(); time.sleep(.8); live = recording(); play(clip(SHORT[0])).wait(); time.sleep(.8); toggle(); time.sleep(5); kept = clipboard(); e = wer(CLIPS[SHORT[0]]["reference"], kept)
+    check("with no window open at all, Stop leaves the words on the clipboard", verdict(live and e <= .34), f"live={live} wer={e:.2f} clipboard={kept!r} VOCO said={notes_since(mark)}"); ensure_idle()
+
+
 def lock_test():
     if DE != "gnome" or not open_terminal(): return
     toggle(); time.sleep(.8); p = play(clip(LONGER[0])); time.sleep(5)
@@ -1023,7 +1042,7 @@ def rest():
     check("at rest for ten minutes VOCO uses next to no processor and opens no microphone", all(v < 1.5 for v in cpu.values()) and not recording(), f"percent of one processor: {cpu}; before={brief(a)} after={brief(b)}")
 
 
-SCENARIOS = dict(whylayout=whylayout, journey=journey, limits=limits, starve=starve, faults=faults, microphones=microphones, sleeps=sleeps, sessions=sessions, settings=settings_file, keyboard=keyboard, rest=rest, repairs=repairs, apps=apps, consoles=consoles, starve1=lambda: starve(1), starve2=lambda: starve(2))
+SCENARIOS = dict(empty=empty, whylayout=whylayout, journey=journey, limits=limits, starve=starve, faults=faults, microphones=microphones, sleeps=sleeps, sessions=sessions, settings=settings_file, keyboard=keyboard, rest=rest, repairs=repairs, apps=apps, consoles=consoles, starve1=lambda: starve(1), starve2=lambda: starve(2))
 def main():
     host_audio(); prepare(); desktop(); install(); setup(); ready()
     for name in PLAN:
