@@ -390,6 +390,16 @@ def states_asked_once_mapped_again(xid, act):
         return asked
     return with_x_display(run)
 
+def keyboard_follows_the_pointer():
+    """The X server gives the keyboard to the window under the pointer, as a window manager can."""
+    def run(xlib, display):
+        xlib.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        # PointerRoot, for now and for when a window with the keyboard goes.
+        xlib.XSetInputFocus(display, 1, 1, 0)
+        xlib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        xlib.XSync(display, 0)
+    with_x_display(run)
+
 def popover_shown():
     # An X11 session keeps the hidden window mapped off-screen, where X11 shows it at
     # least 200 px square; the popover is larger, and inside a workarea.
@@ -652,6 +662,18 @@ try:
             asked = states_asked_once_mapped_again(hidden_window, leave_popover)
             assert asked == {'SKIP_TASKBAR', 'SKIP_PAGER'}, \
                 'Mapped again, the hidden window did not ask to be left out of the taskbar and the pager: %r' % (asked,)
+            # Where the keyboard follows the pointer, the popover gets it as it reaches its place under the
+            # pointer, before VOCO presents it. Taken for the hidden window still, it was unmapped and mapped
+            # again while it opened, and each time it lost the keyboard.
+            def open_popover_under_the_pointer():
+                before = counts()['interactive_surface_shown']
+                keyboard_follows_the_pointer()
+                subprocess.run([str(root / 'voco')], stdout=log, stderr=subprocess.STDOUT, env=app_env, timeout=20, check=True)
+                wait_for(lambda: popover_shown() and counts()['interactive_surface_shown'] > before, 'a launcher click to show the popover under the pointer', timeout=10)
+            assert states_asked_once_mapped_again(hidden_window, open_popover_under_the_pointer) is None, \
+                'VOCO unmapped the popover while it opened'
+            assert popover_shown(), 'The popover under the pointer did not stay open'
+            leave_popover()
             # The keyboard comes back to it whenever the window in front closes, where Mutter keeps the hidden
             # window next in line. VOCO gave it back only once for each time it hid, and kept it then.
             def give_hidden_window_the_keyboard():

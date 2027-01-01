@@ -1401,6 +1401,12 @@ fn hide_status_overlay(app: tauri::AppHandle) -> Result<(), String> {
 /// removes the X11 input shape (`pointer_region.rs`).
 #[tauri::command]
 fn set_window_click_through(app: tauri::AppHandle, click_through: bool) -> Result<(), String> {
+    // The renderer's first step as it shows a surface, before it sizes, places
+    // and presents the window.
+    #[cfg(target_os = "linux")]
+    if !click_through {
+        window_focus::showing();
+    }
     let window = main_window(&app)?;
     set_click_through(&window, click_through)
 }

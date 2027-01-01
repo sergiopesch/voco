@@ -186,14 +186,18 @@ mapped again, the window asks again to be left out of the taskbar and the
 pager: Mutter clears the state of a window that is unmapped, and GNOME would
 announce "VOCO is ready" and list the hidden window in Alt+Tab and the
 overview. It asks on the GDK window, since GtkWindow asks for nothing it
-believes is set. Never refuse the keyboard instead (`accept_focus`): KWin
+believes is set. The window counts as shown from the renderer's first step
+(`setWindowClickThrough(false)`), not only once it is presented: it takes its
+place before that, and where the keyboard follows the pointer it got the
+keyboard there, was taken for the hidden window and was unmapped up to three
+times while it opened. Never refuse the keyboard instead (`accept_focus`): KWin
 counts a window it asked to take the keyboard as the last one activated and
 ignores that window's own request after it, so a popover opened next got no
 keyboard and never closed when the person turned away. The full-app
 `launcher` case covers the hand-back at Escape and at the arrivals after it,
-and what the window asks for once mapped, where no window manager runs and
-the X server passes the keyboard on, and `held-command` the one after a
-dictation.
+what the window asks for once mapped and that an opening popover stays mapped,
+where no window manager runs and the X server passes the keyboard on, and
+`held-command` the one after a dictation.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings

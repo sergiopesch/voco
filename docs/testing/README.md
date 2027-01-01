@@ -187,7 +187,9 @@ has sixteen cases:
   itself once it's ready, with no second launch. Escape must hide it, and the
   hidden window must give the keyboard back then and each time the harness
   gives it the keyboard again, until the harness insists. Mapped again, it must
-  ask to be left out of the taskbar and the pager. After a second launch the
+  ask to be left out of the taskbar and the pager. A popover opened under the
+  pointer, with the keyboard following the pointer, must stay mapped while it
+  opens. After another launch the
   harness tells the popover it has the hidden window's size, as a window
   manager's answer to VOCO's move does, and the popover must go on telling the
   X server its own size and no other. Settings, opened from that popover while
