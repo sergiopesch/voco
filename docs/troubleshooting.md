@@ -264,6 +264,11 @@ page of VOCO's Settings, or choose **Change shortcut** → **Super+X** in the
 tray menu. `Super+X` is the default for new setups, but VOCO keeps a shortcut
 you saved. See [Shortcut](everyday-use.md#shortcut).
 
+On Ubuntu 24.04 with GNOME on Wayland, don't go back to `Super+X` if you use a
+[layout without Latin letters](#the-shortcut-also-reaches-your-app-or-does-nothing)
+or the [VOCO Dictation input source](install.md#ibus-input-source): it has other
+faults there. The links say what to use instead.
+
 ## A word on My words comes out wrong
 
 - Choose **Say it** beside the word on the **My words** page. If VOCO heard
