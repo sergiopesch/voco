@@ -24,10 +24,11 @@
 //! rules, and mapped again with a user time of zero, which EWMH defines as a
 //! window that asks for no keyboard.
 //!
-//! It gives the keyboard back every time, not only as it hides. Mutter puts a
-//! window mapped that way next in line behind the window in front, so the
-//! hidden window gets the keyboard whenever that one closes. Only a window
-//! manager that insists is left alone ([`REMEMBERED_AT_MOST`]).
+//! It gives the keyboard back every time, not only as it hides. When the window
+//! in front closes, Marco and Muffin give the keyboard to the window on top,
+//! which the hidden one is, and Mutter and KWin to the next in line, which it is
+//! once it was mapped that way. Only a window manager that insists is left alone
+//! ([`REMEMBERED_AT_MOST`]).
 //!
 //! A window manager may forget the state of a window that is unmapped, as
 //! Mutter does. The window is to be in no list of windows while it is hidden,
@@ -53,10 +54,10 @@ enum Surface {
 
 /// With this many hand-backs remembered the hidden window is left alone. A
 /// window manager that focuses every window it maps answers each hand-back
-/// with the keyboard, and the two would never stop. More than one, because
-/// an app that closes several windows at once gives VOCO the keyboard as many
-/// times.
-const REMEMBERED_AT_MOST: u32 = 3;
+/// with the keyboard, and the two would never stop. This many, because an app
+/// that closes several windows at once, or a person who closes one after
+/// another, gives VOCO the keyboard as many times on Marco and Muffin.
+const REMEMBERED_AT_MOST: u32 = 8;
 
 /// Hand-backs are forgotten one after another, each in this time: longer than
 /// a window manager takes to answer a map, and no longer than it takes a
@@ -66,10 +67,10 @@ const FORGOTTEN_IN: Duration = Duration::from_secs(2);
 static SURFACE: Mutex<Surface> = Mutex::new(Surface::Shown);
 
 /// What the window is after this, and whether it gives the keyboard back
-/// now. Never during a dictation: the microphone needs the window mapped.
-fn step(surface: Surface, has_keyboard: bool, dictating: bool, now: Instant) -> (Surface, bool) {
+/// now. Never while it records: the microphone needs the window mapped.
+fn step(surface: Surface, has_keyboard: bool, recording: bool, now: Instant) -> (Surface, bool) {
     match surface {
-        Surface::Hidden(forgotten) if has_keyboard && !dictating => {
+        Surface::Hidden(forgotten) if has_keyboard && !recording => {
             let remembered = forgotten.saturating_duration_since(now);
             if remembered > FORGOTTEN_IN * (REMEMBERED_AT_MOST - 1) {
                 return (surface, false);
@@ -142,8 +143,8 @@ pub(crate) fn hidden(window: &tauri::WebviewWindow<tauri::Wry>) {
 }
 
 /// A dictation ended. The keyboard may have arrived at the hidden window
-/// during it, when the window had to stay mapped, and nothing more arrives
-/// that would tell VOCO so.
+/// while it recorded and had to stay mapped, and nothing more arrives that
+/// would tell VOCO so.
 pub(crate) fn dictation_ended(app: &tauri::AppHandle) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
@@ -165,9 +166,12 @@ fn give_back(window: &tauri::WebviewWindow<tauri::Wry>, has_keyboard: bool) {
     let Some(x11_window) = x11_window(&gtk_window) else {
         return;
     };
-    let dictating = crate::tray::dictation_active(window.app_handle());
+    // Where VOCO's own recorder captures, a dictation needs no window mapped,
+    // and its next words would go to the hidden one.
+    let recording = crate::tray::dictation_active(window.app_handle())
+        && !crate::native_capture_commands::own_recorder_chosen();
     let give = SURFACE.lock().is_ok_and(|mut surface| {
-        let (next, give) = step(*surface, has_keyboard, dictating, Instant::now());
+        let (next, give) = step(*surface, has_keyboard, recording, Instant::now());
         *surface = next;
         give
     });
@@ -220,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hidden_window_gives_the_keyboard_back_and_never_while_dictating() {
+    fn the_hidden_window_gives_the_keyboard_back_and_never_while_it_records() {
         let now = Instant::now();
         // Shown, the keyboard is the person's choice.
         assert_eq!(
@@ -232,25 +236,28 @@ mod tests {
         assert_eq!(step(hidden, false, false, now), (hidden, false));
         assert!(step(hidden, true, false, now).1);
         // Unmapped, the window would capture no microphone. Once the dictation
-        // has ended, the keyboard is given back.
+        // it records has ended, the keyboard is given back.
         assert_eq!(step(hidden, true, true, now), (hidden, false));
         assert!(step(hidden, true, false, now).1);
     }
 
     #[test]
     fn the_hidden_window_gives_the_keyboard_back_each_time_a_window_in_front_closes() {
-        // Three windows of one app that closes, all at once.
-        assert_eq!(given_back(&[0, 1, 2]), [true; 3]);
+        // The windows of one app that closes, all at once.
+        assert_eq!(given_back(&[0, 1, 2, 3, 4, 5, 6, 7]), [true; 8]);
         // Windows closed one by one, hours apart and seconds apart.
         assert_eq!(given_back(&[0, 3_600_000, 7_200_000]), [true; 3]);
         assert_eq!(given_back(&[0, 2_000, 4_000, 6_000, 8_000]), [true; 5]);
+        // One a second, for as long as anyone does that.
+        let each_second: Vec<u64> = (0..15).map(|n| n * 1_000).collect();
+        assert_eq!(given_back(&each_second), [true; 15]);
     }
 
     #[test]
     fn a_window_manager_that_insists_is_left_alone() {
-        assert_eq!(hand_backs_until_left_alone(0), 3);
-        assert_eq!(hand_backs_until_left_alone(300), 3);
-        assert!(hand_backs_until_left_alone(700) <= 4);
-        assert!(hand_backs_until_left_alone(1_500) <= 9);
+        assert_eq!(hand_backs_until_left_alone(0), 8);
+        assert_eq!(hand_backs_until_left_alone(300), 9);
+        assert!(hand_backs_until_left_alone(700) <= 11);
+        assert!(hand_backs_until_left_alone(1_500) <= 29);
     }
 }

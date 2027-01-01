@@ -159,7 +159,9 @@ has fifteen cases:
   record from the system default, found by its
   label, and the stream VOCO opened first, so that WebKit names its
   microphones, must be gone: one stream is left. Otherwise it delivers as in
-  `delivery`.
+  `delivery`. In a last dictation, of nothing, the harness gives VOCO's hidden
+  window the keyboard: the window that records must stay mapped, and give the
+  keyboard back once the dictation ends.
 - **`recognition-failure`:** the speech worker stops answering once the first
   words are in the field, and recognition falls three seconds behind. VOCO
   must type the rest of what it had recognized, end the dictation by itself
@@ -171,8 +173,8 @@ has fifteen cases:
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
   apart must start and stop a dictation. In a last dictation, of nothing, the
-  harness gives VOCO's hidden window the keyboard: the window must stay mapped,
-  and give the keyboard back once the dictation ends.
+  harness gives VOCO's hidden window the keyboard: VOCO's own recorder needs no
+  window, so the keyboard must come back while the dictation goes on.
 - **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it
@@ -312,8 +314,9 @@ press toggles; the keys with Shift toggle during a dictation, from a second
 entry that goes when it ends, and do nothing the rest of the time; a saved
 change moves the shortcut at once, three times over,
 after which only the new keys toggle; keys another custom shortcut or a GNOME
-window shortcut uses are refused and change nothing; and Reset removes VOCO's
-entry and leaves the other.
+window shortcut uses are refused and change nothing; Reset removes VOCO's
+entry and leaves the other; and a VOCO that ends during a dictation gives the
+keys with Shift back.
 Without a tauri app the fixture counts the stops and toggles the code asks
 for instead. `VOCO_PORTAL_EVIDENCE_DIR` receives `results.json`, the
 dialogs' and the remote-access icon's screenshots, and each service's log.

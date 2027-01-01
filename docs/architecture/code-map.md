@@ -28,7 +28,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `wayland_wire.rs` — VOCO's own Wayland client: messages, file passing, the registry and a compositor's errors.
 - `x11_keyboard.rs` — X11 paste keys through XTEST on VOCO's own connection to the X server, which also reads the held modifiers, once more just before Insert.
 - `pointer_region.rs` — Which part of VOCO's window takes the pointer: one pixel while hidden, and on X11 a region larger than any window while shown, so a window manager's frame never copies an input shape smaller than the window.
-- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. Hidden and still mapped there, the window gives the keyboard back each time it gets it, after a dictation if one runs: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone.
+- `window_focus.rs` — Presents VOCO's window with the X server's current time on X11, so a window manager gives it the keyboard however long ago the person last clicked in a VOCO window. Hidden and still mapped there, the window gives the keyboard back each time it gets it, after the dictation if the window records one: it is unmapped and mapped again with a user time of zero, and asks again to be left out of the taskbar and the pager. A window manager that insists is left alone.
 - `window_size.rs` — Makes the size VOCO asks for the window's GTK size request on X11, the popover's while it shows and Settings' for a second while its resize settles, so GTK never asks the window manager for an older or smaller size when a move is answered before the resize.
 - `config.rs` — Settings file, field-level updates, the My words rules, the copy from the legacy `voice` directory and the update cache.
 - `confinement.rs` — Whether VOCO runs as its strict snap, which skips what confinement forbids and leaves updates to the Snap Store; the plug checks through `snapctl`; and the clean exit that ends this run's xclip helpers.
@@ -53,6 +53,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `ibus_shortcut.rs` — Client for the optional IBus engine's private socket (protocol 6).
 - `shortcut_arbitration.rs` — Tells confirmed IBus authority apart from an unanswered poll, and guards evdev and X11 toggles; tells a held desktop shortcut's `voco --toggle` repeats from presses (`CommandCalls`), and how long its modifier counts as held.
 - `shortcut_readiness.rs` — Shortcut status observations and their text; it never registers or admits a shortcut.
+- `shutdown_signal.rs` — SIGINT and SIGTERM for VOCO alone: what it starts can still be asked to stop.
 - `hotkey_state.rs` — Physical key state per evdev device for the passive shortcut listener, each preset's chord matched with exactly its own modifiers, and the count of live keyboards that can type it, which shortcut status reports.
 - `hotkey_trace.rs` — Opt-in shortcut timing trace, enabled with `VOCO_HOTKEY_TRACE=1`.
 - `trigger_socket.rs` — Owner-only trigger socket `voco.sock`, with its `voice.sock` alias, that `voco --toggle` connects to.
@@ -228,13 +229,14 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `src-tauri/tests/start_without_desktop.rs` — Runs `voco` where there is no desktop: the sentence it prints and its exit status, the hand-over to a VOCO that runs on the desktop, X11 before a Wayland desktop beside it, and an orderly exit while GTK starts.
 - `src-tauri/tests/glib_variant_iter.rs` — Regression test for the glib variant iterator fix.
 - `src-tauri/tests/core_dumps.rs` — VOCO and its browser host, crashed, leave no core dump.
+- `src-tauri/tests/second_launch.rs` — What a second `voco` asks of the one already running, with the real program.
 - `src-tauri/tests/desktop_notifications/mod.rs`, `bus.conf` — Notification tests on a private bus that starts no installed program.
 - `src-tauri/examples/browser_broker_fixture.rs` — Test-only broker driver, never packaged.
 - `src-tauri/icons/*` — Application icons.
 
 ## Speech worker: `runtime/speech/`
 
-- `stream_worker.py` — Worker entry point; keeps native library output away from the JSON protocol, and ends quietly when VOCO is gone before its answer.
+- `stream_worker.py` — Worker entry point; keeps native library output away from the JSON protocol, ends quietly when VOCO is gone before its answer, and leaves a terminal's Ctrl+C to VOCO.
 - `worker_main.py` — Protocol loop: ready line, request size limit, default thread count and request dispatch.
 - `streaming.py` — Streaming session: sample-rate checks, silence gate, frame batching and the opt-in timing log.
 - `spelling.py` — British or American spelling for the whole hypothesis; a push returns only text that can't change.
@@ -253,6 +255,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `test_timing.py` — Timing instrumentation keeps sample order and transcripts.
 - `test_worker_audio.py` — A push's samples from base64 float32 and from a JSON list, bit for bit, and malformed audio rejected.
 - `test_worker_end.py` — The worker's own process, with a scripted model, when VOCO ends while it loads or finishes.
+- `test_worker_interrupt.py` — The worker's own process, with a scripted model, when a terminal sends it Ctrl+C.
 - `test_worker_protocol.py` — Protocol and lifecycle checks against the real model.
 - `test_worker_mywords.py` — Each session's My words in the protocol loop: the boosted phrases, listed spellings and content-free diagnostics.
 - `test_worker_spelling.py` — Each session's spelling in the protocol loop, and a missing table failing startup.

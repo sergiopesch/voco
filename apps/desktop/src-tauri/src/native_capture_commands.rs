@@ -162,6 +162,13 @@ pub(crate) fn uses_native_backend() -> bool {
     state().enabled
 }
 
+/// Whether VOCO's own recorder is the one chosen. It waits for no choice, so
+/// the main thread may ask.
+#[cfg(target_os = "linux")]
+pub(crate) fn own_recorder_chosen() -> bool {
+    STATE.get().is_some_and(|state| state.enabled)
+}
+
 /// The service once the recorder is chosen. It waits for no choice: a page
 /// load and a quit ask on the main thread, and have nothing to reset or shut
 /// down before there is one.

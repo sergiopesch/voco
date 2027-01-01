@@ -87,11 +87,11 @@ setup and pull requests.
   connected; with no display to take, Tauri panicked. For the same reason `run`
   has GTK try X11 first in a session VOCO takes for X11: in a VNC or RDP desktop
   the window opened on the person's Wayland desktop at the computer.
-- `run` blocks SIGTERM and SIGINT before GTK starts and before the first call to
-  a bus (`install_socket_cleanup_signal_handler`). A thread keeps the mask it
-  started with, and the kernel gives a signal to any thread that lets it in, so
-  one thread started earlier, GLib's or a GTK module's, ends VOCO without its
-  orderly exit. On Wayland that was so for every SIGTERM.
+- `run` catches SIGTERM and SIGINT (`shutdown_signal::watch`) before GTK starts
+  and before the first call to a bus, so a signal that comes while VOCO starts
+  already ends it in order, whichever thread the kernel gives it to. It never
+  blocks them: every program VOCO starts would take the block over, and the
+  clipboard helper, which outlives VOCO, could not be asked to stop.
 - Settings are the microphone, the shortcut, English spelling, My words with
   its taught versions, whether VOCO starts at login, the update channel and
   whether VOCO checks for updates at startup. Onboarding state and the
@@ -104,7 +104,13 @@ setup and pull requests.
   by a removed package, that started the snap at every sign-in, whatever the
   snap's own switch said. In the snap `XDG_CONFIG_HOME` is the snap's own
   folder, where snapd's `autostart:` app key finds the entry. A login start
-  stays in the tray. Sway
+  stays in the tray, and one that finds VOCO running, as where a person keeps a
+  startup entry of their own too, exits and opens nothing
+  (`activation::started_at_login`). Only a sign that names the process itself
+  counts, since a terminal or launcher that started at login passes on its own:
+  GIO's entry and process, systemd's autostart unit with `SYSTEMD_EXEC_PID`, or
+  a session manager as the parent. A start from a compositor's configuration or
+  by snapd has none, and opens the popover when it comes second. Sway
   and Hyprland, which VOCO tells by the variable each sets for the programs it
   starts, run no startup entries unless a session manager has started systemd's
   `xdg-desktop-autostart.target`: there (`login_start_by_hand`) Settings shows
@@ -186,26 +192,29 @@ window that asks for no keyboard: when it has the keyboard as it hides, and
 when the keyboard arrives while it is hidden. GTK writes that zero only when
 focus-on-map changes and a present leaves its own time there, so VOCO writes
 it before each map, and asks for the hidden place again, since a window
-mapped again is placed anew. It does so every time the keyboard arrives:
-Mutter puts the hidden window next in line behind the window in front, and
-gives it the keyboard whenever that one closes. Never during a dictation,
-which needs the window mapped: a keyboard that arrived then is given back when
-the dictation ends (`dictation_ended`), since no event says so again. A window
-manager that focuses every window it maps would give the keyboard straight
-back for ever, so each hand-back is remembered for two seconds, one after
-another, and with three remembered the window is left alone (`step`). Once
-mapped again, the window asks again to be left out of the taskbar and the
-pager: Mutter clears the state of a window that is unmapped, and GNOME would
-announce "VOCO is ready" and list the hidden window in Alt+Tab and the
-overview. It asks on the GDK window, since GtkWindow asks for nothing it
+mapped again is placed anew. It does so every time the keyboard arrives: when
+the window in front closes, Marco and Muffin give the keyboard to the window on
+top, which the hidden one is, and Mutter and KWin to the next in line, which it
+is once it was mapped that way. During a dictation too where VOCO's own
+recorder captures, or the words that follow are lost. Where the window
+records, which needs it mapped, a keyboard that arrived meanwhile is given back
+when the dictation ends (`dictation_ended`), since no event says so again. A
+window manager that focuses every window it maps would give the keyboard
+straight back for ever, so each hand-back is remembered for two seconds, one
+after another, and with eight remembered the window is left alone (`step`).
+With three, an app on MATE or Cinnamon that closed four windows at once left
+the keyboard with VOCO. Once mapped again, the window asks again to be left out
+of the taskbar and the pager: Mutter clears the state of a window that is
+unmapped, and GNOME would announce "VOCO is ready" and list the hidden window
+in Alt+Tab and the overview. It asks on the GDK window, since GtkWindow asks for nothing it
 believes is set. Never refuse the keyboard instead (`accept_focus`): KWin
 counts a window it asked to take the keyboard as the last one activated and
 ignores that window's own request after it, so a popover opened next got no
 keyboard and never closed when the person turned away. The full-app
 `launcher` case covers the hand-back at Escape and at the arrivals after it,
 and what the window asks for once mapped, where no window manager runs and
-the X server passes the keyboard on, and `held-command` the one after a
-dictation.
+the X server passes the keyboard on, `held-command` the one during a dictation,
+and `default-microphone` the one after a dictation the window records.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
 second while its resize settles, after which the person may make Settings
@@ -997,8 +1006,10 @@ and the update check. [The snap](#the-snap) lists its rules.
 - In the snap on GNOME Wayland, GNOME's own keyboard shortcuts hold the shortcut
   (`gnome_shortcut.rs`): one custom shortcut named VOCO with the saved chord
   (`<Super>x` for Super+X), which GNOME grabs, and, only during a dictation, one
-  named "VOCO, as it types" with Shift added; a start in any session removes one
-  that a crash left. GNOME's keyboard shortcuts ask nobody. Setup adds VOCO's by
+  named "VOCO, as it types" with Shift added. VOCO also gives that one back as
+  it ends, by Quit VOCO during a dictation or by a signal
+  (`gnome_shortcut::end`), and a start in any session removes one that a crash
+  left. GNOME's keyboard shortcuts ask nobody. Setup adds VOCO's by
   itself, and a saved change of shortcut, from Settings' editor, the tray's
   presets or setup, moves it to the new keys first, adding it where GNOME lists
   none. It is added or moved only when neither GNOME's window shortcuts nor
@@ -1375,9 +1386,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   crashed window's words move there at once (`window_died`), and only that move
   makes its notice name Review.
 - When WebKit's web process crashes, VOCO reloads the window, at most three times
-  in five minutes. `renderer_replaced` runs on every main page load and on a
-  refused reload: toggles wait for the next renderer, the active entry moves to
-  Review, and native capture and the Chromium exact-field session end. The
+  in five minutes. One that ends by the signal that ends VOCO is no crash
+  (`shutdown_signal::received`). `renderer_replaced` runs on every main page load
+  and on a refused reload: toggles wait for the next renderer, the active entry
+  moves to Review, and native capture and the Chromium exact-field session end. The
   full-app `web-process` case covers it, with the shortcut pressed while the
   window loads. After a refused reload, which no full-app case reaches, no
   renderer comes: the tray's status is `WindowClosed`, whose label and status line

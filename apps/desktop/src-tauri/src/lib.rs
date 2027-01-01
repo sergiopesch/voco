@@ -45,6 +45,8 @@ mod processor;
 mod selection_owner;
 mod shortcut_arbitration;
 mod shortcut_readiness;
+#[cfg(target_os = "linux")]
+mod shutdown_signal;
 mod single_instance;
 mod speech_stream;
 mod tray_icons;
@@ -1593,8 +1595,11 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                 };
                 let reloads = std::cell::RefCell::new(std::collections::VecDeque::new());
                 webview.connect_web_process_terminated(move |webview, reason| {
-                    // A process ended through WebKit's API was ended on purpose.
-                    if matches!(reason, WebProcessTerminationReason::TerminatedByApi) {
+                    // A process ended through WebKit's API was ended on purpose, and
+                    // a signal that ends VOCO can end the window's process first.
+                    if matches!(reason, WebProcessTerminationReason::TerminatedByApi)
+                        || shutdown_signal::received()
+                    {
                         return;
                     }
                     let interrupted = tray::dictation_active(&handle);
@@ -2420,37 +2425,17 @@ fn cleanup_socket_files() {
 
 #[cfg(target_os = "linux")]
 fn install_socket_cleanup_signal_handler() {
-    let mut signals = std::mem::MaybeUninit::<libc::sigset_t>::uninit();
-    // SAFETY: `sigemptyset`, `sigaddset`, and `pthread_sigmask` are called with valid pointers,
-    // and the signal set is fully initialized before it is used by `sigwait`.
-    unsafe {
-        libc::sigemptyset(signals.as_mut_ptr());
-        libc::sigaddset(signals.as_mut_ptr(), libc::SIGINT);
-        libc::sigaddset(signals.as_mut_ptr(), libc::SIGTERM);
-
-        let signals = signals.assume_init();
-        let mask_status = libc::pthread_sigmask(libc::SIG_BLOCK, &signals, std::ptr::null_mut());
-        if mask_status != 0 {
-            warn!("Failed to install socket cleanup signal mask: {mask_status}");
-            return;
-        }
-
-        std::thread::spawn(move || loop {
-            let mut received_signal = 0;
-            let wait_status = libc::sigwait(&signals, &mut received_signal);
-            if wait_status != 0 {
-                warn!("sigwait failed while waiting for shutdown signal: {wait_status}");
-                continue;
-            }
-
-            crash_recovery::clean_exit();
-            x11_keyboard::end();
-            native_capture_commands::shutdown();
-            cleanup_socket_files();
-            #[cfg(target_os = "linux")]
-            confinement::end_clipboard_helpers();
-            std::process::exit(128 + received_signal);
-        });
+    let watched = shutdown_signal::watch(|signal| {
+        crash_recovery::clean_exit();
+        x11_keyboard::end();
+        native_capture_commands::shutdown();
+        cleanup_socket_files();
+        confinement::end_clipboard_helpers();
+        gnome_shortcut::end();
+        std::process::exit(128 + signal);
+    });
+    if let Err(error) = watched {
+        warn!("Failed to watch for a shutdown signal: {error}");
     }
 }
 
@@ -3109,13 +3094,20 @@ pub fn run() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
         let session = session_type_from_environment();
+        if session == SessionType::NoDesktop {
+            return Err(insertion::NO_DESKTOP_SESSION_DETAIL.into());
+        }
         if session == SessionType::X11OrOther {
             // Left to itself GTK looks for Wayland first, so in an X11 desktop
             // over VNC or RDP the window opened on the person's Wayland desktop
             // at the computer.
             gtk::gdk::set_allowed_backends("x11,*");
         }
-        if session == SessionType::NoDesktop || gtk::init().is_err() {
+        if let Err(error) = activation::listen() {
+            warn!("Launcher activation unavailable: {error}");
+        }
+        if gtk::init().is_err() {
+            cleanup_socket_files();
             return Err(insertion::NO_DESKTOP_SESSION_DETAIL.into());
         }
     }
@@ -3368,9 +3360,7 @@ pub fn run() -> Result<(), String> {
             );
 
             start_socket_listener(app_handle.clone());
-            if let Err(error) = activation::start(&app_handle) {
-                warn!("Launcher activation unavailable: {error}");
-            }
+            activation::start(&app_handle);
 
             #[cfg(target_os = "linux")]
             if use_evdev_hotkey {
@@ -3422,7 +3412,10 @@ pub fn run() -> Result<(), String> {
                     });
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
-                confinement::end_clipboard_helpers();
+                {
+                    confinement::end_clipboard_helpers();
+                    gnome_shortcut::end();
+                }
             }
         });
 

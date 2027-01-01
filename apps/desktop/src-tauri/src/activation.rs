@@ -4,7 +4,7 @@ use std::io::{ErrorKind, Read};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::Emitter;
 
@@ -26,6 +26,9 @@ static PENDING: Mutex<Pending> = Mutex::new(Pending::Nothing);
 /// this connection to close.
 static ASKING: Mutex<Option<UnixStream>> = Mutex::new(None);
 
+/// The app, once it is there to show a window.
+static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
 fn set_pending(pending: Pending) {
     *PENDING
         .lock()
@@ -43,22 +46,31 @@ const LISTENS_WITHIN: Duration = Duration::from_secs(2);
 const ANSWERS_WITHIN: Duration = Duration::from_secs(5);
 
 /// Takes the instance lock with `lock`, or asks the VOCO that holds it to present
-/// itself: None once it has taken the request.
+/// itself: None once it has taken the request. A start the session itself made
+/// asks for nothing, and only waits in case that VOCO is ending.
 pub fn lock_or_ask<L>(
     lock: impl FnMut() -> Result<Option<L>, String>,
 ) -> Result<Option<L>, String> {
-    lock_or_ask_at(path, ANSWERS_WITHIN, lock)
+    lock_or_ask_at(path, ANSWERS_WITHIN, started_at_login, lock)
 }
 
 fn lock_or_ask_at<L>(
     path: impl Fn() -> std::io::Result<std::path::PathBuf>,
     answers_within: Duration,
+    at_login: impl Fn() -> bool,
     mut lock: impl FnMut() -> Result<Option<L>, String>,
 ) -> Result<Option<L>, String> {
     let mut deadline = Instant::now() + LISTENS_WITHIN;
     loop {
         if let Some(lock) = lock()? {
             return Ok(Some(lock));
+        }
+        if at_login() {
+            if Instant::now() >= deadline {
+                return Ok(None);
+            }
+            std::thread::sleep(Duration::from_millis(25));
+            continue;
         }
         let path = path().map_err(|error| error.to_string())?;
         let answer = crate::trigger_socket::connect_trigger(&path)
@@ -92,17 +104,21 @@ fn wait_until_taken(mut stream: UnixStream, answers_within: Duration) -> std::io
     stream.read(&mut [0]).map(|_| ())
 }
 
-pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
+/// Takes the requests of second starts, from before VOCO's window is made: that
+/// can take seconds on a cold or busy machine, and a start that found no socket
+/// gave up and said VOCO could not start. One that comes before the window is
+/// kept for it.
+pub fn listen() -> Result<(), String> {
     let listener = crate::trigger_socket::bind(&path().map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
-    let app = app.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { break };
             if crate::trigger_socket::validate_peer(&stream).is_err() {
                 continue;
             }
-            if crate::tray::window_is_closed(&app) {
+            let app = APP.get();
+            if app.is_some_and(crate::tray::window_is_closed) {
                 crate::say_window_closed();
                 continue;
             }
@@ -111,10 +127,17 @@ pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
                 crate::FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst),
             );
             crate::trace_hotkey_event("launcher_activation_requested", None);
-            let _ = app.emit_to("main", "voco:activate", ());
+            if let Some(app) = app {
+                let _ = app.emit_to("main", "voco:activate", ());
+            }
         }
     });
     Ok(())
+}
+
+/// From here a request reaches the window; one that came before waits for it.
+pub fn start(app: &tauri::AppHandle) {
+    let _ = APP.set(app.clone());
 }
 
 /// Leaves a second start's request for the window. One that is still loading
@@ -156,6 +179,74 @@ pub fn note_launch() {
     }
 }
 
+/// The session managers that start each startup entry themselves, by the names
+/// the kernel gives their processes, at most 15 bytes. Xfce's gives a program
+/// it starts no other sign, and MATE's only an ID that programs pass on.
+const SESSION_MANAGERS: [&str; 4] = [
+    "gnome-session-b",
+    "cinnamon-sessio",
+    "mate-session",
+    "xfce4-session",
+];
+
+/// Whether the session started this very process at login. Where a person keeps
+/// a startup entry of their own beside VOCO's, each login starts VOCO twice, and
+/// the second start opened the popover as a click does. A program that itself
+/// started at login, such as a terminal or a launcher, passes on its entry, IDs
+/// and unit to a `voco` that a person starts from it, so only a sign that names
+/// this process counts, and never DESKTOP_AUTOSTART_ID.
+pub fn started_at_login() -> bool {
+    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
+    // A strict snap may not read another program's process.
+    let parent = if crate::confinement::is_snap() {
+        String::new()
+    } else {
+        read(&format!(
+            "/proc/{}/comm",
+            std::os::unix::process::parent_id()
+        ))
+    };
+    at_login(
+        std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE").as_deref(),
+        std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE_PID").as_deref(),
+        std::env::var_os("SYSTEMD_EXEC_PID").as_deref(),
+        std::process::id(),
+        &parent,
+        &read("/proc/self/cgroup"),
+    )
+}
+
+/// The entry GIO started this process for is in an autostart folder, systemd
+/// started it as the program of an autostart unit, as KDE Plasma and newer
+/// GNOME sessions have it do, or a session manager is its parent.
+fn at_login(
+    entry: Option<&OsStr>,
+    entry_pid: Option<&OsStr>,
+    unit_pid: Option<&OsStr>,
+    own_pid: u32,
+    parent: &str,
+    cgroup: &str,
+) -> bool {
+    (names(entry_pid, own_pid) && entry.is_some_and(|entry| in_autostart(Path::new(entry))))
+        || (names(unit_pid, own_pid)
+            && cgroup
+                .lines()
+                .any(|line| line.ends_with("@autostart.service")))
+        || SESSION_MANAGERS.contains(&parent.trim_end())
+}
+
+fn names(pid: Option<&OsStr>, own_pid: u32) -> bool {
+    pid.and_then(OsStr::to_str)
+        .and_then(|pid| pid.parse::<u32>().ok())
+        == Some(own_pid)
+}
+
+fn in_autostart(entry: &Path) -> bool {
+    entry
+        .components()
+        .any(|part| part.as_os_str() == "autostart")
+}
+
 fn at_start(gio_launcher: bool, startup_id: bool, autostart: bool) -> Pending {
     if gio_launcher {
         Pending::Click
@@ -173,18 +264,15 @@ fn opened_by_launcher(
     own_pid: u32,
     confined: bool,
 ) -> bool {
-    let (Some(entry), Some(pid)) = (entry, pid) else {
+    let Some(entry) = entry.map(Path::new) else {
         return false;
     };
-    let entry = Path::new(entry);
     !autostart
-        && pid.to_str().and_then(|pid| pid.parse::<u32>().ok()) == Some(own_pid)
+        && names(pid, own_pid)
         && entry
             .file_name()
             .is_some_and(|name| launcher_entry(name, confined))
-        && !entry
-            .components()
-            .any(|part| part.as_os_str() == "autostart")
+        && !in_autostart(entry)
 }
 
 /// KDE Plasma's launchers start a program through KIO, not GIO, so nothing in
@@ -304,6 +392,53 @@ mod tests {
     }
 
     #[test]
+    fn only_a_sign_of_this_very_process_is_a_login_start() {
+        let own = Some(OsStr::new("4242"));
+        let other = Some(OsStr::new("1000"));
+        let slice = "0::/user.slice/user-1000.slice/user@1000.service/app.slice";
+        let unit = format!("{slice}/app-voco\\x2dlogin@autostart.service\n");
+        let entry = Some(OsStr::new("/home/u/.config/autostart/mine.desktop"));
+        // systemd starts the entries, VOCO's and any other, whatever its name.
+        assert!(at_login(None, None, own, 4242, "systemd\n", &unit));
+        let mine = format!("{slice}/app-mine@autostart.service\n");
+        assert!(at_login(None, None, own, 4242, "systemd\n", &mine));
+        // A terminal that started that way passes on its unit and its number.
+        assert!(!at_login(None, None, other, 4242, "bash\n", &unit));
+        assert!(!at_login(None, None, None, 4242, "bash\n", &unit));
+        // Plasma can start a click as a service too, and a person's own
+        // service or scope is no autostart unit.
+        for clicked in [
+            "app-VOCO@0123456789abcdef0123456789abcdef.service",
+            "app-VOCO-0123456789abcdef0123456789abcdef.scope",
+            "voco.service",
+        ] {
+            let cgroup = format!("{slice}/{clicked}\n");
+            assert!(!at_login(None, None, own, 4242, "systemd\n", &cgroup));
+        }
+        // GIO names the entry and the process, in GNOME's and Cinnamon's
+        // sessions and in the snap, which sees no parent.
+        assert!(at_login(entry, own, None, 4242, "", ""));
+        assert!(!at_login(entry, other, None, 4242, "", ""));
+        let launcher = Some(OsStr::new("/usr/share/applications/VOCO.desktop"));
+        assert!(!at_login(launcher, own, None, 4242, "gnome-shell\n", ""));
+        for manager in SESSION_MANAGERS {
+            // The kernel cuts a longer name, so one could never match.
+            assert!(manager.len() < 16, "{manager} is no process name");
+            assert!(at_login(
+                None,
+                None,
+                None,
+                4242,
+                &format!("{manager}\n"),
+                ""
+            ));
+        }
+        for parent in ["xfce4-panel\n", "mate-panel\n", "sway\n", "bash\n", ""] {
+            assert!(!at_login(None, None, None, 4242, parent, ""), "{parent}");
+        }
+    }
+
+    #[test]
     fn kde_s_launcher_opens_it_at_start() {
         let slice = "0::/user.slice/user-1000.slice/user@1000.service";
         let scope = format!("{slice}/app.slice/app-VOCO-0123456789abcdef0123456789abcdef.scope\n");
@@ -405,6 +540,7 @@ mod tests {
         let outcome = lock_or_ask_at(
             || Ok(path.clone()),
             Duration::from_millis(300),
+            || false,
             move || Ok(lock().then_some(())),
         );
         running.join().unwrap();
@@ -492,6 +628,26 @@ mod tests {
             },
         );
         assert_eq!(ended, Ok(Some(())));
+    }
+
+    #[test]
+    fn a_second_start_at_login_asks_for_nothing_and_takes_over_from_a_voco_that_ends() {
+        let nowhere = || Err(std::io::Error::other("asked"));
+        let start = |mut lock: Box<dyn FnMut() -> bool>| {
+            lock_or_ask_at(
+                nowhere,
+                ANSWERS_WITHIN,
+                || true,
+                move || Ok(lock().then_some(())),
+            )
+        };
+        assert_eq!(start(Box::new(|| false)), Ok(None));
+        let mut asked = 0;
+        let ends = move || {
+            asked += 1;
+            asked > 3
+        };
+        assert_eq!(start(Box::new(ends)), Ok(Some(())));
     }
 
     #[test]

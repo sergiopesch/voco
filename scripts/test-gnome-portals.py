@@ -860,6 +860,21 @@ try:
     check('changeShortcut', change_shortcut)
 
     assert not typing_sessions(), typing_sessions()
+
+    def quit_while_dictating():
+        # VOCO ends in the middle of a dictation, as Quit VOCO lets it: the
+        # keys with Shift are given back, and its own shortcut stays.
+        global voco
+        assert 'ok' in voco.ask('hold-shortcut', text='Super+X')
+        voco.ask('dictating', text='yes')
+        held = [OTHER_SHORTCUT, VOCO_SHORTCUT]
+        assert wait_for(lambda: custom_shortcuts() == [*held, SHIFTED_SHORTCUT], 5), custom_shortcuts()
+        leaving, voco = voco, None
+        report['vocoExit'] = leaving.quit()
+        assert report['vocoExit'] == 0, report['vocoExit']
+        assert custom_shortcuts() == held, f'VOCO left its shortcut with Shift behind: {custom_shortcuts()}'
+        return {'left': len(held)}
+    check('quitWhileDictating', quit_while_dictating)
     report['passed'] = True
 finally:
     report['seconds'] = round(time.monotonic() - started, 1)
