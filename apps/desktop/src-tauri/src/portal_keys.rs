@@ -3,8 +3,8 @@
 //!
 //! GNOME asks once, from setup's or Settings' button; the restore token it
 //! returns lets every later session start without a dialog. A session exists
-//! only while a desktop dictation runs, because GNOME shows its remote-access
-//! icon for as long as one does.
+//! only while a desktop dictation runs, and the chord that stopped it is still
+//! down, because GNOME shows its remote-access icon for as long as one does.
 //!
 //! Where GNOME also holds the shortcut through its portal (GNOME 48 and
 //! later), the session asks for GNOME's own keyboard connection
@@ -77,6 +77,9 @@ struct Typing {
     generation: u64,
     /// GNOME closed the session (the remote-access Stop), not VOCO.
     closed_by_gnome: bool,
+    /// Its dictation ended, and it stays until then at most for the chord
+    /// that stopped it (`end_after_the_chord`).
+    closing: Option<Instant>,
 }
 
 static TYPING: Mutex<Typing> = Mutex::new(Typing {
@@ -85,6 +88,7 @@ static TYPING: Mutex<Typing> = Mutex::new(Typing {
     opening: None,
     generation: 0,
     closed_by_gnome: false,
+    closing: None,
 });
 static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 /// The stops GNOME's Stop asked for. The portal suite (portal_fixture.rs)
@@ -106,6 +110,8 @@ static RELEASE_WAITS: AtomicBool = AtomicBool::new(false);
 static SILENT_KEYBOARD: AtomicBool = AtomicBool::new(false);
 /// How often an open session checks that a dictation still needs it.
 const IDLE_CHECK: Duration = Duration::from_secs(3);
+/// How often one that waits for a chord looks whether it came up.
+const CHORD_CHECK: Duration = Duration::from_millis(10);
 
 fn typing() -> MutexGuard<'static, Typing> {
     TYPING
@@ -437,8 +443,46 @@ fn unwatch(connection: &gio::DBusConnection) {
 /// `begin`, before the renderer reports the dictation starting.
 pub fn note_dictating(dictating: bool) {
     if DICTATING.swap(dictating, Ordering::SeqCst) && !dictating {
-        end();
+        end_after_the_chord();
     }
+}
+
+/// A dictation with nothing left to type ends within the keyboard's repeat
+/// delay of the press that stopped it. Only the session says that a chord
+/// still held then is no second press when its first repeat comes, which
+/// would start another dictation (gnome_shortcut.rs). So it stays while GNOME
+/// reports the chord down, until that repeat's time is over.
+fn end_after_the_chord() {
+    let Some(until) = crate::gnome_shortcut::first_repeat_over() else {
+        return end();
+    };
+    typing().closing = Some(until);
+    if !close_once_up(until) {
+        std::thread::spawn(move || {
+            while !close_once_up(until) {
+                std::thread::sleep(CHORD_CHECK);
+            }
+        });
+    }
+}
+
+/// Closes the session that stayed for a chord once that is up or `until` has
+/// passed. False while it still waits; a new dictation that took the session
+/// over, or another end, leaves nothing to wait for.
+fn close_once_up(until: Instant) -> bool {
+    let state = typing();
+    if state.closing != Some(until) {
+        return true;
+    }
+    let held = state
+        .keyboard
+        .as_ref()
+        .and_then(|keyboard| keyboard.modifiers_held());
+    if held == Some(true) && Instant::now() < until {
+        return false;
+    }
+    close(state);
+    true
 }
 
 /// The renderer was replaced (AGENTS.md, Delivery): the dictation it ran
@@ -484,6 +528,7 @@ pub fn begin() {
     };
     let generation = {
         let mut state = typing();
+        state.closing = None;
         if state.session.is_some() || state.opening.is_some() {
             return;
         }
@@ -526,14 +571,17 @@ pub fn begin() {
 /// The dictation ended, or the screen locked, or VOCO quits: close the
 /// session, so GNOME's remote-access icon goes.
 pub fn end() {
-    let session = {
-        let mut state = typing();
-        state.generation += 1;
-        state.opening = None;
-        // Dropped here: the connection closes with its session.
-        state.keyboard = None;
-        state.session.take()
-    };
+    close(typing());
+}
+
+fn close(mut state: MutexGuard<'_, Typing>) {
+    state.generation += 1;
+    state.opening = None;
+    state.closing = None;
+    // Dropped here: the connection closes with its session.
+    state.keyboard = None;
+    let session = state.session.take();
+    drop(state);
     if let Some(session) = session {
         portal::spawn(move |connection| {
             unwatch(connection);
@@ -631,6 +679,19 @@ pub fn modifiers_lifted_since(since: Instant) -> Option<bool> {
 pub(crate) fn has_keyboard() -> bool {
     typing().keyboard.is_some()
 }
+
+/// A dictation's session whose keyboard connection is `keyboard`, for the
+/// tests of what its reports decide. It never reaches GNOME, and the next end
+/// drops it.
+#[cfg(test)]
+pub(crate) fn dictate_with_for_test(keyboard: Arc<Eis>) {
+    DICTATING.store(true, Ordering::SeqCst);
+    typing().keyboard = Some(keyboard);
+}
+
+/// The tests that hold a typing session run one at a time.
+#[cfg(test)]
+pub(crate) static TYPING_IN_USE: Mutex<()> = Mutex::new(());
 
 /// The portal suite runs GNOME 50 three ways: with the keyboard connection,
 /// as a GNOME that offers none, and as one whose connection reports no
@@ -742,6 +803,9 @@ mod tests {
 
     #[test]
     fn a_replaced_renderer_ends_the_dictation_and_its_session() {
+        let _in_use = TYPING_IN_USE
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
         note_dictating(true);
         let before = typing().generation;
         renderer_replaced();

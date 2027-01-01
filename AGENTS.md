@@ -125,8 +125,8 @@ setup and pull requests.
   compositor's configuration and never say VOCO starts by itself. The entry is
   kept all the same.
 - A normal session keeps nothing. Review only holds text of a dictation that VOCO
-  ended in the middle of, by a crash, Quit VOCO, a sign-out or a signal, or that a
-  Stop could neither paste nor copy.
+  ended in the middle of, by a crash, Quit VOCO, a sign-out, a signal or an update
+  of the snap, or that a Stop could neither paste nor copy.
 
 ## Architecture
 
@@ -768,7 +768,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   with `persist_mode` 2 so GNOME asks once. VOCO opens the session when desktop
   dictation starts and closes it when that dictation ends, after Stop's last
   paste and space, at a lock, when the renderer is replaced and at quit; it never
-  holds one while idle. GNOME shows its orange remote-access icon while a session
+  holds one while idle, except under the chord that stopped the dictation
+  (Shortcut): while GNOME reports it down, and 600 ms after its press at most
+  with GNOME's default repeat. GNOME shows its orange remote-access icon while a session
   exists, at least 5 s, and its Stop closes the session: VOCO then stops the
   dictation as Stop does, copying the rest. GNOME closes it as the screen locks
   too, before logind says so, so a lock read within 5 s of such a close still
@@ -1351,7 +1353,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   that was makes the call a press whatever its timing: a dictation stopped
   half a second after it started still stops. One that wasn't makes a call
   within 100 ms of the first repeat's time that repeat, whatever the delay: a
-  press to stop held just past it starts no other dictation. Where the keyboard
+  press to stop held just past it starts no other dictation. A dictation with
+  nothing left to type ends before that repeat comes, so its session stays open
+  while the chord is down, until the repeat's time is over
+  (`end_after_the_chord`): closed at once, it left the repeat to read as a second
+  press. Let go before the repeat's call reaches VOCO, the chord still reads as
+  two presses. Where the keyboard
   doesn't repeat, every call is a press: no repeat can come, and this route
   reports no release that would end a held one. The times are named in
   `gnome_shortcut.rs`, with what they were measured from. In the snap a
@@ -1764,7 +1771,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 
 - Normal completion and handled failures clear text and audio and delete the
   active checkpoint; they never expose a saved transcript.
-- Only an earlier exit during a dictation, a replaced renderer, or a Stop, a
+- Only an earlier exit during a dictation, a replaced renderer, an update of the
+  snap under a dictation, or a Stop, a
   recognition failure or a failed microphone whose words could be neither pasted
   nor copied, puts text into Review. Review never opens, pastes or retries by itself.
 - Some desktops show no menu of VOCO's: GNOME without the companion or an
@@ -2029,7 +2037,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   start from then on. Where
   logind answers and VOCO's window is in no login it knows, as on a VNC desktop,
   the tries stay up to 30 s apart, as everywhere else.
-- Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
+- Its config and logs live in `$SNAP_USER_DATA`, its crash journal and Review in
+  `$SNAP_USER_COMMON`, which every revision shares and may change. It never reads a
   package's config, and a package never reads its.
 - A screen reader finds only the frame of the snap's window. Since 2.48,
   WebKitGTK's web process puts the page in the accessibility tree only once it
@@ -2043,12 +2052,18 @@ and the update check. [The snap](#the-snap) lists its rules.
 - An update can go in under a running VOCO: snapd waits for it to quit for 14
   days at most, and not at all when told to ignore it. The snap's profile then
   lets only the new revision change its own folders, so the old process can
-  save no setting, checkpoint or typing permission. It knows by the `current`
+  save no setting or typing permission. It knows by the `current`
   link beside its revision (`confinement::replaced`), starts nothing any more
-  and says `VOCO was updated. Quit VOCO and open it again.` A dictation under way
-  isn't stopped for it and ends with that said in a notification. Promise
-  nothing about its last words: in a VM the end of one was lost, and why isn't
-  known.
+  and says `VOCO was updated. Quit VOCO and open it again.` In VMs it could
+  neither paste nor copy any more either, for a reason not yet known, so a
+  dictation under way lost every word from the update to the person's Stop. So
+  each failed paste asks whether the snap was updated, and the first that was
+  ends the dictation (`updated`): VOCO closes the microphone, keeps the whole
+  text in Review without trying the clipboard, and says so once. Never keep the
+  journal in a revision's own folder: there nothing more could be saved, and the
+  text of a finished dictation stayed until snapd removed the revision. A start
+  takes over what an earlier VOCO left there (`Journal::adopt`). The snap's log
+  names why a paste failed, once for each dictation and reason.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left
   holding the selections (`confinement::end_clipboard_helpers`). snapd counts
   every process in the app's cgroup as the app still running and holds a

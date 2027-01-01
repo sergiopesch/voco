@@ -372,7 +372,8 @@ chord is down goes out within 250 ms of Super coming up, by GNOME's keyboard
 connection; with Super let go before X the paste waits for nothing; a chord
 held past the repeat delay, whose every repeat runs the command, toggles once
 and keeps its paste waiting; a press half a second after the last, during a
-dictation, toggles, and one let go right after its first repeat toggles once;
+dictation, toggles, and one let go right after its first repeat toggles once,
+also where the dictation it stopped is over before that repeat;
 a paste under Control alone waits for its release, and
 types nothing when it is held past 1.5 s; a modifier pressed while the fixture
 holds VOCO's Shift gets no Insert, and the same text lands once it is up; with

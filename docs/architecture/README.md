@@ -849,7 +849,8 @@ full interface.
 ## Crash recovery and Review
 
 While you dictate, each new result updates a text-only journal in
-`$XDG_STATE_HOME/voco/crash-recovery`, owner-only and bounded to 256 KiB per
+`$XDG_STATE_HOME/voco/crash-recovery`, in the snap in
+`$SNAP_USER_COMMON/voco/crash-recovery`, owner-only and bounded to 256 KiB per
 entry. A normal finish deletes the entry. When VOCO ends during a dictation, by a
 crash, Quit VOCO or a signal, the next start moves the unfinished entry to
 Review, which keeps up to five entries and evicts the oldest. An orderly exit
@@ -1064,7 +1065,8 @@ each later Start returns a new one, which replaces it. The renderer calls
 from the token in the background (8–90 ms on GNOME 50), and
 `update_runtime_status` closes it when the dictation status returns to idle,
 after Stop's last paste and space; the lock watch, a replaced renderer and exit
-close it too. GNOME
+close it too. Only the chord that stopped the dictation keeps it open a little
+longer, while GNOME still reports it down and its first repeat can come. GNOME
 shows its orange remote-access icon while a session exists. Its Stop closes the
 session, and so does GNOME's lock screen: the `Closed` signal clears it and asks
 the renderer to stop, so the dictation ends as Stop does and copies the rest.
@@ -1136,7 +1138,8 @@ next. `note_bus_call` first asks
 open, GNOME's keyboard connection says from GNOME 50 whether every modifier
 was up since the last call, and a chord pressed after that is a new press
 whatever its timing. One whose modifier stayed down is a repeat within 100 ms of
-the first one's time, whatever the delay. A press toggles through
+the first one's time, whatever the delay; the session outlives a dictation that
+ends sooner for that (`end_after_the_chord`). A press toggles through
 `eval_press_with_backend(…, "gnome_shortcut", …)` on GTK's thread, whose debounce
 counts from the press itself. For a paste,
 `modifiers_held` answers where GNOME reports the modifiers; elsewhere
@@ -1198,9 +1201,13 @@ says so: the set of lockers isn't empty then, and only the first one that joins
 it stops a recording. Before both it asks `snapctl is-connected audio-record`
 (`microphone_access`): while the plug isn't connected, the recording fails before
 any microphone opens and names `snap connect voco:audio-record`. A `snapctl` that
-can't answer, as while snapd is stopped, leaves the capture to report its own
-failure. Native capture asks the same before it connects to PipeWire, which
-settles what a snap may record when it connects:
+can't answer, as while snapd is stopped, refuses nothing, since snapd may be back
+by then. Ubuntu's sound server shows the snap no microphone meanwhile, so the
+answer still carries a reason, which the person reads where VOCO finds no default
+microphone or a chosen one fails, rather than to connect one. A chosen one that
+failed is given up, as after any failed capture, since native capture takes its
+grant back. It asks the same before it connects to PipeWire, which settles what a
+snap may record when it connects:
 a connection opened before the plug was connected would record only silence
 until VOCO restarted. So the snap lists no microphones until the plug is
 connected, then connects, and the next recording works without a restart.
@@ -1220,21 +1227,29 @@ VOCO restarts. The microphone test and the access retry, which Settings offers
 where the window records, ask `recording_access` before they open a microphone.
 
 snapd can update the snap under a running VOCO. The snap's AppArmor profile
-allows changes only in the folder of the revision it was loaded for, so the old
-process still runs and reads but can save nothing: not a setting, a
-dictation's checkpoint or the restore token GNOME replaces at each session, which
+allows changes only in the folder of the revision it was loaded for and in the one
+every revision shares (`SNAP_USER_COMMON`), so the old
+process still runs and reads but can't save a setting
+or the restore token GNOME replaces at each session, which
 the new VOCO would then ask for again. `confinement::replaced` compares the
 folder it runs from (`SNAP`) with the `current` link beside it, which is read at
 each question, and takes a missing link, as for a moment during an update, for no
 answer. A replaced VOCO reports desktop input and the microphone as unavailable,
 so each start is refused with `REPLACED_DETAIL`, and a refused save of the
-settings gives it as the reason. A dictation that was running isn't stopped:
-`finish_crash_journal` returns true where the checkpoint had to stay, and the
-renderer says **VOCO was updated** once instead of calling the dictation
-interrupted. It may still lose its last words: in a virtual machine the end of one
-was neither typed nor copied, for a reason not yet known. The checkpoint snapd
-copied for the new revision holds the words up to the update, and the reopened
-VOCO offers them in Review.
+settings gives it as the reason.
+
+A dictation that was running loses no words. In virtual machines the old process
+could neither paste nor copy from the update on, for a reason not yet known. So a
+paste that fails carries whether the snap was updated (`InsertionError::updated`),
+and the first that was ends the dictation as a lock does. While `current` is
+missing nothing is known, and the next try of the same words asks again. The
+renderer then moves the whole text into Review (`keep_crash_journal`) and says
+**VOCO was updated** once, and the reopened VOCO has it: the journal and Review
+are in the folder both may change (`confinement::shared_folder`). Up to 2026.0.82
+VOCO kept them in its own revision's, and `Journal::adopt` moves what it left
+there as VOCO starts. Where pastes still work, the dictation goes on, and
+`finish_crash_journal`, which answers whether the snap was updated, has the same
+said at its end.
 
 The snap can't ask GNOME Shell about extensions, nor enable one, so
 `panel_setup.rs` reports its companion active once it asks for work, and
