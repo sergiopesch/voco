@@ -220,13 +220,13 @@ try {
     results.push({ case: 'say-it-teaches-and-forgets-versions', passed: true, saves: await saves() });
 
     // A name heard as a sentence's own words stays as heard, and the check says so.
-    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['WeWork'], myWordsHeard: [] });
-    await page.evaluate(() => { window.heardNext = 'We work.'; });
-    await page.getByRole('button', { name: 'Say it: WeWork' }).click();
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: ['Isa'], myWordsHeard: [] });
+    await page.evaluate(() => { window.heardNext = 'Is a.'; });
+    await page.getByRole('button', { name: 'Say it: Isa' }).click();
     await page.waitForFunction(() => window.store.getState().status === 'recording');
     await page.evaluate(() => window.say());
-    await page.getByText('VOCO heard “We work”.').waitFor();
-    await page.getByText('Sentences are full of words like these, so VOCO leaves them as they are. Try saying “WeWork” again.').waitFor();
+    await page.getByText('VOCO heard “Is a”.').waitFor();
+    await page.getByText('Sentences are full of words like these, so VOCO leaves them as they are. Try saying “Isa” again.').waitFor();
     assert.equal(await page.getByRole('button', { name: /Teach/ }).count(), 0);
     results.push({ case: 'a-name-heard-as-sentence-words', passed: true });
 
@@ -238,6 +238,36 @@ try {
     await page.getByRole('alert').filter({ hasText: 'My words holds up to 100 entries. Remove one to add another.' }).waitFor();
     assert.equal((await saves()).length, 0);
     results.push({ case: 'a-full-list', passed: true });
+
+    // The largest list: 100 names of two words, each with five versions of its
+    // second word. Typing in the field changes neither, so a letter must not
+    // look through every entry for every version of every entry again.
+    await load({ onboardingCompleted: true, englishSpelling: 'british', myWords: [] });
+    await page.evaluate(() => {
+        const { config, setConfig } = window.store.getState();
+        const words = Array.from({ length: 100 }, (_, index) => `First${index} Second${index}`);
+        setConfig({ ...config, myWords: words, myWordsHeard: words.flatMap((_, index) =>
+            Array.from({ length: 5 }, (_, version) => ({ heard: `heard${index}x${version}`, writes: `Second${index}` }))) });
+    });
+    const learned = name => page.getByRole('group', { name: `Versions VOCO learned for ${name}`, exact: true }).locator('.voco-taught__version');
+    await learned('First99 Second99').first().waitFor();
+    assert.equal(await learned('First99 Second99').count(), 5);
+    assert.equal(await learned('First0 Second0').first().locator('> span').innerText(), 'heard0x0 → Second0');
+    const typing = await page.evaluate(async () => {
+        const input = document.querySelector('.voco-my-words__add input');
+        const match = String.prototype.match;
+        let matches = 0;
+        String.prototype.match = function (...args) { matches += 1; return match.apply(this, args); };
+        const began = performance.now();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'K');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        String.prototype.match = match;
+        return { value: input.value, matches, tookMs: Math.round(performance.now() - began) };
+    });
+    assert.equal(typing.value, 'K');
+    assert.ok(typing.matches < 1000, `One letter took ${typing.matches} word matches and ${typing.tookMs} ms`);
+    results.push({ case: 'typing-beside-the-largest-list', passed: true, ...typing });
 
     assert.deepEqual(errors, []);
     await save('RESULTS.json', { passed: true, results, errors, mockedPlatform: true });

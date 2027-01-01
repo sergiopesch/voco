@@ -249,12 +249,14 @@ entries the start goes through `bench_start` as before, so recognition is
 unchanged. The worker then writes each listed occurrence as listed, comparing
 words without case or accents and joining words the recognizer split, before
 spelling, which never converts a listed occurrence. It leaves the words that
-hold a sentence together, such as "is a" with Isa listed or "I am" with "a.m.",
-unless the entry or version has them as words of its own. A taught version
-matches the same way and writes its entry, or the one word of it it was taught
-for; it is never boosted, and full stops never join its words. Of the versions
-a list can't hold, a hand-edited one or one that matches an entry or an earlier
-version, the worker skips each. A push holds back any tail
+hold a sentence together, such as "is a" with Isa listed, "just in" with Justin
+or "I am" with "a.m.", unless the entry or version has them as words of its own.
+A capital inside an entry gives it the words it shows, "we" and "work" for
+WeWork, but not small words alone, as in ToDo. A taught version matches the same
+way and writes its entry, or the one word of it it was taught for; it is never
+boosted, and full stops never join its words. Of the versions a list can't hold,
+a hand-edited one or one that matches an entry or an earlier version, the worker
+skips each. A push holds back any tail
 that later text could still turn into a listed term or a taught version, and
 the open last word while it could grow into one; finish writes the final text,
 which extends every push.
@@ -572,7 +574,7 @@ tray or panel stays one.
 | GNOME companion | GNOME 46, 48, 50 or 51 on Wayland with the companion attached | Shell grabs Super+X, Alt+D or Alt+Shift+D at every status and calls `Action('shortcut', '')`. The focused app never sees the chord. |
 | Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. Evdev gives keys and no layout, so the letters are the keys that type them on a QWERTY keyboard. |
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
-| IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter on a US keyboard. |
+| IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter or sign on a US keyboard. A digit is known by its key on every layout, also under Shift. |
 | GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that reaches no VOCO that knows the call; GNOME's repeat timing tells a held chord from a press. See [The snap](#the-snap). |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. A keyboard that repeats every 150 ms or more slowly, or waits 2 s or longer to start, toggles at those repeats. |
 

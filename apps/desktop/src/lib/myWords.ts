@@ -77,6 +77,14 @@ export function versionsOf(words: readonly string[], heard: readonly HeardVersio
   return heard.filter(version => entryOf(words, version.writes) === index);
 }
 
+/** The versions taught for every entry, in the list's order, looking each
+ * version's entry up once. */
+export function versionsByEntry(words: readonly string[], heard: readonly HeardVersion[]): HeardVersion[][] {
+  const versions = words.map((): HeardVersion[] => []);
+  for (const version of heard) versions[entryOf(words, version.writes)]?.push(version);
+  return versions;
+}
+
 /** The versions that still belong to an entry once the list is `words`. */
 export function keptVersions(words: readonly string[], heard: readonly HeardVersion[]): HeardVersion[] {
   return heard.filter(version => entryOf(words, version.writes) !== -1);
@@ -123,7 +131,7 @@ export type CheckOutcome =
   /** `pause` when VOCO heard the entry's words with a pause between them. */
   | { kind: "unclear"; heard: string; pause?: boolean }
   /** VOCO heard the entry's letters as words that hold a sentence together,
-   * such as "we work" for WeWork, which the worker leaves as they are. */
+   * such as "is a" for Isa, which the worker leaves as they are. */
   | { kind: "kept"; heard: string }
   /** VOCO heard only some words of a longer entry. */
   | { kind: "partial"; heard: string }

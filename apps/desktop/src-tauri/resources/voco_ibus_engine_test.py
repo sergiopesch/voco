@@ -520,6 +520,12 @@ class SessionControlHotkeyTests(unittest.TestCase):
         send = self.keyboard(coordinator)
         coordinator.poll_trigger("Super+X", True)
         self.assertTrue(send(IBus.keyval_from_name("Cyrillic_CHE"), 45, shifted))
+        # Russian has letters on the keys of these signs.
+        for hotkey, name, keycode in (("Super+,", "Cyrillic_be", 51), ("Super+;", "Cyrillic_zhe", 39),
+                                      ("Super+[", "Cyrillic_ha", 26), ("Super+`", "Cyrillic_io", 41)):
+            with self.subTest(hotkey=hotkey):
+                coordinator.poll_trigger(hotkey)
+                self.assertTrue(send(IBus.keyval_from_name(name), keycode, mod4))
 
     def test_a_latin_layout_names_the_shortcuts_key_itself(self) -> None:
         coordinator = VocoCoordinator()
@@ -533,6 +539,116 @@ class SessionControlHotkeyTests(unittest.TestCase):
                 self.assertFalse(send(IBus.keyval_from_name(name), 45, mod4))
         # Dvorak types its x where a US keyboard has B.
         self.assertTrue(send(IBus.keyval_from_name("x"), 48, mod4))
+        # French and Spanish have signs of their own on the key of the US `.
+        coordinator.poll_trigger("Super+`")
+        for name in ("twosuperior", "masculine"):
+            with self.subTest(types=name):
+                self.assertFalse(send(IBus.keyval_from_name(name), 41, mod4))
+
+    def test_a_digit_counts_by_its_key_whatever_the_layout_types_there(self) -> None:
+        # The keysyms and key numbers IBus 1.5.29 hands the engine for these
+        # layouts on X11.
+        alt = int(IBus.ModifierType.MOD1_MASK)
+        control = int(IBus.ModifierType.CONTROL_MASK)
+        shift = int(IBus.ModifierType.SHIFT_MASK)
+        numlock = int(IBus.ModifierType.MOD2_MASK)
+        for case, hotkey, dictating, name, keycode, state, taken in (
+            ("AZERTY 1", "Ctrl+Alt+1", False, "ampersand", 2, control | alt, True),
+            ("AZERTY 1 is no 7", "Ctrl+Alt+7", False, "ampersand", 2, control | alt, False),
+            ("AZERTY 7", "Ctrl+Alt+7", False, "egrave", 8, control | alt, True),
+            ("AZERTY types - on 6", "Ctrl+-", False, "minus", 7, control, True),
+            ("AZERTY 2 under VOCO's Shift", "Alt+2", True, "2", 3, alt | shift, True),
+            ("German 2 under VOCO's Shift", "Alt+2", True, "quotedbl", 3, alt | shift, True),
+            ("German 2 under a person's Shift", "Alt+2", False, "quotedbl", 3, alt | shift, False),
+            ("UK 3 under VOCO's Shift", "Alt+3", True, "sterling", 4, alt | shift, True),
+            ("German 8 is no 9", "Alt+9", True, "parenleft", 9, alt | shift, False),
+            ("German 9 under VOCO's Shift", "Alt+9", True, "parenright", 10, alt | shift, True),
+            ("US 2 under VOCO's Shift", "Alt+2", True, "at", 3, alt | shift, True),
+            ("US 2 with no key number", "Alt+2", True, "at", 0, alt | shift, True),
+            ("a 7 where US has 1", "Alt+1", False, "7", 2, alt, False),
+            ("keypad 1", "Ctrl+Numpad1", True, "KP_1", 79, control | numlock, True),
+            ("keypad 1 under VOCO's Shift", "Ctrl+Numpad1", True, "KP_End", 79,
+             control | numlock | shift, True),
+            ("keypad 1 without Num Lock", "Ctrl+Numpad1", True, "KP_End", 79, control, False),
+            ("End under VOCO's Shift", "Ctrl+Numpad1", True, "End", 107,
+             control | numlock | shift, False),
+        ):
+            with self.subTest(case):
+                coordinator = VocoCoordinator()
+                send = self.keyboard(coordinator)
+                coordinator.poll_trigger(hotkey, dictating)
+                self.assertEqual(send(IBus.keyval_from_name(name), keycode, state), taken)
+
+    def test_a_letter_or_sign_in_a_digits_place_is_no_digit(self) -> None:
+        # One-handed Dvorak and Colemak Wide have their digits elsewhere.
+        alt = int(IBus.ModifierType.MOD1_MASK)
+        shift = int(IBus.ModifierType.SHIFT_MASK)
+        for case, hotkey, dictating, name, keycode, state, taken in (
+            ("Dvorak P where US has 4", "Alt+4", False, "p", 5, alt, False),
+            ("Dvorak P under VOCO's Shift", "Alt+4", True, "P", 5, alt | shift, False),
+            ("Dvorak 4 where US has 9", "Alt+4", False, "4", 10, alt, True),
+            ("Dvorak [ where US has 1", "Alt+1", False, "bracketleft", 2, alt, False),
+            ("Dvorak ] where US has 2", "Alt+2", False, "bracketright", 3, alt, False),
+            ("Dvorak / where US has 3", "Alt+3", False, "slash", 4, alt, False),
+            ("Colemak = where US has 7", "Alt+7", False, "equal", 8, alt, False),
+            # Signs that other layouts have on the digit's own key.
+            ("AZERTY 4", "Alt+4", False, "apostrophe", 5, alt, True),
+            ("AZERTY 6", "Alt+6", False, "minus", 7, alt, True),
+            ("Czech 2", "Alt+2", False, "ecaron", 3, alt, True),
+            ("German 7 under VOCO's Shift", "Alt+7", True, "slash", 8, alt | shift, True),
+            ("German 0 under VOCO's Shift", "Alt+0", True, "equal", 11, alt | shift, True),
+        ):
+            with self.subTest(case):
+                coordinator = VocoCoordinator()
+                send = self.keyboard(coordinator)
+                coordinator.poll_trigger(hotkey, dictating)
+                self.assertEqual(send(IBus.keyval_from_name(name), keycode, state), taken)
+
+    def test_the_key_that_started_a_dictation_stops_it_under_vocos_shift(self) -> None:
+        alt = int(IBus.ModifierType.MOD1_MASK)
+        shift = int(IBus.ModifierType.SHIFT_MASK)
+        release = int(IBus.ModifierType.RELEASE_MASK)
+
+        def taken(send, name: str, keycode: int, state: int) -> bool:
+            keyval = IBus.keyval_from_name(name)
+            result = send(keyval, keycode, state)
+            send(keyval, keycode, state | release)
+            return result
+
+        for case, hotkey, plain, shifted, keycode in (
+            ("Colemak Wide 7", "Alt+7", "7", "ampersand", 9),
+            ("one-handed Dvorak 4", "Alt+4", "4", "dollar", 10),
+            ("one-handed Dvorak 5", "Alt+5", "5", "percent", 16),
+            ("German comma", "Alt+,", "comma", "semicolon", 51),
+        ):
+            with self.subTest(case):
+                coordinator = VocoCoordinator()
+                send = self.keyboard(coordinator)
+                coordinator.poll_trigger(hotkey)
+                self.assertTrue(taken(send, plain, keycode, alt))
+                self.assertFalse(taken(send, shifted, keycode, alt | shift))
+                coordinator.poll_trigger(hotkey, True)
+                self.assertTrue(taken(send, shifted, keycode, alt | shift))
+                self.assertFalse(taken(send, shifted, keycode, shift))
+                # Another shortcut is on another key.
+                coordinator.poll_trigger("Alt+D", True)
+                self.assertFalse(taken(send, shifted, keycode, alt | shift))
+
+    def test_a_digit_held_past_vocos_own_shift_counts_once(self) -> None:
+        coordinator = VocoCoordinator()
+        send = self.keyboard(coordinator)
+        alt = int(IBus.ModifierType.MOD1_MASK)
+        shift = int(IBus.ModifierType.SHIFT_MASK)
+        coordinator.poll_trigger("Alt+2", True)
+        at, two = IBus.keyval_from_name("at"), IBus.keyval_from_name("2")
+        self.assertTrue(send(at, 3, alt | shift))
+        self.assertIsNotNone(coordinator.poll_trigger("Alt+2", True)["trigger"])
+        # The key repeats once VOCO's Shift is up again: still one press.
+        self.assertTrue(send(two, 3, alt))
+        self.assertIsNone(coordinator.poll_trigger("Alt+2", True)["trigger"])
+        release = alt | int(IBus.ModifierType.RELEASE_MASK)
+        self.assertTrue(send(two, 3, release))
+        self.assertFalse(send(two, 3, release))
 
     def test_supported_non_shift_modifier_aliases_are_preserved(self) -> None:
         controls = {

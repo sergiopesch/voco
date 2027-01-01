@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MY_WORDS_MAX_HEARD, MY_WORDS_MAX_TERMS, entryOf, heardVersion, judgeCheck, keptVersions, myWordProblem, myWordsKey,
-  termWords, tidyMyWord, versionsOf, withoutEntry,
+  termWords, tidyMyWord, versionsByEntry, versionsOf, withoutEntry,
 } from "@/lib/myWords";
 import type { HeardVersion } from "@/types";
 import cases from "../../../../tests/fixtures/mywords/entries.json";
@@ -157,7 +157,7 @@ describe("Say it", () => {
   });
 
   it("says when VOCO heard the entry as a sentence's own words, which the worker leaves", () => {
-    expect(judge("We work.", ["WeWork"])).toEqual({ kind: "kept", heard: "We work" });
+    expect(judge("Is a.", ["Isa"])).toEqual({ kind: "kept", heard: "Is a" });
     expect(judge("Us.", ["U.S."])).toEqual({ kind: "kept", heard: "Us" });
     expect(judge("Us. A.", ["U.S.A."])).toMatchObject({ kind: "unclear", pause: true });
   });
@@ -210,6 +210,12 @@ describe("Taught versions", () => {
     expect(entryOf(words, "Nobody")).toBe(-1);
     expect(versionsOf(words, heard, 0)).toEqual([heard[0], heard[2]]);
     expect(versionsOf(words, heard, 1)).toEqual([heard[1]]);
+    // For the whole list at once: a version that writes an entry whole goes
+    // with that one, and one that writes nothing listed with none.
+    const list = [...words, "Siobhán", "Zoë"];
+    const versions = [...heard, { heard: "no body", writes: "Nobody" }];
+    expect(versionsByEntry(list, versions)).toEqual([[heard[2]], [heard[1]], [heard[0]], []]);
+    expect(versionsByEntry(list, versions)).toEqual(list.map((_, index) => versionsOf(list, versions, index)));
   });
 
   it("go with their entry", () => {

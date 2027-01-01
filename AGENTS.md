@@ -38,9 +38,10 @@ setup and pull requests.
   words. The recognizer leans toward the listed words, and the worker writes
   each occurrence the way it is listed, matching without case, accents, or the
   spaces and hyphens inside a term. Words that hold a sentence together are
-  never taken for a split term: with Isa listed, "is a" stays. Spelling never
-  converts a listed word. An empty list leaves recognition exactly as it is
-  without the feature.
+  never taken for a split term: with Isa listed, "is a" stays. Only a term whose
+  own capitals show them beside another word, such as WeWork, is written for
+  them. Spelling never converts a listed word. An empty list leaves recognition
+  exactly as it is without the feature.
 - Say it checks one entry: VOCO listens once and shows, in its own window only,
   what it heard. When it heard the entry wrong, the user can teach VOCO that
   version, without the punctuation around it: up to five for each entry, each at
@@ -353,11 +354,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   unchanged.
 - Joining split words must not eat a sentence. The recognizer writes "is a",
   "in a" and "us a" as they are said, also with Isa, Ina and USA boosted, so a
-  word of `SENTENCE_WORDS` in `mywords.py`, or a run of `NAME_WORDS` alone,
-  makes no term that isn't listed or taught with it, unless it is spelled out or
-  has a capital its place in the sentence doesn't give it. Prepositions belong
-  in `NAME_WORDS`: the recognizer splits names there, as in "proton up" for
-  ProtonUp.
+  word of `SENTENCE_WORDS` in `mywords.py` makes no term that isn't listed or
+  taught with it, unless it is spelled out or has a capital its place in the
+  sentence doesn't give it. Nor does one of `PREPOSITIONS`, as in "just in" for
+  Justin, except before another word: the recognizer splits names there, as in
+  "by word" for Byword. The cost is a term such as standup, which stays "stand
+  up" when the recognizer splits it. A capital inside a term lists the words it
+  shows, because the recognizer mostly writes WeWork as "we work", but not when
+  they are small words alone: "to do" is in too many sentences for ToDo.
 - Generate `everyday-words.txt` only with `scripts/generate-everyday-words.py`
   from the pinned 12dicts files, and keep its notices and those in
   `vendor/THIRD-PARTY-NOTICES.txt`.
@@ -965,12 +969,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   with a letter. Passive evdev and the IBus engine match the shortcut with
   exactly its own modifiers held, on any keyboard: Super+X never with Alt, Control or
   Shift, Alt+D never with Super or Shift. The engine alone also takes it with
-  Shift while VOCO's polls say it dictates (below). The engine goes by the
-  letter the layout types, except where that is a letter of another script, as
-  on a Russian layout: there it takes the key that has the shortcut's letter on
-  a US keyboard. An armed engine keeps evdev and the X11 grab away, so a key it
-  doesn't know reaches only the app. Evdev gives keys and no layout, so it
-  always takes the letter's key on a QWERTY keyboard, where AZERTY and QWERTZ
+  Shift while VOCO's polls say it dictates (below). The engine goes by what the
+  layout types, except where that is a letter of another script, as on a Russian
+  layout: there it takes the key that has the shortcut's letter or sign on a US
+  keyboard. It takes a digit from that key on every layout, because AZERTY types
+  1 only with Shift and VOCO's Shift makes a German 2 a ", unless the key types
+  another digit, a letter or one of `[ ] = /`, as one-handed Dvorak's do. While
+  VOCO dictates, the key that started the dictation also stops it under Shift,
+  whatever it types there. An armed engine keeps evdev and the X11 grab away, so
+  a key it doesn't know reaches only the app. Evdev gives keys and no layout, so
+  it always takes the letter's key on a QWERTY keyboard, where AZERTY and QWERTZ
   have X and D too. On Dvorak and BÉPO that is another letter's key, and the
   docs send those people to the panel, or to a shortcut of their own bound to
   `voco --toggle`. The compositor's keymap wouldn't settle it: it lists every

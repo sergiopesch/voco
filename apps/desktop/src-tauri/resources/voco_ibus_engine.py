@@ -137,9 +137,20 @@ SHIFTED_KEYVAL_NAMES = {
 # these characters on a US keyboard, by the character's own keysym.
 US_KEYCODES = {
     ord(character): code
-    for first, row in ((2, "1234567890"), (16, "qwertyuiop"), (30, "asdfghjkl"), (44, "zxcvbnm"))
+    for first, row in ((2, "1234567890-="), (16, "qwertyuiop[]"), (30, "asdfghjkl;'`"), (43, "\\zxcvbnm,./"))
     for code, character in enumerate(row, first)
 }
+# The same for the keypad's digits and decimal point.
+KEYPAD_KEYCODES = {
+    IBus.keyval_from_name(f"KP_{name}"): code
+    for first, names in ((71, "789"), (75, "456"), (79, ("1", "2", "3", "0", "Decimal")))
+    for code, name in enumerate(names, first)
+}
+DIGIT_KEYVALS = range(ord("0"), ord("9") + 1)
+LETTER_KEYVALS = range(ord("a"), ord("z") + 1)
+# The signs that one-handed Dvorak and Colemak Wide have in the number row, with
+# those digits on other keys. AZERTY's - and ' are on the digits' own keys.
+MOVED_SIGN_KEYVALS = frozenset(map(ord, "[]=/"))
 SENSITIVE_INPUT_HINT_MASK = int(IBus.InputHints.PRIVATE) | int(
     getattr(IBus.InputHints, "HIDDEN_TEXT", 0)
 )
@@ -185,6 +196,9 @@ class VocoCoordinator:
         # While VOCO dictates it holds Shift for each paste, and a press that
         # lands there carries it: the shortcut counts with Shift too.
         self.dictating = False
+        # The number of the key that last started a dictation. What it types
+        # with Shift can be another key's symbol on another layout.
+        self.start_keycode = 0
         self.trigger_to_deliver = None
         self.consumed_shortcut_keys: set[int] = set()
 
@@ -194,6 +208,7 @@ class VocoCoordinator:
         if hotkey != self.shortcut_config:
             self.shortcut_specs = session_control_hotkey_specs(hotkey)
             self.shortcut_config = hotkey
+            self.start_keycode = 0
             self.trigger_to_deliver = None
         self.dictating = dictating is True
         engine = self.focused_engine
@@ -208,7 +223,9 @@ class VocoCoordinator:
     def consume_shortcut(
         self, engine: "VocoEngine", keyval: int, state: int, keycode: int = 0
     ) -> bool:
-        key = int(IBus.keyval_to_lower(keyval))
+        # A key held as VOCO's Shift comes or goes types something else, so its
+        # number says that it is still the same press.
+        key = keycode or int(IBus.keyval_to_lower(keyval))
         if int(state) & int(IBus.ModifierType.RELEASE_MASK):
             if key in self.consumed_shortcut_keys:
                 self.consumed_shortcut_keys.discard(key)
@@ -218,7 +235,8 @@ class VocoCoordinator:
                      and engine is self.focused_engine and engine.focus_active
                      and engine.can_accept_preedit)
         if key in self.consumed_shortcut_keys:
-            if available and any(_matches_session_hotkey(keyval, state, hotkey, self.dictating, keycode)
+            if available and any(_matches_session_hotkey(keyval, state, hotkey, self.dictating, keycode,
+                                                         self.start_keycode)
                                  for hotkey in self.shortcut_specs):
                 return True  # A held matching chord must not create another toggle.
             # A lost release must never capture later ordinary typing, a changed
@@ -227,11 +245,14 @@ class VocoCoordinator:
         if not available:
             return False
         for hotkey in self.shortcut_specs:
-            if _matches_session_hotkey(keyval, state, hotkey, self.dictating, keycode):
+            if _matches_session_hotkey(keyval, state, hotkey, self.dictating, keycode,
+                                       self.start_keycode):
                 token = secrets.token_hex(24)
                 self.trigger_to_deliver = {"triggerId": token,
                                            "mode": "dictation"}
                 self.consumed_shortcut_keys.add(key)
+                if not self.dictating:
+                    self.start_keycode = keycode
                 return True
         return False
 
@@ -604,7 +625,32 @@ def _types_other_script_on(keyval: int, keycode: int, expected_keyval: int) -> b
         and unicodedata.category(character)[0] in "LMN"
         and not character.isascii()
         and not unicodedata.name(character, "LATIN").startswith("LATIN")
+        # Latin layouts have ² and º on the keys of US signs. Greek starts here.
+        and (chr(expected_keyval).isalnum() or character >= "\u0370")
     )
+
+
+def _is_shortcut_key(
+    keyval: int, keycode: int, state: int, expected_keyval: int
+) -> bool:
+    shifted = int(state) & int(IBus.ModifierType.SHIFT_MASK)
+    # What a digit's key types differs by layout: AZERTY types 1 only with
+    # Shift, and German types ( on the 8 where US types it on the 9. The key's
+    # place says which digit it is, unless it types a digit itself, or a letter
+    # or sign that the shortcut is recorded as. With Shift, German types / and =
+    # on its 7 and 0.
+    if keycode and expected_keyval in DIGIT_KEYVALS:
+        if keyval in DIGIT_KEYVALS:
+            return keyval == expected_keyval
+        if (int(IBus.keyval_to_lower(keyval)) in LETTER_KEYVALS
+                or not shifted and keyval in MOVED_SIGN_KEYVALS):
+            return False
+        return keycode == US_KEYCODES[expected_keyval]
+    # Shift turns the keypad's digits off, on every layout.
+    if shifted and keycode and keycode == KEYPAD_KEYCODES.get(expected_keyval):
+        return True
+    return (_event_shortcut_keyval(keyval) == expected_keyval
+            or _types_other_script_on(keyval, keycode, expected_keyval))
 
 
 def session_control_hotkey_specs(
@@ -620,17 +666,18 @@ def _matches_session_hotkey(
     expected: tuple[frozenset[str], int],
     shift_may_be_vocos: bool = False,
     keycode: int = 0,
+    start_keycode: int = 0,
 ) -> bool:
     actual_modifiers = _event_shortcut_modifiers(state)
     if actual_modifiers is None:
         return False
     expected_modifiers, expected_keyval = expected
-    return (
-        (actual_modifiers == expected_modifiers
-         or shift_may_be_vocos and actual_modifiers == expected_modifiers | {"shift"})
-        and (_event_shortcut_keyval(keyval) == expected_keyval
-             or _types_other_script_on(keyval, keycode, expected_keyval))
-    )
+    if actual_modifiers != expected_modifiers:
+        if not shift_may_be_vocos or actual_modifiers != expected_modifiers | {"shift"}:
+            return False
+        if keycode and keycode == start_keycode:
+            return True
+    return _is_shortcut_key(keyval, keycode, state, expected_keyval)
 
 
 EXACT_FIELD_REQUIRED = (
