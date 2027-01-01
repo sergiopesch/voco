@@ -263,9 +263,10 @@ VOCO holds it by itself, the entry goes, and comes back with the new keys the
 next time VOCO starts in a Wayland session. When another of GNOME's shortcuts
 already uses the keys, VOCO says which and keeps your earlier shortcut. If you
 remove VOCO's entry there, the **Shortcut** page says so and offers **Add** with
-your shortcut. On GNOME 46 and 48, as in Ubuntu 24.04 and Debian 13, a second
-press about half a second after the first does nothing, because VOCO can't tell
-it from keys held down: press again.
+your shortcut. On GNOME 46 and 48, as in Ubuntu 24.04 and Debian 13, and on
+any GNOME once you add the VOCO panel, a second press about half a second after
+the first does nothing, because VOCO can't tell it from keys held down: press
+again.
 
 `Super+X` is the default because a shortcut made of Alt and a letter can lose
 words: when GNOME keeps the letter from your app, the app sees Alt pressed and
