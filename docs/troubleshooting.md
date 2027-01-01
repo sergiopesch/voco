@@ -242,8 +242,12 @@ three and bind it to `voco --toggle`.
   `/dev/uinput`, sign out and back in once, then check again. The snap types on
   Wayland only on GNOME, through GNOME's permission to type or the VOCO panel;
   see [The VOCO snap](#the-voco-snap).
+- If VOCO shows **VOCO is waiting to type**, no app has taken your last words. If
+  the app hangs, wait: they appear once it responds. If you weren't in a text
+  field, click in one and press Shift+Insert or Ctrl+V; VOCO then types the rest.
+  See [If a paste fails](everyday-use.md#if-a-paste-fails).
 - Apps that remap Shift+Insert, remote desktops and virtual machines may ignore
-  the paste, and VOCO can't tell when they do.
+  the paste. VOCO can't always tell when they do.
 
 When a paste fails, VOCO shows **VOCO stopped typing** and keeps listening. At
 Stop, it copies the words it didn't type to the clipboard. See

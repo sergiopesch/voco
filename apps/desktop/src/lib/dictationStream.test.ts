@@ -153,6 +153,18 @@ describe('append-only dictation stream',()=>{
    // Nothing extends the final text, but its joining space still goes alone.
    expect(texts(last)).toEqual(['Hello worl','d',' ','again.']);
   });
+  it('tries a deferred paste again after each quiet stretch',async()=>{
+   timeline({0:'Hello world'},'Hello world.');
+   // The app is busy, and the person has stopped talking until it isn't.
+   let busy=true;const typed:string[]=[];
+   const paste=vi.fn(async(text:string)=>{if(busy)throw noMutation;typed.push(text);});const queue=desktop(paste);
+   await packets(queue,9);expect(texts(paste)).toEqual(['Hello worl','Hello world']);
+   await packets(queue,8);expect(texts(paste)).toEqual(['Hello worl','Hello world','Hello world']);
+   busy=false;
+   await packets(queue,8);expect(typed).toEqual(['Hello world']);
+   queue.enqueue();await queue.finish();
+   expect(typed).toEqual(['Hello world','.']);
+  });
   it('waits for a paste in flight and never releases after Stop or cancel',async()=>{
    timeline({0:'Hello world'},'Hello world.');
    let open=0,most=0,finishFirst=()=>{};
@@ -299,6 +311,15 @@ describe('append-only dictation stream',()=>{
   expect(failure).not.toHaveBeenCalled();
   expect(quality().filter(e=>e.event==='delivery_failed')).toEqual([expect.objectContaining({delivery_seq:1,outcome:'no-mutation'})]);
   expect(quality().filter(e=>e.event==='terminal').pop()).toMatchObject({outcome:'finished',accepted_equals_dispatched:true,failed_delivery_seq:null});
+ });
+ it('says when no app has read the paste before, apart from other deferrals',async()=>{
+  worker.mockImplementation(async(_c,{request:r})=>({...r,mode:'append-only',text:r.op==='push'?'Hello':null}));
+  const paste=vi.fn(async()=>{throw {outcome:'no-mutation',message:'Nobody read it.',clipboardChanged:false,heldBack:'unread'};});
+  const preview=vi.fn(),failure=vi.fn();
+  const queue=new DictationStream(paste,vi.fn(),failure,preview);
+  queue.pushAudio(new Float32Array(1600),16000);
+  await vi.waitFor(()=>expect(preview.mock.calls).toEqual([['unread']]));
+  expect(failure).not.toHaveBeenCalled();
  });
  it('retries deferred text at Stop and succeeds without replaying it',async()=>{
   vi.useFakeTimers();

@@ -4,7 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
-export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "loading";
+/** "unread" is a deferral because no app has read the paste before. */
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -144,7 +145,7 @@ export class DictationStream {
   private loading = true;
   private carried = 0;
   private timers: ReturnType<typeof setTimeout>[] = [];
-  private session = crypto.randomUUID();
+  readonly session = crypto.randomUUID();
   private seq = 0;
   private ending = false;
   private latest = "";
@@ -420,7 +421,10 @@ export class DictationStream {
           // hypothesis or Stop. Text that may have been typed is never replayed.
           this.pendingSince = pendingSince ?? this.pendingSince;
           this.activeDeliverySeq = null;
-          this.onPreview("deferred");
+          // Nor may it wait for more words: another quiet stretch tries again.
+          this.quietSamples = 0;
+          this.released = false;
+          this.onPreview((error as Partial<InsertionError>).heldBack === "unread" ? "unread" : "deferred");
         } else {
           this.deliveryUncertain = outcome === "uncertain";
           this.failedDeliverySeq = this.activeDeliverySeq;

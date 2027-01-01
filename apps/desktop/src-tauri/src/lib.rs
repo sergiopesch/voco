@@ -1238,21 +1238,37 @@ async fn paste_desktop_text(
         outcome: insertion::DeliveryOutcome::Uncertain,
         message: "Input task interrupted; review retained text before retrying.".into(),
         clipboard_changed: true,
-        held_back: false,
+        held_back: None,
     })?
 }
 
 /// Leave undelivered dictation on the clipboard without sending any keys.
+/// `session` is the dictation's, whose last paste goes in front of the text
+/// while no app has read it; returns whether it did.
 #[tauri::command(async)]
-async fn copy_desktop_text(text: String) -> Result<(), insertion::InsertionError> {
-    tauri::async_runtime::spawn_blocking(move || insertion::copy_desktop_text(&text))
+async fn copy_desktop_text(
+    text: String,
+    session: Option<String>,
+) -> Result<bool, insertion::InsertionError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        insertion::copy_desktop_text(&text, session.as_deref())
+    })
+    .await
+    .map_err(|_| insertion::InsertionError {
+        outcome: insertion::DeliveryOutcome::Uncertain,
+        message: "Copy task interrupted; check the clipboard before pasting.".into(),
+        clipboard_changed: true,
+        held_back: None,
+    })?
+}
+
+/// Whether no app has taken the last paste of a dictation, which is then still
+/// on the clipboard. Waits for a busy app first.
+#[tauri::command(async)]
+async fn desktop_paste_unread(session: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || insertion::desktop_paste_unread(&session))
         .await
-        .map_err(|_| insertion::InsertionError {
-            outcome: insertion::DeliveryOutcome::Uncertain,
-            message: "Copy task interrupted; check the clipboard before pasting.".into(),
-            clipboard_changed: true,
-            held_back: false,
-        })?
+        .unwrap_or(false)
 }
 
 #[derive(Debug, Serialize)]
@@ -3300,6 +3316,7 @@ pub fn run() -> Result<(), String> {
             activation::take_launcher_activation,
             paste_desktop_text,
             copy_desktop_text,
+            desktop_paste_unread,
             get_runtime_diagnostics,
             start_browser_field,
             refresh_shortcut_heartbeat,

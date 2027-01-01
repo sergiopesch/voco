@@ -36,6 +36,9 @@ import type { Ref } from "./desktopCaptureTail";
 
 /** Unverified capture is never typed; Stop explains that with this sentence. */
 const UNVERIFIED_CAPTURE_REASON = "VOCO couldn't confirm it received all of your audio, so it didn't type this recording. Try again.";
+// A busy app still has the keys to come, so a paste there would type the words
+// twice: only where nothing took the keys does the person paste them.
+const UNREAD_COPY = "No app has taken your last words yet. If the app is busy, wait: they appear once it responds. If you weren't in a text field, click in one and press Shift+Insert or Ctrl+V.";
 
 /** A press while a Stop finishes asks for the next dictation. A Stop takes less
  * than a second as a rule, but about a minute when its speech waited for the
@@ -63,6 +66,7 @@ export interface DictationRecordingEnv {
   browserDeliveryRef: Ref<BrowserStreamDelivery | null>;
   dictationStreamRef: Ref<{
     cancel(): void;
+    readonly session: string;
     finish(): Promise<{ undelivered: string; uncertain?: boolean; complete?: boolean; text?: string }>;
     pushAudio?(samples: Float32Array, sampleRate: number): void;
     enqueue?(): void;
@@ -89,7 +93,8 @@ export interface DictationRecordingEnv {
   useStore: Pick<typeof appStore, "getState">;
   getDesktopPasteStatus: () => Promise<DesktopPasteStatus>;
   pasteDesktopText: typeof pasteDesktopText;
-  copyDesktopText: (text: string) => Promise<void>;
+  copyDesktopText: (text: string, session?: string) => Promise<boolean>;
+  desktopPasteUnread: (session: string) => Promise<boolean>;
   /** The snap opens its typing session with GNOME (portal_keys.rs). */
   beginDesktopTyping?: () => Promise<void>;
   traceDictationEvent: (event: string, fields?: HotkeyTraceFields | null) => Promise<void>;
@@ -152,6 +157,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
     getDesktopPasteStatus,
     pasteDesktopText,
     copyDesktopText,
+    desktopPasteUnread,
     beginDesktopTyping,
     traceDictationEvent,
     showNotification,
@@ -585,6 +591,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       if (captureAdmission === "automatic") {
         const rate = recordingSampleRate();
         let firstPhraseDispatched = false;
+        let waitNotified = false;
         dictationStreamRef.current = new DictationStream(async (text, correlation) => {
           assertOutputAllowed(startingSessionId);
           // Setup and Say it exercise recognition without owning or mutating another app.
@@ -598,6 +605,8 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           traceDictationEvent("dictation_desktop_paste_requested").catch(() => {});
           const result = await pasteDesktopText(text, correlation);
           if (result.outcome !== "dispatched") throw new Error("Desktop phrase paste was not dispatched.");
+          // Words go out again, so another wait is worth saying again.
+          waitNotified = false;
           // The old queue still records its actual native outcome, but a late
           // completion must not update a replacement session's UI or timings.
           if (!isCurrentSession(startingSessionId) || cancelledRef.current) return;
@@ -639,8 +648,14 @@ export function createDictationRecording(env: DictationRecordingEnv) {
               : "VOCO keeps what you say and types it once the model has loaded. Stay in your text field.").catch(() => {});
           }
           if (localTest) return;
+          if (event === "unread" && !waitNotified && sessionRef.current.phase === "recording") {
+            // The app is busy, or nothing that takes text has the keyboard.
+            // Stop says itself where the words went.
+            waitNotified = true;
+            void showNotification("VOCO is waiting to type", `${UNREAD_COPY} VOCO then types the rest, or copies it all if you stop.`).catch(() => {});
+          }
           const name = event === "appended" ? "dictation_desktop_live_prefix_dispatched"
-            : event === "deferred" ? "dictation_desktop_paste_deferred"
+            : event === "deferred" || event === "unread" ? "dictation_desktop_paste_deferred"
             : event === "loading" ? "dictation_speech_model_loading"
             : `dictation_desktop_snapshot_${event}`;
           traceDictationEvent(name, durationMs === undefined ? null : { durationMs }).catch(() => {});
@@ -789,12 +804,15 @@ export function createDictationRecording(env: DictationRecordingEnv) {
         if (stopRequestedAtMs !== null) traceDictationEvent("dictation_stop_to_final_transcript", { durationMs: Math.round(performance.now() - stopRequestedAtMs) }).catch(() => {});
       }
       dictationStreamRef.current = null;
+      let lastUnread = false;
+      let copiedNotice: string | null = null;
       if (undelivered.trim() && (desktopPasteSessionRef.current || browser)) {
         // Text the app did not take (or may not have taken) is never replayed;
         // the clipboard lets the user paste it themselves, and Review keeps
         // the dictation when even the copy fails. The copy keeps its joining
         // space, so pasting it after the words that arrived keeps them apart.
-        const copied = await copyDesktopText(undelivered).then(() => true, () => false);
+        let unread = false;
+        const copied = await copyDesktopText(undelivered, queue.session).then((held) => { unread = held; return true; }, () => false);
         assertOutputAllowed(stoppingSessionId);
         if (!copied) {
           if (!(await keepJournal())) throw new Error("VOCO couldn't paste, copy or save this dictation.");
@@ -805,13 +823,25 @@ export function createDictationRecording(env: DictationRecordingEnv) {
           finalizeIdleState();
           return;
         }
+        copiedNotice = uncertain
+          ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
+          : unread ? UNREAD_COPY : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.";
+      } else if (desktopPasteSessionRef.current && !browser && await desktopPasteUnread(queue.session).catch(() => false)) {
+        // Every word went out, but nobody took the last ones, which for a short
+        // dictation is all of it. They are still on the clipboard, and the
+        // space below would replace them.
+        assertOutputAllowed(stoppingSessionId);
+        lastUnread = true;
+        copiedNotice = UNREAD_COPY;
+      }
+      if (copiedNotice) {
         traceDictationEvent("dictation_desktop_remainder_copied").catch(() => {});
         useStore.getState().setCaptureNotice(null);
         // The next dictation's first paste would replace the copy.
-        const notStarted = refuseQueuedStart(", which would replace these words: paste them, then press the shortcut again.");
-        void showNotification("Dictation copied to clipboard", (uncertain
-          ? "Some words may already be in the app, so check it first. Then press Shift+Insert or Ctrl+V to paste the rest."
-          : "VOCO couldn't paste into the focused app. Press Shift+Insert or Ctrl+V to paste it.") + notStarted).catch(() => {});
+        const notStarted = refuseQueuedStart(copiedNotice === UNREAD_COPY
+          ? ", which would replace these words: press the shortcut again once they are in the app."
+          : ", which would replace these words: paste them, then press the shortcut again.");
+        void showNotification("Dictation copied to clipboard", copiedNotice + notStarted).catch(() => {});
       }
       // A recognition failure is reported only now that the words recognized
       // before it are typed or copied; one kept in Review returned above.
@@ -823,7 +853,7 @@ export function createDictationRecording(env: DictationRecordingEnv) {
       // after it, pasted on its own as the address bar keeps it, so the next
       // dictation or typing starts apart. Its paste reaches no hypothesis, and
       // a failure loses no words, so it only leaves a trace.
-      if (complete && text && endsSentence(text) && desktopPasteSessionRef.current && !browser && !cancelledRef.current) {
+      if (complete && !lastUnread && text && endsSentence(text) && desktopPasteSessionRef.current && !browser && !cancelledRef.current) {
         const spaced = await pasteDesktopText(" ").then(result => result.outcome === "dispatched", () => false);
         assertOutputAllowed(stoppingSessionId);
         if (spaced) traceDictationEvent("dictation_desktop_stop_space_dispatched").catch(() => {});
