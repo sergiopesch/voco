@@ -1436,6 +1436,54 @@ mod tests {
         assert!(interface.lookup_method("ShellHasKeyboard").is_some());
     }
 
+    /// GNOME's X11 session, where the Shell opens a menu between VOCO's look
+    /// before its copy and the keys, which then reached the menu. Run by the X11
+    /// application delivery suite.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_menu_the_shell_opens_after_the_copy_gets_no_words_on_a_real_server() {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{ConnectionExt, GrabMode};
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let _serial = serial();
+        let mut lease = attach(":1.5");
+        *ASKING.lock().unwrap() = Some(":1.5".into());
+        let (shell, screen) = x11rb::connect(None).unwrap();
+        let (root, now, mode) = (
+            shell.setup().roots[screen].root,
+            x11rb::CURRENT_TIME,
+            GrabMode::ASYNC,
+        );
+        let error = std::thread::scope(|threads| {
+            let pasted = threads.spawn(|| crate::insertion::desktop_paste("Never typed."));
+            let mut menu = false;
+            while !pasted.is_finished() {
+                let Some(id) = OPEN.lock().unwrap().as_ref().map(|open| open.id) else {
+                    std::thread::yield_now();
+                    continue;
+                };
+                let (method, parameters) = if menu {
+                    ("ShellHasKeyboard", (id,).to_variant())
+                } else {
+                    ("ModifiersState", (id, true).to_variant())
+                };
+                let host = FakeHost::default();
+                let _ = call(&host, &mut lease, ":1.5", method, parameters);
+                if !menu {
+                    let taken = shell.grab_keyboard(true, root, now, mode, mode);
+                    taken.unwrap().reply().unwrap();
+                    menu = true;
+                }
+            }
+            pasted.join().unwrap().unwrap_err()
+        });
+        set_owner(None);
+        assert_eq!(error.held_back, Some(crate::insertion::HeldBack::Shell));
+    }
+
     #[test]
     fn work_goes_to_the_shell_that_asked_in_this_attachment() {
         let _serial = serial();

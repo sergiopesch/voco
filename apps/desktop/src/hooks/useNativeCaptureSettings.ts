@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "@/store/useStore";
 import { isDictationActive } from "@/lib/activityMode";
 import { errorMessage } from "@/lib/dictationRecovery";
-import { microphoneAccess, showNotification, type MicrophoneAccess } from "@/lib/tauri";
+import { forgetUnshownNotices, microphoneAccess, showNotification, type MicrophoneAccess } from "@/lib/tauri";
 import {
   defaultNativeSource,
   defaultSourceStep,
@@ -17,6 +17,8 @@ import {
 /** True of a microphone that was unplugged, and of one whose sound server
  * restarted, which may be the system default itself. */
 const CHOICE_REPLACED = "VOCO lost its connection to the microphone you chose and is using the system default. To go back to yours, choose it again in Settings.";
+/** Once the person has chosen a microphone again, the popover needn't ask for it. */
+const forgetReplacedChoice = () => void forgetUnshownNotices([`Microphone changed. ${CHOICE_REPLACED}`]).catch(() => {});
 
 export interface NativeMicrophoneControls {
   mode: CaptureBackendMode;
@@ -159,6 +161,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
       const source = await selectNativeCaptureSource(token);
       if (!mounted.current || request.current !== id) return false;
       useStore.getState().setNativeCaptureSource(source, true);
+      forgetReplacedChoice();
       setError(null);
       return true;
     } catch (cause) {
@@ -206,7 +209,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
         useStore.getState().setNativeCaptureSource(selection);
         // The chosen microphone failed or went away, and nobody asked for
         // another. Said here, where that happens, whatever the start becomes.
-        if (replacesChoice) void showNotification("Microphone changed", CHOICE_REPLACED).catch(() => {});
+        if (replacesChoice) void showNotification("Microphone changed", CHOICE_REPLACED, true).catch(() => {});
       }
       setError(null);
     } finally {
@@ -220,6 +223,7 @@ export function useNativeCaptureSettings(): NativeMicrophoneControls {
     if (state.captureBackendMode !== "native" || isDictationActive(state.status)) return false;
     try {
       await ensureDefault(true);
+      forgetReplacedChoice();
       return true;
     } catch (cause) {
       if (mounted.current) setError(errorMessage(cause));

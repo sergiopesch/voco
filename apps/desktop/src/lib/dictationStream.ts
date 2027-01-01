@@ -5,10 +5,13 @@ import { errorMessage } from "./dictationRecovery";
 import type { InsertionError } from "./tauri";
 
 /** "unread" is a deferral because no app has read the paste before, "shell" one
- * because GNOME Shell itself has the keyboard, for a menu or the like, and
- * "no-app" one because no app has it on X11. "updated" comes before a failed
- * paste's own event: the snap was updated under VOCO. */
-export type DesktopStreamEvent = "appended" | "revised" | "deferred" | "unread" | "shell" | "no-app" | "updated" | "loading";
+ * because GNOME Shell itself has the keyboard, for a menu or the like, and on X11
+ * "no-app" one because no app has it, and "menu" one because another open menu
+ * has it. */
+type Waits = "unread" | "shell" | "no-app" | "menu";
+/** "updated" comes before a failed paste's own event: the snap was updated under
+ * VOCO. */
+export type DesktopStreamEvent = "appended" | "revised" | "deferred" | Waits | "updated" | "loading";
 
 // Only an explicit "no-mutation" typed nothing; an unshaped rejection may have.
 function insertionOutcome(error: unknown): InsertionError["outcome"] {
@@ -431,7 +434,7 @@ export class DictationStream {
           this.quietSamples = 0;
           this.released = false;
           const { heldBack } = error as Partial<InsertionError>;
-          this.onPreview(heldBack === "unread" || heldBack === "shell" || heldBack === "no-app" ? heldBack : "deferred");
+          this.onPreview(heldBack === "unread" || heldBack === "shell" || heldBack === "no-app" || heldBack === "menu" ? heldBack : "deferred");
         } else {
           this.deliveryUncertain = outcome === "uncertain";
           this.failedDeliverySeq = this.activeDeliverySeq;

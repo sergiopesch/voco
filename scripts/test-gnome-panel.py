@@ -1015,6 +1015,39 @@ try:
     assert report_on(request_id)[0] == 'PasteDone', reports[-3:]
     escape()
     assert measure(field, via_companion, 'afterownmenux')['landed'], "Paste must work again after the app's own menu"
+    # A press of the shortcut toggles with a menu of the Shell's open too, and in
+    # a dialog, which may ask for a password, it stops a dictation and starts
+    # none. It did nothing in either, so the microphone stayed on without a word.
+    def press_while(status, begin, end):
+        shortcut_state(status, '<Super>x'); begin(); before = len(actions)
+        keys('key', 'super+x'); pump(.3); sent = actions[before:]
+        end(); return sent
+    toggled = [('shortcut', '')]
+    with_a_menu = {what: shell_has_it[what] for what in ("VOCO's menu", 'the calendar', 'quick settings', 'the overview')}
+    with_a_menu['the screenshot tool'] = tuple(lambda opened=opened: (call('ScreenshotTool', GLib.Variant('(b)', (opened,))), pump(1.5)) for opened in (True, False))
+    for what, opens in with_a_menu.items():
+        for status in ('recording', 'processing', 'idle'):
+            sent = press_while(status, *opens)
+            assert sent == toggled, (what, status, sent)
+    in_a_dialog = {'a dialog': tuple(lambda opened=opened: (call('Dialog', GLib.Variant('(b)', (opened,))), pump(1)) for opened in (True, False)),
+                   'Alt+F2': (lambda: (keys('key', 'alt+F2'), pump(.7)), escape)}
+    for what, opens in in_a_dialog.items():
+        for status in ('starting', 'recording', 'processing', 'idle'):
+            sent = press_while(status, *opens)
+            assert sent == (toggled if status in ('starting', 'recording') else []), (what, status, sent)
+    # Nor does one on the lock screen, whose top bar has menus too.
+    before_attach = len(attached)
+    locked = press_while('recording', lambda: (call('PushSessionMode', GLib.Variant('(s)', ('unlock-dialog',))), pump(1), click_on(places()['quickSettings'])),
+                         lambda: (escape(), call('PopSessionMode', GLib.Variant('(s)', ('unlock-dialog',)))))
+    assert locked == [], locked
+    assert wait_for(lambda: len(attached) > before_attach, 5), 'the companion must attach again after the lock screen'
+    # A click on the pill stops VOCO with a menu open as well: with VOCO's own,
+    # and with another's, in whose place the pointer opens VOCO's on its way.
+    for what in ("VOCO's menu", 'the calendar'):
+        shortcut_state('recording', '<Super>x'); shell_has_it[what][0](); before = len(actions)
+        click_on(inspect()['indicator'])
+        assert actions[before:] == [('stop', state['stopSession'])] and not inspect()['menu']['open'], (what, actions[before:])
+    report['shortcutWhileShellHasKeyboard'] = {'toggles': list(with_a_menu), 'onlyStops': list(in_a_dialog), 'lockScreen': False, 'pillClickStops': True}
     report['paste']['shellHasKeyboard'] = {'refused': [*shell_has_it, "VOCO's menu under Shift"], 'landsAfterwards': True,
                                           'olderVocoSeesModifier': True, 'taken': ['overview search', 'Alt+F2', "the app's own menu"]}
     shortcut_state('idle', None)

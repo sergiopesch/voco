@@ -933,7 +933,7 @@ fn persist_config_patch(
 
     let snapshot = publish_config(app, config, "authoritative");
     if hotkey_changed && notify_hotkey_change {
-        send_notification(
+        send_passing_notification(
             "Shortcut preference saved",
             &format!("Preferred shortcut: {}", snapshot.config.hotkey),
         );
@@ -986,32 +986,125 @@ fn sync_runtime_status(
     Ok(())
 }
 
+/// What the desktop showed no notification of, as Sway and Hyprland without a
+/// notification service, title and text, oldest first. VOCO's popover says it
+/// the next time it opens (`unshown_notices`).
+static UNSHOWN_NOTICES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn keep_unshown_notice(summary: &str, body: &str) {
+    forget_unshown_notice(summary);
+    if let Ok(mut notices) = UNSHOWN_NOTICES.lock() {
+        notices.push((summary.into(), body.into()));
+    }
+}
+
+/// Whether the notice was still unsaid.
+fn forget_unshown_notice(summary: &str) -> bool {
+    UNSHOWN_NOTICES.lock().is_ok_and(|mut notices| {
+        let kept = notices.len();
+        notices.retain(|(title, _)| title != summary);
+        notices.len() < kept
+    })
+}
+
+/// What no notification could say, for the popover, until that has said it
+/// (`forget_unshown_notices`). The shortcut may have been mended since, by a
+/// panel, an input method, a keyboard or a desktop's own binding, so what VOCO
+/// said of it is asked again.
+#[tauri::command(async)]
+fn unshown_notices(app: tauri::AppHandle) -> Vec<String> {
+    notices_that_hold(|title| match title {
+        #[cfg(target_os = "linux")]
+        SHORTCUT_UNREACHABLE if !gnome_shortcut::applies() => {
+            evdev_preset().is_some_and(|preset| shortcut_unreachable(&app, preset))
+        }
+        SHORTCUT_UNREACHABLE | SHORTCUT_SHARED => stop_shortcut_setup_issue(&app).is_some(),
+        _ => true,
+    })
+}
+
+/// The popover has said these for long enough to be read.
+#[tauri::command(async)]
+fn forget_unshown_notices(notices: Vec<String>) {
+    if let Ok(mut unshown) = UNSHOWN_NOTICES.lock() {
+        unshown.retain(|notice| !notices.contains(&popover_line(notice)));
+    }
+}
+
+fn popover_line((title, body): &(String, String)) -> String {
+    format!("{title}. {body}")
+}
+
+/// The kept notices that still say something true. The others are forgotten.
+fn notices_that_hold(holds: impl Fn(&str) -> bool) -> Vec<String> {
+    let notices = UNSHOWN_NOTICES.lock().map(|notices| notices.clone());
+    let mut notices = notices.unwrap_or_default();
+    notices.retain(|(title, body)| {
+        let names_review = *title == SAVED_IN_REVIEW.0 || *body == window_restarted_notice(true);
+        // The person may have found Review in the tray's menu.
+        let holds = holds(title) && (!names_review || crash_recovery::waiting());
+        if !holds {
+            forget_unshown_notice(title);
+        }
+        holds
+    });
+    notices.iter().map(popover_line).collect()
+}
+
 fn send_notification(summary: &str, body: &str) {
     let summary = summary.to_string();
     let body = body.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "linux")]
-        match desktop_notifications::send(&summary, &body) {
-            Ok(()) => trace_hotkey_event("desktop_notification_accepted", None),
-            Err(error) => {
-                trace_hotkey_event(error.event(), None);
-                warn!("Desktop notification failed: {}", error.event());
-            }
+        if deliver_notification(&summary, &body).is_err() {
+            keep_unshown_notice(&summary, &body);
         }
     });
 }
 
+/// For what is only worth knowing now, or what the person who has VOCO's window
+/// open knows from it.
+fn send_passing_notification(summary: &str, body: &str) {
+    let summary = summary.to_string();
+    let body = body.to_string();
+    tauri::async_runtime::spawn_blocking(move || deliver_notification(&summary, &body));
+}
+
+fn deliver_notification(summary: &str, body: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    match desktop_notifications::send(summary, body) {
+        Ok(()) => trace_hotkey_event("desktop_notification_accepted", None),
+        Err(error) => {
+            trace_hotkey_event(error.event(), None);
+            warn!("Desktop notification failed: {}", error.event());
+            return Err(error.event().into());
+        }
+    }
+    Ok(())
+}
+
+/// Nothing takes the shortcut, or the focused app takes it too, or a new one
+/// wasn't taken. Where no notification says so, the popover does while it holds.
+const SHORTCUT_UNREACHABLE: &str = "Your shortcut can't reach VOCO yet";
+const SHORTCUT_SHARED: &str = "Your shortcut also reached the app";
+const SHORTCUT_KEPT: &str = "VOCO kept your shortcut";
+
+const SAVED_IN_REVIEW: (&str, &str) = (
+    "Dictation saved in Review",
+    "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
+);
+
 /// Says that a dictation VOCO ended in the middle of is in Review. Nobody was
-/// there to say so then.
+/// there to say so then. A desktop may never have a notification service, so
+/// the popover says it until one comes.
 fn announce_review() {
     if !crash_recovery::take_unannounced() {
         return;
     }
+    keep_unshown_notice(SAVED_IN_REVIEW.0, SAVED_IN_REVIEW.1);
     let notify = || {
-        send_notification(
-            "Dictation saved in Review",
-            "VOCO closed before your last dictation ended. Open VOCO and choose Review to copy what it heard.",
-        );
+        if forget_unshown_notice(SAVED_IN_REVIEW.0) {
+            send_notification(SAVED_IN_REVIEW.0, SAVED_IN_REVIEW.1);
+        }
     };
     #[cfg(target_os = "linux")]
     desktop_notifications::when_served(notify);
@@ -1019,9 +1112,20 @@ fn announce_review() {
     notify();
 }
 
+/// Fails where the desktop shows no notifications, as Sway and Hyprland
+/// without a notification service, so the window can keep a notice that says
+/// where the words went. What `lasts` beyond the next dictation is kept here.
 #[tauri::command]
-fn show_notification(summary: String, body: String) {
-    send_notification(&summary, &body);
+async fn show_notification(summary: String, body: String, lasts: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        deliver_notification(&summary, &body).inspect_err(|_| {
+            if lasts {
+                keep_unshown_notice(&summary, &body);
+            }
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -1216,9 +1320,14 @@ fn choose_gnome_shortcut(
 /// the menu has nowhere to show it, and in the snap GNOME refuses keys
 /// something else uses.
 pub(crate) fn change_hotkey_from_tray(app: &tauri::AppHandle, hotkey: &str) {
-    if let Err(error) = change_hotkey_runtime(app, hotkey) {
-        error!("Failed to change hotkey: {error}");
-        send_notification("VOCO kept your shortcut", &error);
+    match change_hotkey_runtime(app, hotkey) {
+        Ok(_) => {
+            forget_unshown_notice(SHORTCUT_KEPT);
+        }
+        Err(error) => {
+            error!("Failed to change hotkey: {error}");
+            send_notification(SHORTCUT_KEPT, &error);
+        }
     }
 }
 
@@ -2324,7 +2433,7 @@ fn refuse_pending_toggle_while_paused(app_handle: &tauri::AppHandle) {
         &PENDING_TOGGLE_BACKEND,
         tray::settings_unreadable(app_handle),
     ) {
-        send_notification(DICTATION_PAUSED.0, DICTATION_PAUSED.1);
+        send_passing_notification(DICTATION_PAUSED.0, DICTATION_PAUSED.1);
     }
 }
 
@@ -2341,12 +2450,14 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
 /// said: nothing else shows why VOCO doesn't start.
 #[cfg(target_os = "linux")]
 fn start_refused_locked(event: &str, backend_used: &str) -> bool {
+    const SUMMARY: &str = "Dictation could not start";
     let Some(detail) = desktop_session::refusal() else {
+        forget_unshown_notice(SUMMARY);
         return false;
     };
     trace_hotkey_event(event, Some(backend_used));
     if detail == desktop_session::UNSURE_DETAIL {
-        send_notification("Dictation could not start", detail);
+        send_notification(SUMMARY, detail);
     }
     true
 }
@@ -2432,7 +2543,7 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
 
     if takes_late_stop(&DICTATION_LOST_AT, pressed) && toggle_payload(backend_used).is_none() {
         trace_hotkey_event("late_stop_taken", Some(backend_used));
-        send_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
+        send_passing_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
         return;
     }
 
@@ -2457,7 +2568,7 @@ fn notify_passive_shortcut_once(app_handle: &tauri::AppHandle) {
     std::thread::spawn(move || {
         if let Some(detail) = stop_shortcut_setup_issue(&app) {
             if !NOTIFIED.swap(true, Ordering::SeqCst) {
-                send_notification("Your shortcut also reached the app", &detail);
+                send_notification(SHORTCUT_SHARED, &detail);
             }
         }
     });
@@ -2658,10 +2769,31 @@ pub(crate) fn follow_shifted_shortcut(app: &tauri::AppHandle) {
     let follow = move || {
         sync_shifted_shortcut(&handle);
         #[cfg(target_os = "linux")]
+        hear_stop_through_menus(&handle);
+        #[cfg(target_os = "linux")]
         gnome_shortcut::hold_shifted(tray::dictation_active(&handle));
     };
     if let Err(error) = app.run_on_main_thread(follow) {
         warn!("Could not follow the dictation with the shortcut: {error}");
+    }
+}
+
+/// On X11 an open menu keeps every key for itself, VOCO's grab gets no press,
+/// and the microphone stayed on. So while a press would stop a dictation, VOCO
+/// hears it in spite of such a menu. Only then: the X server tells VOCO of every
+/// key meanwhile.
+#[cfg(target_os = "linux")]
+fn hear_stop_through_menus(app: &tauri::AppHandle) {
+    static HEARS: AtomicBool = AtomicBool::new(false);
+
+    // Never waited for, as below. A reader that has it for a moment must not cost
+    // the dictation its Stop, and a writer calls this again when it is done.
+    let held = REGISTERED_PLUGIN_SHORTCUT
+        .try_lock()
+        .map_or(true, |plugin| plugin.is_some());
+    let hear = held && tray::dictation_stoppable(app);
+    if HEARS.swap(hear, Ordering::SeqCst) != hear {
+        global_hotkey::hear_through_grabs(hear);
     }
 }
 
@@ -3301,7 +3433,7 @@ fn notify_unreachable_shortcut(app: &tauri::AppHandle) {
             )
         });
     if let Some(detail) = detail {
-        send_notification("Your shortcut can't reach VOCO yet", &detail);
+        send_notification(SHORTCUT_UNREACHABLE, &detail);
     }
 }
 
@@ -3365,7 +3497,7 @@ fn notify_top_bar_needs(app: tauri::AppHandle) {
             return;
         }
         let detail = panel_setup::missing_top_bar_detail(status);
-        send_notification("VOCO has no icon in the top bar", &detail);
+        send_passing_notification("VOCO has no icon in the top bar", &detail);
     });
 }
 
@@ -3619,6 +3751,8 @@ pub fn run() -> Result<(), String> {
             fix_window_size,
             present_window,
             show_notification,
+            unshown_notices,
+            forget_unshown_notices,
             open_external_url,
             open_config_directory,
             get_account_name,

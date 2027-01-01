@@ -14,6 +14,7 @@ static DELIVERY: Mutex<Delivery> = Mutex::new(Delivery {
     shell_kept: false,
     no_app_kept: false,
     keyboard_kept: false,
+    menu_kept: false,
     readers: Readers::UNKNOWN,
 });
 const PASTE_SETTLE: Duration = Duration::from_millis(150);
@@ -208,6 +209,8 @@ pub enum HeldBack {
     Shell,
     /// On X11 no app's window has the keyboard, as with none open.
     NoApp,
+    /// On X11 an open menu of an app, a panel or the window manager gets the keys.
+    Menu,
 }
 
 impl InsertionError {
@@ -402,6 +405,8 @@ struct Delivery {
     no_app_kept: bool,
     /// On X11, a program kept the keyboard for as long as VOCO waits for it.
     keyboard_kept: bool,
+    /// On X11, a menu that did nothing with a paste stayed open for as long.
+    menu_kept: bool,
     /// The programs that read copies by themselves, where VOCO holds them.
     readers: Readers,
 }
@@ -529,6 +534,15 @@ impl Held {
         }
         std::thread::sleep(settle.saturating_sub(self.keys.elapsed()));
         Some(read)
+    }
+
+    /// Whether somebody may have the text since its keys: a program asked for it,
+    /// or for its formats where the helpers can't tell those apart, or
+    /// another one took a selection before an app that isn't busy had read it.
+    /// For text that goes out again if not, so unlike above, doubt counts.
+    fn maybe_taken(&self) -> bool {
+        let replaced = self.owners.lost().is_some_and(|lost| lost < self.due);
+        replaced || self.owners.asked_since(self.keys)
     }
 
     /// Who has read the text by `timeout` after its keys. A read since the keys
@@ -750,8 +764,10 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         x11_keys_held
     };
     let mut modifier_wait_ms = 0;
-    let keyboard_kept = &mut delivery.keyboard_kept;
-    let keys_free = || {
+    let mut menu = false;
+    let (keyboard_kept, menu_kept) = (&mut delivery.keyboard_kept, &mut delivery.menu_kept);
+    let shell_kept = &mut delivery.shell_kept;
+    let keys_free = |copied| {
         let left = |waited| MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
         let mut went_down = false;
         modifier_wait_ms += wait_for_modifier_release(left(modifier_wait_ms), || {
@@ -760,6 +776,20 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         if !wayland {
             modifier_wait_ms +=
                 wait_for_keyboard(left(modifier_wait_ms), x11_keyboard_taken, keyboard_kept);
+            if *keyboard_kept {
+                // A menu of GNOME's can have opened since the look before the copy.
+                wait_for_shell(Duration::ZERO, shell_has_keyboard, shell_kept)?;
+            }
+            menu = x11_menu_shows(*keyboard_kept) == Some(true);
+            if !menu {
+                *menu_kept = false;
+            } else if *menu_kept {
+                return Err(menu_has_keyboard(true));
+            } else if copied {
+                // A clipboard manager reads each copy by itself: by now it has,
+                // and a read after the keys is a text field's.
+                std::thread::sleep(PASTE_SETTLE);
+            }
         }
         // Behind a locked screen keys would reach the lock screen, not the app,
         // and on Wayland they reach whichever login owns the seat. Checked
@@ -813,6 +843,17 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
             return Err(error);
         }
     };
+    if let (true, Some(held)) = (menu, &held) {
+        let wait = SHELL_WAIT.saturating_sub(Duration::from_millis(modifier_wait_ms));
+        let (taken, kept) = (delivery.keyboard_kept, &mut delivery.menu_kept);
+        if !taken_from_menu(held, wait, || x11_menu_shows(taken), kept) {
+            delivery.last = None;
+            return Err(InsertionError {
+                clipboard_changed: true,
+                ..menu_has_keyboard(delivery.menu_kept)
+            });
+        }
+    }
     if matches!(read, PasteRead::Read(read) if read.earlier > COMPOSITOR_READS)
         && delivery.app_reads == AppReads::Unseen
     {
@@ -1212,6 +1253,43 @@ fn wait_for_keyboard(
     elapsed_ms(started)
 }
 
+/// On X11 an open menu gets the keys too, and most do nothing with a paste: its
+/// words were lost, without a word where a clipboard manager had read them. Some
+/// have a text field, as a start menu's search, so the first paste goes out.
+/// Where nobody takes it, its words stay pending, and so do the next ones until
+/// the menu has closed: `told` is whether VOCO says that it waits.
+fn menu_has_keyboard(told: bool) -> InsertionError {
+    InsertionError {
+        held_back: told.then_some(HeldBack::Menu),
+        ..InsertionError::no_mutation("An open menu has the keyboard, and it takes no words.")
+    }
+}
+
+/// Whether somebody may have taken a paste that went out with a menu on the
+/// screen. An app that isn't busy has by `due`, a field's whose menu has closed
+/// meanwhile too. After that VOCO waits for as long as the menu shows, at most
+/// `timeout` from the keys, and says so only then (`kept`): a look into a menu
+/// needs no notice.
+fn taken_from_menu(
+    held: &Held,
+    timeout: Duration,
+    mut menu_shows: impl FnMut() -> Option<bool>,
+    kept: &mut bool,
+) -> bool {
+    while !held.maybe_taken() && Instant::now() < held.due {
+        std::thread::sleep(Duration::from_millis(8));
+    }
+    let untaken = || {
+        // A look at the screen asks about each of its windows.
+        std::thread::sleep(Duration::from_millis(32));
+        Some(!held.maybe_taken() && menu_shows() == Some(true))
+    };
+    wait_for_keyboard(timeout.saturating_sub(held.keys.elapsed()), untaken, kept);
+    let taken = held.maybe_taken();
+    *kept &= !taken;
+    taken
+}
+
 /// While a menu, a dialog or the overview of GNOME is open, the Shell takes
 /// every key itself: a paste's keys reach no app, and its words were lost. So a
 /// paste waits, before its copy, until the Shell gives the keyboard back. After
@@ -1279,6 +1357,16 @@ fn x11_keyboard_taken() -> Option<bool> {
 
 #[cfg(not(target_os = "linux"))]
 fn x11_keyboard_taken() -> Option<bool> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn x11_menu_shows(taken: bool) -> Option<bool> {
+    crate::x11_keyboard::menu_shows(taken)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn x11_menu_shows(_taken: bool) -> Option<bool> {
     None
 }
 
@@ -1524,11 +1612,12 @@ fn hyprland_failure(failure: crate::hyprland_keys::PasteError) -> InsertionError
 
 /// Runs a paste's copy and keys, and again for as long as another program took a
 /// selection in between, at most COPIES times. `keys_free` waits until keys may
-/// go out and says whether a modifier was down meanwhile. `paste` gets what to do
-/// between the copy and the keys, and whether another run may follow.
+/// go out and says whether a modifier was down meanwhile; it gets whether the copy
+/// is made. `paste` gets what to do between the copy and the keys, and whether
+/// another run may follow.
 fn copied_again<T>(
     reads: Reads,
-    mut keys_free: impl FnMut() -> Result<bool, InsertionError>,
+    mut keys_free: impl FnMut(bool) -> Result<bool, InsertionError>,
     mut paste: impl FnMut(BeforeKeys, bool) -> Result<T, InsertionError>,
 ) -> Result<T, InsertionError> {
     let mut copies = 1;
@@ -1536,11 +1625,11 @@ fn copied_again<T>(
         let again = copies < COPIES;
         // Before the copy too: while Control is down, the copy the person is
         // making would replace VOCO's, and the keys would paste theirs.
-        keys_free()?;
+        keys_free(false)?;
         let mut before_keys = || {
             // wl-copy doesn't tell VOCO of a newer copy, but one made with the
             // keyboard takes a modifier.
-            let maybe_replaced = keys_free()? && reads == Reads::Unseen;
+            let maybe_replaced = keys_free(true)? && reads == Reads::Unseen;
             if maybe_replaced && again {
                 return Err(replaced());
             }
@@ -3414,6 +3503,7 @@ mod tests {
             shell_kept: false,
             no_app_kept: false,
             keyboard_kept: false,
+            menu_kept: false,
             readers: Readers::UNKNOWN,
         }
     }
@@ -3755,13 +3845,59 @@ mod tests {
         assert_eq!(unread.text, "Synthetic phrase.");
     }
 
+    #[test]
+    fn a_paste_into_an_open_menu_goes_again_only_where_nobody_can_have_it() {
+        // Whether `after` the keys somebody may have it, and whether VOCO then
+        // says that it waits.
+        type Xclip = fn(&str) -> std::path::PathBuf;
+        let paste = |xclip: Xclip, menu: bool, after: u64, what: Option<&str>| {
+            let program = xclip(&format!("menu-{menu}-{after}"));
+            let _folder = Folder::of(&program);
+            let held = x11_paste(&program, || {}).unwrap().held.unwrap();
+            let mut kept = false;
+            let taken = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(after));
+                    for selection in [Selection::Clipboard, Selection::Primary] {
+                        what.inspect(|what| signal(&program, selection, what));
+                    }
+                });
+                taken_from_menu(&held, TEST_WAIT, || Some(menu), &mut kept)
+            });
+            assert!(taken || held.keys.elapsed() >= READ_TIMEOUT);
+            release(&program);
+            (taken, kept)
+        };
+        for xclip in [fake_xclip, later_xclip, fedoras_xclip] {
+            // A plain menu takes nothing, and has closed or stays open.
+            assert_eq!(paste(xclip, false, 0, None), (false, false));
+            assert_eq!(paste(xclip, true, 0, None), (false, true));
+            // A start menu's search field does, a busy one late.
+            assert_eq!(paste(xclip, true, 20, Some("serve")), (true, false));
+            assert_eq!(paste(xclip, true, 400, Some("serve")), (true, false));
+            // Somebody copies something else: at once, and the field may have got
+            // that, or the words from there; or later, from the menu.
+            assert_eq!(paste(xclip, true, 20, Some("clear")), (true, false));
+            assert_eq!(paste(xclip, true, 400, Some("clear")), (false, true));
+        }
+        // A question for the formats takes nothing, where xclip can tell it apart.
+        for (xclip, doubt) in [
+            (fake_xclip as Xclip, false),
+            (later_xclip, true),
+            (fedoras_xclip, false),
+        ] {
+            let asked = paste(xclip, true, 30, Some("query"));
+            assert_eq!(asked, (doubt, !doubt));
+        }
+    }
+
     /// The runs of a paste whose selections another program takes before the
     /// keys: once, as a person's copy does, or each time.
     fn runs_while_taken(name: &str, each_time: bool) -> (u32, Option<HeldBack>, String) {
         let program = fake_xclip(name);
         let _folder = Folder::of(&program);
         let runs = Cell::new(0);
-        let keys_free = || Ok(false);
+        let keys_free = |_| Ok(false);
         let error = copied_again(Reads::Seen, keys_free, |before_keys, again| {
             runs.set(runs.get() + 1);
             x11_transaction(
@@ -3821,7 +3957,7 @@ mod tests {
     fn steps(reads: Reads, down: &[usize]) -> Vec<&'static str> {
         let steps = RefCell::new(Vec::new());
         let (mut waits, step) = (0, |step| steps.borrow_mut().push(step));
-        let keys_free = || {
+        let keys_free = |_| {
             step("wait");
             waits += 1;
             Ok(down.contains(&waits))
@@ -3913,6 +4049,9 @@ mod tests {
                 serde_json::json!("shell")
             );
         }
+        let menu = |told| serde_json::to_value(menu_has_keyboard(told)).unwrap();
+        assert_eq!(menu(true)["heldBack"], "menu");
+        assert!(menu(false)["heldBack"].is_null(), "VOCO says nothing yet");
         // Once the menu has closed, the words go out, and another one is waited for.
         wait_for_shell(SHELL_WAIT, states(vec![Some(false)]), &mut kept).unwrap();
         assert!(!kept);
