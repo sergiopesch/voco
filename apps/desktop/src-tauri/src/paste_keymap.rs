@@ -98,7 +98,7 @@ const MODS_EFFECTIVE: c_int = 1 << 3;
 const LAYOUT_EFFECTIVE: c_int = 1 << 7;
 const SHIFT_L: u32 = 0xffe1;
 const SHIFT_R: u32 = 0xffe2;
-const LEVEL2_LATCH: u32 = 0xfe01;
+const LEVEL2_LATCH: u32 = 0xfe02;
 const INSERT: u32 = 0xff63;
 
 type Object = *mut c_void;
@@ -380,6 +380,15 @@ xkb_symbols "voco" {{
         ] {
             assert_eq!(unlocked(&keymap(left, R, I, BOTH)), RIGHT, "{left}");
         }
+    }
+
+    #[test]
+    fn a_shift_key_that_latches_shift_pastes() {
+        // Held under Insert, a latching Shift is Shift, and nothing stays
+        // latched after another key.
+        const LATCH: &str = "[ ISO_Level2_Latch ]";
+        assert_eq!(unlocked(&keymap(LATCH, LATCH, I, BOTH)), LEFT);
+        assert_eq!(unlocked(&keymap("[ t, T ]", LATCH, I, BOTH)), RIGHT);
     }
 
     #[test]
