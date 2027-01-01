@@ -615,6 +615,7 @@ def empty():
     strict = SESSION == "x11" or DE == "gnome"; verdict = lambda ok: ok or (False if strict else None)
     for c in (close_terminal, close_editor, close_browser): c()
     leave_overview() if DE == "gnome" else None
+    me("pkill -f gnome-initial-setup; mkdir -p ~/.config; echo yes > ~/.config/gnome-initial-setup-done; true"); time.sleep(1)  # Ubuntu's welcome is a window too.
     if DE == "mate":  # Its panel misses an applet here and asks about it in windows that have the keyboard.
         for _ in range(4): q.click(469, 448); time.sleep(1)
     time.sleep(1); q.click(640, 420); time.sleep(.8); q.shot("no-window"); _, run = terminal_command(); ids = LONGER + SHORT; ref = " ".join(CLIPS[i]["reference"] for i in ids)

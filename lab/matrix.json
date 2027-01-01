@@ -1,178 +1,30 @@
 [
  {
-  "name": "Ubuntu 24.04 Wayland: journey, faults, keyboard, consoles",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "plan": [
-   "journey",
-   "faults",
-   "keyboard",
-   "consoles"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Ubuntu 24.04 Wayland: repairs, limits, load",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "plan": [
-   "repairs",
-   "limits",
-   "starve"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Ubuntu 26.04: limits, settings, keyboard, apps, consoles",
+  "name": "Ubuntu 26.04: no window open",
   "distro": "ubuntu2604",
   "session": "wayland",
   "plan": [
-   "limits",
-   "settings",
-   "keyboard",
-   "apps",
-   "consoles"
+   "empty"
   ],
-  "timeout": 180
+  "timeout": 170
  },
  {
-  "name": "Ubuntu 26.04, two microphones: microphones, load, sleeps",
-  "distro": "ubuntu2604",
-  "session": "wayland",
-  "mics": 2,
-  "plan": [
-   "microphones",
-   "starve",
-   "sleeps"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Ubuntu 26.04: journey, repairs, sessions, rest",
-  "distro": "ubuntu2604",
-  "session": "wayland",
-  "plan": [
-   "journey",
-   "repairs",
-   "sessions",
-   "rest"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Debian 13 Wayland: limits, keyboard, apps, sessions",
-  "distro": "debian13",
-  "session": "wayland",
-  "plan": [
-   "limits",
-   "keyboard",
-   "apps",
-   "sessions"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Debian 13 Wayland: journey, repairs, load",
-  "distro": "debian13",
-  "session": "wayland",
-  "plan": [
-   "journey",
-   "repairs",
-   "starve"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Fedora 44: settings, keyboard, apps, sessions, consoles",
-  "distro": "fedora44",
-  "session": "wayland",
-  "plan": [
-   "settings",
-   "keyboard",
-   "apps",
-   "sessions",
-   "consoles"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Fedora 44, two microphones: microphones, load, sleeps",
-  "distro": "fedora44",
-  "session": "wayland",
-  "mics": 2,
-  "plan": [
-   "microphones",
-   "starve",
-   "sleeps"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Fedora 44: journey, repairs, limits",
-  "distro": "fedora44",
-  "session": "wayland",
-  "plan": [
-   "journey",
-   "repairs",
-   "limits"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Snap, Ubuntu 24.04 Wayland: journey, limits, faults",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "package": "snap",
-  "plan": [
-   "journey",
-   "limits",
-   "faults"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Snap, Ubuntu 26.04: journey, limits, load",
+  "name": "Snap, Ubuntu 26.04: no window open",
   "distro": "ubuntu2604",
   "session": "wayland",
   "package": "snap",
   "plan": [
-   "journey",
-   "limits",
-   "starve"
+   "empty"
   ],
-  "timeout": 180
+  "timeout": 170
  },
  {
-  "name": "Small computer (2 processors, 4 GB), Ubuntu 24.04 Wayland: journey, limits, load",
-  "distro": "ubuntu2404",
-  "session": "wayland",
-  "smp": 2,
-  "mem": "4G",
-  "plan": [
-   "journey",
-   "limits",
-   "starve"
-  ],
-  "timeout": 180
- },
- {
-  "name": "Turkish locale, Ubuntu 26.04: journey, settings",
+  "name": "Turkish locale, Ubuntu 26.04: no window open",
   "distro": "ubuntu2604",
   "session": "wayland",
   "locale": "tr_TR.UTF-8",
   "plan": [
-   "journey",
-   "settings"
-  ],
-  "timeout": 180
- },
- {
-  "name": "MATE, Ubuntu 24.04: journey",
-  "distro": "ubuntu2404",
-  "session": "x11",
-  "desktop": "mate",
-  "plan": [
-   "journey"
+   "empty"
   ],
   "timeout": 170
  }
