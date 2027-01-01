@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  consumeLateStop,
   consumeQueuedStart,
   consumeQueuedStop,
   createDictationSessionState,
   dropQueuedStart,
   failSession,
   finishSessionIdle,
+  LATE_STOP_MS,
   markRecording,
   requestStop,
   requestToggle,
@@ -77,6 +79,29 @@ describe("dictation session state machine", () => {
     expect(consumeQueuedStart(finishSessionIdle(stop.state)).shouldStart).toBe(false);
     // The press after it is for the next dictation.
     expect(consumeQueuedStart(finishSessionIdle(requestToggle(stop.state).state)).shouldStart).toBe(true);
+  });
+
+  it("takes the first press just after VOCO ended the recording by itself for the person's stop", () => {
+    const recording = () => markRecording(startSession(createDictationSessionState()));
+    const ended = finishSessionIdle(requestStop(recording(), "ending"), 1_000);
+    const late = consumeLateStop(ended, 1_000 + LATE_STOP_MS - 1);
+    expect(late.wasStop).toBe(true);
+    // The press after it starts, however soon it comes.
+    expect(consumeLateStop(late.state, 1_001).wasStop).toBe(false);
+    expect(requestToggle(late.state).action).toBe("start");
+    // So does the first one, once the person can have seen that VOCO stopped.
+    expect(consumeLateStop(ended, 1_000 + LATE_STOP_MS).wasStop).toBe(false);
+    expect(consumeLateStop(startSession(ended), 1_001).wasStop).toBe(false);
+
+    // Nothing is left to stop after the person's own Stop, whether it came
+    // while they were heard or while VOCO ended the recording, nor after a
+    // start that failed: VOCO never showed that it listened.
+    for (const over of [
+      finishSessionIdle(requestStop(recording()), 1_000),
+      finishSessionIdle(requestToggle(requestStop(recording(), "ending")).state, 1_000),
+      failSession(startSession(createDictationSessionState())),
+      finishSessionIdle(startSession(createDictationSessionState()), 1_000),
+    ]) expect(consumeLateStop(over, 1_001).wasStop).toBe(false);
   });
 
   it("drops a start that waits and nothing else", () => {

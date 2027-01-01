@@ -11,6 +11,8 @@
 (* and a browser tab ask for Stop only; a failed microphone cancels, and   *)
 (* VOCO ends a recording by itself at its limit.  A press that comes while *)
 (* the last words go out asks for the next dictation, which waits for them.*)
+(* One that comes just after VOCO ended a recording by itself is the Stop  *)
+(* the person no longer needs, and starts nothing.                         *)
 (*                                                                         *)
 (* Assumed: Rust sends no press while the screen is locked, and the lock   *)
 (* reaches the renderer before any press that follows it.                  *)
@@ -27,9 +29,12 @@ VARIABLES phase,      \* "idle", "starting", "recording", "error", and
           cancelled,  \* cancelledRef: this session was cancelled
           asked,      \* a Stop was asked of this session, and not taken back
           sessions,   \* sessionId
-          locked      \* the screen is locked
+          locked,     \* the screen is locked
+          unseen      \* endedByItselfAtMs is less than LATE_STOP_MS ago: VOCO
+                      \* ended the last recording by itself, and the person
+                      \* can't have seen it
 
-vars == <<phase, queued, status, cancelled, asked, sessions, locked>>
+vars == <<phase, queued, status, cancelled, asked, sessions, locked, unseen>>
 
 Active == phase \in {"starting", "recording", "stopping", "ending"}
 
@@ -41,6 +46,7 @@ Init ==
   /\ asked = FALSE
   /\ sessions = 0
   /\ locked = FALSE
+  /\ unseen = FALSE
 
 (* startRecording: startSession, with nothing shown yet. *)
 Start ==
@@ -51,6 +57,7 @@ Start ==
   /\ queued' = "none"
   /\ cancelled' = FALSE
   /\ asked' = FALSE
+  /\ unseen' = FALSE
   /\ UNCHANGED <<status, locked>>
 
 (* finishRecording: requestStop, and "processing" shown at once. *)
@@ -65,32 +72,44 @@ AskStop ==
   /\ IF phase = "starting"
      THEN queued' = "stop" /\ UNCHANGED <<phase, status>>
      ELSE BeginStop("stopping")
-  /\ UNCHANGED <<cancelled, sessions>>
+  /\ UNCHANGED <<cancelled, sessions, unseen>>
 
 (* requestToggle for a session that is starting with a Stop queued: the press
    takes it back.  A Stop from the tray or a tab never does. *)
 TakeBackStop ==
   /\ phase = "starting" /\ queued = "stop"
   /\ queued' = "none" /\ asked' = FALSE
-  /\ UNCHANGED <<phase, status, cancelled, sessions, locked>>
+  /\ UNCHANGED <<phase, status, cancelled, sessions, locked, unseen>>
 
 (* requestToggle for a session that is stopping, or over with a start that
    waits: each press flips whether the next dictation starts. *)
 FlipNextStart ==
   /\ queued' = IF queued = "start" THEN "none" ELSE "start"
-  /\ UNCHANGED <<phase, status, cancelled, asked, sessions, locked>>
+  /\ UNCHANGED <<phase, status, cancelled, asked, sessions, locked, unseen>>
 
 (* requestToggle for a session VOCO ends by itself.  The person can't have
    heard yet, so the press is the Stop of that session. *)
 StopWhileEnding ==
   /\ phase' = "stopping" /\ asked' = TRUE
-  /\ UNCHANGED <<status, queued, cancelled, sessions, locked>>
+  /\ UNCHANGED <<status, queued, cancelled, sessions, locked, unseen>>
+
+(* consumeLateStop, which App.tsx asks before it starts anything: the press is
+   the Stop of the recording VOCO has just ended by itself. *)
+LateStop ==
+  /\ phase = "idle" /\ unseen
+  /\ unseen' = FALSE
+  /\ UNCHANGED <<phase, queued, status, cancelled, asked, sessions, locked>>
+
+(* LATE_STOP_MS have passed. *)
+Seen == unseen /\ unseen' = FALSE
+        /\ UNCHANGED <<phase, queued, status, cancelled, asked, sessions, locked>>
 
 (* The shortcut: start, stop, queue a Stop for a start in flight, or a start
    for a Stop in flight. *)
 Toggle ==
   /\ ~locked
-  /\ \/ queued # "start" /\ Start
+  /\ \/ queued # "start" /\ ~unseen /\ Start
+     \/ LateStop
      \/ phase \in {"starting", "recording"} /\ queued = "none" /\ AskStop /\ UNCHANGED locked
      \/ TakeBackStop
      \/ phase = "stopping" /\ FlipNextStart
@@ -104,7 +123,7 @@ StartQueued == phase = "idle" /\ queued = "start" /\ Start
    to stop, takes back the start that waits. *)
 DropQueuedStart ==
   /\ queued' = IF queued = "start" THEN "none" ELSE queued
-  /\ UNCHANGED <<phase, status, cancelled, asked, sessions>>
+  /\ UNCHANGED <<phase, status, cancelled, asked, sessions, unseen>>
 
 (* The tray's Stop or a tab's: App.tsx counts a session that has begun as
    active even before "starting" is shown, so this Stop is queued, never
@@ -120,17 +139,17 @@ StopOnly ==
 Lock ==
   /\ ~locked /\ locked' = TRUE
   /\ IF phase = "starting"
-     THEN cancelled' = TRUE /\ UNCHANGED <<phase, queued, status, asked, sessions>>
+     THEN cancelled' = TRUE /\ UNCHANGED <<phase, queued, status, asked, sessions, unseen>>
      ELSE IF phase = "recording" THEN AskStop ELSE DropQueuedStart
 
 Unlock == locked /\ locked' = FALSE
-          /\ UNCHANGED <<phase, queued, status, cancelled, asked, sessions>>
+          /\ UNCHANGED <<phase, queued, status, cancelled, asked, sessions, unseen>>
 
 (* Start's checks passed: "starting" is shown. *)
 StartShown ==
   /\ phase = "starting" /\ status \in {"idle", "error"}
   /\ status' = "starting"
-  /\ UNCHANGED <<phase, queued, cancelled, asked, sessions, locked>>
+  /\ UNCHANGED <<phase, queued, cancelled, asked, sessions, locked, unseen>>
 
 (* The microphone is live: markRecording, then consumeQueuedStop.  Every
    await of a start is followed by assertOutputAllowed, so a cancelled start
@@ -140,7 +159,7 @@ StartSucceeds ==
   /\ IF queued = "stop"
      THEN BeginStop("stopping")
      ELSE phase' = "recording" /\ status' = "recording" /\ queued' = "none"
-  /\ UNCHANGED <<cancelled, asked, sessions, locked>>
+  /\ UNCHANGED <<cancelled, asked, sessions, locked, unseen>>
 
 (* A start that fails ends idle, where it was refused or cancelled with
    nothing recorded, or in error. *)
@@ -148,19 +167,19 @@ StartFails ==
   /\ phase = "starting"
   /\ \E end \in {"idle", "error"} : phase' = end /\ status' = end
   /\ queued' = "none"
-  /\ UNCHANGED <<cancelled, asked, sessions, locked>>
+  /\ UNCHANGED <<cancelled, asked, sessions, locked, unseen>>
 
 (* endRecording: the recording limit, or recognition that failed. *)
 EndsByItself ==
   /\ phase = "recording" /\ BeginStop("ending")
-  /\ UNCHANGED <<cancelled, asked, sessions, locked>>
+  /\ UNCHANGED <<cancelled, asked, sessions, locked, unseen>>
 
 (* cancelRecording: a lost microphone or an interrupted capture. *)
 Cancel ==
   /\ Active /\ ~cancelled
   /\ cancelled' = TRUE
   /\ IF phase = "recording" THEN BeginStop("ending") ELSE UNCHANGED <<phase, status, queued>>
-  /\ UNCHANGED <<asked, sessions, locked>>
+  /\ UNCHANGED <<asked, sessions, locked, unseen>>
 
 (* refuseQueuedStart: the Stop has to say that words went to the clipboard or
    to Review, so the start that waits is refused, and the notice says so.  A
@@ -173,19 +192,22 @@ WordsLeft ==
 StopCompletes ==
   /\ phase \in {"stopping", "ending"}
   /\ phase' = "idle" /\ status' = "idle"
+  /\ unseen' = (phase = "ending")
   /\ UNCHANGED <<queued, cancelled, asked, sessions, locked>>
 
 (* interruptRecording: the notice refuses the start that waits.  Only setup's
    voice test and Say it end in error. *)
 StopInterrupted ==
   /\ phase \in {"stopping", "ending"}
-  /\ \E end \in {"idle", "error"} : phase' = end /\ status' = end
+  /\ \E end \in {"idle", "error"} :
+       /\ phase' = end /\ status' = end
+       /\ unseen' = (phase = "ending" /\ end = "idle")
   /\ queued' = "none"
   /\ UNCHANGED <<cancelled, asked, sessions, locked>>
 
 Next ==
   \/ Toggle \/ StopOnly \/ StartQueued \/ StartShown \/ StartSucceeds \/ StartFails
-  \/ Lock \/ Unlock \/ EndsByItself \/ Cancel
+  \/ Lock \/ Unlock \/ EndsByItself \/ Cancel \/ Seen
   \/ WordsLeft \/ StopCompletes \/ StopInterrupted
 
 Spec ==
@@ -201,6 +223,7 @@ TypeOK ==
   /\ status \in {"idle", "starting", "recording", "processing", "error"}
   /\ queued \in {"none", "stop", "start"}
   /\ cancelled \in BOOLEAN /\ asked \in BOOLEAN /\ locked \in BOOLEAN
+  /\ unseen \in BOOLEAN
 
 (* A Stop waits only for a start in flight. *)
 StopQueuedOnlyWhileStarting == queued = "stop" => phase = "starting"
@@ -209,6 +232,13 @@ StopQueuedOnlyWhileStarting == queued = "stop" => phase = "starting"
    as VOCO ends a dictation by itself never starts one. *)
 StartQueuedOnlyAfterAStop ==
   queued = "start" => phase \in {"stopping", "idle"} /\ asked
+
+(* Until the person can have seen that VOCO ended a recording by itself, or
+   has pressed, nothing starts: the press was the Stop of that recording. *)
+NothingStartsUnseen == [][unseen => sessions' = sessions]_vars
+
+(* Nothing is unseen after a Stop the person asked for. *)
+UnseenOnlyAfterVocoEndedIt == unseen => phase = "idle" /\ ~asked /\ queued = "none"
 
 (* The store shows the session's phase, but for a start not shown yet. *)
 StatusFollowsPhase ==

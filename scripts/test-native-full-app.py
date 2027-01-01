@@ -39,9 +39,10 @@ dictation then delivers as in delivery.
 web-process: WebKit's web process, which runs the renderer that drives dictation, dies
 while a dictation runs, as one did on CI. VOCO must load its window again: a new web
 process starts, a second renderer reports ready, the tray returns to Ready and one
-notification says the dictation was interrupted. The web process then dies again, and
-the shortcut is pressed while the window loads: that toggle must wait for the third
-renderer and start a dictation, which delivers as in delivery.
+notification says the dictation was interrupted. The shortcut pressed just then was meant
+to stop it: it must start nothing, and a second notification says so. The web process then
+dies again, and the shortcut is pressed while the window loads: that toggle must wait for
+the third renderer and start a dictation, which delivers as in delivery.
 modifier-hold: Alt is held from the start of speech until VOCO has requested a paste, then
 0.3 s more, as when someone starts the shortcut. That paste must wait for the release:
 Shift+Insert sent under a held Alt would turn the shortcut into Alt+Shift+D (#193).
@@ -1132,12 +1133,17 @@ try:
         # Not SIGABRT: an aborting process lives on while its core is dumped, which
         # took 20 s here, and WebKit sees it gone only then. It reports both as a crash.
         os.kill(crashed[0], signal.SIGKILL)
+        wait_for(lambda: counts()['web_process_reloaded'] == 1, 'VOCO to load its window again after the crash', timeout=30)
+        # The person can't have seen that VOCO stopped. Kept for the next renderer, their Stop started a dictation.
+        subprocess.run(['xdotool', 'key', '--clearmodifiers', 'alt+d'], check=True)
+        wait_for(lambda: counts()['late_stop_taken'] == 1, 'the press just after the crash to be taken as the stop', timeout=5)
         wait_for(lambda: counts()['frontend_hotkey_handler_ready'] > 1, 'a new renderer after the crash', timeout=30)
         assert counts()['web_process_reloaded'] == 1, 'VOCO did not load its window again exactly once'
         assert web_processes() and crashed[0] not in web_processes(), 'WebKit started no new web process'
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready after the crash', timeout=15)
-        wait_for(lambda: notifications() > notified, 'VOCO to say the dictation was interrupted', timeout=5)
-        assert notifications() == notified + 1, 'VOCO sent more than one notification for the crash'
+        wait_for(lambda: notifications() > notified + 1, 'VOCO to say the dictation was interrupted and had already stopped', timeout=5)
+        assert notifications() == notified + 2, 'VOCO sent more than one notification each for the crash and the press'
+        assert counts()['recording_state_active'] == 1, 'A press meant to stop the crashed dictation started another'
         assert field.get_text() == other.get_text() == '', 'Text reached a field from the crashed dictation'
         mutations.clear()
         # A press while the window loads again waits for the next renderer. VOCO
@@ -1158,7 +1164,7 @@ try:
         c = counts()
         if pressed_while_loading:
             assert c['toggle_event_buffered'] == c['pending_toggle_replayed'] == 1, 'The press during the reload did not wait for the new renderer'
-        assert notifications() == notified + 1, 'VOCO notified for a crash that interrupted no dictation'
+        assert notifications() == notified + 2, 'VOCO notified for a crash that interrupted no dictation'
         assert field.get_text() == other.get_text() == '', 'Text reached a field from the reloads'
         mutations.clear()
         # The rest is a delivery case, its dictation already started.

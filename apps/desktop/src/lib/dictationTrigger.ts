@@ -46,3 +46,11 @@ export function admitsDictationTrigger(
 
 /** What VOCO says when the screen lock ended a dictation, or a start. */
 export const STOPPED_AT_LOCK = "VOCO stopped listening when the screen locked.";
+
+/** What VOCO says to a press that came just after a dictation ended by itself
+ * (`consumeLateStop`). lib.rs says the same when VOCO's window took the
+ * dictation with it. */
+export const ALREADY_STOPPED = {
+  title: "Dictation had already stopped",
+  body: "VOCO took your press as the stop, so it isn't listening. Press the shortcut again to start.",
+};

@@ -58,7 +58,7 @@ import {
   deriveStatusLabel,
 } from "@/lib/dictationPresentation";
 import { defaultNativeSource } from "@/lib/nativeCaptureSettings";
-import { canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
+import { ALREADY_STOPPED, canStopOnboardingTest, cancelsPendingStart, isBrowserTrigger, STOPPED_AT_LOCK, type DictationTriggerAction } from "@/lib/dictationTrigger";
 import { shouldApplyConfigSnapshot } from "@/lib/configSnapshot";
 import { placePanel, placeTrayPopover, type PhysicalMonitorBounds } from "@/lib/popoverPlacement";
 import { showInteractiveWindow, WindowRemapFocusGuard, isWaylandSession } from "@/lib/windowRemap";
@@ -241,6 +241,7 @@ export function App() {
     cursorDeliveryState,
     dictationInProgress,
     takeQueuedStart,
+    takeLateStop,
     discardRecovery,
     finishOnboardingTest,
     toggle,
@@ -441,6 +442,12 @@ export function App() {
     // the screen lock's does, is queued for it and never dropped.
     const dictationActive = isDictationActive(currentState.status) || dictationInProgress();
     if (!dictationActive && action === "stop") return true;
+    // Before VOCO looks for a microphone: finding none would answer a start.
+    if (!dictationActive && takeLateStop()) {
+      rejectBrowserStart();
+      await showNotification(ALREADY_STOPPED.title, ALREADY_STOPPED.body).catch(() => {});
+      return true;
+    }
     const captureState = useStore.getState();
     if (!dictationActive && captureState.captureBackendMode !== "webkit") {
       const request = { cancelled: false, triggerId };
@@ -477,7 +484,7 @@ export function App() {
       await showNotification("Dictation stopped", STOPPED_AT_LOCK).catch(() => {});
     }
     return true;
-  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle]);
+  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, takeLateStop, toggle]);
   const handleStartTest = useCallback(async () => {
     const state = useStore.getState();
     if (startRequestRef.current || isDictationActive(state.status) || state.surface !== "onboarding") return;

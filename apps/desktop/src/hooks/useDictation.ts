@@ -15,6 +15,7 @@ import { isDictationActive } from "@/lib/activityMode";
 import { createDesktopCaptureTail } from "@/lib/desktopCaptureTail";
 import { createDictationRecording } from "@/lib/dictationRecording";
 import {
+  consumeLateStop,
   consumeQueuedStart,
   createDictationSessionState,
   dropQueuedStart,
@@ -515,6 +516,14 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     return queued.shouldStart;
   }, []);
 
+  /** Whether this press was the Stop of a dictation that VOCO had just ended by
+   * itself. The caller then starts nothing, and says so. */
+  const takeLateStop = useCallback(() => {
+    const late = consumeLateStop(sessionRef.current);
+    sessionRef.current = late.state;
+    return late.wasStop;
+  }, []);
+
   function discardRecovery() {
     if (dictationInProgress()) return;
     const native = nativeCaptureRef.current;
@@ -607,6 +616,7 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     cursorDeliveryState,
     dictationInProgress,
     takeQueuedStart,
+    takeLateStop,
     discardRecovery,
     finishOnboardingTest,
     toggle,

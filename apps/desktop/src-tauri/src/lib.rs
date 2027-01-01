@@ -1548,6 +1548,9 @@ fn reload_when_web_process_stops(app: &tauri::App) {
                         webview.reload();
                         // The renderer that would say so is gone.
                         if interrupted {
+                            if let Ok(mut lost) = DICTATION_LOST_AT.lock() {
+                                *lost = Some(Instant::now());
+                            }
                             send_notification(
                                 "Dictation interrupted",
                                 "VOCO's window stopped unexpectedly and has restarted. Check your text field before you start again.",
@@ -1985,6 +1988,27 @@ fn replay_pending_browser_stops(app_handle: &tauri::AppHandle) {
     });
 }
 
+/// When VOCO's window stopped in mid-dictation, until a press comes.
+static DICTATION_LOST_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// As LATE_STOP_MS in dictationSession.ts, for every other dictation that VOCO
+/// ends by itself.
+const LATE_STOP: std::time::Duration = std::time::Duration::from_millis(1_500);
+/// ALREADY_STOPPED in dictationTrigger.ts.
+const ALREADY_STOPPED: (&str, &str) = (
+    "Dictation had already stopped",
+    "VOCO took your press as the stop, so it isn't listening. Press the shortcut again to start.",
+);
+
+/// Whether a press is the Stop of the dictation that VOCO's window took with
+/// it. Kept for the window that loads next, it would start one, and open the
+/// microphone the person thinks they closed.
+fn takes_late_stop(lost: &Mutex<Option<Instant>>, pressed: Instant) -> bool {
+    lost.lock()
+        .ok()
+        .and_then(|mut lost| lost.take())
+        .is_some_and(|lost| pressed.saturating_duration_since(lost) < LATE_STOP)
+}
+
 fn eval_toggle_with_backend(app_handle: &tauri::AppHandle, backend_used: &str) {
     eval_press_with_backend(app_handle, backend_used, Instant::now());
 }
@@ -2014,6 +2038,12 @@ fn eval_press_with_backend(app_handle: &tauri::AppHandle, backend_used: &str, pr
     }
     if backend_used == "evdev" {
         notify_passive_shortcut_once(app_handle);
+    }
+
+    if takes_late_stop(&DICTATION_LOST_AT, pressed) {
+        trace_hotkey_event("late_stop_taken", Some(backend_used));
+        send_notification(ALREADY_STOPPED.0, ALREADY_STOPPED.1);
+        return;
     }
 
     if !FRONTEND_HOTKEY_HANDLER_READY.load(Ordering::SeqCst) {
@@ -3362,6 +3392,36 @@ mod tests {
             take_pending_toggle(&pending, false).as_deref(),
             Some("socket")
         );
+    }
+
+    #[test]
+    fn a_press_just_after_the_window_took_a_dictation_with_it_is_the_stop_of_it() {
+        let now = Instant::now();
+        let after = |ms| now + std::time::Duration::from_millis(ms);
+        let lost = Mutex::new(None);
+        // No dictation was lost: every press goes on to the window.
+        assert!(!takes_late_stop(&lost, now));
+        *lost.lock().unwrap() = Some(now);
+        assert!(takes_late_stop(&lost, after(1_499)));
+        // The next press starts, however soon it comes.
+        assert!(!takes_late_stop(&lost, after(1_499)));
+        // So does the first one, once the person can have seen it.
+        *lost.lock().unwrap() = Some(now);
+        assert!(!takes_late_stop(&lost, after(1_500)));
+        // A press VOCO took before it saw the window go was that Stop too.
+        *lost.lock().unwrap() = Some(after(20));
+        assert!(takes_late_stop(&lost, now));
+    }
+
+    #[test]
+    fn the_window_and_voco_say_the_same_to_a_late_stop() {
+        let trigger = include_str!("../../src/lib/dictationTrigger.ts");
+        let session = include_str!("../../src/lib/dictationSession.ts");
+        for text in [ALREADY_STOPPED.0, ALREADY_STOPPED.1] {
+            assert!(trigger.contains(&format!("\"{text}\"")), "{text}");
+        }
+        assert_eq!(LATE_STOP.as_millis(), 1_500);
+        assert!(session.contains("LATE_STOP_MS = 1_500;"));
     }
 
     #[test]

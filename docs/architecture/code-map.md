@@ -167,7 +167,7 @@ The production path is `runtime/speech/` → `speech_stream.rs` →
 - `crashRecovery.test.ts` — Journal updates and failures.
 - `dictationRecovery.ts` — The 600-second recording limit, the capture sample limit, error text helpers and the sentence for each failure of native capture.
 - `dictationRecovery.test.ts` — Recovery helpers.
-- `dictationSession.ts` — Session state machine, with a queued Stop and a queued next start.
+- `dictationSession.ts` — Session state machine, with a queued Stop, a queued next start and the late Stop of a recording VOCO has just ended by itself.
 - `dictationSession.test.ts` — Session state machine.
 - `dictationTrigger.ts` — Rules for which triggers may start or stop a recording.
 - `dictationTrigger.test.ts` — Browser trigger rules.

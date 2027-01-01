@@ -894,8 +894,16 @@ and the update check. [The snap](#the-snap) lists its rules.
   in virtual machines, and what was said after a press within that time was lost
   whole. While VOCO ends a recording by itself (`ending`: its limit, a failure,
   a cancel), the first press is the Stop the person didn't know was over, and
-  starts nothing. The screen lock drops a start that waits, and says nothing. So
-  does a Stop that still arrives then: neither menu offers one while VOCO
+  starts nothing. So is the first press within 1.5 s after such an end
+  (`LATE_STOP_MS`, `consumeLateStop`): the person decided on it while VOCO still
+  listened, and taken for a start it opened the microphone they thought they had
+  closed. It may have been meant as a start all the same, so VOCO notifies
+  "Dictation had already stopped", and the next press starts. Keep the same rule
+  in Rust for a dictation that VOCO's window took with it when it crashed
+  (`takes_late_stop`), where a press would otherwise wait for the next window
+  and start there. A start that failed never showed Listening, so the press
+  after it is a new start. The screen lock drops a start that waits, and says
+  nothing. So does a Stop that still arrives then: neither menu offers one while VOCO
   finishes, but one may have been chosen just before, and in the snap GNOME's
   remote-access icon has its own. A Stop that ends in a notification refuses it,
   and the notification says so (`refuseQueuedStart`): words copied to the
