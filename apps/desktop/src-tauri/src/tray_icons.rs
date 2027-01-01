@@ -88,14 +88,11 @@ fn meter_rgba(frame: usize) -> Vec<u8> {
             }
         }
         let coverage = silver + graphite;
-        if coverage > 0 {
-            for (channel, value) in pixel[..3].iter_mut().enumerate() {
-                let sum =
-                    u32::from(SILVER[channel]) * silver + u32::from(GRAPHITE[channel]) * graphite;
-                *value = (sum / coverage) as u8;
-            }
-            pixel[3] = (coverage * 255 / 16) as u8;
+        for (channel, value) in pixel[..3].iter_mut().enumerate() {
+            let sum = u32::from(SILVER[channel]) * silver + u32::from(GRAPHITE[channel]) * graphite;
+            *value = sum.checked_div(coverage).unwrap_or(0) as u8;
         }
+        pixel[3] = (coverage * 255 / 16) as u8;
     }
     rgba
 }
