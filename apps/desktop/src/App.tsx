@@ -292,6 +292,8 @@ export function App() {
   const initStartedRef = useRef(false);
   const appMountedLoggedRef = useRef(false);
   const panelSizeRef = useRef<LogicalSize>(PANEL_SIZE);
+  // The smallest the window can be made on the screen it was last shown on.
+  const panelMinimumRef = useRef<{ width: number; height: number }>(PANEL_MIN_SIZE);
   // Until when the window's resizes are VOCO's own (performance.now()).
   const panelSettlesAtRef = useRef(0);
   const configSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -1114,6 +1116,7 @@ export function App() {
       await currentWindow.setSkipTaskbar(false).catch(() => {});
       const workArea = await shownWorkArea();
       const smallest = panelMinimum(workArea, PANEL_MIN_SIZE);
+      panelMinimumRef.current = smallest;
       await currentWindow.setMinSize(new LogicalSize(smallest.width, smallest.height)).catch(() => {});
       await currentWindow.setResizable(true).catch(() => {});
       if (!isCurrentRequest()) {
@@ -1163,8 +1166,8 @@ export function App() {
           if (version !== surfaceSyncVersionRef.current || useStore.getState().surface !== surface) return;
           const logicalSize = payload.toLogical(scaleFactor);
           if (
-            logicalSize.width >= PANEL_MIN_SIZE.width &&
-            logicalSize.height >= PANEL_MIN_SIZE.height
+            logicalSize.width >= panelMinimumRef.current.width &&
+            logicalSize.height >= panelMinimumRef.current.height
           ) {
             panelSizeRef.current = new LogicalSize(
               Math.round(logicalSize.width),
