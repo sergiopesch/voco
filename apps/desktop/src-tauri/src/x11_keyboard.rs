@@ -23,8 +23,8 @@ use evdev::KeyCode;
 use x11rb::connection::Connection;
 use x11rb::cookie::VoidCookie;
 use x11rb::protocol::xproto::{
-    AtomEnum, ConnectionExt as _, GetWindowAttributesReply, InputFocus, KeyButMask, Window,
-    WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    AtomEnum, ConnectionExt as _, EventMask, GetWindowAttributesReply, InputFocus, KeyButMask,
+    Window, WindowClass, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -34,6 +34,11 @@ use crate::virtual_keyboard::{gesture, PasteError as GestureError, KEY_GAP};
 /// The keysyms of the two keys of a paste.
 const SHIFT_L: u32 = 0xffe1;
 const INSERT: u32 = 0xff63;
+
+/// EWMH's types for the window that shows the desktop and its icons, and for a
+/// bar.
+const DESKTOP: &str = "_NET_WM_WINDOW_TYPE_DESKTOP";
+const DOCK: &str = "_NET_WM_WINDOW_TYPE_DOCK";
 
 /// The longest VOCO's exit waits for the keys of a paste, which take about
 /// 40 ms: an X server that no longer answers must not keep VOCO from quitting.
@@ -122,11 +127,12 @@ fn before_the_screen(x: i16, width: u16, y: i16, height: u16) -> bool {
     i32::from(x) + i32::from(width) <= 0 || i32::from(y) + i32::from(height) <= 0
 }
 
-/// Whether a window only takes input and shows nothing, as the one spectrwm
-/// gives the keyboard to and bspwm watches the pointer with. An app's own, as
-/// GTK's for the keyboard, lie inside its window.
-fn shows_nothing(window: &GetWindowAttributesReply) -> bool {
+/// Whether a window shows nothing and nobody reads its keys, as the one
+/// spectrwm gives the keyboard to and bspwm watches the pointer with.
+/// Deskflow does read its own, and sends the keys to another computer.
+fn is_deaf(window: &GetWindowAttributesReply) -> bool {
     window.class == WindowClass::INPUT_ONLY
+        && !window.all_event_masks.contains(EventMask::KEY_PRESS)
 }
 
 /// The first keycode whose unshifted symbol is `keysym`, in a keyboard mapping
@@ -156,9 +162,7 @@ impl Server {
     /// Whether a tray for X11 icons runs on this screen: it owns the screen's
     /// tray selection, by freedesktop.org's system tray protocol.
     fn has_tray(&self) -> Option<bool> {
-        let name = format!("_NET_SYSTEM_TRAY_S{}", self.screen);
-        let atom = self.connection.intern_atom(false, name.as_bytes()).ok()?;
-        let selection = atom.reply().ok()?.atom;
+        let selection = self.atom(&format!("_NET_SYSTEM_TRAY_S{}", self.screen))?;
         let owner = self.connection.get_selection_owner(selection).ok()?;
         Some(owner.reply().ok()?.owner != x11rb::NONE)
     }
@@ -216,42 +220,83 @@ impl Server {
         if focus == u32::from(InputFocus::POINTER_ROOT) || focus == self.root {
             // The keys then go to the window under the pointer, if there is one.
             let under = x.query_pointer(self.root).ok()?.reply().ok()?.child;
-            let seen = under != x11rb::NONE
-                && !shows_nothing(&x.get_window_attributes(under).ok()?.reply().ok()?);
-            return Some(if seen {
-                Keyboard::Another
-            } else {
+            return Some(if under == x11rb::NONE || self.is_furniture(under)? {
                 Keyboard::Nobody
+            } else {
+                Keyboard::Another
             });
         }
         let attributes = x.get_window_attributes(focus).ok()?.reply().ok()?;
         let place = x.get_geometry(focus).ok()?.reply().ok()?;
         let toplevel = x.query_tree(focus).ok()?.reply().ok()?.parent == self.root;
         let stand_in = toplevel
-            && (shows_nothing(&attributes)
+            && (is_deaf(&attributes)
                 || attributes.override_redirect
                     && before_the_screen(place.x, place.width, place.y, place.height));
-        Some(if stand_in || self.in_the_desktop(focus)? {
+        Some(if stand_in || self.has_type(focus, &[DESKTOP])? {
             Keyboard::Nobody
         } else {
             Keyboard::Another
         })
     }
 
-    /// Whether a window is the desktop's own or lies in it, by the type EWMH
-    /// has for it: GTK keeps the keyboard in a child that has no type.
-    fn in_the_desktop(&self, window: Window) -> Option<bool> {
+    /// Whether a window on the screen is no app's: the desktop with its icons
+    /// or a bar, by its type, or one no window manager looks after, as the
+    /// bars of dwm, Fluxbox and JWM, a notification or a menu. Some window
+    /// managers make the frame around an app's window that way.
+    fn is_furniture(&self, window: Window) -> Option<bool> {
+        let attributes = self.connection.get_window_attributes(window).ok()?;
+        let attributes = attributes.reply().ok()?;
+        Some(
+            is_deaf(&attributes)
+                || self.has_type(window, &[DESKTOP, DOCK])?
+                || attributes.override_redirect && !self.frames_an_app(window)?,
+        )
+    }
+
+    /// Whether an app's window lies in this one: a window manager marks each
+    /// it looks after with ICCCM's WM_STATE, and puts it two or three deep.
+    fn frames_an_app(&self, frame: Window) -> Option<bool> {
         let x = &self.connection;
-        let types = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE").ok()?;
-        let desktop = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE_DESKTOP").ok()?;
-        let (types, desktop) = (types.reply().ok()?.atom, desktop.reply().ok()?.atom);
+        let state = self.atom("WM_STATE")?;
+        let mut level = vec![frame];
+        for _ in 0..3 {
+            let mut inside = Vec::new();
+            for window in level {
+                inside.extend(x.query_tree(window).ok()?.reply().ok()?.children);
+            }
+            for window in &inside {
+                let property = x.get_property(false, *window, state, AtomEnum::ANY, 0, 0);
+                if property.ok()?.reply().ok()?.type_ != x11rb::NONE {
+                    return Some(true);
+                }
+            }
+            level = inside;
+        }
+        Some(false)
+    }
+
+    fn atom(&self, name: &str) -> Option<u32> {
+        let atom = self.connection.intern_atom(false, name.as_bytes()).ok()?;
+        Some(atom.reply().ok()?.atom)
+    }
+
+    /// Whether a window has one of EWMH's types `kinds` or lies in one that
+    /// does: GTK keeps the keyboard in a child that has no type.
+    fn has_type(&self, window: Window, kinds: &[&str]) -> Option<bool> {
+        let x = &self.connection;
+        let types = self.atom("_NET_WM_WINDOW_TYPE")?;
+        let kinds = kinds
+            .iter()
+            .map(|kind| self.atom(kind))
+            .collect::<Option<Vec<_>>>()?;
         let mut window = window;
         while window != self.root && window != x11rb::NONE {
             let property = x.get_property(false, window, types, AtomEnum::ATOM, 0, 16);
             let property = property.ok()?.reply().ok()?;
             if property
                 .value32()
-                .is_some_and(|mut types| types.any(|kind| kind == desktop))
+                .is_some_and(|mut types| types.any(|kind| kinds.contains(&kind)))
             {
                 return Some(true);
             }
@@ -744,7 +789,8 @@ mod tests {
     #[test]
     #[ignore = "Needs a private X server; it moves the focus and the pointer"]
     fn only_a_window_under_the_pointer_gets_the_screens_keys_from_a_real_server() {
-        use x11rb::protocol::xproto::CreateWindowAux;
+        use x11rb::protocol::xproto::{CreateWindowAux, PropMode};
+        use x11rb::wrapper::ConnectionExt as _;
         assert!(
             !std::path::Path::new("/dev/input").exists(),
             "Run only in a private desktop namespace"
@@ -771,33 +817,83 @@ mod tests {
             pointer.child == x11rb::NONE
         });
         let (left, top) = free.expect("a corner of the screen without a window");
-        let window = |class| {
+        // No window manager runs here, so each window lies where it is put.
+        let window = |parent, class, look: CreateWindowAux| {
+            let at = if parent == person.root {
+                (left, top)
+            } else {
+                (0, 0)
+            };
             let window = x.generate_id().unwrap();
-            let look = CreateWindowAux::new().override_redirect(1);
-            x.create_window(0, window, person.root, left, top, 9, 9, 0, class, 0, &look)
+            x.create_window(0, window, parent, at.0, at.1, 9, 9, 0, class, 0, &look)
                 .unwrap()
                 .check()
                 .unwrap();
             window
         };
+        let mark = |window, property: &str, kind: AtomEnum, value: u32| {
+            let property = person.atom(property).unwrap();
+            x.change_property32(PropMode::REPLACE, window, property, kind, &[value])
+                .unwrap()
+                .check()
+                .unwrap();
+        };
+        let (shown, unseen) = (WindowClass::INPUT_OUTPUT, WindowClass::INPUT_ONLY);
+        let plain = CreateWindowAux::new;
+        let unmanaged = || plain().override_redirect(1);
+        let typed = |kind| {
+            let window = window(person.root, shown, plain());
+            let kind = person.atom(kind).unwrap();
+            mark(window, "_NET_WM_WINDOW_TYPE", AtomEnum::ATOM, kind);
+            window
+        };
+        // A window manager's frame, with the app's window two deep in it.
+        let frame = window(person.root, shown, unmanaged());
+        let client = window(window(frame, shown, plain()), shown, plain());
+        mark(client, "WM_STATE", AtomEnum::CARDINAL, 1);
         // All there, none shown yet.
-        let (own, app) = (
-            window(WindowClass::INPUT_OUTPUT),
-            window(WindowClass::INPUT_OUTPUT),
+        let own = window(person.root, shown, unmanaged());
+        let deaf = window(person.root, unseen, plain());
+        let listening = window(
+            person.root,
+            unseen,
+            plain().event_mask(EventMask::KEY_PRESS),
         );
-        let unseen = window(WindowClass::INPUT_ONLY);
+        let cases = [
+            (
+                "an app's window",
+                window(person.root, shown, plain()),
+                Keyboard::Another,
+            ),
+            ("an app's window in a frame", frame, Keyboard::Another),
+            (
+                "a window that forwards its keys",
+                listening,
+                Keyboard::Another,
+            ),
+            (
+                "a bar of the window manager's own",
+                window(person.root, shown, unmanaged()),
+                Keyboard::Nobody,
+            ),
+            ("a bar", typed(DOCK), Keyboard::Nobody),
+            ("the desktop", typed(DESKTOP), Keyboard::Nobody),
+            ("a window nobody sees or reads", deaf, Keyboard::Nobody),
+        ];
         for at in [u32::from(InputFocus::POINTER_ROOT), person.root] {
             focus(at);
             assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
-            x.map_window(app).unwrap().check().unwrap();
-            assert_eq!(keyboard(own), Some(Keyboard::Another), "focus {at:#x}");
-            x.unmap_window(app).unwrap().check().unwrap();
-            // A window manager's own, which takes input and shows nothing.
-            x.map_window(unseen).unwrap().check().unwrap();
-            assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
-            focus(unseen);
-            assert_eq!(keyboard(own), Some(Keyboard::Nobody), "focus {at:#x}");
-            x.unmap_window(unseen).unwrap().check().unwrap();
+            for (name, window, who) in cases {
+                x.map_window(window).unwrap().check().unwrap();
+                assert_eq!(keyboard(own), Some(who), "{name}, focus {at:#x}");
+                x.unmap_window(window).unwrap().check().unwrap();
+            }
+        }
+        for (window, who) in [(deaf, Keyboard::Nobody), (listening, Keyboard::Another)] {
+            x.map_window(window).unwrap().check().unwrap();
+            focus(window);
+            assert_eq!(keyboard(own), Some(who));
+            x.unmap_window(window).unwrap().check().unwrap();
         }
         focus(before.focus);
     }
