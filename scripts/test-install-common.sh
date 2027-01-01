@@ -350,6 +350,38 @@ for cpuinfo in "${TEST_ROOT}/missing-cpuinfo" "${TEST_ROOT}/cpuinfo-no-flags"; d
   platform_floors 'glibc 2.39' "${cpuinfo}" || fail "Unreadable processor flags blocked the install"
 done
 
+# What a small system lacks is named at once, with the packages that hold it.
+TOOLS_BIN="${TEST_ROOT}/tools-bin"
+missing_tools() {
+  local tool
+  rm -rf -- "${TOOLS_BIN}"
+  mkdir -p "${TOOLS_BIN}"
+  for tool in sudo wget gpgv sha256sum base64 stat; do
+    [[ " $2 " == *" ${tool} "* ]] || printf '#!/bin/sh\n' > "${TOOLS_BIN}/${tool}"
+  done
+  printf '#!/bin/sh\necho fixture\n' > "${TOOLS_BIN}/id"
+  chmod 0700 "${TOOLS_BIN}"/*
+  hash -r
+  VOCO_PACKAGE_MANAGER="$1" PATH="${TOOLS_BIN}" voco_check_tools
+}
+missing_tools apt '' || fail "A system with every tool was refused: ${VOCO_TOOLS_ERROR}"
+while IFS='|' read -r manager missing remedy; do
+  if missing_tools "${manager}" "${missing}"; then fail "${manager} without ${missing} was accepted"; fi
+  [[ "${VOCO_TOOLS_ERROR}" == *"needs ${missing// /, },"*"${remedy}"*'run the installer again.' ]] ||
+    fail "No remedy for ${manager} without ${missing}: ${VOCO_TOOLS_ERROR}"
+done <<'CASES'
+apt|wget gpgv|Run: sudo apt install wget gpgv.
+dnf|wget gpgv|Run: sudo dnf install wget2-wget gnupg2-verify.
+apt|sha256sum stat|Run: sudo apt install coreutils.
+CASES
+for case in 'apt sudo' 'dnf wheel'; do
+  if missing_tools "${case% *}" 'sudo wget'; then fail "A system without sudo was accepted"; fi
+  remedy=" run: ${case% *} install sudo wget"
+  [[ "${case% *}" == apt ]] || remedy+=2-wget
+  if (( EUID == 0 )); then remedy="${remedy/ run/ Run}."; else remedy+=", then: usermod -aG ${case#* } fixture."; fi
+  [[ "${VOCO_TOOLS_ERROR}" == *"${remedy}"* ]] || fail "No remedy without sudo: ${VOCO_TOOLS_ERROR}"
+done
+
 # sudo's own words, from sudo 1.9.15 and 1.9.17 and sudo-rs 0.2.13, to `sudo -n -v`.
 SUDO_BIN="${TEST_ROOT}/sudo-bin"
 mkdir -p "${SUDO_BIN}"

@@ -1385,8 +1385,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   that was stopped at its very end, only `dnf reinstall` leaves one. Decide again
   before APT's second run under sudo-rs.
 - What would make an installation pointless stops the installer before the
-  download: a system VOCO can't run on, an account that isn't allowed to use
-  `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
+  download: a tool the installer needs (it names every one that is missing, and
+  the command that installs them), a system VOCO can't run on, an account that
+  isn't allowed to use `sudo`, and VOCO's snap. Outside the person's own desktop session (root, SSH, a
   text console) it ends after the installation, with status 0. It never ends a
   VOCO that still runs from the replaced program: each of its endings says to
   quit it. Run by `sh`, it continues in bash.

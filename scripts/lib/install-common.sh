@@ -114,6 +114,35 @@ voco_detect_package_manager() {
   [[ -n "${VOCO_PACKAGE_MANAGER}" ]]
 }
 
+voco_check_tools() {
+  # What the download, its checks and the installation run. A small system can
+  # lack sudo, wget or gpgv: name all that is missing and the line that gets it.
+  local tool package missing="" packages="" installer=apt group=sudo
+  VOCO_TOOLS_ERROR=""
+  if [[ "${VOCO_PACKAGE_MANAGER}" == dnf ]]; then installer=dnf group=wheel; fi
+  for tool in sudo wget gpgv sha256sum base64 stat; do
+    if command -v "${tool}" >/dev/null 2>&1; then continue; fi
+    missing+="${missing:+, }${tool}"
+    case "${installer} ${tool}" in
+      "dnf wget") package=wget2-wget ;;
+      "dnf gpgv") package=gnupg2-verify ;;
+      *" sha256sum" | *" base64" | *" stat") package=coreutils ;;
+      *) package="${tool}" ;;
+    esac
+    [[ " ${packages} " == *" ${package} "* ]] || packages+="${packages:+ }${package}"
+  done
+  [[ -n "${missing}" ]] || return 0
+  VOCO_TOOLS_ERROR="The installer needs ${missing}, which this system lacks."
+  if command -v sudo >/dev/null 2>&1; then
+    VOCO_TOOLS_ERROR+=" Run: sudo ${installer} install ${packages}. Then run the installer again."
+  elif (( EUID == 0 )); then
+    VOCO_TOOLS_ERROR+=" Run: ${installer} install ${packages}. Then run the installer again."
+  else
+    VOCO_TOOLS_ERROR+=" As root (su -), run: ${installer} install ${packages}, then: usermod -aG ${group} $(id -un). Sign out and back in, then run the installer again."
+  fi
+  return 1
+}
+
 voco_check_platform_floors() {
   # Both packages need glibc_floor (check-devops.sh keeps it equal to theirs), and
   # the speech engine is built for AVX2, FMA and F16C with no fallback. Refuse only

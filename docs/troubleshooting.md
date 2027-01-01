@@ -50,10 +50,10 @@ you set it, and only your account can read it.
 | Message | What to do |
 | --- | --- |
 | `VOCO installs with APT on Ubuntu and Debian, or with DNF on Fedora. Neither was found.` | Run the installer on one of the [supported systems](platform/README.md#supported-systems). |
-| `… is required before downloading VOCO.` | Install the named tool with `sudo apt install`, or `sudo dnf install` on Fedora, then run the installer again. |
+| `The installer needs …, which this system lacks. …` | Run the command it names, then run the installer again. Without `sudo`, as on a Debian system installed with a root password, that is one command as root (`su -`) for the package and one that lets your account use `sudo`. Then sign out and back in first. |
 | `VOCO needs glibc 2.39 or later, …` | The system is older than the [supported systems](platform/README.md#supported-systems). Install VOCO on one of them. |
 | `VOCO's speech recognition needs a processor with AVX2, FMA and F16C; …` | VOCO can't run on this processor. In a virtual machine, pass the host CPU through, for example with QEMU's `-cpu host`, then run the installer again. |
-| `sudo is required before downloading VOCO.`, or `Your account isn't allowed to use sudo, and VOCO needs it to install. …` | Your account can't use `sudo` yet, as on a Debian system installed with a root password. As root (`su -`), run `apt install sudo` if it's missing, then the `usermod` command the installer names. Sign out and back in, then run the installer again. |
+| `Your account isn't allowed to use sudo, and VOCO needs it to install. …` | As root (`su -`), run the `usermod` command the installer names. Sign out and back in, then run the installer again. |
 | `VOCO is installed as a snap, and only one VOCO can run. …` | Nothing was downloaded. To move from the snap to the package, run `sudo snap remove voco`, then run the installer again; VOCO starts with setup. To keep the snap, leave it: the Snap Store updates it. |
 | `The download stopped.` | Check your connection and run the installer again. If the release file is unavailable, check that the release exists. |
 | `It couldn't be saved in /tmp, which needs about 700 MB free.` | The disk is full, or `/tmp` is kept in memory and too small. Make room there, or save the download in another folder: `TMPDIR=/var/tmp bash voco-install`. |
