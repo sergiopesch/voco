@@ -524,10 +524,10 @@ notifications above it is refused, and the notification says so: the next
 dictation's first paste would replace words on the clipboard, Review can't open
 while VOCO dictates, and after an interruption the person is asked to check
 their text first. When VOCO ends a recording by itself, at its limit
-or for a failure, a press that comes meanwhile was meant to stop it, so it
-starts nothing. Nor does the first press within 1.5 seconds after that, which
-VOCO answers with "Dictation had already stopped": the person may not have seen
-yet that it stopped. The same goes for a dictation that ended because VOCO's
+or for a failure, the first press that comes meanwhile, or within 1.5 seconds
+after that, was meant to stop it: the person may not have seen yet that it
+stopped. It starts nothing, and VOCO answers it with "Dictation had already
+stopped". The same goes for a dictation that ended because VOCO's
 window crashed while it listened (`takes_late_stop` in `lib.rs`).
 
 ## Shortcuts

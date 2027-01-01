@@ -28,9 +28,9 @@ interrupted, it doesn't start the next one: see to your words, then press the
 shortcut again.
 
 When VOCO ends a dictation by itself, at its time limit or because something
-went wrong, a press within the next second and a half counts as your stop. VOCO
-then starts nothing and shows **Dictation had already stopped**. Press the
-shortcut again to start.
+went wrong, a press while it still types your last words, or within a second and
+a half after them, counts as your stop. VOCO then starts nothing and shows
+**Dictation had already stopped**. Press the shortcut again to start.
 
 Locking your screen stops a dictation, and VOCO shows **Dictation stopped**.
 Words it hadn't typed go to the clipboard, as when you stop. While the screen

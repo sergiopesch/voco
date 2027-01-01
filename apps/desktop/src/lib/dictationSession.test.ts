@@ -79,6 +79,9 @@ describe("dictation session state machine", () => {
     expect(consumeQueuedStart(finishSessionIdle(stop.state)).shouldStart).toBe(false);
     // The press after it is for the next dictation.
     expect(consumeQueuedStart(finishSessionIdle(requestToggle(stop.state).state)).shouldStart).toBe(true);
+    // The same press, as App asks first, so that VOCO can say what became of it.
+    expect(consumeLateStop(ending)).toEqual({ state: stop.state, wasStop: true });
+    expect(consumeLateStop(stop.state).wasStop).toBe(false);
   });
 
   it("takes the first press just after VOCO ended the recording by itself for the person's stop", () => {

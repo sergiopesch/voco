@@ -14,7 +14,9 @@ export type DictationQueuedAction = "stop" | "start" | null;
 
 /** How long after VOCO ended a recording by itself a press is still the Stop
  * of it. The person decided on that press before they could see that VOCO had
- * stopped; someone who saw it and wants the next dictation takes longer. */
+ * stopped; someone who saw it and wants the next dictation takes longer. It
+ * counts from the session's end, not from when VOCO stopped listening: the
+ * notice of a failure comes only then, 3 s later where the sound server froze. */
 export const LATE_STOP_MS = 1_500;
 
 export interface DictationSessionState {
@@ -115,13 +117,15 @@ export function dropQueuedStart(
   return state.queuedAction === "start" ? { ...state, queuedAction: null } : state;
 }
 
-/** The first press after VOCO ended a recording by itself, while the person
- * can't have seen that yet: the Stop they no longer need. Taken for a start,
- * it would open a microphone they think they closed. The next press starts. */
+/** The first press as VOCO ends a recording by itself, or so soon after that
+ * the person can't have seen it: the Stop they no longer need. Taken for a
+ * start, it would open a microphone they think they closed. It may have been
+ * meant as one, so the caller says what became of it. The next press starts. */
 export function consumeLateStop(
   state: DictationSessionState,
   nowMs = performance.now(),
 ): { state: DictationSessionState; wasStop: boolean } {
+  if (state.phase === "ending") return { state: requestToggle(state).state, wasStop: true };
   const endedAtMs = state.endedByItselfAtMs;
   if (endedAtMs === null) return { state, wasStop: false };
   return { state: { ...state, endedByItselfAtMs: null }, wasStop: nowMs - endedAtMs < LATE_STOP_MS };

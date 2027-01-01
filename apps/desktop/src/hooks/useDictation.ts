@@ -516,8 +516,8 @@ export function useDictation(options: { getCaptureSelection?: () => CaptureSelec
     return queued.shouldStart;
   }, []);
 
-  /** Whether this press was the Stop of a dictation that VOCO had just ended by
-   * itself. The caller then starts nothing, and says so. */
+  /** Whether this press was the Stop of a dictation that VOCO ends, or has just
+   * ended, by itself. The caller then starts nothing, and says so. */
   const takeLateStop = useCallback(() => {
     const late = consumeLateStop(sessionRef.current);
     sessionRef.current = late.state;

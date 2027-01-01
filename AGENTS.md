@@ -897,9 +897,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   starts nothing. So is the first press within 1.5 s after such an end
   (`LATE_STOP_MS`, `consumeLateStop`): the person decided on it while VOCO still
   listened, and taken for a start it opened the microphone they thought they had
-  closed. It may have been meant as a start all the same, so VOCO notifies
-  "Dictation had already stopped", and the next press starts. Keep the same rule
-  in Rust for a dictation that VOCO's window took with it when it crashed
+  closed. Either may have been meant as a start all the same, so VOCO notifies
+  "Dictation had already stopped", and the next press starts. Count the 1.5 s
+  from the session's end, when the notice of a failure comes: a frozen sound
+  server took 3 s to that, and a press just after it was still a Stop. Keep the
+  same rule in Rust for a dictation that VOCO's window took with it when it crashed
   (`takes_late_stop`), where a press would otherwise wait for the next window
   and start there. That goes only for one that listened: while the last words go
   out the status doesn't tell VOCO's own end from the person's Stop, whose next

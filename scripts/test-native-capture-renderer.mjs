@@ -69,7 +69,7 @@ try {
             return {...window.captureIdentity,source:window.catalog.sources.find(source=>source.selectionToken===args.request.selectionToken)??window.source,format:'s16le',sampleRate:44100,channels:2,channelMap:['front-left','front-right'],frameBytes:4,maxFrames:26460000};
           }
           const receipt=()=>({state:window.stopped?'stopped':'stopping',producedFrames:35280,lastSequence:4,corkAcknowledged:window.stopped,barrierAcknowledged:window.stopped,limitReached:false,acknowledgedSequence:window.ack||0,health:{healthy:!window.unhealthy,reason:window.unhealthy?'Fixture transport interrupted':null}});
-          if(name==='native_capture_stop'){window.stopped=true;return receipt();}
+          if(name==='native_capture_stop'){if(window.holdStop)await window.holdStop;window.stopped=true;return receipt();}
           if(name==='native_capture_drain'){
             window.ack=args.request.ackThroughSequence;
             const blocks=window.ack===0?Array.from({length:4},(_,i)=>({sequence:i+1,frameStart:i*8820,frames:8820,byteOffset:i*35280,byteLength:35280})):[];
@@ -929,6 +929,20 @@ try {
     await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
     await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
     expected.push('a-press-just-after-voco-ended-a-dictation-is-its-stop');record(expected.at(-1));
+    // So is a press while VOCO still ends it, as when the sound server froze. VOCO answers it at once.
+    await activate();
+    await page.evaluate(()=>{window.holdStop=new Promise(resolve=>{window.releaseStop=resolve;});window.unhealthy=true;});
+    await page.waitForFunction(()=>window.store.getState().status==='processing');
+    await press();
+    await page.waitForFunction(()=>window.calls.some(call=>call[0]==='showNotification'&&call[1]==='Dictation had already stopped'),null,{timeout:2000});
+    assert.equal(await page.evaluate(()=>window.store.getState().status),'processing');
+    await page.evaluate(()=>{window.holdStop=null;window.releaseStop();});
+    await page.waitForFunction(()=>window.store.getState().status==='idle');await page.waitForTimeout(200);
+    assert.equal(await begins(),1,'A press meant as Stop started a dictation');
+    await page.evaluate(()=>{window.unhealthy=false;});await press();
+    await page.waitForFunction(()=>window.nativeCommands.filter(x=>x.name==='native_capture_begin').length===2&&window.ack===4);
+    await press();await page.waitForFunction(()=>window.store.getState().transcript===''&&window.store.getState().status==='idle');
+    expected.push('a-press-while-voco-ends-a-dictation-is-its-stop');record(expected.at(-1));
     // The tray's menu says Start dictation, which can't have been meant as the Stop.
     await activate();await page.evaluate(()=>window.unhealthy=true);
     await page.waitForFunction(()=>window.store.getState().status==='idle'&&window.store.getState().error);

@@ -450,7 +450,7 @@ export function App() {
     if (!dictationActive && action === "stop") return true;
     // Before VOCO looks for a microphone: finding none would answer a start.
     // The tray's menu says Start dictation, and offers it once VOCO has stopped.
-    if (!dictationActive && takeLateStop() && triggerId !== "tray:start") {
+    if (action !== "stop" && takeLateStop() && triggerId !== "tray:start") {
       rejectBrowserStart();
       await showNotification(ALREADY_STOPPED.title, ALREADY_STOPPED.body).catch(() => {});
       return true;
