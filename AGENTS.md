@@ -1248,7 +1248,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
   every ten seconds, and at each check, whether the plug is back. A refusal
   during a dictation stops it as a lock does and names the permission: from
-  then on no lock could stop it.
+  then on no lock could stop it. In a snap that started without the plug, the
+  lock watch binds within about a second of logind answering it, and doesn't
+  wait out its up to 30 s, since a recording may start from then on.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a
   package's config, and a package never reads its.
 - A screen reader finds only the frame of the snap's window. Since 2.48,

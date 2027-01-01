@@ -272,6 +272,11 @@ pub fn logind_denied() -> bool {
     )
 }
 
+/// Whether logind has answered, and didn't refuse the last time.
+fn logind_answers() -> bool {
+    LOGIND_ANSWERED.load(Ordering::SeqCst) && !LOGIND_DENIED.load(Ordering::SeqCst)
+}
+
 /// `denied` as logind answers `ask`, asked only while it has never answered or
 /// last refused. Then the snap's plug, which `plugged` reads, says first: while
 /// it is unconnected logind would refuse again, and each refusal logs an
@@ -407,7 +412,8 @@ type OnAsk = Arc<dyn Fn() + Send + Sync>;
 /// time the screen locks, with the name a trace gives what said so, and once
 /// logind refuses the snap, which can then no longer see a lock. While
 /// logind doesn't answer or the login isn't bound yet, the watch tries again,
-/// waiting up to 30 s between tries; a refused binding has no login to follow.
+/// waiting up to 30 s between tries, or a second in a snap that logind answers;
+/// a refused binding has no login to follow.
 pub fn watch_lock(on_stop: impl Fn(&'static str) + Send + Sync + 'static) {
     let on_stop = Arc::new(on_stop);
     let asked = on_stop.clone();
@@ -426,7 +432,11 @@ pub fn watch_lock(on_stop: impl Fn(&'static str) + Send + Sync + 'static) {
                 if tries.get() == 1 {
                     log::warn!("VOCO can't follow the screen lock yet, so it will try again.");
                 }
-                std::thread::sleep(delay);
+                if crate::confinement::is_snap() {
+                    wait_for_logind(delay, logind_answers, std::thread::sleep);
+                } else {
+                    std::thread::sleep(delay);
+                }
             },
         );
         if let Some((bus, path)) = watched {
@@ -548,6 +558,24 @@ fn until_bound<T>(
             Watch::Later => sleep(delay),
         }
         delay = longer(delay);
+    }
+}
+
+/// Wait out `delay`, or a second of it once logind answers the snap. Its
+/// permission may come long after VOCO started, and a recording may start from
+/// then on, so the watch that stops one at a lock can't be far behind.
+fn wait_for_logind(
+    mut delay: Duration,
+    answers: impl Fn() -> bool,
+    mut sleep: impl FnMut(Duration),
+) {
+    while !delay.is_zero() {
+        let step = delay.min(LOCK_POLL);
+        sleep(step);
+        if answers() {
+            return;
+        }
+        delay -= step;
     }
 }
 
@@ -1902,5 +1930,25 @@ mod tests {
         );
         assert_eq!(bound, Some(()));
         assert_eq!(slept, [1, 2, 4, 8, 16, 30, 30]);
+    }
+
+    #[test]
+    fn a_snap_allowed_while_it_runs_follows_the_lock_within_a_second() {
+        // The seconds waited of a 30 s delay, with the permission connected,
+        // and a paste check or a recording asking logind, in second `at`.
+        let waited = |at: u64| {
+            let seconds = std::cell::Cell::new(0);
+            wait_for_logind(
+                Duration::from_secs(30),
+                || seconds.get() >= at,
+                |step| seconds.set(seconds.get() + step.as_secs()),
+            );
+            seconds.get()
+        };
+        assert_eq!(waited(5), 5);
+        // Between the try that was refused and this wait.
+        assert_eq!(waited(0), 1);
+        // While logind refuses, the tries stay as far apart as elsewhere.
+        assert_eq!(waited(u64::MAX), 30);
     }
 }
