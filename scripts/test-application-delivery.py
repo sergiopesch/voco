@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -92,6 +93,7 @@ Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), 0, 0, 1280, 900).savev
 # for the time given when Insert reaches it.
 SEARCH_MENU = """import signal, sys, time
 import gi
+gi.require_version('Gdk', '3.0')
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 menu = Gtk.Window(type=Gtk.WindowType.POPUP, type_hint=Gdk.WindowTypeHint.POPUP_MENU)
@@ -108,7 +110,7 @@ Gtk.main(); print(search.get_text())
 # VOCO can't tell a read from a question for the formats there.
 LATER_XCLIP = """#!/bin/sh
 exec 3>&2
-/usr/bin/xclip "$@" 2>&1 >/dev/null 3>&- | sed -u '/selection request number 1$/d' >&3 3>&-
+xclip "$@" 2>&1 >/dev/null 3>&- | sed -u '/selection request number 1$/d' >&3 3>&-
 """
 
 
@@ -329,7 +331,7 @@ def app_menu_open():
 
 def with_later_xclip(run):
     helpers = home/'later-xclip'; helpers.mkdir()
-    (helpers/'xclip').write_text(LATER_XCLIP); (helpers/'xclip').chmod(0o755)
+    (helpers/'xclip').write_text(LATER_XCLIP.replace('xclip "', f'{shutil.which("xclip")} "')); (helpers/'xclip').chmod(0o755)
     path = os.environ['PATH']; os.environ['PATH'] = f'{helpers}:{path}'
     try:
         run()
