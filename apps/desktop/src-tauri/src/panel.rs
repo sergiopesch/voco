@@ -35,6 +35,8 @@ const UNKNOWN_METHOD: &str = "com.sergiopesch.voco.UnknownMethod";
 /// ReserveShortcut: the companion holds its grab at every status and renews it about
 /// once a second.
 const SHORTCUT_LEASE: Duration = Duration::from_millis(2500);
+/// How long the indicator stays the companion's without a GetState from it.
+const PANEL_LEASE: Duration = Duration::from_secs(5);
 static OWNER: Mutex<Option<String>> = Mutex::new(None);
 static LEVEL: Mutex<Option<(u64, f64, Instant)>> = Mutex::new(None);
 // The attached Shell's latest proven grab: a ReserveShortcut accelerator.
@@ -490,12 +492,43 @@ struct Lease {
     sender: String,
     seen: Option<Instant>,
     last_stop: String,
+    /// A `watch` runs. It outlives a lease given back until its next look.
+    watched: bool,
 }
 
 impl Lease {
     fn admits(&self, sender: &str) -> bool {
         self.seen.is_some() && self.sender == sender
     }
+
+    /// What is left of the lease at each look: None without one, and once it
+    /// ends here because nothing is.
+    fn look(&mut self, host: &impl Host) -> Option<Duration> {
+        let left = self
+            .seen
+            .map(|seen| PANEL_LEASE.saturating_sub(seen.elapsed()));
+        if left == Some(Duration::ZERO) {
+            release(host, self);
+        }
+        let left = left.filter(|left| !left.is_zero());
+        self.watched = left.is_some();
+        left
+    }
+}
+
+/// Ends a lease that Shell stopped renewing, which brings back GNOME's tray
+/// icon. Runs only beside a lease, and looks when it could have run out.
+fn watch<H: Host + Send + 'static>(host: H, lease: Arc<Mutex<Lease>>, left: Duration) {
+    // A timer counts whole milliseconds: one more, so that it can't look early.
+    glib::timeout_add_once(left + Duration::from_millis(1), move || {
+        let left = lease
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .look(&host);
+        if let Some(left) = left {
+            watch(host, lease, left);
+        }
+    });
 }
 
 /// The application behind the bridge; tests substitute a recording double.
@@ -545,7 +578,10 @@ impl Host for tauri::AppHandle {
 
 /// Forget the Shell connection: nothing stays reserved and the native tray returns.
 fn release(host: &impl Host, lease: &mut Lease) {
-    *lease = Lease::default();
+    *lease = Lease {
+        watched: lease.watched,
+        ..Lease::default()
+    };
     clear_shortcut();
     set_owner(None);
     host.show_tray(true);
@@ -725,19 +761,6 @@ fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
         *context = Some(glib::MainContext::ref_thread_default());
     }
     let lease = Arc::new(Mutex::new(Lease::default()));
-    let expiry_app = app.clone();
-    let expiry_lease = lease.clone();
-    glib::timeout_add_seconds(1, move || {
-        if let Ok(mut lease) = expiry_lease.lock() {
-            if lease
-                .seen
-                .is_some_and(|seen| seen.elapsed() > Duration::from_secs(5))
-            {
-                release(&expiry_app, &mut lease);
-            }
-        }
-        glib::ControlFlow::Continue
-    });
     let lost_app = app.clone();
     gio::bus_own_name(
         gio::BusType::Session,
@@ -747,12 +770,12 @@ fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
             let info = gio::DBusNodeInfo::for_xml(XML).expect("static panel interface");
             let interface = info.lookup_interface(INTERFACE).expect("panel interface");
             let app = app.clone();
-            let lease = lease.clone();
+            let shared = lease.clone();
             let result = register(
                 &connection,
                 &interface,
                 Box::new(move |connection, sender, method, parameters, invocation| {
-                    let Ok(mut lease) = lease.lock() else {
+                    let Ok(mut lease) = shared.lock() else {
                         invocation.return_dbus_error(UNAVAILABLE, "Panel unavailable");
                         return;
                     };
@@ -781,6 +804,9 @@ fn serve<H: Host + Clone + Send + Sync + 'static>(app: H) {
                             clear_shortcut();
                             set_owner(Some(sender.to_owned()));
                             app.show_tray(false);
+                            if !std::mem::replace(&mut lease.watched, true) {
+                                watch(app.clone(), shared.clone(), PANEL_LEASE);
+                            }
                         }
                         invocation.return_value(Some(&(allowed,).to_variant()));
                         return;
@@ -1192,6 +1218,33 @@ mod tests {
         );
         assert_eq!(host.toggles.get(), 2);
         set_owner(None);
+    }
+
+    #[test]
+    fn a_lease_is_watched_until_it_ends_and_no_longer() {
+        let _serial = serial();
+        let host = fake(idle(None));
+        let mut lease = attach(":1.5");
+        lease.watched = true;
+        // Renewed a second ago: the next look is when it could have run out.
+        lease.seen = Some(Instant::now() - Duration::from_secs(1));
+        let left = lease.look(&host).unwrap();
+        assert!(left <= PANEL_LEASE - Duration::from_secs(1));
+        assert!(left > PANEL_LEASE - Duration::from_secs(2));
+        assert!(lease.watched && lease.admits(":1.5"));
+        // Given back: one look more, unless Shell attaches again before it.
+        release(&host, &mut lease);
+        assert!(lease.watched);
+        assert_eq!(lease.look(&host), None);
+        assert!(!lease.watched);
+        // Not renewed for the whole lease: it ends at that look.
+        let mut lease = attach(":1.5");
+        lease.watched = true;
+        host.tray.set(None);
+        lease.seen = Some(Instant::now() - PANEL_LEASE);
+        assert_eq!(lease.look(&host), None);
+        assert!(!lease.watched && !lease.admits(":1.5"));
+        assert_eq!(host.tray.get(), Some(true));
     }
 
     #[test]
