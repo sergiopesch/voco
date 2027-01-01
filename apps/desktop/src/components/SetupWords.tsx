@@ -4,9 +4,13 @@ import { useWordCheck, type StartWordCheck } from "@/hooks/useWordCheck";
 import {
   MY_WORDS_MAX_CHARS, MY_WORDS_MAX_WORDS, keptVersions, myWordProblem, myWordsKey, tidyMyWord, withoutEntry, type Teaching,
 } from "@/lib/myWords";
+import type { WordsStep } from "@/store/useStore";
 import type { HeardVersion } from "@/types";
 
 interface SetupWordsProps {
+  /** What this step held when setup was put away in it. */
+  left: Partial<WordsStep>;
+  onPutAway: (step: WordsStep) => void;
   /** The account's full name, offered as the first entry. */
   accountName: string | null;
   words: readonly string[];
@@ -24,7 +28,7 @@ type SaveError = { entry: string | null; message: string };
 
 /** Setup's third step: the person's name, checked by saying it, and any other
  * words they choose. Nothing is saved until they say a word or continue with it. */
-export function SetupWords({ accountName, words, heard, saving, onSave, onStartCheck, onStopCheck, onContinue }: SetupWordsProps) {
+export function SetupWords({ left, onPutAway, accountName, words, heard, saving, onSave, onStartCheck, onStopCheck, onContinue }: SetupWordsProps) {
   const check = useWordCheck(onStartCheck, onStopCheck);
   // Run setup again keeps the list: an account name it holds shows as saved.
   // Otherwise the name is offered only to an empty list, so a setup run again
@@ -32,24 +36,28 @@ export function SetupWords({ accountName, words, heard, saving, onSave, onStartC
   // could be an entry.
   const listed = (name: string | null) => name ? words.find(word => myWordsKey(word) === myWordsKey(name)) ?? null : null;
   const offered = (name: string | null) => name && !words.length && myWordProblem(tidyMyWord(name), [], []) === null ? tidyMyWord(name) : null;
-  const [savedName, setSavedName] = useState<string | null>(() => listed(accountName));
-  const [name, setName] = useState(() => savedName ?? offered(accountName) ?? "");
+  const [savedName, setSavedName] = useState<string | null>(() => left.savedName ?? listed(accountName));
+  const [name, setName] = useState(() => left.name ?? savedName ?? offered(accountName) ?? "");
   const [nameProblem, setNameProblem] = useState<string | null>(null);
-  const [added, setAdded] = useState<string[]>([]);
-  const [draft, setDraft] = useState("");
+  const [added, setAdded] = useState<string[]>(left.added ?? []);
+  const [draft, setDraft] = useState(left.draft ?? "");
   const [draftProblem, setDraftProblem] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveError | null>(null);
-  const [checked, setChecked] = useState(false);
+  const [checked, setChecked] = useState(left.checked ?? false);
   // Whether this step saved anything; until it has, the person can skip it.
-  const [kept, setKept] = useState(false);
-  const [edited, setEdited] = useState(false);
+  const [kept, setKept] = useState(left.kept ?? false);
+  const [edited, setEdited] = useState(left.edited ?? false);
   // A failed save leaves its error with the window, so the step saves again
   // before it hands over.
-  const failed = useRef(false);
+  const failed = useRef(left.failed ?? false);
+  // Hiding VOCO's window takes the whole panel away, and this step with it.
+  const step = useRef<WordsStep>(null!);
+  step.current = { savedName, name, edited, added, draft, checked, kept, failed: failed.current };
+  useEffect(() => () => onPutAway(step.current), [onPutAway]);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const draftRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  useEffect(() => { titleRef.current?.focus(); }, []);
+  useEffect(() => { titleRef.current?.focus({ preventScroll: true }); }, []);
   // The account's name may arrive after the step opens.
   useEffect(() => {
     if (!accountName || name || savedName || edited) return;

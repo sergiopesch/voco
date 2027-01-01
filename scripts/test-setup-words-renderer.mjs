@@ -341,6 +341,33 @@ try {
     }
     results.push({ case: 'done-finishes-setup-after-a-dictation-from-the-shortcut', passed: true });
 
+    // Setup put away at the words step comes back to it, with what the person had typed. A word
+    // they didn't add is kept for its field alone: VOCO's window hands it to nothing that writes.
+    await load({ name: 'Siobhán Kelly' });
+    await more.fill('Tadhg');
+    await more.press('Enter');
+    const added = page.getByRole('list', { name: 'Words you added' }).getByText('Tadhg', { exact: true });
+    await added.waitFor();
+    await nameField().fill('Siobhán');
+    await more.fill('Oughterard');
+    for (const putAway of ['Hide to tray', 'the shortcut']) {
+        if (putAway === 'the shortcut') await press();
+        else await page.getByRole('button', { name: putAway, exact: true }).click();
+        await page.waitForFunction(() => window.store.getState().surface === 'hidden');
+        await reopen();
+        assert.equal(await page.locator('.voco-panel__eyebrow').textContent(), 'Setup, step 3 of 4', `${putAway} sent setup back a step`);
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'voco-words-title');
+        assert.deepEqual([await nameField().inputValue(), await more.inputValue(), await added.count()], ['Siobhán', 'Oughterard', 1]);
+        assert.equal(await page.getByRole('button', { name: 'Skip for now', exact: true }).count(), 0, 'A saved word is still not skipped');
+    }
+    assert.deepEqual(await page.evaluate(() => JSON.stringify([window.calls, window.saves, window.speechRequests ?? [], { ...localStorage }, { ...sessionStorage }, location.href, document.cookie]).match(/Oughterard/g)),
+        null, 'A word that was typed and not added left the window');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('heading', { name: 'Your voice, ready.' }).waitFor();
+    assert.deepEqual((await saves()).at(-1).myWords, ['Tadhg', 'Siobhán']);
+    assert.equal(await page.evaluate(() => window.store.getState().onboardingWordsStep), null);
+    results.push({ case: 'setup-put-away-at-the-words-step-comes-back-to-it', passed: true });
+
     // A start from the shortcut whose microphone fails puts that voice test in
     // doubt. Setup says what went wrong and offers the test and the microphone
     // again, and a test that passes leads straight back to Done.

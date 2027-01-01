@@ -166,7 +166,8 @@ the shortcut and Done; while the focused app also gets the shortcut, VOCO's note
 saying so and its fix come before the shortcut. When desktop input needs work,
 "One more step." and Check desktop setup come first, and only verified readiness
 shows Done. Four short marks beside Setup show the step, the current
-one longest. Each later phase moves keyboard focus to its main action.
+one longest. Each later phase moves keyboard focus to its main action. Put away
+and opened again, setup comes back to the step it was at.
 
 ## Status
 
