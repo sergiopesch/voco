@@ -46,7 +46,7 @@ try {
           if(name==='get_crash_journal_epoch') return 1;
           if(name.endsWith('_crash_journal')) return null;
           if(name==='has_crash_recovery') return Boolean(window.crashEntries?.length);
-          if(name==='list_crash_recovery') return window.crashEntries??[];
+          if(name==='list_crash_recovery') {await window.holdReview?.();return window.crashEntries??[];}
           if(name==='dismiss_crash_recovery') { window.crashEntries=(window.crashEntries??[]).filter(entry=>entry.id!==args.id); return null; }
           if(name==='speech_stream') {
             const r=args.request;
@@ -1324,6 +1324,25 @@ try {
       } else await opensReview(name);
       expected.push('review-opens-from-voco-s-window-'+name);record(expected.at(-1));
     }
+    // The list can arrive between a render and that render's effect, which then
+    // took the focus meant for a transcript still to come. React leaves the gap
+    // where a render takes 5 ms, so the clock jumps with each one, and the list
+    // comes with the first after Review asked for it.
+    await page.addInitScript(()=>{window.__REACT_DEVTOOLS_GLOBAL_HOOK__={renderers:new Map(),supportsFiber:true,inject:()=>1,
+      onCommitFiberRoot:()=>window.rendered?.(),onCommitFiberUnmount:()=>{}};});
+    await page.goto(origin+'/app-microphone-check?scenario=enabled&onboarded=1');
+    await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']));
+    await page.evaluate(()=>{
+      const now=performance.now.bind(performance);let ahead=0;
+      performance.now=()=>now()+ahead;
+      window.holdReview=()=>new Promise(resolve=>{window.answerReview=resolve;});
+      window.rendered=()=>{ahead+=10;window.answerReview?.();};
+      window.crashEntries=[{id:'11111111-1111-1111-1111-111111111111',text:'Synthetic interrupted dictation.',createdAt:1790625600000}];
+      window.listeners['voco:open-review']({payload:{}});
+    });
+    await transcript.waitFor();
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Recovered transcript',null,{timeout:5000});
+    expected.push('review-focuses-its-transcript-whenever-the-list-arrives');record(expected.at(-1));
     await page.goto(origin+'/app-microphone-check?scenario=config-error');
     await page.getByRole('heading',{name:'VOCO settings need attention',exact:true}).waitFor();
     await page.waitForFunction(()=>Boolean(window.listeners['voco:open-review']) &&
