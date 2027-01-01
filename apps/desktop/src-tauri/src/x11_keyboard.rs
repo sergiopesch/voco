@@ -23,7 +23,8 @@ use evdev::KeyCode;
 use x11rb::connection::Connection;
 use x11rb::cookie::VoidCookie;
 use x11rb::protocol::xproto::{
-    ConnectionExt as _, InputFocus, KeyButMask, Window, KEY_PRESS_EVENT, KEY_RELEASE_EVENT,
+    AtomEnum, ConnectionExt as _, InputFocus, KeyButMask, Window, KEY_PRESS_EVENT,
+    KEY_RELEASE_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -41,14 +42,17 @@ const EXIT_WAIT: Duration = Duration::from_millis(250);
 pub const NO_SERVER: &str = "VOCO can't reach the X server, so it can't send the paste keys.";
 pub const NO_XTEST: &str =
     "This X server has no XTEST extension or no Insert key, so VOCO can't send the paste keys.";
+const NOT_SHIFT: &str =
+    "The left Shift key didn't work as Shift as VOCO typed, so it sent no paste keys.";
 
 /// Why a paste gesture typed nothing, or may have typed something.
 #[derive(Debug, PartialEq, Eq)]
 pub enum PasteError {
     /// No key was sent: the X server doesn't answer, or can't take the keys.
     NoMutation(String),
-    /// No Insert was sent: a modifier went down under VOCO's Shift, which
-    /// came back up alone. The text goes again once the modifier is up.
+    /// No Insert was sent: a modifier went down under VOCO's Shift, or the
+    /// server took that key for no Shift. It came back up alone, and the text
+    /// goes again.
     HeldBack(String),
     /// A key may have gone out.
     Uncertain(String),
@@ -60,8 +64,8 @@ pub enum Keyboard {
     /// VOCO's own window.
     Own,
     /// No window of any app. With none to give the keyboard to, a window
-    /// manager gives it to a window of its own that nobody sees, and the keys
-    /// are lost there.
+    /// manager gives it to a window of its own that nobody sees, or to the
+    /// desktop's, which shows its icons, and the keys are lost there.
     Nobody,
     Another,
 }
@@ -101,10 +105,14 @@ fn breaks_the_chord(mask: KeyButMask) -> bool {
     u16::from(mask & others) != 0
 }
 
+fn has_shift(mask: KeyButMask) -> bool {
+    u16::from(mask & KeyButMask::SHIFT) != 0
+}
+
 /// Those and Shift: the modifiers evdev's wait covers. Before the gesture a
 /// held Shift is someone's key; under it, Shift is VOCO's own.
 fn holds_modifier(mask: KeyButMask) -> bool {
-    breaks_the_chord(mask) || u16::from(mask & KeyButMask::SHIFT) != 0
+    breaks_the_chord(mask) || has_shift(mask)
 }
 
 /// Whether a window ends left of the screen or above it, where a window
@@ -206,11 +214,33 @@ impl Server {
         let stand_in = toplevel
             && attributes.override_redirect
             && before_the_screen(place.x, place.width, place.y, place.height);
-        Some(if stand_in {
+        Some(if stand_in || self.in_the_desktop(focus)? {
             Keyboard::Nobody
         } else {
             Keyboard::Another
         })
+    }
+
+    /// Whether a window is the desktop's own or lies in it, by the type EWMH
+    /// has for it: GTK keeps the keyboard in a child that has no type.
+    fn in_the_desktop(&self, window: Window) -> Option<bool> {
+        let x = &self.connection;
+        let types = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE").ok()?;
+        let desktop = x.intern_atom(false, b"_NET_WM_WINDOW_TYPE_DESKTOP").ok()?;
+        let (types, desktop) = (types.reply().ok()?.atom, desktop.reply().ok()?.atom);
+        let mut window = window;
+        while window != self.root && window != x11rb::NONE {
+            let property = x.get_property(false, window, types, AtomEnum::ATOM, 0, 16);
+            let property = property.ok()?.reply().ok()?;
+            if property
+                .value32()
+                .is_some_and(|mut types| types.any(|kind| kind == desktop))
+            {
+                return Some(true);
+            }
+            window = x.query_tree(window).ok()?.reply().ok()?.parent;
+        }
+        Some(false)
     }
 
     /// One key event, for the server to make as soon as it reads it.
@@ -385,6 +415,12 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
     }
     // Set once Insert's press took both releases with it.
     let let_go = Cell::new(false);
+    // Set where VOCO pressed Shift and the server holds none: the keyboard
+    // option that lets Shift cancel Caps Lock makes it another key while Caps
+    // Lock is on, and a Shift that a killed VOCO left down on XTEST's own
+    // keyboard takes no second press. Insert alone would paste nothing and
+    // count as typed. The release ends either state, so the next try pastes.
+    let not_shift = Cell::new(false);
     let result = gesture(
         KeyCode::KEY_LEFTSHIFT,
         |key, value| {
@@ -396,13 +432,23 @@ fn paste_with(also_held: impl Fn() -> Option<bool>, gap: impl Fn()) -> Result<In
             }
             Ok(())
         },
-        // Read after VOCO's own Shift went down, so Shift itself says nothing.
-        || crate::insertion::any_held(also_held(), connected.mask().map(breaks_the_chord)),
+        // Read after VOCO's own Shift went down: only its absence says anything.
+        || {
+            let mask = connected.mask();
+            not_shift.set(mask.is_some_and(|mask| !has_shift(mask)));
+            if not_shift.get() {
+                return Some(true);
+            }
+            crate::insertion::any_held(also_held(), mask.map(breaks_the_chord))
+        },
         |_| gap(),
     );
     connected.forget_events();
     match result {
         Ok(inserted) => Ok(inserted),
+        Err(GestureError::HeldBack(_)) if not_shift.get() => {
+            Err(PasteError::HeldBack(NOT_SHIFT.into()))
+        }
         Err(GestureError::HeldBack(message)) => Err(PasteError::HeldBack(message)),
         Err(GestureError::NoMutation(message)) => Err(PasteError::NoMutation(message)),
         Err(GestureError::Uncertain(message)) => {
@@ -446,6 +492,9 @@ mod tests {
         for other in [Mask::CONTROL, Mask::MOD1, Mask::MOD4, Mask::MOD5] {
             assert!(breaks_the_chord(Mask::SHIFT | other), "{other:?}");
         }
+        // Without it Insert is no paste, whatever lock is on.
+        assert!(has_shift(Mask::SHIFT | Mask::LOCK));
+        assert!(!has_shift(Mask::LOCK | Mask::MOD2));
     }
 
     #[test]
@@ -538,6 +587,32 @@ mod tests {
         );
         assert!(breaks_the_chord(down));
         assert_eq!(modifiers_held(), Some(false));
+    }
+
+    /// The real server, whose keyboard has the option that makes one Shift key
+    /// cancel Caps Lock: with it on, VOCO's Shift is no Shift. Run by the X11
+    /// application delivery suite, which sets that option and expects one paste.
+    #[test]
+    #[ignore = "Needs a private X server; its keys reach whatever has the focus"]
+    fn a_shift_that_cancels_caps_lock_gets_no_insert_from_a_real_server() {
+        const CAPS_LOCK: u32 = 0xffe5;
+        assert!(
+            !std::path::Path::new("/dev/input").exists(),
+            "Run only in a private desktop namespace"
+        );
+        let person = connect().expect("a second connection to the X server");
+        let [caps_lock] = person.keycodes([CAPS_LOCK]).expect("a Caps Lock key");
+        for pressed in [true, false] {
+            person.key(caps_lock, pressed).unwrap();
+        }
+        let locked = |mask: KeyButMask| u16::from(mask & KeyButMask::LOCK) != 0;
+        assert!(locked(person.mask().unwrap()), "Caps Lock isn't on");
+        let paste = || paste_with(|| Some(false), || std::thread::sleep(KEY_GAP));
+        let first = paste();
+        assert_eq!(first, Err(PasteError::HeldBack(NOT_SHIFT.into())));
+        assert_eq!(modifiers_held(), Some(false), "VOCO's Shift stayed down");
+        assert!(!locked(person.mask().unwrap()), "Shift left Caps Lock on");
+        assert!(paste().is_ok(), "the text didn't go the second time");
     }
 
     /// The real server. A child process plays the VOCO that quits: it exits

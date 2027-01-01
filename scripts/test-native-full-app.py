@@ -78,11 +78,13 @@ for a key held a second and a half: once, then at GNOME's default repeat, every 
 from 500 ms on. One held key must start one dictation and, after the fixture, another
 held key must stop it, with the words delivered as in delivery. Two single runs half a
 second apart, where a held key's first repeat would come, must then start and stop a
-dictation: a second press is not taken for a repeat (#356). In a last dictation the keyboard
+dictation: a second press is not taken for a repeat (#356). In the next dictation the keyboard
 comes to VOCO's hidden window, as when the window in front closes. VOCO's own recorder needs
 no window, so it must give the keyboard back while the dictation goes on. The harness, as a
 window manager with no other window does, then gives the keyboard to a window of its own off
-the screen: the fixture's words must wait and reach A, each once, when A has the keyboard.
+the screen: the fixture's words must wait and reach A, each once, when A has the keyboard. So
+must those of a dictation that starts while that window has it, and of one during which it goes
+to a window of the desktop's type, as the one that shows its icons.
 layout-change: no VOCO input source is active, so VOCO's own X11 grab holds Alt+D. The
 keyboard gets Dvorak while VOCO runs, then US with Dvorak as its second layout, switched
 to and back, then Dvorak and Russian after it. The shortcut must be the key that types d
@@ -947,23 +949,51 @@ try:
         pump(2.5)
         seen = since(before)
         assert (seen['stopped'], seen['idle']) == (0, 0), 'The dictation ended as the keyboard went back: %r' % seen
-        # The window that closed was the only one. Pasted at the window manager's own, the words were lost.
+        # Pasted where no app has the keyboard, the words were lost and counted as typed.
+        def give_keyboard(xid):
+            subprocess.run(['xdotool', 'windowfocus', '--sync', str(xid)], check=True)
+        def words_wait_then_arrive(times, where):
+            pasted = counts()
+            play('fixture playback with the keyboard at ' + where)
+            wait_for(lambda: quiet(.5) and counts()['dictation_desktop_paste_requested'] > pasted['dictation_desktop_paste_requested'],
+                     'the words to be ready', timeout=15)
+            assert counts()['dictation_desktop_paste_dispatched'] == pasted['dictation_desktop_paste_dispatched'], 'VOCO pasted at ' + where
+            give_keyboard(window_id)
+            assert command().wait(timeout=5) == 0
+            wait_for(lambda: since(before)['idle'] == 1, 'the dictation to end', timeout=35)
+            wait_for(lambda: quiet(.5), 'the last paste to land', timeout=5)
+            assert words(field.get_text()) == expected * times, 'The words that waited did not arrive exactly once: %r' % field.get_text()
+            pump(2.5)
+        # The window that closed was the only one, and the window manager keeps the keyboard itself.
         no_window = Gtk.Window(type=Gtk.WindowType.POPUP)
         no_window.set_default_size(1, 1)
         no_window.move(-100, -100)
         no_window.show()
         pump(.3)
-        subprocess.run(['xdotool', 'windowfocus', '--sync', str(GdkX11.X11Window.get_xid(no_window.get_window()))], check=True)
-        pasted = counts()
-        play('fixture playback with the keyboard at no window')
-        wait_for(lambda: quiet(.5) and counts()['dictation_desktop_paste_requested'] > pasted['dictation_desktop_paste_requested'],
-                 'the words to be ready', timeout=15)
-        assert counts()['dictation_desktop_paste_dispatched'] == pasted['dictation_desktop_paste_dispatched'], 'VOCO pasted where no window had the keyboard'
-        subprocess.run(['xdotool', 'windowfocus', '--sync', window_id], check=True)
+        no_window_id = GdkX11.X11Window.get_xid(no_window.get_window())
+        give_keyboard(no_window_id)
+        words_wait_then_arrive(2, "a window manager's own window")
+        # It has it before the dictation starts, and VOCO's window never had it to give back.
+        give_keyboard(no_window_id)
+        before = toggles()
         assert command().wait(timeout=5) == 0
-        wait_for(lambda: since(before)['idle'] == 1, 'the last dictation to end', timeout=35)
-        wait_for(lambda: quiet(.5), 'the last paste to land', timeout=5)
-        assert words(field.get_text()) == expected * 2, 'The words that waited did not arrive exactly once: %r' % field.get_text()
+        wait_for(lambda: since(before)['started'] == 1, 'a dictation to start with no window open')
+        words_wait_then_arrive(3, "a window manager's own window from the start")
+        # A desktop with icons has a window for them, and that gets the keyboard once no other is left. GTK keeps it in
+        # a child, which has no type.
+        desktop = Gtk.Window(title='Desktop icons')
+        desktop.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        desktop.set_default_size(200, 200)
+        icons = Gtk.EventBox()
+        desktop.add(icons)
+        desktop.show_all()
+        assert icons.get_window().ensure_native(), 'The desktop has no child window'
+        pump(.3)
+        before = toggles()
+        assert command().wait(timeout=5) == 0
+        wait_for(lambda: since(before)['started'] == 1, 'the last dictation to start')
+        give_keyboard(GdkX11.X11Window.get_xid(icons.get_window()))
+        words_wait_then_arrive(4, "the desktop's icons")
         wait_for(lambda: any(label.startswith('VOCO — Ready') for label in tray_menus()), 'the tray to report Ready', timeout=5)
         tray_state = dict(status=[label for label in tray_menus() if label.startswith('VOCO — ')])
         passed = True

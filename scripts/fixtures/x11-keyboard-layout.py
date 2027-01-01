@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Give a private X11 test session another keyboard layout, switch between its layouts, or press keys.
 
-    x11-keyboard-layout.py set LAYOUTS [VARIANTS]   as setxkbmap takes them, e.g. "us,us" ",dvorak"
+    x11-keyboard-layout.py set LAYOUTS [VARIANTS [OPTION]]   as setxkbmap takes them, e.g. "us,us" ",dvorak"
     x11-keyboard-layout.py use INDEX                the layout in use, counted from 0
     x11-keyboard-layout.py press KEYCODE...         the keys by number, down in order and up in reverse
     x11-keyboard-layout.py free KEYCODE MODIFIERS   the children of the root on which no client has that grab
@@ -45,8 +45,8 @@ def without_grab(x11, display, keycode, modifiers):
 
 def main(action, *values):
     if action == "set":
-        layouts, variants = values[0], values[1] if len(values) > 1 else ""
-        described = subprocess.run(["setxkbmap", "-print", "-layout", layouts, "-variant", variants],
+        layouts, variants, option = [*values, "", ""][:3]
+        described = subprocess.run(["setxkbmap", "-print", "-layout", layouts, "-variant", variants, "-option", option],
                                    capture_output=True, text=True, check=True).stdout
         subprocess.run(["xkbcomp", "-w", "0", "-", os.environ["DISPLAY"]], input=described, text=True, check=True)
         return

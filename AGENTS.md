@@ -193,14 +193,22 @@ half seconds later, and only once until every hand-back is forgotten. As long
 as the hidden window has the keyboard, for whichever reason, every paste is
 `no-mutation`, checked before the copy and again just before the keys
 (`check_own_window`): the text would go into VOCO's own window and count as
-typed. The same holds once the window has given the keyboard back during a
-dictation and no window took it, as when the only window closed: Mutter then
-keeps the keyboard in a window of its own off the screen, where the text would
-be lost (`Keyboard::Nobody`). It waits for the next window that gets the
-keyboard, and Stop copies what still waits. Once mapped again, the window asks
-again to be left out of the taskbar and the pager: Mutter clears the state of a
-window that is unmapped, and GNOME would announce "VOCO is ready" and list the
-hidden window in Alt+Tab and the overview. It asks on the GDK window, since
+typed. The same holds while no app's window has the keyboard, as before the
+first one opens or once the only one has closed, whether or not VOCO's had it in
+between: hidden on another workspace, it never does. Mutter then keeps the
+keyboard in a window of its own off the screen, and where a desktop shows icons
+the window manager gives it to their window, which has EWMH's desktop type
+(`Keyboard::Nobody`). The text would be lost in either. It waits for the next
+window that gets the keyboard, and Stop copies what still waits. A text box on
+the desktop, as a note's or a file's new name, looks the same to the X server,
+so its words wait too: Stop's copy keeps them, and a paste among the icons would
+lose them. So do words for a launcher that only grabs the keys, as rofi and
+dmenu do, while no window is open. Whether someone holds a grab can't decide
+it: GNOME's overview holds one too, and before anything is typed there a paste
+is lost. Once mapped again, the window asks again to be left out of the
+taskbar and the pager: Mutter clears the state of a window that is unmapped, and
+GNOME would announce "VOCO is ready" and list the hidden window in Alt+Tab and
+the overview. It asks on the GDK window, since
 GtkWindow asks for nothing it believes is set. Never refuse the keyboard instead
 (`accept_focus`): KWin counts a window it asked to take the keyboard as the
 last one activated and ignores that window's own request after it, so a popover
@@ -208,8 +216,9 @@ opened next got no keyboard and never closed when the person turned away. The
 full-app `launcher` case covers the hand-back at Escape and at the arrivals
 after it, and what the window asks for once mapped, where no window manager
 runs and the X server passes the keyboard on, `held-command` the one during a
-dictation and the words that wait while no window has the keyboard after it,
-and `default-microphone` the pastes that wait while the window records and the
+dictation and the words that wait while no app's window has the keyboard, after
+it, from a dictation's start and at the desktop's icons, and
+`default-microphone` the pastes that wait while the window records and the
 hand-back after it.
 On X11 the size VOCO asks for is also the window's GTK size request
 (`window_size.rs`): the popover's for as long as it shows, Settings' for a
@@ -425,7 +434,8 @@ and the update check. [The snap](#the-snap) lists its rules.
 - Each chunk pastes into whatever has keyboard focus when it is ready. There is no
   destination token, focus probe, terminal detection or per-app route. Only on
   X11 does a paste wait because of where the keyboard is: at VOCO's own hidden
-  window, or at no window once that one gave it back (`check_own_window`).
+  window, or at no app's window, the desktop's icons included
+  (`check_own_window`).
   Desktop setup checks the paste prerequisites, never a caret or an app.
 - Copy CLIPBOARD, then PRIMARY (best effort; a failure only warns; on GNOME
   and Cinnamon Wayland PRIMARY goes first, as below), then send one Shift+Insert: toolkits
@@ -672,10 +682,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   never another key. It reads the server's modifiers once more
   just before Insert, with the shortcut's grab: Control, Alt, Super or AltGr
   down under its Shift would make the paste another chord, so Shift comes back
-  up alone and the paste is `no-mutation`, its text pending. A modifier that
-  lands after that read, in the one round trip before Insert, still loses that
-  paste. A server that doesn't answer, or has no XTEST or no Insert key, typed
-  nothing: `no-mutation`, and the paste check, which sends no key, refuses
+  up alone and the paste is `no-mutation`, its text pending. So it does where
+  the server holds no Shift by then, since Insert alone pastes nothing: with the
+  keyboard option that lets Shift cancel Caps Lock, VOCO's Shift is another key
+  while Caps Lock is on. That press ends it, so the text goes at the next try;
+  on a layout whose left Shift never is one, Stop copies the words. A modifier
+  that lands after that read, in the one round trip before Insert, still loses
+  that paste. A server that doesn't answer, or has no XTEST or no Insert key,
+  typed nothing: `no-mutation`, and the paste check, which sends no key, refuses
   Start there. A key that fails after Shift went out is uncertain, and VOCO
   then releases Shift and drops the connection. The server keeps a key down
   after the client that pressed it has gone, so VOCO's exit, on SIGINT and
@@ -685,7 +699,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   the paste without end, so Insert never goes out without its release. A Shift
   left down alone, for which the 12 ms before Insert are enough, puts every key
   under Shift until VOCO's next start in that X11 session lets go of it
-  (`let_go_of_left_keys`).
+  (`let_go_of_left_keys`). Where the person's own tap on that key made the server
+  list it as up, the first paste finds no Shift instead, and lets go of it as
+  above.
 - CI's companion suite proves this protocol on each Shell it runs. Every paste
   lands with its exact text in a GTK field on Wayland and under XWayland. From
   VOCO's answer to the Insert press reaching the field, taking turns with

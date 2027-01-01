@@ -182,11 +182,13 @@ has sixteen cases:
   desktop shortcut runs it for a key held a second and a half, at GNOME's
   default repeat. One held key must start one dictation, another must stop it
   with the clip delivered as in `delivery`, and two single runs half a second
-  apart must start and stop a dictation. In a last dictation the harness gives
+  apart must start and stop a dictation. In the next dictation the harness gives
   VOCO's hidden window the keyboard: the window must give it back while the
   dictation goes on. The harness then keeps the keyboard in a window off the
   screen, as a window manager does with no window to give it to: the clip's
-  words must wait there, and reach the field once it has the keyboard.
+  words must wait there, and reach the field once it has the keyboard. So must
+  those of a dictation that starts while that window has it, and of one during
+  which a window of the desktop's type gets it, as the one with the icons does.
 - **`layout-change`:** no VOCO input source is active, so VOCO's own grab holds
   Alt+D. The keyboard gets Dvorak while VOCO runs, then US with Dvorak as its
   second layout, switched to and back, then Dvorak and Russian after it

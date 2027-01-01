@@ -301,13 +301,14 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
 4. Just before the copy it checks that the screen isn't locked and the session
    is still active, and again just before the keys. On X11 it checks both times
    too that VOCO's own hidden window, which stays mapped there, doesn't have
-   the keyboard, and that some window took it if the hidden one gave it back
-   during this dictation: the text would be lost and count as typed. It copies
-   the text to CLIPBOARD, then PRIMARY. PRIMARY is best effort; a
-   failure there only logs a warning. On GNOME Wayland and on X11 the helpers
-   are xclip in the foreground (`selection_owner.rs`), which report each request
-   they answer and keep their selection until the next copy. On GNOME Wayland
-   PRIMARY goes first, then
+   the keyboard, and that some app's window does: with none open, a window
+   manager keeps it in a window of its own that nobody sees, or gives it to the
+   desktop's with the icons. The text would be lost and count as typed. It
+   copies the text to CLIPBOARD, then PRIMARY. PRIMARY is best effort; a failure
+   there only logs a warning. On GNOME Wayland and on X11 the helpers are xclip
+   in the foreground (`selection_owner.rs`), which report each request they
+   answer and keep their selection until the next copy. On GNOME Wayland PRIMARY
+   goes first, then
    CLIPBOARD, and VOCO waits up to 100 ms for Mutter's clipboard manager to read
    the new CLIPBOARD. A helper reports owning its selection just before the X
    server gets its request, and an app pasting before the server has it gets the
@@ -337,7 +338,8 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    through the XTEST extension on its own connection to the X server on X11
    (`x11_keyboard.rs`). The companion, the portal's keyboard connection, the
    virtual keyboard and XTEST read the modifiers once more just before Insert
-   and send none with one down, so the text stays pending; Hyprland and Sway
+   and send none with one down, so the text stays pending; XTEST sends none
+   either where the X server took VOCO's Shift for another key. Hyprland and Sway
    send under Shift alone, so they read none. Toolkits paste CLIPBOARD and
    terminals paste PRIMARY.
 7. On GNOME Wayland it waits up to 300 ms after the Insert press, which the
@@ -486,7 +488,7 @@ A failed paste has one of three outcomes:
 
 | Outcome | Meaning | Result |
 | --- | --- | --- |
-| No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window had the keyboard on X11, or gave it back and no window took it, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
+| No change | No keys were sent. The screen was locked or the session inactive, VOCO's own hidden window or no app's window had the keyboard on X11, a helper is missing, VOCO can't open `/dev/uinput` or create its keyboard, the X server can't take the keys, the modifiers stayed held or went down under VOCO's Shift, that Shift was none on X11, the companion, Hyprland, Sway or GNOME's portal refused, or the companion went away. | The text stays pending for the next result. Stop retries it 3 times, 250 ms apart. |
 | Rejected | VOCO refused before touching the clipboard. Paste is off, or the text is outside 1 to 100,000 bytes. | Typing stops for this recording. |
 | Uncertain | A helper failed after it started, the virtual keyboard stopped accepting keys, or the companion didn't answer within 1 second or was disabled mid-gesture, so the clipboard or the app may already hold the text. | Typing stops, and VOCO never replays that text. |
 
