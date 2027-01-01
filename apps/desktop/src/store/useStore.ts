@@ -36,12 +36,12 @@ export function deriveSurfaceForConfig(
  * didn't add, so it is never saved. */
 export interface WordsStep {
   savedName: string | null;
-  name: string;
+  /** The name field's text while it isn't saved. */
+  name: string | null;
   edited: boolean;
   added: string[];
   draft: string;
   checked: boolean;
-  kept: boolean;
   failed: boolean;
 }
 
