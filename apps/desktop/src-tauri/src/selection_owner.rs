@@ -112,7 +112,8 @@ enum Report {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
-    /// Which formats there are.
+    /// Which formats there are, or GTK's own, which a GTK 3 text view tries
+    /// before it asks for the text it pastes.
     Formats,
     Contents,
 }
@@ -128,7 +129,7 @@ impl Report {
         }
         if let Some(target) = line.strip_prefix("xclib: debug: target: ") {
             return Some(Self::AskedFor(match target {
-                "TARGETS" => Asked::Formats,
+                "TARGETS" | "GTK_TEXT_BUFFER_CONTENTS" => Asked::Formats,
                 _ => Asked::Contents,
             }));
         }
@@ -1030,6 +1031,7 @@ done
         );
         for (target, asked) in [
             ("TARGETS", Asked::Formats),
+            ("GTK_TEXT_BUFFER_CONTENTS", Asked::Formats),
             ("UTF8_STRING", Asked::Contents),
             ("text/plain;charset=utf-8", Asked::Contents),
         ] {

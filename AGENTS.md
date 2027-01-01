@@ -475,7 +475,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   with `-verbose` never says it waits for request number 1, the line 0.13
   prints before any request arrives, and counts TARGETS queries as answered
   requests. But it has `-debug`, which names what each request asks for, so VOCO
-  counts the requests for the text alone and the same rules hold on Fedora. It
+  counts the requests for the text alone and the same rules hold on Fedora. GTK
+  3's request for its own format is no read there either; 0.13 counts it, so on
+  Ubuntu and Debian a text view that stops between its two questions, which is
+  rare, still loses that phrase. It
   asks each xclip once for its help, which needs no X server, and starts one
   that lists the option with it (`report_option`): never tell an xclip by the
   distribution's name, and 0.13 takes `-debug` for a file to copy. Those lines

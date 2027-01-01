@@ -301,7 +301,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    tells of a read at all (step 4), the 150 ms are the whole wait.
    An app may ask for one paste twice, first for its own format, as GTK 3 does.
    So when the first request came later than 150 ms after the keys, the wait
-   lasts 150 ms from then. While nobody has read a paste of
+   lasts 150 ms from then. Fedora's xclip names what each request asks for, so
+   there only the one for the text counts. With Ubuntu's and Debian's an app that
+   stops between the two still loses that phrase. While nobody has read a paste of
    this dictation, a busy app may still paste it, so the next one [is held
    back](#a-busy-app-or-none).
 4. Just before the copy it waits for held modifiers (step 5) and checks that
