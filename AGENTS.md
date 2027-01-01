@@ -1230,8 +1230,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   Shift while VOCO's polls say it dictates (below). The engine goes by the
   letter the layout types, except where that is a letter of another script, as
   on a Russian layout: there it takes the key that has the shortcut's letter on
-  a US keyboard. An armed engine keeps evdev and the X11 grab away, so a key it
-  doesn't know reaches only the app. Evdev gives keys and no layout, so it
+  a US keyboard. An armed engine keeps evdev away, so a key it doesn't know
+  reaches only the app. Evdev gives keys and no layout, so it
   always takes the letter's key on a QWERTY keyboard, where AZERTY and QWERTZ
   have X and D too. On Dvorak and BÉPO that is another letter's key, and the
   docs send those people to the panel, or to a shortcut of their own bound to
@@ -1478,8 +1478,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   key held, so it reached no app until VOCO quit. The X11 delivery suite's
   layout case and the full-app `layout-change` case cover it.
 - A completed IBus decision differs from a poll in flight. Consuming X11 callbacks
-  go through the debounce; passive evdev keeps its duplicate guard. The listener
-  posts fallback arbitration only when the config revision or the decision changes,
+  go through the debounce; passive evdev keeps its duplicate guard. VOCO's X11
+  grab stays registered whatever the engine says: X gives a grabbed chord to
+  VOCO alone, so no press reaches both. Given up for an armed engine, it lost
+  a quick Super+X on GNOME, whose own grab of Super takes the focus from the
+  field and so disarms the engine: the press reached neither and typed an x. The
+  listener posts fallback arbitration only when the config revision changes,
   otherwise once a second, and the main-thread closure re-checks its inputs. It
   logs a failure once until it changes (`FallbackFailure`): another program that
   holds the shortcut on X11 fails every pass alike. The snap ships no engine to
@@ -1494,13 +1498,12 @@ and the update check. [The snap](#the-snap) lists its rules.
   (`page_takes_start`).
 - The IBus lease never outlives VOCO's channel to the engine. Closing that
   channel disarms the engine at once, so `close_ibus_channel` ends the lease
-  with it and, on X11, registers VOCO's grab again before it returns; a poll
-  that went out before the close renews nothing. VOCO closes the channel when
-  it sees the web process gone and at each page load, so a press while the
-  window loads waits for the next renderer. It also closes it when a request to
-  the engine fails or gets no answer in time, as when IBus restarts, and the
-  lease ends there too. Left to run out, the lease kept the grab and evdev away
-  for up to a second in which the engine took no chord either.
+  with it; a poll that went out before the close renews nothing. VOCO closes
+  the channel when it sees the web process gone and at each page load, so a
+  press while the window loads waits for the next renderer. It also closes it
+  when a request to the engine fails or gets no answer in time, as when IBus
+  restarts, and the lease ends there too. Left to run out, the lease kept evdev away for up to a
+  second in which the engine took no chord either.
 - IBus protocol 6 is shortcut-only; older helpers must reconnect after an upgrade. Never
   restore text mutation there.
 - `voco --toggle` connects once to the owner-only socket. Don't add retries or

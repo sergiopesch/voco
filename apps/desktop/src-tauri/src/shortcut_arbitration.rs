@@ -79,14 +79,13 @@ impl ConsumingLease {
     }
 
     /// VOCO closed its channel to the engine, which disarms the shortcut there
-    /// at once, so the lease ends with it. Left to run out, it kept the X11
-    /// grab and evdev away for up to a second in which the engine took no
-    /// chord either. A poll that went out on that channel renews nothing when
-    /// its reply is counted afterwards. Returns whether a lease ended, which
-    /// is when the fallback has to come back.
-    pub fn channel_closed(&self, now: i64) -> bool {
+    /// at once, so the lease ends with it. Left to run out, it kept evdev away
+    /// for up to a second in which the engine took no chord either. A poll
+    /// that went out on that channel renews nothing when its reply is counted
+    /// afterwards.
+    pub fn channel_closed(&self) {
         self.closes.fetch_add(1, Ordering::SeqCst);
-        now < self.expires_at.swap(-1, Ordering::SeqCst)
+        self.expires_at.store(-1, Ordering::SeqCst);
     }
 
     pub fn finish_poll(&self, now: i64, outcome: PollOutcome) {
@@ -111,8 +110,7 @@ impl ConsumingLease {
         self.polling.store(false, Ordering::SeqCst);
     }
 
-    /// Only a completed poll can change fallback registration.
-    /// A later pending poll must not revoke an existing consuming X11 grab.
+    /// Only a completed poll gives the engine the chord, never one in flight.
     pub fn has_authority(&self, now: i64) -> bool {
         now < self.expires_at.load(Ordering::SeqCst)
     }
@@ -155,23 +153,21 @@ impl FallbackFailure {
 }
 
 /// Fallback arbitration on the main thread is idempotent and re-checks its own
-/// inputs, so the listener posts it only when the configuration revision or the
-/// fallback decision changes, and otherwise once a second.
+/// inputs, so the listener posts it only when the configuration revision
+/// changes, and otherwise once a second.
 #[derive(Default)]
 pub struct ArbitrationPosts {
-    last: Option<(u64, bool, i64)>,
+    last: Option<(u64, i64)>,
 }
 
 impl ArbitrationPosts {
-    pub fn should_post(&mut self, revision: u64, fallback: bool, now: i64) -> bool {
-        if let Some((last_revision, last_fallback, posted)) = self.last {
-            if (last_revision, last_fallback) == (revision, fallback)
-                && now.saturating_sub(posted) < ARBITRATION_REFRESH_MS
-            {
+    pub fn should_post(&mut self, revision: u64, now: i64) -> bool {
+        if let Some((last_revision, posted)) = self.last {
+            if last_revision == revision && now.saturating_sub(posted) < ARBITRATION_REFRESH_MS {
                 return false;
             }
         }
-        self.last = Some((revision, fallback, now));
+        self.last = Some((revision, now));
         true
     }
 }
@@ -742,7 +738,7 @@ mod tests {
         // The engine may still take the chord while the poll is out.
         assert!(lease.suppresses_backend("evdev", 1399));
         lease.finish_poll(1400, PollOutcome::Uncertain);
-        assert!(!lease.has_authority(1400), "the X11 grab comes back");
+        assert!(!lease.has_authority(1400));
         assert!(!lease.suppresses_backend("evdev", 1400));
         // The reconnects that fail after it bring nothing back.
         lease.finish_poll(1900, PollOutcome::Unavailable);
@@ -775,10 +771,9 @@ mod tests {
         lease.begin_poll();
         lease.finish_poll(1000, PollOutcome::Armed);
         assert!(lease.has_authority(1100));
-        assert!(lease.channel_closed(1100), "a lease ended");
+        lease.channel_closed();
         assert!(!lease.has_authority(1100), "the engine disarmed with it");
         assert!(!lease.suppresses_backend("evdev", 1100));
-        assert!(!lease.channel_closed(1150), "none was left to end");
         // The next channel's poll arms the engine again.
         lease.begin_poll();
         lease.finish_poll(1300, PollOutcome::Armed);
@@ -791,31 +786,20 @@ mod tests {
         lease.begin_poll();
         // The channel closes after the engine answered and before the
         // listener counts the reply.
-        assert!(!lease.channel_closed(990));
+        lease.channel_closed();
         lease.finish_poll(1000, PollOutcome::Armed);
         assert!(!lease.has_authority(1000));
         assert!(!lease.is_current(1000));
     }
 
     #[test]
-    fn pending_disarmed_poll_blocks_only_passive_events_not_registration_or_x11() {
+    fn pending_disarmed_poll_blocks_only_passive_events_not_x11() {
         let lease = ConsumingLease::new();
         lease.finish_poll(1000, PollOutcome::Disarmed);
         lease.begin_poll();
         assert!(lease.suppresses_backend("evdev", 1050));
         assert!(!lease.suppresses_backend("global_shortcut", 1050));
         assert!(!lease.has_authority(1050));
-    }
-
-    #[test]
-    fn queued_registration_check_is_not_changed_by_a_later_pending_poll() {
-        let lease = ConsumingLease::new();
-        lease.finish_poll(1000, PollOutcome::Disarmed); // Schedules main-thread sync.
-        assert!(!lease.has_authority(1000));
-        lease.begin_poll(); // Main thread runs during the next round trip.
-        assert!(!lease.has_authority(1050)); // Keep the existing X11 registration.
-        lease.finish_poll(1060, PollOutcome::Armed);
-        assert!(lease.has_authority(1060)); // A real reply still changes authority.
     }
 
     #[test]
@@ -832,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_poll_cannot_renew_expired_registration_authority() {
+    fn pending_poll_cannot_renew_an_expired_lease() {
         let lease = ConsumingLease::new();
         lease.finish_poll(1000, PollOutcome::Armed);
         lease.begin_poll();
@@ -876,17 +860,14 @@ mod tests {
     #[test]
     fn arbitration_posts_only_on_a_change_or_once_a_second() {
         let mut posts = ArbitrationPosts::default();
-        assert!(posts.should_post(1, true, 0), "the first pass posts");
-        assert!(!posts.should_post(1, true, 50));
-        assert!(posts.should_post(1, false, 100), "a decision change posts");
-        assert!(!posts.should_post(1, false, 150));
-        assert!(posts.should_post(1, true, 200), "and so does changing back");
-        assert!(posts.should_post(2, true, 250), "a new revision posts");
-        assert!(!posts.should_post(2, true, 1_249));
+        assert!(posts.should_post(1, 0), "the first pass posts");
+        assert!(!posts.should_post(1, 50));
+        assert!(posts.should_post(2, 250), "a new revision posts");
+        assert!(!posts.should_post(2, 1_249));
         assert!(
-            posts.should_post(2, true, 1_250),
+            posts.should_post(2, 1_250),
             "an unchanged pass retries after 1 s"
         );
-        assert!(!posts.should_post(2, true, 1_300));
+        assert!(!posts.should_post(2, 1_300));
     }
 }

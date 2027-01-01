@@ -342,7 +342,7 @@ impl IbusShortcutService {
                 // request can open a new channel. An ordered engine rejection,
                 // or a request VOCO refused to send, is safe to keep.
                 guard.take();
-                crate::IBUS_SHORTCUT_LEASE.channel_closed(crate::shortcut_monotonic_ms());
+                crate::IBUS_SHORTCUT_LEASE.channel_closed();
                 Err(error)
             }
         }

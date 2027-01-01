@@ -157,7 +157,7 @@ has sixteen cases:
 - **`slow-reader`:** the field starts each paste 250 ms after its keys, as a
   busy app reads the clipboard late. Each paste must still bring its own text,
   so the next copy waits for that read; otherwise it delivers as in `delivery`.
-- **`super-key`:** the shortcut is Super+X, no VOCO input source is active, and
+- **`super-key`:** the shortcut is Super+X, VOCO's input source is active, and
   a stand-in (`fixtures/x11-modifier-grab.py`) keeps the Super key as GNOME's
   window manager does on X11, replaying the keys pressed under it. Super+X
   must still start and stop the dictation through VOCO's own grab, and no `x`

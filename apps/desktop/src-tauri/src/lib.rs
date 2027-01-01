@@ -1960,11 +1960,14 @@ fn refresh_shortcut_config(
 }
 
 /// The global-shortcut plugin grabs keys through X11, where XWayland would see
-/// them only over X11 apps. So it registers only outside Wayland, and only while
-/// no IBus engine consumes the chord; a Wayland chord other than the evdev
-/// presets needs a desktop shortcut for `voco --toggle`.
-fn should_register_shortcut_fallback(session_is_wayland: bool, consuming_context: bool) -> bool {
-    !session_is_wayland && !consuming_context
+/// them only over X11 apps. So it registers only outside Wayland; a Wayland
+/// chord other than the evdev presets needs a desktop shortcut for
+/// `voco --toggle`. It stays registered beside an armed IBus engine: X11 gives
+/// a grabbed chord to VOCO alone, so no press reaches both. With the grab gone,
+/// GNOME's own grab of Super took the focus from the field, which disarms the
+/// engine, and a quick Super+X reached neither and typed an x.
+fn should_register_shortcut_fallback(session_is_wayland: bool) -> bool {
+    !session_is_wayland
 }
 
 /// The failure of a try to register the fallback, at a start, after Retry or
@@ -1981,11 +1984,7 @@ fn schedule_shortcut_arbitration(
     snapshot: &ConfigSnapshot,
     posts: &mut shortcut_arbitration::ArbitrationPosts,
 ) {
-    let fallback = should_register_shortcut_fallback(
-        is_wayland_session(),
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
-    if !posts.should_post(snapshot.revision, fallback, shortcut_monotonic_ms()) {
+    if !posts.should_post(snapshot.revision, shortcut_monotonic_ms()) {
         return;
     }
     let handle = app.clone();
@@ -2000,10 +1999,7 @@ fn schedule_shortcut_arbitration(
         if CONFIG_REVISION.load(Ordering::SeqCst) != revision {
             return;
         }
-        let enable_plugin = should_register_shortcut_fallback(
-            is_wayland_session(),
-            IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-        );
+        let enable_plugin = should_register_shortcut_fallback(is_wayland_session());
         let result = sync_global_shortcut_binding(&handle, &hotkey, enable_plugin);
         if let Some(error) = new_fallback_failure(result) {
             warn!("Could not arbitrate consuming shortcut and global fallback: {error}");
@@ -2011,36 +2007,13 @@ fn schedule_shortcut_arbitration(
     });
 }
 
-/// Closes VOCO's channel to the IBus engine, on the main thread. The engine
-/// disarms the shortcut at once, so the lease ends with the channel and the
-/// fallback follows before anything else runs: with the lease left to run
-/// out, a press while the window loaded again reached only the focused app,
-/// for up to a second. On X11 the grab that comes back takes the chord ahead
-/// of the engine, and the toggle waits for the next renderer like any other.
+/// Closes VOCO's channel to the IBus engine, which disarms the shortcut at
+/// once, so the lease ends with the channel and evdev takes the chord again:
+/// with the lease left to run out, a press while the window loaded again
+/// reached only the focused app, for up to a second.
 fn close_ibus_channel(app: &tauri::AppHandle) {
-    let mut lease_ended = false;
     app.state::<ibus_shortcut::IbusShortcutService>()
-        .shutdown(|| lease_ended = IBUS_SHORTCUT_LEASE.channel_closed(shortcut_monotonic_ms()));
-    // Without a lease the fallback is already where arbitration put it, as at
-    // the first page load, before the tray holds a shortcut to read.
-    if !lease_ended {
-        return;
-    }
-    // As in schedule_shortcut_arbitration: never wait here for a writer. The
-    // listener's next pass, at most 50 ms away, covers a skipped one.
-    let Ok(_guard) = CONFIG_WRITE_LOCK.try_lock() else {
-        return;
-    };
-    let Ok(hotkey) = tray::current_hotkey(app) else {
-        return;
-    };
-    let enable_plugin = should_register_shortcut_fallback(
-        is_wayland_session(),
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
-    if let Err(error) = sync_global_shortcut_binding(app, &hotkey, enable_plugin) {
-        warn!("Could not bring back the global shortcut after closing the IBus channel: {error}");
-    }
+        .shutdown(|| IBUS_SHORTCUT_LEASE.channel_closed());
 }
 
 /// What makes the passes that bring back a shortcut another program let go of,
@@ -2692,10 +2665,7 @@ fn apply_hotkey_runtime_state(app: &tauri::AppHandle, new_hotkey: &str) -> Resul
         ensure_evdev_hotkey_listener(app);
     }
 
-    let enable_plugin = should_register_shortcut_fallback(
-        session_is_wayland,
-        IBUS_SHORTCUT_LEASE.has_authority(shortcut_monotonic_ms()),
-    );
+    let enable_plugin = should_register_shortcut_fallback(session_is_wayland);
     sync_global_shortcut_binding(app, new_hotkey, enable_plugin)?;
 
     USE_EVDEV_HOTKEY.store(use_evdev_hotkey, Ordering::SeqCst);
@@ -3719,11 +3689,10 @@ pub fn run() -> Result<(), String> {
                 let _ = hide_overlay_window(&window);
             }
 
-            // No IBus engine has answered yet, so only the session decides.
             let registered = sync_global_shortcut_binding(
                 &app_handle,
                 &hotkey,
-                should_register_shortcut_fallback(wayland_session, false),
+                should_register_shortcut_fallback(wayland_session),
             );
             if let Some(e) = new_fallback_failure(registered) {
                 warn!("{e}");
@@ -3792,10 +3761,7 @@ pub fn run() -> Result<(), String> {
                 }
                 performance::shutdown();
                 native_capture_commands::shutdown();
-                app.state::<ibus_shortcut::IbusShortcutService>()
-                    .shutdown(|| {
-                        IBUS_SHORTCUT_LEASE.channel_closed(shortcut_monotonic_ms());
-                    });
+                close_ibus_channel(app);
                 cleanup_socket_files();
                 #[cfg(target_os = "linux")]
                 {
@@ -4176,21 +4142,13 @@ mod tests {
     }
 
     #[test]
-    fn consuming_context_releases_global_grab_and_unavailable_context_restores_it() {
-        assert!(should_register_shortcut_fallback(false, false));
-        assert!(!should_register_shortcut_fallback(false, true));
-        assert!(!should_register_shortcut_fallback(true, true));
-        assert!(!should_register_shortcut_fallback(true, false));
-    }
-
-    #[test]
     fn a_shortcut_another_program_let_go_of_comes_back_wherever_voco_grabs_it() {
         for (snap, wayland) in [(false, false), (false, true), (true, false), (true, true)] {
             let passes = shortcut_passes(snap, wayland);
             // Outside the snap the passes also follow the IBus engine.
             assert_eq!(
                 passes.is_some(),
-                !snap || should_register_shortcut_fallback(wayland, false),
+                !snap || should_register_shortcut_fallback(wayland),
                 "snap {snap}, Wayland {wayland}"
             );
         }
@@ -4588,7 +4546,7 @@ mod tests {
         let backends = |wayland, hotkey| {
             (
                 wayland_preset(wayland, hotkey).is_some(),
-                should_register_shortcut_fallback(wayland, false),
+                should_register_shortcut_fallback(wayland),
             )
         };
         assert_eq!(backends(true, "Alt+D"), (true, false));

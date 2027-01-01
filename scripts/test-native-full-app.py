@@ -56,11 +56,12 @@ slow-reader: field A starts each paste 250 ms after its keys, as an app busy wit
 something else reads the clipboard late. Each paste must still bring its own text: the
 next copy, as when Stop's space follows the last words, must wait for that read (#317).
 Otherwise it delivers as in delivery.
-super-key: the shortcut is Super+X, no VOCO input source is active, and a stand-in window
+super-key: the shortcut is Super+X, and a stand-in window
 manager (fixtures/x11-modifier-grab.py) keeps the Super key as Mutter does, replaying the
 keys pressed under it. A replayed key skips grabs on the root window, so VOCO's shortcut
 must also be grabbed on the top-level windows: Super+X must start and stop the dictation,
-and no x may reach the field (#334). The window in front closes while the press that starts
+and no x may reach the field (#334). The VOCO input source is active, and the grab must
+stay beside it. The window in front closes while the press that starts
 it is down, as VOCO's popover does, which ends the grab on it. The press that stops it comes with Shift down, as when
 it lands while VOCO holds Shift for a paste. Otherwise it delivers as in delivery.
 default-microphone: the sound server lists a silent microphone before the fixture's, the
@@ -564,8 +565,7 @@ IBus.init()
 bus = IBus.Bus()
 assert bus.is_connected() and bus.preload_engines(['voco'])
 pump(.3)
-# Without the VOCO input source, VOCO's own X11 grab holds the shortcut.
-assert case in ('super-key', 'layout-change') or bus.set_global_engine('voco')
+assert case == 'layout-change' or bus.set_global_engine('voco')
 window = Gtk.Window(title='VOCO private full application acceptance')
 window.set_default_size(1100, 220)
 box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -1287,9 +1287,9 @@ try:
         assert field.get_text() == other.get_text() == '', 'Text reached a field from the crashed dictation'
         mutations.clear()
         # A press while the window loads again waits for the next renderer. VOCO
-        # closed its channel to the IBus engine when it saw the crash, so the
-        # engine no longer takes the chord and VOCO's own grab must: with that
-        # grab still away, the press reached only the focused field (#318).
+        # closed its channel to the IBus engine when it saw the crash, and its own
+        # grab must take the chord: with that grab away, the press reached only
+        # the focused field (#318).
         note_focus('before-start')
         before = counts()
         crashed = web_processes()

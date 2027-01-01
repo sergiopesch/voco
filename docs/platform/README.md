@@ -264,7 +264,7 @@ in such a layout; Alt+D does. GNOME 48 and later have no such fault.
 | Wayland with Super+X, Alt+D or Alt+Shift+D, no companion | Passive evdev. The focused app also acts on the chord. |
 | Wayland with any other shortcut | A desktop keybinding that runs `voco --toggle`. |
 | X11 | VOCO's key grab, for any shortcut it accepts, on the root window and on each top-level window. It toggles on release, so the paste keys reach the app. The key is the one that types the letter in the keyboard layout you use, or the letter's place on a US keyboard where none of your layouts has it, and VOCO follows when you change layouts. Where another program holds that key with the same modifiers, the shortcut stays on the key it was on until that program lets go. |
-| Any session, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
+| Wayland, VOCO Dictation selected | The IBus engine consumes the chord in eligible fields. |
 
 With passive evdev, few apps act on Super+X, but browsers move the cursor to
 the address bar on Alt+D and terminals delete a word. VOCO notifies "Your
@@ -306,10 +306,11 @@ While the **VOCO Dictation** input source is selected, its engine arms VOCO's
 shortcut for 1 second at a time, renewed while VOCO keeps asking, in a focused
 field that supports preedit, reports a known and current content type, isn't
 for a password, PIN or terminal, and has no private or hidden-text hint. While
-armed, it consumes the chord and tells VOCO to toggle, passive evdev ignores the
-chord, and VOCO releases its X11 grab. When VOCO closes its connection to the
-engine, as when its window loads again, the engine stops taking the chord and
-VOCO's grab comes back at once. The engine never edits text.
+armed, it consumes the chord and tells VOCO to toggle, and passive evdev ignores
+the chord. When VOCO closes its connection to the engine, as when its window
+loads again, the engine stops taking the chord at once. On X11 VOCO's own grab
+takes the chord first, so the input source adds nothing there. The engine never
+edits text.
 
 ### Keyboard access for evdev
 

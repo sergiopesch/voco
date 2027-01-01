@@ -720,7 +720,7 @@ tray or panel stays one.
 | GNOME companion | GNOME 46, 48, 50 or 51 on Wayland with the companion attached | Shell grabs Super+X, Alt+D or Alt+Shift+D at every status and calls `Action('shortcut', '')`. The focused app never sees the chord. |
 | Passive evdev | Wayland with Super+X, Alt+D or Alt+Shift+D | Reads keyboards in `/dev/input` and needs read access to them. A keyboard counts for a preset only when it has that chord's modifier, Shift if it names Shift, and letter; the chord matches with exactly its own modifiers held on any keyboard. The focused app also receives the chord. Evdev gives keys and no layout, so the letters are the keys that type them on a QWERTY keyboard. |
 | X11 grab | X11, any valid shortcut | A key grab on the root window and on each top-level window consumes the chord and toggles on release, so the paste keys reach the app. |
-| IBus engine | The VOCO Dictation input source is selected | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter on a US keyboard. A number pad key is told by its place, whatever it types. |
+| IBus engine | Wayland with the VOCO Dictation input source selected; on X11 the grab takes the chord first | Protocol 6. Consumes the chord in IBus-aware fields and changes no text. On a layout of another script, such as Russian, it takes the key that has the shortcut's letter on a US keyboard. A number pad key is told by its place, whatever it types. |
 | GNOME keyboard shortcut | The snap on GNOME Wayland | VOCO's custom shortcut in GNOME's keyboard shortcuts runs `dbus-send` to `Toggle`, and `voco --toggle` only where that reaches no VOCO that knows the call; GNOME's repeat timing, and what follows a call that could be either, tell a held chord from a press. See [The snap](#the-snap). |
 | `voco --toggle` | Any desktop binding | Connects once to the owner-only socket. The connection itself is the request. A desktop runs it again for each repeat of a held key, so outside the snap `CommandCalls` tells a repeat by what follows: a call within 150 ms of the last is one, and a call within 2 s of the last toggles 150 ms later unless a repeat follows it. A keyboard that repeats every 150 ms or more slowly, or waits 2 s or longer to start, toggles at those repeats. |
 
@@ -738,12 +738,12 @@ by about 2 MB for each long dictation.
 
 The companion holds a 2.5-second lease on the exact configured accelerator and
 renews it about once a second. While the lease is fresh, evdev ignores the
-chord. While the IBus engine holds its 1-second lease, evdev ignores the chord
-and VOCO releases its X11 grab so the engine receives it. The lease ends when
-VOCO closes its channel to the engine, which disarms the engine at once: the
-X11 grab is registered again before the close returns, and evdev takes the
-chord again. A request the engine doesn't answer closes the channel too, and
-the listener then brings the X11 grab back. On Wayland, except for the snap's entry in GNOME's keyboard
+chord. While the IBus engine holds its 1-second lease, evdev ignores it too. The
+lease ends when VOCO closes its channel to the engine, which disarms the engine
+at once, and evdev takes the chord again. A request the engine doesn't answer
+closes the channel too. VOCO's X11 grab stays registered beside an armed engine
+and takes the chord ahead of it, so no press reaches both.
+On Wayland, except for the snap's entry in GNOME's keyboard
 shortcuts, a shortcut other than the three presets needs a desktop binding
 that runs `voco --toggle`.
 
