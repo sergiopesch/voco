@@ -317,7 +317,9 @@ Each chunk the stream delivers goes to `insertion.rs`, one paste at a time:
    back](#a-busy-app-or-none).
    With the GNOME companion attached, VOCO then waits up to 3 seconds
    (`SHELL_WAIT`) while GNOME Shell has the keyboard itself, as it has with a
-   menu, a dialog or the overview open. Then it holds the words back too.
+   menu, a dialog or the overview open. Then it holds the words back too. In an
+   X11 session it asks once more after step 5, when another program has kept the
+   keyboard.
 4. Just before the copy it waits for held modifiers (step 5) and checks that
    the screen isn't locked and the session is still active, and does both again
    just before the keys. It copies the text to

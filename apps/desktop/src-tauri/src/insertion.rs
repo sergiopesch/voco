@@ -627,6 +627,7 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
     let mut modifier_wait_ms = 0;
     let mut menu = false;
     let (keyboard_kept, menu_kept) = (&mut delivery.keyboard_kept, &mut delivery.menu_kept);
+    let shell_kept = &mut delivery.shell_kept;
     let keys_free = || {
         let left = |waited| MODIFIER_RELEASE_TIMEOUT.saturating_sub(Duration::from_millis(waited));
         let mut went_down = false;
@@ -636,6 +637,10 @@ fn paste(text: &str, dictation: Option<&str>) -> Result<InsertionResult, Inserti
         if !wayland {
             modifier_wait_ms +=
                 wait_for_keyboard(left(modifier_wait_ms), x11_keyboard_taken, keyboard_kept);
+            if *keyboard_kept {
+                // A menu of GNOME's can have opened since the look before the copy.
+                wait_for_shell(Duration::ZERO, shell_has_keyboard, shell_kept)?;
+            }
             menu = *keyboard_kept && x11_menu_shows() == Some(true);
             if menu {
                 if *menu_kept {

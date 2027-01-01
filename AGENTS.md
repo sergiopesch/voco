@@ -632,7 +632,9 @@ and the update check. [The snap](#the-snap) lists its rules.
   keyboard isn't modal, and an app's own popup has such a grab and gets the keys.
   The Shell's own text fields, its search, Alt+F2 and the password prompts, take a
   paste as an app's do. VOCO asks before the copy, in X11 sessions too, where the
-  Shell's grab took XTEST's keys, and waits up to 3 s (`wait_for_shell`). Then the
+  Shell's grab took XTEST's keys, and waits up to 3 s (`wait_for_shell`). There it
+  asks again just before the keys when another program has kept the keyboard: the
+  companion types no paste on X11, so nobody else looks at that moment. Then the
   paste is `no-mutation` with `heldBack` `shell`, the notice says to close what is
   open, and every later try looks once until the words can go out. The
   companion answers `modifiers` with `ShellHasKeyboard` then, or, to a VOCO
