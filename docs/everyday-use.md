@@ -100,6 +100,8 @@ clipboard and shows **Dictation copied to clipboard**. The same two rules apply.
 If you copy something else while VOCO waits, your words wait until you stop.
 Until you paste them they are only on the clipboard, so copying something else
 after you stop, or dictating again, replaces them, even if the app was only busy.
+Quitting VOCO leaves them there, but if VOCO crashes on KDE Plasma, Sway,
+Hyprland or a similar desktop, they may be gone.
 
 With a clipboard manager running, and on a few less common Wayland desktops,
 VOCO often can't tell whether an app took a phrase. It may then go on typing and

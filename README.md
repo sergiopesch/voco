@@ -135,8 +135,8 @@ tested.
   **Install update**, when you choose it, downloads a newer release from
   GitHub, and VOCO installs it only after its signature and checksum verify
   and you enter your password. The snap has no network access at all.
-- Each phrase passes through the clipboard, and the last one stays there.
-  Clipboard managers may keep a copy.
+- Each phrase passes through the clipboard, and the last one stays there, also
+  after you quit VOCO. Clipboard managers may keep a copy.
 - While you dictate, VOCO keeps a private copy of the text so it can recover it
   after a crash. It deletes that copy when the dictation ends normally.
 - Diagnostic logs are off unless you turn them on.
