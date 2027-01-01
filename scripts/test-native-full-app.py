@@ -41,7 +41,9 @@ while a dictation runs, as one did on CI. VOCO must load its window again: a new
 process starts, a second renderer reports ready, the tray returns to Ready and one
 notification says the dictation was interrupted. The web process then dies again, and
 the shortcut is pressed while the window loads: that toggle must wait for the third
-renderer and start a dictation, which delivers as in delivery.
+renderer and start a dictation, which delivers as in delivery. At last the web process dies
+at rest and again during a dictation of nothing, in which the hidden window got the
+keyboard: VOCO leaves the window closed then, and must give the keyboard back.
 modifier-hold: Alt is held from the start of speech until VOCO has requested a paste, then
 0.3 s more, as when someone starts the shortcut. That paste must wait for the release:
 Shift+Insert sent under a held Alt would turn the shortcut into Alt+Shift+D (#193).
@@ -1248,6 +1250,25 @@ try:
     assert tray_state['openEnabled'], 'The tray has no enabled Open VOCO item after dictation'
     tray_click('Open VOCO')
     check_ready_popover('a pasted dictation')
+    if case == 'web-process':
+        # The third reload in five minutes is the last. No renderer reports the end of the dictation
+        # that the next crash ends, and VOCO's window kept the keyboard it got during it (tray.rs).
+        os.kill(web_processes()[0], signal.SIGKILL)
+        wait_for(lambda: counts()['frontend_hotkey_handler_ready'] > 3, 'a new renderer after the third crash', timeout=30)
+        wait_for(lambda: not popover_shown(), 'the reloaded window to hide', timeout=5)
+        hidden_window = max(app_windows('--onlyvisible'), key=lambda w: w['width'] * w['height'])['window']
+        def hidden_window_has_keyboard():
+            return subprocess.run(['xdotool', 'getwindowfocus'], capture_output=True, text=True).stdout.strip() == hidden_window
+        before = counts()
+        subprocess.run([str(root / 'voco'), '--toggle'], check=True, timeout=5)
+        wait_for(lambda: counts()['recording_state_active'] > before['recording_state_active'], 'a dictation of nothing to start')
+        subprocess.run(['xdotool', 'windowfocus', hidden_window], check=True)
+        pump(1)
+        assert hidden_window_has_keyboard(), 'VOCO unmapped its window while it dictated'
+        os.kill(web_processes()[0], signal.SIGKILL)
+        wait_for(lambda: any(label.startswith('VOCO — Stopped working') for label in tray_menus()), 'VOCO to leave its window closed', timeout=15)
+        wait_for(lambda: not hidden_window_has_keyboard(), 'the closed window to give back the keyboard it got during a dictation', timeout=5)
+        assert counts()['web_process_reloaded'] == 3, 'VOCO loaded its window again after three reloads in five minutes'
     passed = True
 except Exception as error:
     failure = '%s: %s' % (type(error).__name__, error)
@@ -1285,7 +1306,7 @@ finally:
                     "VOCO's XTEST Shift+Insert into the focused GTK entry", 'one atomic private-X11 %s Stop gesture' % SHORTCUT['name'],
                     'no IBus text mutation', 'private X11 without a window manager']
         if case == 'web-process':
-            boundary.insert(1, 'a WebKit web process killed mid-dictation and again while idle, loaded again each time, with the shortcut pressed during the second load')
+            boundary.insert(1, 'a WebKit web process killed mid-dictation and again while idle, loaded again each time, with the shortcut pressed during the second load, then twice more, until VOCO left its window closed')
     report = dict(passed=passed, failure=failure, expectedOutcome=LAUNCH.get(case, 'pasted-into-focused-field'), case=case,
                   buildRole=os.environ.get('VOCO_NATIVE_BUILD_ROLE', 'preflight'),
                   callbackTraceInstrumented=os.environ.get('VOCO_NATIVE_TRACE') == '1', expectedWords=[] if case in LAUNCH else expected,

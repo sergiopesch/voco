@@ -781,11 +781,18 @@ fn replace_runtime_session(
     let mut tray_state = state
         .lock()
         .map_err(|_| "Failed to lock tray state".to_string())?;
+    #[cfg(target_os = "linux")]
+    let was_dictating = dictation_is_active(tray_state.runtime.dictation_status);
     let epoch = replace(&mut tray_state.runtime);
     // A shortcut lease proven for the previous renderer never carries over.
     #[cfg(target_os = "linux")]
     crate::panel::clear_shortcut();
     drop(tray_state);
+    // A dictation the last renderer left running ends here: it reports nothing.
+    #[cfg(target_os = "linux")]
+    if was_dictating {
+        crate::window_focus::dictation_ended(app);
+    }
     crate::follow_shifted_shortcut(app);
     refresh_tray(app);
     Ok(epoch)
