@@ -447,7 +447,32 @@ def held_key():
     check("a held shortcut starts one dictation, Super let go late loses no words", live and wer(CLIPS[SHORT[0]]["reference"], got) <= .34 and "[2~" not in got, f"live={live} got={got!r}"); close_terminal()
 
 
-def busy_stops(toggle=None, n=14):
+def keys_down():
+    """The keys the X server holds down, which outlive the program that pressed them."""
+    return me("""python3 -c 'import ctypes as c; x=c.CDLL("libX11.so.6"); x.XOpenDisplay.restype=c.c_void_p; x.XQueryKeymap.argtypes=[c.c_void_p,c.c_char_p]; b=c.create_string_buffer(32); x.XQueryKeymap(x.XOpenDisplay(None),b); print([i for i in range(256) if b.raw[i//8]>>(i%8)&1])'""")[1].strip()
+
+
+def num_lock_stops():
+    """GNOME's X11 sessions swallow a shortcut whose Super goes down under VOCO's Shift while Num Lock is on."""
+    if SESSION != "x11": return
+    q.chord("num_lock"); time.sleep(.5); busy_stops(n=20, name="with Num Lock on, a stop is never lost while words go out"); q.chord("num_lock"); time.sleep(.5)
+
+
+def killed_pastes():
+    """VOCO asked to stop, or killed, at any moment of a dictation: no key of its own stays down."""
+    if SESSION != "x11": return
+    if not open_terminal(): return
+    bad = []
+    for i in range(10):
+        signal = ("TERM", "KILL")[i % 2]; KEY(); time.sleep(.8); p = play(REPO / "tests/fixtures/speech" / CLIPS[LONGER[0]]["file"]); time.sleep(3 + i * .37)
+        me(f"pkill -{signal} -x voco"); time.sleep(1.5); left = keys_down(); p.wait(); start_voco(40); time.sleep(4); after = keys_down(); q.chord("esc"); time.sleep(.5)
+        if (signal == "TERM" and left != "[]") or after != "[]": bad.append((i, signal, left, after))
+    check("no key stays down after VOCO is stopped or killed in a dictation", not bad, f"{10 - len(bad)} of 10; (moment, signal, keys left, keys after the next start): {bad}")
+    before = terminal_text(); q.key("y", True); time.sleep(.05); q.key("y", False); time.sleep(.5); got = terminal_text()[len(before):]
+    check("the keyboard types small letters after that", got == "y", repr(got)); close_terminal()
+
+
+def busy_stops(toggle=None, n=14, name="a stop is never lost while words go out"):
     """Stops at every moment of the second in which the last words go out, when VOCO holds its own Shift."""
     toggle = toggle or KEY
     if not open_terminal(): return
@@ -460,7 +485,7 @@ def busy_stops(toggle=None, n=14):
         got = settle(terminal_text, before)[len(before):]
         if not live or still or "x" in got.lower() or wer(CLIPS[SHORT[0]]["reference"], got) > .34: bad.append((i, live, still, got))
         time.sleep(.6)
-    check("a stop is never lost while words go out", not bad, f"{n - len(bad)} of {n}; (moment, started, still recording, text): {bad}"); close_terminal()
+    check(name, not bad, f"{n - len(bad)} of {n}; (moment, started, still recording, text): {bad}"); close_terminal()
 
 
 def summary():
@@ -1030,7 +1055,7 @@ def capslock():
 
 
 SCENARIOS = dict(capslock=capslock, hammer=hammer, marathon=marathon, chaos=chaos, audio=audio, away=away, load=load, config=config, idle=idle, layout=layout, apps=apps, reinstall=reinstall, suspend=suspend, focus=focus, access=access, fixes=fixes,
-    held=lambda: held_key(), stops=lambda: busy_stops())
+    held=lambda: held_key(), stops=lambda: (busy_stops(), num_lock_stops(), killed_pastes()))
 
 
 def journey():
