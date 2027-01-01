@@ -11,6 +11,7 @@ export interface NativeCaptureReceipt {
   corkAcknowledged: boolean; barrierAcknowledged: boolean; limitReached: boolean;
   acknowledgedSequence: number; health: { healthy: boolean; reason: string | null };
 }
+const NO_MORE_AUDIO = "Native microphone stopped delivering audio";
 interface BeginReply extends NativeCaptureIdentity {
   source: NativeCaptureSource & { objectSerial: string }; format: "s16le"; sampleRate: 44100; channels: 2;
   channelMap: ["front-left", "front-right"]; frameBytes: 4; maxFrames: typeof MAX_FRAMES;
@@ -182,13 +183,18 @@ export async function beginNativeCapture(options: {
     failure = error instanceof Error ? error.message : String(error);
     options.onInterrupted(failure);
   }
+  /** The recorder counts how much audio is missing, whatever the reason. Where
+   * none came at all lately, no busy computer lost it: the microphone stopped. */
+  function stalled(reason: string | null, blocks: number) {
+    return reason === "capture-duration-deficit" && !blocks && performance.now() - lastSampleAt >= 500 ? NO_MORE_AUDIO : reason;
+  }
   async function drain(budgetMs = timeoutMs): Promise<NativeCaptureReceipt> {
     const requestedAck = sequence, heard = sequence !== metered;
     metered = sequence;
     const batch = parseNativeBatch(await bounded(api.drain({ ...identity, ackThroughSequence: requestedAck }, heard), budgetMs), identity);
     if (batch.receipt.acknowledgedSequence > requestedAck) throw new Error("Native capture acknowledged unretained audio");
     if (cancelled()) throw new Error("Native capture cancelled");
-    if (!batch.receipt.health.healthy) interrupt(batch.receipt.health.reason ?? "Native microphone capture interrupted");
+    if (!batch.receipt.health.healthy) interrupt(stalled(batch.receipt.health.reason, batch.blocks.length) ?? "Native microphone capture interrupted");
     for (const b of batch.blocks) {
       const bytes = batch.pcm.slice(b.byteOffset, b.byteOffset + b.byteLength);
       if (b.sequence <= sequence) {
@@ -202,7 +208,7 @@ export async function beginNativeCapture(options: {
       sequence = b.sequence; frames += b.frames; remembered.set(sequence, { start: b.frameStart, bytes });
       if (remembered.size > 8) remembered.delete(remembered.keys().next().value!);
     }
-    if (phase !== "stopping" && performance.now() - lastSampleAt >= 5000) interrupt("Native microphone stopped delivering audio");
+    if (phase !== "stopping" && performance.now() - lastSampleAt >= 5000) interrupt(NO_MORE_AUDIO);
     if (batch.receipt.limitReached && phase !== "stopping") options.onLimit();
     return batch.receipt;
   }

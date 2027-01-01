@@ -1172,12 +1172,22 @@ and the update check. [The snap](#the-snap) lists its rules.
   copied, or kept in Review, as above. Words recognition revised are the
   exception: they stay untyped and uncopied. An answer that arrives after the
   failure adds no words.
-- A failed microphone ends the dictation without a Stop, and the words it hadn't
-  typed are dropped, as a rule the last letter. But words that wait for an app
-  (`DictationStream.waiting`), to take the last paste, to get the keyboard back
-  from GNOME Shell or, on X11, to have it at all, can be the whole dictation, and
-  VOCO said that a Stop copies them, so they are copied, or kept in Review, as at
-  Stop.
+- A failed microphone, or a Stop whose tail nothing confirms, ends the dictation
+  as a Stop does, but VOCO types nothing more (`DictationStream.stopTyping`):
+  the microphone also goes as another login or a text console comes to the
+  front, and keys sent then could land there. What came before is recognized to
+  its end and copied, or kept in Review, and only then is the failure reported.
+  Where recognizing it takes more than half a second, as while the speech model
+  loads, VOCO reports the failure first and says that the words follow, or the
+  person goes on talking to a microphone that is gone. Silence alone is not
+  waited for.
+  The sound server drops audio without a mark, so after `capture-duration-deficit`
+  or `computer-slept` those words can have a gap inside them, for which the
+  report says that some may be missing.
+  logind takes the sound card in the same moment as the screen, and VOCO hears
+  of the two in either order, so where the lock came first, or within half a
+  second after (`lostWithScreen`), the lock ended the dictation and VOCO says
+  that instead. The voice test and Say it drop what such a failure ended.
 - When a desktop dictation's whole final text went out, with no cancel or
   failed or uncertain paste, and it ends a sentence (`endsSentence`: . ? ! or …,
   perhaps before closing quotes or brackets), Stop pastes one space on its own
@@ -2059,9 +2069,11 @@ and the update check. [The snap](#the-snap) lists its rules.
   dictation under way lost every word from the update to the person's Stop. So
   each failed paste asks whether the snap was updated, and the first that was
   ends the dictation (`updated`): VOCO closes the microphone, keeps the whole
-  text in Review without trying the clipboard, and says so once. Never keep the
-  journal in a revision's own folder: there nothing more could be saved, and the
-  text of a finished dictation stayed until snapd removed the revision. A start
+  text in Review without trying the clipboard, and says so once. Once a
+  microphone has failed no paste goes out to ask, so the end of the dictation
+  asks (`getDesktopPasteStatus`), and VOCO says only that it was updated. Never
+  keep the journal in a revision's own folder: there nothing more could be saved,
+  and the text of a finished dictation stayed until snapd removed the revision. A start
   takes over what an earlier VOCO left there (`Journal::adopt`). The snap's log
   names why a paste failed, once for each dictation and reason.
 - A clean exit of the snap, Quit VOCO included, ends the xclip helpers it left

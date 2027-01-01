@@ -1220,8 +1220,8 @@ try:
         until(lambda: counts()['dictation_interrupted'] > 0, 'VOCO to end the dictation without a microphone', timeout=10)
         until(lambda: counts()['dictation_desktop_remainder_copied'] > 0, 'the words to be copied', timeout=10)
         copied = ''.join(words(subprocess.run(['xclip', '-o', '-selection', 'clipboard'], capture_output=True, text=True, timeout=3).stdout))
-        # The last word can still miss its end, which only a Stop brings.
-        assert ''.join(expected).startswith(copied) and len(copied) >= len(''.join(expected[:-1])), 'The words that waited as the microphone went away were not copied: %r' % copied
+        # All of it, with the last word's end: the recognizer finishes what it got, as at a Stop.
+        assert copied == ''.join(expected), 'The words that waited as the microphone went away were not copied: %r' % copied
         give_keyboard(window_id)
         pump(1)
         assert words(field.get_text()) == expected * 4, 'Words arrived after the dictation had ended: %r' % field.get_text()
