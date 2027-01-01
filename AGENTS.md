@@ -830,7 +830,8 @@ and the update check. [The snap](#the-snap) lists its rules.
   for the renderer is dropped, and the change to locked stops a running one
   and cancels one still starting where it stands, even before the renderer
   shows "starting", so no typing session or microphone opens behind the lock,
-  the voice test's and Say it's included.
+  the voice test's and Say it's included. It also closes the microphone that
+  Settings' microphone test holds open (`soundCheckStops`), in every package.
   A Stop of the person's own asked of a start in flight is queued and runs the
   moment the microphone is live. An origin that isn't active is behind a
   greeter, as light-locker's lock leaves it without setting the hint, behind
@@ -934,9 +935,10 @@ and the update check. [The snap](#the-snap) lists its rules.
   starts, signals or reads anything else of one. One look takes about 2 ms
   where some 470 processes run,
   so VOCO looks only when the answer is needed: once a second while a
-  dictation runs or starts (`watch_lockers`, a thread that ends with the
-  dictation), for each shortcut, and before a paste's copy and its keys, where
-  a look younger than 100 ms answers again. While a dictation is watched the
+  dictation runs or starts or Settings' microphone test is open, which the
+  renderer's status says (`watch_lockers`, a thread that ends with them), for
+  each shortcut, and before a paste's copy and its keys, where a look younger
+  than 100 ms answers again. While a dictation is watched the
   locker's process is one of `Lockers`, so its start stops the dictation as
   any lock does, at the next look: about a second, during which the
   microphone stays open, or at the next paste, which types nothing. Only a
@@ -1698,14 +1700,14 @@ and the update check. [The snap](#the-snap) lists its rules.
   connected, both checks reject (`no-mutation`), on X11 as on Wayland, and
   Start is refused with the `snap connect` remedy. The voice test, Say it and
   the Settings microphone test open no microphone then either
-  (`confinement::recording_access`), since no lock could close it; with the
-  permission, a lock closes the microphone test too. AppArmor logs each read it
-  refuses, so the read each second stops at a refusal, and VOCO asks `snapctl`
-  every ten seconds, and at each check, whether the plug is back. A refusal
-  during a dictation stops it as a lock does and names the permission: from
-  then on no lock could stop it. In a snap that started without the plug, the
-  lock watch binds within about a second of logind answering it, and doesn't
-  wait out its up to 30 s, since a recording may start from then on. Where
+  (`confinement::recording_access`), since no lock could close it. AppArmor logs
+  each read it refuses, so the read each second stops at a refusal, and VOCO
+  asks `snapctl` every ten seconds, and at each check, whether the plug is
+  back. A refusal during a dictation stops it as a lock does and names the
+  permission: from then on no lock could stop it. In a snap that started
+  without the plug, the lock watch binds within about a second of logind
+  answering it, and doesn't wait out its up to 30 s, since a recording may
+  start from then on. Where
   logind answers and VOCO's window is in no login it knows, as on a VNC desktop,
   the tries stay up to 30 s apart, as everywhere else.
 - Its config, journal and logs live in `$SNAP_USER_DATA`. It never reads a

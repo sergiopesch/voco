@@ -133,10 +133,11 @@ Wayland. These checks do not lock the session: a switch after the last check
 can still redirect the keys. VOCO also follows the screen lock that logind
 reports for that session: while the screen is locked it sends no keys, neither
 its shortcut nor the Chromium extension starts a dictation, and locking the
-screen stops one. A session
-that logind reports as no longer active counts as locked in the same way, on
-X11 as on Wayland: after a switch to another user or a text console, and
-behind the greeter that light-locker shows as its lock screen. A VOCO that runs
+screen stops one. It closes the microphone of the voice test, Say it and the
+microphone test too. A session that logind reports as no longer active counts as
+locked in the same way, on X11 as on Wayland: after a switch to another user or
+a text console, and behind the greeter that light-locker shows as its lock
+screen. A VOCO that runs
 outside the session its window is in, as one started over SSH with the
 desktop's `DISPLAY` does, finds that session by its display: by the X server or
 compositor behind it, or by the display's name in logind. If neither tells,
@@ -179,11 +180,11 @@ to and the user it runs as, so another person's locker on the same computer
 doesn't count, and one that a system service starts as you, as some sleep
 hooks do, does. It reads
 nothing else of any process and never starts or signals one. It looks once a
-second while a dictation runs or starts, when the shortcut is pressed and
-before each paste, and not while it is idle. A dictation therefore stops
-about a second after the lock, and the microphone is open until then. A
-paste that falls in that time types nothing: it looks again before its keys,
-unless it looked in the tenth of a second before, so at most one paste can
+second while a dictation runs or starts or **Test microphone** is open, when the
+shortcut is pressed and before each paste, and not while it is idle. A dictation
+therefore stops about a second after the lock, and the microphone is open until
+then. A paste that falls in that time types nothing: it looks again before its
+keys, unless it looked in the tenth of a second before, so at most one paste can
 still reach a locker that takes the keyboard that fast. Any program of yours can run under
 one of those names, and one that did could only stop VOCO from typing. The
 snap's confinement lets it read no other program's process.

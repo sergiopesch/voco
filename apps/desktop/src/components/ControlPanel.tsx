@@ -74,6 +74,8 @@ interface ControlPanelProps {
   closeRequestId?: number;
   /** Goes up when the microphone test must close its microphone. */
   soundCheckStops?: number;
+  /** Says when the microphone test starts and stops holding its microphone. */
+  onSoundCheckChange?: (open: boolean) => void;
   requestedSection: PanelSection;
   requestedSectionRequestId: number;
   selectedDeviceId: string | null;
@@ -199,6 +201,7 @@ export function ControlPanel({
   onShortcutCaptureChange,
   closeRequestId = 0,
   soundCheckStops = 0,
+  onSoundCheckChange,
   requestedSection,
   requestedSectionRequestId,
   selectedDeviceId,
@@ -305,6 +308,7 @@ export function ControlPanel({
   const spellingNotice = isPopover && config.onboardingCompleted && (config.englishSpelling === null || spellingAnswer !== null);
   const hotkeyDirty = hotkeyDraft !== config.hotkey;
   const dictationBusy = isDictationActive(dictationStatus);
+  const soundCheckOpen = shouldOpenMicrophonePreview(surface, activeSection, dictationBusy) && !nativePreviewDisabled;
   // The live level goes straight to the meter; a state update per animation
   // frame would re-render the whole panel.
   const meterFillRef = useRef<HTMLDivElement>(null);
@@ -441,6 +445,11 @@ export function ControlPanel({
   useEffect(() => { setActiveSection((section) => section === "Audio" ? "General" : section); }, [soundCheckStops]);
 
   useEffect(() => {
+    onSoundCheckChange?.(soundCheckOpen);
+    return () => onSoundCheckChange?.(false);
+  }, [soundCheckOpen, onSoundCheckChange]);
+
+  useEffect(() => {
     if (surface === "settings") {
       setActiveSection(requestedSection);
     }
@@ -490,8 +499,7 @@ export function ControlPanel({
   }, [isOnboarding, spellingConfirmed]);
 
   useEffect(() => {
-    const shouldPreview = shouldOpenMicrophonePreview(surface, activeSection, dictationBusy);
-    if (!shouldPreview || nativePreviewDisabled) {
+    if (!soundCheckOpen) {
       setPreviewLevel(0);
       setPreviewError(null);
       return;
@@ -579,7 +587,7 @@ export function ControlPanel({
       cancelled = true;
       releasePreview();
     };
-  }, [activeSection, dictationBusy, selectedDeviceId, surface, microphoneRetryRevision, nativePreviewDisabled, setPreviewLevel]);
+  }, [soundCheckOpen, selectedDeviceId, microphoneRetryRevision, setPreviewLevel]);
 
   async function savePatch(
     patch: ConfigPatch,

@@ -180,6 +180,7 @@ export interface RuntimeStatusSnapshot {
   nativeMicrophoneReady?: boolean | null;
   dictationStatus: DictationStatus;
   dictationSessionId?: number;
+  soundCheckOpen: boolean;
   cursorDelivery: CursorDeliveryState;
   cursorRequired: boolean;
   cursorSetupState: CursorSetupState;

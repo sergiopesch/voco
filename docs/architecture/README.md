@@ -464,9 +464,10 @@ screensaver that starts after VOCO. One that leaves the bus reads as not
 active. The lockers that tell nobody, such as swaylock and i3lock, run only
 while they lock, so the `.deb` and RPM know them by their process:
 `locker_processes.rs` reads `/proc` for a process of this login with one of
-their names, once a second while a dictation runs or starts, for each shortcut
-and before a paste's copy and keys, where a look younger than 100 ms answers
-again. The screen counts as locked while any of these says so, and
+their names, once a second while a dictation runs or starts or Settings'
+microphone test is open (`soundCheckOpen` in the renderer's status), for each
+shortcut and before a paste's copy and keys, where a look younger than 100 ms
+answers again. The screen counts as locked while any of these says so, and
 only the change from none of them to one stops a dictation. logind's request
 to lock the session, its `Lock` signal, stops a dictation too, as an event
 that locks nothing afterwards. A locker that is none of these is one VOCO
@@ -478,6 +479,8 @@ clipboard as after any Stop. A dictation that was still starting is cancelled
 where it stands, before its typing session and its microphone open. The voice
 test and Say it end the same way, with a notification only where the stop brings
 a reason of its own (`stop_detail`), since no locked screen explains that one.
+The microphone test in Settings closes its microphone at the same event, and its
+page shows **Test microphone** again.
 
 `virtual_keyboard.rs` keeps one uinput keyboard per process, "VOCO virtual
 keyboard", with only Shift and Insert. VOCO creates it at startup in a Wayland
@@ -1090,8 +1093,7 @@ microphones once, through its own PipeWire connection, so there a plug
 connected after VOCO started needs a restart. Its remedy says to quit and reopen VOCO after `snap connect`, and a
 plug connected since startup is refused with "Quit VOCO and open it again" until
 VOCO restarts. The microphone test and the access retry, which Settings offers
-where the window records, ask `recording_access` before they open a microphone,
-and in the snap a lock also closes the one the test holds open for its level.
+where the window records, ask `recording_access` before they open a microphone.
 
 snapd can update the snap under a running VOCO. The snap's AppArmor profile
 allows changes only in the folder of the revision it was loaded for, so the old

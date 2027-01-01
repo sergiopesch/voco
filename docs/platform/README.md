@@ -327,8 +327,8 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
   still redirect keys. A user signed in only
   remotely has no access to `/dev/uinput`.
 - While the screen is locked, VOCO sends no keys and its shortcut doesn't start
-  dictation, and locking the screen stops a dictation. VOCO knows about the lock
-  in these ways:
+  dictation, and locking the screen stops a dictation and closes the microphone
+  of **Test microphone**. VOCO knows about the lock in these ways:
   - GNOME and KDE Plasma report it to logind.
   - A desktop session that is no longer the one in front counts as locked:
     after a switch to another user or a text console, and behind the greeter
@@ -340,10 +340,10 @@ shortcut other than the three presets, which VOCO doesn't watch, and bind it to
     RPM know them by their running program: swaylock, hyprlock, gtklock and
     waylock on Wayland, i3lock, slock, xsecurelock, xtrlock and xlock on X11,
     physlock on the console, and xscreensaver 6 while it blanks or locks.
-    VOCO looks for them once a second while it dictates, when you press the
-    shortcut and before it types: a dictation stops about a second
-    after the lock, with the microphone open until then, and from a tenth of a second
-    after the locker started VOCO types nothing.
+    VOCO looks for them once a second while it dictates or **Test microphone**
+    is open, when you press the shortcut and before it types: a dictation stops
+    about a second after the lock, with the microphone open until then, and from
+    a tenth of a second after the locker started VOCO types nothing.
   - The `.deb` and RPM also stop a dictation when logind asks the session to
     lock, as `loginctl lock-session` and idle tools such as swayidle, hypridle
     and xss-lock do, whichever locker they start.

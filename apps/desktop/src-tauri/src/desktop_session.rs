@@ -758,13 +758,14 @@ fn follow_login(on_lock: OnLock, on_ask: OnAsk) {
     }
 }
 
-/// Look for a locker's process once a second for as long as `dictating`
-/// says a dictation runs or starts, on a thread of its own: the lockers in
-/// `locker_processes::LOCKERS` tell nobody that they lock. One that appears
-/// joins the set and stops the dictation as any locker does. Called whenever
-/// the renderer reports a dictation; one thread looks at a time, and none
-/// while VOCO is idle. A strict snap can't read another program's process.
-pub fn watch_lockers(dictating: impl Fn() -> bool + Send + 'static) {
+/// Look for a locker's process once a second for as long as `listening` says
+/// a dictation runs or starts, or Settings' microphone test is open, on a
+/// thread of its own: the lockers in `locker_processes::LOCKERS` tell nobody
+/// that they lock. One that appears joins the set and ends either as any
+/// locker does. Called whenever the renderer reports one of them; one thread
+/// looks at a time, and none while VOCO is idle. A strict snap can't read
+/// another program's process.
+pub fn watch_lockers(listening: impl Fn() -> bool + Send + 'static) {
     if crate::confinement::is_snap() {
         return;
     }
@@ -775,21 +776,21 @@ pub fn watch_lockers(dictating: impl Fn() -> bool + Send + 'static) {
         return;
     }
     std::thread::spawn(move || loop {
-        while dictating() {
+        while listening() {
             locker_process();
             std::thread::sleep(LOCK_POLL);
         }
         {
-            // No dictation is left to stop, and nothing looks from here on:
+            // Nothing is left to stop, and nothing looks from here on:
             // a locker that ended unseen would otherwise stay in the set and
             // keep a later lock from stopping the next dictation.
             let _looks = LOOKS.lock().unwrap_or_else(|error| error.into_inner());
             LOCKED.note(Locker::Process, false, &|_| {});
             LOOKING.store(false, Ordering::SeqCst);
         }
-        // A dictation that began as this one ended is watched by this thread,
-        // unless its own report started another.
-        if !dictating()
+        // What began as this one ended is watched by this thread, unless its
+        // own report started another.
+        if !listening()
             || LOOKING
                 .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
                 .is_err()

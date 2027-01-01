@@ -147,7 +147,8 @@ VOCO uses your system's default microphone unless you choose another on the
 - **X11 with PulseAudio itself:** VOCO's window records there, and Settings
   shows **Input device** instead. Until you choose, VOCO records from your
   system's default input, as long as the list offers it; virtual inputs
-  aren't offered. **Test microphone** opens a sound check with a live level.
+  aren't offered. **Test microphone** opens a sound check with a live level,
+  which closes when the screen locks.
   If the chosen microphone is missing, VOCO uses the system default and shows
   **Microphone changed**.
 

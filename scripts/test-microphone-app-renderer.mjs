@@ -254,24 +254,32 @@ try {
         case: 'enumeration-after-unmount',
         passed: true
     });
-    // The snap's lock ends the test as Test microphone began it. While VOCO
-    // can't see the lock, no other test opens a microphone.
-    await load(false, 'normal', '?store=1');
-    await page.waitForFunction(() => window.tracks.at(-1)?.readyState === 'live');
-    const opened = await page.evaluate(() => {
-        window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } });
-        return window.tracks.length;
-    });
-    await page.waitForFunction(() => window.tracks.every(track => track.readyState === 'ended'), null, {timeout: 2000});
-    const unseen = "The VOCO snap can't see whether the screen is locked, so it opens no microphone.";
-    await page.evaluate(detail => { window.nativeHandlers.recordingAccess = () => ({ allowed: false, detail }); }, unseen);
-    await page.getByRole('button', { name: 'Test microphone', exact: true }).click();
-    await page.getByText(unseen, { exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => window.tracks.length), opened);
-    results.push({
-        case: 'the-snaps-sound-check-ends-at-the-lock',
-        passed: true
-    });
+    // The lock ends the test as Test microphone began it, in the .deb and RPM as
+    // in the snap. VOCO's status says that the test is open, since the lockers
+    // that tell nobody are looked for only then.
+    for (const [install, query] of [['package', ''], ['snap', '?store=1']]) {
+        await load(false, 'normal', query);
+        await page.waitForFunction(() => window.tracks.at(-1)?.readyState === 'live');
+        const reported = open => page.waitForFunction(open =>
+            window.calls.filter(call => call[0] === 'syncRuntimeStatus').at(-1)?.[1].soundCheckOpen === open, open, {timeout: 2000});
+        await reported(true);
+        const opened = await page.evaluate(() => {
+            window.listeners['voco:toggle-dictation']({ payload: { triggerId: 'session:locked', action: 'stop' } });
+            return window.tracks.length;
+        });
+        await page.waitForFunction(() => window.tracks.every(track => track.readyState === 'ended'), null, {timeout: 2000});
+        await reported(false);
+        // While no lock could close it, no other test opens a microphone.
+        const refused = "VOCO can't see whether the screen is locked, so it opens no microphone.";
+        await page.evaluate(detail => { window.nativeHandlers.recordingAccess = () => ({ allowed: false, detail }); }, refused);
+        await page.getByRole('button', { name: 'Test microphone', exact: true }).click();
+        await page.getByText(refused, { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => window.tracks.length), opened);
+        results.push({
+            case: 'the-sound-check-ends-at-the-lock-' + install,
+            passed: true
+        });
+    }
     // The actual ControlPanel owns the preview stream. Retry first probes and closes
     // that probe, then a successful current result must open exactly one preview.
     await load(true);

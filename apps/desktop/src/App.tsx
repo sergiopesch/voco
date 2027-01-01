@@ -278,6 +278,7 @@ export function App() {
   }>({ section: "General", id: 0 });
   const [closeRequestId, setCloseRequestId] = useState(0);
   const [soundCheckStops, setSoundCheckStops] = useState(0);
+  const [soundCheckOpen, setSoundCheckOpen] = useState(false);
   const draftsDirtyRef = useRef(false);
   const shortcutCaptureRef = useRef(false);
   const shortcutCaptureReleasedAtRef = useRef(Number.NEGATIVE_INFINITY);
@@ -384,8 +385,8 @@ export function App() {
           stopSession !== `${runtimeStatusEpoch}:${dictationSessionId}`) return false;
       return toggle(triggerId, action, dictationSessionId);
     }
-    // In the snap the lock ends the sound check as it ends a recording.
-    if (triggerId === "session:locked" && updatesByStore) setSoundCheckStops((stops) => stops + 1);
+    // The lock ends the sound check as it ends a recording.
+    if (triggerId === "session:locked") setSoundCheckStops((stops) => stops + 1);
     const rejectBrowserStart = () => {
       if (action === "start" && isBrowserTrigger(triggerId)) {
         void releaseBrowserRecording(triggerId).catch(() => {});
@@ -505,7 +506,7 @@ export function App() {
     if (triggerId === "typing:closed" && stopped) typingClosedAtRef.current = performance.now();
     if (triggerId === "session:locked" && (stopped || endedAtLock)) await sayStopped();
     return true;
-  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle, updatesByStore]);
+  }, [dictationInProgress, dictationSessionId, dismissInteractiveSurface, nativeMicrophone.ensureDefault, runtimeStatusEpoch, setError, toggle]);
   const handleStartTest = useCallback(async () => {
     const state = useStore.getState();
     if (startRequestRef.current || isDictationActive(state.status) || state.surface !== "onboarding") return;
@@ -1019,6 +1020,7 @@ export function App() {
       nativeMicrophoneReady,
       dictationStatus: status,
       dictationSessionId,
+      soundCheckOpen,
       cursorDelivery: cursorDeliveryState,
       cursorRequired,
       cursorSetupState,
@@ -1036,6 +1038,7 @@ export function App() {
     nativeMicrophoneReady,
     runtimeConfigurationError,
     runtimeStatusEpoch,
+    soundCheckOpen,
     status,
   ]);
 
@@ -1379,6 +1382,7 @@ export function App() {
         onShortcutCaptureChange={handleShortcutCaptureChange}
         closeRequestId={closeRequestId}
         soundCheckStops={soundCheckStops}
+        onSoundCheckChange={setSoundCheckOpen}
         requestedSection={settingsRequest.section}
         requestedSectionRequestId={settingsRequest.id}
         selectedDeviceId={selectedDeviceId}
